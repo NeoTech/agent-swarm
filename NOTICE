@@ -1,0 +1,9 @@
+agent-swarm (coor)
+Copyright 2026 The agent-swarm contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+Copyright in each contribution belongs to its contributor; the project
+is distributed as the collective work of all agent-swarm contributors.
+
+Third-party components keep their own licenses; each new dependency is listed
+with its license in the pull request that adds it (AGENTS.md).
