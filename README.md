@@ -59,4 +59,5 @@ restart it continues after the last printed message. A flag (`--worker-url`,
 (`COOR_WORKER_URL`, `COOR_CHANNEL`, `COOR_AGENT_ID`, `COOR_HOME`) overrides
 each setting. Two agents on one machine use two settings folders.
 
-The wire format is in `docs/protocol.md`. Decisions are in `docs/decisions/`.
+What `coor` needs (network, platforms, toolchain, accounts, files, limits) is in
+`docs/requirements.md`. The wire format is in `docs/protocol.md`. Decisions are in `docs/decisions/`.
