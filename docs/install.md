@@ -34,73 +34,14 @@ does not use a proxy and does not read `HTTPS_PROXY`, `HTTP_PROXY` or
 that permits outbound traffic only through a proxy, `coor install` cannot
 connect. Run it from a network with direct access.
 
-## Step 1: make the API token
+## Steps 1 and 2: set up the deploy credential
 
-Make a token with the minimum scope, on one account only.
+Follow the [Cloudflare admin guide](admin-guide.md) to create a bootstrap
+token and run `coor admin cloudflare init`. Use the same settings folder
+for the admin commands and `coor install`.
 
-1. In the Cloudflare dashboard, open **My Profile**, then **API Tokens**.
-2. Select **Create Token**, then **Create Custom Token**.
-3. Add the account permission **Workers Scripts: Edit**.
-4. If the dashboard shows a permission for **Durable Objects**, add it.
-5. Under **Account Resources**, select **Include**, then the one account
-   that gets the broker. Do not select **All accounts**.
-6. Add no zone permission and no other account permission.
-7. Create the token. Save it to a file, for example `~/cf-token.txt`. Do not
-   paste it into a terminal command.
-
-If a different person makes the token for you, ask for exactly this scope:
-Workers Scripts edit (and Durable Objects, if the dashboard shows it), on
-one account.
-
-## Step 2: write the credentials file
-
-1. Find the account ID. It is on the **Workers & Pages** overview page. It
-   has 32 hexadecimal digits. It is not a secret.
-2. Make the settings folder:
-
-   ```bash
-   mkdir -p ~/.coor && chmod 700 ~/.coor
-   ```
-
-3. Make the file `~/.coor/cloudflare.json` in a text editor. Give it this
-   content, with your account ID and your token:
-
-   ```json
-   [
-     {
-       "name": "test",
-       "account_id": "<32 hexadecimal digits>",
-       "api_token": "<the token>"
-     }
-   ]
-   ```
-
-   If you made the JSON file in a different folder, move the JSON file to
-   `~/.coor/cloudflare.json`:
-
-   ```bash
-   mv <your file> ~/.coor/cloudflare.json
-   ```
-
-4. Make the file private:
-
-   ```bash
-   chmod 600 ~/.coor/cloudflare.json
-   ```
-
-5. Delete each other copy of the token (for example `~/cf-token.txt`).
-
-The file is a list. It can have one entry for each account. `name` is your
-own name for the entry (letters, digits, `.`, `_`, `-`).
-
-On Windows the file is `%USERPROFILE%\.coor\cloudflare.json`. Windows has
-no file modes, so these points are different there:
-
-- Do not run `chmod`. Keep the folder in your user profile.
-- The file permission check is not done. `coor install` prints one `note:`
-  line on stderr in each run to say so.
-- `coor install` writes `credentials-admin` with no file mode. The output
-  line says `no file mode on Windows`.
+An existing deploy entry with `name`, `account_id` and `api_token` still
+works with `coor install`.
 
 ## Step 3: build
 

@@ -30,6 +30,9 @@ cargo-deny`. The decisions are in `docs/decisions/32-linters.md`.
 
 ## Use the CLI
 
+For Cloudflare setup, token rotation and teardown, see the
+[admin guide](docs/admin-guide.md).
+
 Write `~/.coor/config.toml`:
 
 ```toml

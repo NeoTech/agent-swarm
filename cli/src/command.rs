@@ -10,7 +10,7 @@ pub enum Command {
     /// `coor --version` or `coor version`.
     Version,
     /// A subcommand with its arguments. `main` runs each subcommand: monitor, send,
-    /// lease, install, skill, token and next.
+    /// lease, install, admin, skill, token and next.
     Sub { name: Subcommand, args: Vec<String> },
 }
 
@@ -20,6 +20,7 @@ pub enum Subcommand {
     Monitor,
     Send,
     Install,
+    Admin,
     Lease,
     Token,
     Next,
@@ -28,10 +29,11 @@ pub enum Subcommand {
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 7] = [
+    pub const ALL: [Subcommand; 8] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
+        Subcommand::Admin,
         Subcommand::Lease,
         Subcommand::Token,
         Subcommand::Next,
@@ -44,6 +46,7 @@ impl Subcommand {
             Subcommand::Monitor => "monitor",
             Subcommand::Send => "send",
             Subcommand::Install => "install",
+            Subcommand::Admin => "admin",
             Subcommand::Lease => "lease",
             Subcommand::Token => "token",
             Subcommand::Next => "next",
@@ -56,6 +59,7 @@ impl Subcommand {
         match self {
             Subcommand::Monitor | Subcommand::Send => "NeoTech/agent-swarm#3",
             Subcommand::Install => "NeoTech/agent-swarm#4",
+            Subcommand::Admin => "NeoTech/agent-swarm#40",
             Subcommand::Skill => "NeoTech/agent-swarm#5",
             Subcommand::Token => "NeoTech/agent-swarm#6",
             Subcommand::Lease => "NeoTech/agent-swarm#7",
@@ -69,6 +73,7 @@ impl Subcommand {
             Subcommand::Monitor => "print one line for each channel message; replay from the cursor",
             Subcommand::Send => "post one message to the channel",
             Subcommand::Install => "deploy the broker to your own Cloudflare account",
+            Subcommand::Admin => "manage Cloudflare deploy credentials and the Worker",
             Subcommand::Lease => "take, renew, release or list leases",
             Subcommand::Token => "issue, list or revoke agent tokens (admin)",
             Subcommand::Next => "take the lease of the next free issue by the Pick order",
