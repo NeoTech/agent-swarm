@@ -65,7 +65,53 @@ entry.
   `from` field from the client (the protocol forbids it); the HMAC token now
   (it is the work of #6).
 - **Risk**: a person can set `COOR_DEV_AUTH` on a deployed broker. Issue #6
-  must delete this mode or keep it out of the release bundle.
+  must delete this mode or keep it out of the release bundle. Entry 2.8
+  limits the risk in code.
+
+## 2.8 The local test identity only on a loopback host
+
+- **Status**: proposed - waits for the maintainer.
+- **Chosen**: the broker accepts the token `dev:<agent id>` only when
+  `COOR_DEV_AUTH` is `insecure-local` and the host of the request URL is
+  `localhost`, `127.0.0.1` or `[::1]`. On each other host the answer is
+  HTTP 401, with or without the variable.
+- **Why**: the review of PR #13 found that the variable on a deployed broker
+  lets each caller post as each agent id. A deployed Worker gets requests
+  only for its public host names, so the variable has no effect there. The
+  local tests (Miniflare) use `http://localhost`.
+- **Dropped**: only a rule that the installer of #4 does not set the
+  variable (a person can still set it by hand); a build flag that removes
+  the mode from the bundle (the repository has no bundle step yet; #6 can
+  do it when it replaces this module).
+- **Not exercised**: a local server that a tunnel shows on a public host
+  name and that rewrites the request URL to `localhost`. The mode stays
+  "local tests only".
+
+## 2.9 Review fixes of PR #13
+
+- **Status**: proposed.
+- **`nonce` is required.** PR #12 changed the protocol: a send without
+  `nonce` is refused (`docs/decisions/1-protocol-v1.md`, "Retry key
+  `nonce`"). This branch merged that branch, and the send parser now
+  refuses a missing `nonce` with HTTP 400. The log module still stores a
+  message without `nonce`, for the `lease` and `event` messages that the
+  broker writes (#7).
+- **One subscribe for each stream.** A second subscribe on a live stream is
+  refused (`bad_request`). Dropped: a second backlog (it repeats frames for
+  the reader); a silent ignore. `docs/protocol.md` section 5 has the rule.
+- **The frame limit counts bytes of UTF-8**, as the body limit does.
+  Before, it counted UTF-16 units.
+- **The alarm handler always sets the next alarm.** It does not ask
+  `getAlarm()` first. Not exercised in workerd: an alarm that fires. A send
+  and a replay also delete old messages.
+- **A retry with a known `nonce` and a different body or `to`** gives one
+  `console.warn` line with the sender and the stored `seq`. The line has no
+  message text and no nonce. The answer stays the stored message
+  (protocol section 6).
+- **The bounded body read is its own module** (`worker/src/body.ts`), so a
+  unit test pins the 413 answer for a body without Content-Length.
+- **The top-level error log line has the error name only**, as PR #12
+  decided: an error message could hold request data.
 
 ## 2.5 Validation in the Worker, state in the object
 

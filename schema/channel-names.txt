@@ -1,0 +1,25 @@
+# Shared channel-name test vectors for the rule of docs/protocol.md ("Channel names").
+# Readers: cli/src/channel.rs (tests) and worker/test/broker.test.mjs.
+# One vector on each line: "ok <name> <key>" or "bad <name>". The fields have one space between them.
+ok NeoTech/Camcraft neotech/camcraft
+ok neotech/camcraft neotech/camcraft
+ok a/b.c_d-e a/b.c_d-e
+ok A-b/.github a-b/.github
+ok o/... o/...
+ok 0/0 0/0
+ok aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+bad Camcraft
+bad a/b/c
+bad /repo
+bad owner/
+bad -x/repo
+bad o_x/repo
+bad o.x/repo
+bad owner/.
+bad owner/..
+bad owner/r%2F
+bad owner/%2e%2e
+bad owner/ré
+bad owner/r:x
+bad aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/r
+bad o/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr

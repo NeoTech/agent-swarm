@@ -28,7 +28,7 @@ function checkAccepted(value, source) {
   assert.ok(utf8Length(value.body) <= schema.properties.body.maxLength, source);
   assert.ok(!value.body.includes("\u0000"), source);
   assert.equal(value.body, new TextDecoder().decode(new TextEncoder().encode(value.body)), "the body has a UTF-8 form");
-  if (value.nonce !== null) assert.match(value.nonce, NONCE, source);
+  assert.match(value.nonce, NONCE, source);
 }
 
 const PIECES = ['"', "{", "}", "[", "]", ":", ",", "\\", "\\u0000", "\\ud800", "\\udc00", "null", "true", "1e999", "-0", "body", "to", "kind", "nonce", "seq", "from", "all", "group:", "msg", "lease", "__proto__", "constructor", " ", "\n", "é", "😀", "\u0000", "a".repeat(9000)];
@@ -47,6 +47,7 @@ test("fuzz: the send parser never throws and accepts only what the schema permit
       const object = {};
       const count = Math.floor(random() * 5);
       if (random() < 0.8) object.body = random() < 0.7 ? "text" : pick(VALUES);
+      if (random() < 0.7) object.nonce = random() < 0.8 ? "abcdefgh" : pick(VALUES);
       for (let k = 0; k < count; k++) Object.defineProperty(object, pick(KEYS), { value: pick(VALUES), enumerable: true, configurable: true, writable: true });
       text = JSON.stringify(object);
     }
@@ -87,12 +88,22 @@ test("fuzz: the frame and query parsers never throw", () => {
 });
 
 test("each rule of the send parser, one by one", () => {
-  assert.deepEqual(parseSendBody('{"body":"hi"}'), { ok: true, value: { to: "all", body: "hi", nonce: null } });
+  assert.deepEqual(parseSendBody('{"body":"hi","nonce":"abcdefgh"}'), { ok: true, value: { to: "all", body: "hi", nonce: "abcdefgh" } });
+  for (const text of ['{"body":"hi"}', '{"body":"hi","nonce":null}', '{"body":"hi","nonce":1}', '{"body":"hi","nonce":"abc"}']) {
+    const refusal = parseSendBody(text).refusal;
+    assert.equal(refusal?.status, 400, text);
+    assert.match(refusal.message, /"nonce" is required/, text);
+  }
   assert.deepEqual(parseSendBody('{"body":"","to":"m5-worker-2","kind":"msg","nonce":"abcdefgh"}').value, { to: "m5-worker-2", body: "", nonce: "abcdefgh" });
   assert.equal(parseSendBody('{"body":"x","from":"m5-coordinator"}').refusal.message, 'the field "from" is set by the broker only');
   assert.equal(parseSendBody('{"body":"x","__proto__":{"to":"all"}}').ok, false);
-  assert.equal(parseSendBody(`{"body":"${"é".repeat(4096)}"}`).ok, true);
-  assert.equal(parseSendBody(`{"body":"${"é".repeat(4097)}"}`).refusal.status, 413);
+  assert.equal(parseSendBody(`{"body":"${"é".repeat(4096)}","nonce":"abcdefgh"}`).ok, true);
+  assert.equal(parseSendBody(`{"body":"${"é".repeat(4097)}","nonce":"abcdefgh"}`).refusal.status, 413);
+  // The frame limit counts bytes of UTF-8, not UTF-16 units.
+  const frame = (pad) => JSON.stringify({ op: "subscribe", after: 0, pad });
+  assert.equal(parseClientFrame(frame("é".repeat(8000))).refusal.status, 400, "16 kB of bytes in 8 k characters: under the limit, unknown field");
+  assert.equal(parseClientFrame(frame("é".repeat(8192))).refusal.status, 413, "over 16384 bytes in under 16384 characters");
+  assert.equal(parseClientFrame(frame("a".repeat(17000))).refusal.status, 413);
   assert.equal(decodeUtf8(new Uint8Array([0xc3, 0x28])), null);
   assert.equal(decodeUtf8(new Uint8Array([0xc3, 0xa9])), "é");
 });

@@ -143,6 +143,12 @@ export class MessageLog {
       if (input.nonce !== null) {
         const rows = sql.exec("SELECT * FROM messages WHERE sender = ? AND nonce = ?", input.from, input.nonce).toArray();
         if (rows[0] !== undefined) {
+          // The stored message is the answer (docs/protocol.md, section 6).
+          // A different body or address under one nonce is a client bug:
+          // say so, without the text of a message.
+          if (rows[0]["body"] !== input.body || rows[0]["recipient"] !== input.to) {
+            console.warn(`coor: a retry of ${input.from} used a known nonce with a different message; the stored seq ${numberOf(rows[0], "seq")} is the answer`);
+          }
           return { message: this.envelope(rows[0], channel ?? input.channel), created: false };
         }
       }

@@ -6,6 +6,8 @@ import { isAgentId } from "./validate.js";
 /** The value of the variable COOR_DEV_AUTH that permits the local test identity. */
 export const DEV_AUTH_MODE = "insecure-local";
 const DEV_PREFIX = "dev:";
+/** The only request hosts that can use the local test identity. `URL.hostname` gives an IPv6 address in brackets. */
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 export interface Caller {
   agent: string;
@@ -16,14 +18,17 @@ export interface Caller {
  * token, the broker refuses each caller. The one exception is the local test
  * mode: with COOR_DEV_AUTH = "insecure-local" the token `dev:<agent id>` names
  * the agent. This mode has no secret and must not be set on a deployed broker.
+ * If it is set there, it has no effect: the broker accepts the test identity
+ * only when `hostname` (the host of the request URL) is a loopback name. A
+ * deployed broker never gets a request for such a host.
  * The token text never goes into an answer or a log line.
  */
-export function authenticate(request: Request, devAuth: string | undefined): Result<Caller> {
+export function authenticate(request: Request, devAuth: string | undefined, hostname: string): Result<Caller> {
   const header = request.headers.get("Authorization");
   if (header === null || !header.startsWith("Bearer ")) {
     return refuse(401, "unauthorized", "the request has no Bearer token");
   }
-  if (devAuth !== DEV_AUTH_MODE) {
+  if (devAuth !== DEV_AUTH_MODE || !LOCAL_HOSTS.has(hostname)) {
     return refuse(401, "unauthorized", "this broker accepts no token yet (NeoTech/agent-swarm#6)");
   }
   const token = header.slice("Bearer ".length);

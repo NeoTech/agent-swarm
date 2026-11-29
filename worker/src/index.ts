@@ -1,6 +1,7 @@
 // coor broker Worker entry: validates each request at the edge, then routes /v1/channels/<owner>/<repo>/... to one Durable Object for each channel; Cloudflare Workers and Durable Objects docs, NeoTech/agent-swarm#11 (Research 2/7).
 
 import { authenticate } from "./auth.js";
+import { readBounded } from "./body.js";
 import { parseChannel } from "./channel.js";
 import { AGENT_HEADER } from "./channel_object.js";
 import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, type Result, errorResponse, refusalResponse, refuse } from "./protocol.js";
@@ -18,31 +19,6 @@ export interface Env {
 const CHANNEL_PREFIX = "/v1/channels/";
 /** The address of the object. Only the path has a meaning. */
 const OBJECT_ORIGIN = "https://channel.internal";
-
-/** Read a request body, but never more than `max` bytes. */
-async function readBounded(request: Request, max: number): Promise<Result<Uint8Array>> {
-  const tooLarge = refuse(413, "too_large", `the request body is longer than ${max} bytes`);
-  const declared = request.headers.get("Content-Length");
-  if (declared !== null) {
-    if (!/^[0-9]{1,15}$/.test(declared)) return refuse(400, "bad_request", "bad Content-Length");
-    if (Number(declared) > max) return tooLarge;
-  }
-  if (request.body === null) return { ok: true, value: new Uint8Array(0) };
-  const reader = request.body.getReader();
-  const bytes = new Uint8Array(max);
-  let length = 0;
-  for (;;) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
-    if (length + chunk.value.length > max) {
-      await reader.cancel();
-      return tooLarge;
-    }
-    bytes.set(chunk.value, length);
-    length += chunk.value.length;
-  }
-  return { ok: true, value: bytes.subarray(0, length) };
-}
 
 /** Read the JSON text of a request: the content type, the size limit and strict UTF-8. */
 async function readJsonText(request: Request, bodyOptional = false): Promise<Result<string>> {
@@ -115,7 +91,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (!channel.ok) {
     return errorResponse(400, "bad_channel", channel.error);
   }
-  const caller = authenticate(request, env.COOR_DEV_AUTH);
+  const caller = authenticate(request, env.COOR_DEV_AUTH, url.hostname);
   if (!caller.ok) return refusalResponse(caller.refusal);
   const resource = parts[2] ?? "";
   const stub = env.CHANNEL.get(env.CHANNEL.idFromName(channel.key));
@@ -151,7 +127,9 @@ export default {
     try {
       return await route(request, env);
     } catch (error) {
-      console.error("coor: request failed:", error instanceof Error ? error.message : "unknown error");
+      // The log line has the error name only: an error message could hold
+      // request data.
+      console.error("coor: request failed:", error instanceof Error ? error.name : "unknown error");
       return errorResponse(500, "internal", "the broker could not complete the request");
     }
   },

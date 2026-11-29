@@ -22,7 +22,7 @@ const CLIENT_FIELDS = new Set(["to", "kind", "body", "nonce"]);
 export interface SendInput {
   to: string;
   body: string;
-  nonce: string | null;
+  nonce: string;
 }
 
 export interface ReplayQuery {
@@ -111,9 +111,11 @@ export function parseSendBody(text: string): Result<SendInput> {
   if (new TextEncoder().encode(body).length > MAX_BODY_BYTES) {
     return refuse(413, "too_large", `the message body is longer than ${MAX_BODY_BYTES} bytes`);
   }
-  const nonce = input["nonce"] ?? null;
-  if (nonce !== null && (typeof nonce !== "string" || !NONCE_RE.test(nonce))) {
-    return refuse(400, "bad_request", 'the field "nonce" must be 8 to 64 characters of A-Z a-z 0-9 _ -');
+  // The nonce is required (docs/protocol.md, section 6): a send without it
+  // could give a second message after a retry.
+  const nonce = input["nonce"];
+  if (typeof nonce !== "string" || !NONCE_RE.test(nonce)) {
+    return refuse(400, "bad_request", 'the field "nonce" is required: 8 to 64 characters of A-Z a-z 0-9 _ -');
   }
   return { ok: true, value: { to, body, nonce } };
 }
@@ -153,7 +155,9 @@ export function parseClientFrame(frame: string | ArrayBuffer): Result<ClientFram
   if (typeof frame !== "string") {
     return refuse(400, "bad_request", "a frame must be JSON text, not binary");
   }
-  if (frame.length > MAX_REQUEST_BYTES) {
+  // The limit is in bytes of UTF-8. A string has never more UTF-16 units
+  // than bytes, so the first test refuses a huge frame without an encode.
+  if (frame.length > MAX_REQUEST_BYTES || new TextEncoder().encode(frame).length > MAX_REQUEST_BYTES) {
     return refuse(413, "too_large", `a frame is longer than ${MAX_REQUEST_BYTES} bytes`);
   }
   const object = parseObject(frame);

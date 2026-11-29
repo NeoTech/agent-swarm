@@ -3,8 +3,25 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { ENVELOPE_FIELDS, MESSAGE_KINDS } from "../dist/protocol.js";
+import { ENVELOPE_FIELDS, MESSAGE_KINDS, MAX_BODY_BYTES } from "../dist/protocol.js";
+import { parseChannelName } from "../dist/channel.js";
 import { BASE, auth, openStream, replay, send, startBroker } from "./support/broker.mjs";
+
+const schemaUrl = new URL("../../schema/message.schema.json", import.meta.url);
+const vectorsUrl = new URL("../../schema/channel-names.txt", import.meta.url);
+
+/** Read schema/channel-names.txt: "ok <name> <key>" or "bad <name>" lines. */
+async function channelVectors() {
+  const text = await readFile(vectorsUrl, "utf8");
+  const vectors = [];
+  for (const line of text.split("\n")) {
+    if (line === "" || line.startsWith("#")) continue;
+    const [verdict, name, key] = line.split(" ");
+    assert.ok(verdict === "ok" || verdict === "bad", line);
+    vectors.push({ ok: verdict === "ok", name, key });
+  }
+  return vectors;
+}
 
 let mf;
 before(async () => {
@@ -21,16 +38,19 @@ async function refused(resPromise, status, code, what) {
   assert.equal(JSON.parse(text).error.code, code, what);
 }
 
-/** For a request far over the limit: the broker answers 413, or it closes the connection before the client wrote all the bytes. */
+/**
+ * For a request far over the limit: the broker answers 413, or it closes the
+ * connection before the client wrote all the bytes. The close can also come
+ * while the client reads the answer. The exact 413 is pinned in
+ * test/body.test.mjs.
+ */
 async function refusedOrCut(resPromise, what) {
-  let res;
   try {
-    res = await resPromise;
+    await refused(resPromise, 413, "too_large", what);
   } catch (error) {
+    if (error instanceof assert.AssertionError) throw error;
     assert.match(String(error.cause?.code ?? error.cause?.message ?? error.message), /EPIPE|ECONNRESET|terminated|other side closed/, what);
-    return;
   }
-  await refused(res, 413, "too_large", what);
 }
 
 test("health answers with the protocol version", async () => {
@@ -40,7 +60,10 @@ test("health answers with the protocol version", async () => {
 });
 
 test("a bad channel name is refused at the edge", async () => {
-  for (const path of ["/-x/repo/messages", "/owner/../messages", "/owner", "/own%65r/repo/messages"]) {
+  // The URL parser removes ".." before the Worker reads the path, so
+  // "/owner/../messages" has the owner "messages" and no repository. The
+  // shared vectors below pin the rule for "..".
+  for (const path of ["/-x/repo/messages", "/o_x/repo/messages", "/owner/../messages", "/owner", "/own%65r/repo/messages"]) {
     await refused(mf.dispatchFetch(`http://localhost/v1/channels${path}`, { headers: auth() }), 400, "bad_channel", path);
   }
 });
@@ -69,6 +92,22 @@ test("without the local test mode the broker refuses each token", async () => {
   }
 });
 
+test("the local test mode has no effect on a host that is not loopback", async () => {
+  // A deployed broker with COOR_DEV_AUTH set by error: the request URL has
+  // the public host, so the test identity is refused and nothing is stored.
+  for (const host of ["broker.example", "coor.example.workers.dev", "localhost.example", "127.0.0.1.example", "10.0.0.1"]) {
+    const base = `http://${host}/v1/channels/NeoTech/dev-host`;
+    await refused(send(mf, { body: "x" }, { base }), 401, "unauthorized", `send to ${host}`);
+    await refused(mf.dispatchFetch(`${base}/messages`, { headers: auth() }), 401, "unauthorized", `replay on ${host}`);
+    await refused(mf.dispatchFetch(`${base}/stream`, { headers: { ...auth(), Upgrade: "websocket" } }), 401, "unauthorized", `stream on ${host}`);
+  }
+  for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
+    const base = `http://${host}/v1/channels/NeoTech/dev-host`;
+    assert.equal((await send(mf, { body: "x" }, { base })).status, 201, host);
+  }
+  assert.equal((await replay(mf, "", { base: "http://localhost/v1/channels/NeoTech/dev-host" })).body.last_seq, 3);
+});
+
 test("the broker sets from, and a client cannot set a broker field", async () => {
   const base = "http://localhost/v1/channels/NeoTech/from-test";
   const res = await send(mf, { body: "hello", to: "group:worker" }, { agent: "m5-scout-3", base });
@@ -90,23 +129,25 @@ test("bad input is refused cleanly and stores nothing", async () => {
     "empty body": "",
     "an array": "[1]",
     "a string": '"x"',
-    "no body field": "{}",
-    "body is a number": '{"body":1}',
-    "unknown field": '{"body":"x","extra":1}',
-    "kind lease": '{"body":"x","kind":"lease"}',
-    "bad to": '{"body":"x","to":"Group:X"}',
-    "to is an object": '{"body":"x","to":{}}',
+    "no body field": '{"nonce":"nonce-0001"}',
+    "body is a number": '{"body":1,"nonce":"nonce-0001"}',
+    "unknown field": '{"body":"x","nonce":"nonce-0001","extra":1}',
+    "kind lease": '{"body":"x","nonce":"nonce-0001","kind":"lease"}',
+    "bad to": '{"body":"x","nonce":"nonce-0001","to":"Group:X"}',
+    "to is an object": '{"body":"x","nonce":"nonce-0001","to":{}}',
+    "no nonce": '{"body":"x"}',
+    "nonce is null": '{"body":"x","nonce":null}',
     "short nonce": '{"body":"x","nonce":"abc"}',
     "nonce with a space": '{"body":"x","nonce":"abcd efgh"}',
-    "NUL in body": '{"body":"a\\u0000b"}',
-    "lone surrogate": '{"body":"\\ud800"}',
+    "NUL in body": '{"body":"a\\u0000b","nonce":"nonce-0001"}',
+    "lone surrogate": '{"body":"\\ud800","nonce":"nonce-0001"}',
     "bad UTF-8 bytes": new Uint8Array([0x7b, 0x22, 0x62, 0x6f, 0x64, 0x79, 0x22, 0x3a, 0x22, 0xff, 0xfe, 0x22, 0x7d]),
     "deep nesting": "[".repeat(8000),
   };
   for (const [what, body] of Object.entries(cases)) {
     await refused(send(mf, body, { base }), 400, "bad_request", what);
   }
-  const noType = mf.dispatchFetch(`${base}/messages`, { method: "POST", headers: { ...auth(), "Content-Type": "text/plain" }, body: '{"body":"x"}' });
+  const noType = mf.dispatchFetch(`${base}/messages`, { method: "POST", headers: { ...auth(), "Content-Type": "text/plain" }, body: '{"body":"x","nonce":"nonce-0001"}' });
   await refused(noType, 400, "bad_request", "Content-Type");
   for (const query of ["?after=-1", "?after=x", "?after=1.5", "?limit=0", "?limit=501", "?after=1&after=2", "?token=abc", "?after=99999999999999999999"]) {
     await refused(mf.dispatchFetch(`${base}/messages${query}`, { headers: auth() }), 400, "bad_request", query);
@@ -148,6 +189,7 @@ test("a huge message is refused and the limit is exact", async () => {
     duplex: "half",
   });
   await refusedOrCut(streamed, "chunked request");
+  // The exact 413 of a body without Content-Length is pinned in test/body.test.mjs.
   assert.equal((await replay(mf, "", { base })).body.last_seq, 2);
 });
 
@@ -159,20 +201,31 @@ test("bad stream frames get an error frame and the socket stays usable", async (
   for (const frame of bad) reader.ws.send(frame);
   reader.ws.send(new Uint8Array([1, 2, 3]));
   reader.ws.send(JSON.stringify({ op: "subscribe", after: 0, pad: "a".repeat(20000) }));
+  // The frame limit is in bytes: 9000 characters of 2 bytes each are over it.
+  reader.ws.send(JSON.stringify({ op: "subscribe", after: 0, pad: "é".repeat(9000) }));
   reader.ws.send('{"op":"heartbeat"}');
-  await reader.until((frames) => frames.length === bad.length + 3, "error frames");
+  await reader.until((frames) => frames.length === bad.length + 4, "error frames");
   const codes = reader.frames.map((frame) => frame.error?.code);
-  assert.deepEqual(codes, [...bad.map(() => "bad_request"), "bad_request", "too_large", undefined]);
+  assert.deepEqual(codes, [...bad.map(() => "bad_request"), "bad_request", "too_large", "too_large", undefined]);
   assert.deepEqual({ ...reader.frames.at(-1), now: "" }, { op: "heartbeat", leases: [], now: "" }, "a heartbeat needs no subscribe");
   assert.equal(reader.messages().length, 0, "a reader that did not subscribe gets no message");
   reader.ws.send('{"op":"subscribe","after":0}');
   await reader.until(() => reader.messages().length === 1, "the message after a good subscribe");
   assert.equal(reader.messages()[0].body, "one");
+  // A second subscribe on the live socket is refused and sends no backlog again.
+  const before = reader.frames.length;
+  reader.ws.send('{"op":"subscribe","after":0}');
+  await reader.until((frames) => frames.length === before + 1, "the answer to a second subscribe");
+  assert.equal(reader.frames[before].error?.code, "bad_request");
+  assert.match(reader.frames[before].error.message, /already subscribed/);
+  // The socket is still live: a new message comes one time.
+  assert.equal((await send(mf, { body: "two" }, { base })).status, 201);
+  await reader.until(() => reader.messages().length === 2, "the live message after a refused subscribe");
+  assert.deepEqual(reader.messages().map((m) => m.body), ["one", "two"]);
   reader.close();
 });
 
 test("the JSON Schema and the Worker agree on the envelope", async () => {
-  const schemaUrl = new URL("../../schema/message.schema.json", import.meta.url);
   const schema = JSON.parse(await readFile(schemaUrl, "utf8"));
   assert.deepEqual(schema.required, [...ENVELOPE_FIELDS]);
   assert.deepEqual(schema.properties.kind.enum, [...MESSAGE_KINDS]);
@@ -186,4 +239,42 @@ test("the JSON Schema and the Worker agree on the envelope", async () => {
     if (rule.pattern) assert.match(value, new RegExp(rule.pattern), key);
   }
   assert.match(stored.ts, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+});
+
+test("the JSON Schema keeps the rules of docs/protocol.md", async () => {
+  const schema = JSON.parse(await readFile(schemaUrl, "utf8"));
+  // A reader ignores an unknown field, so no object of the schema is closed.
+  assert.notEqual(schema.additionalProperties, false);
+  assert.notEqual(schema.$defs.lease.additionalProperties, false);
+  // The body limit is in bytes. maxLength counts characters: it is the same
+  // number, as an upper bound, and the schema says so.
+  assert.equal(schema.properties.body.maxLength, MAX_BODY_BYTES);
+  assert.match(schema.properties.body.description, /bytes of UTF-8/);
+  // Each kind requires its own field: nonce for msg, lease and event.
+  const required = Object.fromEntries(schema.allOf.map((rule) => [rule.if.properties.kind.const, rule.then.required]));
+  assert.deepEqual(required, { msg: ["nonce"], lease: ["lease"], event: ["event"] });
+  assert.ok(!schema.required.includes("nonce"), "a broker message has no nonce");
+});
+
+test("the Worker and the JSON Schema agree with the shared channel-name vectors", async () => {
+  const schema = JSON.parse(await readFile(schemaUrl, "utf8"));
+  const pattern = new RegExp(schema.properties.channel.pattern, "u");
+  const vectors = await channelVectors();
+  assert.ok(vectors.length >= 20, "the vector file is not empty");
+  for (const v of vectors) {
+    const result = parseChannelName(v.name);
+    assert.equal(result.ok, v.ok, `Worker: ${v.name}`);
+    assert.equal(pattern.test(v.name), v.ok, `schema: ${v.name}`);
+    if (result.ok) {
+      assert.equal(result.display, v.name);
+      assert.equal(result.key, v.key, `key: ${v.name}`);
+    }
+  }
+});
+
+test("names that differ only in case have one Durable Object key", () => {
+  const upper = parseChannelName("NeoTech/Camcraft");
+  const lower = parseChannelName("neotech/camcraft");
+  assert.ok(upper.ok && lower.ok);
+  assert.equal(upper.key, lower.key);
 });

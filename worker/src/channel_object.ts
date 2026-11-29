@@ -200,6 +200,15 @@ export class Channel implements DurableObject {
   }
 
   private subscribe(ws: WebSocket, state: SocketState, after: number): void {
+    // A second backlog on a live socket would repeat frames for this reader.
+    if (state.subscribed) {
+      this.sendRefusal(ws, {
+        status: 400,
+        code: "bad_request",
+        message: "this stream is already subscribed: open a new stream for a different cursor",
+      });
+      return;
+    }
     const now = Date.now();
     const head = this.log.replay(after, 1, now);
     if (after > head.last_seq) {
@@ -288,10 +297,12 @@ export class Channel implements DurableObject {
   /**
    * Set the one alarm of the object to the earliest work: the retention of the
    * oldest message or the expiry of a lease. An alarm that is already earlier
-   * stays. A failure here does not lose a stored message or a lease: each
-   * request also deletes expired leases and old messages.
+   * stays. The alarm handler sets `replace`: it must always set the next
+   * alarm, also if the runtime still reports the alarm that runs now. A
+   * failure here does not lose a stored message or a lease: each request also
+   * deletes expired leases and old messages.
    */
-  private async scheduleAlarm(notBefore = 0): Promise<void> {
+  private async scheduleAlarm(notBefore = 0, replace = false): Promise<void> {
     try {
       const oldest = this.log.oldestTs();
       const expiry = this.desk.nextExpiry();
@@ -301,7 +312,7 @@ export class Channel implements DurableObject {
       if (times.length === 0) return;
       const wanted = Math.max(Math.min(...times), notBefore);
       const current = await this.state.storage.getAlarm();
-      if (current === null || wanted < current) await this.state.storage.setAlarm(wanted);
+      if (replace || current === null || wanted < current) await this.state.storage.setAlarm(wanted);
     } catch (error) {
       console.error("coor: the alarm was not set:", describe(error));
     }
@@ -325,6 +336,6 @@ export class Channel implements DurableObject {
       console.error("coor: the lease expiry failed:", describe(error));
     }
     // After a failure the next try is not immediate, so a fault cannot make a busy loop.
-    await this.scheduleAlarm(failed ? now + 1000 : 0);
+    await this.scheduleAlarm(failed ? now + 1000 : 0, true);
   }
 }
