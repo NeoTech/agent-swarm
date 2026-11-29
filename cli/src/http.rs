@@ -1,0 +1,203 @@
+//! HTTPS calls to the broker: send one message and replay the log; routes and error form from docs/protocol.md (sections 1, 5, 6 and 11).
+
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use crate::channel::Channel;
+use crate::credentials::Token;
+use crate::endpoint::Endpoint;
+use crate::error::CoorError;
+use crate::message::MAX_SEQ;
+
+/// The largest answer body that the client reads.
+const MAX_ANSWER_BYTES: u64 = 8 * 1024 * 1024;
+/// The limit of one HTTP call.
+const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A generic client name. It holds no user or project detail.
+pub fn user_agent() -> String {
+    format!("coor/{}", env!("CARGO_PKG_VERSION"))
+}
+
+/// One page of the log from the replay route.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplayPage {
+    pub messages: Vec<Value>,
+    /// The newest sequence number of the channel. 0 for an empty log.
+    pub last_seq: u64,
+    /// The first and last sequence numbers that the broker deleted, if the
+    /// request asked for them.
+    pub gap: Option<(u64, u64)>,
+}
+
+/// The HTTPS client of one channel.
+pub struct Client {
+    agent: ureq::Agent,
+    endpoint: Endpoint,
+    channel: Channel,
+    token: Token,
+}
+
+impl Client {
+    /// Make a client. It follows no redirect and uses no proxy, so the
+    /// `Authorization` header goes only to the configured host.
+    pub fn new(endpoint: &Endpoint, channel: &Channel, token: &Token) -> Client {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(CALL_TIMEOUT))
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .http_status_as_error(false)
+            .proxy(None)
+            .user_agent(user_agent())
+            .build()
+            .into();
+        Client {
+            agent,
+            endpoint: endpoint.clone(),
+            channel: channel.clone(),
+            token: token.clone(),
+        }
+    }
+
+    fn transport(&self, err: &ureq::Error) -> CoorError {
+        CoorError::Transport(self.token.scrub(&err.to_string()))
+    }
+
+    fn finish(&self, answer: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value, CoorError> {
+        let mut answer = answer.map_err(|err| self.transport(&err))?;
+        let status = answer.status().as_u16();
+        let text = answer
+            .body_mut()
+            .with_config()
+            .limit(MAX_ANSWER_BYTES)
+            .read_to_string()
+            .map_err(|err| self.transport(&err))?;
+        if (200..300).contains(&status) {
+            return serde_json::from_str(&text)
+                .map_err(|_| CoorError::Protocol(format!("the answer (HTTP {status}) is not JSON")));
+        }
+        Err(refusal(status, &text, &self.token))
+    }
+
+    /// Post one message. The broker answers with the stored message.
+    pub fn post_message(&self, to: &str, body: &str, nonce: &str) -> Result<Value, CoorError> {
+        let url = self.endpoint.http_url(&self.channel, "messages");
+        let payload = json!({"to": to, "kind": "msg", "body": body, "nonce": nonce}).to_string();
+        let answer = self
+            .agent
+            .post(&url)
+            .header("Authorization", self.token.authorization())
+            .header("Content-Type", "application/json")
+            .send(payload.as_str());
+        self.finish(answer)
+    }
+
+    /// Get the messages after `after`, at most `limit`.
+    pub fn replay(&self, after: u64, limit: u32) -> Result<ReplayPage, CoorError> {
+        let url = format!(
+            "{}?after={after}&limit={limit}",
+            self.endpoint.http_url(&self.channel, "messages")
+        );
+        let answer = self
+            .agent
+            .get(&url)
+            .header("Authorization", self.token.authorization())
+            .call();
+        parse_page(&self.finish(answer)?)
+    }
+}
+
+/// Read one replay answer (docs/protocol.md, section 5).
+pub fn parse_page(value: &Value) -> Result<ReplayPage, CoorError> {
+    let messages = match value.get("messages") {
+        Some(Value::Array(list)) => list.clone(),
+        _ => return Err(CoorError::Protocol("the replay answer has no 'messages' list".into())),
+    };
+    // The field is always there (0 for an empty log). A guess of 0 for
+    // a missing field would make a first run print the whole log.
+    let last_seq = value
+        .get("last_seq")
+        .and_then(Value::as_u64)
+        .filter(|seq| *seq <= MAX_SEQ)
+        .ok_or_else(|| {
+            CoorError::Protocol("the replay answer has no whole number 'last_seq'".into())
+        })?;
+    let gap = value.get("gap").and_then(|gap| {
+        Some((gap.get("from")?.as_u64()?, gap.get("to")?.as_u64()?))
+    });
+    Ok(ReplayPage {
+        messages,
+        last_seq,
+        gap,
+    })
+}
+
+/// Turn an error answer into `CoorError::Refused`. The broker text is
+/// scrubbed of the token before it is kept.
+pub fn refusal(status: u16, body: &str, token: &Token) -> CoorError {
+    let parsed: Option<Value> = serde_json::from_str(body).ok();
+    let error = parsed.as_ref().and_then(|v| v.get("error"));
+    let field = |key: &str| {
+        error
+            .and_then(|e| e.get(key))
+            .and_then(Value::as_str)
+            .map(|text| token.scrub(text))
+    };
+    CoorError::Refused {
+        status,
+        code: field("code").unwrap_or_else(|| "unknown".into()),
+        message: field("message").unwrap_or_else(|| "no error text in the answer".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refusal_reads_the_protocol_error_form() {
+        let token = Token::new("secret-value-1").unwrap();
+        let err = refusal(
+            401,
+            r#"{"error":{"code":"unauthorized","message":"bad token secret-value-1"}}"#,
+            &token,
+        );
+        assert_eq!(
+            err,
+            CoorError::Refused {
+                status: 401,
+                code: "unauthorized".into(),
+                message: "bad token <token>".into()
+            }
+        );
+        assert!(!err.to_string().contains("secret-value-1"));
+    }
+
+    #[test]
+    fn a_replay_answer_without_last_seq_is_bad_broker_data() {
+        let page = parse_page(&json!({"messages": [], "first_seq": 1, "last_seq": 0})).unwrap();
+        assert_eq!((page.last_seq, page.messages.len(), page.gap), (0, 0, None));
+        let page = parse_page(&json!({"messages": [{"seq": 9}], "last_seq": 9, "gap": {"from": 1, "to": 8}})).unwrap();
+        assert_eq!((page.last_seq, page.gap), (9, Some((1, 8))));
+        for bad in [
+            json!({"messages": []}),
+            json!({"messages": [], "last_seq": null}),
+            json!({"messages": [], "last_seq": "4"}),
+            json!({"messages": [], "last_seq": -1}),
+            json!({"messages": [], "last_seq": 9_007_199_254_740_992u64}),
+            json!({"last_seq": 4}),
+        ] {
+            let err = parse_page(&bad).unwrap_err();
+            assert!(matches!(err, CoorError::Protocol(_)), "{bad}: {err:?}");
+        }
+    }
+
+    #[test]
+    fn refusal_of_a_body_that_is_not_json() {
+        let token = Token::new("t").unwrap();
+        let err = refusal(502, "<html>bad gateway</html>", &token);
+        assert!(matches!(err, CoorError::Refused { status: 502, ref code, .. } if code == "unknown"));
+        assert!(err.is_transient());
+    }
+}
