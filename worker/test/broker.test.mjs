@@ -156,8 +156,8 @@ test("bad input is refused cleanly and stores nothing", async () => {
   await refused(mf.dispatchFetch(`${base}/messages`, { method: "DELETE", headers: auth() }), 405, "method_not_allowed", "DELETE");
   await refused(mf.dispatchFetch(`${base}/nothing`, { headers: auth() }), 404, "not_found", "unknown resource");
   await refused(mf.dispatchFetch(`${base}/messages/1`, { headers: auth() }), 404, "not_found", "extra segment");
-  await refused(mf.dispatchFetch(`${base}/leases`, { headers: auth() }), 501, "not_implemented", "leases");
-  await refused(mf.dispatchFetch(`${base}/heartbeat`, { method: "POST", headers: auth() }), 501, "not_implemented", "heartbeat");
+  // The lease and heartbeat routes have their tests in leases.test.mjs.
+  await refused(mf.dispatchFetch(`${base}/leases/a/b`, { method: "DELETE", headers: auth() }), 400, "bad_request", "lease key with a raw /");
   assert.deepEqual((await replay(mf, "", { base })).body, { messages: [], first_seq: 1, last_seq: 0 });
   // The broker still works after all the refusals.
   assert.equal((await send(mf, { body: "ok" }, { base })).status, 201);
@@ -206,7 +206,8 @@ test("bad stream frames get an error frame and the socket stays usable", async (
   reader.ws.send('{"op":"heartbeat"}');
   await reader.until((frames) => frames.length === bad.length + 4, "error frames");
   const codes = reader.frames.map((frame) => frame.error?.code);
-  assert.deepEqual(codes, [...bad.map(() => "bad_request"), "bad_request", "too_large", "too_large", "not_implemented"]);
+  assert.deepEqual(codes, [...bad.map(() => "bad_request"), "bad_request", "too_large", "too_large", undefined]);
+  assert.deepEqual({ ...reader.frames.at(-1), now: "" }, { op: "heartbeat", leases: [], now: "" }, "a heartbeat needs no subscribe");
   assert.equal(reader.messages().length, 0, "a reader that did not subscribe gets no message");
   reader.ws.send('{"op":"subscribe","after":0}');
   await reader.until(() => reader.messages().length === 1, "the message after a good subscribe");

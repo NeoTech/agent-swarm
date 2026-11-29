@@ -6,6 +6,9 @@ use std::fmt;
 pub const EXIT_USAGE: u8 = 2;
 /// Exit code for a failure at run time (network, broker, file).
 pub const EXIT_FAILURE: u8 = 1;
+/// Exit code of `coor lease` when the caller does not hold the lease: a
+/// different agent holds the key, or the lease of the caller is gone.
+pub const EXIT_NOT_HOLDER: u8 = 4;
 
 /// Each way a coor command can fail. No variant holds a secret.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +29,8 @@ pub enum CoorError {
     Protocol(String),
     /// A local file or the output stream failed.
     Io(String),
+    /// The caller does not hold the lease (docs/protocol.md, section 7).
+    NotHolder(String),
     /// The broker sent a message of a protocol that this build does not
     /// read. Only a newer coor can read it, so the monitor stops.
     Version(String),
@@ -39,6 +44,7 @@ impl CoorError {
     pub fn exit_code(&self) -> u8 {
         match self {
             CoorError::Usage(_) | CoorError::Config(_) => EXIT_USAGE,
+            CoorError::NotHolder(_) => EXIT_NOT_HOLDER,
             _ => EXIT_FAILURE,
         }
     }
@@ -51,7 +57,7 @@ impl CoorError {
                 *status == 429 || (*status >= 500 && *status != 501)
             }
             CoorError::Unconfirmed { .. } => true,
-            CoorError::Usage(_) | CoorError::Config(_) | CoorError::Io(_) | CoorError::Version(_) => false,
+            CoorError::Usage(_) | CoorError::Config(_) | CoorError::Io(_) | CoorError::Version(_) | CoorError::NotHolder(_) => false,
         }
     }
 }
@@ -59,7 +65,7 @@ impl CoorError {
 impl fmt::Display for CoorError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let text = match self {
-            CoorError::Usage(m) | CoorError::Config(m) | CoorError::Io(m) | CoorError::Version(m) => m.clone(),
+            CoorError::Usage(m) | CoorError::Config(m) | CoorError::Io(m) | CoorError::Version(m) | CoorError::NotHolder(m) => m.clone(),
             // The retry key comes first: the 300-character limit of the
             // line can cut the cause, but not the key.
             CoorError::Unconfirmed { nonce, cause } => format!(
@@ -114,6 +120,8 @@ mod tests {
         assert!(!refused(401).is_transient());
         assert!(CoorError::Transport("x".into()).is_transient());
         assert!(!CoorError::Io("x".into()).is_transient());
+        assert_eq!(CoorError::NotHolder("x".into()).exit_code(), 4);
+        assert!(!CoorError::NotHolder("x".into()).is_transient());
         let version = CoorError::Version("x".into());
         assert_eq!(version.exit_code(), 1);
         assert!(!version.is_transient(), "a new attempt cannot read a newer protocol");

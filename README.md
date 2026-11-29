@@ -36,6 +36,23 @@ coor monitor                                   # one JSON line for each message
 coor monitor --once                            # exit after the first new message
 ```
 
+Leases (one holder for each key; the broker clock sets the expiry):
+
+```bash
+coor lease take 1422 --modules crates/post,docs   # exit 0 = you hold issue:1422; exit 4 = a different agent holds it
+coor lease take review --pr 4410                  # the review lock: one review at a time
+coor lease take file:CHANGELOG.md                 # a hot file
+coor lease renew                                  # one heartbeat for each lease that you hold
+coor lease release 1422
+coor lease list
+```
+
+A lease expires 15 minutes after its last heartbeat. `coor monitor` sends a
+heartbeat each 5 minutes, so an agent with a running monitor keeps its
+leases. If the agent stops, its leases expire with no manual step. A module
+overlap with the lease of a different agent gives a warning line, not a
+refusal.
+
 `coor monitor` keeps its position in `~/.coor/cursor-<owner>.<repo>`. After a
 restart it continues after the last printed message. A flag (`--worker-url`,
 `--channel`, `--agent-id`, `--home`) or an environment variable

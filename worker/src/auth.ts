@@ -1,6 +1,6 @@
 // Caller identity at the edge: reads the Bearer token of docs/protocol.md (section 1); HTTP Bearer scheme per RFC 6750. The signed token is NeoTech/agent-swarm#6.
 
-import { type Result, refuse } from "./protocol.js";
+import { BROKER_AGENT, type Result, refuse } from "./protocol.js";
 import { isAgentId } from "./validate.js";
 
 /** The value of the variable COOR_DEV_AUTH that permits the local test identity. */
@@ -36,7 +36,8 @@ export function authenticate(request: Request, devAuth: string | undefined, host
     return refuse(401, "unauthorized", "bad token");
   }
   const agent = token.slice(DEV_PREFIX.length);
-  if (!isAgentId(agent)) {
+  // The agent id of the broker is reserved: no caller can send as the broker.
+  if (!isAgentId(agent) || agent === BROKER_AGENT) {
     return refuse(401, "unauthorized", "bad token");
   }
   return { ok: true, value: { agent } };

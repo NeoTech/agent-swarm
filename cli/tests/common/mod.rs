@@ -1,6 +1,7 @@
-//! A local mock broker for the CLI tests: the routes of docs/protocol.md (sections 1, 5, 6, 8 and 11) on 127.0.0.1, with no network and no real account.
+//! A local mock broker for the CLI tests: the routes of docs/protocol.md (sections 1, 5 to 8 and 11) on 127.0.0.1, with no network and no real account.
 #![allow(dead_code)]
 
+pub mod leases;
 pub mod run;
 
 use std::collections::{HashMap, HashSet};
@@ -44,6 +45,10 @@ pub struct State {
     pub first_kept: AtomicU64,
     /// Text frames that the next stream sends as they are.
     pub raw_frames: Mutex<Vec<String>>,
+    /// The lease table of the lease routes.
+    pub leases: leases::Leases,
+    /// More tokens, each with its agent id (see `Broker::agent_home`).
+    pub agents: Mutex<HashMap<String, String>>,
     stop: AtomicBool,
 }
 
@@ -122,6 +127,15 @@ impl Broker {
         self.state.subscribes.lock().unwrap().clone()
     }
 
+    /// A settings folder for one more agent, with a token of its own.
+    pub fn agent_home(&self, agent_id: &str) -> PathBuf {
+        let token = format!("{}-{agent_id}", self.token());
+        self.state.agents.lock().unwrap().insert(token.clone(), agent_id.to_string());
+        let home = self.home(agent_id);
+        write_credentials(&home, &format!("token = \"{token}\"\n"), 0o600);
+        home
+    }
+
     /// Make a settings folder for this broker: config.toml and credentials (0600).
     pub fn home(&self, agent_id: &str) -> PathBuf {
         let home = std::env::temp_dir().join(format!("coor-test-{}", unique()));
@@ -185,7 +199,7 @@ fn answer(stream: &mut TcpStream, status: u16, body: &Value) {
     );
 }
 
-fn error_body(code: &str, message: &str) -> Value {
+pub fn error_body(code: &str, message: &str) -> Value {
     json!({"error": {"code": code, "message": message}})
 }
 
@@ -219,7 +233,13 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     let mut parts = request_line.split(' ');
     let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    let authorized = headers.get("authorization") == Some(&format!("Bearer {}", state.token));
+    let bearer = headers.get("authorization").and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
+    let caller = if bearer == state.token {
+        Some(leases::DEFAULT_AGENT.to_string())
+    } else {
+        state.agents.lock().unwrap().get(bearer).cloned()
+    };
+    let authorized = caller.is_some();
     let base = format!("/v1/channels/{CHANNEL}");
 
     if path == format!("{base}/stream") && headers.contains_key("upgrade") {
@@ -236,6 +256,15 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     }
     if !authorized {
         return answer(&mut stream, 401, &error_body("unauthorized", "no valid token"));
+    }
+    let rest = path.strip_prefix(base.as_str()).unwrap_or("");
+    if rest.starts_with("/leases") || rest == "/heartbeat" {
+        let agent = caller.unwrap_or_default();
+        let (status, value) = leases::handle(state, &agent, method, rest, &body);
+        if state.leases.loses_answer(&state.drop_posts, method) {
+            return; // done, but the caller gets no answer
+        }
+        return answer(&mut stream, status, &value);
     }
     if path != format!("{base}/messages") {
         return answer(&mut stream, 404, &error_body("not_found", "unknown route"));

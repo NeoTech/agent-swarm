@@ -1,0 +1,138 @@
+// Lease input rules: keys, kinds, module paths and the overlap test of docs/protocol.md (sections 7 and 9); design from NeoTech/agent-swarm#11 (Research 4/7).
+
+import { LEASE_KINDS, type LeaseKind, MAX_MODULES, MAX_PATH_CHARS, type Result, refuse } from "./protocol.js";
+import { isWellFormed, parseObject } from "./validate.js";
+
+const ISSUE_KEY_RE = /^issue:[1-9][0-9]{0,9}$/;
+const FILE_PREFIX = "file:";
+/** The largest pull request number: 10 digits, as an issue number. */
+const MAX_PR = 9_999_999_999;
+const TAKE_FIELDS = new Set(["key", "kind", "modules", "pr"]);
+
+export type KeyFamily = "issue" | "review" | "file";
+
+/** A validated take request of a client. */
+export interface TakeInput {
+  key: string;
+  kind: LeaseKind;
+  /** Sorted, with no repeat. Only an `issue:` lease has modules. */
+  modules: string[];
+  /** Only the review lock has a pull request number. */
+  pr: number | null;
+}
+
+/**
+ * True for a path relative to the repository root in its one normal form:
+ * parts divided by `/`, no empty part, no `.` or `..` part, no `\`, no
+ * control character. One form for each path means that two keys or two
+ * modules cannot name the same file with different text.
+ */
+export function isRepoPath(path: string): boolean {
+  if (path.length === 0 || path.length > MAX_PATH_CHARS || !isWellFormed(path)) return false;
+  for (let i = 0; i < path.length; i++) {
+    const unit = path.charCodeAt(i);
+    if (unit < 0x20 || (unit >= 0x7f && unit <= 0x9f) || unit === 0x5c) return false;
+  }
+  return path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+}
+
+/** The family of a lease key, or null for a bad key. */
+export function keyFamily(key: string): KeyFamily | null {
+  if (key === "review") return "review";
+  if (ISSUE_KEY_RE.test(key)) return "issue";
+  if (key.startsWith(FILE_PREFIX) && isRepoPath(key.slice(FILE_PREFIX.length))) return "file";
+  return null;
+}
+
+/** True if one path is the other, or a folder that holds the other. `crates/post` does not overlap `crates/postfix`. */
+export function pathsOverlap(a: string, b: string): boolean {
+  if (a === b) return true;
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  return long.startsWith(`${short}/`);
+}
+
+/** The paths of `mine` that overlap a path of `theirs`. */
+export function overlappingModules(mine: readonly string[], theirs: readonly string[]): string[] {
+  return mine.filter((path) => theirs.some((other) => pathsOverlap(path, other)));
+}
+
+function parseModules(value: unknown): Result<string[]> {
+  if (value === undefined) return { ok: true, value: [] };
+  if (!Array.isArray(value)) return refuse(400, "bad_request", 'the field "modules" must be a list of paths');
+  if (value.length > MAX_MODULES) {
+    return refuse(413, "too_large", `a lease has at most ${MAX_MODULES} modules`);
+  }
+  const paths = new Set<string>();
+  for (const item of value as unknown[]) {
+    if (typeof item !== "string" || !isRepoPath(item)) {
+      return refuse(
+        400,
+        "bad_request",
+        `a module must be a path relative to the repository root: 1 to ${MAX_PATH_CHARS} characters, parts divided by "/", no "." or ".." part`,
+      );
+    }
+    paths.add(item);
+  }
+  return { ok: true, value: [...paths].sort() };
+}
+
+/** Validate the JSON text of `POST .../leases`. It never throws. */
+export function parseTakeBody(text: string): Result<TakeInput> {
+  const object = parseObject(text);
+  if (!object.ok) return object;
+  const input = object.value;
+  for (const name of Object.keys(input)) {
+    if (!TAKE_FIELDS.has(name)) return refuse(400, "bad_request", "the request has an unknown field");
+  }
+  const key = input["key"];
+  const family = typeof key === "string" ? keyFamily(key) : null;
+  if (typeof key !== "string" || family === null) {
+    return refuse(400, "bad_request", 'the field "key" must be "issue:<N>", "review" or "file:<path>"');
+  }
+  const kind = LEASE_KINDS.find((known) => known === input["kind"]);
+  if (kind === undefined) {
+    return refuse(400, "bad_request", 'the field "kind" must be "work", "research", "review" or "file"');
+  }
+  const fits =
+    family === "issue" ? kind === "work" || kind === "research" : family === "review" ? kind === "review" : kind === "file";
+  if (!fits) {
+    return refuse(400, "bad_request", "the kind does not fit the key: issue:<N> is work or research, review is review, file:<path> is file");
+  }
+  const modules = parseModules(input["modules"]);
+  if (!modules.ok) return modules;
+  if (family !== "issue" && modules.value.length > 0) {
+    return refuse(400, "bad_request", "only an issue lease has modules");
+  }
+  const pr = input["pr"];
+  if (family === "review") {
+    if (typeof pr !== "number" || !Number.isSafeInteger(pr) || pr < 1 || pr > MAX_PR) {
+      return refuse(400, "bad_request", 'the review lock needs "pr": the number of the pull request');
+    }
+    return { ok: true, value: { key, kind, modules: [], pr } };
+  }
+  if (pr !== undefined) return refuse(400, "bad_request", 'only the review lock has "pr"');
+  return { ok: true, value: { key, kind, modules: modules.value, pr: null } };
+}
+
+/** Validate the body of `POST .../heartbeat`: nothing, or an empty JSON object. It never throws. */
+export function parseHeartbeatBody(text: string): Result<null> {
+  if (text.trim() === "") return { ok: true, value: null };
+  const object = parseObject(text);
+  if (!object.ok) return object;
+  if (Object.keys(object.value).length > 0) return refuse(400, "bad_request", "the heartbeat body must be {}");
+  return { ok: true, value: null };
+}
+
+/** Decode and validate the key of `DELETE .../leases/<key>`. `segments` are the path parts after `leases`. */
+export function parseKeyPath(segments: readonly string[]): Result<string> {
+  const bad = refuse(400, "bad_request", "the lease key in the path is not valid: URL-encode the key");
+  // A `/` of a file key must be `%2F`, so the key is exactly one path part.
+  if (segments.length !== 1) return bad;
+  let key: string;
+  try {
+    key = decodeURIComponent(segments[0] ?? "");
+  } catch {
+    return bad;
+  }
+  return keyFamily(key) === null ? bad : { ok: true, value: key };
+}
