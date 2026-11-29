@@ -1,4 +1,6 @@
 //! `coor send` against the local mock broker: stored answer, retry key, clean errors, credentials file mode; behaviour from NeoTech/agent-swarm#3 and docs/protocol.md (sections 4, 6 and 11).
+// Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
 
