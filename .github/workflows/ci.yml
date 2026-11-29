@@ -97,6 +97,6 @@ jobs:
         run: npm test
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
-          tool: cargo-deny
+          tool: cargo-deny,cargo-audit
       - name: scripts/lint.sh
         run: scripts/lint.sh

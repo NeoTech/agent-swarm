@@ -35,12 +35,24 @@ fn agent() -> ureq::Agent {
 /// Check the public health route without sending a credential.
 pub fn health(endpoint: &Endpoint) -> Result<Value, CoorError> {
     let transport = |_| CoorError::Transport("cannot read the broker health response".into());
-    let mut answer = agent().get(endpoint.health_url()).call().map_err(transport)?;
+    let mut answer = agent()
+        .get(endpoint.health_url())
+        .call()
+        .map_err(transport)?;
     if answer.status() != 200 {
-        return Err(CoorError::Transport(format!("broker health returned HTTP {}", answer.status().as_u16())));
+        return Err(CoorError::Transport(format!(
+            "broker health returned HTTP {}",
+            answer.status().as_u16()
+        )));
     }
-    let text = answer.body_mut().with_config().limit(8192).read_to_string().map_err(transport)?;
-    serde_json::from_str(&text).map_err(|_| CoorError::Protocol("the health response is not JSON".into()))
+    let text = answer
+        .body_mut()
+        .with_config()
+        .limit(8192)
+        .read_to_string()
+        .map_err(transport)?;
+    serde_json::from_str(&text)
+        .map_err(|_| CoorError::Protocol("the health response is not JSON".into()))
 }
 
 /// One page of the log from the replay route.

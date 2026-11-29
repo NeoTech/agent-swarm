@@ -15,8 +15,10 @@ use coor::pick_rules::PickRules;
 use coor::send::SendOptions;
 use coor::skill::{Installed, SkillAction};
 use coor::token_args::{self, TokenAction};
-use coor::{args, credentials, doctor, install, lease, monitor, next, next_args, send, settings, skill, token};
-
+use coor::{
+    args, credentials, doctor, install, lease, monitor, next, next_args, send, settings, skill,
+    token,
+};
 
 fn env(key: &str) -> Option<String> {
     std::env::var(key).ok()

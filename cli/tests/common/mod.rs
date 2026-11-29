@@ -273,9 +273,13 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
         return;
     }
     if path == "/health" && method == "GET" && !headers.contains_key("authorization") {
-        return answer(&mut stream, 200, &json!({
-            "ok": true, "service": "coor", "protocol": state.health_protocol.load(Ordering::SeqCst),
-        }));
+        return answer(
+            &mut stream,
+            200,
+            &json!({
+                "ok": true, "service": "coor", "protocol": state.health_protocol.load(Ordering::SeqCst),
+            }),
+        );
     }
     if !authorized {
         return answer(

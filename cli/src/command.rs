@@ -10,7 +10,7 @@ pub enum Command {
     /// `coor --version` or `coor version`.
     Version,
     /// A subcommand with its arguments. `main` runs each subcommand: monitor, send,
-    /// lease, install, admin, skill, token and next.
+    /// lease, install, admin, skill, token, next and doctor.
     Sub { name: Subcommand, args: Vec<String> },
 }
 
@@ -30,7 +30,7 @@ pub enum Subcommand {
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 8] = [
+    pub const ALL: [Subcommand; 9] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
