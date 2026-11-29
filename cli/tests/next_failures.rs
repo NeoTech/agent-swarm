@@ -1,6 +1,8 @@
 //! `coor next` failure paths: a down broker, bad input and the GitHub CLI fallback; behaviour from NeoTech/agent-swarm#9 and docs/protocol.md (section 14).
 // Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+// The last test uses a fake GitHub CLI (a shell script) and runs on Unix only.
+#![cfg_attr(not(unix), allow(unused_imports, dead_code))]
 
 mod common;
 
