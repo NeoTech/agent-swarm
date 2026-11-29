@@ -1,0 +1,107 @@
+# Proposed tag workflow for NeoTech/agent-swarm#23.
+# GitHub Actions hosted runners, artifact attestations and Releases API.
+# Move to .github/workflows/release.yml after the maintainer approves the trigger.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            extension: .exe
+    env:
+      TARGET: ${{ matrix.target }}
+      EXTENSION: ${{ matrix.extension }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check tag
+        shell: bash
+        run: '[[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]'
+      - name: Build CLI
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          cargo +stable build --locked --release -p coor --target "$TARGET"
+          binary="target/$TARGET/release/coor$EXTENSION"
+          [[ "$("$binary" --version)" == "coor ${TAG#v} (protocol "* ]]
+          mkdir release
+          cp "$binary" "release/coor-$TAG-$TARGET$EXTENSION"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - name: Build Worker
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        working-directory: worker
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const built = JSON.parse(readFileSync("dist/version.json", "utf8"));
+            if (built.version !== process.env.TAG.slice(1)) process.exit(1);
+          '
+          tar -czf "../release/coor-worker-$TAG.tar.gz" -C dist .
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: release/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-${{ matrix.target }}
+          path: release/
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+      - name: Write checksums
+        shell: bash
+        run: |
+          cp LICENSE NOTICE release/
+          cd release
+          sha256sum coor-* LICENSE NOTICE > SHA256SUMS
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --verify-tag --draft --generate-notes --title "$TAG" release/*

@@ -167,7 +167,7 @@ Example:
     without `op` is a message envelope (section 4). A frame with `op` is a
     control frame.
   - The broker answers a good subscribe with
-    `{"op": "subscribed", "after": <seq>, "first_seq": <n>, "last_seq": <n>}`
+    `{"op": "subscribed", "protocol": 1, "version": "<build>", "after": <seq>, "first_seq": <n>, "last_seq": <n>}`
     before the first message. This frame has `gap` as the replay answer has.
   - The broker answers a bad frame with
     `{"op": "error", "error": {"code": "<code>", "message": "<text>"}}`. The
@@ -437,6 +437,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | HTTP | Code | Cause |
 | --- | --- | --- |
 | 400 | `bad_request` | malformed JSON, unknown or broker-only field, bad value, a text with the form of a token, a forced release by a coordinator with no reason |
+| 400 | `unsupported_protocol` | the channel route does not support the `Coor-Protocol` header value |
 | 400 | `bad_channel` | bad channel name |
 | 401 | `unauthorized` | no token, bad token, revoked token, expired token |
 | 403 | `forbidden` | the token role does not permit the request |
@@ -456,11 +457,20 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 
 ## 12. Versioning
 
-- The envelope field `v` and `/health` give the protocol version.
+- The envelope field `v`, `/health`, and the `subscribed` frame give the
+  protocol version. Health and the frame also give the Worker build version.
+- The CLI checks public health before a send or a monitor connection.
+  It stops with exit code 1 if the protocol is incompatible. The monitor
+  also checks the protocol in the subscription answer when present.
+- The CLI sends `Coor-Protocol: 1` on channel requests. The Worker checks
+  the header before it processes the request. A v1 client can omit it.
 - A change that an old reader can ignore (a new optional field, a new event
   name) keeps the version.
 - Each other change increments the version and adds a new path prefix
-  (`/v2/`). The broker serves the old prefix until the CLI releases move.
+  (`/v2/`). Keep the old prefix for one minor release. During that
+  release, keep the old protocol in the public health `protocol` field
+  for legacy CLIs. Advertise both protocol numbers in the optional
+  `protocols` array so newer CLIs can check for their protocol.
 
 ## 13. Tokens, roles and limits
 

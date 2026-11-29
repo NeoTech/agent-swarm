@@ -11,6 +11,7 @@ import {
   MAX_REPLAY_LIMIT,
   MAX_STREAM_BACKLOG,
   RETENTION_MS,
+  PROTOCOL_VERSION,
   type Refusal,
   errorResponse,
   refusalResponse,
@@ -18,6 +19,7 @@ import {
 import { type Caller, permits } from "./token_rules.js";
 import { TokenTable } from "./token_table.js";
 import { parseClientFrame, parseReplayQuery } from "./validate.js";
+import { BUILD_VERSION } from "./version.js";
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : "unknown error";
@@ -245,6 +247,8 @@ export class Channel implements DurableObject {
     }
     const subscribed: Record<string, unknown> = {
       op: "subscribed",
+      protocol: PROTOCOL_VERSION,
+      version: BUILD_VERSION,
       after,
       first_seq: head.first_seq,
       last_seq: head.last_seq,

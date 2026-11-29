@@ -58,15 +58,21 @@ pub fn read(dir: &Path) -> Result<Option<String>, CoorError> {
 /// Compare the version of the Worker build with `ours`. A different version
 /// is refused unless `force`: the Worker would record a version that its
 /// modules do not have.
-pub fn check(dir: &Path, ours: &str, force: bool, diag: &mut dyn Write) -> Result<(), CoorError> {
-    match read(dir)? {
-        Some(built) if built == ours => Ok(()),
-        Some(built) if force => say(
+pub fn check(
+    dir: &Path,
+    ours: &str,
+    force: bool,
+    diag: &mut dyn Write,
+) -> Result<Option<String>, CoorError> {
+    let built = read(dir)?;
+    match built.as_deref() {
+        Some(version) if version == ours => {}
+        Some(version) if force => say(
             diag,
-            &format!("note: the Worker build has the version {built}, and this coor has the version {ours}; --force deploys it"),
-        ),
-        Some(built) => Err(CoorError::Config(format!(
-            "the Worker build has the version {built}, and this coor has the version {ours}. Build the two from the same commit ('npm run build' in worker/ and 'cargo build -p coor'), or use --force"
+            &format!("note: the Worker build has the version {version}, and this coor has the version {ours}; --force deploys it"),
+        )?,
+        Some(version) => return Err(CoorError::Config(format!(
+            "the Worker build has the version {version}, and this coor has the version {ours}. Build the two from the same commit ('npm run build' in worker/ and 'cargo build -p coor'), or use --force"
         ))),
         None => say(
             diag,
@@ -74,8 +80,9 @@ pub fn check(dir: &Path, ours: &str, force: bool, diag: &mut dyn Write) -> Resul
                 "note: {} has no {VERSION_FILE}; the version of the Worker modules is not compared with this coor",
                 dir.display()
             ),
-        ),
+        )?,
     }
+    Ok(built)
 }
 
 #[cfg(test)]

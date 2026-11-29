@@ -30,3 +30,6 @@ On failure, the command stops at the first failed check. It gives a
 diagnostic on standard error for check failures. A broker built before
 the identity route can pass the protocol check and return HTTP 404 for
 the role check. Update the broker if that occurs.
+
+If the broker build version differs from the CLI version, `coor doctor`
+writes a warning to stderr. The protocol check still determines compatibility.

@@ -33,14 +33,17 @@ const DEPLOYED_AT_FORM = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
  */
 function health(env: Env): Response {
   const deployedAt = env.COOR_DEPLOYED_AT;
-  return Response.json({
-    ok: true,
-    service: "coor",
-    protocol: PROTOCOL_VERSION,
-    version: BUILD_VERSION,
-    commit: BUILD_COMMIT,
-    deployed_at: typeof deployedAt === "string" && DEPLOYED_AT_FORM.test(deployedAt) ? deployedAt : null,
-  });
+  return Response.json(
+    {
+      ok: true,
+      service: "coor",
+      protocol: PROTOCOL_VERSION,
+      version: BUILD_VERSION,
+      commit: BUILD_COMMIT,
+      deployed_at: typeof deployedAt === "string" && DEPLOYED_AT_FORM.test(deployedAt) ? deployedAt : null,
+    },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 /** The one refusal for a client text with the form of a token (decision 6.10). The answer does not repeat the text. */
@@ -145,6 +148,10 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   if (!url.pathname.startsWith(CHANNEL_PREFIX)) {
     return errorResponse(404, "not_found", "unknown route");
+  }
+  const protocol = request.headers.get("Coor-Protocol");
+  if (protocol !== null && protocol !== String(PROTOCOL_VERSION)) {
+    return errorResponse(400, "unsupported_protocol", "the broker does not support the requested protocol");
   }
   const parts = url.pathname.slice(CHANNEL_PREFIX.length).split("/");
   const channel = parseChannel(parts[0] ?? "", parts[1] ?? "");

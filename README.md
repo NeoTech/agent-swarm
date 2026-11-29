@@ -31,6 +31,9 @@ cargo-deny` and `cargo install --locked cargo-audit`. The dependency
 [update policy](docs/dependencies.md) gives the audit steps. The lint
 decisions are in `docs/decisions/32-linters.md`.
 
+Build a release CLI with `cargo build --release --locked -p coor`. See the
+[release guide](docs/release.md) for release steps and upgrades.
+
 ## Use the CLI
 
 For Cloudflare setup, token rotation and teardown, see the
