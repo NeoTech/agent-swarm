@@ -1,0 +1,183 @@
+//! Worker address parsing and the route URLs of docs/protocol.md ("Transport"); URI syntax from RFC 3986.
+
+use std::net::IpAddr;
+
+use tungstenite::http::Uri;
+
+use crate::channel::Channel;
+use crate::error::CoorError;
+
+/// A validated broker address, for example `https://coor.example.workers.dev`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Endpoint {
+    tls: bool,
+    /// Host for the TCP connection and the TLS name (no brackets).
+    host: String,
+    port: u16,
+    /// `host[:port]` as it goes into a URL (an IPv6 address has brackets).
+    authority: String,
+    /// Path prefix without a trailing `/`. Empty for the root.
+    prefix: String,
+}
+
+fn bad(text: &str) -> CoorError {
+    CoorError::Config(format!("bad worker_url: {text}"))
+}
+
+impl Endpoint {
+    /// Parse a Worker address. `https://` is the rule. `http://` is permitted
+    /// only for a loopback host, because the token would go in clear text.
+    pub fn parse(url: &str) -> Result<Endpoint, CoorError> {
+        let url = url.trim();
+        if url.is_empty() {
+            return Err(bad("the address is empty"));
+        }
+        let uri: Uri = url
+            .parse()
+            .map_err(|_| bad("it is not a URL of the form https://host[:port]"))?;
+        let tls = match uri.scheme_str() {
+            Some("https") => true,
+            Some("http") => false,
+            _ => return Err(bad("the scheme must be https (http only for localhost)")),
+        };
+        let authority = uri
+            .authority()
+            .ok_or_else(|| bad("the address has no host"))?
+            .as_str();
+        if authority.contains('@') {
+            return Err(bad(
+                "a user or password in the address is not permitted; the token goes in the credentials file",
+            ));
+        }
+        let host = uri
+            .host()
+            .map(|h| h.trim_start_matches('[').trim_end_matches(']').to_string())
+            .filter(|h| !h.is_empty())
+            .ok_or_else(|| bad("the address has no host"))?;
+        if uri.query().is_some() || url.contains('#') {
+            return Err(bad("a query or a fragment is not permitted"));
+        }
+        if !tls && !is_loopback(&host) {
+            return Err(bad(
+                "http is permitted only for localhost; use https so that the token is not sent in clear text",
+            ));
+        }
+        let port = uri.port_u16().unwrap_or(if tls { 443 } else { 80 });
+        if port == 0 {
+            return Err(bad("the port must not be 0"));
+        }
+        let prefix = uri.path().trim_end_matches('/').to_string();
+        Ok(Endpoint {
+            tls,
+            host,
+            port,
+            authority: authority.to_string(),
+            prefix,
+        })
+    }
+
+    /// True for `https`.
+    pub fn tls(&self) -> bool {
+        self.tls
+    }
+
+    /// The host name or address for the TCP connection.
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    /// The TCP port.
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    fn route(&self, scheme: &str, channel: &Channel, tail: &str) -> String {
+        format!(
+            "{scheme}://{}{}/v1/channels/{}/{tail}",
+            self.authority,
+            self.prefix,
+            channel.as_str()
+        )
+    }
+
+    /// The URL of an HTTPS route of the channel, for example `messages`.
+    pub fn http_url(&self, channel: &Channel, tail: &str) -> String {
+        self.route(if self.tls { "https" } else { "http" }, channel, tail)
+    }
+
+    /// The WebSocket URL of the channel stream.
+    pub fn stream_url(&self, channel: &Channel) -> String {
+        self.route(if self.tls { "wss" } else { "ws" }, channel, "stream")
+    }
+}
+
+fn is_loopback(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    host.parse::<IpAddr>().map(|ip| ip.is_loopback()).unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn channel() -> Channel {
+        Channel::parse("NeoTech/Camcraft").unwrap()
+    }
+
+    #[test]
+    fn https_address_gives_routes() {
+        let e = Endpoint::parse("https://coor.example.workers.dev/").unwrap();
+        assert!(e.tls());
+        assert_eq!(e.port(), 443);
+        assert_eq!(
+            e.http_url(&channel(), "messages"),
+            "https://coor.example.workers.dev/v1/channels/NeoTech/Camcraft/messages"
+        );
+        assert_eq!(
+            e.stream_url(&channel()),
+            "wss://coor.example.workers.dev/v1/channels/NeoTech/Camcraft/stream"
+        );
+    }
+
+    #[test]
+    fn prefix_and_port_are_kept() {
+        let e = Endpoint::parse("http://127.0.0.1:8787/coor/").unwrap();
+        assert!(!e.tls());
+        assert_eq!((e.host(), e.port()), ("127.0.0.1", 8787));
+        assert_eq!(
+            e.stream_url(&channel()),
+            "ws://127.0.0.1:8787/coor/v1/channels/NeoTech/Camcraft/stream"
+        );
+        let v6 = Endpoint::parse("http://[::1]:9000").unwrap();
+        assert_eq!(v6.host(), "::1");
+        assert!(v6.http_url(&channel(), "messages").starts_with("http://[::1]:9000/v1/"));
+    }
+
+    #[test]
+    fn refuses_bad_addresses() {
+        for url in [
+            "",
+            "coor.example.workers.dev",
+            "ftp://example.com",
+            "ws://example.com",
+            "https://",
+            "http://example.com",
+            "https://user:pw@example.com",
+            "https://example.com/?token=x",
+            "https://example.com/#x",
+            "https://exa mple.com",
+            "http://localhost:0",
+        ] {
+            let err = Endpoint::parse(url).unwrap_err();
+            assert!(matches!(err, CoorError::Config(_)), "{url}: {err:?}");
+        }
+    }
+
+    #[test]
+    fn error_text_does_not_repeat_the_address() {
+        let err = Endpoint::parse("https://user:hunter2@example.com").unwrap_err();
+        assert!(!err.to_string().contains("hunter2"));
+    }
+}

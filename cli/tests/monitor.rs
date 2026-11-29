@@ -1,0 +1,86 @@
+//! The `coor monitor` binary against the local mock broker: `--once`, the cursor file and a restart; behaviour from NeoTech/agent-swarm#3 and docs/protocol.md (section 5).
+
+mod common;
+
+use common::run::{coor, coor_command, finish};
+use common::{wait_for, write_credentials, Broker};
+
+const CURSOR: &str = "cursor-neotech.camcraft";
+
+#[test]
+fn once_prints_the_first_new_message_then_exits_and_writes_the_cursor() {
+    let broker = Broker::start();
+    broker.push("old-agent", "all", "old news 1");
+    broker.push("old-agent", "all", "old news 2");
+    let home = broker.home("m5-worker-2");
+    let child = coor_command(&home, &["monitor", "--once"]).spawn().unwrap();
+    // A first run starts at the newest message: it subscribes after 2.
+    wait_for("subscribe", || broker.subscribes() == vec![2]);
+    broker.push("m5-coordinator", "all", "main is green");
+    broker.push("m5-coordinator", "all", "a later message");
+    let run = finish(child);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(run.seqs(), vec![3], "one line, the first new message");
+    assert!(run.stdout.contains("main is green"));
+    assert_eq!(std::fs::read_to_string(home.join(CURSOR)).unwrap(), "3\n");
+    // The token is not in the output and not in a URL.
+    assert!(!run.stdout.contains(broker.token()) && !run.stderr.contains(broker.token()));
+    for line in broker.state.request_lines.lock().unwrap().iter() {
+        assert!(!line.contains(broker.token()), "{line}");
+    }
+}
+
+#[test]
+fn a_restart_continues_after_the_stored_sequence() {
+    let broker = Broker::start();
+    for n in 1..=4 {
+        broker.push("m5-coordinator", "all", &format!("message {n}"));
+    }
+    let home = broker.home("m5-worker-2");
+    std::fs::write(home.join(CURSOR), "2\n").unwrap();
+    let first = coor(&home, &["monitor", "--once"]);
+    assert_eq!(first.code, Some(0), "{}", first.stderr);
+    assert_eq!(first.seqs(), vec![3], "1 and 2 were read before the restart");
+    let second = coor(&home, &["monitor", "--once"]);
+    assert_eq!(second.seqs(), vec![4], "no loss and no repeat");
+    assert_eq!(broker.subscribes(), vec![2, 3]);
+    assert_eq!(std::fs::read_to_string(home.join(CURSOR)).unwrap(), "4\n");
+    // --from sets the position: 0 gives the whole log again.
+    let replay = coor(&home, &["monitor", "--once", "--from", "0"]);
+    assert_eq!(replay.seqs(), vec![1]);
+}
+
+#[test]
+fn a_refused_token_ends_the_monitor_with_one_line() {
+    let broker = Broker::start();
+    let home = broker.home("m5-worker-2");
+    write_credentials(&home, "token = \"wrong-token-value\"\n", 0o600);
+    let run = coor(&home, &["monitor"]);
+    assert_eq!(run.code, Some(1));
+    assert_eq!(run.stdout, "");
+    assert!(run.stderr.starts_with("coor monitor: the broker refused the request: HTTP 401 unauthorized"), "{}", run.stderr);
+    assert_eq!(run.stderr.lines().count(), 1);
+    assert!(!run.stderr.contains("wrong-token-value"));
+}
+
+#[test]
+fn a_damaged_cursor_file_is_refused() {
+    let broker = Broker::start();
+    let home = broker.home("m5-worker-2");
+    std::fs::write(home.join(CURSOR), "garbage").unwrap();
+    let run = coor(&home, &["monitor", "--once"]);
+    assert_eq!(run.code, Some(2));
+    assert!(run.stderr.contains("does not hold a sequence number"), "{}", run.stderr);
+    assert!(broker.state.request_lines.lock().unwrap().is_empty());
+}
+
+#[test]
+fn help_and_bad_options() {
+    let broker = Broker::start();
+    let home = broker.home("m5-worker-2");
+    let help = coor(&home, &["monitor", "--help"]);
+    assert_eq!(help.code, Some(0));
+    assert!(help.stdout.contains("--once") && help.stdout.contains("COOR_HOME"));
+    assert_eq!(coor(&home, &["monitor", "--bogus"]).code, Some(2));
+    assert_eq!(coor(&home, &["monitor", "extra"]).code, Some(2));
+}

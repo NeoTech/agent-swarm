@@ -1,0 +1,113 @@
+//! Error type and exit codes of the coor CLI; exit rule from NeoTech/agent-swarm#3 ("non-zero exit and one stderr line").
+
+use std::fmt;
+
+/// Exit code for a refused command line or a bad setting.
+pub const EXIT_USAGE: u8 = 2;
+/// Exit code for a failure at run time (network, broker, file).
+pub const EXIT_FAILURE: u8 = 1;
+
+/// Each way a coor command can fail. No variant holds a secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CoorError {
+    /// The command line was refused.
+    Usage(String),
+    /// A setting, the credentials file or the Worker address is bad.
+    Config(String),
+    /// The broker answered with an error (docs/protocol.md, "Errors").
+    Refused {
+        status: u16,
+        code: String,
+        message: String,
+    },
+    /// The connection failed or dropped.
+    Transport(String),
+    /// The broker sent data that the protocol does not permit.
+    Protocol(String),
+    /// A local file or the output stream failed.
+    Io(String),
+}
+
+impl CoorError {
+    /// The process exit code for this error.
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            CoorError::Usage(_) | CoorError::Config(_) => EXIT_USAGE,
+            _ => EXIT_FAILURE,
+        }
+    }
+
+    /// True when a later attempt can succeed (broker down, connection lost).
+    pub fn is_transient(&self) -> bool {
+        match self {
+            CoorError::Transport(_) | CoorError::Protocol(_) => true,
+            CoorError::Refused { status, .. } => {
+                *status == 429 || (*status >= 500 && *status != 501)
+            }
+            CoorError::Usage(_) | CoorError::Config(_) | CoorError::Io(_) => false,
+        }
+    }
+}
+
+impl fmt::Display for CoorError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = match self {
+            CoorError::Usage(m) | CoorError::Config(m) | CoorError::Io(m) => m.clone(),
+            CoorError::Transport(m) => format!("connection failed: {m}"),
+            CoorError::Protocol(m) => format!("bad broker data: {m}"),
+            CoorError::Refused {
+                status,
+                code,
+                message,
+            } => format!("the broker refused the request: HTTP {status} {code}: {message}"),
+        };
+        f.write_str(&one_line(&text))
+    }
+}
+
+impl std::error::Error for CoorError {}
+
+/// Make a text safe for one diagnostic line: no control character, at most
+/// 300 characters.
+pub fn one_line(text: &str) -> String {
+    let mut out: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(300)
+        .collect();
+    if text.chars().count() > 300 {
+        out.push_str("...");
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exit_codes_and_retry_classes() {
+        assert_eq!(CoorError::Usage("x".into()).exit_code(), 2);
+        assert_eq!(CoorError::Config("x".into()).exit_code(), 2);
+        assert_eq!(CoorError::Transport("x".into()).exit_code(), 1);
+        let refused = |status| CoorError::Refused {
+            status,
+            code: "c".into(),
+            message: "m".into(),
+        };
+        assert!(refused(500).is_transient());
+        assert!(refused(429).is_transient());
+        assert!(!refused(501).is_transient());
+        assert!(!refused(401).is_transient());
+        assert!(CoorError::Transport("x".into()).is_transient());
+        assert!(!CoorError::Io("x".into()).is_transient());
+    }
+
+    #[test]
+    fn display_is_one_line() {
+        let err = CoorError::Transport("a\nb\r\nc".into());
+        assert!(!err.to_string().contains('\n'));
+        let long = CoorError::Io("x".repeat(1000));
+        assert!(long.to_string().len() < 320);
+    }
+}
