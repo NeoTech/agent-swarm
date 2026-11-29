@@ -20,6 +20,10 @@ pub struct SendOptions {
     pub attempts: u32,
     /// The wait before the second attempt. Each later wait is two times longer.
     pub retry_wait: Duration,
+    /// The retry key of the caller (`--nonce`). `None` makes a new one. A
+    /// caller gives the key of a send that failed, to send that message
+    /// again with no duplicate.
+    pub nonce: Option<String>,
 }
 
 impl SendOptions {
@@ -30,12 +34,18 @@ impl SendOptions {
             message: message.to_string(),
             attempts: 3,
             retry_wait: Duration::from_millis(500),
+            nonce: None,
         }
     }
 }
 
-/// Check the address and the body before any network call.
+/// Check the address, the retry key and the body before any network call.
 pub fn check(options: &SendOptions) -> Result<(), CoorError> {
+    if options.nonce.as_deref().is_some_and(|nonce| !message::is_nonce(nonce)) {
+        return Err(CoorError::Usage(
+            "bad --nonce: use 8 to 64 characters of A-Z a-z 0-9 _ -".into(),
+        ));
+    }
     if !message::is_address(&options.to) {
         return Err(CoorError::Usage(
             "bad --to address: use all, group:<name> or an agent id".into(),
@@ -46,7 +56,9 @@ pub fn check(options: &SendOptions) -> Result<(), CoorError> {
 
 /// Send the message. On success the stored message goes to `out` as one
 /// line of JSON with its `seq`. `Ok` means: the broker has the message in
-/// its log.
+/// its log. After a failure that leaves the result unknown (no answer, a
+/// broker error), the error is `CoorError::Unconfirmed` with the retry key:
+/// the caller sends again with that key and gets no duplicate.
 pub fn run(
     settings: &Settings,
     token: &Token,
@@ -54,7 +66,13 @@ pub fn run(
     out: &mut dyn Write,
 ) -> Result<(), CoorError> {
     check(options)?;
-    let nonce = message::new_nonce().map_err(CoorError::Io)?;
+    let nonce = match &options.nonce {
+        Some(nonce) => nonce.clone(),
+        None => message::new_nonce().map_err(CoorError::Io)?,
+    };
+    // True after an attempt whose result is not known: the broker can
+    // have the message in its log.
+    let mut unknown = false;
     let client = Client::new(&settings.endpoint, &settings.channel, token);
     let mut wait = options.retry_wait;
     let mut attempt = 1;
@@ -70,13 +88,28 @@ pub fn run(
         match result {
             Ok(stored) => break stored,
             Err(err) if err.is_transient() && attempt < options.attempts => {
+                unknown = true;
                 std::thread::sleep(wait);
                 wait *= 2;
                 attempt += 1;
             }
+            Err(err) if unknown || err.is_transient() => {
+                return Err(CoorError::Unconfirmed {
+                    nonce,
+                    cause: err.to_string(),
+                })
+            }
             Err(err) => return Err(err),
         }
     };
+    // A retry key of the caller can be the key of a different message. Then
+    // the broker answers with that message and does not store this one.
+    let same = |key: &str, sent: &str| stored.get(key).and_then(|v| v.as_str()) == Some(sent);
+    if options.nonce.is_some() && !(same("to", &options.to) && same("body", &options.message)) {
+        return Err(CoorError::Usage(
+            "the broker has a different message with this --nonce and did not store this one; use the key only for the message that it came from".into(),
+        ));
+    }
     writeln!(out, "{stored}")
         .and_then(|()| out.flush())
         .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))
@@ -95,5 +128,10 @@ mod tests {
         let long = SendOptions::new("all", &"x".repeat(message::MAX_BODY_BYTES + 1));
         assert!(check(&long).is_err());
         assert!(check(&SendOptions::new("group:worker", "hello")).is_ok());
+        let mut keyed = SendOptions::new("all", "hello");
+        keyed.nonce = Some("short".into());
+        assert_eq!(check(&keyed).unwrap_err().exit_code(), 2);
+        keyed.nonce = Some("retry-key_0001".into());
+        assert!(check(&keyed).is_ok());
     }
 }

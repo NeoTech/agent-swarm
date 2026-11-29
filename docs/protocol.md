@@ -67,7 +67,8 @@ the `channel` pattern of the JSON Schema against it.
 - **Group**: a name for a set of agents, for example `coordinator`, `worker`,
   `scout` or `review`. An agent declares its groups in `~/.coor/config.toml`.
   A group is an address only. It gives no permission.
-- **Address** (`to`): `all`, `group:<name>` or one agent id.
+- **Address** (`to`): `all`, `group:<name>` or one agent id. `all` is an
+  address only. It is not an agent id.
 - The broker sends every message of a channel to every reader of the channel.
   The `to` field selects what `coor monitor` prints. It is not access
   control. Thus a message must not hold a secret (Prime Directive).
@@ -151,6 +152,13 @@ Example:
     moved the cursor.
   - A `gap` in a replay answer gives one diagnostic line on stderr. The
     monitor does not stop.
+  - A message with a different `v`, or with a `kind` that the monitor does
+    not know, stops the monitor (exit code 1). The cursor does not pass it:
+    a newer `coor` reads it after the update. A message that breaks a rule
+    of its own version gives one diagnostic line, and the cursor passes it.
+  - One cursor has one monitor. The monitor holds an advisory lock of the
+    operating system on `~/.coor/cursor-<owner>.<repo>.lock`. A second
+    monitor on the same cursor exits with code 2.
 
 ## 6. Retries without duplicates
 
@@ -165,6 +173,9 @@ of that message.
 - A send without `nonce` is refused (HTTP 400, `bad_request`). Thus version
   1 has no send that a retry can duplicate.
 - A message that the broker writes (`lease`, `event`) has no `nonce`.
+- `coor send` that fails with no confirmed answer shows its `nonce` on
+  stderr. `coor send --nonce <key>` sends the same message again with that
+  key, so a retry by the caller makes no duplicate.
 
 ## 7. Leases
 

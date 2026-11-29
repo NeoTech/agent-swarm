@@ -1,5 +1,6 @@
-//! The monitor cursor: the last printed sequence number in ~/.coor/; rule from docs/protocol.md ("Sequence numbers, replay and the cursor").
+//! The monitor cursor: the last processed sequence number in ~/.coor/, with one advisory lock for each cursor; rule from docs/protocol.md ("Sequence numbers, replay and the cursor"), lock from the Rust standard library (`std::fs::File::try_lock`).
 
+use std::fs::{File, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -12,6 +13,9 @@ use crate::message::MAX_SEQ;
 pub struct Cursor {
     path: PathBuf,
     seq: Option<u64>,
+    /// The open lock file. The operating system releases the lock when
+    /// this value drops or the process ends, also after a crash.
+    _lock: File,
 }
 
 /// The file name of the cursor: `cursor-<owner>.<repo>` in lower case. An
@@ -20,20 +24,54 @@ pub fn file_name(channel: &Channel) -> String {
     format!("cursor-{}", channel.key().replacen('/', ".", 1))
 }
 
+/// The file name of the cursor lock.
+pub fn lock_file_name(channel: &Channel) -> String {
+    format!("{}.lock", file_name(channel))
+}
+
 fn io_error(what: &str, path: &Path, err: &std::io::Error) -> CoorError {
     CoorError::Io(format!("cannot {what} {}: {err}", path.display()))
 }
 
+/// Take the lock of the cursor. A second monitor with the same settings
+/// folder and channel is refused: it would move the cursor past messages
+/// that the first monitor did not print.
+fn take_lock(home: &Path, channel: &Channel) -> Result<File, CoorError> {
+    create_private_dir(home)?;
+    let path = home.join(lock_file_name(channel));
+    let file = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(|err| io_error("open", &path, &err))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(CoorError::Config(format!(
+            "a different coor monitor uses the cursor of this channel in {}; stop it, or give this agent its own folder with --home",
+            home.display()
+        ))),
+        // No lock means no protection. Refuse, do not continue without it.
+        Err(TryLockError::Error(err)) => Err(io_error("lock", &path, &err)),
+    }
+}
+
 impl Cursor {
-    /// Read the cursor of the channel. No file means no cursor yet. A file
-    /// that is not a number is an error: the monitor must not guess where
-    /// it was.
+    /// Lock and read the cursor of the channel. The lock comes first, so
+    /// the number is the last one that a monitor before this one wrote. No
+    /// file means no cursor yet. A file that is not a number is an error:
+    /// the monitor must not guess where it was.
     pub fn open(home: &Path, channel: &Channel) -> Result<Cursor, CoorError> {
+        let lock = take_lock(home, channel)?;
         let path = home.join(file_name(channel));
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Cursor { path, seq: None })
+                return Ok(Cursor {
+                    path,
+                    seq: None,
+                    _lock: lock,
+                })
             }
             Err(err) => return Err(io_error("read", &path, &err)),
         };
@@ -41,6 +79,7 @@ impl Cursor {
             Ok(seq) if seq <= MAX_SEQ => Ok(Cursor {
                 path,
                 seq: Some(seq),
+                _lock: lock,
             }),
             _ => Err(CoorError::Config(format!(
                 "{} does not hold a sequence number; delete it, or use --from <seq> to set the position",
@@ -70,9 +109,6 @@ impl Cursor {
     /// Write the cursor. The write goes to a temporary file that then
     /// replaces the cursor file, so a crash leaves the old or the new number.
     pub fn set(&mut self, seq: u64) -> Result<(), CoorError> {
-        if let Some(dir) = self.path.parent() {
-            create_private_dir(dir)?;
-        }
         let mut tmp = self.path.clone().into_os_string();
         tmp.push(format!(".tmp{}", std::process::id()));
         let tmp = PathBuf::from(tmp);
@@ -107,6 +143,26 @@ fn create_private_dir(dir: &Path) -> Result<(), CoorError> {
         .map_err(|err| io_error("make the folder", dir, &err))
 }
 
+/// A diagnostic for a settings folder that other users can open. `None`
+/// when the mode is private, and on a system with no mode bits.
+pub fn folder_warning(home: &Path) -> Option<String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(home).ok()?.permissions().mode() & 0o777;
+        if mode & 0o077 != 0 {
+            return Some(format!(
+                "the folder {} has the mode {mode:04o}; other users can read or change it; run: chmod 700 {}",
+                home.display(),
+                home.display()
+            ));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = home;
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,11 +195,13 @@ mod tests {
         cursor.advance(7).unwrap();
         cursor.advance(3).unwrap();
         assert_eq!(cursor.get(), Some(7), "the cursor never goes back");
+        drop(cursor);
         let again = Cursor::open(&home, &channel()).unwrap();
         assert_eq!(again.get(), Some(7));
         assert_eq!(std::fs::read_to_string(again.path()).unwrap(), "7\n");
         let mut again = again;
         again.set(2).unwrap();
+        drop(again);
         assert_eq!(Cursor::open(&home, &channel()).unwrap().get(), Some(2));
         let leftovers: Vec<_> = std::fs::read_dir(&home)
             .unwrap()
@@ -151,6 +209,34 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().contains(".tmp"))
             .collect();
         assert!(leftovers.is_empty());
+    }
+
+    #[test]
+    fn a_second_cursor_of_the_same_channel_is_refused_until_the_first_one_ends() {
+        let home = temp_home("lock");
+        let mut first = Cursor::open(&home, &channel()).unwrap();
+        first.advance(11).unwrap();
+        let err = Cursor::open(&home, &channel()).unwrap_err();
+        assert_eq!(err.exit_code(), 2);
+        assert!(err.to_string().contains("a different coor monitor"), "{err}");
+        // A different channel has its own cursor and its own lock.
+        let other = Channel::parse("other/repo").unwrap();
+        assert!(Cursor::open(&home, &other).is_ok());
+        drop(first);
+        let again = Cursor::open(&home, &channel()).unwrap();
+        assert_eq!(again.get(), Some(11), "the next monitor continues after the first one");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_other_users_can_open_gives_a_warning() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = temp_home("mode");
+        drop(Cursor::open(&home, &channel()).unwrap());
+        assert_eq!(folder_warning(&home), None, "coor makes the folder with 0700");
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let text = folder_warning(&home).unwrap();
+        assert!(text.contains("0755") && text.contains("chmod 700"), "{text}");
     }
 
     #[test]

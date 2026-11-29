@@ -49,7 +49,8 @@ fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
     if parsed.help {
         return Ok(show(&format!("{}\n{}", args::SEND_USAGE, args::SETTINGS_USAGE)));
     }
-    let options = SendOptions::new(parsed.to.as_deref().unwrap_or("all"), &parsed.message);
+    let mut options = SendOptions::new(parsed.to.as_deref().unwrap_or("all"), &parsed.message);
+    options.nonce = parsed.nonce;
     send::check(&options)?;
     let settings = settings::load(&parsed.overrides, &env)?;
     let token = credentials::load(&settings.home)?;

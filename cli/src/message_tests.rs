@@ -65,7 +65,11 @@ fn refuses_each_bad_field() {
         let mut value = good();
         value[field] = bad.clone();
         let err = parse_envelope(&value, &channel()).unwrap_err();
-        assert!(!err.is_empty(), "{field} = {bad}");
+        assert!(!err.reason().is_empty(), "{field} = {bad}");
+        // Only a different version and an unknown kind can be read by a
+        // newer coor. Each other bad field is malformed.
+        let newer = matches!((field, &bad), ("v", Value::Number(_)) | ("kind", _));
+        assert_eq!(matches!(err, Refusal::Unsupported(_)), newer, "{field} = {bad}");
     }
     for field in ["v", "seq", "ts", "channel", "from", "to", "kind", "body"] {
         let mut value = good();
@@ -74,6 +78,47 @@ fn refuses_each_bad_field() {
     }
     assert!(parse_envelope(&json!([1, 2]), &channel()).is_err());
     assert!(parse_envelope(&json!("text"), &channel()).is_err());
+}
+
+#[test]
+fn a_different_version_is_unsupported_also_when_other_fields_are_new() {
+    // A newer protocol can change each field. The version decides first.
+    let value = json!({"v":2,"seq":7,"payload":{"text":"x"}});
+    let err = parse_envelope(&value, &channel()).unwrap_err();
+    assert!(matches!(err, Refusal::Unsupported(_)), "{err:?}");
+    assert!(err.reason().contains("version 2"), "{err:?}");
+    let mut value = good();
+    value["kind"] = json!("vote");
+    value["from"] = json!("Bad Id");
+    let err = parse_envelope(&value, &channel()).unwrap_err();
+    assert!(matches!(err, Refusal::Unsupported(_)), "{err:?}");
+    assert!(!err.reason().contains("vote"), "the content is not repeated");
+}
+
+#[test]
+fn all_is_an_address_but_not_an_agent_id() {
+    assert!(is_address("all"));
+    assert!(!is_agent_id("all"));
+    assert!(is_agent_id("all-hands") && is_agent_id("a"));
+    let mut value = good();
+    value["from"] = json!("all");
+    assert!(matches!(
+        parse_envelope(&value, &channel()),
+        Err(Refusal::Malformed(_))
+    ));
+}
+
+#[test]
+fn retry_key_form() {
+    let long = "a".repeat(64);
+    for ok in ["abcdefgh", "A-Z_a-z0-9", long.as_str()] {
+        assert!(is_nonce(ok), "{ok}");
+    }
+    let too_long = "a".repeat(65);
+    for bad in ["", "short12", "has space", "new\nline", "k\u{e9}y-k\u{e9}y", too_long.as_str()] {
+        assert!(!is_nonce(bad), "{bad:?}");
+    }
+    assert!(is_nonce(&new_nonce().unwrap()));
 }
 
 #[test]

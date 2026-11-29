@@ -8,6 +8,7 @@ use crate::channel::Channel;
 use crate::credentials::Token;
 use crate::endpoint::Endpoint;
 use crate::error::CoorError;
+use crate::message::MAX_SEQ;
 
 /// The largest answer body that the client reads.
 const MAX_ANSWER_BYTES: u64 = 8 * 1024 * 1024;
@@ -103,26 +104,33 @@ impl Client {
             .get(&url)
             .header("Authorization", self.token.authorization())
             .call();
-        let value = self.finish(answer)?;
-        let messages = match value.get("messages") {
-            Some(Value::Array(list)) => list.clone(),
-            _ => return Err(CoorError::Protocol("the replay answer has no 'messages' list".into())),
-        };
-        let last_seq = match value.get("last_seq") {
-            None | Some(Value::Null) => 0,
-            Some(v) => v
-                .as_u64()
-                .ok_or_else(|| CoorError::Protocol("'last_seq' is not a whole number".into()))?,
-        };
-        let gap = value.get("gap").and_then(|gap| {
-            Some((gap.get("from")?.as_u64()?, gap.get("to")?.as_u64()?))
-        });
-        Ok(ReplayPage {
-            messages,
-            last_seq,
-            gap,
-        })
+        parse_page(&self.finish(answer)?)
     }
+}
+
+/// Read one replay answer (docs/protocol.md, section 5).
+pub fn parse_page(value: &Value) -> Result<ReplayPage, CoorError> {
+    let messages = match value.get("messages") {
+        Some(Value::Array(list)) => list.clone(),
+        _ => return Err(CoorError::Protocol("the replay answer has no 'messages' list".into())),
+    };
+    // The field is always there (0 for an empty log). A guess of 0 for
+    // a missing field would make a first run print the whole log.
+    let last_seq = value
+        .get("last_seq")
+        .and_then(Value::as_u64)
+        .filter(|seq| *seq <= MAX_SEQ)
+        .ok_or_else(|| {
+            CoorError::Protocol("the replay answer has no whole number 'last_seq'".into())
+        })?;
+    let gap = value.get("gap").and_then(|gap| {
+        Some((gap.get("from")?.as_u64()?, gap.get("to")?.as_u64()?))
+    });
+    Ok(ReplayPage {
+        messages,
+        last_seq,
+        gap,
+    })
 }
 
 /// Turn an error answer into `CoorError::Refused`. The broker text is
@@ -164,6 +172,25 @@ mod tests {
             }
         );
         assert!(!err.to_string().contains("secret-value-1"));
+    }
+
+    #[test]
+    fn a_replay_answer_without_last_seq_is_bad_broker_data() {
+        let page = parse_page(&json!({"messages": [], "first_seq": 1, "last_seq": 0})).unwrap();
+        assert_eq!((page.last_seq, page.messages.len(), page.gap), (0, 0, None));
+        let page = parse_page(&json!({"messages": [{"seq": 9}], "last_seq": 9, "gap": {"from": 1, "to": 8}})).unwrap();
+        assert_eq!((page.last_seq, page.gap), (9, Some((1, 8))));
+        for bad in [
+            json!({"messages": []}),
+            json!({"messages": [], "last_seq": null}),
+            json!({"messages": [], "last_seq": "4"}),
+            json!({"messages": [], "last_seq": -1}),
+            json!({"messages": [], "last_seq": 9_007_199_254_740_992u64}),
+            json!({"last_seq": 4}),
+        ] {
+            let err = parse_page(&bad).unwrap_err();
+            assert!(matches!(err, CoorError::Protocol(_)), "{bad}: {err:?}");
+        }
     }
 
     #[test]

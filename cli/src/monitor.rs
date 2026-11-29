@@ -6,10 +6,10 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::credentials::Token;
-use crate::cursor::Cursor;
+use crate::cursor::{self, Cursor};
 use crate::error::{one_line, CoorError};
 use crate::http::Client;
-use crate::message::{self, Reader};
+use crate::message::{self, Reader, Refusal};
 use crate::settings::Settings;
 use crate::stream::{Incoming, Stream};
 
@@ -73,7 +73,8 @@ struct Session<'a> {
 /// Run the monitor. It returns `Ok` only when `limit` messages were printed.
 /// A lost connection is not an error: the monitor writes one diagnostic line
 /// and connects again. An error that a new attempt cannot repair (a refused
-/// token, a bad cursor file, a closed stdout) ends the monitor.
+/// token, a bad cursor file, a second monitor on the same cursor, a message
+/// of a newer protocol, a closed stdout) ends the monitor.
 pub fn run(
     settings: &Settings,
     token: &Token,
@@ -103,6 +104,9 @@ pub fn run(
     };
     if session.remaining == Some(0) {
         return Ok(());
+    }
+    if let Some(warning) = cursor::folder_warning(&settings.home) {
+        session.note(&warning);
     }
     let mut backoff = options.timings.backoff_min;
     loop {
@@ -270,7 +274,9 @@ impl Session<'_> {
 
     /// Print one message if it is for this reader, then move the cursor.
     /// The cursor is written after the print: a crash between the two can
-    /// repeat a line, but cannot lose one.
+    /// repeat a line, but cannot lose one. A message that only a newer coor
+    /// can read stops the monitor and does not move the cursor, so the
+    /// newer coor gets it after the update.
     fn deliver(&mut self, seq: u64, value: &Value) -> Result<bool, CoorError> {
         let mut printed = false;
         match message::parse_envelope(value, &self.settings.channel) {
@@ -282,7 +288,15 @@ impl Session<'_> {
                     printed = true;
                 }
             }
-            Err(reason) => self.note(&format!("refused the message {seq}: {reason}")),
+            Err(Refusal::Unsupported(reason)) => {
+                return Err(CoorError::Version(format!(
+                    "cannot read the message {seq}: {reason}; update coor and start the monitor again; the cursor stays at {}",
+                    self.position()
+                )))
+            }
+            Err(Refusal::Malformed(reason)) => {
+                self.note(&format!("refused the message {seq}: {reason}"))
+            }
         }
         self.cursor.advance(seq)?;
         if printed {
