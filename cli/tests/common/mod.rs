@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod leases;
+pub mod next;
 pub mod run;
 
 use std::collections::{HashMap, HashSet};
@@ -258,7 +259,7 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
         return answer(&mut stream, 401, &error_body("unauthorized", "no valid token"));
     }
     let rest = path.strip_prefix(base.as_str()).unwrap_or("");
-    if rest.starts_with("/leases") || rest == "/heartbeat" {
+    if rest.starts_with("/leases") || rest == "/heartbeat" || rest == "/next" {
         let agent = caller.unwrap_or_default();
         let (status, value) = leases::handle(state, &agent, method, rest, &body);
         if state.leases.loses_answer(&state.drop_posts, method) {

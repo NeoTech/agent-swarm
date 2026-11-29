@@ -6,6 +6,7 @@ import { parseChannel } from "./channel.js";
 import { AGENT_HEADER } from "./channel_object.js";
 import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, type Result, errorResponse, refusalResponse, refuse } from "./protocol.js";
 import { parseHeartbeatBody, parseKeyPath, parseTakeBody } from "./lease_rules.js";
+import { parseNextBody } from "./next_rules.js";
 import { decodeUtf8, parseReplayQuery, parseSendBody } from "./validate.js";
 
 export { Channel } from "./channel_object.js";
@@ -78,6 +79,17 @@ async function leases(request: Request, url: URL, stub: DurableObjectStub, chann
   return command(stub, "/lease/release", { channel, agent, key: key.value });
 }
 
+/** The dispatcher route of docs/protocol.md (section 13). The candidate list is data from the client: the broker holds no GitHub token. */
+async function next(request: Request, url: URL, stub: DurableObjectStub, channel: string, agent: string): Promise<Response> {
+  if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
+  if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "this route does not take this method");
+  const text = await readJsonText(request);
+  if (!text.ok) return refusalResponse(text.refusal);
+  const input = parseNextBody(text.value);
+  if (!input.ok) return refusalResponse(input.refusal);
+  return command(stub, "/lease/next", { channel, agent, next: input.value });
+}
+
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/health") {
@@ -99,6 +111,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (resource === "leases" || (resource === "heartbeat" && parts.length === 3)) {
     return leases(request, url, stub, channel.display, agent, parts.slice(2));
   }
+  if (resource === "next" && parts.length === 3) return next(request, url, stub, channel.display, agent);
   if (parts.length !== 3 || (resource !== "messages" && resource !== "stream")) {
     return errorResponse(404, "not_found", "unknown route");
   }

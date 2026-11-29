@@ -17,6 +17,8 @@ pub struct Leases {
     pub table: Mutex<BTreeMap<String, Value>>,
     /// The `overlap` list of the next take answer.
     pub overlap: Mutex<Vec<String>>,
+    /// The dispatcher retry keys: "agent nonce" -> lease key.
+    pub picks: Mutex<BTreeMap<String, String>>,
     /// Each lease request: "METHOD rest".
     pub calls: Mutex<Vec<String>>,
     /// Do the next n lease calls of each method, but close the connection with no answer.
@@ -73,6 +75,7 @@ pub fn handle(state: &State, agent: &str, method: &str, rest: &str, body: &[u8])
     match (method, rest) {
         ("POST", "/heartbeat") => (200, json!({"leases": held_by(&table, agent), "now": now})),
         ("GET", "/leases") => (200, json!({"leases": table.values().cloned().collect::<Vec<_>>(), "now": now})),
+        ("POST", "/next") => super::next::handle(state, agent, &mut table, body),
         ("POST", "/leases") => {
             let Ok(input) = serde_json::from_slice::<Value>(body) else {
                 return (400, error_body("bad_request", "malformed JSON"));

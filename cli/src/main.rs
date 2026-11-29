@@ -9,7 +9,11 @@ use coor::monitor::MonitorOptions;
 use coor::send::SendOptions;
 use coor::lease::LeaseOptions;
 use coor::lease_args::{self, LeaseAction};
-use coor::{args, credentials, lease, monitor, send, settings};
+use coor::issue_source::{Source, ENV_GH};
+use coor::next::NextOptions;
+use coor::pick::Filter;
+use coor::pick_rules::PickRules;
+use coor::{args, credentials, lease, monitor, next, next_args, send, settings};
 
 /// Exit code for a subcommand that is not implemented yet.
 const EXIT_NOT_IMPLEMENTED: u8 = 3;
@@ -74,6 +78,44 @@ fn run_lease(words: &[String]) -> Result<ExitCode, CoorError> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn run_next(words: &[String]) -> Result<ExitCode, CoorError> {
+    let parsed = next_args::parse_next(words)?;
+    if parsed.help {
+        return Ok(show(&format!("{}\n{}", next_args::NEXT_USAGE, args::SETTINGS_USAGE)));
+    }
+    let rules = match &parsed.rules {
+        None => PickRules::builtin()?,
+        Some(path) => {
+            let text = std::fs::read_to_string(path)
+                .map_err(|err| CoorError::Config(format!("cannot read the Pick order file {}: {err}", path.display())))?;
+            PickRules::parse(&text)?
+        }
+    };
+    if let Some(lane) = parsed.lane.as_deref().filter(|lane| rules.lane(lane).is_none()) {
+        return Err(CoorError::Usage(format!("the Pick order has no lane '{lane}'; run 'coor next --help'")));
+    }
+    let settings = settings::load(&parsed.overrides, &env)?;
+    let options = NextOptions {
+        filter: Filter { lane: parsed.lane, effort: parsed.effort },
+        source: Source::select(parsed.issues.as_deref(), env(ENV_GH), settings.channel.as_str()),
+        dry_run: parsed.dry_run,
+        nonce: parsed.nonce,
+        now: next::system_now(),
+        attempts: 3,
+        retry_wait: std::time::Duration::from_millis(500),
+    };
+    let mut out = std::io::stdout().lock();
+    let mut diag = std::io::stderr();
+    if options.dry_run {
+        // A dry run reads no token and calls no broker.
+        next::dry_run(&rules, &options, &mut out, &mut diag)?;
+    } else {
+        let token = credentials::load(&settings.home)?;
+        next::run(&settings, &token, &rules, &options, &mut out, &mut diag)?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Run a subcommand and turn its error into one stderr line and an exit code.
 fn finish(name: Subcommand, result: Result<ExitCode, CoorError>) -> ExitCode {
     match result {
@@ -97,6 +139,7 @@ fn main() -> ExitCode {
             Subcommand::Monitor => finish(name, run_monitor(&args)),
             Subcommand::Send => finish(name, run_send(&args)),
             Subcommand::Lease => finish(name, run_lease(&args)),
+            Subcommand::Next => finish(name, run_next(&args)),
             _ => {
                 eprintln!(
                     "coor {}: not implemented yet (see {})",

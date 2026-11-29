@@ -17,6 +17,10 @@ export interface LeaseRow {
   expires_ms: number;
   /** A time that no heartbeat can pass (the review lock), or null. */
   hard_ms: number | null;
+  /** The lane of a lease that the dispatcher gave, or null. */
+  lane: string | null;
+  /** The retry key of the dispatcher request that gave the lease, or null. It is never in an answer. */
+  pick: string | null;
 }
 
 export interface LeaseTimes {
@@ -45,6 +49,24 @@ export type TakeOutcome = { expired: LeaseRow[] } & (
   | { status: "full" }
 );
 
+/** One dispatcher request: the candidates in pick order (worker/src/next_rules.ts). */
+export interface NextRequest {
+  holder: string;
+  candidates: readonly { issue: number; lane: string }[];
+  limits: Readonly<Record<string, number>>;
+  used: Readonly<Record<string, number>>;
+  nonce: string;
+}
+
+export type NextOutcome = { expired: LeaseRow[] } & (
+  | { status: "taken"; lease: LeaseRow }
+  /** A request with this retry key already gave this lease to the caller. */
+  | { status: "repeat"; lease: LeaseRow }
+  /** No candidate is free: the issue numbers that have a lease, and those whose lane is full. */
+  | { status: "none"; leased: number[]; laneFull: number[] }
+  | { status: "full" }
+);
+
 export type ReleaseOutcome = { expired: LeaseRow[] } & (
   | { status: "released"; lease: LeaseRow }
   | { status: "not_found" }
@@ -63,6 +85,10 @@ function whole(row: Record<string, unknown>, column: string): number {
     throw new Error(`lease storage: column ${column} is not a whole number`);
   }
   return value;
+}
+
+function textOrNull(row: Record<string, unknown>, column: string): string | null {
+  return row[column] === null ? null : text(row, column);
 }
 
 function wholeOrNull(row: Record<string, unknown>, column: string): number | null {
@@ -86,6 +112,8 @@ function toLease(row: Record<string, unknown>): LeaseRow {
     taken_ms: whole(row, "taken_ms"),
     expires_ms: whole(row, "expires_ms"),
     hard_ms: wholeOrNull(row, "hard_ms"),
+    lane: textOrNull(row, "lane"),
+    pick: textOrNull(row, "pick"),
   };
 }
 
@@ -106,7 +134,7 @@ export class LeaseTable {
     private readonly newId: () => string,
   ) {
     storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS leases (key TEXT PRIMARY KEY, kind TEXT NOT NULL, holder TEXT NOT NULL, lease_id TEXT NOT NULL, modules TEXT NOT NULL, pr INTEGER, taken_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, hard_ms INTEGER)",
+      "CREATE TABLE IF NOT EXISTS leases (key TEXT PRIMARY KEY, kind TEXT NOT NULL, holder TEXT NOT NULL, lease_id TEXT NOT NULL, modules TEXT NOT NULL, pr INTEGER, taken_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, hard_ms INTEGER, lane TEXT, pick TEXT)",
     );
     storage.sql.exec("CREATE INDEX IF NOT EXISTS leases_expiry ON leases (expires_ms)");
     storage.sql.exec("CREATE INDEX IF NOT EXISTS leases_holder ON leases (holder)");
@@ -175,6 +203,8 @@ export class LeaseTable {
         taken_ms: now,
         expires_ms: hard === null ? now + this.times.ttlMs : Math.min(now + this.times.ttlMs, hard),
         hard_ms: hard,
+        lane: null,
+        pick: null,
       };
       // The module warning is between issue leases of different agents.
       const overlap =
@@ -183,20 +213,82 @@ export class LeaseTable {
           : this.rows("SELECT * FROM leases WHERE holder <> ? AND kind IN ('work', 'research') ORDER BY key", lease.holder).filter(
               (other) => overlappingModules(lease.modules, other.modules).length > 0,
             );
-      // A plain INSERT: if a lease of this key were in the table, the primary key refuses the write.
-      sql.exec(
-        "INSERT INTO leases (key, kind, holder, lease_id, modules, pr, taken_ms, expires_ms, hard_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        lease.key,
-        lease.kind,
-        lease.holder,
-        lease.lease_id,
-        JSON.stringify(lease.modules),
-        lease.pr,
-        lease.taken_ms,
-        lease.expires_ms,
-        lease.hard_ms,
-      );
+      this.insert(lease);
       return { expired, status: "taken", lease, overlap };
+    });
+  }
+
+  /** A plain INSERT: if a lease of this key were in the table, the primary key refuses the write. */
+  private insert(lease: LeaseRow): void {
+    this.storage.sql.exec(
+      "INSERT INTO leases (key, kind, holder, lease_id, modules, pr, taken_ms, expires_ms, hard_ms, lane, pick) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      lease.key,
+      lease.kind,
+      lease.holder,
+      lease.lease_id,
+      JSON.stringify(lease.modules),
+      lease.pr,
+      lease.taken_ms,
+      lease.expires_ms,
+      lease.hard_ms,
+      lease.lane,
+      lease.pick,
+    );
+  }
+
+  /**
+   * The dispatcher: give the caller the first candidate that has no lease and
+   * whose lane has a free slot. The reads and the INSERT are one transaction
+   * with no wait, so two callers cannot get the same issue and a lane cannot
+   * pass its limit. A lane slot is in use for each live lease with that lane,
+   * and for each slot that the caller counted on GitHub (`used`).
+   */
+  next(request: NextRequest, now: number): NextOutcome {
+    return this.storage.transactionSync((): NextOutcome => {
+      const expired = this.expire(now);
+      // A request that is sent again after a lost answer gets the lease of the first attempt.
+      const repeat = this.rows("SELECT * FROM leases WHERE holder = ? AND pick = ?", request.holder, request.nonce)[0];
+      if (repeat !== undefined) return { expired, status: "repeat", lease: repeat };
+      const live = this.rows("SELECT * FROM leases");
+      const taken = new Set(live.map((lease) => lease.key));
+      const inLane = new Map<string, number>();
+      for (const lease of live) {
+        if (lease.lane !== null) inLane.set(lease.lane, (inLane.get(lease.lane) ?? 0) + 1);
+      }
+      const leased: number[] = [];
+      const laneFull: number[] = [];
+      for (const candidate of request.candidates) {
+        const key = `issue:${candidate.issue}`;
+        if (taken.has(key)) {
+          leased.push(candidate.issue);
+          continue;
+        }
+        // An own-property read: a lane name such as "constructor" must not find a method of the object.
+        const count = (map: Readonly<Record<string, number>>): number | undefined => (Object.hasOwn(map, candidate.lane) ? map[candidate.lane] : undefined);
+        const limit = count(request.limits);
+        const slots = (inLane.get(candidate.lane) ?? 0) + (count(request.used) ?? 0);
+        if (limit !== undefined && slots >= limit) {
+          laneFull.push(candidate.issue);
+          continue;
+        }
+        if (live.length >= MAX_LEASES) return { expired, status: "full" };
+        const lease: LeaseRow = {
+          key,
+          kind: "work",
+          holder: request.holder,
+          lease_id: this.newId(),
+          modules: [],
+          pr: null,
+          taken_ms: now,
+          expires_ms: now + this.times.ttlMs,
+          hard_ms: null,
+          lane: candidate.lane,
+          pick: request.nonce,
+        };
+        this.insert(lease);
+        return { expired, status: "taken", lease };
+      }
+      return { expired, status: "none", leased, laneFull };
     });
   }
 

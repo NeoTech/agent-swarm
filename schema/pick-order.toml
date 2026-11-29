@@ -1,0 +1,60 @@
+# The Pick order of `coor next`, as data. A process change edits this file
+# only. Source: NeoTech/Camcraft AGENTS.md, "Issue Law" (Pick, Priorities,
+# "Two lanes, two issues each", "A claim comment is a claim").
+# The reader is cli/src/pick_rules.rs. `coor next --rules <file>` reads a
+# different file with this format (docs/protocol.md, section 13).
+
+version = 1
+
+# Pick never takes an issue that has one of these labels.
+skip_labels = ["claimed", "blocked", "in-review", "needs-research", "P?"]
+
+# The priority labels, the first one is picked first. An issue with none of
+# them is not triaged: `coor next` does not give it.
+priorities = ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9"]
+
+# An open issue with one of these labels holds a slot of its lane
+# ("from the claim until its PR is open").
+slot_labels = ["claimed"]
+
+# An issue that an agent filed has this label. An issue without it was filed
+# by a user.
+agent_label = "source:agent"
+bug_label = "bug"
+# `--effort high` selects the label "effort:high".
+effort_prefix = "effort:"
+
+# With no `--lane`, the lanes are tried in this order.
+lane_order = ["bug", "enhancement"]
+
+# The claim comment of a person who cannot set labels.
+[claims]
+# A comment that starts with one of these is a claim.
+prefixes = ["claimed:", "/claim"]
+# A later comment of the claimant that starts with one of these ends it.
+end_prefixes = ["unclaim", "/unclaim", "claim withdrawn", "releasing this claim", "the issue is free"]
+# The claim is live while the last comment of the claimant is newer than this.
+live_hours = 48
+# The comment of an author with one of these GitHub associations is not a
+# claim for `coor next`: that author can set the `claimed` label, and the
+# label is the record.
+label_setters = ["OWNER", "MEMBER", "COLLABORATOR"]
+
+# An issue is in the first lane whose label rules it fits. A lane with no
+# label rule takes each other issue.
+# `order` keys: "priority" (the first priority label first), "user_filed"
+# (an issue without the agent label first), "user_bug" (a bug without the
+# agent label first), "oldest" (the older issue first). The issue number
+# decides a tie.
+[[lanes]]
+name = "enhancement"
+all_labels = ["enhancement"]
+no_labels = ["bug"]
+# At most this number of issues of the lane are in work in the channel.
+limit = 2
+order = ["user_filed", "priority", "oldest"]
+
+[[lanes]]
+name = "bug"
+limit = 2
+order = ["priority", "user_bug", "oldest"]

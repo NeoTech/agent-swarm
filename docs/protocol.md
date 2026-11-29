@@ -6,8 +6,9 @@ The machine-readable form of the message envelope is
 `schema/message.schema.json`. The tests of the two parts check against it.
 
 Status: draft. Issue #1 sets this text. Issues #2 (broker), #3 (CLI), #6
-(tokens) and #7 (leases) implement it. A change to this file that is not
-compatible increments the protocol version (see "Versioning").
+(tokens), #7 (leases) and #9 (dispatcher) implement it. A change to this
+file that is not compatible increments the protocol version (see
+"Versioning").
 
 The words "must", "must not" and "can" have their usual meaning: "must" is a
 requirement, "can" is a permission.
@@ -29,6 +30,7 @@ version 1.
 | `DELETE /v1/channels/<owner>/<repo>/leases/<key>` | release a lease | 7 |
 | `GET /v1/channels/<owner>/<repo>/leases` | list the live leases | 7 |
 | `POST /v1/channels/<owner>/<repo>/heartbeat` | renew all leases of the caller | 8 |
+| `POST /v1/channels/<owner>/<repo>/next` | the dispatcher: take the lease of the next free issue | 13 |
 
 - Each request, except `/health`, must have the header
   `Authorization: Bearer <token>`. A token is never in a URL, a query string
@@ -296,7 +298,8 @@ write `expire` messages into the log.
 
 `op` is `take`, `release` or `expire`. `lease_id` is random, 8 to 64
 characters of `A-Z a-z 0-9 _ -`. A new take of a key gets a new `lease_id`.
-`pr` is present only on the review lock.
+`pr` is present only on the review lock. `lane` is present only on a lease
+that the dispatcher gave (section 13).
 
 **Lease messages.** Each lease change is one message with `kind: "lease"`
 and `to: "all"`: a take, a release and an expiry. A renew and a refused call
@@ -372,6 +375,8 @@ NeoTech/Camcraft. It is visible on all machines.
 | backlog of one stream subscribe | 1000 messages |
 | WebSocket frame from a client | 16384 bytes |
 | modules on one lease | 32 |
+| candidates of one dispatcher request | 50 |
+| lane limit, `used` count of a lane | 1000 |
 | module path, path of a `file:` key | 256 characters |
 | live leases of one channel | 1000 |
 | log retention | 14 days |
@@ -393,6 +398,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 405 | `method_not_allowed` | the route does not take this HTTP method |
 | 409 | `lease_held` | a different agent holds the key |
 | 409 | `lease_differs` | the caller holds the key with a different kind, `pr` or module list |
+| 409 | `no_candidate` | the dispatcher: each candidate has a lease or is in a full lane |
 | 413 | `too_large` | a limit of section 10 |
 | 426 | `upgrade_required` | `.../stream` without a WebSocket upgrade |
 | 429 | `rate_limited` | too many requests for this token |
@@ -406,3 +412,129 @@ An error answer has the form `{"error": {"code": "<code>", "message":
   name) keeps the version.
 - Each other change increments the version and adds a new path prefix
   (`/v2/`). The broker serves the old prefix until the CLI releases move.
+
+## 13. The dispatcher (`coor next`)
+
+`coor next` gives the caller the next free issue by the Pick order and takes
+its lease in one broker step. Two agents never get the same issue. The
+design is in NeoTech/agent-swarm#11 ("Research 7/7"). The decisions are in
+`docs/decisions/9-coor-next.md`.
+
+**The parts.**
+
+- The Pick order is data in one file: `schema/pick-order.toml`. The CLI
+  holds a copy. `coor next --rules <file>` reads a different file. A process
+  change edits that file only.
+- The CLI reads the open issues from GitHub. It runs
+  `gh issue list --repo <channel> --state open --limit 1000 --json
+  number,labels,createdAt,comments` as a child process, or it reads the same
+  JSON from `--issues <file>` (`-` is stdin). The REST form of the GitHub
+  "List repository issues" answer is also read.
+- The broker has no GitHub token and makes no GitHub call. The GitHub login
+  stays in `gh`. The coor token is not in the arguments or the environment
+  of the child.
+- The CLI makes the Pick: it removes the issues that are not free, sorts the
+  others, and sends the first 50 as candidates. The broker gives the first
+  candidate that has no lease and whose lane has a free slot.
+
+**Which issues are free (the CLI).** An open issue is a candidate if all of
+these are true:
+
+- it has no label of `skip_labels` (`claimed`, `blocked`, `in-review`,
+  `needs-research`, `P?`);
+- no live lease has its key `issue:<N>` (the lease list, section 7);
+- no person who cannot set labels holds it with a live claim comment. A
+  claim comment starts with `claimed:` or `/claim`. It is live while the
+  last comment of the claimant is newer than 48 hours, and until the
+  claimant ends it (`unclaim`, `/unclaim`, `claim withdrawn`, `releasing
+  this claim`, `the issue is free`). The comment of an author who can set
+  labels (`OWNER`, `MEMBER`, `COLLABORATOR`) is not read: for that author
+  the `claimed` label is the record;
+- it has a priority label (`P1` to `P9`). An issue with no priority is not
+  triaged, and the CLI writes one note on stderr. An issue with two
+  priority labels is read by the lower number, with a note;
+- it fits `--lane` and `--effort`, if the caller gave them.
+
+**The order (the CLI).** An issue with `enhancement` and without `bug` is in
+the lane `enhancement`. Each other issue is in the lane `bug`.
+
+- Lane `bug`: the lower priority number, then a bug that a user reported (no
+  `source:agent`), then the oldest.
+- Lane `enhancement`: an issue that a user filed (no `source:agent`), then
+  the lower priority number, then the oldest.
+- The issue number decides a tie. The order of the input list has no
+  effect.
+- With no `--lane`, the candidates of the lane `bug` come first, then those
+  of the lane `enhancement`.
+
+**Request.** `POST .../next` with
+
+```json
+{"candidates":[{"issue":1422,"lane":"bug"},{"issue":1307,"lane":"enhancement"}],"limits":{"bug":2,"enhancement":2},"used":{"bug":1,"enhancement":0},"nonce":"k3J9x0aT2bK7mN4p"}
+```
+
+- `candidates`: 0 to 50 objects in Pick order. `issue` is a number from 1,
+  at most 10 digits. `lane` is 1 to 32 characters of `a-z 0-9 -`, the first
+  one a letter. An issue is in the list at most one time.
+- `limits` (optional): for a lane, the most issues in work (1 to 1000). A
+  lane with no entry has no limit.
+- `used` (optional): for a lane, the slots that the caller found in use and
+  that the broker cannot see (0 to 1000): open issues with the `claimed`
+  label or a live claim comment, and `work` leases with no lane. An issue
+  with a lane lease is not in this count.
+- `nonce`: the retry key, with the form of section 6.
+- The broker refuses each other field. The request has no issue title, no
+  label, no comment text, no time and no holder: the token gives the holder
+  and the broker clock gives the times.
+
+**Answer.** The broker does these steps in one `transactionSync`, with no
+`await` between the reads and the write (as a take, section 7):
+
+1. It deletes the expired leases (section 8).
+2. If the caller holds a live lease that a request with this `nonce` made,
+   the answer is `200` with that lease object. No message is written. Thus a
+   request that is sent again after a lost answer does not take a second
+   issue.
+3. It reads the candidates in order. It skips a candidate whose key
+   `issue:<N>` has a live lease (of any agent, also of the caller). It skips
+   a candidate if its lane has a limit and the live leases with that lane
+   plus `used` of that lane are not less than the limit.
+4. The first candidate that is not skipped becomes a lease: kind `work`, no
+   modules, with `lane`. The answer is `201` with the lease object. The
+   broker writes one `lease` message with `op: "take"`, as for a take.
+5. If each candidate is skipped (or the list is empty), the answer is `409`,
+   code `no_candidate`, with `"skipped": {"leased": [<N>, ...], "lane_full":
+   [<N>, ...]}` next to `error`. No lease and no message is written.
+
+The lease is a lease of section 7: heartbeats renew it, the holder releases
+it with `DELETE .../leases/issue%3A<N>`, and it expires as each other lease.
+A lease holds its lane slot until its release or expiry. A lease that
+`POST .../leases` made has no lane and is not counted by the broker: the
+caller counts it in `used`.
+
+**The CLI.**
+
+- `coor next [--lane <lane>] [--effort <effort>] [--issues <file>]
+  [--rules <file>] [--dry-run] [--nonce <key>]`.
+- The CLI reads the lease list first. If the broker does not answer, the CLI
+  makes no GitHub call and prints no issue.
+- With more than 50 candidates, the CLI sends the next 50 after a
+  `no_candidate` answer, with the same `nonce`.
+- stdout has one line: the lease object. `key` is `issue:<N>`.
+- Exit code 0: the caller holds the lease of the printed issue. 5: no issue
+  is free. 1: a failure (the broker or GitHub is not reachable): no lease is
+  printed, and the agent uses the GitHub claim rules. 2: a bad command line,
+  setting or Pick order file.
+- After each attempt got no answer, the stderr line shows the retry key. The
+  same command with `--nonce <key>` gives the lease of that key, if the
+  broker made one.
+- `coor next --dry-run` prints the order of the free issues by the issue
+  list only: `{"dry_run": true, "candidates": [{"issue", "lane",
+  "priority"}, ...], "total": <n>, "used": {...}}`. It calls no broker,
+  reads no token and takes no lease. It is the Pick for the time when the
+  broker is down.
+- The lease is not the GitHub claim. After exit code 0 the agent sets the
+  `claimed` label and writes the claim comment (the mirror of issue #8 does
+  this later). GitHub stays the record.
+- The clock of the computer is used only for the age of a claim comment on
+  GitHub. It is never used for a lease.

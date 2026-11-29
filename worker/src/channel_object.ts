@@ -4,6 +4,7 @@ import { DEV_AUTH_MODE } from "./auth.js";
 import { type DeskAnswer, LeaseDesk } from "./lease_desk.js";
 import { type TakeInput, keyFamily } from "./lease_rules.js";
 import type { LeaseTimes } from "./lease_table.js";
+import { parseNextBody } from "./next_rules.js";
 import { type AppendInput, MessageLog } from "./log.js";
 import {
   type Envelope,
@@ -130,6 +131,11 @@ export class Channel implements DurableObject {
     let answer: DeskAnswer | null = null;
     if (command === null) {
       console.error("coor: the Worker sent a bad lease command");
+    } else if (path === "/lease/next") {
+      // The Worker validated the request. A second parse here refuses a command of a different form.
+      const input = parseNextBody(JSON.stringify((value as Record<string, unknown>)["next"] ?? null));
+      if (input.ok) answer = this.desk.next(command.channel, command.agent, input.value, now);
+      else console.error("coor: the Worker sent a bad dispatcher command");
     } else if (path === "/lease/take" && command.take !== null) {
       answer = this.desk.take(command.channel, command.agent, command.take, now);
     } else if (path === "/lease/release" && command.key !== null) {

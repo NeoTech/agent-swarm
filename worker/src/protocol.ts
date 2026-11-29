@@ -30,6 +30,10 @@ export const MAX_MODULES = 32;
 export const MAX_PATH_CHARS = 256;
 /** The most live leases of one channel. */
 export const MAX_LEASES = 1000;
+/** The most candidates of one dispatcher request (docs/protocol.md, section 13). */
+export const MAX_CANDIDATES = 50;
+/** The largest lane limit and the largest `used` count of a dispatcher request. */
+export const MAX_LANE_COUNT = 1000;
 
 export const LEASE_KINDS = ["work", "review", "research", "file"] as const;
 export type LeaseKind = (typeof LEASE_KINDS)[number];
@@ -49,6 +53,8 @@ export interface LeaseInfo {
   lease_id: string;
   modules: string[];
   pr?: number;
+  /** Only on a lease that the dispatcher gave (docs/protocol.md, section 13). */
+  lane?: string;
   expires_at: string;
   overlap: string[];
 }

@@ -39,6 +39,7 @@
         "lease_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },
         "modules": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 256 } },
         "pr": { "type": "integer", "minimum": 1 },
+        "lane": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
         "expires_at": { "type": "string", "format": "date-time" },
         "overlap": { "type": "array", "items": { "type": "string" } }
       }

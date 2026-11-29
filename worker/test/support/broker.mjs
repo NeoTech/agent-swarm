@@ -106,3 +106,10 @@ export const take = (mf, agent, body, options = {}) => lease(mf, "POST", { agent
 export const release = (mf, agent, key, options = {}) => lease(mf, "DELETE", { agent, key, ...options });
 export const listLeases = (mf, agent, options = {}) => lease(mf, "GET", { agent, ...options });
 export const heartbeat = (mf, agent, { base = BASE } = {}) => lease(mf, "POST", { agent, body: {}, path: `${base}/heartbeat` });
+
+/** One dispatcher call (`POST .../next`). An object without `nonce` gets a new one. */
+export function next(mf, agent, body, { base = BASE } = {}) {
+  const raw = typeof body === "string";
+  const object = raw || "nonce" in body ? body : { ...body, nonce: newNonce() };
+  return lease(mf, "POST", { agent, body: object, path: `${base}/next` });
+}
