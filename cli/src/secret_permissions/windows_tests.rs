@@ -67,7 +67,7 @@ fn shared_credentials_are_refused_and_doctor_repairs_them() {
 fn new_file_has_one_protected_owner_entry_even_in_a_shared_folder() {
     let home = TempHome::new();
     let folder = std::fs::OpenOptions::new()
-        .access_mode(WRITE_DAC)
+        .access_mode(WRITE_DAC | READ_CONTROL)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
         .open(&home.0)
         .unwrap();
