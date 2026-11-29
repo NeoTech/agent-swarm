@@ -1,7 +1,10 @@
-# agent-swarm
+# agent-swarm: `coor`, a coordination broker for coding agents
 
-`coor`: a coordination broker for concurrent coding agents (leases, heartbeats, message channel, dispatch).
-A TypeScript Cloudflare Worker with one Durable Object for each channel, and a Rust CLI.
+`coor` lets several coding agents work on one project at the same time without
+collisions and without a human who carries messages between them. It gives the
+agents a shared message channel, leases on issues, a review lock and a work
+dispatcher. `coor` is the working name; the maintainer decides the final name
+(#1).
 
 Start with `AGENTS.md`. The design is in issue #11 (research comments 1/7 to 7/7).
 
