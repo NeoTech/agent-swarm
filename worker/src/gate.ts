@@ -2,7 +2,16 @@
 
 import { audit } from "./audit.js";
 import { type Refusal, type Result, errorResponse, refusalResponse, refuse } from "./protocol.js";
-import { type Action, type Caller, HASH_RE, TOKEN_ID_RE, decodeCredential, parseIssueBody, parseRevokeBody, permits } from "./token_rules.js";
+import {
+  type Action,
+  type Caller,
+  HASH_RE,
+  TOKEN_ID_RE,
+  decodeCredential,
+  parseIssueBody,
+  parseRevokeBody,
+  permits,
+} from "./token_rules.js";
 import type { TokenTable } from "./token_table.js";
 
 /** The WebSocket close code for a stream whose token is revoked or expired (a private code, RFC 6455 section 7.4.2). */
@@ -57,7 +66,14 @@ export class Gate {
       if (action !== "admin") return refuse(403, "forbidden", "the admin secret can use the token routes only");
       caller = { agent: "", role: "admin", token: null, expires: null, limits: null, actor: "admin secret" };
     } else if (credential.kind === "dev") {
-      caller = { agent: credential.agent, role: credential.role, token: null, expires: null, limits: null, actor: `dev:${credential.agent}` };
+      caller = {
+        agent: credential.agent,
+        role: credential.role,
+        token: null,
+        expires: null,
+        limits: null,
+        actor: `dev:${credential.agent}`,
+      };
     } else {
       const token = this.tokens.check(credential.id, credential.hash, now);
       if (!token.ok) return token;
@@ -74,12 +90,22 @@ export class Gate {
   sendRefusal(caller: Caller, bodyBytes: number, now: number): { refusal: Refusal; retryAfter?: number } | null {
     if (caller.token === null || caller.limits === null) return null;
     if (bodyBytes > caller.limits.body_bytes) {
-      return { refusal: { status: 413, code: "too_large", message: `the message body is longer than the ${caller.limits.body_bytes} bytes of this token` } };
+      return {
+        refusal: {
+          status: 413,
+          code: "too_large",
+          message: `the message body is longer than the ${caller.limits.body_bytes} bytes of this token`,
+        },
+      };
     }
     const wait = this.tokens.sendWait(caller.token, caller.limits.messages_per_minute, now);
     if (wait === 0) return null;
     return {
-      refusal: { status: 429, code: "rate_limited", message: `this token can send ${caller.limits.messages_per_minute} messages in one minute` },
+      refusal: {
+        status: 429,
+        code: "rate_limited",
+        message: `this token can send ${caller.limits.messages_per_minute} messages in one minute`,
+      },
       retryAfter: wait,
     };
   }
@@ -97,7 +123,11 @@ export class Gate {
 
   /** Serve one token route. The Worker validated the input; the object checks its form again. */
   desk(path: string, command: unknown, caller: Caller, now: number): DeskResult {
-    const done = (response: Response, closeTokens: string[] = [], closeAll = false): DeskResult => ({ response, closeTokens, closeAll });
+    const done = (response: Response, closeTokens: string[] = [], closeAll = false): DeskResult => ({
+      response,
+      closeTokens,
+      closeAll,
+    });
     const bad = (): DeskResult => {
       console.error("coor: the Worker sent a bad token command");
       return done(errorResponse(500, "internal", "the broker could not complete the request"));
@@ -106,13 +136,20 @@ export class Gate {
     if (!isRecord(command)) return bad();
     if (path === "/tokens/issue") {
       const { id, hash, input } = command;
-      if (typeof id !== "string" || !TOKEN_ID_RE.test(id) || typeof hash !== "string" || !HASH_RE.test(hash)) return bad();
+      if (typeof id !== "string" || !TOKEN_ID_RE.test(id) || typeof hash !== "string" || !HASH_RE.test(hash))
+        return bad();
       const checked = parseIssueBody(JSON.stringify(input));
       if (!checked.ok) return bad();
       const issued = this.tokens.issue(id, hash, checked.value, caller.actor, now);
       if (!issued.ok) return done(refusalResponse(issued.refusal));
       // The line has the token id and no secret.
-      audit(caller.actor, "token_issue", `token ${id} (${issued.value.role}) for ${issued.value.agent}`, checked.value.reason, now);
+      audit(
+        caller.actor,
+        "token_issue",
+        `token ${id} (${issued.value.role}) for ${issued.value.agent}`,
+        checked.value.reason,
+        now,
+      );
       return done(Response.json(issued.value, { status: 201 }));
     }
     const target = parseRevokeBody(JSON.stringify(command["target"]));
@@ -120,8 +157,19 @@ export class Gate {
     const ids = this.tokens.revoke(target.value, caller.actor, now);
     if (ids === null) return done(errorResponse(404, "not_found", "the channel has no token with this id"));
     const all = "all" in target.value;
-    const what = "all" in target.value ? "each token of the channel" : "agent" in target.value ? `each token of ${target.value.agent}` : `token ${target.value.token_id}`;
-    audit(caller.actor, all ? "kill_switch" : "token_revoke", `${what}: ${ids.length} revoked`, target.value.reason, now);
+    const what =
+      "all" in target.value
+        ? "each token of the channel"
+        : "agent" in target.value
+          ? `each token of ${target.value.agent}`
+          : `token ${target.value.token_id}`;
+    audit(
+      caller.actor,
+      all ? "kill_switch" : "token_revoke",
+      `${what}: ${ids.length} revoked`,
+      target.value.reason,
+      now,
+    );
     return done(Response.json({ revoked: ids }), ids, all);
   }
 }

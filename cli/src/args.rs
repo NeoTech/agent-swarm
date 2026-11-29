@@ -108,7 +108,11 @@ impl<'a> Words<'a> {
     }
 
     /// The value of an option: after `=`, or the next word.
-    pub(crate) fn value(&mut self, name: &str, inline: Option<String>) -> Result<String, CoorError> {
+    pub(crate) fn value(
+        &mut self,
+        name: &str,
+        inline: Option<String>,
+    ) -> Result<String, CoorError> {
         inline
             .or_else(|| self.items.next())
             .ok_or_else(|| CoorError::Usage(format!("the option --{name} needs a value")))
@@ -118,7 +122,9 @@ impl<'a> Words<'a> {
 pub(crate) fn no_value(name: &str, inline: &Option<String>) -> Result<(), CoorError> {
     match inline {
         None => Ok(()),
-        Some(_) => Err(CoorError::Usage(format!("the option --{name} takes no value"))),
+        Some(_) => Err(CoorError::Usage(format!(
+            "the option --{name} takes no value"
+        ))),
     }
 }
 
@@ -246,7 +252,14 @@ mod tests {
 
     #[test]
     fn monitor_options() {
-        let args = parse_monitor(&words(&["--once", "--all", "--from", "12", "--channel=a/b"])).unwrap();
+        let args = parse_monitor(&words(&[
+            "--once",
+            "--all",
+            "--from",
+            "12",
+            "--channel=a/b",
+        ]))
+        .unwrap();
         assert!(args.once && args.all);
         assert_eq!(args.from, Some(12));
         assert_eq!(args.overrides.channel.as_deref(), Some("a/b"));
@@ -277,9 +290,21 @@ mod tests {
         assert_eq!(args.nonce, None);
         let args = parse_send(&words(&["--nonce=retry-key_0001", "again"])).unwrap();
         assert_eq!(args.nonce.as_deref(), Some("retry-key_0001"));
-        assert_eq!(parse_send(&words(&["x", "--nonce"])).unwrap_err().exit_code(), 2);
+        assert_eq!(
+            parse_send(&words(&["x", "--nonce"]))
+                .unwrap_err()
+                .exit_code(),
+            2
+        );
         let args = parse_send(&words(&[
-            "--home", "/x", "--worker-url", "https://a.dev", "--agent-id", "me", "--", "--not-an-option",
+            "--home",
+            "/x",
+            "--worker-url",
+            "https://a.dev",
+            "--agent-id",
+            "me",
+            "--",
+            "--not-an-option",
         ]))
         .unwrap();
         assert_eq!(args.message, "--not-an-option");
@@ -292,7 +317,12 @@ mod tests {
     fn send_needs_a_message() {
         assert_eq!(parse_send(&[]).unwrap_err().exit_code(), 2);
         assert_eq!(parse_send(&words(&["--to"])).unwrap_err().exit_code(), 2);
-        assert_eq!(parse_send(&words(&["--bogus", "x"])).unwrap_err().exit_code(), 2);
+        assert_eq!(
+            parse_send(&words(&["--bogus", "x"]))
+                .unwrap_err()
+                .exit_code(),
+            2
+        );
         assert!(parse_send(&words(&["--help"])).unwrap().help);
     }
 }

@@ -24,11 +24,19 @@ export function socketState(ws: WebSocket): SocketState | null {
   const record = value as Record<string, unknown>;
   const { agent, subscribed, role, token, expires } = record;
   if (typeof agent !== "string" || typeof subscribed !== "boolean" || !isRole(role)) return null;
-  return { agent, subscribed, role, token: typeof token === "string" ? token : null, expires: typeof expires === "number" ? expires : null };
+  return {
+    agent,
+    subscribed,
+    role,
+    token: typeof token === "string" ? token : null,
+    expires: typeof expires === "number" ? expires : null,
+  };
 }
 
 /** Read the send command that the Worker made after its validation. It has no sender: the caller of the token is the sender. */
-export function internalSend(value: unknown): { channel: string; to: string; body: string; nonce: string | null } | null {
+export function internalSend(
+  value: unknown,
+): { channel: string; to: string; body: string; nonce: string | null } | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
   const { channel, to, body, nonce } = record;
@@ -40,7 +48,9 @@ export function internalSend(value: unknown): { channel: string; to: string; bod
 }
 
 /** Read a lease command that the Worker made after its validation. It has no agent: the caller of the token is the agent. */
-export function internalLease(value: unknown): { channel: string; key: string | null; take: TakeInput | null; reason: string | null } | null {
+export function internalLease(
+  value: unknown,
+): { channel: string; key: string | null; take: TakeInput | null; reason: string | null } | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
   const { channel, key, kind, modules, pr, reason } = record;
@@ -51,7 +61,12 @@ export function internalLease(value: unknown): { channel: string; key: string | 
   if (reason !== undefined && reason !== null && !isReason(reason)) return null;
   if (kind === undefined) return { channel, key, take: null, reason: reason ?? null };
   const known = LEASE_KINDS.find((item) => item === kind);
-  if (known === undefined || !Array.isArray(modules) || !modules.every((item): item is string => typeof item === "string")) return null;
+  if (
+    known === undefined ||
+    !Array.isArray(modules) ||
+    !modules.every((item): item is string => typeof item === "string")
+  )
+    return null;
   if (pr !== null && typeof pr !== "number") return null;
   return { channel, key, take: { key, kind: known, modules, pr }, reason: null };
 }
@@ -72,5 +87,8 @@ export function leaseTimes(env: unknown): LeaseTimes {
     if (typeof value !== "string" || !/^[1-9][0-9]{0,8}$/.test(value)) return normal;
     return Math.min(Number(value), normal);
   };
-  return { ttlMs: short("COOR_TEST_LEASE_TTL_MS", LEASE_TTL_MS), reviewLimitMs: short("COOR_TEST_REVIEW_LIMIT_MS", REVIEW_LIMIT_MS) };
+  return {
+    ttlMs: short("COOR_TEST_LEASE_TTL_MS", LEASE_TTL_MS),
+    reviewLimitMs: short("COOR_TEST_REVIEW_LIMIT_MS", REVIEW_LIMIT_MS),
+  };
 }

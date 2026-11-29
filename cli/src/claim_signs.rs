@@ -16,10 +16,15 @@ pub const MAX_BRANCH_READS: u32 = 20;
 pub fn old_claims(rules: &PickRules, issues: &[Issue], now: i64) -> Vec<(u64, Vec<String>)> {
     let mut old = Vec::new();
     for issue in issues {
-        if rules.skip_labels.iter().any(|label| issue.labels.contains(label)) {
+        if rules
+            .skip_labels
+            .iter()
+            .any(|label| issue.labels.contains(label))
+        {
             continue;
         }
-        if let ClaimState::Old(claimants) = claim::claim_state(&rules.claims, &issue.comments, now) {
+        if let ClaimState::Old(claimants) = claim::claim_state(&rules.claims, &issue.comments, now)
+        {
             old.push((issue.number, claimants));
         }
     }
@@ -30,10 +35,21 @@ pub fn old_claims(rules: &PickRules, issues: &[Issue], now: i64) -> Vec<(u64, Ve
 /// The arguments of the GitHub CLI for the open pull requests.
 pub fn pr_args(repo: &str) -> Vec<String> {
     let limit = GH_LIMIT.to_string();
-    ["pr", "list", "--repo", repo, "--state", "open", "--limit", limit.as_str(), "--json", "author,headRefName,title,body"]
-        .iter()
-        .map(|word| word.to_string())
-        .collect()
+    [
+        "pr",
+        "list",
+        "--repo",
+        repo,
+        "--state",
+        "open",
+        "--limit",
+        limit.as_str(),
+        "--json",
+        "author,headRefName,title,body",
+    ]
+    .iter()
+    .map(|word| word.to_string())
+    .collect()
 }
 
 /// The arguments of the GitHub CLI for the branches of the forks of a user
@@ -50,7 +66,9 @@ pub fn branch_args(login: &str, issue: u64) -> Vec<String> {
 
 /// True for a GitHub user name: `a-z 0-9 -`, 1 to 39 characters.
 pub fn is_login(login: &str) -> bool {
-    (1..=39).contains(&login.len()) && login.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') && !login.starts_with('-')
+    (1..=39).contains(&login.len())
+        && login.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        && !login.starts_with('-')
 }
 
 /// Read the signs of the old claims. `run` starts the GitHub CLI with the
@@ -77,7 +95,10 @@ pub fn gather(
     let cut = prs.len() >= GH_LIMIT;
     let (mut reads, mut not_read) = (0u32, 0u32);
     for (issue, claimants) in old {
-        if claimants.iter().any(|claimant| prs.iter().any(|pr| pr.is_for(*issue, claimant))) {
+        if claimants
+            .iter()
+            .any(|claimant| prs.iter().any(|pr| pr.is_for(*issue, claimant)))
+        {
             signs.insert(*issue, Sign::OpenPr);
             continue;
         }
@@ -93,7 +114,9 @@ pub fn gather(
                 continue;
             }
             reads += 1;
-            match run(branch_args(claimant, *issue)).and_then(|text| claim::parse_branches(&text, repo, cutoff)) {
+            match run(branch_args(claimant, *issue))
+                .and_then(|text| claim::parse_branches(&text, repo, cutoff))
+            {
                 Ok(list) => live = claim::branch_is_live(&list, *issue, cutoff),
                 Err(_) => complete = false,
             }
@@ -127,7 +150,12 @@ mod tests {
 
     #[test]
     fn the_three_results_and_the_calls_that_give_them() {
-        let old = vec![(104, vec!["sam".to_string()]), (105, vec!["kim".to_string()]), (106, vec!["lee".to_string()]), (107, vec!["bad login".to_string()])];
+        let old = vec![
+            (104, vec!["sam".to_string()]),
+            (105, vec!["kim".to_string()]),
+            (106, vec!["lee".to_string()]),
+            (107, vec!["bad login".to_string()]),
+        ];
         let calls = RefCell::new(Vec::new());
         let run = |args: Vec<String>| -> Result<String, CoorError> {
             calls.borrow_mut().push(args.clone());
@@ -135,41 +163,78 @@ mod tests {
                 return Ok(json!([{"author": {"login": "Sam"}, "headRefName": "issue/104-fix", "title": "t", "body": "b"}]).to_string());
             }
             match args.get(5).map(String::as_str) {
-                Some("login=kim") => Ok(branch_answer("a/b", "issue/105-x", "2026-11-29T00:00:00Z")),
-                Some("login=lee") => Ok(branch_answer("a/b", "issue/106-x", "2026-11-01T00:00:00Z")),
+                Some("login=kim") => {
+                    Ok(branch_answer("a/b", "issue/105-x", "2026-11-29T00:00:00Z"))
+                }
+                Some("login=lee") => {
+                    Ok(branch_answer("a/b", "issue/106-x", "2026-11-01T00:00:00Z"))
+                }
                 _ => Err(CoorError::Transport("down".into())),
             }
         };
         let mut notes = Vec::new();
         let cutoff = crate::pick_issue::parse_time("2026-11-27T12:00:00Z").unwrap();
         let signs = gather(&old, "a/b", cutoff, &run, &mut notes);
-        assert_eq!(signs, Signs::from([(104, Sign::OpenPr), (105, Sign::Branch), (106, Sign::Stale)]));
-        assert_eq!(notes.len(), 1, "107 has a claimant that is not a login: it is held");
+        assert_eq!(
+            signs,
+            Signs::from([(104, Sign::OpenPr), (105, Sign::Branch), (106, Sign::Stale)])
+        );
+        assert_eq!(
+            notes.len(),
+            1,
+            "107 has a claimant that is not a login: it is held"
+        );
         // One pull request call, and one branch call for each claimant with no pull request.
         let calls = calls.borrow();
         assert_eq!(calls.len(), 3);
         assert_eq!(calls[0][..4], ["pr", "list", "--repo", "a/b"]);
-        assert_eq!((calls[1][..3].to_vec(), calls[1][5].as_str()), (vec!["api".to_string(), "graphql".to_string(), "-f".to_string()], "login=kim"));
+        assert_eq!(
+            (calls[1][..3].to_vec(), calls[1][5].as_str()),
+            (
+                vec!["api".to_string(), "graphql".to_string(), "-f".to_string()],
+                "login=kim"
+            )
+        );
         assert_eq!(calls[1][7], "number=105");
-        assert!(!calls.iter().flatten().any(|word| word.to_lowercase().contains("token")));
+        assert!(!calls
+            .iter()
+            .flatten()
+            .any(|word| word.to_lowercase().contains("token")));
     }
 
     #[test]
     fn no_old_claim_makes_no_call_and_a_failed_read_gives_no_sign() {
-        let never = |_: Vec<String>| -> Result<String, CoorError> { Err(CoorError::Io("must not run".into())) };
+        let never = |_: Vec<String>| -> Result<String, CoorError> {
+            Err(CoorError::Io("must not run".into()))
+        };
         let mut notes = Vec::new();
         assert!(gather(&[], "a/b", 0, &never, &mut notes).is_empty() && notes.is_empty());
         let old = vec![(104, vec!["sam".to_string()])];
         assert!(gather(&old, "a/b", 0, &never, &mut notes).is_empty());
         assert_eq!(notes.len(), 1);
         // The pull requests are read, the branches are not: no sign.
-        let half = |args: Vec<String>| if args[0] == "pr" { Ok("[]".to_string()) } else { Err(CoorError::Transport("down".into())) };
+        let half = |args: Vec<String>| {
+            if args[0] == "pr" {
+                Ok("[]".to_string())
+            } else {
+                Err(CoorError::Transport("down".into()))
+            }
+        };
         notes.clear();
         assert!(gather(&old, "a/b", 0, &half, &mut notes).is_empty());
         assert_eq!(notes.len(), 1);
         // A fork of a different repository gives no branch: the claim is stale.
-        let other = |args: Vec<String>| if args[0] == "pr" { Ok("[]".to_string()) } else { Ok(branch_answer("x/y", "issue/104-x", "2999-01-01T00:00:00Z")) };
-        assert_eq!(gather(&old, "a/b", 0, &other, &mut Vec::new()), Signs::from([(104, Sign::Stale)]));
+        let other = |args: Vec<String>| {
+            if args[0] == "pr" {
+                Ok("[]".to_string())
+            } else {
+                Ok(branch_answer("x/y", "issue/104-x", "2999-01-01T00:00:00Z"))
+            }
+        };
+        assert_eq!(
+            gather(&old, "a/b", 0, &other, &mut Vec::new()),
+            Signs::from([(104, Sign::Stale)])
+        );
     }
 
     #[test]
@@ -180,7 +245,10 @@ mod tests {
         for bad in ["", "-sam", "sam kim", "sam[bot]", "@file", &"a".repeat(40)] {
             assert!(!is_login(bad), "{bad}");
         }
-        assert_eq!(branch_args("sam", 104)[4..], ["-f", "login=sam", "-f", "number=104"]);
+        assert_eq!(
+            branch_args("sam", 104)[4..],
+            ["-f", "login=sam", "-f", "number=104"]
+        );
         assert!(pr_args("a/b").contains(&"author,headRefName,title,body".to_string()));
     }
 }

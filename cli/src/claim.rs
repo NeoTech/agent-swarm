@@ -38,21 +38,33 @@ pub type Signs = BTreeMap<u64, Sign>;
 
 /// Read the claim comments of one issue. The comments are in time order.
 pub fn claim_state(rules: &ClaimRules, comments: &[Comment], now: i64) -> ClaimState {
-    let starts = |comment: &Comment, list: &[String]| list.iter().any(|prefix| comment.start.starts_with(&prefix.to_lowercase()));
+    let starts = |comment: &Comment, list: &[String]| {
+        list.iter()
+            .any(|prefix| comment.start.starts_with(&prefix.to_lowercase()))
+    };
     // author (lower case) -> (holds a claim, the time of the last comment)
     let mut authors: BTreeMap<String, (bool, Option<i64>)> = BTreeMap::new();
     for comment in comments {
-        if rules.label_setters.iter().any(|known| known.eq_ignore_ascii_case(&comment.association)) {
+        if rules
+            .label_setters
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(&comment.association))
+        {
             // A person who can set labels can release the claim of a contributor.
             for prefix in &rules.release_prefixes {
-                let login = comment.start.strip_prefix(&prefix.to_lowercase()).and_then(|rest| rest.split_whitespace().next());
+                let login = comment
+                    .start
+                    .strip_prefix(&prefix.to_lowercase())
+                    .and_then(|rest| rest.split_whitespace().next());
                 if let Some(state) = login.and_then(|login| authors.get_mut(login)) {
                     state.0 = false;
                 }
             }
             continue;
         }
-        let state = authors.entry(comment.author.to_lowercase()).or_insert((false, Some(i64::MIN)));
+        let state = authors
+            .entry(comment.author.to_lowercase())
+            .or_insert((false, Some(i64::MIN)));
         if starts(comment, &rules.end_prefixes) {
             state.0 = false;
         } else if starts(comment, &rules.prefixes) {
@@ -64,8 +76,15 @@ pub fn claim_state(rules: &ClaimRules, comments: &[Comment], now: i64) -> ClaimS
         };
     }
     let edge = cutoff(rules, now);
-    let claims: Vec<(&String, &Option<i64>)> = authors.iter().filter(|(_, state)| state.0).map(|(login, state)| (login, &state.1)).collect();
-    if claims.iter().any(|(_, last)| last.is_none_or(|at| at > edge)) {
+    let claims: Vec<(&String, &Option<i64>)> = authors
+        .iter()
+        .filter(|(_, state)| state.0)
+        .map(|(login, state)| (login, &state.1))
+        .collect();
+    if claims
+        .iter()
+        .any(|(_, last)| last.is_none_or(|at| at > edge))
+    {
         ClaimState::Live
     } else if claims.is_empty() {
         ClaimState::Free
@@ -116,7 +135,8 @@ impl OpenPr {
     /// True if this is a pull request of `claimant` for the issue: the head
     /// branch has the issue number, or the title or body refers to it.
     pub fn is_for(&self, issue: u64, claimant: &str) -> bool {
-        self.author.eq_ignore_ascii_case(claimant) && (has_number(&self.head, issue, false) || has_number(&self.text, issue, true))
+        self.author.eq_ignore_ascii_case(claimant)
+            && (has_number(&self.head, issue, false) || has_number(&self.text, issue, true))
     }
 }
 
@@ -133,10 +153,17 @@ pub fn parse_prs(text: &str) -> Result<Vec<OpenPr>, CoorError> {
         .iter()
         .map(|item| {
             let field = |name: &str| item.get(name).and_then(Value::as_str).unwrap_or("");
-            let author = item.get("author").and_then(|who| who.get("login")).and_then(Value::as_str);
+            let author = item
+                .get("author")
+                .and_then(|who| who.get("login"))
+                .and_then(Value::as_str);
             let head = item.get("headRefName").and_then(Value::as_str);
             match (item.is_object(), author, head) {
-                (true, Some(author), Some(head)) => Ok(OpenPr { author: author.into(), head: head.into(), text: format!("{}\n{}", field("title"), field("body")) }),
+                (true, Some(author), Some(head)) => Ok(OpenPr {
+                    author: author.into(),
+                    head: head.into(),
+                    text: format!("{}\n{}", field("title"), field("body")),
+                }),
                 _ => Err(bad("pull request list")),
             }
         })
@@ -162,29 +189,64 @@ pub const BRANCH_QUERY: &str = "query($login:String!,$number:String!){user(login
 /// (A fork after a last fork with an older push has no commit in the window.)
 pub fn parse_branches(text: &str, repo: &str, cutoff: i64) -> Result<Vec<Branch>, CoorError> {
     let value: Value = serde_json::from_str(text).map_err(|_| bad("branch list"))?;
-    let repositories = value.pointer("/data/user/repositories").filter(|v| v.is_object()).ok_or_else(|| bad("branch list"))?;
-    let nodes = repositories.get("nodes").and_then(Value::as_array).ok_or_else(|| bad("branch list"))?;
-    let total = repositories.get("totalCount").and_then(Value::as_u64).ok_or_else(|| bad("branch list"))?;
+    let repositories = value
+        .pointer("/data/user/repositories")
+        .filter(|v| v.is_object())
+        .ok_or_else(|| bad("branch list"))?;
+    let nodes = repositories
+        .get("nodes")
+        .and_then(Value::as_array)
+        .ok_or_else(|| bad("branch list"))?;
+    let total = repositories
+        .get("totalCount")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| bad("branch list"))?;
     let mut branches = Vec::new();
     let mut forks = 0;
     for node in nodes {
-        let parent = node.pointer("/parent/nameWithOwner").and_then(Value::as_str).unwrap_or("");
+        let parent = node
+            .pointer("/parent/nameWithOwner")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         if !parent.eq_ignore_ascii_case(repo) {
             continue;
         }
         forks += 1;
-        let refs = node.get("refs").filter(|v| v.is_object()).ok_or_else(|| bad("branch list"))?;
-        let list = refs.get("nodes").and_then(Value::as_array).ok_or_else(|| bad("branch list"))?;
-        if refs.get("totalCount").and_then(Value::as_u64).is_none_or(|count| count > list.len() as u64) {
+        let refs = node
+            .get("refs")
+            .filter(|v| v.is_object())
+            .ok_or_else(|| bad("branch list"))?;
+        let list = refs
+            .get("nodes")
+            .and_then(Value::as_array)
+            .ok_or_else(|| bad("branch list"))?;
+        if refs
+            .get("totalCount")
+            .and_then(Value::as_u64)
+            .is_none_or(|count| count > list.len() as u64)
+        {
             return Err(bad("branch list (it is cut)"));
         }
         for branch in list {
-            let name = branch.get("name").and_then(Value::as_str).ok_or_else(|| bad("branch list"))?;
-            let committed = branch.pointer("/target/committedDate").and_then(Value::as_str).and_then(parse_time);
-            branches.push(Branch { name: name.into(), committed });
+            let name = branch
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| bad("branch list"))?;
+            let committed = branch
+                .pointer("/target/committedDate")
+                .and_then(Value::as_str)
+                .and_then(parse_time);
+            branches.push(Branch {
+                name: name.into(),
+                committed,
+            });
         }
     }
-    let last_push = nodes.last().and_then(|node| node.get("pushedAt")).and_then(Value::as_str).and_then(parse_time);
+    let last_push = nodes
+        .last()
+        .and_then(|node| node.get("pushedAt"))
+        .and_then(Value::as_str)
+        .and_then(parse_time);
     if forks == 0 && total > nodes.len() as u64 && last_push.is_none_or(|at| at > cutoff) {
         return Err(bad("branch list (it is cut)"));
     }
@@ -195,7 +257,9 @@ pub fn parse_branches(text: &str, repo: &str, cutoff: i64) -> Result<Vec<Branch>
 /// branch for the issue has the issue number in its name (`issue/N-<slug>`).
 /// A commit with no time counts as new.
 pub fn branch_is_live(branches: &[Branch], issue: u64, cutoff: i64) -> bool {
-    branches.iter().any(|branch| has_number(&branch.name, issue, false) && branch.committed.is_none_or(|at| at > cutoff))
+    branches.iter().any(|branch| {
+        has_number(&branch.name, issue, false) && branch.committed.is_none_or(|at| at > cutoff)
+    })
 }
 
 #[cfg(test)]
