@@ -56,7 +56,9 @@ A channel has the GitHub form `<owner>/<repo>`, for example
 - A bad name gives HTTP 400 with the code `bad_channel`.
 
 The rule is in `cli/src/channel.rs` and `worker/src/channel.ts`. The two must
-stay the same.
+stay the same. The file `schema/channel-names.txt` holds the shared test
+names. The tests of the two parts read it, and the Worker test also checks
+the `channel` pattern of the JSON Schema against it.
 
 ## 3. Identities and addresses
 
@@ -88,17 +90,21 @@ of stdout.
 | `to` | string | client | address, section 3; default `all` |
 | `kind` | string | client or broker | `msg`, `lease` or `event` |
 | `body` | string | client or broker | text, at most 8 KiB of UTF-8 |
-| `nonce` | string | client | optional; retry key, section 6 |
+| `nonce` | string | client | retry key, section 6; required on each client send |
 | `lease` | object | broker | only when `kind` is `lease`, section 7 |
 | `event` | string | broker | only when `kind` is `event`, the event name |
 
-- A client sends only `to`, `kind`, `body` and `nonce`. A client can send
-  only `kind: "msg"`. The broker refuses a client value for a broker field
+- A client sends only `to`, `kind`, `body` and `nonce`. `nonce` is required
+  (section 6). A client can send only `kind: "msg"`. The broker refuses a client value for a broker field
   (HTTP 400, `bad_request`). The broker writes `lease` and `event` messages.
 - The broker refuses a body that is not valid UTF-8, that has a NUL
   character, or that is longer than 8192 bytes (HTTP 413, `too_large`).
 - An unknown field in a request is refused (HTTP 400, `bad_request`). A
-  reader ignores an unknown field in a message of the same version.
+  reader ignores an unknown field in a message of the same version. Thus
+  the JSON Schema permits unknown fields in a stored message.
+- The JSON Schema cannot count bytes. Its `maxLength` of `body` counts
+  characters and is only an upper bound. The broker checks the limit in
+  bytes of UTF-8.
 
 Example:
 
@@ -125,35 +131,40 @@ Example:
 - **Stream.** The client opens `.../stream` and then sends
   `{"op": "subscribe", "after": <seq>}`. The broker sends each kept message
   after that `seq`, then each new message, in `seq` order.
-- **Cursor.** `coor monitor` keeps the last `seq` that it handled in
+- **Cursor.** `coor monitor` keeps the last `seq` that it processed in
   `~/.coor/cursor-<owner>.<repo>` (the name in lower case; an owner name has
-  no `.`, so two channels never share a file). It writes the cursor after it
-  prints the line. After a restart or a reconnect it subscribes with `after`
-  = cursor.
+  no `.`, so two channels never share a file). A message is processed when
+  the monitor printed it, or when the `to` filter (section 3) dropped it.
+  The monitor processes the messages in `seq` order and moves the cursor for
+  each one, also for a message that it does not print. It writes the cursor
+  after it prints the line. After a restart or a reconnect it subscribes
+  with `after` = cursor.
   - A first run has no cursor file. Then the monitor asks for `last_seq`
     (a replay with `after=0&limit=1`) and starts after it: the old log is not
     news for a new reader. `coor monitor --from <seq>` sets the position.
-  - The cursor also passes a message that the monitor does not print (a
-    message for a different address, section 3).
   - The delivery to a reader is "at least once": after a crash between the
     print and the cursor write, the reader can see the last line again. A
     reader drops a message whose `seq` is not larger than its cursor.
-  - If the monitor sees a `seq` larger than cursor + 1, it gets the missing
-    messages with a replay before it prints the new one.
+  - If the monitor receives a `seq` larger than cursor + 1, it gets the
+    missing messages with a replay before it processes the new one. A
+    message for a different address does not cause a replay, because it
+    moved the cursor.
   - A `gap` in a replay answer gives one diagnostic line on stderr. The
     monitor does not stop.
 
 ## 6. Retries without duplicates
 
 A client that sends a message and gets no answer cannot know if the broker
-stored it. Thus a client sets `nonce` on each send: 8 to 64 characters of
-`A-Z a-z 0-9 _ -`, random for each new message, the same for each retry of
-that message.
+stored it. Thus a client must set `nonce` on each send: 8 to 64 characters
+of `A-Z a-z 0-9 _ -`, random for each new message, the same for each retry
+of that message.
 
 - The broker keeps the pair (`from`, `nonce`) for each message in the log.
 - A send with a pair that is already in the log stores nothing. The answer is
   `200` with the stored message and its first `seq`.
-- A send without `nonce` is accepted. Then a retry can give a second message.
+- A send without `nonce` is refused (HTTP 400, `bad_request`). Thus version
+  1 has no send that a retry can duplicate.
+- A message that the broker writes (`lease`, `event`) has no `nonce`.
 
 ## 7. Leases
 
@@ -181,8 +192,14 @@ characters with no control character, relative to the repository root.
   answers `200` with the same `lease_id`. No message is written.
 - If a different agent holds the key, the broker answers `409`, code
   `lease_held`, with the holder and `expires_at`. No message is written.
-- The Durable Object handles one request at a time, so two takes cannot both
-  succeed.
+- Two takes of one key must not both succeed. A Durable Object does not
+  give this by itself: its input gate holds other requests only while the
+  code waits for storage. A different `await` (a `fetch`, a timer) lets a
+  second request run between the read and the write. Thus the broker must
+  read the lease, check it and write it in one storage transaction, or in
+  synchronous code with no `await` between the read and the write
+  (`transactionSync` on SQLite storage, or `blockConcurrencyWhile`). Issue
+  #7 must pin this with a test that sends concurrent takes of one key.
 - `modules` is a declaration: at most 32 paths. If a module of an `issue:`
   lease overlaps a module of a different live `issue:` lease (one path is a
   prefix of the other), the take succeeds. The answer and the message list
@@ -234,6 +251,9 @@ NeoTech/Camcraft. It is visible on all machines.
 - It also has a hard limit: 90 minutes after the take, the broker expires it
   even with heartbeats. This is the 90-minute rule of the old lock file. A
   review that needs more time takes the lock again after the expiry.
+- A renewal does not move the hard limit. A heartbeat, and a take by the
+  holder (section 7, the `200` answer), keep the time of the first take. Only
+  a take after a release or an expiry starts a new 90 minutes.
 
 ## 10. Limits
 
