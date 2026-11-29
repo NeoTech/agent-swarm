@@ -15,7 +15,7 @@ use coor::pick::Filter;
 use coor::pick_rules::PickRules;
 use coor::skill::{Installed, SkillAction};
 use coor::token_args::{self, TokenAction};
-use coor::{args, credentials, install, lease, monitor, next, next_args, send, settings, skill, token};
+use coor::{args, credentials, doctor, install, lease, monitor, next, next_args, send, settings, skill, token};
 
 
 fn env(key: &str) -> Option<String> {
@@ -174,6 +174,7 @@ fn main() -> ExitCode {
             coor::PROTOCOL_VERSION
         )),
         Ok(Command::Sub { name, args }) => match name {
+            Subcommand::Doctor => finish(name, doctor::run(&args, &env).map(|text| show(&text))),
             Subcommand::Monitor => finish(name, run_monitor(&args)),
             Subcommand::Send => finish(name, run_send(&args)),
             Subcommand::Lease => finish(name, run_lease(&args)),

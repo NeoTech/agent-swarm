@@ -117,6 +117,12 @@ impl Endpoint {
         )
     }
 
+    /// The URL of the public broker health route.
+    pub fn health_url(&self) -> String {
+        let scheme = if self.tls { "https" } else { "http" };
+        format!("{scheme}://{}{}/health", self.authority, self.prefix)
+    }
+
     /// The URL of an HTTPS route of the channel, for example `messages`.
     pub fn http_url(&self, channel: &Channel, tail: &str) -> String {
         self.route(if self.tls { "https" } else { "http" }, channel, tail)

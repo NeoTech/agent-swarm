@@ -20,6 +20,29 @@ pub fn user_agent() -> String {
     format!("coor/{}", env!("CARGO_PKG_VERSION"))
 }
 
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(CALL_TIMEOUT))
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .http_status_as_error(false)
+        .proxy(None)
+        .user_agent(user_agent())
+        .build()
+        .into()
+}
+
+/// Check the public health route without sending a credential.
+pub fn health(endpoint: &Endpoint) -> Result<Value, CoorError> {
+    let transport = |_| CoorError::Transport("cannot read the broker health response".into());
+    let mut answer = agent().get(endpoint.health_url()).call().map_err(transport)?;
+    if answer.status() != 200 {
+        return Err(CoorError::Transport(format!("broker health returned HTTP {}", answer.status().as_u16())));
+    }
+    let text = answer.body_mut().with_config().limit(8192).read_to_string().map_err(transport)?;
+    serde_json::from_str(&text).map_err(|_| CoorError::Protocol("the health response is not JSON".into()))
+}
+
 /// One page of the log from the replay route.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplayPage {
@@ -43,17 +66,8 @@ impl Client {
     /// Make a client. It follows no redirect and uses no proxy, so the
     /// `Authorization` header goes only to the configured host.
     pub fn new(endpoint: &Endpoint, channel: &Channel, token: &Token) -> Client {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(CALL_TIMEOUT))
-            .max_redirects(0)
-            .max_redirects_will_error(false)
-            .http_status_as_error(false)
-            .proxy(None)
-            .user_agent(user_agent())
-            .build()
-            .into();
         Client {
-            agent,
+            agent: agent(),
             endpoint: endpoint.clone(),
             channel: channel.clone(),
             token: token.clone(),

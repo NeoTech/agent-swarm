@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lint gate of NeoTech/agent-swarm#32: format, Clippy, ESLint, cargo-deny, markdownlint and the AGENTS.md repo rules (400-line files, provenance comments).
+# Lint gate of NeoTech/agent-swarm#32: format, Clippy, ESLint, dependency audits, cargo-deny, markdownlint and the AGENTS.md repo rules (400-line files, provenance comments).
 #
 # Usage: scripts/lint.sh   (from any directory; needs `npm ci` in worker/ first)
 # Exit status: 0 when no check fails, 1 when one or more checks fail.
@@ -119,9 +119,19 @@ cargo_deny() {
   cargo deny check
 }
 
+cargo_audit() {
+  if ! command -v cargo-audit >/dev/null 2>&1; then
+    echo "cargo-audit is not installed: run 'cargo install --locked cargo-audit'"
+    return 1
+  fi
+  cargo audit
+}
+
 run_format "cargo fmt --check" cargo fmt --all -- --check
 run "cargo clippy" cargo clippy -p coor --all-targets -- -D warnings
 run "cargo deny" cargo_deny
+run "cargo audit" cargo_audit
+run "npm audit" bash -c 'cd worker && npm audit'
 
 if run "worker modules" need_worker_modules; then
   run_format "prettier --check" in_worker prettier --check src

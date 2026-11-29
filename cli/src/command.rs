@@ -24,11 +24,12 @@ pub enum Subcommand {
     Token,
     Next,
     Skill,
+    Doctor,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 7] = [
+    pub const ALL: [Subcommand; 8] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -36,6 +37,7 @@ impl Subcommand {
         Subcommand::Token,
         Subcommand::Next,
         Subcommand::Skill,
+        Subcommand::Doctor,
     ];
 
     /// The word on the command line.
@@ -48,6 +50,7 @@ impl Subcommand {
             Subcommand::Token => "token",
             Subcommand::Next => "next",
             Subcommand::Skill => "skill",
+            Subcommand::Doctor => "doctor",
         }
     }
 
@@ -57,6 +60,7 @@ impl Subcommand {
             Subcommand::Monitor | Subcommand::Send => "NeoTech/agent-swarm#3",
             Subcommand::Install => "NeoTech/agent-swarm#4",
             Subcommand::Skill => "NeoTech/agent-swarm#5",
+            Subcommand::Doctor => "NeoTech/agent-swarm#28",
             Subcommand::Token => "NeoTech/agent-swarm#6",
             Subcommand::Lease => "NeoTech/agent-swarm#7",
             Subcommand::Next => "NeoTech/agent-swarm#9",
@@ -73,6 +77,7 @@ impl Subcommand {
             Subcommand::Token => "issue, list or revoke agent tokens (admin)",
             Subcommand::Next => "take the lease of the next free issue by the Pick order",
             Subcommand::Skill => "install the agent skill file",
+            Subcommand::Doctor => "check settings, broker protocol and token role",
         }
     }
 

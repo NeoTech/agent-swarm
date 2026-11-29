@@ -12,6 +12,7 @@ export const CLOSE_TOKEN_ENDED = 4401;
 const ACTIONS: Record<string, Action> = {
   "/send": "send",
   "/replay": "read",
+  "/identity": "read",
   "/stream": "read",
   "/lease/take": "lease",
   "/lease/next": "lease",
