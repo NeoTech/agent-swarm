@@ -6,6 +6,7 @@ pub mod cloudflare_wire;
 pub mod install;
 pub mod leases;
 pub mod next;
+pub mod next_fixtures;
 pub mod run;
 mod stream;
 pub mod tokens;
