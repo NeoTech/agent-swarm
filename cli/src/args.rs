@@ -8,12 +8,12 @@ use crate::settings::Overrides;
 pub const MONITOR_USAGE: &str = "\
 Usage: coor monitor [--once] [--all] [--from <seq>] [settings]
 
-Print one line of JSON for each message of the channel. The position is kept
-in the settings folder, so a restart continues after the last printed message.
+Print one line of JSON for each message, with its channel. Repeat --channel
+to monitor multiple channels. Each channel keeps its own position.
 
   --once          exit after the first new message
   --all           print each message, also the ones for other agents
-  --from <seq>    continue after this sequence number (0 = the whole log)
+  --from <seq>    continue after this sequence number in each channel (0 = the whole log)
 ";
 
 /// The usage text of `coor send`.
@@ -46,6 +46,7 @@ The token is read only from the file 'credentials' in the settings folder
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MonitorArgs {
     pub overrides: Overrides,
+    pub channels: Vec<String>,
     pub once: bool,
     pub all: bool,
     pub from: Option<u64>,
@@ -136,6 +137,9 @@ pub(crate) fn settings_option(
         "home" => &mut overrides.home,
         _ => return Ok(false),
     };
+    if name == "channel" && slot.is_some() {
+        return Err(CoorError::Usage("this command takes one --channel".into()));
+    }
     *slot = Some(words.value(name, inline)?);
     Ok(true)
 }
@@ -162,6 +166,7 @@ pub fn parse_monitor(args: &[String]) -> Result<MonitorArgs, CoorError> {
         };
         match name.as_str() {
             "help" => parsed.help = true,
+            "channel" => parsed.channels.push(words.value(&name, inline)?),
             "once" => {
                 no_value(&name, &inline)?;
                 parsed.once = true;
@@ -249,7 +254,7 @@ mod tests {
         let args = parse_monitor(&words(&["--once", "--all", "--from", "12", "--channel=a/b"])).unwrap();
         assert!(args.once && args.all);
         assert_eq!(args.from, Some(12));
-        assert_eq!(args.overrides.channel.as_deref(), Some("a/b"));
+        assert_eq!(args.channels, ["a/b"]);
         assert_eq!(parse_monitor(&[]).unwrap(), MonitorArgs::default());
         assert!(parse_monitor(&words(&["--help"])).unwrap().help);
     }

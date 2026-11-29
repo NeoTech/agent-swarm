@@ -1,5 +1,6 @@
 // Admission in the channel object: makes the caller from the credential of the Worker, checks the role and the token limits, and serves the token routes (docs/protocol.md, section 13); NeoTech/agent-swarm#6, NeoTech/agent-swarm#19 (items 2 to 4).
 
+import { parseChannelName } from "./channel.js";
 import { audit } from "./audit.js";
 import { type Refusal, type Result, errorResponse, refusalResponse, refuse } from "./protocol.js";
 import { type Action, type Caller, HASH_RE, TOKEN_ID_RE, decodeCredential, parseIssueBody, parseRevokeBody, permits } from "./token_rules.js";
@@ -103,16 +104,21 @@ export class Gate {
       return done(errorResponse(500, "internal", "the broker could not complete the request"));
     };
     if (path === "/tokens/list") return done(Response.json({ tokens: this.tokens.list(now) }));
-    if (!isRecord(command)) return bad();
+    if (!isRecord(command) || typeof command["channel"] !== "string") return bad();
+    const channel = parseChannelName(command["channel"]);
+    if (!channel.ok) return bad();
     if (path === "/tokens/issue") {
       const { id, hash, input } = command;
       if (typeof id !== "string" || !TOKEN_ID_RE.test(id) || typeof hash !== "string" || !HASH_RE.test(hash)) return bad();
       const checked = parseIssueBody(JSON.stringify(input));
       if (!checked.ok) return bad();
+      if (caller.role === "channel-admin" && (checked.value.role === "admin" || checked.value.role === "channel-admin")) {
+        return done(errorResponse(403, "forbidden", "a channel-admin can issue agent roles only"));
+      }
       const issued = this.tokens.issue(id, hash, checked.value, caller.actor, now);
       if (!issued.ok) return done(refusalResponse(issued.refusal));
       // The line has the token id and no secret.
-      audit(caller.actor, "token_issue", `token ${id} (${issued.value.role}) for ${issued.value.agent}`, checked.value.reason, now);
+      audit(caller.actor, "token_issue", `token ${id} (${issued.value.role}) for ${issued.value.agent}`, checked.value.reason, now, { channel: channel.key, token_ids: [id] });
       return done(Response.json(issued.value, { status: 201 }));
     }
     const target = parseRevokeBody(JSON.stringify(command["target"]));
@@ -121,7 +127,7 @@ export class Gate {
     if (ids === null) return done(errorResponse(404, "not_found", "the channel has no token with this id"));
     const all = "all" in target.value;
     const what = "all" in target.value ? "each token of the channel" : "agent" in target.value ? `each token of ${target.value.agent}` : `token ${target.value.token_id}`;
-    audit(caller.actor, all ? "kill_switch" : "token_revoke", `${what}: ${ids.length} revoked`, target.value.reason, now);
+    audit(caller.actor, all ? "kill_switch" : "token_revoke", `${what}: ${ids.length} revoked`, target.value.reason, now, { channel: channel.key, token_ids: ids });
     return done(Response.json({ revoked: ids }), ids, all);
   }
 }

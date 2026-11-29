@@ -150,3 +150,20 @@ test("CLI and Worker: an admin issues tokens, each role does only its work, and 
     assert.ok(!text.includes(secret.split(".")[2] ?? secret), "a part of a secret is in an output");
   }
 });
+
+test("CLI and Worker: the broker admin gives token management to a channel admin", { skip }, async () => {
+  const owner = await home("broker-owner", `admin_secret = "${broker.secret}"\n`);
+  const team = await home("team-admin", null);
+  const issued = await coor(owner, ["token", "issue", "team-admin", "--role", "channel-admin", "--out", join(team, "credentials")]);
+  assert.equal(issued.code, 0, issued.stderr);
+  assert.equal(JSON.parse(issued.stdout).role, "channel-admin");
+  const agent = await home("team-agent", null);
+  const added = await coor(team, ["token", "issue", "team-agent", "--role", "worker", "--out", join(agent, "credentials")]);
+  assert.equal(added.code, 0, added.stderr);
+  const id = JSON.parse(added.stdout).token_id;
+  const removed = await coor(team, ["token", "revoke", id]);
+  assert.equal(removed.code, 0, removed.stderr);
+  const outside = await coor(team, ["token", "list", "--channel", "example/other"]);
+  assert.equal(outside.code, 1);
+  assert.match(outside.stderr, /HTTP 401 unauthorized/);
+});

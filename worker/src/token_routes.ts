@@ -18,6 +18,7 @@ export async function tokenRoutes(
   request: Request,
   url: URL,
   stub: DurableObjectStub,
+  channel: string,
   credential: Credential,
   rest: string[],
 ): Promise<Response> {
@@ -29,7 +30,7 @@ export async function tokenRoutes(
     if (!text.ok) return refusalResponse(text.refusal);
     const target = parseRevokeBody(text.value);
     if (!target.ok) return refusalResponse(target.refusal);
-    return command(stub, "/tokens/revoke", credential, { target: target.value });
+    return command(stub, "/tokens/revoke", credential, { channel, target: target.value });
   }
   if (rest.length !== 1) return errorResponse(404, "not_found", "unknown route");
   if (request.method === "GET") return command(stub, "/tokens/list", credential, {});
@@ -39,7 +40,7 @@ export async function tokenRoutes(
   const input = parseIssueBody(text.value);
   if (!input.ok) return refusalResponse(input.refusal);
   const minted = await mintToken();
-  const answer = await command(stub, "/tokens/issue", credential, { id: minted.id, hash: minted.hash, input: input.value });
+  const answer = await command(stub, "/tokens/issue", credential, { channel, id: minted.id, hash: minted.hash, input: input.value });
   if (answer.status !== 201) return answer;
   const stored: unknown = await answer.json();
   if (typeof stored !== "object" || stored === null) {

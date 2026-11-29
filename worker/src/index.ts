@@ -131,7 +131,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   const credential = caller.value;
   const stub = env.CHANNEL.get(env.CHANNEL.idFromName(channel.key));
   if (resource === "tokens") {
-    return tokenRoutes(request, url, stub, credential, parts.slice(2));
+    return tokenRoutes(request, url, stub, channel.key, credential, parts.slice(2));
   }
   if (resource === "leases" || (resource === "heartbeat" && parts.length === 3)) {
     return leases(request, url, stub, channel.display, credential, parts.slice(2));

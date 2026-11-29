@@ -477,8 +477,8 @@ Issue #6 implements this section. It follows the security rules of #19
   `bad_request`) and a channel name (HTTP 400, `bad_channel`). The message
   log also refuses to store such a text from each other path.
 
-**Roles.** A token has one role. Each role has the permissions of the roles
-before it.
+**Roles.** A token has one role. From `reader` through `admin`, each
+role has the permissions of the roles before it.
 
 | Role | Permits |
 | --- | --- |
@@ -487,6 +487,7 @@ before it.
 | `worker` | and take, release and heartbeat of leases (sections 7 and 8). `reader` can list the leases |
 | `coordinator` | and the release of a lease that a different agent holds, with a reason |
 | `admin` | and the token routes of the channel |
+| `channel-admin` | token routes only, in its channel |
 
 A request that the role does not permit gets HTTP 403, `forbidden`. The
 full table of operations and roles, the channel scope and the audit lines
@@ -499,7 +500,10 @@ header of a client sets it.
 or more) is the first credential of a broker. Its holder sends it as the
 Bearer token of a token route. It can use the token routes of each channel,
 and no other route: it is not an agent. A token with the role `admin` can
-use the token routes of its channel.
+use the token routes of its channel. A `channel-admin` can list and revoke
+tokens in its channel. It can issue `reader`, `sender`, `worker` and
+`coordinator` tokens. A request to issue `admin` or `channel-admin` needs the
+broker admin secret or an `admin` token for that channel.
 
 **Issue.** `POST .../tokens` with
 `{"agent": "m5-worker-2", "role": "worker"}`. Optional fields: `role`,

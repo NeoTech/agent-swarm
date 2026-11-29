@@ -25,6 +25,7 @@ test("each role has only its actions", () => {
     worker: ["read", "send", "lease"],
     coordinator: ["read", "send", "lease", "force_release"],
     admin: ["read", "send", "lease", "force_release", "admin"],
+    "channel-admin": ["admin"],
   };
   assert.deepEqual(Object.keys(table), [...ROLES]);
   for (const role of ROLES) {

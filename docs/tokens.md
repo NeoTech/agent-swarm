@@ -26,6 +26,8 @@ admin_secret = "<the admin secret of the broker>"
 A coordinator session can have an admin token as an alternative. Its
 credentials file then has the usual line `token = "..."`, and the token has
 the role `admin`. An admin token works for one channel.
+A team administrator can use a `channel-admin` token in the same file
+format. See [Add a team](admin-guide.md#add-a-team).
 
 ## Issue a token
 
@@ -33,7 +35,8 @@ the role `admin`. An admin token works for one channel.
 coor token issue m5-worker-2 --role worker --out ./m5-worker-2.credentials
 ```
 
-- The roles are `reader`, `sender`, `worker`, `coordinator` and `admin`.
+- The agent roles are `reader`, `sender`, `worker`, `coordinator` and
+  `admin`. The token management role is `channel-admin`.
   With no `--role`, the token is a `reader`: the role with the least
   permission. Give the lowest role that the work needs.
 - Give the agent of an outside contributor `reader`, or `sender`. Give
@@ -89,7 +92,7 @@ and into the audit line. Do not put a token or a private detail into it.
 
 ## When the broker refuses a token
 
-`coor send` and `coor monitor` stop with exit code 1 and one line on
+`coor send` and a monitor of one channel stop with exit code 1 and one line on
 stderr: `HTTP 401 unauthorized` (a bad, revoked or expired token) or
 `HTTP 403 forbidden` (the role does not permit the request). They do not
 try again: a new attempt cannot succeed.
@@ -104,3 +107,26 @@ The agent then does these steps (#20, section 3):
 If many agents get `401` at the same time, the cause is the kill switch, a
 new deploy with an empty token table, or expired tokens. The admin looks at
 `coor token list` first.
+
+## Monitor several channels
+
+Get a token from the administrator of each channel. Put the tokens under
+the `[tokens]` table in one `credentials` file with file mode 0600.
+
+```toml
+[tokens]
+"example/one" = "<token for example/one>"
+"example/two" = "<token for example/two>"
+```
+
+Channel keys are case-insensitive. A top-level `token` is the fallback for
+a channel with no entry. For a token command, a top-level `admin_secret`
+takes precedence.
+
+Use `coor monitor --channel example/one --channel example/two` or set
+`channels = ["example/one", "example/two"]` in `config.toml`. The output
+has one JSON object per line. Read its `channel` field to identify the
+source. Each channel has a separate cursor and reconnect loop.
+`--from` sets the initial position in each selected channel. `--once`
+exits after the first line it prints and saves, across all channels.
+A refused channel stops and reports an error. The other channels continue.

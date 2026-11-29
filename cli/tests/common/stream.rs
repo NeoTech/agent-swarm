@@ -34,8 +34,8 @@ pub(super) fn serve_stream(stream: TcpStream, state: &Arc<State>, authorized: bo
         }
         _ => return,
     };
-    state.subscribes.lock().unwrap().push(after);
     let generation = state.generation.load(Ordering::SeqCst);
+    state.subscribes.lock().unwrap().push(after);
     let _ = ws.get_ref().set_read_timeout(Some(Duration::from_millis(5)));
     let mut sent = after;
     loop {

@@ -33,6 +33,8 @@ fn unique() -> String {
 #[derive(Default)]
 pub struct State {
     pub token: String,
+    channel: &'static str,
+    other_channels: Mutex<HashMap<&'static str, Arc<State>>>,
     pub log: Mutex<Vec<Value>>,
     pub nonces: Mutex<HashMap<String, u64>>,
     /// The body of each POST, also of a retry.
@@ -84,10 +86,15 @@ impl Broker {
     }
 
     pub fn start_at(addr: SocketAddr, token: String) -> Broker {
+        Self::start_channel(addr, token, CHANNEL)
+    }
+
+    fn start_channel(addr: SocketAddr, token: String, channel: &'static str) -> Broker {
         let listener = TcpListener::bind(addr).unwrap();
         let addr = listener.local_addr().unwrap();
         let state = Arc::new(State {
             token,
+            channel,
             first_kept: AtomicU64::new(1),
             ..State::default()
         });
@@ -104,6 +111,12 @@ impl Broker {
             }
         });
         Broker { addr, state }
+    }
+
+    pub fn add_channel(&self, channel: &'static str) -> Broker {
+        let other = Self::start_channel("127.0.0.1:0".parse().unwrap(), format!("test-token-{}", unique()), channel);
+        self.state.other_channels.lock().unwrap().insert(channel, other.state.clone());
+        other
     }
 
     pub fn url(&self) -> String {
@@ -173,7 +186,7 @@ fn store(state: &State, mut value: Value) -> u64 {
     value["v"] = json!(1);
     value["seq"] = json!(seq);
     value["ts"] = json!("2026-11-29T10:15:02.120Z");
-    value["channel"] = json!(CHANNEL);
+    value["channel"] = json!(state.channel);
     log.push(value);
     seq
 }
@@ -217,10 +230,14 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
         .filter_map(|l| l.split_once(':'))
         .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
         .collect();
-    state.request_lines.lock().unwrap().push(request_line.clone());
     let mut parts = request_line.split(' ');
     let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let routed = state.other_channels.lock().unwrap().iter().find_map(|(channel, target)| {
+        path.strip_prefix(&format!("/v1/channels/{channel}/")).map(|_| target.clone())
+    });
+    let state = routed.as_ref().unwrap_or(state);
+    state.request_lines.lock().unwrap().push(request_line.clone());
     let bearer = headers.get("authorization").and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
     let caller = if bearer == state.token || state.tokens.live(bearer) {
         Some(leases::DEFAULT_AGENT.to_string())
@@ -228,7 +245,7 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
         state.agents.lock().unwrap().get(bearer).cloned()
     };
     let authorized = caller.is_some();
-    let base = format!("/v1/channels/{CHANNEL}");
+    let base = format!("/v1/channels/{}", state.channel);
 
     if path == format!("{base}/stream") && headers.contains_key("upgrade") {
         return stream::serve_stream(stream, state, authorized);

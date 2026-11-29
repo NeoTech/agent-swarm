@@ -47,6 +47,7 @@ that other users can read.
 coor send --to group:worker "main is green"   # exit 0 = the broker stored it
 coor monitor                                   # one JSON line for each message
 coor monitor --once                            # exit after the first new message
+coor monitor --channel example/one --channel example/two
 ```
 
 Leases (one holder for each key; the broker clock sets the expiry):
@@ -66,7 +67,7 @@ leases. If the agent stops, its leases expire with no manual step. A module
 overlap with the lease of a different agent gives a warning line, not a
 refusal.
 
-Tokens (an admin only; `docs/tokens.md` has the steps):
+Tokens (for an admin or a channel admin; `docs/tokens.md` has the steps):
 
 ```bash
 coor token issue m5-worker-2 --role worker --out ./m5-worker-2.credentials   # the token goes only into the new file
@@ -77,7 +78,7 @@ coor token revoke --all --confirm NeoTech/Camcraft                           # t
 ```
 
 Each agent has its own token with a role: `reader`, `sender`, `worker`,
-`coordinator` or `admin`. The broker writes the sender of a message from the
+`coordinator`, `admin` or `channel-admin`. The broker writes the sender of a message from the
 token. A client cannot set it.
 
 The dispatcher (the next free issue by the Pick order, with its lease in one
@@ -96,7 +97,13 @@ the GitHub claim: set the `claimed` label and write the claim comment after
 exit code 0.
 
 `coor monitor` keeps its position in `~/.coor/cursor-<owner>.<repo>`. After a
-restart it continues after the last printed message. A flag (`--worker-url`,
+restart it continues after the last printed message. Each output line has a `channel` field. Each
+channel reconnects and replays on its own. Set
+`channels = ["example/one", "example/two"]` in `config.toml` for monitoring.
+A `--channel` flag or `COOR_CHANNEL` overrides this list. Commands such as
+`coor send` and `coor lease` use one channel. Set `channel`, `COOR_CHANNEL`
+or `--channel` for these commands. See [channel credentials](docs/tokens.md#monitor-several-channels).
+A flag (`--worker-url`,
 `--channel`, `--agent-id`, `--home`) or an environment variable
 (`COOR_WORKER_URL`, `COOR_CHANNEL`, `COOR_AGENT_ID`, `COOR_HOME`) overrides
 each setting. Two agents on one machine use two settings folders.
