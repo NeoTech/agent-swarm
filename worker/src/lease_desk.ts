@@ -5,7 +5,15 @@ import { type TakeInput } from "./lease_rules.js";
 import { audit } from "./audit.js";
 import { type LeaseRow, LeaseTable, type LeaseTimes } from "./lease_table.js";
 import type { NextInput } from "./next_rules.js";
-import { BROKER_AGENT, type Envelope, type ErrorBody, type LeaseInfo, type LeaseOp, MAX_LEASES, OVERLAP_EVENT } from "./protocol.js";
+import {
+  BROKER_AGENT,
+  type Envelope,
+  type ErrorBody,
+  type LeaseInfo,
+  type LeaseOp,
+  MAX_LEASES,
+  OVERLAP_EVENT,
+} from "./protocol.js";
 
 /** The HTTP answer of a lease call, and the new messages that the channel must send to its readers. */
 export interface DeskAnswer {
@@ -79,7 +87,11 @@ export class LeaseDesk {
    * changes. If a runtime refuses a nested call, those tests fail: then keep
    * this outer transaction and make the inner calls plain functions.
    */
-  private call(channel: string | null, now: number, work: (write: Writer) => { status: number; body: unknown }): DeskAnswer {
+  private call(
+    channel: string | null,
+    now: number,
+    work: (write: Writer) => { status: number; body: unknown },
+  ): DeskAnswer {
     return this.storage.transactionSync(() => {
       const messages: Envelope[] = [];
       const write: Writer = (from, to, body, extra) => {
@@ -95,7 +107,10 @@ export class LeaseDesk {
 
   private writeExpired(write: Writer, expired: LeaseRow[]): void {
     for (const lease of expired) {
-      write(BROKER_AGENT, "all", `the lease ${lease.key} of ${lease.holder} expired`, { kind: "lease", lease: info(lease, "expire") });
+      write(BROKER_AGENT, "all", `the lease ${lease.key} of ${lease.holder} expired`, {
+        kind: "lease",
+        lease: info(lease, "expire"),
+      });
     }
   }
 
@@ -109,7 +124,10 @@ export class LeaseDesk {
         const mine = live.leases.filter((lease) => lease.holder === holder);
         // A key that has a holder gets the usual answer of the take: a renewal, or `lease_held`.
         if (mine.length >= maxHeld && !live.leases.some((lease) => lease.key === input.key)) {
-          return { status: 409, body: refusal("lease_limit", `the token of ${holder} can hold ${maxHeld} leases: release one first`) };
+          return {
+            status: 409,
+            body: refusal("lease_limit", `the token of ${holder} can hold ${maxHeld} leases: release one first`),
+          };
         }
       }
       const outcome = this.table.take({ ...input, holder }, now);
@@ -127,20 +145,33 @@ export class LeaseDesk {
         return { status: 409, body: refusal("lease_differs", text, lease) };
       }
       if (outcome.status === "renewed") return { status: 200, body: info(lease, "take") };
-      const taken = info(lease, "take", outcome.overlap.map((other) => other.key));
+      const taken = info(
+        lease,
+        "take",
+        outcome.overlap.map((other) => other.key),
+      );
       const what = lease.pr === null ? `${lease.key} (${lease.kind})` : `${lease.key} for pull request ${lease.pr}`;
       write(holder, "all", `${holder} took ${what}`, { kind: "lease", lease: taken });
       // The overlap warning: one line for the new holder and one for each other holder. It is not a refusal.
       if (outcome.overlap.length > 0) {
         const theirs = outcome.overlap.map((other) => `${other.key} (${other.holder})`);
-        write(BROKER_AGENT, holder, `warning: the modules of your lease ${lease.key} overlap ${names(theirs)}`, { kind: "event", event: OVERLAP_EVENT });
+        write(BROKER_AGENT, holder, `warning: the modules of your lease ${lease.key} overlap ${names(theirs)}`, {
+          kind: "event",
+          event: OVERLAP_EVENT,
+        });
         const byHolder = new Map<string, string[]>();
-        for (const other of outcome.overlap) byHolder.set(other.holder, [...(byHolder.get(other.holder) ?? []), other.key]);
+        for (const other of outcome.overlap)
+          byHolder.set(other.holder, [...(byHolder.get(other.holder) ?? []), other.key]);
         for (const [other, keys] of byHolder) {
-          write(BROKER_AGENT, other, `warning: ${holder} took ${lease.key} with modules that overlap your lease ${names(keys)}`, {
-            kind: "event",
-            event: OVERLAP_EVENT,
-          });
+          write(
+            BROKER_AGENT,
+            other,
+            `warning: ${holder} took ${lease.key} with modules that overlap your lease ${names(keys)}`,
+            {
+              kind: "event",
+              event: OVERLAP_EVENT,
+            },
+          );
         }
       }
       return { status: 201, body: taken };
@@ -161,7 +192,10 @@ export class LeaseDesk {
         this.writeExpired(write, live.expired);
         const mine = live.leases.filter((lease) => lease.holder === holder);
         if (mine.length >= maxHeld && !mine.some((lease) => lease.pick === input.nonce)) {
-          return { status: 409, body: refusal("lease_limit", `the token of ${holder} can hold ${maxHeld} leases: release one first`) };
+          return {
+            status: 409,
+            body: refusal("lease_limit", `the token of ${holder} can hold ${maxHeld} leases: release one first`),
+          };
         }
       }
       const outcome = this.table.next({ ...input, holder }, now);
@@ -171,12 +205,20 @@ export class LeaseDesk {
       }
       if (outcome.status === "none") {
         const text = `no candidate is free: ${outcome.leased.length} have a lease and ${outcome.laneFull.length} are in a lane that is full`;
-        return { status: 409, body: { ...refusal("no_candidate", text), skipped: { leased: outcome.leased, lane_full: outcome.laneFull } } };
+        return {
+          status: 409,
+          body: { ...refusal("no_candidate", text), skipped: { leased: outcome.leased, lane_full: outcome.laneFull } },
+        };
       }
       const lease = outcome.lease;
       if (outcome.status === "repeat") return { status: 200, body: info(lease, "take") };
       const taken = info(lease, "take");
-      write(holder, "all", `${holder} took ${lease.key} (${lease.kind}) from the pick order, lane ${lease.lane ?? "none"}`, { kind: "lease", lease: taken });
+      write(
+        holder,
+        "all",
+        `${holder} took ${lease.key} (${lease.kind}) from the pick order, lane ${lease.lane ?? "none"}`,
+        { kind: "lease", lease: taken },
+      );
       return { status: 201, body: taken };
     });
   }
@@ -188,7 +230,12 @@ export class LeaseDesk {
    */
   release(channel: string, caller: string, key: string, now: number, force: ForcedRelease | null = null): DeskAnswer {
     return this.call(channel, now, (write) => {
-      const outcome = this.table.release(key, caller, now, force === null ? false : force.needsReason && force.reason === null ? "needs_reason" : true);
+      const outcome = this.table.release(
+        key,
+        caller,
+        now,
+        force === null ? false : force.needsReason && force.reason === null ? "needs_reason" : true,
+      );
       this.writeExpired(write, outcome.expired);
       if (outcome.status === "needs_reason") {
         const text = `${outcome.lease.holder} holds ${key}: a forced release by a coordinator needs a reason ("?reason=<text>")`;
@@ -198,7 +245,14 @@ export class LeaseDesk {
         return { status: 404, body: refusal("not_found", `no live lease has the key ${key}`) };
       }
       if (outcome.status === "not_holder") {
-        return { status: 403, body: refusal("not_holder", `${outcome.lease.holder} holds ${key}: only the holder can release it`, outcome.lease) };
+        return {
+          status: 403,
+          body: refusal(
+            "not_holder",
+            `${outcome.lease.holder} holds ${key}: only the holder can release it`,
+            outcome.lease,
+          ),
+        };
       }
       const released = info(outcome.lease, "release");
       const forced = outcome.lease.holder !== caller;
@@ -206,7 +260,12 @@ export class LeaseDesk {
       // A forced release is in the channel log and in the broker log with the actor and the reason (NeoTech/agent-swarm#19, item 3; docs/permissions.md, section 5).
       if (forced) audit(force?.actor ?? caller, "forced_release", `lease ${key} of ${outcome.lease.holder}`, why, now);
       const how = why === null ? "(forced release)" : `(forced release: ${why})`;
-      write(caller, "all", forced ? `${caller} released ${key} of ${outcome.lease.holder} ${how}` : `${caller} released ${key}`, { kind: "lease", lease: released });
+      write(
+        caller,
+        "all",
+        forced ? `${caller} released ${key} of ${outcome.lease.holder} ${how}` : `${caller} released ${key}`,
+        { kind: "lease", lease: released },
+      );
       return { status: 200, body: released };
     });
   }
@@ -216,7 +275,10 @@ export class LeaseDesk {
     return this.call(channel, now, (write) => {
       const result = this.table.heartbeat(caller, now);
       this.writeExpired(write, result.expired);
-      return { status: 200, body: { leases: result.leases.map((lease) => info(lease, "take")), now: new Date(now).toISOString() } };
+      return {
+        status: 200,
+        body: { leases: result.leases.map((lease) => info(lease, "take")), now: new Date(now).toISOString() },
+      };
     });
   }
 
@@ -224,7 +286,10 @@ export class LeaseDesk {
     return this.call(channel, now, (write) => {
       const result = this.table.list(now);
       this.writeExpired(write, result.expired);
-      return { status: 200, body: { leases: result.leases.map((lease) => info(lease, "take")), now: new Date(now).toISOString() } };
+      return {
+        status: 200,
+        body: { leases: result.leases.map((lease) => info(lease, "take")), now: new Date(now).toISOString() },
+      };
     });
   }
 

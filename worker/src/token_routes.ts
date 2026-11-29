@@ -39,7 +39,11 @@ export async function tokenRoutes(
   const input = parseIssueBody(text.value);
   if (!input.ok) return refusalResponse(input.refusal);
   const minted = await mintToken();
-  const answer = await command(stub, "/tokens/issue", credential, { id: minted.id, hash: minted.hash, input: input.value });
+  const answer = await command(stub, "/tokens/issue", credential, {
+    id: minted.id,
+    hash: minted.hash,
+    input: input.value,
+  });
   if (answer.status !== 201) return answer;
   const stored: unknown = await answer.json();
   if (typeof stored !== "object" || stored === null) {

@@ -47,7 +47,8 @@ type Row = Record<string, unknown>;
 
 function num(row: Row | undefined, key: string): number {
   const value = row?.[key];
-  if (typeof value !== "number" || !Number.isSafeInteger(value)) throw new Error(`token storage: column ${key} is not a whole number`);
+  if (typeof value !== "number" || !Number.isSafeInteger(value))
+    throw new Error(`token storage: column ${key} is not a whole number`);
   return value;
 }
 
@@ -64,7 +65,12 @@ function role(row: Row): Role {
 }
 
 function limits(row: Row): Limits {
-  return { messages_per_minute: num(row, "rate"), body_bytes: num(row, "body_bytes"), streams: num(row, "streams"), leases: num(row, "leases") };
+  return {
+    messages_per_minute: num(row, "rate"),
+    body_bytes: num(row, "body_bytes"),
+    streams: num(row, "streams"),
+    leases: num(row, "leases"),
+  };
 }
 
 /** Compare two hashes of the same length. The time does not depend on the place of the first difference. */
@@ -109,7 +115,11 @@ export class TokenTable {
   /** Delete each row that was revoked or expired more than 30 days before `now`. */
   private purge(now: number): void {
     const cutoff = now - KEEP_ENDED_MS;
-    this.storage.sql.exec("DELETE FROM tokens WHERE expires_ms < ? OR (revoked_ms IS NOT NULL AND revoked_ms < ?)", cutoff, cutoff);
+    this.storage.sql.exec(
+      "DELETE FROM tokens WHERE expires_ms < ? OR (revoked_ms IS NOT NULL AND revoked_ms < ?)",
+      cutoff,
+      cutoff,
+    );
   }
 
   private liveCount(now: number, agent: string | null): number {

@@ -86,13 +86,20 @@ fn read_config(path: &Path) -> Result<ConfigFile, CoorError> {
         }
     };
     toml::from_str(&text).map_err(|err| {
-        CoorError::Config(format!("{} is not valid: {}", path.display(), err.message()))
+        CoorError::Config(format!(
+            "{} is not valid: {}",
+            path.display(),
+            err.message()
+        ))
     })
 }
 
 /// Load the settings. `env` reads one environment variable, so that a test
 /// can give its own values.
-pub fn load(flags: &Overrides, env: &dyn Fn(&str) -> Option<String>) -> Result<Settings, CoorError> {
+pub fn load(
+    flags: &Overrides,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Settings, CoorError> {
     let home = home_dir(flags, env)?;
     let path = home.join(CONFIG_FILE);
     let file = read_config(&path)?;
@@ -129,8 +136,8 @@ pub fn load(flags: &Overrides, env: &dyn Fn(&str) -> Option<String>) -> Result<S
         }
     }
     let endpoint = Endpoint::parse(&worker_url)?;
-    let channel = Channel::parse(&channel)
-        .map_err(|err| CoorError::Config(format!("bad channel: {err}")))?;
+    let channel =
+        Channel::parse(&channel).map_err(|err| CoorError::Config(format!("bad channel: {err}")))?;
     Ok(Settings {
         home,
         endpoint,
@@ -218,7 +225,9 @@ mod tests {
             PathBuf::from("/users/a").join(".coor")
         );
         let env = env_of(&[("USERPROFILE", "C:\\Users\\a")]);
-        assert!(home_dir(&Overrides::default(), &env).unwrap().ends_with(".coor"));
+        assert!(home_dir(&Overrides::default(), &env)
+            .unwrap()
+            .ends_with(".coor"));
         assert!(home_dir(&Overrides::default(), &env_of(&[])).is_err());
     }
 
@@ -232,7 +241,10 @@ mod tests {
         let err = load(&Overrides::default(), &env).unwrap_err();
         assert!(err.to_string().contains("no channel"), "{err}");
         std::fs::write(home.join(CONFIG_FILE), "worker_url = [1\n").unwrap();
-        assert_eq!(load(&Overrides::default(), &env).unwrap_err().exit_code(), 2);
+        assert_eq!(
+            load(&Overrides::default(), &env).unwrap_err().exit_code(),
+            2
+        );
         std::fs::write(home.join(CONFIG_FILE), "wrker_url = \"https://a.dev\"\n").unwrap();
         assert!(load(&Overrides::default(), &env).is_err());
         std::fs::write(
@@ -240,13 +252,19 @@ mod tests {
             "worker_url = \"https://a.dev\"\nchannel = \"nochannel\"\n",
         )
         .unwrap();
-        assert!(load(&Overrides::default(), &env).unwrap_err().to_string().contains("bad channel"));
+        assert!(load(&Overrides::default(), &env)
+            .unwrap_err()
+            .to_string()
+            .contains("bad channel"));
         std::fs::write(
             home.join(CONFIG_FILE),
             "worker_url = \"https://a.dev\"\nchannel = \"a/b\"\nagent_id = \"Bad Id\"\n",
         )
         .unwrap();
-        assert!(load(&Overrides::default(), &env).unwrap_err().to_string().contains("bad agent_id"));
+        assert!(load(&Overrides::default(), &env)
+            .unwrap_err()
+            .to_string()
+            .contains("bad agent_id"));
         // `all` is the address of each agent. It cannot be the id of one.
         let flags = Overrides {
             worker_url: Some("https://a.dev".into()),
@@ -256,6 +274,10 @@ mod tests {
         };
         let err = load(&flags, &env_of(&[(ENV_HOME, home.to_str().unwrap())])).unwrap_err();
         assert_eq!(err.exit_code(), 2);
-        assert!(err.to_string().contains("'all' is the address of each agent"), "{err}");
+        assert!(
+            err.to_string()
+                .contains("'all' is the address of each agent"),
+            "{err}"
+        );
     }
 }

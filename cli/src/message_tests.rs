@@ -69,12 +69,19 @@ fn refuses_each_bad_field() {
         // Only a different version and an unknown kind can be read by a
         // newer coor. Each other bad field is malformed.
         let newer = matches!((field, &bad), ("v", Value::Number(_)) | ("kind", _));
-        assert_eq!(matches!(err, Refusal::Unsupported(_)), newer, "{field} = {bad}");
+        assert_eq!(
+            matches!(err, Refusal::Unsupported(_)),
+            newer,
+            "{field} = {bad}"
+        );
     }
     for field in ["v", "seq", "ts", "channel", "from", "to", "kind", "body"] {
         let mut value = good();
         value.as_object_mut().unwrap().remove(field);
-        assert!(parse_envelope(&value, &channel()).is_err(), "missing {field}");
+        assert!(
+            parse_envelope(&value, &channel()).is_err(),
+            "missing {field}"
+        );
     }
     assert!(parse_envelope(&json!([1, 2]), &channel()).is_err());
     assert!(parse_envelope(&json!("text"), &channel()).is_err());
@@ -92,7 +99,10 @@ fn a_different_version_is_unsupported_also_when_other_fields_are_new() {
     value["from"] = json!("Bad Id");
     let err = parse_envelope(&value, &channel()).unwrap_err();
     assert!(matches!(err, Refusal::Unsupported(_)), "{err:?}");
-    assert!(!err.reason().contains("vote"), "the content is not repeated");
+    assert!(
+        !err.reason().contains("vote"),
+        "the content is not repeated"
+    );
 }
 
 #[test]
@@ -115,7 +125,14 @@ fn retry_key_form() {
         assert!(is_nonce(ok), "{ok}");
     }
     let too_long = "a".repeat(65);
-    for bad in ["", "short12", "has space", "new\nline", "k\u{e9}y-k\u{e9}y", too_long.as_str()] {
+    for bad in [
+        "",
+        "short12",
+        "has space",
+        "new\nline",
+        "k\u{e9}y-k\u{e9}y",
+        too_long.as_str(),
+    ] {
         assert!(!is_nonce(bad), "{bad:?}");
     }
     assert!(is_nonce(&new_nonce().unwrap()));
@@ -127,7 +144,17 @@ fn addresses() {
         assert!(is_address(ok), "{ok}");
     }
     let long = "a".repeat(65);
-    for bad in ["", "All", "group:", "group:Worker", "group:9x", "-a", "a b", "role:x", long.as_str()] {
+    for bad in [
+        "",
+        "All",
+        "group:",
+        "group:Worker",
+        "group:9x",
+        "-a",
+        "a b",
+        "role:x",
+        long.as_str(),
+    ] {
         assert!(!is_address(bad), "{bad}");
     }
 }
@@ -160,7 +187,10 @@ fn reader_selects_by_address() {
     assert!(!reader.wants(&msg("other", "group:scout")));
     assert!(!reader.wants(&msg("other", "m5-worker-3")));
     assert!(!reader.wants(&msg("m5-worker-2", "all")), "own message");
-    let all = Reader { all: true, ..reader };
+    let all = Reader {
+        all: true,
+        ..reader
+    };
     assert!(all.wants(&msg("m5-worker-2", "group:scout")));
     let anonymous = Reader::default();
     assert!(anonymous.wants(&msg("other", "all")));
@@ -206,7 +236,11 @@ fn random_value(rng: &mut Rng, depth: u32) -> Value {
                 .collect();
             json!(text)
         }
-        6 => Value::Array((0..rng.below(4)).map(|_| random_value(rng, depth + 1)).collect()),
+        6 => Value::Array(
+            (0..rng.below(4))
+                .map(|_| random_value(rng, depth + 1))
+                .collect(),
+        ),
         _ => {
             let mut map = serde_json::Map::new();
             for _ in 0..rng.below(4) {
@@ -222,7 +256,9 @@ fn random_value(rng: &mut Rng, depth: u32) -> Value {
 /// the check panic.
 #[test]
 fn fuzz_changed_envelopes_never_panic_and_accepted_ones_obey_the_rules() {
-    let fields = ["v", "seq", "ts", "channel", "from", "to", "kind", "body", "nonce", "extra"];
+    let fields = [
+        "v", "seq", "ts", "channel", "from", "to", "kind", "body", "nonce", "extra",
+    ];
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     let mut accepted = 0u32;
     for _ in 0..20_000 {
@@ -249,7 +285,10 @@ fn fuzz_changed_envelopes_never_panic_and_accepted_ones_obey_the_rules() {
             assert_eq!(serde_json::from_str::<Value>(&env.line).unwrap(), value);
         }
     }
-    assert!(accepted > 100, "the run must also cover accepted input: {accepted}");
+    assert!(
+        accepted > 100,
+        "the run must also cover accepted input: {accepted}"
+    );
 }
 
 /// Random bytes as frame text: the JSON reader and the check give an error, never a panic.
@@ -259,7 +298,9 @@ fn fuzz_random_text_never_panics() {
     let mut rng = Rng(0xD1B5_4A32_D192_ED03);
     for _ in 0..20_000 {
         let len = rng.below(64);
-        let bytes: Vec<u8> = (0..len).map(|_| ALPHABET[rng.below(ALPHABET.len())]).collect();
+        let bytes: Vec<u8> = (0..len)
+            .map(|_| ALPHABET[rng.below(ALPHABET.len())])
+            .collect();
         let text = String::from_utf8_lossy(&bytes);
         if let Ok(value) = serde_json::from_str::<Value>(&text) {
             let _ = parse_envelope(&value, &channel());

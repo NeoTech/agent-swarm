@@ -13,11 +13,23 @@ export const AUDIT_PREFIX = "coor: audit ";
  * time. No field holds a token: the token rules refuse a reason with the form
  * of a token, and the other fields come from the token table.
  */
-export function auditLine(who: string, what: AuditWhat, target: string, why: string | null | undefined, when: number): string {
+export function auditLine(
+  who: string,
+  what: AuditWhat,
+  target: string,
+  why: string | null | undefined,
+  when: number,
+): string {
   return AUDIT_PREFIX + JSON.stringify({ who, what, target, why: why ?? "", when: new Date(when).toISOString() });
 }
 
 /** Write one audit line to the broker log. */
-export function audit(who: string, what: AuditWhat, target: string, why: string | null | undefined, when: number): void {
+export function audit(
+  who: string,
+  what: AuditWhat,
+  target: string,
+  why: string | null | undefined,
+  when: number,
+): void {
   console.log(auditLine(who, what, target, why, when));
 }

@@ -78,7 +78,9 @@ pub struct PickRules {
 pub fn is_lane_name(name: &str) -> bool {
     let mut chars = name.chars();
     let first_ok = chars.next().is_some_and(|c| c.is_ascii_lowercase());
-    first_ok && name.len() <= 32 && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    first_ok
+        && name.len() <= 32
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 fn bad(text: impl Into<String>) -> CoorError {
@@ -88,7 +90,8 @@ fn bad(text: impl Into<String>) -> CoorError {
 impl PickRules {
     /// Read and check a Pick order file. The error text has no file content.
     pub fn parse(text: &str) -> Result<PickRules, CoorError> {
-        let rules: PickRules = toml::from_str(text).map_err(|err| bad(err.message().to_string()))?;
+        let rules: PickRules =
+            toml::from_str(text).map_err(|err| bad(err.message().to_string()))?;
         rules.check()?;
         Ok(rules)
     }
@@ -100,7 +103,10 @@ impl PickRules {
 
     fn check(&self) -> Result<(), CoorError> {
         if self.version != RULES_VERSION {
-            return Err(bad(format!("version {} is not version {RULES_VERSION}", self.version)));
+            return Err(bad(format!(
+                "version {} is not version {RULES_VERSION}",
+                self.version
+            )));
         }
         if self.priorities.is_empty() || self.lanes.is_empty() {
             return Err(bad("'priorities' and 'lanes' must not be empty"));
@@ -108,22 +114,43 @@ impl PickRules {
         if self.claims.live_hours == 0 || self.claims.live_hours > 24 * 366 {
             return Err(bad("'claims.live_hours' must be from 1 to 8784"));
         }
-        let all_text = [&self.skip_labels, &self.priorities, &self.slot_labels, &self.claims.prefixes, &self.claims.end_prefixes, &self.claims.release_prefixes];
-        if all_text.iter().any(|list| list.iter().any(|item| item.trim().is_empty())) || self.agent_label.is_empty() || self.bug_label.is_empty() {
+        let all_text = [
+            &self.skip_labels,
+            &self.priorities,
+            &self.slot_labels,
+            &self.claims.prefixes,
+            &self.claims.end_prefixes,
+            &self.claims.release_prefixes,
+        ];
+        if all_text
+            .iter()
+            .any(|list| list.iter().any(|item| item.trim().is_empty()))
+            || self.agent_label.is_empty()
+            || self.bug_label.is_empty()
+        {
             return Err(bad("a label or a prefix is empty"));
         }
         for (index, lane) in self.lanes.iter().enumerate() {
             if !is_lane_name(&lane.name) {
                 return Err(bad("a lane name must be a-z, 0-9 and '-', at most 32 characters, the first one a letter"));
             }
-            if self.lanes[..index].iter().any(|other| other.name == lane.name) {
+            if self.lanes[..index]
+                .iter()
+                .any(|other| other.name == lane.name)
+            {
                 return Err(bad(format!("the lane '{}' is there two times", lane.name)));
             }
             if lane.order.is_empty() {
                 return Err(bad(format!("the lane '{}' has no order", lane.name)));
             }
-            if lane.limit.is_some_and(|limit| limit == 0 || limit > MAX_LANE_LIMIT) {
-                return Err(bad(format!("the limit of the lane '{}' must be from 1 to {MAX_LANE_LIMIT}", lane.name)));
+            if lane
+                .limit
+                .is_some_and(|limit| limit == 0 || limit > MAX_LANE_LIMIT)
+            {
+                return Err(bad(format!(
+                    "the limit of the lane '{}' must be from 1 to {MAX_LANE_LIMIT}",
+                    lane.name
+                )));
             }
         }
         let mut seen: Vec<&String> = Vec::new();
@@ -147,13 +174,21 @@ impl PickRules {
     /// The first lane whose label rules fit the labels of an issue.
     pub fn lane_of(&self, labels: &[String]) -> Option<&Lane> {
         let has = |label: &String| labels.contains(label);
-        self.lanes.iter().find(|lane| lane.all_labels.iter().all(has) && !lane.no_labels.iter().any(has))
+        self.lanes
+            .iter()
+            .find(|lane| lane.all_labels.iter().all(has) && !lane.no_labels.iter().any(has))
     }
 
     /// The position of the best priority label of an issue (0 is picked
     /// first), and the number of priority labels that it has.
     pub fn priority_of(&self, labels: &[String]) -> (Option<usize>, usize) {
-        let found: Vec<usize> = self.priorities.iter().enumerate().filter(|(_, p)| labels.contains(p)).map(|(i, _)| i).collect();
+        let found: Vec<usize> = self
+            .priorities
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| labels.contains(p))
+            .map(|(i, _)| i)
+            .collect();
         (found.first().copied(), found.len())
     }
 }
@@ -169,13 +204,28 @@ mod tests {
     #[test]
     fn the_builtin_file_is_the_camcraft_pick_order() {
         let rules = PickRules::builtin().unwrap();
-        assert_eq!(rules.skip_labels, labels(&["claimed", "blocked", "in-review", "needs-research", "P?"]));
+        assert_eq!(
+            rules.skip_labels,
+            labels(&["claimed", "blocked", "in-review", "needs-research", "P?"])
+        );
         assert_eq!(rules.priorities.len(), 9);
         assert_eq!(rules.lane_order, labels(&["bug", "enhancement"]));
         let bug = rules.lane("bug").unwrap();
-        assert_eq!((bug.limit, &bug.order), (Some(2), &vec![OrderKey::Priority, OrderKey::UserBug, OrderKey::Oldest]));
+        assert_eq!(
+            (bug.limit, &bug.order),
+            (
+                Some(2),
+                &vec![OrderKey::Priority, OrderKey::UserBug, OrderKey::Oldest]
+            )
+        );
         let enhancement = rules.lane("enhancement").unwrap();
-        assert_eq!((enhancement.limit, &enhancement.order), (Some(2), &vec![OrderKey::UserFiled, OrderKey::Priority, OrderKey::Oldest]));
+        assert_eq!(
+            (enhancement.limit, &enhancement.order),
+            (
+                Some(2),
+                &vec![OrderKey::UserFiled, OrderKey::Priority, OrderKey::Oldest]
+            )
+        );
         assert_eq!(rules.claims.live_hours, 48);
     }
 
@@ -192,7 +242,10 @@ mod tests {
     #[test]
     fn two_priority_labels_are_read_by_the_lower_number() {
         let rules = PickRules::builtin().unwrap();
-        assert_eq!(rules.priority_of(&labels(&["P7", "P2", "bug"])), (Some(1), 2));
+        assert_eq!(
+            rules.priority_of(&labels(&["P7", "P2", "bug"])),
+            (Some(1), 2)
+        );
         assert_eq!(rules.priority_of(&labels(&["bug"])), (None, 0));
         assert_eq!(rules.priority_of(&labels(&["P?"])), (None, 0));
     }
@@ -206,12 +259,27 @@ mod tests {
             ("limit = 2", "limit = 1001"),
             ("name = \"bug\"", "name = \"Bug Lane\""),
             ("name = \"bug\"", "name = \"enhancement\""),
-            ("lane_order = [\"bug\", \"enhancement\"]", "lane_order = [\"bug\"]"),
-            ("lane_order = [\"bug\", \"enhancement\"]", "lane_order = [\"bug\", \"bug\"]"),
-            ("order = [\"priority\", \"user_bug\", \"oldest\"]", "order = [\"newest\"]"),
-            ("order = [\"priority\", \"user_bug\", \"oldest\"]", "order = []"),
+            (
+                "lane_order = [\"bug\", \"enhancement\"]",
+                "lane_order = [\"bug\"]",
+            ),
+            (
+                "lane_order = [\"bug\", \"enhancement\"]",
+                "lane_order = [\"bug\", \"bug\"]",
+            ),
+            (
+                "order = [\"priority\", \"user_bug\", \"oldest\"]",
+                "order = [\"newest\"]",
+            ),
+            (
+                "order = [\"priority\", \"user_bug\", \"oldest\"]",
+                "order = []",
+            ),
             ("live_hours = 48", "live_hours = 0"),
-            ("agent_label = \"source:agent\"", "agent_label = \"source:agent\"\nsurprise = 1"),
+            (
+                "agent_label = \"source:agent\"",
+                "agent_label = \"source:agent\"\nsurprise = 1",
+            ),
             ("priorities = [\"P1\"", "priorities = [\"\", \"P1\""),
         ] {
             assert!(good.contains(from), "{from}");

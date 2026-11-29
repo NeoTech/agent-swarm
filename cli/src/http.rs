@@ -78,7 +78,10 @@ impl Client {
         CoorError::Transport(self.token.scrub(&err.to_string()))
     }
 
-    fn finish(&self, answer: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value, CoorError> {
+    fn finish(
+        &self,
+        answer: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<Value, CoorError> {
         let mut answer = answer.map_err(|err| self.transport(&err))?;
         let status = answer.status().as_u16();
         let text = answer
@@ -88,8 +91,9 @@ impl Client {
             .read_to_string()
             .map_err(|err| self.transport(&err))?;
         if (200..300).contains(&status) {
-            return serde_json::from_str(&text)
-                .map_err(|_| CoorError::Protocol(format!("the answer (HTTP {status}) is not JSON")));
+            return serde_json::from_str(&text).map_err(|_| {
+                CoorError::Protocol(format!("the answer (HTTP {status}) is not JSON"))
+            });
         }
         Err(refusal(status, &text, &self.token))
     }
@@ -157,7 +161,11 @@ impl Client {
 pub fn parse_page(value: &Value) -> Result<ReplayPage, CoorError> {
     let messages = match value.get("messages") {
         Some(Value::Array(list)) => list.clone(),
-        _ => return Err(CoorError::Protocol("the replay answer has no 'messages' list".into())),
+        _ => {
+            return Err(CoorError::Protocol(
+                "the replay answer has no 'messages' list".into(),
+            ))
+        }
     };
     // The field is always there (0 for an empty log). A guess of 0 for
     // a missing field would make a first run print the whole log.
@@ -168,9 +176,9 @@ pub fn parse_page(value: &Value) -> Result<ReplayPage, CoorError> {
         .ok_or_else(|| {
             CoorError::Protocol("the replay answer has no whole number 'last_seq'".into())
         })?;
-    let gap = value.get("gap").and_then(|gap| {
-        Some((gap.get("from")?.as_u64()?, gap.get("to")?.as_u64()?))
-    });
+    let gap = value
+        .get("gap")
+        .and_then(|gap| Some((gap.get("from")?.as_u64()?, gap.get("to")?.as_u64()?)));
     Ok(ReplayPage {
         messages,
         last_seq,
@@ -223,7 +231,10 @@ mod tests {
     fn a_replay_answer_without_last_seq_is_bad_broker_data() {
         let page = parse_page(&json!({"messages": [], "first_seq": 1, "last_seq": 0})).unwrap();
         assert_eq!((page.last_seq, page.messages.len(), page.gap), (0, 0, None));
-        let page = parse_page(&json!({"messages": [{"seq": 9}], "last_seq": 9, "gap": {"from": 1, "to": 8}})).unwrap();
+        let page = parse_page(
+            &json!({"messages": [{"seq": 9}], "last_seq": 9, "gap": {"from": 1, "to": 8}}),
+        )
+        .unwrap();
         assert_eq!((page.last_seq, page.gap), (9, Some((1, 8))));
         for bad in [
             json!({"messages": []}),
@@ -242,7 +253,9 @@ mod tests {
     fn refusal_of_a_body_that_is_not_json() {
         let token = Token::new("t").unwrap();
         let err = refusal(502, "<html>bad gateway</html>", &token);
-        assert!(matches!(err, CoorError::Refused { status: 502, ref code, .. } if code == "unknown"));
+        assert!(
+            matches!(err, CoorError::Refused { status: 502, ref code, .. } if code == "unknown")
+        );
         assert!(err.is_transient());
     }
 }

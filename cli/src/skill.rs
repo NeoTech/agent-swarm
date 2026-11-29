@@ -143,7 +143,10 @@ pub fn install_in(base: &Path, folder: &Path, force: bool) -> Result<Installed, 
             )))
         }
         Ok(meta) if !meta.is_file() => {
-            return Err(CoorError::Usage(format!("{} is not a file", shown.display())))
+            return Err(CoorError::Usage(format!(
+                "{} is not a file",
+                shown.display()
+            )))
         }
         Ok(_) => {
             let old = std::fs::read(&target).map_err(|e| io_error("read", &shown, e))?;

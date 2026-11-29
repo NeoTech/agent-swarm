@@ -43,7 +43,9 @@ pub enum LeaseAction {
         modules: Vec<String>,
         pr: Option<u64>,
     },
-    Renew { key: Option<LeaseKey> },
+    Renew {
+        key: Option<LeaseKey>,
+    },
     Release {
         key: LeaseKey,
         /// Why a coordinator or an admin releases the lease of a different agent.
@@ -89,7 +91,10 @@ pub fn parse_lease(words: &[String]) -> Result<LeaseArgs, CoorError> {
             "reason" => reason = Some(args::reason(reader.value(&name, inline)?)?),
             "pr" => {
                 let text = reader.value(&name, inline)?;
-                pr = Some(parse_number(&text).ok_or_else(|| usage("the option --pr needs a pull request number"))?);
+                pr = Some(
+                    parse_number(&text)
+                        .ok_or_else(|| usage("the option --pr needs a pull request number"))?,
+                );
             }
             _ => {
                 if !args::settings_option(&mut overrides, &mut reader, &name, inline)? {
@@ -99,38 +104,73 @@ pub fn parse_lease(words: &[String]) -> Result<LeaseArgs, CoorError> {
         }
     }
     if help {
-        return Ok(LeaseArgs { overrides, action: LeaseAction::Help });
+        return Ok(LeaseArgs {
+            overrides,
+            action: LeaseAction::Help,
+        });
     }
     let mut plain = plain.into_iter();
-    let verb = plain.next().ok_or_else(|| usage("coor lease needs take, renew, release or list; run 'coor lease --help'"))?;
-    let key = plain.next().map(|word| LeaseKey::parse(&word).map_err(CoorError::Usage)).transpose()?;
+    let verb = plain.next().ok_or_else(|| {
+        usage("coor lease needs take, renew, release or list; run 'coor lease --help'")
+    })?;
+    let key = plain
+        .next()
+        .map(|word| LeaseKey::parse(&word).map_err(CoorError::Usage))
+        .transpose()?;
     if plain.next().is_some() {
-        return Err(usage(format!("coor lease {} takes one key; run 'coor lease --help'", one_line(&verb))));
+        return Err(usage(format!(
+            "coor lease {} takes one key; run 'coor lease --help'",
+            one_line(&verb)
+        )));
     }
     let take_only = kind.is_some() || !modules.is_empty() || pr.is_some();
     if verb != "take" && take_only {
-        return Err(usage("--kind, --modules and --pr are options of 'coor lease take'"));
+        return Err(usage(
+            "--kind, --modules and --pr are options of 'coor lease take'",
+        ));
     }
     if verb != "release" && reason.is_some() {
         return Err(usage("--reason is an option of 'coor lease release'"));
     }
-    let need_key = |key: Option<LeaseKey>| key.ok_or_else(|| usage(format!("coor lease {verb} needs a key; run 'coor lease --help'")));
+    let need_key = |key: Option<LeaseKey>| {
+        key.ok_or_else(|| {
+            usage(format!(
+                "coor lease {verb} needs a key; run 'coor lease --help'"
+            ))
+        })
+    };
     let action = match verb.as_str() {
         "take" => {
             let key = need_key(key)?;
             let kind = key.kind(kind.as_deref()).map_err(CoorError::Usage)?;
             let modules = parse_modules(&modules).map_err(CoorError::Usage)?;
             match key.family() {
-                KeyFamily::Issue if pr.is_some() => return Err(usage("only the review lock has --pr")),
-                KeyFamily::File if pr.is_some() => return Err(usage("only the review lock has --pr")),
-                KeyFamily::Review if pr.is_none() => return Err(usage("the review lock needs --pr <number>")),
-                KeyFamily::Review | KeyFamily::File if !modules.is_empty() => return Err(usage("only an issue lease has --modules")),
+                KeyFamily::Issue if pr.is_some() => {
+                    return Err(usage("only the review lock has --pr"))
+                }
+                KeyFamily::File if pr.is_some() => {
+                    return Err(usage("only the review lock has --pr"))
+                }
+                KeyFamily::Review if pr.is_none() => {
+                    return Err(usage("the review lock needs --pr <number>"))
+                }
+                KeyFamily::Review | KeyFamily::File if !modules.is_empty() => {
+                    return Err(usage("only an issue lease has --modules"))
+                }
                 _ => {}
             }
-            LeaseAction::Take { key, kind, modules, pr }
+            LeaseAction::Take {
+                key,
+                kind,
+                modules,
+                pr,
+            }
         }
         "renew" => LeaseAction::Renew { key },
-        "release" => LeaseAction::Release { key: need_key(key)?, reason },
+        "release" => LeaseAction::Release {
+            key: need_key(key)?,
+            reason,
+        },
         "list" if key.is_none() => LeaseAction::List,
         "list" => return Err(usage("coor lease list takes no key")),
         _ => {
@@ -153,28 +193,71 @@ mod tests {
 
     #[test]
     fn take_forms() {
-        let args = parse(&["take", "1422", "--modules", "crates/post,docs", "--modules=crates/sim/", "--channel", "a/b"]).unwrap();
+        let args = parse(&[
+            "take",
+            "1422",
+            "--modules",
+            "crates/post,docs",
+            "--modules=crates/sim/",
+            "--channel",
+            "a/b",
+        ])
+        .unwrap();
         assert_eq!(args.overrides.channel.as_deref(), Some("a/b"));
-        let LeaseAction::Take { key, kind, modules, pr } = args.action else { panic!("not a take") };
+        let LeaseAction::Take {
+            key,
+            kind,
+            modules,
+            pr,
+        } = args.action
+        else {
+            panic!("not a take")
+        };
         assert_eq!((key.as_str(), kind, pr), ("issue:1422", "work", None));
         assert_eq!(modules, vec!["crates/post", "crates/sim", "docs"]);
-        let research = parse(&["take", "--kind", "research", "issue:7"]).unwrap().action;
-        assert!(matches!(research, LeaseAction::Take { kind: "research", .. }));
+        let research = parse(&["take", "--kind", "research", "issue:7"])
+            .unwrap()
+            .action;
+        assert!(matches!(
+            research,
+            LeaseAction::Take {
+                kind: "research",
+                ..
+            }
+        ));
         let review = parse(&["take", "review", "--pr", "4410"]).unwrap().action;
-        assert!(matches!(review, LeaseAction::Take { kind: "review", pr: Some(4410), .. }));
+        assert!(matches!(
+            review,
+            LeaseAction::Take {
+                kind: "review",
+                pr: Some(4410),
+                ..
+            }
+        ));
         let file = parse(&["take", "file:CHANGELOG.md"]).unwrap().action;
         assert!(matches!(file, LeaseAction::Take { kind: "file", .. }));
     }
 
     #[test]
     fn the_other_commands() {
-        assert_eq!(parse(&["renew"]).unwrap().action, LeaseAction::Renew { key: None });
+        assert_eq!(
+            parse(&["renew"]).unwrap().action,
+            LeaseAction::Renew { key: None }
+        );
         let renew = parse(&["renew", "7"]).unwrap().action;
-        assert!(matches!(renew, LeaseAction::Renew { key: Some(ref key) } if key.as_str() == "issue:7"));
+        assert!(
+            matches!(renew, LeaseAction::Renew { key: Some(ref key) } if key.as_str() == "issue:7")
+        );
         let release = parse(&["release", "review"]).unwrap().action;
-        assert!(matches!(release, LeaseAction::Release { ref key, reason: None } if key.as_str() == "review"));
-        let forced = parse(&["release", "7", "--reason", "the worker session ended"]).unwrap().action;
-        assert!(matches!(forced, LeaseAction::Release { reason: Some(ref why), .. } if why == "the worker session ended"));
+        assert!(
+            matches!(release, LeaseAction::Release { ref key, reason: None } if key.as_str() == "review")
+        );
+        let forced = parse(&["release", "7", "--reason", "the worker session ended"])
+            .unwrap()
+            .action;
+        assert!(
+            matches!(forced, LeaseAction::Release { reason: Some(ref why), .. } if why == "the worker session ended")
+        );
         assert_eq!(parse(&["list"]).unwrap().action, LeaseAction::List);
         assert_eq!(parse(&["--help"]).unwrap().action, LeaseAction::Help);
         assert_eq!(parse(&["take", "-h"]).unwrap().action, LeaseAction::Help);

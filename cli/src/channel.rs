@@ -29,7 +29,9 @@ impl fmt::Display for ChannelError {
         let text = match self {
             ChannelError::NotOwnerRepo => "channel must have the form owner/repo",
             ChannelError::BadOwner => "channel owner must be 1-39 characters of A-Z a-z 0-9 -",
-            ChannelError::BadRepo => "channel repository must be 1-100 characters of A-Z a-z 0-9 . _ -",
+            ChannelError::BadRepo => {
+                "channel repository must be 1-100 characters of A-Z a-z 0-9 . _ -"
+            }
         };
         f.write_str(text)
     }
@@ -48,7 +50,9 @@ impl Channel {
         let owner_ok = !owner.is_empty()
             && owner.len() <= MAX_OWNER_LEN
             && !owner.starts_with('-')
-            && owner.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+            && owner
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-');
         if !owner_ok {
             return Err(ChannelError::BadOwner);
         }

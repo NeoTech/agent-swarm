@@ -78,7 +78,10 @@ fn issue_of_key(key: &str) -> Option<u64> {
 /// the lane that is first in `lane_order` gives its issue. The order inside
 /// a lane does not change. The broker skips a candidate whose lane is full,
 /// so the caller gets the best issue of the lanes that have a free slot.
-fn merge_lanes<'a>(rules: &PickRules, mut by_lane: BTreeMap<&str, Vec<Ranked<'a>>>) -> Vec<(&'a Issue, usize, String)> {
+fn merge_lanes<'a>(
+    rules: &PickRules,
+    mut by_lane: BTreeMap<&str, Vec<Ranked<'a>>>,
+) -> Vec<(&'a Issue, usize, String)> {
     let mut queues: Vec<(&String, std::collections::VecDeque<Ranked<'a>>)> = Vec::new();
     for name in &rules.lane_order {
         if let (Some(lane), Some(mut ranked)) = (rules.lane(name), by_lane.remove(name.as_str())) {
@@ -89,7 +92,10 @@ fn merge_lanes<'a>(rules: &PickRules, mut by_lane: BTreeMap<&str, Vec<Ranked<'a>
     let mut merged = Vec::new();
     loop {
         // `min_by_key` gives the first of equal lanes: the order of `lane_order`.
-        let best = queues.iter_mut().filter(|(_, queue)| !queue.is_empty()).min_by_key(|(_, queue)| queue.front().map(|item| item.priority));
+        let best = queues
+            .iter_mut()
+            .filter(|(_, queue)| !queue.is_empty())
+            .min_by_key(|(_, queue)| queue.front().map(|item| item.priority));
         let Some((name, queue)) = best else {
             return merged;
         };
@@ -103,12 +109,32 @@ fn merge_lanes<'a>(rules: &PickRules, mut by_lane: BTreeMap<&str, Vec<Ranked<'a>
 /// time always give the same plan: the input order of the issues has no
 /// effect. `signs` decides the claims whose comments are older than the live
 /// window (`claim_signs::gather`); a claim with no sign is held as live.
-pub fn plan(rules: &PickRules, issues: &[Issue], leases: &[LeaseView], signs: &Signs, filter: &Filter, now: i64) -> Plan {
-    let leased: BTreeSet<u64> = leases.iter().filter_map(|lease| issue_of_key(&lease.key)).collect();
-    let with_lane: BTreeSet<u64> = leases.iter().filter(|l| l.lane.is_some()).filter_map(|l| issue_of_key(&l.key)).collect();
-    let work_no_lane: BTreeSet<u64> =
-        leases.iter().filter(|l| l.lane.is_none() && l.kind == "work").filter_map(|l| issue_of_key(&l.key)).collect();
-    let effort_label = filter.effort.as_ref().map(|effort| format!("{}{effort}", rules.effort_prefix));
+pub fn plan(
+    rules: &PickRules,
+    issues: &[Issue],
+    leases: &[LeaseView],
+    signs: &Signs,
+    filter: &Filter,
+    now: i64,
+) -> Plan {
+    let leased: BTreeSet<u64> = leases
+        .iter()
+        .filter_map(|lease| issue_of_key(&lease.key))
+        .collect();
+    let with_lane: BTreeSet<u64> = leases
+        .iter()
+        .filter(|l| l.lane.is_some())
+        .filter_map(|l| issue_of_key(&l.key))
+        .collect();
+    let work_no_lane: BTreeSet<u64> = leases
+        .iter()
+        .filter(|l| l.lane.is_none() && l.kind == "work")
+        .filter_map(|l| issue_of_key(&l.key))
+        .collect();
+    let effort_label = filter
+        .effort
+        .as_ref()
+        .map(|effort| format!("{}{effort}", rules.effort_prefix));
     let mut plan = Plan::default();
     let mut by_lane: BTreeMap<&str, Vec<Ranked<'_>>> = BTreeMap::new();
     let (mut no_lane, mut no_priority, mut two_priorities, mut no_sign) = (0u32, 0u32, 0u32, 0u32);
@@ -136,7 +162,8 @@ pub fn plan(rules: &PickRules, issues: &[Issue], leases: &[LeaseView], signs: &S
                 }
             },
         };
-        let holds_slot = rules.slot_labels.iter().any(has) || claim_slot || work_no_lane.contains(&issue.number);
+        let holds_slot =
+            rules.slot_labels.iter().any(has) || claim_slot || work_no_lane.contains(&issue.number);
         if holds_slot && !with_lane.contains(&issue.number) {
             *plan.used.entry(lane.name.clone()).or_insert(0) += 1;
         }
@@ -152,18 +179,30 @@ pub fn plan(rules: &PickRules, issues: &[Issue], leases: &[LeaseView], signs: &S
         };
         two_priorities += u32::from(count > 1);
         let agent_filed = has(&rules.agent_label);
-        by_lane.entry(lane.name.as_str()).or_default().push(Ranked { issue, priority, agent_filed, user_bug: has(&rules.bug_label) && !agent_filed });
+        by_lane.entry(lane.name.as_str()).or_default().push(Ranked {
+            issue,
+            priority,
+            agent_filed,
+            user_bug: has(&rules.bug_label) && !agent_filed,
+        });
     }
     plan.candidates = merge_lanes(rules, by_lane)
         .into_iter()
-        .map(|(issue, priority, lane)| Candidate { issue: issue.number, lane, priority: rules.priorities.get(priority).cloned().unwrap_or_default() })
+        .map(|(issue, priority, lane)| Candidate {
+            issue: issue.number,
+            lane,
+            priority: rules.priorities.get(priority).cloned().unwrap_or_default(),
+        })
         .collect();
     let mut note = |count: u32, text: &str| {
         if count > 0 {
             plan.notes.push(format!("{count} {text}"));
         }
     };
-    note(no_priority, "free issue(s) have no priority label and are not given: set the priority first");
+    note(
+        no_priority,
+        "free issue(s) have no priority label and are not given: set the priority first",
+    );
     note(two_priorities, "free issue(s) have two priority labels and are read by the lower number: report them to the maintainer");
     note(no_sign, "issue(s) have a claim comment older than the live window, and their pull requests and branches were not read: they are held and not given");
     note(no_lane, "issue(s) fit no lane of the Pick order file");

@@ -100,7 +100,9 @@ fn read(home: &Path) -> Result<(PathBuf, CredentialsFile), CoorError> {
     let mut text = String::new();
     file.take(MAX_FILE_BYTES + 1)
         .read_to_string(&mut text)
-        .map_err(|err| CoorError::Config(format!("cannot read {}: {}", path.display(), err.kind())))?;
+        .map_err(|err| {
+            CoorError::Config(format!("cannot read {}: {}", path.display(), err.kind()))
+        })?;
     if text.len() as u64 > MAX_FILE_BYTES {
         return Err(invalid(&path, "token"));
     }

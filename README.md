@@ -1,5 +1,6 @@
 # agent-swarm: `coor`, a coordination broker for coding agents
 
+[![CI](https://github.com/NeoTech/agent-swarm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NeoTech/agent-swarm/actions/workflows/ci.yml)
 [![Licence: Apache-2.0](https://img.shields.io/github/license/NeoTech/agent-swarm)](LICENSE)
 [![Status: pre-release](https://img.shields.io/badge/status-pre--release-orange)](https://github.com/NeoTech/agent-swarm/issues/23)
 [![Rust](https://img.shields.io/badge/CLI-Rust-dea584?logo=rust&logoColor=white)](cli/)
@@ -31,6 +32,9 @@ cargo-deny` and `cargo install --locked cargo-audit`. The dependency
 decisions are in `docs/decisions/32-linters.md`.
 
 ## Use the CLI
+
+For Cloudflare setup, token rotation and teardown, see the
+[admin guide](docs/admin-guide.md).
 
 Write `~/.coor/config.toml`:
 
