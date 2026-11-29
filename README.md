@@ -28,7 +28,8 @@ scripts/lint.sh                    # formatters, Clippy, ESLint, cargo-deny, mar
 
 `scripts/lint.sh` needs `npm ci` in `worker/` and `cargo install --locked
 cargo-deny` and `cargo install --locked cargo-audit`. The dependency
-[update policy](docs/dependencies.md) gives the audit steps. The lint
+[update policy](docs/dependencies.md) gives the audit steps. See
+[broker performance](docs/performance.md) to run the full local load test. The lint
 decisions are in `docs/decisions/32-linters.md`.
 
 ## Use the CLI

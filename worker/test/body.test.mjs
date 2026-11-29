@@ -23,11 +23,18 @@ function chunked(sizes) {
     },
     { highWaterMark: 0 },
   );
-  const request = new Request("http://localhost/v1/channels/NeoTech/Camcraft/messages", { method: "POST", body, duplex: "half" });
+  const request = new Request("http://localhost/v1/channels/NeoTech/Camcraft/messages", {
+    method: "POST",
+    body,
+    duplex: "half",
+  });
   return { request, pulled: () => pulled, cancelled: () => cancelled };
 }
 
-const chunks = (total, size) => [...Array(Math.floor(total / size)).fill(size), ...(total % size ? [total % size] : [])];
+const chunks = (total, size) => [
+  ...Array(Math.floor(total / size)).fill(size),
+  ...(total % size ? [total % size] : []),
+];
 
 test("a chunked body at the limit is read in full", async () => {
   for (const size of [1, 100, 4096, MAX_REQUEST_BYTES]) {

@@ -23,19 +23,35 @@ test("next gives the first free candidate as a work lease and writes one take me
   assert.equal(first.status, 201);
   assert.deepEqual(
     { ...first.body, lease_id: "x", expires_at: "x" },
-    { op: "take", key: "issue:1422", kind: "work", holder: "m5-worker-1", lease_id: "x", modules: [], expires_at: "x", overlap: [], lane: "bug" },
+    {
+      op: "take",
+      key: "issue:1422",
+      kind: "work",
+      holder: "m5-worker-1",
+      lease_id: "x",
+      modules: [],
+      expires_at: "x",
+      overlap: [],
+      lane: "bug",
+    },
   );
   const second = await next(mf, "m5-worker-2", { candidates: list }, { base });
   assert.deepEqual([second.status, second.body.key, second.body.lane], [201, "issue:9", "enhancement"]);
   const live = await listLeases(mf, "m5-worker-1", { base });
-  assert.deepEqual(live.body.leases.map((lease) => [lease.key, lease.holder, lease.lane]), [
-    ["issue:1422", "m5-worker-1", "bug"],
-    ["issue:9", "m5-worker-2", "enhancement"],
-  ]);
+  assert.deepEqual(
+    live.body.leases.map((lease) => [lease.key, lease.holder, lease.lane]),
+    [
+      ["issue:1422", "m5-worker-1", "bug"],
+      ["issue:9", "m5-worker-2", "enhancement"],
+    ],
+  );
   const log = await replay(mf, "", { base });
   assert.equal(log.body.messages.length, 2);
   const message = log.body.messages[0];
-  assert.deepEqual([message.kind, message.from, message.to, message.lease.op, message.lease.key, message.lease.lane], ["lease", "m5-worker-1", "all", "take", "issue:1422", "bug"]);
+  assert.deepEqual(
+    [message.kind, message.from, message.to, message.lease.op, message.lease.key, message.lease.lane],
+    ["lease", "m5-worker-1", "all", "take", "issue:1422", "bug"],
+  );
   assert.equal(message.lease.lease_id, first.body.lease_id);
   // The holder renews and releases the lease as each other lease.
   const renew = await take(mf, "m5-worker-1", { key: "issue:1422", kind: "work" }, { base });
@@ -77,15 +93,25 @@ test("six agents race for a lane with two slots: exactly two get an issue", asyn
   const base = channel();
   const list = Array.from({ length: 6 }, (_, i) => c(i + 1));
   const agents = Array.from({ length: 6 }, (_, i) => `m5-worker-${i + 1}`);
-  const answers = await Promise.all(agents.map((agent) => next(mf, agent, { candidates: list, limits: { bug: 2 } }, { base })));
+  const answers = await Promise.all(
+    agents.map((agent) => next(mf, agent, { candidates: list, limits: { bug: 2 } }, { base })),
+  );
   assert.deepEqual(answers.map((answer) => answer.status).sort(), [201, 201, 409, 409, 409, 409]);
-  const keys = answers.filter((answer) => answer.status === 201).map((answer) => answer.body.key).sort();
+  const keys = answers
+    .filter((answer) => answer.status === 201)
+    .map((answer) => answer.body.key)
+    .sort();
   assert.deepEqual(keys, ["issue:1", "issue:2"], "the two first issues of the pick order");
   const refused = answers.find((answer) => answer.status === 409).body;
   assert.deepEqual(refused.skipped, { leased: [1, 2], lane_full: [3, 4, 5, 6] });
   // `used` counts the GitHub claims that have no lane lease.
   const other = channel();
-  const full = await next(mf, "m5-worker-1", { candidates: list, limits: { bug: 2 }, used: { bug: 2 } }, { base: other });
+  const full = await next(
+    mf,
+    "m5-worker-1",
+    { candidates: list, limits: { bug: 2 }, used: { bug: 2 } },
+    { base: other },
+  );
   assert.deepEqual([full.status, full.body.error.code], [409, "no_candidate"]);
   assert.equal((await listLeases(mf, "m5-worker-1", { base: other })).body.leases.length, 0);
 });
@@ -114,16 +140,28 @@ test("bad requests get a clean error and take no lease", async () => {
     const answer = await next(mf, "m5-worker-1", body, { base });
     assert.deepEqual([answer.status, answer.body.error.code], [status, code], JSON.stringify(body).slice(0, 60));
   }
-  const noToken = await mf.dispatchFetch(`${base}/next`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(good) });
+  const noToken = await mf.dispatchFetch(`${base}/next`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(good),
+  });
   assert.equal(noToken.status, 401);
   await noToken.arrayBuffer();
   const get = await mf.dispatchFetch(`${base}/next`, { headers: auth() });
   assert.equal(get.status, 405);
   await get.arrayBuffer();
-  const query = await mf.dispatchFetch(`${base}/next?token=x`, { method: "POST", headers: { ...auth(), "Content-Type": "application/json" }, body: JSON.stringify(good) });
+  const query = await mf.dispatchFetch(`${base}/next?token=x`, {
+    method: "POST",
+    headers: { ...auth(), "Content-Type": "application/json" },
+    body: JSON.stringify(good),
+  });
   assert.equal(query.status, 400);
   await query.arrayBuffer();
-  const deep = await mf.dispatchFetch(`${base}/next/extra`, { method: "POST", headers: { ...auth(), "Content-Type": "application/json" }, body: JSON.stringify(good) });
+  const deep = await mf.dispatchFetch(`${base}/next/extra`, {
+    method: "POST",
+    headers: { ...auth(), "Content-Type": "application/json" },
+    body: JSON.stringify(good),
+  });
   assert.equal(deep.status, 404);
   await deep.arrayBuffer();
   assert.equal((await listLeases(mf, "m5-worker-1", { base })).body.leases.length, 0);

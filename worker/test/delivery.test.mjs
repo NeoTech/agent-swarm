@@ -30,11 +30,17 @@ test("no lost message: each accepted send is in the log and on the stream, in or
     }),
   );
   // Each answer has a seq, and the seqs are 1..total with no gap and no repeat.
-  assert.deepEqual(answers.map((m) => m.seq).sort((a, b) => a - b), range(1, total));
+  assert.deepEqual(
+    answers.map((m) => m.seq).sort((a, b) => a - b),
+    range(1, total),
+  );
   // The log has exactly what the senders were told.
   const log = await replay(mf, "?limit=500", { base });
   assert.equal(log.body.last_seq, total);
-  assert.deepEqual(log.body.messages.map((m) => m.seq), range(1, total));
+  assert.deepEqual(
+    log.body.messages.map((m) => m.seq),
+    range(1, total),
+  );
   const bySeq = new Map(answers.map((m) => [m.seq, m]));
   for (const stored of log.body.messages) assert.deepEqual(stored, bySeq.get(stored.seq));
   // The stream reader got each message one time, in seq order.
@@ -69,11 +75,17 @@ test("replay from a sequence after a reconnect gives exactly the missed messages
 
   // HTTPS replay from the cursor, in pages.
   const page1 = await replay(mf, `?after=${cursor}&limit=3`, { base });
-  assert.deepEqual(page1.body.messages.map((m) => m.seq), [6, 7, 8]);
+  assert.deepEqual(
+    page1.body.messages.map((m) => m.seq),
+    [6, 7, 8],
+  );
   assert.equal(page1.body.last_seq, 12);
   assert.equal(page1.body.gap, undefined);
   const page2 = await replay(mf, "?after=8&limit=500", { base });
-  assert.deepEqual(page2.body.messages.map((m) => m.seq), [9, 10, 11, 12]);
+  assert.deepEqual(
+    page2.body.messages.map((m) => m.seq),
+    [9, 10, 11, 12],
+  );
   assert.deepEqual((await replay(mf, "?after=12", { base })).body.messages, []);
 
   // WebSocket subscribe from the cursor: the backlog first, then the live messages.
@@ -81,8 +93,17 @@ test("replay from a sequence after a reconnect gives exactly the missed messages
   assert.deepEqual(second.frames[0], { op: "subscribed", after: 5, first_seq: 1, last_seq: 12 });
   await send(mf, { body: "live 13" }, { base });
   await second.until(() => second.messages().length === 8, "backlog and live");
-  assert.deepEqual(second.messages().map((m) => m.seq), range(6, 13));
-  assert.deepEqual(second.messages().map((m) => m.body).slice(0, 2), ["away 6", "away 7"]);
+  assert.deepEqual(
+    second.messages().map((m) => m.seq),
+    range(6, 13),
+  );
+  assert.deepEqual(
+    second
+      .messages()
+      .map((m) => m.body)
+      .slice(0, 2),
+    ["away 6", "away 7"],
+  );
   second.close();
 });
 
@@ -96,7 +117,10 @@ test("two readers get the same messages, and a closed reader does not stop a sen
   assert.equal((await send(mf, { body: "two" }, { base })).status, 201);
   assert.equal((await send(mf, { body: "three" }, { base })).status, 201);
   await b.until(() => b.messages().length === 3, "reader b gets all");
-  assert.deepEqual(b.messages().map((m) => m.body), ["one", "two", "three"]);
+  assert.deepEqual(
+    b.messages().map((m) => m.body),
+    ["one", "two", "three"],
+  );
   b.close();
 });
 
@@ -119,9 +143,15 @@ test("a retry with the same nonce stores nothing and gives the first seq", async
   const racing = await Promise.all(range(1, 8).map(() => send(mf, { body: "race", nonce: "retry-key-2" }, { base })));
   assert.deepEqual(racing.map((r) => r.status).sort(), [200, 200, 200, 200, 200, 200, 200, 201]);
   const log = await replay(mf, "", { base });
-  assert.deepEqual(log.body.messages.map((m) => m.seq), [1, 2, 3]);
+  assert.deepEqual(
+    log.body.messages.map((m) => m.seq),
+    [1, 2, 3],
+  );
   await reader.until(() => reader.messages().length >= 3);
-  assert.deepEqual(reader.messages().map((m) => m.seq), [1, 2, 3]);
+  assert.deepEqual(
+    reader.messages().map((m) => m.seq),
+    [1, 2, 3],
+  );
   reader.close();
 });
 
@@ -142,7 +172,8 @@ test("the log and the sequence survive a broker restart", async () => {
   try {
     let broker = await startBroker({ persist: dir });
     const sent = [];
-    for (const i of range(1, 3)) sent.push(await (await send(broker, { body: `m${i}`, nonce: `nonce-000${i}` }, { base })).json());
+    for (const i of range(1, 3))
+      sent.push(await (await send(broker, { body: `m${i}`, nonce: `nonce-000${i}` }, { base })).json());
     await broker.dispose();
     broker = await startBroker({ persist: dir });
     try {
@@ -152,7 +183,10 @@ test("the log and the sequence survive a broker restart", async () => {
       assert.equal((await (await send(broker, { body: "m4" }, { base })).json()).seq, 4);
       const reader = await openStream(broker, { base, subscribe: 2 });
       await reader.until(() => reader.messages().length === 2);
-      assert.deepEqual(reader.messages().map((m) => m.seq), [3, 4]);
+      assert.deepEqual(
+        reader.messages().map((m) => m.seq),
+        [3, 4],
+      );
       reader.close();
     } finally {
       await broker.dispose();

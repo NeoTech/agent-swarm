@@ -12,11 +12,22 @@ const T0 = Date.UTC(2026, 10, 29, 10, 0, 0);
 
 function table() {
   let n = 0;
-  return new LeaseTable(storage(), { ttlMs: LEASE_TTL_MS, reviewLimitMs: REVIEW_LIMIT_MS }, () => `lease-id-${String(++n).padStart(4, "0")}`);
+  return new LeaseTable(
+    storage(),
+    { ttlMs: LEASE_TTL_MS, reviewLimitMs: REVIEW_LIMIT_MS },
+    () => `lease-id-${String(++n).padStart(4, "0")}`,
+  );
 }
 const c = (issue, lane = "bug") => ({ issue, lane });
 let nonces = 0;
-const ask = (holder, candidates, extra = {}) => ({ holder, candidates, limits: {}, used: {}, nonce: `nonce-${String(++nonces).padStart(6, "0")}`, ...extra });
+const ask = (holder, candidates, extra = {}) => ({
+  holder,
+  candidates,
+  limits: {},
+  used: {},
+  nonce: `nonce-${String(++nonces).padStart(6, "0")}`,
+  ...extra,
+});
 
 test("the first candidate of the list is given, then the next one, in the order of the request", () => {
   const leases = table();
@@ -37,8 +48,14 @@ test("the first candidate of the list is given, then the next one, in the order 
 
 test("a leased issue is skipped, also a lease of the caller and a lease that `take` made", () => {
   const leases = table();
-  assert.equal(leases.take({ key: "issue:1", kind: "work", holder: "agent-a", modules: [], pr: null }, T0).status, "taken");
-  assert.equal(leases.take({ key: "issue:2", kind: "research", holder: "agent-b", modules: [], pr: null }, T0).status, "taken");
+  assert.equal(
+    leases.take({ key: "issue:1", kind: "work", holder: "agent-a", modules: [], pr: null }, T0).status,
+    "taken",
+  );
+  assert.equal(
+    leases.take({ key: "issue:2", kind: "research", holder: "agent-b", modules: [], pr: null }, T0).status,
+    "taken",
+  );
   const got = leases.next(ask("agent-b", [c(1), c(2), c(3)]), T0);
   assert.equal(got.lease.key, "issue:3");
   // After the expiry the issue is free again.
@@ -66,7 +83,8 @@ test("a lane limit holds: the lane leases and the `used` count fill the slots", 
   assert.equal(plain.next(ask("agent-b", [c(1), c(2)], { limits: { bug: 1 } }), T0).lease.key, "issue:1");
   // No limit for a lane means no limit.
   const free = table();
-  for (let i = 1; i <= 4; i++) assert.equal(free.next(ask(`agent-${i}`, list, { limits: { enhancement: 1 } }), T0).status, "taken");
+  for (let i = 1; i <= 4; i++)
+    assert.equal(free.next(ask(`agent-${i}`, list, { limits: { enhancement: 1 } }), T0).status, "taken");
 });
 
 test("a release frees the lane slot", () => {
@@ -116,7 +134,10 @@ test("property: random callers never get one issue two times and a lane never pa
         const shuffled = [...pool].sort(() => random() - 0.5).slice(0, 1 + Math.floor(random() * 12));
         const outcome = leases.next(ask(agent, shuffled, { limits }), now);
         if (outcome.status === "taken") {
-          assert.equal(outcome.lease.key, `issue:${shuffled.find((item) => `issue:${item.issue}` === outcome.lease.key).issue}`);
+          assert.equal(
+            outcome.lease.key,
+            `issue:${shuffled.find((item) => `issue:${item.issue}` === outcome.lease.key).issue}`,
+          );
         }
       } else if (roll < 0.8) {
         leases.heartbeat(agent, now);
@@ -134,7 +155,14 @@ test("property: random callers never get one issue two times and a lane never pa
 });
 
 test("the request rules: good forms", () => {
-  const parsed = parseNextBody(JSON.stringify({ candidates: [c(7), c(9, "enhancement")], limits: { bug: 2 }, used: { bug: 0 }, nonce: "abcdefgh" }));
+  const parsed = parseNextBody(
+    JSON.stringify({
+      candidates: [c(7), c(9, "enhancement")],
+      limits: { bug: 2 },
+      used: { bug: 0 },
+      nonce: "abcdefgh",
+    }),
+  );
   assert.ok(parsed.ok);
   assert.deepEqual(parsed.value.candidates, [c(7), c(9, "enhancement")]);
   assert.equal(parsed.value.limits.bug, 2);
@@ -146,7 +174,11 @@ test("the request rules: good forms", () => {
   const odd = parseNextBody(JSON.stringify({ candidates: [c(1, "constructor")], nonce: "abcdefgh" }));
   assert.ok(odd.ok);
   assert.equal(odd.value.limits["constructor"], undefined);
-  assert.equal(table().next({ holder: "agent-a", candidates: odd.value.candidates, limits: {}, used: {}, nonce: "abcdefgh" }, T0).status, "taken");
+  assert.equal(
+    table().next({ holder: "agent-a", candidates: odd.value.candidates, limits: {}, used: {}, nonce: "abcdefgh" }, T0)
+      .status,
+    "taken",
+  );
 });
 
 test("the request rules: each bad form is a clean refusal", () => {
@@ -186,7 +218,12 @@ test("the request rules: each bad form is a clean refusal", () => {
     assert.equal(parsed.refusal.status, 400, text);
     assert.equal(parsed.refusal.code, "bad_request", text);
   }
-  const many = parseNextBody(JSON.stringify({ ...good, candidates: Array.from({ length: MAX_CANDIDATES + 1 }, (_, i) => c(i + 1)) }));
+  const many = parseNextBody(
+    JSON.stringify({ ...good, candidates: Array.from({ length: MAX_CANDIDATES + 1 }, (_, i) => c(i + 1)) }),
+  );
   assert.deepEqual([many.ok, many.refusal.status, many.refusal.code], [false, 413, "too_large"]);
-  assert.ok(parseNextBody(JSON.stringify({ ...good, candidates: Array.from({ length: MAX_CANDIDATES }, (_, i) => c(i + 1)) })).ok);
+  assert.ok(
+    parseNextBody(JSON.stringify({ ...good, candidates: Array.from({ length: MAX_CANDIDATES }, (_, i) => c(i + 1)) }))
+      .ok,
+  );
 });
