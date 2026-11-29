@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/NeoTech/agent-swarm/schema/message.schema.json",
+  "title": "coor message envelope, protocol version 1",
+  "description": "One message of a channel log. See docs/protocol.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "seq", "ts", "channel", "from", "to", "kind", "body"],
+  "properties": {
+    "v": { "const": 1 },
+    "seq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "ts": { "type": "string", "format": "date-time" },
+    "channel": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$" },
+    "from": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$" },
+    "to": { "type": "string", "pattern": "^(all|group:[a-z][a-z0-9-]{0,31}|[a-z0-9][a-z0-9._-]{0,63})$" },
+    "kind": { "enum": ["msg", "lease", "event"] },
+    "body": { "type": "string", "maxLength": 8192 },
+    "nonce": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },
+    "lease": { "$ref": "#/$defs/lease" },
+    "event": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" }
+  },
+  "$defs": {
+    "lease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "key", "kind", "holder", "lease_id"],
+      "properties": {
+        "op": { "enum": ["take", "release", "expire"] },
+        "key": { "type": "string", "pattern": "^(issue:[1-9][0-9]{0,9}|review|file:[^\\u0000-\\u001f]{1,256})$" },
+        "kind": { "enum": ["work", "review", "research", "file"] },
+        "holder": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$" },
+        "lease_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },
+        "modules": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 256 } },
+        "pr": { "type": "integer", "minimum": 1 },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "overlap": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

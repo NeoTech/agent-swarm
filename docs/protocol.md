@@ -1,0 +1,261 @@
+# coor wire protocol, version 1
+
+This file is the contract between the broker (`worker/`) and the CLI (`cli/`).
+The design is in NeoTech/agent-swarm#11 ("Research 2/7" to "Research 5/7").
+The machine-readable form of the message envelope is
+`schema/message.schema.json`. The tests of the two parts check against it.
+
+Status: draft. Issue #1 sets this text. Issues #2 (broker), #3 (CLI), #6
+(tokens) and #7 (leases) implement it. A change to this file that is not
+compatible increments the protocol version (see "Versioning").
+
+The words "must", "must not" and "can" have their usual meaning: "must" is a
+requirement, "can" is a permission.
+
+## 1. Transport
+
+The transport is HTTPS and WebSocket (`wss://`) to a Cloudflare Worker. A
+Worker cannot accept inbound public TCP, so there is no `tcp://` endpoint
+(Research 2/7). A ZWS (RFC 45) endpoint is a later option and is not in
+version 1.
+
+| Method and path | Use | Section |
+|---|---|---|
+| `GET /health` | liveness; no token | 1 |
+| `POST /v1/channels/<owner>/<repo>/messages` | send one message | 4, 6 |
+| `GET /v1/channels/<owner>/<repo>/messages?after=<seq>&limit=<n>` | replay | 5 |
+| `GET /v1/channels/<owner>/<repo>/stream` | WebSocket upgrade | 5 |
+| `POST /v1/channels/<owner>/<repo>/leases` | take or renew a lease | 7 |
+| `DELETE /v1/channels/<owner>/<repo>/leases/<key>` | release a lease | 7 |
+| `GET /v1/channels/<owner>/<repo>/leases` | list the live leases | 7 |
+| `POST /v1/channels/<owner>/<repo>/heartbeat` | renew all leases of the caller | 8 |
+
+- Each request, except `/health`, must have the header
+  `Authorization: Bearer <token>`. A token is never in a URL, a query string
+  or a message (Research 5/7). Issue #6 defines the token.
+- Request and answer bodies are JSON, UTF-8, `Content-Type:
+  application/json`.
+- The Worker validates the channel name before it routes the request. One
+  Durable Object holds each channel (section 2).
+- `GET /health` answers `{"ok": true, "service": "coor", "protocol": 1}`.
+
+## 2. Channel names
+
+A channel has the GitHub form `<owner>/<repo>`, for example
+`NeoTech/Camcraft`.
+
+- `<owner>`: 1 to 39 characters of `A-Z a-z 0-9 -`. The first character is
+  not `-`.
+- `<repo>`: 1 to 100 characters of `A-Z a-z 0-9 . _ -`. It is not `.` and
+  not `..`.
+- There is exactly one `/`. Percent-encoded characters are refused.
+- The key of the Durable Object is the name in ASCII lower case. GitHub
+  names are not case-sensitive, so `NeoTech/Camcraft` and `neotech/camcraft`
+  are the same channel. The broker writes the name in messages as the first
+  sender wrote it.
+- A bad name gives HTTP 400 with the code `bad_channel`.
+
+The rule is in `cli/src/channel.rs` and `worker/src/channel.ts`. The two must
+stay the same.
+
+## 3. Identities and addresses
+
+- **Agent id**: 1 to 64 characters of `a-z 0-9 . _ -`, the first one a
+  letter or a digit. Example: `m5-worker-2`. The token holds the agent id.
+- **Group**: a name for a set of agents, for example `coordinator`, `worker`,
+  `scout` or `review`. An agent declares its groups in `~/.coor/config.toml`.
+  A group is an address only. It gives no permission.
+- **Address** (`to`): `all`, `group:<name>` or one agent id.
+- The broker sends every message of a channel to every reader of the channel.
+  The `to` field selects what `coor monitor` prints. It is not access
+  control. Thus a message must not hold a secret (Prime Directive).
+
+## 4. Message envelope
+
+One message is one JSON object. `coor monitor` writes one object on one line
+of stdout.
+
+| Field | Type | Set by | Meaning |
+|---|---|---|---|
+| `v` | integer | broker | protocol version, `1` |
+| `seq` | integer | broker | position in the channel log, section 5 |
+| `ts` | string | broker | broker clock, RFC 3339 UTC with milliseconds |
+| `channel` | string | broker | channel name, section 2 |
+| `from` | string | broker | agent id from the token, never from the client |
+| `to` | string | client | address, section 3; default `all` |
+| `kind` | string | client or broker | `msg`, `lease` or `event` |
+| `body` | string | client or broker | text, at most 8 KiB of UTF-8 |
+| `nonce` | string | client | optional; retry key, section 6 |
+| `lease` | object | broker | only when `kind` is `lease`, section 7 |
+| `event` | string | broker | only when `kind` is `event`, the event name |
+
+- A client sends only `to`, `kind`, `body` and `nonce`. A client can send
+  only `kind: "msg"`. The broker refuses a client value for a broker field
+  (HTTP 400, `bad_request`). The broker writes `lease` and `event` messages.
+- The broker refuses a body that is not valid UTF-8, that has a NUL
+  character, or that is longer than 8192 bytes (HTTP 413, `too_large`).
+- An unknown field in a request is refused (HTTP 400, `bad_request`). A
+  reader ignores an unknown field in a message of the same version.
+
+Example:
+
+```json
+{"v":1,"seq":42,"ts":"2026-11-29T10:15:02.120Z","channel":"NeoTech/Camcraft","from":"m5-coordinator","to":"group:worker","kind":"msg","body":"main is green at 3a61dfc"}
+```
+
+## 5. Sequence numbers, replay and the cursor
+
+- Each channel has one sequence. The first message has `seq` 1. Each
+  accepted message gets the next whole number. There is no gap and no
+  repeat in the log.
+- The broker writes the message to the Durable Object storage before it
+  answers. An answer `201` means: the message is in the log with its `seq`.
+  The answer body is the full stored message. A failed write gives HTTP 500
+  and no `seq`: the client sends again (section 6).
+- The log keeps a message for 14 days. Then the message is deleted.
+- **Replay.** `GET .../messages?after=<seq>&limit=<n>` gives the messages
+  with a `seq` larger than `after`, in order, at most `n` (1 to 500, default
+  100). The answer is
+  `{"messages": [...], "first_seq": <oldest kept>, "last_seq": <newest>}`.
+  If messages after `after` were deleted, the answer also has
+  `"gap": {"from": <first deleted>, "to": <last deleted>}`.
+- **Stream.** The client opens `.../stream` and then sends
+  `{"op": "subscribe", "after": <seq>}`. The broker sends each kept message
+  after that `seq`, then each new message, in `seq` order.
+- **Cursor.** `coor monitor` keeps the last `seq` that it printed in
+  `~/.coor/cursor-<owner>-<repo>`. It writes the cursor after it prints the
+  line. After a restart or a reconnect it subscribes with `after` = cursor.
+  - The delivery to a reader is "at least once": after a crash between the
+    print and the cursor write, the reader can see the last line again. A
+    reader drops a message whose `seq` is not larger than its cursor.
+  - If the monitor sees a `seq` larger than cursor + 1, it gets the missing
+    messages with a replay before it prints the new one.
+  - A `gap` in a replay answer gives one diagnostic line on stderr. The
+    monitor does not stop.
+
+## 6. Retries without duplicates
+
+A client that sends a message and gets no answer cannot know if the broker
+stored it. Thus a client sets `nonce` on each send: 8 to 64 characters of
+`A-Z a-z 0-9 _ -`, random for each new message, the same for each retry of
+that message.
+
+- The broker keeps the pair (`from`, `nonce`) for each message in the log.
+- A send with a pair that is already in the log stores nothing. The answer is
+  `200` with the stored message and its first `seq`.
+- A send without `nonce` is accepted. Then a retry can give a second message.
+
+## 7. Leases
+
+A lease gives one agent a key for a time. At any time at most one agent holds
+a key (Prime Directive). GitHub stays the record: issue #8 mirrors a lease to
+the claim comment and the `claimed` label, never the other way.
+
+**Keys and kinds:**
+
+| Key | Lease kind | Use |
+|---|---|---|
+| `issue:<N>` | `work` or `research` | an agent works issue N |
+| `review` | `review` | the review lock, section 9 |
+| `file:<path>` | `file` | a hot file, for example `file:CHANGELOG.md` |
+
+`<N>` is 1 to 10 digits without a leading zero. `<path>` is 1 to 256
+characters with no control character, relative to the repository root.
+
+**Take.** `POST .../leases` with
+`{"key": "issue:1422", "kind": "work", "modules": ["crates/post"]}`.
+
+- If no live lease holds the key, the broker makes a lease. It answers
+  `201` with the lease object and writes a `lease` message with `op: "take"`.
+- If the caller already holds the key, the broker renews the lease and
+  answers `200` with the same `lease_id`. No message is written.
+- If a different agent holds the key, the broker answers `409`, code
+  `lease_held`, with the holder and `expires_at`. No message is written.
+- The Durable Object handles one request at a time, so two takes cannot both
+  succeed.
+- `modules` is a declaration: at most 32 paths. If a module of an `issue:`
+  lease overlaps a module of a different live `issue:` lease (one path is a
+  prefix of the other), the take succeeds. The answer and the message list
+  the other keys in `overlap`. This is a warning, not a refusal.
+
+**Release.** `DELETE .../leases/<key>` (the key URL-encoded). Only the
+holder can release (else `403`, `not_holder`). An agent with the `admin`
+role can release any lease. The broker writes a `lease` message with
+`op: "release"`.
+
+**Lease object** (in answers, and as `lease` in a `lease` message):
+
+```json
+{"op":"take","key":"issue:1422","kind":"work","holder":"m5-worker-2","lease_id":"q3V9x0aT2b","modules":["crates/post"],"expires_at":"2026-11-29T10:30:02.120Z","overlap":[]}
+```
+
+`op` is `take`, `release` or `expire`. `lease_id` is random, 8 to 64
+characters of `A-Z a-z 0-9 _ -`. `pr` is present only on the review lock.
+
+## 8. Heartbeat and expiry
+
+- `coor monitor` sends one heartbeat each 5 minutes:
+  `{"op": "heartbeat"}` on the WebSocket, or `POST .../heartbeat` with `{}`.
+- One heartbeat renews each lease that the caller holds in that channel. The
+  broker sets `expires_at` = broker time + 15 minutes.
+- A lease with no heartbeat for 15 minutes expires. Only the broker clock
+  sets and compares the times. A client clock is never used.
+- A Durable Object alarm runs at the earliest `expires_at`. It deletes each
+  expired lease and writes one `lease` message with `op: "expire"` for each.
+  A request that reads a lease also checks `expires_at`, so a late alarm
+  cannot give a double lease.
+- The broker does not write a heartbeat into the log. This keeps the log and
+  the row writes small (Research 6/7).
+
+## 9. The review lock
+
+The review lock replaces the local file `.claude/pr-review.lock` of
+NeoTech/Camcraft. It is visible on all machines.
+
+- The key is `review` and the kind is `review`. There is one review lock
+  in each channel.
+- The take must have `pr`: the number of the pull request under review.
+  Example: `{"key": "review", "kind": "review", "pr": 4410}`.
+- Heartbeats renew it as other leases (section 8).
+- It also has a hard limit: 90 minutes after the take, the broker expires it
+  even with heartbeats. This is the 90-minute rule of the old lock file. A
+  review that needs more time takes the lock again after the expiry.
+
+## 10. Limits
+
+| Item | Limit |
+|---|---|
+| message body | 8192 bytes of UTF-8 |
+| request body | 16384 bytes |
+| replay page | 500 messages |
+| modules on one lease | 32 |
+| log retention | 14 days |
+| send rate | set by issue #6 for each token; HTTP 429 above it |
+
+## 11. Errors
+
+An error answer has the form `{"error": {"code": "<code>", "message":
+"<text>"}}`. The text never holds a token or a secret.
+
+| HTTP | Code | Cause |
+|---|---|---|
+| 400 | `bad_request` | malformed JSON, unknown or broker-only field, bad value |
+| 400 | `bad_channel` | bad channel name |
+| 401 | `unauthorized` | no token, bad token, revoked token |
+| 403 | `forbidden` | the token role does not permit the request |
+| 403 | `not_holder` | release of a lease that a different agent holds |
+| 404 | `not_found` | unknown route or lease |
+| 409 | `lease_held` | a different agent holds the key |
+| 413 | `too_large` | a limit of section 10 |
+| 426 | `upgrade_required` | `.../stream` without a WebSocket upgrade |
+| 429 | `rate_limited` | too many requests for this token |
+| 500 | `internal` | the broker could not complete the request |
+| 501 | `not_implemented` | the route exists in the plan but not yet in code |
+
+## 12. Versioning
+
+- The envelope field `v` and `/health` give the protocol version.
+- A change that an old reader can ignore (a new optional field, a new event
+  name) keeps the version.
+- Each other change increments the version and adds a new path prefix
+  (`/v2/`). The broker serves the old prefix until the CLI releases move.

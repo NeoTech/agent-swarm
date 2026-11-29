@@ -1,0 +1,7 @@
+/target/
+/worker/node_modules/
+/worker/dist/
+.DS_Store
+# Secrets never go into the repository.
+credentials
+.dev.vars
