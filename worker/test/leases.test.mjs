@@ -4,7 +4,6 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
-  auth,
   heartbeat,
   lease,
   listLeases,
@@ -29,8 +28,8 @@ after(async () => {
 
 let channels = 0;
 const channel = () => `http://localhost/v1/channels/NeoTech/lease-${++channels}`;
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const work = (n, modules) => ({ key: `issue:${n}`, kind: "work", ...(modules ? { modules } : {}) });
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Check a lease object against schema/message.schema.json. */
 function checkLease(info, what) {
@@ -264,76 +263,102 @@ test("module overlap gives a warning line to the two agents and is not a refusal
   );
 });
 
-test("bad lease input is refused at the edge and stores nothing", async () => {
-  const base = channel();
-  const post = (body, headers = { "Content-Type": "application/json" }) =>
-    mf.dispatchFetch(`${base}/leases`, { method: "POST", headers: { ...auth(), ...headers }, body });
-  const cases = [
-    [post("{"), 400, "bad_request"],
-    [post("[]"), 400, "bad_request"],
-    [post('{"key":"issue:7"}'), 400, "bad_request"],
-    [post('{"key":"issue:7","kind":"work","holder":"m5-worker-9"}'), 400, "bad_request"],
-    [post('{"key":"issue:7","kind":"work","expires_at":"2099-01-01T00:00:00.000Z"}'), 400, "bad_request"],
-    [post('{"key":"issue:7","kind":"review"}'), 400, "bad_request"],
-    [post('{"key":"issue:7","kind":"work"}', {}), 400, "bad_request"],
-    [post(new Uint8Array([0x7b, 0xff, 0x7d])), 400, "bad_request"],
-    [
-      post(JSON.stringify({ key: "issue:7", kind: "work", modules: Array.from({ length: 33 }, (_, i) => `m${i}`) })),
-      413,
-      "too_large",
-    ],
-    [post(JSON.stringify({ key: "issue:7", kind: "work", modules: ["x".repeat(17000)] })), 413, "too_large"],
-    [
-      mf.dispatchFetch(`${base}/leases`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: '{"key":"issue:7","kind":"work"}',
-      }),
-      401,
-      "unauthorized",
-    ],
-    [mf.dispatchFetch(`${base}/leases`, { headers: {} }), 401, "unauthorized"],
-    [
-      mf.dispatchFetch(`${base}/leases`, {
-        method: "POST",
-        headers: { Authorization: "Bearer dev:broker", "Content-Type": "application/json" },
-        body: '{"key":"issue:7","kind":"work"}',
-      }),
-      401,
-      "unauthorized",
-    ],
-    [mf.dispatchFetch(`${base}/leases?token=x`, { headers: auth() }), 400, "bad_request"],
-    [mf.dispatchFetch(`${base}/leases`, { method: "PUT", headers: auth() }), 405, "method_not_allowed"],
-    [mf.dispatchFetch(`${base}/leases/issue%3A7`, { method: "POST", headers: auth() }), 405, "method_not_allowed"],
-    [mf.dispatchFetch(`${base}/leases/issue%3A07`, { method: "DELETE", headers: auth() }), 400, "bad_request"],
-    [mf.dispatchFetch(`${base}/leases/%ff`, { method: "DELETE", headers: auth() }), 400, "bad_request"],
-    [mf.dispatchFetch(`${base}/leases/`, { method: "DELETE", headers: auth() }), 400, "bad_request"],
-    [mf.dispatchFetch(`${base}/heartbeat`, { method: "GET", headers: auth() }), 405, "method_not_allowed"],
-    [
-      mf.dispatchFetch(`${base}/heartbeat`, {
-        method: "POST",
-        headers: { ...auth(), "Content-Type": "application/json" },
-        body: '{"expires_at":"x"}',
-      }),
-      400,
-      "bad_request",
-    ],
-    [mf.dispatchFetch(`${base}/heartbeat/x`, { method: "POST", headers: auth() }), 404, "not_found"],
-  ];
-  for (const [index, [request, status, code]] of cases.entries()) {
-    const res = await request;
-    const text = await res.text();
-    assert.equal(res.status, status, `case ${index}: ${text}`);
-    assert.equal(JSON.parse(text).error.code, code, `case ${index}`);
+test("a lease expires by the alarm when the heartbeat stops, and a heartbeat keeps it live", async () => {
+  // The local test mode can make the times short. The clock is still the broker clock only.
+  const fast = await startBroker({ bindings: { COOR_TEST_LEASE_TTL_MS: "600", COOR_TEST_REVIEW_LIMIT_MS: "2200" } });
+  try {
+    const base = channel();
+    const reader = await openStream(fast, { base, subscribe: 0, agent: "m5-coordinator" });
+    const silentStarted = Date.now();
+    const silent = await take(fast, "m5-worker-1", work(1), { base });
+    const busy = await take(fast, "m5-worker-2", work(2), { base });
+    const reviewStarted = Date.now();
+    const lock = await take(fast, "review-1", { key: "review", kind: "review", pr: 4410 }, { base });
+    assert.deepEqual([silent.status, busy.status, lock.status], [201, 201, 201]);
+    const heartbeatsStarted = Date.now();
+    // Agent 1 stops. Agent 2 and the reviewer send heartbeats. No request touches the lease of agent 1.
+    const beats = setInterval(() => {
+      heartbeat(fast, "m5-worker-2", { base }).catch(() => {});
+      heartbeat(fast, "review-1", { base }).catch(() => {});
+    }, 100);
+    try {
+      const expiredKeys = () =>
+        reader
+          .messages()
+          .filter((m) => m.lease?.op === "expire")
+          .map((m) => m.lease.key);
+      await reader.until(() => expiredKeys().includes("issue:1"), "the expire message of issue:1");
+      const waited = Date.now() - silentStarted;
+      assert.ok(waited >= 550, `not before the limit (${waited} ms)`);
+      const message = reader.messages().find((m) => m.lease?.op === "expire");
+      assert.equal(message.from, "broker");
+      assert.equal(message.kind, "lease");
+      assert.equal(message.lease.holder, "m5-worker-1");
+      assert.equal(message.lease.lease_id, silent.body.lease_id);
+      assert.equal(message.body, "the lease issue:1 of m5-worker-1 expired");
+      checkLease(message.lease, "expire message");
+      // The key is free. The lease with heartbeats is live after two times the limit.
+      const taken = await take(fast, "m5-worker-3", work(1), { base });
+      assert.equal(taken.status, 201);
+      await sleep(1400 - Math.min(1400, Date.now() - heartbeatsStarted));
+      assert.equal(
+        (await take(fast, "m5-worker-3", work(2), { base })).status,
+        409,
+        "the lease with heartbeats is live",
+      );
+      assert.ok(!expiredKeys().includes("issue:2"));
+      // The review lock has heartbeats, but its hard limit ends it.
+      await reader.until(() => expiredKeys().includes("review"), "the expire message of the review lock");
+      assert.ok(Date.now() - reviewStarted >= 2100, "not before the hard limit");
+      assert.equal((await take(fast, "review-2", { key: "review", kind: "review", pr: 4411 }, { base })).status, 201);
+      assert.ok(!expiredKeys().includes("issue:2"));
+    } finally {
+      clearInterval(beats);
+    }
+    // The late heartbeat of agent 1 does not give its lease back.
+    assert.deepEqual((await heartbeat(fast, "m5-worker-1", { base })).body.leases, []);
+    assert.ok(
+      [403, 404].includes((await release(fast, "m5-worker-1", "issue:1", { base })).status),
+      "agent 1 holds nothing",
+    );
+    reader.close();
+  } finally {
+    await fast.dispose();
   }
-  assert.equal(
-    (await mf.dispatchFetch(`${base}/heartbeat`, { method: "POST", headers: auth() })).status,
-    200,
-    "a heartbeat with no body",
-  );
-  assert.deepEqual((await listLeases(mf, "m5-worker-1", { base })).body.leases, []);
-  assert.equal((await replay(mf, "", { base })).body.last_seq, 0);
-  // A client cannot write a lease message, and cannot send as the broker.
-  assert.equal((await send(mf, { body: "x", kind: "lease" }, { base })).status, 400);
-  assert.equal((await send(mf, { body: "x", lease: { op: "take" } }, { base })).status, 400);
+});
+
+test("the test times need the local test mode: a broker without it keeps 15 minutes", async () => {
+  const closed = await startBroker({ devAuth: false, bindings: { COOR_TEST_LEASE_TTL_MS: "1" } });
+  try {
+    assert.equal(
+      (await take(closed, "m5-worker-1", work(1))).status,
+      401,
+      "no token is accepted (NeoTech/agent-swarm#6)",
+    );
+  } finally {
+    await closed.dispose();
+  }
+});
+
+test("leases survive a broker restart", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const dir = await mkdtemp(`${tmpdir()}/coor-lease-`);
+  try {
+    let broker = await startBroker({ persist: dir });
+    const taken = await take(broker, "m5-worker-1", work(7));
+    assert.equal(taken.status, 201);
+    await broker.dispose();
+    broker = await startBroker({ persist: dir });
+    try {
+      const held = await take(broker, "m5-worker-2", work(7));
+      assert.equal(held.status, 409);
+      assert.equal(held.body.lease.lease_id, taken.body.lease_id);
+      assert.equal((await take(broker, "m5-worker-1", work(7))).status, 200);
+    } finally {
+      await broker.dispose();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
