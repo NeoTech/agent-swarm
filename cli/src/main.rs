@@ -5,18 +5,19 @@ use std::process::ExitCode;
 
 use coor::command::{self, Command, Subcommand};
 use coor::error::{CoorError, EXIT_USAGE};
-use coor::monitor::MonitorOptions;
-use coor::send::SendOptions;
+use coor::issue_source::{Source, ENV_GH};
 use coor::lease::LeaseOptions;
 use coor::lease_args::{self, LeaseAction};
-use coor::issue_source::{Source, ENV_GH};
+use coor::monitor::MonitorOptions;
 use coor::next::NextOptions;
 use coor::pick::Filter;
 use coor::pick_rules::PickRules;
+use coor::send::SendOptions;
 use coor::skill::{Installed, SkillAction};
 use coor::token_args::{self, TokenAction};
-use coor::{args, credentials, install, lease, monitor, next, next_args, send, settings, skill, token};
-
+use coor::{
+    args, credentials, install, lease, monitor, next, next_args, send, settings, skill, token,
+};
 
 fn env(key: &str) -> Option<String> {
     std::env::var(key).ok()
@@ -34,7 +35,11 @@ fn show(text: &str) -> ExitCode {
 fn run_monitor(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = args::parse_monitor(words)?;
     if parsed.help {
-        return Ok(show(&format!("{}\n{}", args::MONITOR_USAGE, args::SETTINGS_USAGE)));
+        return Ok(show(&format!(
+            "{}\n{}",
+            args::MONITOR_USAGE,
+            args::SETTINGS_USAGE
+        )));
     }
     let settings = settings::load(&parsed.overrides, &env)?;
     let token = credentials::load(&settings.home)?;
@@ -53,7 +58,11 @@ fn run_monitor(words: &[String]) -> Result<ExitCode, CoorError> {
 fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = args::parse_send(words)?;
     if parsed.help {
-        return Ok(show(&format!("{}\n{}", args::SEND_USAGE, args::SETTINGS_USAGE)));
+        return Ok(show(&format!(
+            "{}\n{}",
+            args::SEND_USAGE,
+            args::SETTINGS_USAGE
+        )));
     }
     let mut options = SendOptions::new(parsed.to.as_deref().unwrap_or("all"), &parsed.message);
     options.nonce = parsed.nonce;
@@ -83,36 +92,68 @@ fn run_skill(words: &[String]) -> Result<ExitCode, CoorError> {
 fn run_lease(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = lease_args::parse_lease(words)?;
     if parsed.action == LeaseAction::Help {
-        return Ok(show(&format!("{}\n{}", lease_args::LEASE_USAGE, args::SETTINGS_USAGE)));
+        return Ok(show(&format!(
+            "{}\n{}",
+            lease_args::LEASE_USAGE,
+            args::SETTINGS_USAGE
+        )));
     }
     let settings = settings::load(&parsed.overrides, &env)?;
     let token = credentials::load(&settings.home)?;
     let mut out = std::io::stdout().lock();
     let mut diag = std::io::stderr();
-    lease::run(&settings, &token, &parsed.action, &LeaseOptions::default(), &mut out, &mut diag)?;
+    lease::run(
+        &settings,
+        &token,
+        &parsed.action,
+        &LeaseOptions::default(),
+        &mut out,
+        &mut diag,
+    )?;
     Ok(ExitCode::SUCCESS)
 }
 
 fn run_next(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = next_args::parse_next(words)?;
     if parsed.help {
-        return Ok(show(&format!("{}\n{}", next_args::NEXT_USAGE, args::SETTINGS_USAGE)));
+        return Ok(show(&format!(
+            "{}\n{}",
+            next_args::NEXT_USAGE,
+            args::SETTINGS_USAGE
+        )));
     }
     let rules = match &parsed.rules {
         None => PickRules::builtin()?,
         Some(path) => {
-            let text = std::fs::read_to_string(path)
-                .map_err(|err| CoorError::Config(format!("cannot read the Pick order file {}: {err}", path.display())))?;
+            let text = std::fs::read_to_string(path).map_err(|err| {
+                CoorError::Config(format!(
+                    "cannot read the Pick order file {}: {err}",
+                    path.display()
+                ))
+            })?;
             PickRules::parse(&text)?
         }
     };
-    if let Some(lane) = parsed.lane.as_deref().filter(|lane| rules.lane(lane).is_none()) {
-        return Err(CoorError::Usage(format!("the Pick order has no lane '{lane}'; run 'coor next --help'")));
+    if let Some(lane) = parsed
+        .lane
+        .as_deref()
+        .filter(|lane| rules.lane(lane).is_none())
+    {
+        return Err(CoorError::Usage(format!(
+            "the Pick order has no lane '{lane}'; run 'coor next --help'"
+        )));
     }
     let settings = settings::load(&parsed.overrides, &env)?;
     let options = NextOptions {
-        filter: Filter { lane: parsed.lane, effort: parsed.effort },
-        source: Source::select(parsed.issues.as_deref(), env(ENV_GH), settings.channel.as_str()),
+        filter: Filter {
+            lane: parsed.lane,
+            effort: parsed.effort,
+        },
+        source: Source::select(
+            parsed.issues.as_deref(),
+            env(ENV_GH),
+            settings.channel.as_str(),
+        ),
         dry_run: parsed.dry_run,
         nonce: parsed.nonce,
         now: next::system_now(),
@@ -152,7 +193,11 @@ fn run_admin(words: &[String]) -> Result<ExitCode, CoorError> {
 fn run_token(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = token_args::parse_token(words)?;
     if parsed.action == TokenAction::Help {
-        return Ok(show(&format!("{}\n{}", token_args::TOKEN_USAGE, args::SETTINGS_USAGE)));
+        return Ok(show(&format!(
+            "{}\n{}",
+            token_args::TOKEN_USAGE,
+            args::SETTINGS_USAGE
+        )));
     }
     let settings = settings::load(&parsed.overrides, &env)?;
     let credential = credentials::load_admin(&settings.home)?;

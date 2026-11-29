@@ -1,0 +1,102 @@
+# CI of NeoTech/agent-swarm#25: build, test and lint the coor CLI and the Worker on GitHub-hosted runners.
+# Decisions: docs/decisions/25-ci.md. No secrets, no self-hosted runner, no pull_request_target.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a PR cancels the older run of that PR. Runs on main are not cancelled.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  rust:
+    name: Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The version text counts commits since the last tag: fetch the whole history.
+          fetch-depth: 0
+      # The repository has no rust-toolchain.toml: use stable.
+      - name: Install Rust stable
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustc --version
+          cargo --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Only main writes the cache. A PR reads it and cannot change it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: cargo build
+        run: cargo build -p coor --locked
+      - name: cargo test
+        run: cargo test -p coor --locked
+      - name: cargo clippy
+        run: cargo clippy -p coor --all-targets --locked -- -D warnings
+
+  worker-and-lint:
+    name: Worker and lint (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The version text counts commits since the last tag: fetch the whole history.
+          fetch-depth: 0
+      - name: Install Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Warning only until the one-time reformat PR (issue/32-cargo-fmt, PR #37) merges,
+      # as FORMAT_STRICT in scripts/lint.sh. Then remove continue-on-error.
+      - name: cargo fmt --check
+        continue-on-error: true
+        run: cargo fmt --all -- --check
+      # engines.node in worker/package.json is ">=22.13".
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - name: npm ci
+        working-directory: worker
+        run: npm ci
+      # The end-to-end tests of the Worker start the debug coor binary. Build it, and
+      # make a missing binary fail the run (a skip must not look like a pass).
+      - name: cargo build (for the end-to-end tests)
+        run: cargo build -p coor --locked
+      - name: npm test
+        working-directory: worker
+        env:
+          COOR_E2E: required
+        run: npm test
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-deny
+      - name: scripts/lint.sh
+        run: scripts/lint.sh

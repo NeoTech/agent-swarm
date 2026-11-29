@@ -32,7 +32,11 @@ pub struct Tokens {
 impl Tokens {
     /// True if `bearer` is an issued token that is not revoked.
     pub fn live(&self, bearer: &str) -> bool {
-        self.issued.lock().unwrap().iter().any(|t| t.token == bearer && !t.revoked)
+        self.issued
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|t| t.token == bearer && !t.revoked)
     }
 
     fn info(token: &Issued) -> Value {
@@ -55,17 +59,33 @@ pub fn handle(state: &State, method: &str, rest: &str, body: &[u8]) -> (u16, Val
     let input: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     tokens.requests.lock().unwrap().push(input.clone());
     if tokens.forbid.load(Ordering::SeqCst) {
-        return (403, error_body("forbidden", "the role \"worker\" does not permit this request"));
+        return (
+            403,
+            error_body(
+                "forbidden",
+                "the role \"worker\" does not permit this request",
+            ),
+        );
     }
     let mut issued = tokens.issued.lock().unwrap();
     match (method, rest) {
-        ("GET", "/tokens") => (200, json!({"tokens": issued.iter().map(Tokens::info).collect::<Vec<_>>()})),
+        ("GET", "/tokens") => (
+            200,
+            json!({"tokens": issued.iter().map(Tokens::info).collect::<Vec<_>>()}),
+        ),
         ("POST", "/tokens") => {
             let n = tokens.count.fetch_add(1, Ordering::SeqCst) + 1;
             let id = format!("{n:016x}");
             // A text with the form of a token. It is made here and is not a secret.
             let token = Issued {
-                token: format!("coor1.{id}.{}", format!("{n:x}").repeat(43).chars().take(43).collect::<String>()),
+                token: format!(
+                    "coor1.{id}.{}",
+                    format!("{n:x}")
+                        .repeat(43)
+                        .chars()
+                        .take(43)
+                        .collect::<String>()
+                ),
                 id,
                 agent: input["agent"].as_str().unwrap_or("").to_string(),
                 role: input["role"].as_str().unwrap_or("").to_string(),
@@ -81,7 +101,10 @@ pub fn handle(state: &State, method: &str, rest: &str, body: &[u8]) -> (u16, Val
         ("POST", "/tokens/revoke") => {
             let mut revoked = Vec::new();
             for token in issued.iter_mut().filter(|t| !t.revoked) {
-                if input["all"] == true || input["agent"] == token.agent || input["token_id"] == token.id {
+                if input["all"] == true
+                    || input["agent"] == token.agent
+                    || input["token_id"] == token.id
+                {
                     token.revoked = true;
                     revoked.push(token.id.clone());
                 }

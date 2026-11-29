@@ -6,9 +6,9 @@
 
 set -u
 
-# The format checks are warnings until the one-time reformat PR (branch
-# issue/32-cargo-fmt) merges. That PR, or the first PR after it, sets 1 here.
-FORMAT_STRICT=0
+# 1: a format check that finds an unformatted file fails the gate. The
+# one-time reformat (branch issue/32-cargo-fmt) set this from 0 to 1.
+FORMAT_STRICT=1
 
 # No source file grows past about 400 lines (AGENTS.md, "Layout").
 MAX_LINES=400
