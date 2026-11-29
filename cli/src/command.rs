@@ -9,7 +9,7 @@ pub enum Command {
     Help,
     /// `coor --version` or `coor version`.
     Version,
-    /// A subcommand with its arguments. `main` runs monitor, send and lease; a
+    /// A subcommand with its arguments. `main` runs monitor, send, lease and install; a
     /// later issue implements each other one.
     Sub { name: Subcommand, args: Vec<String> },
 }
@@ -131,7 +131,7 @@ pub fn help_text() -> String {
         text.push_str(&format!("  {:<8} {}\n", sub.word(), sub.summary()));
     }
     text.push_str("  help     show this text\n  version  show the version\n");
-    text.push_str("\nRun 'coor monitor --help', 'coor send --help' or 'coor lease --help' for the options.\n");
+    text.push_str("\nRun 'coor monitor --help', 'coor send --help', 'coor lease --help' or 'coor install --help' for the options.\n");
     text
 }
 

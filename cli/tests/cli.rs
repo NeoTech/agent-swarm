@@ -27,7 +27,7 @@ fn unknown_command_exits_2() {
 
 #[test]
 fn planned_command_exits_3_and_names_issue() {
-    let out = coor(&["install"]);
+    let out = coor(&["next"]);
     assert_eq!(out.status.code(), Some(3));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("NeoTech/agent-swarm#4"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("NeoTech/agent-swarm#9"));
 }

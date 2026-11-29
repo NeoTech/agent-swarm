@@ -8,6 +8,7 @@ pub mod cursor;
 pub mod endpoint;
 pub mod error;
 pub mod http;
+pub mod install;
 pub mod lease;
 pub mod lease_args;
 pub mod lease_key;

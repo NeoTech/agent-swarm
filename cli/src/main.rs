@@ -9,7 +9,7 @@ use coor::monitor::MonitorOptions;
 use coor::send::SendOptions;
 use coor::lease::LeaseOptions;
 use coor::lease_args::{self, LeaseAction};
-use coor::{args, credentials, lease, monitor, send, settings};
+use coor::{args, credentials, install, lease, monitor, send, settings};
 
 /// Exit code for a subcommand that is not implemented yet.
 const EXIT_NOT_IMPLEMENTED: u8 = 3;
@@ -74,6 +74,17 @@ fn run_lease(words: &[String]) -> Result<ExitCode, CoorError> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn run_install(words: &[String]) -> Result<ExitCode, CoorError> {
+    let parsed = install::args::parse_install(words)?;
+    if parsed.help {
+        return Ok(show(install::args::INSTALL_USAGE));
+    }
+    let mut out = std::io::stdout().lock();
+    let mut diag = std::io::stderr();
+    install::run(&parsed, &env, &mut out, &mut diag)?;
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Run a subcommand and turn its error into one stderr line and an exit code.
 fn finish(name: Subcommand, result: Result<ExitCode, CoorError>) -> ExitCode {
     match result {
@@ -97,6 +108,7 @@ fn main() -> ExitCode {
             Subcommand::Monitor => finish(name, run_monitor(&args)),
             Subcommand::Send => finish(name, run_send(&args)),
             Subcommand::Lease => finish(name, run_lease(&args)),
+            Subcommand::Install => finish(name, run_install(&args)),
             _ => {
                 eprintln!(
                     "coor {}: not implemented yet (see {})",
