@@ -57,35 +57,15 @@ struct CredentialsFile {
     tokens: BTreeMap<String, String>,
 }
 
-#[cfg(unix)]
-fn check_mode(path: &Path, meta: &std::fs::Metadata) -> Result<(), CoorError> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = meta.permissions().mode() & 0o777;
-    if mode & 0o077 != 0 {
-        return Err(CoorError::Config(format!(
-            "{} has file mode {mode:04o}; other users can read the token. Run: chmod 600 {}",
-            path.display(),
-            path.display()
-        )));
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn check_mode(_path: &Path, _meta: &std::fs::Metadata) -> Result<(), CoorError> {
-    // Windows has no file mode bits. The user profile folder gives the
-    // protection there.
-    Ok(())
-}
-
 /// Read `<home>/credentials`. No error text holds a part of the file content.
 fn read(home: &Path) -> Result<(PathBuf, CredentialsFile), CoorError> {
     let path = home.join(CREDENTIALS_FILE);
     let file = std::fs::File::open(&path).map_err(|err| {
         if err.kind() == std::io::ErrorKind::NotFound {
             CoorError::Config(format!(
-                "no credentials file: write the line token = \"...\" to {} and set file mode 0600",
-                path.display()
+                "no credentials file: write the line token = \"...\" to {} and {}",
+                path.display(),
+                crate::install::secret_file::private_hint(&path)
             ))
         } else {
             CoorError::Config(format!("cannot read {}: {err}", path.display()))
@@ -100,7 +80,7 @@ fn read(home: &Path) -> Result<(PathBuf, CredentialsFile), CoorError> {
             path.display()
         )));
     }
-    check_mode(&path, &meta)?;
+    crate::secret_permissions::check(&path, &file, &meta)?;
     let mut text = String::new();
     file.take(MAX_FILE_BYTES + 1)
         .read_to_string(&mut text)

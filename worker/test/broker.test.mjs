@@ -49,7 +49,11 @@ async function refusedOrCut(resPromise, what) {
     await refused(resPromise, 413, "too_large", what);
   } catch (error) {
     if (error instanceof assert.AssertionError) throw error;
-    assert.match(String(error.cause?.code ?? error.cause?.message ?? error.message), /EPIPE|ECONNRESET|terminated|other side closed/, what);
+    assert.match(
+      String(error.cause?.code ?? error.cause?.message ?? error.message),
+      /EPIPE|ECONNRESET|terminated|other side closed/,
+      what,
+    );
   }
 }
 
@@ -58,28 +62,51 @@ test("health answers with the protocol version", async () => {
   assert.equal(res.status, 200);
   const body = await res.json();
   // The version fields are pinned in test/version.test.mjs.
-  assert.deepEqual({ ok: body.ok, service: body.service, protocol: body.protocol }, { ok: true, service: "coor", protocol: 1 });
+  assert.deepEqual(
+    { ok: body.ok, service: body.service, protocol: body.protocol },
+    { ok: true, service: "coor", protocol: 1 },
+  );
 });
 
 test("a bad channel name is refused at the edge", async () => {
   // The URL parser removes ".." before the Worker reads the path, so
   // "/owner/../messages" has the owner "messages" and no repository. The
   // shared vectors below pin the rule for "..".
-  for (const path of ["/-x/repo/messages", "/o_x/repo/messages", "/owner/../messages", "/owner", "/own%65r/repo/messages"]) {
-    await refused(mf.dispatchFetch(`http://localhost/v1/channels${path}`, { headers: auth() }), 400, "bad_channel", path);
+  for (const path of [
+    "/-x/repo/messages",
+    "/o_x/repo/messages",
+    "/owner/../messages",
+    "/owner",
+    "/own%65r/repo/messages",
+  ]) {
+    await refused(
+      mf.dispatchFetch(`http://localhost/v1/channels${path}`, { headers: auth() }),
+      400,
+      "bad_channel",
+      path,
+    );
   }
 });
 
 test("a request without a good token is refused and stores nothing", async () => {
   const base = "http://localhost/v1/channels/NeoTech/auth-test";
   const post = (headers) =>
-    mf.dispatchFetch(`${base}/messages`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: '{"body":"x"}' });
+    mf.dispatchFetch(`${base}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: '{"body":"x"}',
+    });
   await refused(post({}), 401, "unauthorized", "no token");
   await refused(post({ Authorization: "Basic abc" }), 401, "unauthorized", "not Bearer");
   await refused(post({ Authorization: "Bearer other" }), 401, "unauthorized", "bad token");
   await refused(post({ Authorization: "Bearer dev:Bad Agent" }), 401, "unauthorized", "bad agent id");
   await refused(mf.dispatchFetch(`${base}/messages`), 401, "unauthorized", "replay");
-  await refused(mf.dispatchFetch(`${base}/stream`, { headers: { Upgrade: "websocket" } }), 401, "unauthorized", "stream");
+  await refused(
+    mf.dispatchFetch(`${base}/stream`, { headers: { Upgrade: "websocket" } }),
+    401,
+    "unauthorized",
+    "stream",
+  );
   const log = await replay(mf, "", { base });
   assert.deepEqual(log.body, { messages: [], first_seq: 1, last_seq: 0 });
 });
@@ -97,11 +124,22 @@ test("without the local test mode the broker refuses each token", async () => {
 test("the local test mode has no effect on a host that is not loopback", async () => {
   // A deployed broker with COOR_DEV_AUTH set by error: the request URL has
   // the public host, so the test identity is refused and nothing is stored.
-  for (const host of ["broker.example", "coor.example.workers.dev", "localhost.example", "127.0.0.1.example", "10.0.0.1"]) {
+  for (const host of [
+    "broker.example",
+    "coor.example.workers.dev",
+    "localhost.example",
+    "127.0.0.1.example",
+    "10.0.0.1",
+  ]) {
     const base = `http://${host}/v1/channels/NeoTech/dev-host`;
     await refused(send(mf, { body: "x" }, { base }), 401, "unauthorized", `send to ${host}`);
     await refused(mf.dispatchFetch(`${base}/messages`, { headers: auth() }), 401, "unauthorized", `replay on ${host}`);
-    await refused(mf.dispatchFetch(`${base}/stream`, { headers: { ...auth(), Upgrade: "websocket" } }), 401, "unauthorized", `stream on ${host}`);
+    await refused(
+      mf.dispatchFetch(`${base}/stream`, { headers: { ...auth(), Upgrade: "websocket" } }),
+      401,
+      "unauthorized",
+      `stream on ${host}`,
+    );
   }
   for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
     const base = `http://${host}/v1/channels/NeoTech/dev-host`;
@@ -149,17 +187,45 @@ test("bad input is refused cleanly and stores nothing", async () => {
   for (const [what, body] of Object.entries(cases)) {
     await refused(send(mf, body, { base }), 400, "bad_request", what);
   }
-  const noType = mf.dispatchFetch(`${base}/messages`, { method: "POST", headers: { ...auth(), "Content-Type": "text/plain" }, body: '{"body":"x","nonce":"nonce-0001"}' });
+  const noType = mf.dispatchFetch(`${base}/messages`, {
+    method: "POST",
+    headers: { ...auth(), "Content-Type": "text/plain" },
+    body: '{"body":"x","nonce":"nonce-0001"}',
+  });
   await refused(noType, 400, "bad_request", "Content-Type");
-  for (const query of ["?after=-1", "?after=x", "?after=1.5", "?limit=0", "?limit=501", "?after=1&after=2", "?token=abc", "?after=99999999999999999999"]) {
+  for (const query of [
+    "?after=-1",
+    "?after=x",
+    "?after=1.5",
+    "?limit=0",
+    "?limit=501",
+    "?after=1&after=2",
+    "?token=abc",
+    "?after=99999999999999999999",
+  ]) {
     await refused(mf.dispatchFetch(`${base}/messages${query}`, { headers: auth() }), 400, "bad_request", query);
   }
-  await refused(mf.dispatchFetch(`${base}/stream`, { headers: auth() }), 426, "upgrade_required", "stream without upgrade");
-  await refused(mf.dispatchFetch(`${base}/messages`, { method: "DELETE", headers: auth() }), 405, "method_not_allowed", "DELETE");
+  await refused(
+    mf.dispatchFetch(`${base}/stream`, { headers: auth() }),
+    426,
+    "upgrade_required",
+    "stream without upgrade",
+  );
+  await refused(
+    mf.dispatchFetch(`${base}/messages`, { method: "DELETE", headers: auth() }),
+    405,
+    "method_not_allowed",
+    "DELETE",
+  );
   await refused(mf.dispatchFetch(`${base}/nothing`, { headers: auth() }), 404, "not_found", "unknown resource");
   await refused(mf.dispatchFetch(`${base}/messages/1`, { headers: auth() }), 404, "not_found", "extra segment");
   // The lease and heartbeat routes have their tests in leases.test.mjs.
-  await refused(mf.dispatchFetch(`${base}/leases/a/b`, { method: "DELETE", headers: auth() }), 400, "bad_request", "lease key with a raw /");
+  await refused(
+    mf.dispatchFetch(`${base}/leases/a/b`, { method: "DELETE", headers: auth() }),
+    400,
+    "bad_request",
+    "lease key with a raw /",
+  );
   assert.deepEqual((await replay(mf, "", { base })).body, { messages: [], first_seq: 1, last_seq: 0 });
   // The broker still works after all the refusals.
   assert.equal((await send(mf, { body: "ok" }, { base })).status, 201);
@@ -199,7 +265,15 @@ test("bad stream frames get an error frame and the socket stays usable", async (
   const base = "http://localhost/v1/channels/NeoTech/frames";
   await send(mf, { body: "one" }, { base });
   const reader = await openStream(mf, { base });
-  const bad = ["{", "[]", '{"op":"send","body":"x"}', '{"op":"subscribe","after":-1}', '{"op":"subscribe","after":"1"}', '{"op":"subscribe","token":"x"}', '{"op":"subscribe","after":7}'];
+  const bad = [
+    "{",
+    "[]",
+    '{"op":"send","body":"x"}',
+    '{"op":"subscribe","after":-1}',
+    '{"op":"subscribe","after":"1"}',
+    '{"op":"subscribe","token":"x"}',
+    '{"op":"subscribe","after":7}',
+  ];
   for (const frame of bad) reader.ws.send(frame);
   reader.ws.send(new Uint8Array([1, 2, 3]));
   reader.ws.send(JSON.stringify({ op: "subscribe", after: 0, pad: "a".repeat(20000) }));
@@ -209,7 +283,11 @@ test("bad stream frames get an error frame and the socket stays usable", async (
   await reader.until((frames) => frames.length === bad.length + 4, "error frames");
   const codes = reader.frames.map((frame) => frame.error?.code);
   assert.deepEqual(codes, [...bad.map(() => "bad_request"), "bad_request", "too_large", "too_large", undefined]);
-  assert.deepEqual({ ...reader.frames.at(-1), now: "" }, { op: "heartbeat", leases: [], now: "" }, "a heartbeat needs no subscribe");
+  assert.deepEqual(
+    { ...reader.frames.at(-1), now: "" },
+    { op: "heartbeat", leases: [], now: "" },
+    "a heartbeat needs no subscribe",
+  );
   assert.equal(reader.messages().length, 0, "a reader that did not subscribe gets no message");
   reader.ws.send('{"op":"subscribe","after":0}');
   await reader.until(() => reader.messages().length === 1, "the message after a good subscribe");
@@ -223,7 +301,10 @@ test("bad stream frames get an error frame and the socket stays usable", async (
   // The socket is still live: a new message comes one time.
   assert.equal((await send(mf, { body: "two" }, { base })).status, 201);
   await reader.until(() => reader.messages().length === 2, "the live message after a refused subscribe");
-  assert.deepEqual(reader.messages().map((m) => m.body), ["one", "two"]);
+  assert.deepEqual(
+    reader.messages().map((m) => m.body),
+    ["one", "two"],
+  );
   reader.close();
 });
 

@@ -47,9 +47,15 @@ test("the sequence starts at 1 and has no gap", () => {
   assert.deepEqual(log.replay(0, 100, T0), { messages: [], first_seq: 1, last_seq: 0 });
   for (let i = 1; i <= 5; i++) assert.equal(log.append(input(`m${i}`), T0 + i).message.seq, i);
   const all = log.replay(0, 100, T0 + 10);
-  assert.deepEqual(all.messages.map((m) => m.seq), [1, 2, 3, 4, 5]);
+  assert.deepEqual(
+    all.messages.map((m) => m.seq),
+    [1, 2, 3, 4, 5],
+  );
   assert.equal(all.messages[0].ts, "2026-11-01T00:00:00.001Z");
-  assert.deepEqual(log.replay(3, 1, T0 + 10).messages.map((m) => m.seq), [4]);
+  assert.deepEqual(
+    log.replay(3, 1, T0 + 10).messages.map((m) => m.seq),
+    [4],
+  );
   assert.equal(log.countAfter(2), 3);
 });
 
@@ -66,7 +72,10 @@ test("a failed write gives no seq, and the next message gets the next seq with n
   const retry = log.append(input("lost 2", "nonce-bbbb"), T0 + 4);
   assert.equal(retry.created, true);
   assert.equal(retry.message.seq, 2);
-  assert.deepEqual(log.replay(0, 100, T0 + 5).messages.map((m) => m.body), ["one", "lost 2"]);
+  assert.deepEqual(
+    log.replay(0, 100, T0 + 5).messages.map((m) => m.body),
+    ["one", "lost 2"],
+  );
 });
 
 test("the retry key is the pair of sender and nonce", (t) => {
@@ -106,7 +115,10 @@ test("retention deletes a message after 14 days and the replay reports the gap",
   assert.equal(log.oldestTs(), T0);
   const later = T0 + RETENTION_MS + DAY + 1;
   const page = log.replay(0, 100, later);
-  assert.deepEqual(page.messages.map((m) => m.seq), [3]);
+  assert.deepEqual(
+    page.messages.map((m) => m.seq),
+    [3],
+  );
   assert.deepEqual(page.gap, { from: 1, to: 2 });
   assert.equal(page.first_seq, 3);
   assert.equal(page.last_seq, 3);
@@ -132,7 +144,16 @@ test("the sequence continues after retention deleted the whole log", () => {
 test("the log stores no text of the token form, in each field of a message, and a refused write gives no seq", () => {
   const log = new MessageLog(storage());
   const token = fakeToken();
-  const lease = { op: "take", key: "issue:7", kind: "work", holder: "agent-a", lease_id: "q3V9x0aT2bK7mN4p", modules: [], expires_at: "2026-11-01T00:15:00.000Z", overlap: [] };
+  const lease = {
+    op: "take",
+    key: "issue:7",
+    kind: "work",
+    holder: "agent-a",
+    lease_id: "q3V9x0aT2bK7mN4p",
+    modules: [],
+    expires_at: "2026-11-01T00:15:00.000Z",
+    overlap: [],
+  };
   const bad = [
     input(`my token is ${token}`),
     { ...input("x"), channel: `NeoTech/${token}` },
