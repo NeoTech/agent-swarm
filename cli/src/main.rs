@@ -65,7 +65,7 @@ fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
 fn run_skill(words: &[String]) -> Result<ExitCode, CoorError> {
     match skill::parse(words)? {
         SkillAction::Help => Ok(show(skill::SKILL_USAGE)),
-        SkillAction::Show => Ok(show(skill::SKILL_TEXT)),
+        SkillAction::Show => Ok(show(&skill::skill_text())),
         SkillAction::Install { folder, force } => {
             let line = match skill::install(&folder, force)? {
                 Installed::Written(path) => format!("wrote {}\n", path.display()),
