@@ -2,20 +2,12 @@
 
 import { mintToken } from "./auth.js";
 import { readJsonText } from "./body.js";
-import { AUTH_HEADER } from "./gate.js";
+import { command } from "./forward.js";
 import { MAX_REQUEST_BYTES, errorResponse, refusalResponse } from "./protocol.js";
 import { type Credential, parseIssueBody, parseRevokeBody } from "./token_rules.js";
 
 /** An answer with a token must not stay in a cache. */
 const NO_STORE = { "Cache-Control": "no-store" };
-
-function command(stub: DurableObjectStub, origin: string, path: string, credential: Credential, value: unknown): Promise<Response> {
-  return stub.fetch(`${origin}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", [AUTH_HEADER]: JSON.stringify(credential) },
-    body: JSON.stringify(value),
-  });
-}
 
 /**
  * Serve `.../tokens` and `.../tokens/revoke`. `rest` are the path parts
@@ -26,7 +18,6 @@ export async function tokenRoutes(
   request: Request,
   url: URL,
   stub: DurableObjectStub,
-  origin: string,
   credential: Credential,
   rest: string[],
 ): Promise<Response> {
@@ -38,17 +29,17 @@ export async function tokenRoutes(
     if (!text.ok) return refusalResponse(text.refusal);
     const target = parseRevokeBody(text.value);
     if (!target.ok) return refusalResponse(target.refusal);
-    return command(stub, origin, "/tokens/revoke", credential, { target: target.value });
+    return command(stub, "/tokens/revoke", credential, { target: target.value });
   }
   if (rest.length !== 1) return errorResponse(404, "not_found", "unknown route");
-  if (request.method === "GET") return command(stub, origin, "/tokens/list", credential, {});
+  if (request.method === "GET") return command(stub, "/tokens/list", credential, {});
   if (request.method !== "POST") return wrongMethod;
   const text = await readJsonText(request, MAX_REQUEST_BYTES);
   if (!text.ok) return refusalResponse(text.refusal);
   const input = parseIssueBody(text.value);
   if (!input.ok) return refusalResponse(input.refusal);
   const minted = await mintToken();
-  const answer = await command(stub, origin, "/tokens/issue", credential, { id: minted.id, hash: minted.hash, input: input.value });
+  const answer = await command(stub, "/tokens/issue", credential, { id: minted.id, hash: minted.hash, input: input.value });
   if (answer.status !== 201) return answer;
   const stored: unknown = await answer.json();
   if (typeof stored !== "object" || stored === null) {

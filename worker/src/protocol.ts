@@ -20,6 +20,39 @@ export const MAX_STREAM_BACKLOG = 1000;
 /** The log keeps a message for 14 days. */
 export const RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 
+/** A lease with no heartbeat for this time expires (docs/protocol.md, section 8). */
+export const LEASE_TTL_MS = 15 * 60 * 1000;
+/** The hard limit of the review lock (docs/protocol.md, section 9). */
+export const REVIEW_LIMIT_MS = 90 * 60 * 1000;
+/** The most module paths on one lease. */
+export const MAX_MODULES = 32;
+/** The most characters of a module path or of the path in a `file:` key. */
+export const MAX_PATH_CHARS = 256;
+/** The most live leases of one channel. */
+export const MAX_LEASES = 1000;
+
+export const LEASE_KINDS = ["work", "review", "research", "file"] as const;
+export type LeaseKind = (typeof LEASE_KINDS)[number];
+export type LeaseOp = "take" | "release" | "expire";
+
+/** The sender of a message that no agent caused (an expiry, a warning). No token can have this agent id. */
+export const BROKER_AGENT = "broker";
+/** The event name of the module overlap warning. */
+export const OVERLAP_EVENT = "lease_overlap";
+
+/** The lease object of docs/protocol.md (section 7): in answers, and as `lease` in a `lease` message. */
+export interface LeaseInfo {
+  op: LeaseOp;
+  key: string;
+  kind: LeaseKind;
+  holder: string;
+  lease_id: string;
+  modules: string[];
+  pr?: number;
+  expires_at: string;
+  overlap: string[];
+}
+
 /** One stored message of a channel log (docs/protocol.md, "Message envelope"). */
 export interface Envelope {
   v: typeof PROTOCOL_VERSION;
@@ -31,6 +64,8 @@ export interface Envelope {
   kind: MessageKind;
   body: string;
   nonce?: string;
+  lease?: LeaseInfo;
+  event?: string;
 }
 
 export interface ErrorBody {

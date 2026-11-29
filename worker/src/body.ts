@@ -31,10 +31,14 @@ export async function readBounded(request: Request, max: number): Promise<Result
   return { ok: true, value: bytes.subarray(0, length) };
 }
 
-/** Read the JSON text of a request: the content type, the size limit and strict UTF-8. */
-export async function readJsonText(request: Request, max: number): Promise<Result<string>> {
-  const type = request.headers.get("Content-Type") ?? "";
-  if (!/^application\/json\s*(;|$)/i.test(type)) {
+/**
+ * Read the JSON text of a request: the content type, the size limit and
+ * strict UTF-8. With `bodyOptional`, a request with no Content-Type is
+ * permitted (a heartbeat with no body).
+ */
+export async function readJsonText(request: Request, max: number, bodyOptional = false): Promise<Result<string>> {
+  const type = request.headers.get("Content-Type");
+  if (!(bodyOptional && type === null) && !/^application\/json\s*(;|$)/i.test(type ?? "")) {
     return refuse(400, "bad_request", "Content-Type must be application/json");
   }
   const bytes = await readBounded(request, max);

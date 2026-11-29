@@ -118,10 +118,11 @@ or a name that the maintainer must choose.
 - **Why**: #19, item 4. The message count is in the row of the token and
   changes in the same step as the log write, so it is correct after the
   object sleeps. An agent that reports each minute stays far below 60.
-- **`leases`**: this branch starts from `main`, which has no lease routes
-  (#7, PR #21). The limit is stored and is in `Caller.limits.leases` for
-  the lease code. The role check for `lease` and `force_release` is in
-  `permits`. PR #21 must use the two.
+- **`leases`**: the limit counts the live leases of the agent of the token,
+  in the same transaction as the take. A take of one more key gets HTTP 409,
+  `lease_limit`. A renewal, and a key that a different agent holds, get the
+  usual answers of #7. The CLI gives exit code 1 for `lease_limit`: a new
+  attempt cannot succeed before a release.
 - **Dropped**: a count in memory (it starts again when the object sleeps);
   a limit on all requests (replay, stream open): it needs a write for each
   read. This is a gap: a valid token can read without a limit. The admin
@@ -179,7 +180,28 @@ or a name that the maintainer must choose.
 - **Dropped**: to revoke the token that was in the message (a wrong match
   would stop an agent); a check in the CLI only.
 
-## 6.11 Dependencies
+## 6.11 The lease routes use the roles (merge of #7)
+
+- **Status**: proposed.
+- **Chosen**: PR #21 (#7) merged into `main` while this branch was in work.
+  This branch merged `main` and connected the two parts:
+  - The holder of a lease is the agent of the token. The Worker sends no
+    agent id to the channel object.
+  - Take, release and heartbeat need the role `worker`. The list needs
+    `reader`.
+  - A caller with the role `coordinator` or `admin` can release the lease
+    of a different agent (the forced release that #7 left for this issue).
+    The `lease` message has the caller as `from` and names the two agents.
+    The broker log has one line (#19, item 3).
+  - A heartbeat frame on the stream of a `reader` or a `sender` renews
+    nothing and gets an answer with an empty list. `coor monitor` sends the
+    heartbeat with each role, and an error frame would stop it.
+  - The short lease times for tests work only on a broker with no admin
+    secret, as the local test identity does.
+- **Dropped**: HTTP 403 for the heartbeat frame of a `reader` (it would end
+  each `coor monitor` of a reader after 5 minutes).
+
+## 6.12 Dependencies
 
 No new dependency. The hash and the random bytes come from the Web Crypto
 API of the Workers runtime.

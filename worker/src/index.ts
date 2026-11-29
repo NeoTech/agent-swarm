@@ -3,7 +3,8 @@
 import { type AuthEnv, readCredential } from "./auth.js";
 import { readJsonText } from "./body.js";
 import { parseChannel } from "./channel.js";
-import { AUTH_HEADER } from "./gate.js";
+import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
+import { parseHeartbeatBody, parseKeyPath, parseTakeBody } from "./lease_rules.js";
 import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, errorResponse, refusalResponse } from "./protocol.js";
 import { type Credential, holdsToken } from "./token_rules.js";
 import { tokenRoutes } from "./token_routes.js";
@@ -17,8 +18,6 @@ export interface Env extends AuthEnv {
 }
 
 const CHANNEL_PREFIX = "/v1/channels/";
-/** The address of the object. Only the path has a meaning. */
-const OBJECT_ORIGIN = "https://channel.internal";
 
 async function send(request: Request, stub: DurableObjectStub, channel: string, credential: Credential): Promise<Response> {
   const text = await readJsonText(request, MAX_REQUEST_BYTES);
@@ -30,12 +29,39 @@ async function send(request: Request, stub: DurableObjectStub, channel: string, 
     return errorResponse(400, "bad_request", "the message body holds a token: a token must never be in a message");
   }
   // The command has no sender: the channel object takes it from the credential.
-  const command = { channel, to: input.value.to, body: input.value.body, nonce: input.value.nonce };
-  return stub.fetch(`${OBJECT_ORIGIN}/send`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", [AUTH_HEADER]: JSON.stringify(credential) },
-    body: JSON.stringify(command),
-  });
+  return command(stub, "/send", credential, { channel, to: input.value.to, body: input.value.body, nonce: input.value.nonce });
+}
+
+/**
+ * The lease and heartbeat routes of docs/protocol.md (sections 7 and 8).
+ * `rest` are the path parts after the channel. A command has no agent: the
+ * channel object takes the holder from the credential.
+ */
+async function leases(request: Request, url: URL, stub: DurableObjectStub, channel: string, credential: Credential, rest: string[]): Promise<Response> {
+  const method = request.method;
+  const wrongMethod = errorResponse(405, "method_not_allowed", "this route does not take this method");
+  if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
+  if (rest[0] === "heartbeat") {
+    if (method !== "POST") return wrongMethod;
+    const text = await readJsonText(request, MAX_REQUEST_BYTES, true);
+    if (!text.ok) return refusalResponse(text.refusal);
+    const body = parseHeartbeatBody(text.value);
+    if (!body.ok) return refusalResponse(body.refusal);
+    return command(stub, "/lease/heartbeat", credential, { channel });
+  }
+  if (rest.length === 1) {
+    if (method === "GET") return command(stub, "/lease/list", credential, { channel });
+    if (method !== "POST") return wrongMethod;
+    const text = await readJsonText(request, MAX_REQUEST_BYTES);
+    if (!text.ok) return refusalResponse(text.refusal);
+    const input = parseTakeBody(text.value);
+    if (!input.ok) return refusalResponse(input.refusal);
+    return command(stub, "/lease/take", credential, { channel, ...input.value });
+  }
+  const key = parseKeyPath(rest.slice(1));
+  if (!key.ok) return refusalResponse(key.refusal);
+  if (method !== "DELETE") return wrongMethod;
+  return command(stub, "/lease/release", credential, { channel, key: key.value });
 }
 
 async function route(request: Request, env: Env): Promise<Response> {
@@ -55,17 +81,16 @@ async function route(request: Request, env: Env): Promise<Response> {
   const caller = await readCredential(request, env, url.hostname, resource === "tokens");
   if (!caller.ok) return refusalResponse(caller.refusal);
   const credential = caller.value;
-  if (resource === "leases" || (resource === "heartbeat" && parts.length === 3)) {
-    return errorResponse(501, "not_implemented", "leases and the heartbeat come with NeoTech/agent-swarm#7");
-  }
   const stub = env.CHANNEL.get(env.CHANNEL.idFromName(channel.key));
   if (resource === "tokens") {
-    return tokenRoutes(request, url, stub, OBJECT_ORIGIN, credential, parts.slice(2));
+    return tokenRoutes(request, url, stub, credential, parts.slice(2));
+  }
+  if (resource === "leases" || (resource === "heartbeat" && parts.length === 3)) {
+    return leases(request, url, stub, channel.display, credential, parts.slice(2));
   }
   if (parts.length !== 3 || (resource !== "messages" && resource !== "stream")) {
     return errorResponse(404, "not_found", "unknown route");
   }
-  const auth = { [AUTH_HEADER]: JSON.stringify(credential) };
   if (resource === "messages" && request.method === "POST") {
     return send(request, stub, channel.display, credential);
   }
@@ -75,7 +100,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (resource === "messages") {
     const query = parseReplayQuery(url.searchParams);
     if (!query.ok) return refusalResponse(query.refusal);
-    return stub.fetch(`${OBJECT_ORIGIN}/replay?after=${query.value.after}&limit=${query.value.limit}`, { headers: auth });
+    return stub.fetch(`${OBJECT_ORIGIN}/replay?after=${query.value.after}&limit=${query.value.limit}`, { headers: authHeader(credential) });
   }
   if (url.search !== "") {
     return errorResponse(400, "bad_request", "the stream takes no query parameter");
@@ -83,7 +108,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
     return errorResponse(426, "upgrade_required", "the stream needs a WebSocket upgrade");
   }
-  return stub.fetch(`${OBJECT_ORIGIN}/stream`, { headers: { Upgrade: "websocket", ...auth } });
+  return stub.fetch(`${OBJECT_ORIGIN}/stream`, { headers: { Upgrade: "websocket", ...authHeader(credential) } });
 }
 
 export default {

@@ -4,8 +4,6 @@ import { type Refusal, type Result, errorResponse, refusalResponse, refuse } fro
 import { type Action, type Caller, HASH_RE, TOKEN_ID_RE, decodeCredential, parseIssueBody, parseRevokeBody, permits } from "./token_rules.js";
 import type { TokenTable } from "./token_table.js";
 
-/** The header that carries the credential from the Worker to the object. A client cannot set it: the Worker makes a new request. */
-export const AUTH_HEADER = "x-coor-auth";
 /** The WebSocket close code for a stream whose token is revoked or expired (a private code, RFC 6455 section 7.4.2). */
 export const CLOSE_TOKEN_ENDED = 4401;
 
@@ -14,6 +12,10 @@ const ACTIONS: Record<string, Action> = {
   "/send": "send",
   "/replay": "read",
   "/stream": "read",
+  "/lease/take": "lease",
+  "/lease/release": "lease",
+  "/lease/heartbeat": "lease",
+  "/lease/list": "read",
   "/tokens/issue": "admin",
   "/tokens/list": "admin",
   "/tokens/revoke": "admin",

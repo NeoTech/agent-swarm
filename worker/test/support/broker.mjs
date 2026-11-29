@@ -104,3 +104,19 @@ export async function openStream(mf, { agent, token, base = BASE, subscribe } = 
   }
   return reader;
 }
+
+/** One lease call. `key` is for a release. Returns the status and the JSON answer. */
+export async function lease(mf, method, { agent, token, base = BASE, body, key, path } = {}) {
+  const url = path ?? (key === undefined ? `${base}/leases` : `${base}/leases/${encodeURIComponent(key)}`);
+  const res = await mf.dispatchFetch(url, {
+    method,
+    headers: { ...bearer(agent, token), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+export const take = (mf, agent, body, options = {}) => lease(mf, "POST", { agent, body, ...options });
+export const release = (mf, agent, key, options = {}) => lease(mf, "DELETE", { agent, key, ...options });
+export const listLeases = (mf, agent, options = {}) => lease(mf, "GET", { agent, ...options });
+export const heartbeat = (mf, agent, { base = BASE, token } = {}) => lease(mf, "POST", { agent, token, body: {}, path: `${base}/heartbeat` });

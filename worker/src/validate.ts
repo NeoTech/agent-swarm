@@ -37,7 +37,7 @@ export function isAgentId(value: string): boolean {
 }
 
 /** True if the string has no lone surrogate, so that it has a UTF-8 form. */
-function isWellFormed(text: string): boolean {
+export function isWellFormed(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
     const unit = text.charCodeAt(i);
     if (unit >= 0xd800 && unit <= 0xdbff) {
@@ -60,7 +60,8 @@ export function decodeUtf8(bytes: Uint8Array): string | null {
   }
 }
 
-function parseObject(text: string): Result<Record<string, unknown>> {
+/** Parse JSON text that must be one object. It never throws. */
+export function parseObject(text: string): Result<Record<string, unknown>> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);

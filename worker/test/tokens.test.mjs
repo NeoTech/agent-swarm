@@ -2,7 +2,7 @@
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { openStream, replay, send } from "./support/broker.mjs";
+import { heartbeat, listLeases, openStream, release, replay, send, take } from "./support/broker.mjs";
 import { fakeToken, issueToken, listTokens, newAdminSecret, revoke, startTokenBroker, tokenCall } from "./support/tokens.mjs";
 
 let broker;
@@ -26,13 +26,14 @@ const code = async (resPromise) => {
 test("each role can do only its routes", async () => {
   const base = channel("roles");
   const expected = {
-    //            replay, stream, send, token list, token issue, token revoke
-    reader: [200, 101, 403, 403, 403, 403],
-    sender: [200, 101, 201, 403, 403, 403],
-    worker: [200, 101, 201, 403, 403, 403],
-    coordinator: [200, 101, 201, 403, 403, 403],
-    admin: [200, 101, 201, 200, 201, 200],
+    //            replay, stream, send, lease list, lease take, heartbeat, token list, token issue, token revoke
+    reader: [200, 101, 403, 200, 403, 403, 403, 403, 403],
+    sender: [200, 101, 201, 200, 403, 403, 403, 403, 403],
+    worker: [200, 101, 201, 200, 201, 200, 403, 403, 403],
+    coordinator: [200, 101, 201, 200, 201, 200, 403, 403, 403],
+    admin: [200, 101, 201, 200, 201, 200, 200, 201, 200],
   };
+  let issue = 100;
   for (const [role, want] of Object.entries(expected)) {
     const { token } = await issueToken(mf, secret, `agent-${role}`, role, {}, { base });
     const got = [];
@@ -44,14 +45,39 @@ test("each role can do only its routes", async () => {
     const sent = await send(mf, { body: `from ${role}` }, { token, base });
     got.push(sent.status);
     if (sent.status === 403) assert.equal((await sent.json()).error.code, "forbidden");
+    got.push((await listLeases(mf, undefined, { token, base })).status);
+    const taken = await take(mf, undefined, { key: `issue:${++issue}`, kind: "work" }, { token, base });
+    got.push(taken.status);
+    if (taken.status === 201) assert.equal(taken.body.holder, `agent-${role}`, "the holder is the agent of the token");
+    else assert.equal(taken.body.error.code, "forbidden");
+    got.push((await heartbeat(mf, undefined, { token, base })).status);
     got.push((await listTokens(mf, token, { base })).status);
     got.push((await tokenCall(mf, token, { base, body: { agent: "new-agent", role: "reader" } })).status);
     got.push((await revoke(mf, token, { agent: "new-agent" }, { base })).status);
     assert.deepEqual(got, want, role);
   }
-  // The lease routes come with NeoTech/agent-swarm#7. The role "worker" and the limit "leases" are ready for them.
-  const { token } = await issueToken(mf, secret, "agent-x", "reader", {}, { base });
-  assert.deepEqual(await code(mf.dispatchFetch(`${base}/leases`, { headers: { Authorization: `Bearer ${token}` } })), [501, "not_implemented"]);
+});
+
+test("only the holder, a coordinator or an admin can release a lease, and a forced release names the actor", async () => {
+  const base = channel("forced");
+  const holder = await issueToken(mf, secret, "m5-worker-1", "worker", {}, { base });
+  const other = await issueToken(mf, secret, "m5-worker-2", "worker", {}, { base });
+  const sender = await issueToken(mf, secret, "fork-agent", "sender", {}, { base });
+  const coordinator = await issueToken(mf, secret, "m5-coordinator", "coordinator", {}, { base });
+  assert.equal((await take(mf, undefined, { key: "issue:7", kind: "work" }, { token: holder.token, base })).status, 201);
+  const notHolder = await release(mf, undefined, "issue:7", { token: other.token, base });
+  assert.deepEqual([notHolder.status, notHolder.body.error.code], [403, "not_holder"]);
+  const noRole = await release(mf, undefined, "issue:7", { token: sender.token, base });
+  assert.deepEqual([noRole.status, noRole.body.error.code], [403, "forbidden"]);
+  const forced = await release(mf, undefined, "issue:7", { token: coordinator.token, base });
+  assert.deepEqual([forced.status, forced.body.op, forced.body.holder], [200, "release", "m5-worker-1"]);
+  const log = (await replay(mf, "", { token: holder.token, base })).body.messages;
+  const last = log.at(-1);
+  assert.deepEqual([last.kind, last.from, last.lease.op, last.lease.holder], ["lease", "m5-coordinator", "release", "m5-worker-1"]);
+  assert.equal(last.body, "m5-coordinator released issue:7 of m5-worker-1 (forced release)");
+  assert.deepEqual((await listLeases(mf, undefined, { token: holder.token, base })).body.leases, []);
+  // The key is free: the other worker can take it.
+  assert.equal((await take(mf, undefined, { key: "issue:7", kind: "work" }, { token: other.token, base })).status, 201);
 });
 
 test("only the admin secret or an admin token can use the token routes", async () => {

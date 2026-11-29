@@ -1,0 +1,150 @@
+// End-to-end test: the real coor CLI binary against the real Worker in workerd (Miniflare) on 127.0.0.1. It is skipped if the binary is not built (`cargo build -p coor`). No Cloudflare account is used.
+
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { startBroker } from "./support/broker.mjs";
+
+const exe = process.platform === "win32" ? "coor.exe" : "coor";
+const BIN = process.env.COOR_BIN ?? fileURLToPath(new URL(`../../target/debug/${exe}`, import.meta.url));
+const skip = existsSync(BIN) ? false : `the coor binary is not built: run "cargo build -p coor" (looked for ${BIN})`;
+
+let mf;
+let url;
+let dir;
+before(async () => {
+  if (skip) return;
+  mf = await startBroker({ listen: true });
+  url = String(await mf.ready).replace(/\/$/, "");
+  dir = await mkdtemp(join(tmpdir(), "coor-e2e-"));
+});
+after(async () => {
+  await mf?.dispose();
+  if (dir) await rm(dir, { recursive: true, force: true });
+});
+
+/** A settings folder for one agent. The token is the local test identity of worker/src/auth.ts. It is not a secret. */
+async function home(agent, channel, workerUrl = url) {
+  const folder = await mkdtemp(join(dir, `${agent}-`));
+  await writeFile(join(folder, "config.toml"), `worker_url = "${workerUrl}"\nchannel = "${channel}"\nagent_id = "${agent}"\n`);
+  await writeFile(join(folder, "credentials"), `token = "dev:${agent}"\n`);
+  await chmod(join(folder, "credentials"), 0o600);
+  return folder;
+}
+
+/** Run coor with a clean environment. Fails after 30 s. */
+function coor(folder, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(BIN, args, { env: { COOR_HOME: folder, PATH: process.env.PATH ?? "" }, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => (stdout += chunk));
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    const timer = setTimeout(() => child.kill(), 30000);
+    child.on("error", reject);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ code, stdout, stderr });
+    });
+  });
+}
+
+const json = (run) => JSON.parse(run.stdout);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("CLI and Worker: two agents race for one lease and exactly one wins", { skip }, async () => {
+  const channel = "NeoTech/e2e-race";
+  const homes = [await home("m5-worker-1", channel), await home("m5-worker-2", channel)];
+  for (let round = 1; round <= 8; round++) {
+    const runs = await Promise.all(homes.map((folder) => coor(folder, ["lease", "take", String(round)])));
+    assert.deepEqual(runs.map((run) => run.code).sort(), [0, 4], `round ${round}: ${runs.map((run) => run.stderr).join(" | ")}`);
+    const won = runs.find((run) => run.code === 0);
+    const lost = runs.find((run) => run.code === 4);
+    assert.equal(lost.stdout, "");
+    assert.ok(lost.stderr.includes(`${json(won).holder} holds issue:${round}`), lost.stderr);
+  }
+  const list = json(await coor(homes[0], ["lease", "list"]));
+  assert.equal(list.leases.length, 8);
+});
+
+test("CLI and Worker: take, renew by the holder only, release, the review lock and the overlap warning", { skip }, async () => {
+  const channel = "NeoTech/e2e-flow";
+  const one = await home("m5-worker-1", channel);
+  const two = await home("m5-worker-2", channel);
+  const taken = await coor(one, ["lease", "take", "7", "--modules", "crates/post,docs/"]);
+  assert.equal(taken.code, 0, taken.stderr);
+  assert.deepEqual(json(taken).modules, ["crates/post", "docs"]);
+  assert.equal((await coor(one, ["lease", "take", "7"])).code, 0, "the holder renews with a second take");
+  assert.equal(json(await coor(one, ["lease", "renew", "7"])).leases[0].key, "issue:7");
+  assert.equal((await coor(two, ["lease", "renew", "7"])).code, 4, "a different agent cannot renew");
+  assert.equal((await coor(two, ["lease", "release", "7"])).code, 4, "a different agent cannot release");
+
+  const overlap = await coor(two, ["lease", "take", "8", "--modules", "crates/post/src"]);
+  assert.equal(overlap.code, 0, "an overlap is a warning");
+  assert.equal(overlap.stderr, "coor lease: warning: your modules overlap the lease issue:7\n");
+
+  const lock = await coor(one, ["lease", "take", "review", "--pr", "4410"]);
+  assert.equal(lock.code, 0, lock.stderr);
+  const busy = await coor(two, ["lease", "take", "review", "--pr", "4411"]);
+  assert.equal(busy.code, 4);
+  assert.ok(busy.stderr.includes("m5-worker-1 holds review"), busy.stderr);
+  assert.equal((await coor(one, ["lease", "release", "review"])).code, 0);
+  assert.equal((await coor(two, ["lease", "take", "review", "--pr", "4411"])).code, 0);
+
+  const file = "file:.claude/PROCESS_VERSION";
+  assert.equal((await coor(one, ["lease", "take", file])).code, 0);
+  assert.equal((await coor(two, ["lease", "take", file])).code, 4);
+  assert.equal((await coor(one, ["lease", "release", file])).code, 0, "the encoded key reaches the broker");
+  assert.equal((await coor(one, ["lease", "release", "7"])).code, 0);
+  assert.equal((await coor(one, ["lease", "release", "7"])).code, 4, "nothing to release");
+
+  // `coor monitor --all --from 0` prints the lease and warning messages of the channel as the broker wrote them.
+  const monitor = spawn(BIN, ["monitor", "--all", "--from", "0"], { env: { COOR_HOME: two, PATH: process.env.PATH ?? "" }, stdio: ["ignore", "pipe", "pipe"] });
+  let stdout = "";
+  monitor.stdout.on("data", (chunk) => (stdout += chunk));
+  try {
+    // Ten messages: seven takes and releases before the last three lines, two warnings, and the last release.
+    for (let i = 0; i < 200 && stdout.split("\n").length < 11; i++) await sleep(50);
+  } finally {
+    monitor.kill();
+  }
+  const lines = stdout.trim().split("\n").map((text) => JSON.parse(text));
+  assert.deepEqual(lines.map((m) => m.seq), lines.map((_, i) => i + 1), "no gap and no repeat");
+  assert.deepEqual(lines.slice(0, 4).map((m) => [m.kind, m.from, m.to, m.lease?.op ?? m.event]), [
+    ["lease", "m5-worker-1", "all", "take"],
+    ["lease", "m5-worker-2", "all", "take"],
+    ["event", "broker", "m5-worker-2", "lease_overlap"],
+    ["event", "broker", "m5-worker-1", "lease_overlap"],
+  ]);
+  assert.equal(lines.length, 10);
+  assert.equal(lines.filter((m) => m.lease?.op === "release").length, 3);
+});
+
+test("CLI and Worker: a lease expires when its heartbeat stops, and `coor lease renew` keeps one live", { skip }, async () => {
+  // This broker has a lease limit of 2 s (local test mode). The clock is still the broker clock only.
+  const fast = await startBroker({ listen: true, bindings: { COOR_TEST_LEASE_TTL_MS: "2000" } });
+  try {
+    const fastUrl = String(await fast.ready).replace(/\/$/, "");
+    const channel = "NeoTech/e2e-expiry";
+    const silent = await home("m5-worker-1", channel, fastUrl);
+    const busy = await home("m5-worker-2", channel, fastUrl);
+    const waiting = await home("m5-worker-3", channel, fastUrl);
+    assert.equal((await coor(silent, ["lease", "take", "1"])).code, 0);
+    assert.equal((await coor(busy, ["lease", "take", "2"])).code, 0);
+    // Agent 2 renews. Agent 1 sends nothing.
+    for (let i = 0; i < 6; i++) {
+      await sleep(400);
+      assert.equal((await coor(busy, ["lease", "renew", "2"])).code, 0, `renew ${i}`);
+    }
+    assert.equal((await coor(silent, ["lease", "renew", "1"])).code, 4, "the lease of the silent agent is gone");
+    assert.equal((await coor(waiting, ["lease", "take", "1"])).code, 0, "the key is free with no manual step");
+    assert.equal((await coor(waiting, ["lease", "take", "2"])).code, 4, "the renewed lease is live");
+  } finally {
+    await fast.dispose();
+  }
+});

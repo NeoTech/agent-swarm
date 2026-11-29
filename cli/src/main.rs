@@ -7,8 +7,10 @@ use coor::command::{self, Command, Subcommand};
 use coor::error::{CoorError, EXIT_USAGE};
 use coor::monitor::MonitorOptions;
 use coor::send::SendOptions;
+use coor::lease::LeaseOptions;
+use coor::lease_args::{self, LeaseAction};
 use coor::token_args::{self, TokenAction};
-use coor::{args, credentials, monitor, send, settings, token};
+use coor::{args, credentials, lease, monitor, send, settings, token};
 
 /// Exit code for a subcommand that is not implemented yet.
 const EXIT_NOT_IMPLEMENTED: u8 = 3;
@@ -60,6 +62,19 @@ fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn run_lease(words: &[String]) -> Result<ExitCode, CoorError> {
+    let parsed = lease_args::parse_lease(words)?;
+    if parsed.action == LeaseAction::Help {
+        return Ok(show(&format!("{}\n{}", lease_args::LEASE_USAGE, args::SETTINGS_USAGE)));
+    }
+    let settings = settings::load(&parsed.overrides, &env)?;
+    let token = credentials::load(&settings.home)?;
+    let mut out = std::io::stdout().lock();
+    let mut diag = std::io::stderr();
+    lease::run(&settings, &token, &parsed.action, &LeaseOptions::default(), &mut out, &mut diag)?;
+    Ok(ExitCode::SUCCESS)
+}
+
 fn run_token(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = token_args::parse_token(words)?;
     if parsed.action == TokenAction::Help {
@@ -94,6 +109,7 @@ fn main() -> ExitCode {
         Ok(Command::Sub { name, args }) => match name {
             Subcommand::Monitor => finish(name, run_monitor(&args)),
             Subcommand::Send => finish(name, run_send(&args)),
+            Subcommand::Lease => finish(name, run_lease(&args)),
             Subcommand::Token => finish(name, run_token(&args)),
             _ => {
                 eprintln!(

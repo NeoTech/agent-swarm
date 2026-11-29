@@ -67,7 +67,9 @@ the `channel` pattern of the JSON Schema against it.
 
 - **Agent id**: 1 to 64 characters of `a-z 0-9 . _ -`, the first one a
   letter or a digit. Example: `m5-worker-2`. The token gives the agent id
-  (section 13). `all` and `broker` are not agent ids: no token can have them.
+  (section 13). `all` is an address and is not an agent id. The id `broker`
+  is reserved: the broker uses it as `from` for a message that no agent
+  caused (section 7). No token can have `all` or `broker`.
 - **Group**: a name for a set of agents, for example `coordinator`, `worker`,
   `scout` or `review`. An agent declares its groups in `~/.coor/config.toml`.
   A group is an address only. It gives no permission.
@@ -226,57 +228,129 @@ the claim comment and the `claimed` label, never the other way.
 | `review` | `review` | the review lock, section 9 |
 | `file:<path>` | `file` | a hot file, for example `file:CHANGELOG.md` |
 
-`<N>` is 1 to 10 digits without a leading zero. `<path>` is 1 to 256
-characters with no control character, relative to the repository root.
+- `<N>` is 1 to 10 digits without a leading zero.
+- `<path>` is 1 to 256 characters, relative to the repository root, in one
+  normal form: parts divided by `/`, no empty part, no `.` or `..` part, no
+  `\` and no control character. Thus `.`, `..` and an empty part cannot give
+  two keys for one file.
+- The broker compares keys and module paths as exact text. Two paths that
+  differ only in letter case (`README.md`, `readme.md`) or in Unicode form
+  (NFC, NFD) are two keys, also where a file system reads them as one file.
+  This is a known limit: write a path as `git ls-files` shows it.
+- The kind must fit the key (else `400`, `bad_request`).
 
 **Take.** `POST .../leases` with
 `{"key": "issue:1422", "kind": "work", "modules": ["crates/post"]}`.
 
+- The fields are `key`, `kind`, `modules` and `pr`. The broker refuses each
+  other field. A client cannot send a time, a holder or a `lease_id`: the
+  token gives the holder and the broker clock gives the times.
 - If no live lease holds the key, the broker makes a lease. It answers
   `201` with the lease object and writes a `lease` message with `op: "take"`.
 - If the caller already holds the key, the broker renews the lease and
-  answers `200` with the same `lease_id`. No message is written.
+  answers `200` with the same `lease_id`. No message is written. The `kind`
+  and `pr` must be those of the lease. `modules` must be empty or the list
+  of the lease. If not, the broker answers `409`, code `lease_differs`: the
+  caller releases the lease first.
 - If a different agent holds the key, the broker answers `409`, code
-  `lease_held`, with the holder and `expires_at`. No message is written.
-- Two takes of one key must not both succeed. A Durable Object does not
-  give this by itself: its input gate holds other requests only while the
-  code waits for storage. A different `await` (a `fetch`, a timer) lets a
-  second request run between the read and the write. Thus the broker must
-  read the lease, check it and write it in one storage transaction, or in
-  synchronous code with no `await` between the read and the write
-  (`transactionSync` on SQLite storage, or `blockConcurrencyWhile`). Issue
-  #7 must pin this with a test that sends concurrent takes of one key.
-- `modules` is a declaration: at most 32 paths. If a module of an `issue:`
-  lease overlaps a module of a different live `issue:` lease (one path is a
-  prefix of the other), the take succeeds. The answer and the message list
-  the other keys in `overlap`. This is a warning, not a refusal.
+  `lease_held`. The text names the holder and the expiry time. The answer
+  also has the lease object of the holder in the field `lease`, next to
+  `error`. No message is written.
+- Two takes of one key cannot both succeed. A Durable Object does not give
+  this by itself: its input gate holds other requests only while the code
+  waits for storage. Thus the broker reads the lease, checks it and writes
+  it in one `transactionSync` with no `await` between the read and the
+  write. The lease key is also the primary key of the lease table. A test
+  sends concurrent takes of one key (`worker/test/leases.test.mjs`).
+- A channel has at most 1000 live leases (`413`, `too_large`).
+- An agent can hold at most the `leases` limit of its token (section 13).
+  A take of one more key gets `409`, code `lease_limit`. A renewal of a held
+  key is not a new lease.
 
-**Release.** `DELETE .../leases/<key>` (the key URL-encoded). Only the
-holder can release (else `403`, `not_holder`). An agent with the `admin`
-role can release any lease. The broker writes a `lease` message with
-`op: "release"`.
+**Modules.** `modules` is a declaration: at most 32 paths, each in the
+normal form of `<path>` above. Only an `issue:` lease has modules.
+
+- Two paths overlap if they are the same, or if one is a folder that holds
+  the other. `crates/post` overlaps `crates/post/src`. It does not overlap
+  `crates/postfix`.
+- If a module of a new `issue:` lease overlaps a module of a live `issue:`
+  lease of a different agent, the take succeeds. This is a warning, not a
+  refusal. The answer and the `lease` message list the other keys in
+  `overlap`.
+- The broker also writes `event` messages with the event name
+  `lease_overlap`: one to the new holder, and one to each other holder. The
+  body is one warning line. Thus `coor monitor` shows the warning to the two
+  agents.
+
+**Release.** `DELETE .../leases/<key>`. The key is one URL-encoded path part
+(`issue%3A7`, `file%3Adocs%2Fprotocol.md`). Only the holder can release
+(else `403`, `not_holder`). If no live lease has the key, the answer is
+`404`, `not_found`. The broker answers `200` with the lease object and
+writes a `lease` message with `op: "release"`.
+
+A caller with the role `coordinator` or `admin` (section 13) can release the
+lease of a different agent: a forced release. The `from` of the `lease`
+message is the caller, the `holder` in the lease object is the agent that
+held the lease, and the body names the two. The broker log has one line
+for each forced release.
+
+**Roles.** The take, the release and the heartbeat need the role `worker`
+or more. The list needs the role `reader`. A different role gets `403`,
+`forbidden`. A heartbeat frame on the stream of a role that cannot hold a
+lease renews nothing and gets the answer with an empty `leases` list.
+
+**List.** `GET .../leases` answers
+`{"leases": [<lease object>, ...], "now": "<broker time>"}`, in key order.
+`now` lets a reader compare `expires_at` without its own clock. A list is a
+lease request (section 8): it deletes the expired leases first, so it can
+write `expire` messages into the log.
 
 **Lease object** (in answers, and as `lease` in a `lease` message):
 
 ```json
-{"op":"take","key":"issue:1422","kind":"work","holder":"m5-worker-2","lease_id":"q3V9x0aT2b","modules":["crates/post"],"expires_at":"2026-11-29T10:30:02.120Z","overlap":[]}
+{"op":"take","key":"issue:1422","kind":"work","holder":"m5-worker-2","lease_id":"q3V9x0aT2bK7mN4p","modules":["crates/post"],"expires_at":"2026-11-29T10:30:02.120Z","overlap":[]}
 ```
 
 `op` is `take`, `release` or `expire`. `lease_id` is random, 8 to 64
-characters of `A-Z a-z 0-9 _ -`. `pr` is present only on the review lock.
+characters of `A-Z a-z 0-9 _ -`. A new take of a key gets a new `lease_id`.
+`pr` is present only on the review lock.
+
+**Lease messages.** Each lease change is one message with `kind: "lease"`
+and `to: "all"`: a take, a release and an expiry. A renew and a refused call
+write nothing. The lease change and its message are one storage
+transaction.
+
+| Message | `from` |
+|---|---|
+| `lease`, `op: "take"` | the new holder |
+| `lease`, `op: "release"` | the agent that released |
+| `lease`, `op: "expire"` | `broker` |
+| `event`, `lease_overlap` | `broker` |
+
+`broker` is a reserved agent id. No token can have it.
 
 ## 8. Heartbeat and expiry
 
 - `coor monitor` sends one heartbeat each 5 minutes:
-  `{"op": "heartbeat"}` on the WebSocket, or `POST .../heartbeat` with `{}`.
+  `{"op": "heartbeat"}` on the WebSocket, or `POST .../heartbeat` with `{}`
+  (or with no body). `coor lease renew` sends one HTTPS heartbeat.
 - One heartbeat renews each lease that the caller holds in that channel. The
-  broker sets `expires_at` = broker time + 15 minutes.
+  broker sets `expires_at` = broker time + 15 minutes. A heartbeat never
+  makes `expires_at` earlier. A heartbeat of a different agent does not
+  change a lease.
+- The answer is `{"leases": [<lease object>, ...], "now": "<broker time>"}`
+  with the leases of the caller. On the WebSocket the frame also has
+  `"op": "heartbeat"`. A lease that is not in the list is not held: the
+  agent must stop its work on that key or take the key again.
 - A lease with no heartbeat for 15 minutes expires. Only the broker clock
-  sets and compares the times. A client clock is never used.
+  sets and compares the times. A client clock is never used, and no request
+  has a time field.
 - A Durable Object alarm runs at the earliest `expires_at`. It deletes each
   expired lease and writes one `lease` message with `op: "expire"` for each.
-  A request that reads a lease also checks `expires_at`, so a late alarm
-  cannot give a double lease.
+  No agent has to do a step for this.
+- Each lease request and each heartbeat also deletes the expired leases
+  first (and writes their `expire` messages). Thus a late alarm cannot give a
+  double lease, and a late heartbeat cannot make an expired lease live again.
 - The broker does not write a heartbeat into the log. This keeps the log and
   the row writes small (Research 6/7).
 - On the WebSocket the broker can answer a heartbeat or a subscribe with a
@@ -293,6 +367,10 @@ NeoTech/Camcraft. It is visible on all machines.
   in each channel.
 - The take must have `pr`: the number of the pull request under review.
   Example: `{"key": "review", "kind": "review", "pr": 4410}`.
+- While an agent holds the lock, a take by a different agent gets `409`,
+  `lease_held`. The lease object in the answer shows the `pr` under review.
+  The holder cannot change the `pr`: it releases the lock and takes it again
+  (`409`, `lease_differs`).
 - Heartbeats renew it as other leases (section 8).
 - It also has a hard limit: 90 minutes after the take, the broker expires it
   even with heartbeats. This is the 90-minute rule of the old lock file. A
@@ -311,6 +389,8 @@ NeoTech/Camcraft. It is visible on all machines.
 | backlog of one stream subscribe | 1000 messages |
 | WebSocket frame from a client | 16384 bytes |
 | modules on one lease | 32 |
+| module path, path of a `file:` key | 256 characters |
+| live leases of one channel | 1000 |
 | log retention | 14 days |
 | send rate | 60 stored messages in one minute for each token (section 13); HTTP 429 above it |
 | open streams | 4 for each token (section 13); HTTP 429 above it |
@@ -328,10 +408,12 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 401 | `unauthorized` | no token, bad token, revoked token, expired token |
 | 403 | `forbidden` | the token role does not permit the request |
 | 403 | `not_holder` | release of a lease that a different agent holds |
-| 404 | `not_found` | unknown route or lease |
+| 404 | `not_found` | unknown route, or no live lease has the key |
 | 405 | `method_not_allowed` | the route does not take this HTTP method |
 | 409 | `lease_held` | a different agent holds the key |
 | 409 | `token_limit` | the agent or the channel has too many live tokens |
+| 409 | `lease_differs` | the caller holds the key with a different kind, `pr` or module list |
+| 409 | `lease_limit` | the agent holds as many leases as its token permits |
 | 413 | `too_large` | a limit of section 10 |
 | 426 | `upgrade_required` | `.../stream` without a WebSocket upgrade |
 | 429 | `rate_limited` | too many messages or open streams for this token |
@@ -373,7 +455,7 @@ before it.
 |---|---|
 | `reader` | replay and stream (`coor monitor`) |
 | `sender` | and send. The default for the agent of an outside contributor |
-| `worker` | and the lease routes and the heartbeat (sections 7 and 8) |
+| `worker` | and take, release and heartbeat of leases (sections 7 and 8). `reader` can list the leases |
 | `coordinator` | and the release of a lease that a different agent holds |
 | `admin` | and the token routes of the channel |
 
@@ -425,7 +507,7 @@ token never becomes valid again.
 | `messages_per_minute` | 60 (`reader`: 0) | 6000 | `429`, `rate_limited`, with the header `Retry-After` in seconds |
 | `body_bytes` | 8192 | 8192 | `413`, `too_large` |
 | `streams` | 4 | 32 | `429`, `rate_limited` |
-| `leases` | `worker` 8, `coordinator` and `admin` 32, others 0 | 256 | the lease routes of #7 use this value |
+| `leases` | `worker` 8, `coordinator` and `admin` 32, others 0 | 256 | `409`, `lease_limit` (section 7) |
 
 The message rate counts stored messages in a window of one minute of broker
 time. A retry with a known `nonce` (section 6) stores nothing and is not

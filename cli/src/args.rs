@@ -1,4 +1,4 @@
-//! Options of `coor monitor` and `coor send`, and the word reader that `coor token` shares; command forms from NeoTech/agent-swarm#11 (Research 3/7).
+//! Options of `coor monitor` and `coor send`, and the word reader that `coor lease` and `coor token` share; command forms from NeoTech/agent-swarm#11 (Research 3/7).
 
 use crate::error::CoorError;
 use crate::message::MAX_SEQ;

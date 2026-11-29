@@ -1,0 +1,74 @@
+// The internal commands of the channel object and the state of a stream: the object checks the form of what the Worker sent (docs/decisions/2-broker-worker.md, entry 2.5); Cloudflare Durable Objects docs (WebSocket Hibernation API, serializeAttachment).
+
+import { DEV_AUTH_MODE } from "./auth.js";
+import { type TakeInput, keyFamily } from "./lease_rules.js";
+import type { LeaseTimes } from "./lease_table.js";
+import { LEASE_KINDS, LEASE_TTL_MS, REVIEW_LIMIT_MS } from "./protocol.js";
+import { type Role, isRole } from "./token_rules.js";
+
+/** The state that each WebSocket keeps across hibernation. */
+export interface SocketState {
+  agent: string;
+  subscribed: boolean;
+  /** The role of the caller that opened the stream. */
+  role: Role;
+  /** The id of the token that opened the stream, or null for the local test identity. */
+  token: string | null;
+  /** The broker time when that token expires, or null. */
+  expires: number | null;
+}
+
+export function socketState(ws: WebSocket): SocketState | null {
+  const value: unknown = ws.deserializeAttachment();
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Record<string, unknown>;
+  const { agent, subscribed, role, token, expires } = record;
+  if (typeof agent !== "string" || typeof subscribed !== "boolean" || !isRole(role)) return null;
+  return { agent, subscribed, role, token: typeof token === "string" ? token : null, expires: typeof expires === "number" ? expires : null };
+}
+
+/** Read the send command that the Worker made after its validation. It has no sender: the caller of the token is the sender. */
+export function internalSend(value: unknown): { channel: string; to: string; body: string; nonce: string | null } | null {
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Record<string, unknown>;
+  const { channel, to, body, nonce } = record;
+  if (typeof channel !== "string" || typeof to !== "string" || typeof body !== "string") {
+    return null;
+  }
+  if (nonce !== null && typeof nonce !== "string") return null;
+  return { channel, to, body, nonce };
+}
+
+/** Read a lease command that the Worker made after its validation. It has no agent: the caller of the token is the agent. */
+export function internalLease(value: unknown): { channel: string; key: string | null; take: TakeInput | null } | null {
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Record<string, unknown>;
+  const { channel, key, kind, modules, pr } = record;
+  if (typeof channel !== "string") return null;
+  if (key === undefined) return { channel, key: null, take: null };
+  if (typeof key !== "string" || keyFamily(key) === null) return null;
+  if (kind === undefined) return { channel, key, take: null };
+  const known = LEASE_KINDS.find((item) => item === kind);
+  if (known === undefined || !Array.isArray(modules) || !modules.every((item): item is string => typeof item === "string")) return null;
+  if (pr !== null && typeof pr !== "number") return null;
+  return { channel, key, take: { key, kind: known, modules, pr } };
+}
+
+/**
+ * The lease times. The values of docs/protocol.md are fixed. Only a broker
+ * for local tests (COOR_DEV_AUTH = "insecure-local" and no admin secret) can
+ * make them shorter, so that a test can see an expiry by the alarm in less
+ * than 15 minutes.
+ */
+export function leaseTimes(env: unknown): LeaseTimes {
+  const times: LeaseTimes = { ttlMs: LEASE_TTL_MS, reviewLimitMs: REVIEW_LIMIT_MS };
+  if (typeof env !== "object" || env === null) return times;
+  const vars = env as Record<string, unknown>;
+  if (vars["COOR_DEV_AUTH"] !== DEV_AUTH_MODE || vars["COOR_ADMIN_SECRET"] !== undefined) return times;
+  const short = (name: string, normal: number): number => {
+    const value = vars[name];
+    if (typeof value !== "string" || !/^[1-9][0-9]{0,8}$/.test(value)) return normal;
+    return Math.min(Number(value), normal);
+  };
+  return { ttlMs: short("COOR_TEST_LEASE_TTL_MS", LEASE_TTL_MS), reviewLimitMs: short("COOR_TEST_REVIEW_LIMIT_MS", REVIEW_LIMIT_MS) };
+}

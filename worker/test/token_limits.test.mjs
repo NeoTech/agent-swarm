@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { newNonce, openStream, replay, send, startBroker } from "./support/broker.mjs";
+import { listLeases, newNonce, openStream, release, replay, send, startBroker, take } from "./support/broker.mjs";
 import { issueToken, listTokens, revoke, startTokenBroker, tokenCall } from "./support/tokens.mjs";
 
 let mf;
@@ -94,14 +94,43 @@ test("the open streams of a token: HTTP 429 above the limit, and a closed stream
   assert.deepEqual(await refusedOpen(none.token), [429, "rate_limited"]);
 });
 
-test("the limit of held leases is stored with the token for the lease code", async () => {
+test("the held leases of a token: HTTP 409 lease_limit above the limit; a renewal and a held key are not counted", async () => {
   const base = channel("leases");
-  const worker = await issueToken(mf, secret, "m5-worker-1", "worker", {}, { base });
+  const worker = await issueToken(mf, secret, "m5-worker-1", "worker", { limits: { leases: 2 } }, { base });
+  const other = await issueToken(mf, secret, "m5-worker-2", "worker", {}, { base });
   const wide = await issueToken(mf, secret, "m5-coordinator", "coordinator", { limits: { leases: 100 } }, { base });
-  const sender = await issueToken(mf, secret, "fork-agent", "sender", {}, { base });
-  assert.deepEqual([worker.limits.leases, wide.limits.leases, sender.limits.leases], [8, 100, 0]);
-  const listed = (await listTokens(mf, secret, { base })).body.tokens;
-  assert.deepEqual(listed.map((t) => t.limits.leases).sort((a, b) => a - b), [0, 8, 100]);
+  assert.deepEqual([worker.limits.leases, other.limits.leases, wide.limits.leases], [2, 8, 100]);
+  const takeKey = (t, key) => take(mf, undefined, { key, kind: key.startsWith("file:") ? "file" : "work" }, { token: t.token, base });
+  assert.equal((await takeKey(worker, "issue:1")).status, 201);
+  assert.equal((await takeKey(worker, "file:CHANGELOG.md")).status, 201);
+  const over = await takeKey(worker, "issue:3");
+  assert.deepEqual([over.status, over.body.error.code], [409, "lease_limit"]);
+  assert.equal((await takeKey(worker, "issue:1")).status, 200, "a renewal is not a new lease");
+  // A key that a different agent holds gets the usual answer, not the limit.
+  assert.equal((await takeKey(other, "issue:4")).status, 201);
+  assert.equal((await takeKey(worker, "issue:4")).body.error.code, "lease_held");
+  const held = (await listLeases(mf, undefined, { token: worker.token, base })).body.leases;
+  assert.deepEqual(held.map((l) => [l.key, l.holder]), [["file:CHANGELOG.md", "m5-worker-1"], ["issue:1", "m5-worker-1"], ["issue:4", "m5-worker-2"]]);
+  // A release frees a place. The refused take wrote no message.
+  assert.equal((await release(mf, undefined, "issue:1", { token: worker.token, base })).status, 200);
+  assert.equal((await takeKey(worker, "issue:3")).status, 201);
+  const log = (await replay(mf, "", { token: worker.token, base })).body.messages;
+  assert.deepEqual(log.map((m) => `${m.lease.op} ${m.lease.key}`), ["take issue:1", "take file:CHANGELOG.md", "take issue:4", "release issue:1", "take issue:3"]);
+});
+
+test("a heartbeat on the stream of a reader renews nothing and is no error", async () => {
+  const base = channel("reader-heartbeat");
+  const worker = await issueToken(mf, secret, "m5-worker-1", "worker", {}, { base });
+  const reader = await issueToken(mf, secret, "m5-worker-1", "reader", {}, { base });
+  assert.equal((await take(mf, undefined, { key: "issue:1", kind: "work" }, { token: worker.token, base })).status, 201);
+  for (const [t, count] of [[reader, 0], [worker, 1]]) {
+    const stream = await openStream(mf, { token: t.token, base, subscribe: 0 });
+    stream.ws.send(JSON.stringify({ op: "heartbeat" }));
+    await stream.until((frames) => frames.some((frame) => frame.op === "heartbeat" || frame.op === "error"), "the heartbeat answer");
+    const answer = stream.frames.find((frame) => frame.op === "heartbeat");
+    assert.equal(answer?.leases.length, count, t.role);
+    stream.close();
+  }
 });
 
 test("the local test identity is off on a broker that has an admin secret", async () => {
