@@ -24,6 +24,7 @@ pub enum Method {
     Get,
     Put,
     Post,
+    Delete,
 }
 
 impl Method {
@@ -32,6 +33,7 @@ impl Method {
             Method::Get => "GET",
             Method::Put => "PUT",
             Method::Post => "POST",
+            Method::Delete => "DELETE",
         }
     }
 }
@@ -113,14 +115,14 @@ impl Api {
         CoorError::Transport(self.token.scrub(&err.to_string()))
     }
 
-    /// Make one call. `path` starts with `/accounts/`. The answer is the
-    /// `result` of the envelope. The token goes only into the
-    /// `Authorization` header.
+    /// Make one call and return the envelope result. A successful empty
+    /// deletion has a null result. The token goes into the Authorization header.
     pub fn call(&self, method: Method, path: &str, body: Body<'_>) -> Result<Value, CoorError> {
         let url = format!("{}{path}", self.base);
         let auth = self.token.authorization();
         let answer = match (method, body) {
             (Method::Get, _) => self.agent.get(&url).header("Authorization", auth).call(),
+            (Method::Delete, _) => self.agent.delete(&url).header("Authorization", auth).call(),
             (method, body) => {
                 let request = match method {
                     Method::Put => self.agent.put(&url),
@@ -143,12 +145,18 @@ impl Api {
         };
         let mut answer = answer.map_err(|err| self.transport(&err))?;
         let status = answer.status().as_u16();
+        if status == 204 && method == Method::Delete {
+            return Ok(Value::Null);
+        }
         let text = answer
             .body_mut()
             .with_config()
             .limit(MAX_ANSWER_BYTES)
             .read_to_string()
             .map_err(|err| self.transport(&err))?;
+        if (200..300).contains(&status) && method == Method::Delete && text.trim().is_empty() {
+            return Ok(Value::Null);
+        }
         read_envelope(status, &text, &self.token)
     }
 }

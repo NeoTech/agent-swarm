@@ -99,7 +99,7 @@ pub fn read_private(path: &Path, diag: &mut dyn Write) -> Result<Option<String>,
 }
 
 #[cfg(unix)]
-fn open_new_private(path: &Path) -> std::io::Result<std::fs::File> {
+pub(super) fn open_new_private(path: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
         .write(true)
@@ -109,7 +109,7 @@ fn open_new_private(path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 #[cfg(not(unix))]
-fn open_new_private(path: &Path) -> std::io::Result<std::fs::File> {
+pub(super) fn open_new_private(path: &Path) -> std::io::Result<std::fs::File> {
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -174,6 +174,35 @@ pub fn write_new_private(path: &Path, text: &str) -> Result<(), CoorError> {
             kind => failed("write", kind),
         }),
     }
+}
+
+/// Replace a secret file with a fully written private file in the same folder.
+pub(super) fn replace_private(path: &Path, text: &str) -> Result<(), CoorError> {
+    if text.len() as u64 > MAX_FILE_BYTES {
+        return Err(CoorError::Config(
+            "updated Cloudflare credentials file is too large".into(),
+        ));
+    }
+    let mut random = [0u8; 8];
+    getrandom::fill(&mut random)
+        .map_err(|_| CoorError::Io("cannot generate a temporary file name".into()))?;
+    let temp = path.with_extension(format!("tmp-{:016x}", u64::from_ne_bytes(random)));
+    let failed = |err: std::io::Error| {
+        CoorError::Io(format!(
+            "cannot replace the Cloudflare credentials file: {}",
+            err.kind()
+        ))
+    };
+    let mut file = open_new_private(&temp).map_err(failed)?;
+    let written = file
+        .write_all(text.as_bytes())
+        .and_then(|()| file.sync_all());
+    drop(file);
+    let result = written.and_then(|()| std::fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result.map_err(failed)
 }
 
 #[cfg(test)]

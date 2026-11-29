@@ -183,6 +183,13 @@ fn run_install(words: &[String]) -> Result<ExitCode, CoorError> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn run_admin(words: &[String]) -> Result<ExitCode, CoorError> {
+    let mut out = std::io::stdout().lock();
+    let mut diag = std::io::stderr();
+    install::cloudflare_admin::run(words, &env, &mut out, &mut diag)?;
+    Ok(ExitCode::SUCCESS)
+}
+
 fn run_token(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = token_args::parse_token(words)?;
     if parsed.action == TokenAction::Help {
@@ -224,6 +231,7 @@ fn main() -> ExitCode {
             Subcommand::Lease => finish(name, run_lease(&args)),
             Subcommand::Next => finish(name, run_next(&args)),
             Subcommand::Install => finish(name, run_install(&args)),
+            Subcommand::Admin => finish(name, run_admin(&args)),
             Subcommand::Skill => finish(name, run_skill(&args)),
             Subcommand::Token => finish(name, run_token(&args)),
         },

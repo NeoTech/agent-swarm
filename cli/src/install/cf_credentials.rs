@@ -28,6 +28,7 @@ struct Entry {
     name: Option<String>,
     account_id: Option<String>,
     api_token: Option<String>,
+    kind: Option<String>,
 }
 
 /// True for an entry name: 1 to 64 characters of A-Z a-z 0-9 `.` `_` `-`.
@@ -59,6 +60,9 @@ fn parse(text: &str, path: &Path) -> Result<Vec<Account>, CoorError> {
     }
     let mut accounts: Vec<Account> = Vec::new();
     for (index, entry) in entries.into_iter().enumerate() {
+        if entry.kind.as_deref() == Some("bootstrap") {
+            continue;
+        }
         let bad =
             |what: &str| CoorError::Config(format!("{shown}: entry {} has {what}", index + 1));
         let name = entry
@@ -85,6 +89,11 @@ fn parse(text: &str, path: &Path) -> Result<Vec<Account>, CoorError> {
             account_id,
             token,
         });
+    }
+    if accounts.is_empty() {
+        return Err(CoorError::Config(
+            "no deploy credential; run coor admin cloudflare init".into(),
+        ));
     }
     Ok(accounts)
 }
