@@ -121,7 +121,12 @@ export class Channel implements DurableObject {
     const frame = JSON.stringify(message);
     for (const ws of this.state.getWebSockets()) {
       const state = socketState(ws);
-      if (state === null || !state.subscribed) continue;
+      if (state === null) {
+        // A stream with no good state (from an older broker version) must not stay open and silent: the reader connects again and replays from its cursor.
+        this.closeSocket(ws, "no reader state", 1011);
+        continue;
+      }
+      if (!state.subscribed) continue;
       if (state.expires !== null && now >= state.expires) {
         this.closeSocket(ws, "token expired");
         continue;
@@ -130,9 +135,9 @@ export class Channel implements DurableObject {
     }
   }
 
-  private closeSocket(ws: WebSocket, reason: string): void {
+  private closeSocket(ws: WebSocket, reason: string, code = CLOSE_TOKEN_ENDED): void {
     try {
-      ws.close(CLOSE_TOKEN_ENDED, reason);
+      ws.close(code, reason);
     } catch {
       // The socket is already closed.
     }
