@@ -66,6 +66,20 @@ leases. If the agent stops, its leases expire with no manual step. A module
 overlap with the lease of a different agent gives a warning line, not a
 refusal.
 
+Tokens (an admin only; `docs/tokens.md` has the steps):
+
+```bash
+coor token issue m5-worker-2 --role worker --out ./m5-worker-2.credentials   # the token goes only into the new file
+coor token list                                                              # id, agent, role and state of each token
+coor token revoke <token_id>                                                 # refused at once; its streams close
+coor token revoke --agent m5-worker-2                                        # each token of one agent
+coor token revoke --all --confirm NeoTech/Camcraft                           # the kill switch of the channel
+```
+
+Each agent has its own token with a role: `reader`, `sender`, `worker`,
+`coordinator` or `admin`. The broker writes the sender of a message from the
+token. A client cannot set it.
+
 `coor monitor` keeps its position in `~/.coor/cursor-<owner>.<repo>`. After a
 restart it continues after the last printed message. A flag (`--worker-url`,
 `--channel`, `--agent-id`, `--home`) or an environment variable
@@ -73,4 +87,6 @@ restart it continues after the last printed message. A flag (`--worker-url`,
 each setting. Two agents on one machine use two settings folders.
 
 What `coor` needs (network, platforms, toolchain, accounts, files, limits) is in
-`docs/requirements.md`. The wire format is in `docs/protocol.md`. Decisions are in `docs/decisions/`.
+`docs/requirements.md`. The wire format is in `docs/protocol.md`. The
+permissions model (roles, channel scope, audit lines) is in
+`docs/permissions.md`. Decisions are in `docs/decisions/`.

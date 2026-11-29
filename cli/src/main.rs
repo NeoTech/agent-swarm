@@ -10,7 +10,8 @@ use coor::send::SendOptions;
 use coor::lease::LeaseOptions;
 use coor::lease_args::{self, LeaseAction};
 use coor::skill::{Installed, SkillAction};
-use coor::{args, credentials, install, lease, monitor, send, settings, skill};
+use coor::token_args::{self, TokenAction};
+use coor::{args, credentials, install, lease, monitor, send, settings, skill, token};
 
 /// Exit code for a subcommand that is not implemented yet.
 const EXIT_NOT_IMPLEMENTED: u8 = 3;
@@ -101,6 +102,18 @@ fn run_install(words: &[String]) -> Result<ExitCode, CoorError> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn run_token(words: &[String]) -> Result<ExitCode, CoorError> {
+    let parsed = token_args::parse_token(words)?;
+    if parsed.action == TokenAction::Help {
+        return Ok(show(&format!("{}\n{}", token_args::TOKEN_USAGE, args::SETTINGS_USAGE)));
+    }
+    let settings = settings::load(&parsed.overrides, &env)?;
+    let credential = credentials::load_admin(&settings.home)?;
+    let mut out = std::io::stdout().lock();
+    token::run(&settings, &credential, &parsed, &mut out)?;
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Run a subcommand and turn its error into one stderr line and an exit code.
 fn finish(name: Subcommand, result: Result<ExitCode, CoorError>) -> ExitCode {
     match result {
@@ -126,6 +139,7 @@ fn main() -> ExitCode {
             Subcommand::Lease => finish(name, run_lease(&args)),
             Subcommand::Install => finish(name, run_install(&args)),
             Subcommand::Skill => finish(name, run_skill(&args)),
+            Subcommand::Token => finish(name, run_token(&args)),
             _ => {
                 eprintln!(
                     "coor {}: not implemented yet (see {})",

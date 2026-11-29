@@ -1,4 +1,4 @@
-//! Options of `coor monitor` and `coor send`, and the word reader that `coor lease` shares; command forms from NeoTech/agent-swarm#11 (Research 3/7).
+//! Options of `coor monitor` and `coor send`, and the word reader that `coor lease` and `coor token` share; command forms from NeoTech/agent-swarm#11 (Research 3/7).
 
 use crate::error::CoorError;
 use crate::message::MAX_SEQ;
@@ -115,7 +115,7 @@ impl<'a> Words<'a> {
     }
 }
 
-fn no_value(name: &str, inline: &Option<String>) -> Result<(), CoorError> {
+pub(crate) fn no_value(name: &str, inline: &Option<String>) -> Result<(), CoorError> {
     match inline {
         None => Ok(()),
         Some(_) => Err(CoorError::Usage(format!("the option --{name} takes no value"))),
@@ -219,6 +219,21 @@ pub fn parse_send(args: &[String]) -> Result<SendArgs, CoorError> {
         ));
     }
     Ok(parsed)
+}
+
+/// The most characters of a `--reason` (docs/protocol.md, sections 7 and 13).
+pub const MAX_REASON_CHARS: usize = 200;
+
+/// Check the value of `--reason`: one line of 1 to 200 characters. The
+/// broker has the same rule, and it also refuses a reason with a token.
+pub fn reason(text: String) -> Result<String, CoorError> {
+    let count = text.chars().count();
+    if text.trim().is_empty() || count > MAX_REASON_CHARS || text.chars().any(char::is_control) {
+        return Err(CoorError::Usage(format!(
+            "the option --reason needs one line of 1 to {MAX_REASON_CHARS} characters"
+        )));
+    }
+    Ok(text)
 }
 
 #[cfg(test)]

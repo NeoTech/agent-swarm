@@ -64,3 +64,25 @@ pub fn finish(mut child: std::process::Child) -> Run {
 pub fn coor(home: &std::path::Path, args: &[&str]) -> Run {
     finish(coor_command(home, args).spawn().unwrap())
 }
+
+/// Write the credentials file of a settings folder with a file mode.
+pub fn write_credentials(home: &std::path::Path, text: &str, mode: u32) {
+    let path = home.join("credentials");
+    std::fs::write(&path, text).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+}
+
+/// Wait until `done` is true. Panics after 10 seconds.
+pub fn wait_for(what: &str, done: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !done() {
+        assert!(start.elapsed() < Duration::from_secs(10), "timeout: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}

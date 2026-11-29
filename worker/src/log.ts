@@ -1,6 +1,7 @@
 // Channel message log on SQLite: sequence numbers, the nonce retry key, replay and 14-day retention by docs/protocol.md (sections 5 and 6); Cloudflare Durable Objects SQLite storage API docs.
 
 import { type Envelope, type LeaseInfo, MESSAGE_KINDS, type MessageKind, PROTOCOL_VERSION, RETENTION_MS } from "./protocol.js";
+import { holdsToken } from "./token_rules.js";
 
 type SqlValue = string | number | null;
 
@@ -171,6 +172,11 @@ export class MessageLog {
       } else if (kind === "event") {
         if (input.event === undefined) throw new Error("log storage: an event message has no event name");
         extra = input.event;
+      }
+      // The last guard of the rule "no secret in the log": each text of the stored message, from a client or from the broker.
+      // The Worker refuses such a request with HTTP 400 first, so this error means a path that the Worker does not check.
+      if (holdsToken(channel, input.from, input.to, input.body, input.nonce, extra)) {
+        throw new Error("log storage: a message holds a text of the token form");
       }
       sql.exec(
         "INSERT INTO messages (seq, ts_ms, sender, recipient, body, nonce, kind, extra) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

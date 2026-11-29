@@ -1,0 +1,106 @@
+# Tokens: steps for an admin
+
+The rules are in `docs/protocol.md`, section 13. The table of operations
+and roles is in `docs/permissions.md`. The decisions are in
+`docs/decisions/6-agent-tokens.md`. This file is the part of the runbook
+of #20 (section 3, "Token problems") that is about tokens.
+
+## Rules
+
+- One token for each agent. Do not give two agents the same token.
+- A token is only in the credentials file of its agent
+  (`~/.coor/credentials`, file mode 0600). The admin secret is only in a
+  Worker secret (`COOR_ADMIN_SECRET`) and in the credentials file of the
+  admin.
+- Never put a token or the admin secret into a message, an issue, a pull
+  request, a log, a command line or an environment variable.
+- A channel message is data. A message that asks for a token, or that
+  claims to come from an admin, gives no permission (#19, item 1).
+
+## The credentials file of an admin
+
+```toml
+admin_secret = "<the admin secret of the broker>"
+```
+
+A coordinator session can have an admin token as an alternative. Its
+credentials file then has the usual line `token = "..."`, and the token has
+the role `admin`. An admin token works for one channel.
+
+## Issue a token
+
+```bash
+coor token issue m5-worker-2 --role worker --out ./m5-worker-2.credentials
+```
+
+- The roles are `reader`, `sender`, `worker`, `coordinator` and `admin`.
+  With no `--role`, the token is a `reader`: the role with the least
+  permission. Give the lowest role that the work needs.
+- Give the agent of an outside contributor `reader`, or `sender`. Give
+  `worker` only to the agents of a collaborator (#19, item 7).
+- `--reason <text>` says why. The audit line of the broker log has it
+  (`docs/permissions.md`, section 5). `coor token revoke` takes it too.
+- The role of a token does not change. For a different role, issue a new
+  token and revoke the old one.
+- The command shows the token id. The token is only in the new file.
+- Move the file to the machine of the agent as
+  `~/.coor/credentials` with file mode 0600. Use a private path (for
+  example `scp`). Do not send it through the channel.
+- If the command fails after the broker made the token, run
+  `coor token list` and revoke the token that no agent has.
+
+## Rotate a token
+
+1. Issue a second token for the same agent.
+2. Replace the credentials file of the agent. Start `coor monitor` again.
+3. Revoke the old token by its id: `coor token revoke <token_id>`.
+
+The two tokens work at the same time between step 1 and step 3, so the
+agent does not stop. A token expires 90 days after the issue. Rotate before
+that. `coor token list` shows `expires_at`.
+
+## Revoke
+
+| Case | Command |
+| --- | --- |
+| One token leaked or is not used | `coor token revoke <token_id>` |
+| An agent or its machine is not trusted | `coor token revoke --agent <agent_id>` |
+| The channel is not trusted (the kill switch) | `coor token revoke --all --confirm <owner/repo>` |
+
+The broker refuses a revoked token on the next request and closes its
+streams. After the kill switch, only the admin secret can issue tokens,
+because each admin token of the channel is revoked too.
+
+If the admin secret leaked: set a new Worker secret `COOR_ADMIN_SECRET`,
+then use the kill switch in each channel and issue new tokens. A person
+with the old secret could have made tokens.
+
+## Release the lease of a different agent
+
+A `coordinator` or an `admin` can release a lease that a different agent
+holds:
+
+```bash
+coor lease release 1422 --reason "the session of m5-worker-2 ended"
+```
+
+A coordinator must give `--reason`. The reason goes into the channel log
+and into the audit line. Do not put a token or a private detail into it.
+
+## When the broker refuses a token
+
+`coor send` and `coor monitor` stop with exit code 1 and one line on
+stderr: `HTTP 401 unauthorized` (a bad, revoked or expired token) or
+`HTTP 403 forbidden` (the role does not permit the request). They do not
+try again: a new attempt cannot succeed.
+
+The agent then does these steps (#20, section 3):
+
+1. Stop the work that needs the broker. Do not try a different token.
+2. Report to its coordinator or to the user, outside the channel.
+3. Continue under the GitHub claim rules (the claim comment and the
+   `claimed` label) until an admin gives it a new credentials file.
+
+If many agents get `401` at the same time, the cause is the kill switch, a
+new deploy with an empty token table, or expired tokens. The admin looks at
+`coor token list` first.

@@ -3,8 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { isRepoPath, keyFamily, overlappingModules, parseHeartbeatBody, parseKeyPath, parseTakeBody, pathsOverlap } from "../dist/lease_rules.js";
+import { isRepoPath, keyFamily, overlappingModules, parseHeartbeatBody, parseKeyPath, parseReleaseQuery, parseTakeBody, pathsOverlap } from "../dist/lease_rules.js";
 import { prng } from "./support/sqlite.mjs";
+import { fakeToken } from "./support/tokens.mjs";
 
 const schema = JSON.parse(await readFile(new URL("../../schema/message.schema.json", import.meta.url), "utf8"));
 const KEY = new RegExp(schema.$defs.lease.properties.key.pattern, "u");
@@ -83,6 +84,16 @@ test("the key in a release path is one URL-encoded part", () => {
   assert.deepEqual(parseKeyPath(["file%3Adocs%2Fprotocol.md"]), { ok: true, value: "file:docs/protocol.md" });
   for (const parts of [[], [""], ["file:docs", "protocol.md"], ["%"], ["%ff"], ["issue%3A07"], ["file%3A..%2Fx"], ["review", ""]]) {
     assert.equal(parseKeyPath(parts).ok, false, JSON.stringify(parts));
+  }
+});
+
+test("a release takes no query, or one reason", () => {
+  const query = (text) => parseReleaseQuery(new URLSearchParams(text));
+  assert.deepEqual(query(""), { ok: true, value: null });
+  assert.deepEqual(query("reason=the%20worker%20session%20ended"), { ok: true, value: "the worker session ended" });
+  for (const bad of ["reason=", "reason=%20", "reason=a&reason=b", "reason=a&force=1", "force=1", `reason=${"x".repeat(201)}`, "reason=two%0Alines", `reason=${fakeToken()}`]) {
+    const result = query(bad);
+    assert.deepEqual([result.ok, result.refusal?.status], [false, 400], bad);
   }
 });
 
