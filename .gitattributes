@@ -1,0 +1,2 @@
+# The skill text is built into the binary (include_str!): keep LF line ends on each platform.
+*.md text eol=lf
