@@ -21,12 +21,18 @@ export async function readBounded(request: Request, max: number): Promise<Result
   for (;;) {
     const chunk = await reader.read();
     if (chunk.done) break;
-    if (length + chunk.value.length > max) {
+    // The Workers types give the chunk as `any`. Check its type at the edge.
+    const value: unknown = chunk.value;
+    if (!(value instanceof Uint8Array)) {
+      await reader.cancel();
+      return refuse(400, "bad_request", "the request body is not a byte stream");
+    }
+    if (length + value.length > max) {
       await reader.cancel();
       return tooLarge;
     }
-    bytes.set(chunk.value, length);
-    length += chunk.value.length;
+    bytes.set(value, length);
+    length += value.length;
   }
   return { ok: true, value: bytes.subarray(0, length) };
 }

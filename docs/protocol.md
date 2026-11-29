@@ -20,7 +20,7 @@ Worker cannot accept inbound public TCP, so there is no `tcp://` endpoint
 version 1.
 
 | Method and path | Use | Section |
-|---|---|---|
+| --- | --- | --- |
 | `GET /health` | liveness; no token | 1 |
 | `POST /v1/channels/<owner>/<repo>/messages` | send one message | 4, 6 |
 | `GET /v1/channels/<owner>/<repo>/messages?after=<seq>&limit=<n>` | replay | 5 |
@@ -88,7 +88,7 @@ One message is one JSON object. `coor monitor` writes one object on one line
 of stdout.
 
 | Field | Type | Set by | Meaning |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `v` | integer | broker | protocol version, `1` |
 | `seq` | integer | broker | position in the channel log, section 5 |
 | `ts` | string | broker | broker clock, RFC 3339 UTC with milliseconds |
@@ -223,7 +223,7 @@ the claim comment and the `claimed` label, never the other way.
 **Keys and kinds:**
 
 | Key | Lease kind | Use |
-|---|---|---|
+| --- | --- | --- |
 | `issue:<N>` | `work` or `research` | an agent works issue N |
 | `review` | `review` | the review lock, section 9 |
 | `file:<path>` | `file` | a hot file, for example `file:CHANGELOG.md` |
@@ -334,7 +334,7 @@ write nothing. The lease change and its message are one storage
 transaction.
 
 | Message | `from` |
-|---|---|
+| --- | --- |
 | `lease`, `op: "take"` | the new holder |
 | `lease`, `op: "release"` | the agent that released |
 | `lease`, `op: "expire"` | `broker` |
@@ -395,7 +395,7 @@ NeoTech/Camcraft. It is visible on all machines.
 ## 10. Limits
 
 | Item | Limit |
-|---|---|
+| --- | --- |
 | message body | 8192 bytes of UTF-8 |
 | request body | 16384 bytes |
 | replay page | 500 messages |
@@ -415,7 +415,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 "<text>"}}`. The text never holds a token or a secret.
 
 | HTTP | Code | Cause |
-|---|---|---|
+| --- | --- | --- |
 | 400 | `bad_request` | malformed JSON, unknown or broker-only field, bad value, a text with the form of a token, a forced release by a coordinator with no reason |
 | 400 | `bad_channel` | bad channel name |
 | 401 | `unauthorized` | no token, bad token, revoked token, expired token |
@@ -467,7 +467,7 @@ Issue #6 implements this section. It follows the security rules of #19
 before it.
 
 | Role | Permits |
-|---|---|
+| --- | --- |
 | `reader` | replay and stream (`coor monitor`) |
 | `sender` | and send. The default for the agent of an outside contributor |
 | `worker` | and take, release and heartbeat of leases (sections 7 and 8). `reader` can list the leases |
@@ -526,7 +526,7 @@ token never becomes valid again.
 **Limits for each token** (#19, item 4):
 
 | Limit | Default | Largest | Above it |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `messages_per_minute` | 60 (`reader`: 0) | 6000 | `429`, `rate_limited`, with the header `Retry-After` in seconds |
 | `body_bytes` | 8192 | 8192 | `413`, `too_large` |
 | `streams` | 4 | 32 | `429`, `rate_limited` |

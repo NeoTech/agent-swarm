@@ -1,4 +1,6 @@
 //! The monitor loop against the local mock broker: a dropped connection, a gap, deleted messages, addresses, heartbeat and bad frames; rules from docs/protocol.md (sections 3, 5 and 8) and the Prime Directive of AGENTS.md.
+// Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
 

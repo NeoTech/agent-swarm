@@ -9,8 +9,9 @@ use coor::monitor::MonitorOptions;
 use coor::send::SendOptions;
 use coor::lease::LeaseOptions;
 use coor::lease_args::{self, LeaseAction};
+use coor::skill::{Installed, SkillAction};
 use coor::token_args::{self, TokenAction};
-use coor::{args, credentials, lease, monitor, send, settings, token};
+use coor::{args, credentials, lease, monitor, send, settings, skill, token};
 
 /// Exit code for a subcommand that is not implemented yet.
 const EXIT_NOT_IMPLEMENTED: u8 = 3;
@@ -62,6 +63,21 @@ fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn run_skill(words: &[String]) -> Result<ExitCode, CoorError> {
+    match skill::parse(words)? {
+        SkillAction::Help => Ok(show(skill::SKILL_USAGE)),
+        SkillAction::Show => Ok(show(&skill::skill_text())),
+        SkillAction::Install { folder, force } => {
+            let line = match skill::install(&folder, force)? {
+                Installed::Written(path) => format!("wrote {}\n", path.display()),
+                Installed::Replaced(path) => format!("replaced {}\n", path.display()),
+                Installed::Unchanged(path) => format!("{} is up to date\n", path.display()),
+            };
+            Ok(show(&line))
+        }
+    }
+}
+
 fn run_lease(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = lease_args::parse_lease(words)?;
     if parsed.action == LeaseAction::Help {
@@ -111,6 +127,7 @@ fn main() -> ExitCode {
             Subcommand::Send => finish(name, run_send(&args)),
             Subcommand::Lease => finish(name, run_lease(&args)),
             Subcommand::Token => finish(name, run_token(&args)),
+            Subcommand::Skill => finish(name, run_skill(&args)),
             _ => {
                 eprintln!(
                     "coor {}: not implemented yet (see {})",

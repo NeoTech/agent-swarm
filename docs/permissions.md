@@ -15,7 +15,7 @@ to the most: `reader`, `sender`, `worker`, `coordinator`, `admin`. Each role
 has the permissions of the roles before it.
 
 | Operation | reader | sender | worker | coordinator | admin |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | 1. Monitor the channel (replay, stream, list the leases) | yes | yes | yes | yes | yes |
 | 2. Send a message | no | yes | yes | yes | yes |
 | 3. Take, renew or release its own lease | no | no | yes | yes | yes |
@@ -39,7 +39,7 @@ has the permissions of the roles before it.
 code has five (decision 6.2). The mapping is:
 
 | Role of #24 | Role of the code | Difference |
-|---|---|---|
+| --- | --- | --- |
 | reader | `reader` | none |
 | (none) | `sender` | a reader that can also send. It has no lease and no review lock |
 | worker | `worker` | none |
@@ -55,7 +55,7 @@ except row 2.
 refused. The names are the test names in `worker/test/permissions.test.mjs`.
 
 | Row | Test |
-|---|---|
+| --- | --- |
 | 1 | `row 1, monitor the channel: ...` |
 | 2 | `row 2, send a message: ...` |
 | 3 | `rows 3 and 4, its own lease (take, renew, release; ...` |
@@ -138,14 +138,14 @@ reader` (`token_rules.test.mjs`); `issue_options` (`cli/src/token_args.rs`);
 The broker writes one audit line to its log for each of these operations:
 
 | Operation | `what` | `target` |
-|---|---|---|
+| --- | --- | --- |
 | Forced release | `forced_release` | `lease <key> of <holder>` |
 | Token issue | `token_issue` | `token <token id> (<role>) for <agent>` |
 | Token revoke (one token, or each token of an agent) | `token_revoke` | `token <token id>: <n> revoked`, or `each token of <agent>: <n> revoked` |
 | Kill switch | `kill_switch` | `each token of the channel: <n> revoked` |
 | Role change | a `token_revoke` line and a `token_issue` line | (section 4) |
 
-The line starts with `coor: audit ` and then has one JSON object:
+The line starts with `coor: audit` and one space, and then has one JSON object:
 
 ```text
 coor: audit {"who":"m5-coordinator (token 9f2c41d07a6be385)","what":"forced_release","target":"lease issue:7 of m5-worker-1","why":"the worker session ended","when":"2026-11-29T10:15:02.120Z"}
@@ -195,11 +195,11 @@ A permission of the broker never replaces a rule of GitHub:
 
 ## 7. Rules that wait for the maintainer
 
-#24 asks three questions. Each rule below is "proposed - waits for the
+Issue #24 asks three questions. Each rule below is "proposed - waits for the
 maintainer". The code has the option of the column "Now".
 
 | Question of #24 | Now | Decision |
-|---|---|---|
+| --- | --- | --- |
 | 1. Can a coordinator release the lease of a different agent, or only an admin? | A coordinator can, with a reason, and the release is logged. An admin can | 6.2, 6.11, 6.15 |
 | 2. Outside contributors: reader on the main channel, or a separate outside channel? | `reader` (the default) or `sender` on the main channel. A separate channel is possible with no code change | 6.2, 6.13 |
 | 3. The default expiry of a token: 90 days? | 90 days, at most 365 | 6.7 |

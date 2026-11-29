@@ -6,7 +6,9 @@
   "description": "coor broker: Cloudflare Worker with one Durable Object for each channel",
   "type": "module",
   "main": "dist/index.js",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -15,7 +17,12 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20260730.1",
+    "@eslint/js": "10.0.1",
+    "eslint": "10.15.0",
+    "markdownlint-cli2": "0.24.1",
     "miniflare": "4.20260730.0",
-    "typescript": "5.9.3"
+    "prettier": "3.10.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.73.0"
   }
 }

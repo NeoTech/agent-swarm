@@ -1,8 +1,8 @@
 # 6: agent tokens, roles and revocation
 
 Issue: #6. Research: NeoTech/agent-swarm#11, comment "Research 5/7". The
-security rules are in #19 (items 2, 3, 4 and 7). The operations rules are in
-#20 (section 3, "Token problems"). The protocol text is `docs/protocol.md`,
+security rules are in #19 (items 2, 3, 4 and 7). The operations rules are
+in #20 (section 3, "Token problems"). The protocol text is `docs/protocol.md`,
 section 13. The steps for an admin are in `docs/tokens.md`.
 
 This record replaces the entries 2.4 and 2.8 of
@@ -128,7 +128,7 @@ or a name that the maintainer must choose.
   a `worker` token (8) and a `coordinator` token (32) thus gets a different
   answer for each token: with 8 held leases, the first token is refused and
   the second is not. This is not unsafe: no token gets more than its own
-  number. The message says "the token of <agent>". One agent with tokens of
+  number. The message says "the token of `<agent>`". One agent with tokens of
   two roles is a state of a rotation or of a role change, not the usual
   state.
 - **Dropped**: a count in memory (it starts again when the object sleeps);
@@ -278,7 +278,7 @@ API of the Workers runtime.
 
 - **Status**: proposed.
 - **Chosen**: one line in the broker log for each forced release, token
-  issue, token revoke and kill switch: the prefix `coor: audit ` and one
+  issue, token revoke and kill switch: the prefix `coor: audit` with one space and one
   JSON object with `who`, `what`, `target`, `why` and `when`
   (`worker/src/audit.ts`). Token requests take an optional `reason`. These
   lines replace the three log lines of entries 6.5 and 6.11.

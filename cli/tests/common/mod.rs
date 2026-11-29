@@ -4,6 +4,7 @@
 pub mod leases;
 pub mod run;
 pub mod tokens;
+mod stream;
 
 #[allow(unused_imports)]
 pub use run::{wait_for, write_credentials};
@@ -17,8 +18,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use tungstenite::handshake::server::{ErrorResponse, Request, Response};
-use tungstenite::Message;
 
 pub const CHANNEL: &str = "NeoTech/Camcraft";
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -228,7 +227,7 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     let base = format!("/v1/channels/{CHANNEL}");
 
     if path == format!("{base}/stream") && headers.contains_key("upgrade") {
-        return serve_stream(stream, state, authorized);
+        return stream::serve_stream(stream, state, authorized);
     }
     let mut head_bytes = vec![0u8; head_len];
     if stream.read_exact(&mut head_bytes).is_err() {
@@ -311,74 +310,5 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
             answer(&mut stream, 200, &page);
         }
         _ => answer(&mut stream, 404, &error_body("not_found", "unknown route")),
-    }
-}
-
-// The callback type of tungstenite fixes the large error type.
-#[allow(clippy::result_large_err)]
-fn serve_stream(stream: TcpStream, state: &Arc<State>, authorized: bool) {
-    let check = |_req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
-        if authorized {
-            return Ok(resp);
-        }
-        let body = error_body("unauthorized", "no valid token").to_string();
-        Err(tungstenite::http::Response::builder().status(401).body(Some(body)).unwrap())
-    };
-    let Ok(mut ws) = tungstenite::accept_hdr(stream, check) else {
-        return;
-    };
-    let after = match ws.read() {
-        Ok(Message::Text(text)) => {
-            let value: Value = serde_json::from_str(text.as_str()).unwrap_or(Value::Null);
-            if value["op"] != "subscribe" {
-                return;
-            }
-            value["after"].as_u64().unwrap_or(0)
-        }
-        _ => return,
-    };
-    state.subscribes.lock().unwrap().push(after);
-    let generation = state.generation.load(Ordering::SeqCst);
-    let _ = ws.get_ref().set_read_timeout(Some(Duration::from_millis(5)));
-    let mut sent = after;
-    loop {
-        if state.stop.load(Ordering::SeqCst) || state.generation.load(Ordering::SeqCst) != generation {
-            return; // drop the TCP connection with no close frame
-        }
-        let raw: Vec<String> = std::mem::take(&mut *state.raw_frames.lock().unwrap());
-        let pending: Vec<Value> = {
-            let log = state.log.lock().unwrap();
-            let hidden = state.hidden.lock().unwrap();
-            log.iter()
-                .filter(|m| m["seq"].as_u64().is_some_and(|s| s > sent && !hidden.contains(&s)))
-                .cloned()
-                .collect()
-        };
-        for text in raw {
-            if ws.send(Message::text(text)).is_err() {
-                return;
-            }
-        }
-        for message in pending {
-            sent = message["seq"].as_u64().unwrap_or(sent);
-            if ws.send(Message::text(message.to_string())).is_err() {
-                return;
-            }
-        }
-        match ws.read() {
-            Ok(Message::Text(text)) => {
-                if text.as_str().contains("\"heartbeat\"") {
-                    state.heartbeats.fetch_add(1, Ordering::SeqCst);
-                    let _ = ws.send(Message::text(json!({"op": "heartbeat", "ok": true}).to_string()));
-                }
-            }
-            Ok(Message::Close(_)) => return,
-            Ok(_) => {
-                let _ = ws.flush();
-            }
-            Err(tungstenite::Error::Io(err))
-                if matches!(err.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
-            Err(_) => return,
-        }
     }
 }

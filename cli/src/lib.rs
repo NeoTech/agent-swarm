@@ -15,6 +15,8 @@ pub mod message;
 pub mod monitor;
 pub mod send;
 pub mod settings;
+pub mod skill;
+pub mod skill_guard;
 pub mod stream;
 pub mod token;
 pub mod token_args;

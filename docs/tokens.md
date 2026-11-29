@@ -2,8 +2,8 @@
 
 The rules are in `docs/protocol.md`, section 13. The table of operations
 and roles is in `docs/permissions.md`. The decisions are in
-`docs/decisions/6-agent-tokens.md`. This file is the part of the runbook of
-#20 (section 3, "Token problems") that is about tokens.
+`docs/decisions/6-agent-tokens.md`. This file is the part of the runbook
+of #20 (section 3, "Token problems") that is about tokens.
 
 ## Rules
 
@@ -62,7 +62,7 @@ that. `coor token list` shows `expires_at`.
 ## Revoke
 
 | Case | Command |
-|---|---|
+| --- | --- |
 | One token leaked or is not used | `coor token revoke <token_id>` |
 | An agent or its machine is not trusted | `coor token revoke --agent <agent_id>` |
 | The channel is not trusted (the kill switch) | `coor token revoke --all --confirm <owner/repo>` |
