@@ -154,9 +154,14 @@ export function parseReleaseQuery(params: URLSearchParams): Result<string | null
   const names = [...params.keys()];
   if (names.length === 0) return { ok: true, value: null };
   const reason = params.get("reason");
-  if (names.length !== 1 || reason === null) return refuse(400, "bad_request", 'a release takes only the query parameter "reason"');
+  if (names.length !== 1 || reason === null)
+    return refuse(400, "bad_request", 'a release takes only the query parameter "reason"');
   if (!isReason(reason)) {
-    return refuse(400, "bad_request", `the reason must be one line of 1 to ${MAX_REASON_CHARS} characters with no token`);
+    return refuse(
+      400,
+      "bad_request",
+      `the reason must be one line of 1 to ${MAX_REASON_CHARS} characters with no token`,
+    );
   }
   return { ok: true, value: reason };
 }

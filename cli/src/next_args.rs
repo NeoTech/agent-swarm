@@ -64,7 +64,10 @@ fn usage(text: impl Into<String>) -> CoorError {
 
 /// True for the last part of an effort label: `a-z 0-9 -`, 1 to 32 characters.
 fn is_effort(word: &str) -> bool {
-    (1..=32).contains(&word.len()) && word.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    (1..=32).contains(&word.len())
+        && word
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 /// Parse the words after `coor next`.
@@ -88,7 +91,9 @@ pub fn parse_next(words: &[String]) -> Result<NextArgs, CoorError> {
             "lane" => {
                 let lane = reader.value(&name, inline)?;
                 if !is_lane_name(&lane) {
-                    return Err(usage("the option --lane needs a lane name: a-z, 0-9 and '-'"));
+                    return Err(usage(
+                        "the option --lane needs a lane name: a-z, 0-9 and '-'",
+                    ));
                 }
                 parsed.lane = Some(lane);
             }
@@ -104,7 +109,9 @@ pub fn parse_next(words: &[String]) -> Result<NextArgs, CoorError> {
             "nonce" => {
                 let nonce = reader.value(&name, inline)?;
                 if !message::is_nonce(&nonce) {
-                    return Err(usage("bad --nonce: use 8 to 64 characters of A-Z a-z 0-9 _ -"));
+                    return Err(usage(
+                        "bad --nonce: use 8 to 64 characters of A-Z a-z 0-9 _ -",
+                    ));
                 }
                 parsed.nonce = Some(nonce);
             }
@@ -116,7 +123,9 @@ pub fn parse_next(words: &[String]) -> Result<NextArgs, CoorError> {
         }
     }
     if parsed.dry_run && parsed.nonce.is_some() {
-        return Err(usage("--nonce has no use with --dry-run: a dry run takes no lease"));
+        return Err(usage(
+            "--nonce has no use with --dry-run: a dry run takes no lease",
+        ));
     }
     Ok(parsed)
 }
@@ -132,9 +141,28 @@ mod tests {
     #[test]
     fn the_options() {
         assert_eq!(parse(&[]).unwrap(), NextArgs::default());
-        let args = parse(&["--lane", "bug", "--effort=high", "--issues", "-", "--rules", "r.toml", "--channel", "a/b", "--nonce", "retry-key-1"]).unwrap();
-        assert_eq!((args.lane.as_deref(), args.effort.as_deref()), (Some("bug"), Some("high")));
-        assert_eq!((args.issues, args.rules), (Some(PathBuf::from("-")), Some(PathBuf::from("r.toml"))));
+        let args = parse(&[
+            "--lane",
+            "bug",
+            "--effort=high",
+            "--issues",
+            "-",
+            "--rules",
+            "r.toml",
+            "--channel",
+            "a/b",
+            "--nonce",
+            "retry-key-1",
+        ])
+        .unwrap();
+        assert_eq!(
+            (args.lane.as_deref(), args.effort.as_deref()),
+            (Some("bug"), Some("high"))
+        );
+        assert_eq!(
+            (args.issues, args.rules),
+            (Some(PathBuf::from("-")), Some(PathBuf::from("r.toml")))
+        );
         assert_eq!(args.overrides.channel.as_deref(), Some("a/b"));
         assert_eq!(args.nonce.as_deref(), Some("retry-key-1"));
         assert!(parse(&["--dry-run"]).unwrap().dry_run);

@@ -66,7 +66,9 @@ impl Subcommand {
     /// One line of help.
     pub fn summary(self) -> &'static str {
         match self {
-            Subcommand::Monitor => "print one line for each channel message; replay from the cursor",
+            Subcommand::Monitor => {
+                "print one line for each channel message; replay from the cursor"
+            }
             Subcommand::Send => "post one message to the channel",
             Subcommand::Install => "deploy the broker to your own Cloudflare account",
             Subcommand::Lease => "take, renew, release or list leases",

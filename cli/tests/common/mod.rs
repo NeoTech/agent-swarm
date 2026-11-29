@@ -7,8 +7,8 @@ pub mod install;
 pub mod leases;
 pub mod next;
 pub mod run;
-pub mod tokens;
 mod stream;
+pub mod tokens;
 
 #[allow(unused_imports)]
 pub use run::{wait_for, write_credentials};
@@ -27,7 +27,11 @@ pub const CHANNEL: &str = "NeoTech/Camcraft";
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 fn unique() -> String {
-    format!("{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst))
+    format!(
+        "{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    )
 }
 
 #[derive(Default)]
@@ -75,12 +79,18 @@ impl Drop for Broker {
 
 /// An address on 127.0.0.1 with no listener.
 pub fn free_addr() -> SocketAddr {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap()
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
 }
 
 impl Broker {
     pub fn start() -> Broker {
-        Broker::start_at("127.0.0.1:0".parse().unwrap(), format!("test-token-{}", unique()))
+        Broker::start_at(
+            "127.0.0.1:0".parse().unwrap(),
+            format!("test-token-{}", unique()),
+        )
     }
 
     pub fn start_at(addr: SocketAddr, token: String) -> Broker {
@@ -116,7 +126,10 @@ impl Broker {
 
     /// Store one message as the broker does. Returns its `seq`.
     pub fn push(&self, from: &str, to: &str, body: &str) -> u64 {
-        store(&self.state, json!({"from": from, "to": to, "kind": "msg", "body": body}))
+        store(
+            &self.state,
+            json!({"from": from, "to": to, "kind": "msg", "body": body}),
+        )
     }
 
     /// Store a value with a `seq` and no check, to test bad broker data.
@@ -139,7 +152,11 @@ impl Broker {
     /// A settings folder for one more agent, with a token of its own.
     pub fn agent_home(&self, agent_id: &str) -> PathBuf {
         let token = format!("{}-{agent_id}", self.token());
-        self.state.agents.lock().unwrap().insert(token.clone(), agent_id.to_string());
+        self.state
+            .agents
+            .lock()
+            .unwrap()
+            .insert(token.clone(), agent_id.to_string());
         let home = self.home(agent_id);
         write_credentials(&home, &format!("token = \"{token}\"\n"), 0o600);
         home
@@ -217,11 +234,18 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
         .filter_map(|l| l.split_once(':'))
         .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
         .collect();
-    state.request_lines.lock().unwrap().push(request_line.clone());
+    state
+        .request_lines
+        .lock()
+        .unwrap()
+        .push(request_line.clone());
     let mut parts = request_line.split(' ');
     let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    let bearer = headers.get("authorization").and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
+    let bearer = headers
+        .get("authorization")
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
     let caller = if bearer == state.token || state.tokens.live(bearer) {
         Some(leases::DEFAULT_AGENT.to_string())
     } else {
@@ -237,13 +261,20 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     if stream.read_exact(&mut head_bytes).is_err() {
         return;
     }
-    let length: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let length: usize = headers
+        .get("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     let mut body = vec![0u8; length];
     if stream.read_exact(&mut body).is_err() {
         return;
     }
     if !authorized {
-        return answer(&mut stream, 401, &error_body("unauthorized", "no valid token"));
+        return answer(
+            &mut stream,
+            401,
+            &error_body("unauthorized", "no valid token"),
+        );
     }
     let rest = path.strip_prefix(base.as_str()).unwrap_or("");
     if rest.starts_with("/tokens") {
@@ -264,7 +295,11 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     match method {
         "POST" => {
             let Ok(value) = serde_json::from_slice::<Value>(&body) else {
-                return answer(&mut stream, 400, &error_body("bad_request", "malformed JSON"));
+                return answer(
+                    &mut stream,
+                    400,
+                    &error_body("bad_request", "malformed JSON"),
+                );
             };
             state.posts.lock().unwrap().push(value.clone());
             let nonce = value["nonce"].as_str().unwrap_or("").to_string();
@@ -303,11 +338,16 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
             let log = state.log.lock().unwrap();
             let messages: Vec<Value> = log
                 .iter()
-                .filter(|m| m["seq"].as_u64().is_some_and(|s| s > after && s >= first_kept))
+                .filter(|m| {
+                    m["seq"]
+                        .as_u64()
+                        .is_some_and(|s| s > after && s >= first_kept)
+                })
                 .take(limit)
                 .cloned()
                 .collect();
-            let mut page = json!({"messages": messages, "first_seq": first_kept, "last_seq": log.len()});
+            let mut page =
+                json!({"messages": messages, "first_seq": first_kept, "last_seq": log.len()});
             if after + 1 < first_kept {
                 page["gap"] = json!({"from": after + 1, "to": first_kept - 1});
             }

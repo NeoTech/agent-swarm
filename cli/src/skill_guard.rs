@@ -76,11 +76,17 @@ pub fn check_folder_links(base: &Path, folder: &Path) -> Result<(), CoorError> {
         }
         let inside = match (std::fs::canonicalize(&cursor), &bound) {
             (Ok(real), Some(limit)) => real.starts_with(limit),
-            (Ok(real), None) => std::fs::canonicalize(&holder).is_ok_and(|limit| real.starts_with(limit)),
+            (Ok(real), None) => {
+                std::fs::canonicalize(&holder).is_ok_and(|limit| real.starts_with(limit))
+            }
             (Err(_), _) => false,
         };
         if !inside {
-            let limit = if bound.is_some() { base } else { holder.as_path() };
+            let limit = if bound.is_some() {
+                base
+            } else {
+                holder.as_path()
+            };
             return Err(refuse(format!(
                 "{} is a symbolic link that leaves {}; coor does not write through it",
                 cursor.display(),

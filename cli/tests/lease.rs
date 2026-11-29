@@ -245,7 +245,16 @@ fn the_reason_of_a_forced_release_is_the_one_query_value() {
     let broker = Broker::start();
     let home = broker.agent_home("m5-worker-1");
     coor(&home, &["lease", "take", "7"]);
-    let run = coor(&home, &["lease", "release", "7", "--reason", "the worker session ended & more?"]);
+    let run = coor(
+        &home,
+        &[
+            "lease",
+            "release",
+            "7",
+            "--reason",
+            "the worker session ended & more?",
+        ],
+    );
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert_eq!(
         broker.state.request_lines.lock().unwrap().last().unwrap(),
@@ -254,7 +263,11 @@ fn the_reason_of_a_forced_release_is_the_one_query_value() {
     // A bad reason costs no request.
     let before = calls(&broker).len();
     for bad in ["", "two\nlines"] {
-        assert_eq!(coor(&home, &["lease", "release", "7", "--reason", bad]).code, Some(2), "{bad:?}");
+        assert_eq!(
+            coor(&home, &["lease", "release", "7", "--reason", bad]).code,
+            Some(2),
+            "{bad:?}"
+        );
     }
     assert_eq!(calls(&broker).len(), before);
 }

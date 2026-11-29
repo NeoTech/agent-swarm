@@ -193,7 +193,10 @@ pub fn run(
         }
         LeaseAction::Release { key, reason } => {
             // The reason of a forced release is the one query value of the route.
-            let query = reason.as_deref().map(|why| format!("?reason={}", percent_encode(why))).unwrap_or_default();
+            let query = reason
+                .as_deref()
+                .map(|why| format!("?reason={}", percent_encode(why)))
+                .unwrap_or_default();
             let tail = format!("leases/{}{query}", key.path_part());
             let tried = try_call(options, || client.delete_json(&tail));
             match tried.result {

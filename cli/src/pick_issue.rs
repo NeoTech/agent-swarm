@@ -50,15 +50,25 @@ pub fn parse_time(text: &str) -> Option<i64> {
     }
     let number = |from: usize, to: usize| -> Option<i64> {
         let part = text.get(from..to)?;
-        part.bytes().all(|b| b.is_ascii_digit()).then(|| part.parse::<i64>().ok()).flatten()
+        part.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| part.parse::<i64>().ok())
+            .flatten()
     };
     let marks = [(4, b'-'), (7, b'-'), (13, b':'), (16, b':')];
-    if marks.iter().any(|(at, mark)| bytes[*at] != *mark) || !matches!(bytes[10], b'T' | b't' | b' ') {
+    if marks.iter().any(|(at, mark)| bytes[*at] != *mark)
+        || !matches!(bytes[10], b'T' | b't' | b' ')
+    {
         return None;
     }
     let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
     let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
         return None;
     }
     let mut rest = text.get(19..)?;
@@ -81,8 +91,16 @@ pub fn parse_time(text: &str) -> Option<i64> {
             if zone.len() != 5 || zone.as_bytes()[2] != b':' {
                 return None;
             }
-            let hours: i64 = zone.get(0..2)?.parse().ok().filter(|h| (0..=23).contains(h))?;
-            let minutes: i64 = zone.get(3..5)?.parse().ok().filter(|m| (0..=59).contains(m))?;
+            let hours: i64 = zone
+                .get(0..2)?
+                .parse()
+                .ok()
+                .filter(|h| (0..=23).contains(h))?;
+            let minutes: i64 = zone
+                .get(3..5)?
+                .parse()
+                .ok()
+                .filter(|m| (0..=59).contains(m))?;
             sign * (hours * 3600 + minutes * 60)
         }
     };
@@ -90,16 +108,33 @@ pub fn parse_time(text: &str) -> Option<i64> {
 }
 
 fn text_of<'a>(value: &'a Value, names: &[&str]) -> Option<&'a str> {
-    names.iter().find_map(|name| value.get(name).and_then(Value::as_str))
+    names
+        .iter()
+        .find_map(|name| value.get(name).and_then(Value::as_str))
 }
 
 fn parse_comment(value: &Value) -> Comment {
-    let login = |field: &str| value.get(field).and_then(|who| who.get("login")).and_then(Value::as_str);
+    let login = |field: &str| {
+        value
+            .get(field)
+            .and_then(|who| who.get("login"))
+            .and_then(Value::as_str)
+    };
     let body = text_of(value, &["body"]).unwrap_or("");
     Comment {
-        author: login("author").or_else(|| login("user")).unwrap_or("").to_string(),
-        association: text_of(value, &["authorAssociation", "author_association"]).unwrap_or("").to_ascii_uppercase(),
-        start: body.trim_start().chars().take(80).collect::<String>().to_lowercase(),
+        author: login("author")
+            .or_else(|| login("user"))
+            .unwrap_or("")
+            .to_string(),
+        association: text_of(value, &["authorAssociation", "author_association"])
+            .unwrap_or("")
+            .to_ascii_uppercase(),
+        start: body
+            .trim_start()
+            .chars()
+            .take(80)
+            .collect::<String>()
+            .to_lowercase(),
         created: text_of(value, &["createdAt", "created_at"]).and_then(parse_time),
     }
 }
@@ -124,8 +159,13 @@ fn parse_issue(value: &Value) -> Result<Option<Issue>, String> {
     match value.get("labels") {
         Some(Value::Array(list)) => {
             for label in list {
-                let name = label.as_str().or_else(|| label.get("name").and_then(Value::as_str));
-                labels.push(name.ok_or_else(|| format!("a label of the issue {number} has no name"))?.to_string());
+                let name = label
+                    .as_str()
+                    .or_else(|| label.get("name").and_then(Value::as_str));
+                labels.push(
+                    name.ok_or_else(|| format!("a label of the issue {number} has no name"))?
+                        .to_string(),
+                );
             }
         }
         _ => return Err(format!("the issue {number} has no 'labels' list")),
@@ -135,7 +175,12 @@ fn parse_issue(value: &Value) -> Result<Option<Issue>, String> {
         Some(Value::Array(list)) => list.iter().map(parse_comment).collect(),
         _ => Vec::new(),
     };
-    Ok(Some(Issue { number, labels, created, comments }))
+    Ok(Some(Issue {
+        number,
+        labels,
+        created,
+        comments,
+    }))
 }
 
 /// Read an issue list. The error text names an issue number at most: it has
@@ -154,7 +199,10 @@ pub fn parse_issues(text: &str) -> Result<Vec<Issue>, CoorError> {
     for item in &items {
         if let Some(issue) = parse_issue(item).map_err(bad)? {
             if !seen.insert(issue.number) {
-                return Err(bad(format!("the issue {} is there two times", issue.number)));
+                return Err(bad(format!(
+                    "the issue {} is there two times",
+                    issue.number
+                )));
             }
             issues.push(issue);
         }
@@ -176,7 +224,17 @@ mod tests {
         assert_eq!(parse_time("2026-11-29T05:15:02-05:00"), Some(1_795_947_302));
         assert_eq!(parse_time("2024-02-29T00:00:00Z"), Some(1_709_164_800));
         assert_eq!(parse_time("2000-03-01T00:00:00Z"), Some(951_868_800));
-        for bad in ["", "2026-11-29", "2026-11-29T10:15:02", "2026-13-01T00:00:00Z", "2026-11-29T24:00:00Z", "2026-11-29T10:15:02.Z", "2026-11-29T10:15:02+0200", "x026-11-29T10:15:02Z", "2026-11-29T10:15:02Zé"] {
+        for bad in [
+            "",
+            "2026-11-29",
+            "2026-11-29T10:15:02",
+            "2026-13-01T00:00:00Z",
+            "2026-11-29T24:00:00Z",
+            "2026-11-29T10:15:02.Z",
+            "2026-11-29T10:15:02+0200",
+            "x026-11-29T10:15:02Z",
+            "2026-11-29T10:15:02Zé",
+        ] {
             assert_eq!(parse_time(bad), None, "{bad}");
         }
     }
@@ -191,9 +249,19 @@ mod tests {
         }]);
         let issues = parse_issues(&gh.to_string()).unwrap();
         assert_eq!(issues.len(), 1);
-        assert_eq!((issues[0].number, &issues[0].labels), (7, &vec!["bug".to_string(), "P1".to_string()]));
+        assert_eq!(
+            (issues[0].number, &issues[0].labels),
+            (7, &vec!["bug".to_string(), "P1".to_string()])
+        );
         let comment = &issues[0].comments[0];
-        assert_eq!((comment.author.as_str(), comment.association.as_str(), comment.start.as_str()), ("sam", "NONE", "/claim this one\nmore"));
+        assert_eq!(
+            (
+                comment.author.as_str(),
+                comment.association.as_str(),
+                comment.start.as_str()
+            ),
+            ("sam", "NONE", "/claim this one\nmore")
+        );
         assert_eq!(comment.created, parse_time("2026-11-02T00:00:00Z"));
         let rest = json!([
             {"number": 8, "created_at": "2026-11-01T00:00:00Z", "labels": ["P2"], "comments": 4},
