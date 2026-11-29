@@ -5,14 +5,18 @@ use std::process::ExitCode;
 
 use coor::command::{self, Command, Subcommand};
 use coor::error::{CoorError, EXIT_USAGE};
-use coor::lease::LeaseOptions;
-use coor::lease_args::{self, LeaseAction};
 use coor::monitor::MonitorOptions;
 use coor::send::SendOptions;
-use coor::{args, credentials, lease, monitor, send, settings};
+use coor::lease::LeaseOptions;
+use coor::lease_args::{self, LeaseAction};
+use coor::issue_source::{Source, ENV_GH};
+use coor::next::NextOptions;
+use coor::pick::Filter;
+use coor::pick_rules::PickRules;
+use coor::skill::{Installed, SkillAction};
+use coor::token_args::{self, TokenAction};
+use coor::{args, credentials, install, lease, monitor, next, next_args, send, settings, skill, token};
 
-/// Exit code for a subcommand that is not implemented yet.
-const EXIT_NOT_IMPLEMENTED: u8 = 3;
 
 fn env(key: &str) -> Option<String> {
     std::env::var(key).ok()
@@ -30,11 +34,7 @@ fn show(text: &str) -> ExitCode {
 fn run_monitor(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = args::parse_monitor(words)?;
     if parsed.help {
-        return Ok(show(&format!(
-            "{}\n{}",
-            args::MONITOR_USAGE,
-            args::SETTINGS_USAGE
-        )));
+        return Ok(show(&format!("{}\n{}", args::MONITOR_USAGE, args::SETTINGS_USAGE)));
     }
     let settings = settings::load(&parsed.overrides, &env)?;
     let token = credentials::load(&settings.home)?;
@@ -53,11 +53,7 @@ fn run_monitor(words: &[String]) -> Result<ExitCode, CoorError> {
 fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = args::parse_send(words)?;
     if parsed.help {
-        return Ok(show(&format!(
-            "{}\n{}",
-            args::SEND_USAGE,
-            args::SETTINGS_USAGE
-        )));
+        return Ok(show(&format!("{}\n{}", args::SEND_USAGE, args::SETTINGS_USAGE)));
     }
     let mut options = SendOptions::new(parsed.to.as_deref().unwrap_or("all"), &parsed.message);
     options.nonce = parsed.nonce;
@@ -69,27 +65,92 @@ fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn run_skill(words: &[String]) -> Result<ExitCode, CoorError> {
+    match skill::parse(words)? {
+        SkillAction::Help => Ok(show(skill::SKILL_USAGE)),
+        SkillAction::Show => Ok(show(&skill::skill_text())),
+        SkillAction::Install { folder, force } => {
+            let line = match skill::install(&folder, force)? {
+                Installed::Written(path) => format!("wrote {}\n", path.display()),
+                Installed::Replaced(path) => format!("replaced {}\n", path.display()),
+                Installed::Unchanged(path) => format!("{} is up to date\n", path.display()),
+            };
+            Ok(show(&line))
+        }
+    }
+}
+
 fn run_lease(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = lease_args::parse_lease(words)?;
     if parsed.action == LeaseAction::Help {
-        return Ok(show(&format!(
-            "{}\n{}",
-            lease_args::LEASE_USAGE,
-            args::SETTINGS_USAGE
-        )));
+        return Ok(show(&format!("{}\n{}", lease_args::LEASE_USAGE, args::SETTINGS_USAGE)));
     }
     let settings = settings::load(&parsed.overrides, &env)?;
     let token = credentials::load(&settings.home)?;
     let mut out = std::io::stdout().lock();
     let mut diag = std::io::stderr();
-    lease::run(
-        &settings,
-        &token,
-        &parsed.action,
-        &LeaseOptions::default(),
-        &mut out,
-        &mut diag,
-    )?;
+    lease::run(&settings, &token, &parsed.action, &LeaseOptions::default(), &mut out, &mut diag)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn run_next(words: &[String]) -> Result<ExitCode, CoorError> {
+    let parsed = next_args::parse_next(words)?;
+    if parsed.help {
+        return Ok(show(&format!("{}\n{}", next_args::NEXT_USAGE, args::SETTINGS_USAGE)));
+    }
+    let rules = match &parsed.rules {
+        None => PickRules::builtin()?,
+        Some(path) => {
+            let text = std::fs::read_to_string(path)
+                .map_err(|err| CoorError::Config(format!("cannot read the Pick order file {}: {err}", path.display())))?;
+            PickRules::parse(&text)?
+        }
+    };
+    if let Some(lane) = parsed.lane.as_deref().filter(|lane| rules.lane(lane).is_none()) {
+        return Err(CoorError::Usage(format!("the Pick order has no lane '{lane}'; run 'coor next --help'")));
+    }
+    let settings = settings::load(&parsed.overrides, &env)?;
+    let options = NextOptions {
+        filter: Filter { lane: parsed.lane, effort: parsed.effort },
+        source: Source::select(parsed.issues.as_deref(), env(ENV_GH), settings.channel.as_str()),
+        dry_run: parsed.dry_run,
+        nonce: parsed.nonce,
+        now: next::system_now(),
+        attempts: 3,
+        retry_wait: std::time::Duration::from_millis(500),
+    };
+    let mut out = std::io::stdout().lock();
+    let mut diag = std::io::stderr();
+    if options.dry_run {
+        // A dry run reads no token and calls no broker.
+        next::dry_run(&rules, &options, &mut out, &mut diag)?;
+    } else {
+        let token = credentials::load(&settings.home)?;
+        next::run(&settings, &token, &rules, &options, &mut out, &mut diag)?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn run_install(words: &[String]) -> Result<ExitCode, CoorError> {
+    let parsed = install::args::parse_install(words)?;
+    if parsed.help {
+        return Ok(show(install::args::INSTALL_USAGE));
+    }
+    let mut out = std::io::stdout().lock();
+    let mut diag = std::io::stderr();
+    install::run(&parsed, &env, &mut out, &mut diag)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn run_token(words: &[String]) -> Result<ExitCode, CoorError> {
+    let parsed = token_args::parse_token(words)?;
+    if parsed.action == TokenAction::Help {
+        return Ok(show(&format!("{}\n{}", token_args::TOKEN_USAGE, args::SETTINGS_USAGE)));
+    }
+    let settings = settings::load(&parsed.overrides, &env)?;
+    let credential = credentials::load_admin(&settings.home)?;
+    let mut out = std::io::stdout().lock();
+    token::run(&settings, &credential, &parsed, &mut out)?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -109,21 +170,17 @@ fn main() -> ExitCode {
         Ok(Command::Help) => show(&command::help_text()),
         Ok(Command::Version) => show(&format!(
             "coor {} (protocol {})\n",
-            env!("CARGO_PKG_VERSION"),
+            coor::VERSION,
             coor::PROTOCOL_VERSION
         )),
         Ok(Command::Sub { name, args }) => match name {
             Subcommand::Monitor => finish(name, run_monitor(&args)),
             Subcommand::Send => finish(name, run_send(&args)),
             Subcommand::Lease => finish(name, run_lease(&args)),
-            _ => {
-                eprintln!(
-                    "coor {}: not implemented yet (see {})",
-                    name.word(),
-                    name.issue()
-                );
-                ExitCode::from(EXIT_NOT_IMPLEMENTED)
-            }
+            Subcommand::Next => finish(name, run_next(&args)),
+            Subcommand::Install => finish(name, run_install(&args)),
+            Subcommand::Skill => finish(name, run_skill(&args)),
+            Subcommand::Token => finish(name, run_token(&args)),
         },
         Err(err) => {
             eprintln!("coor: {err}");

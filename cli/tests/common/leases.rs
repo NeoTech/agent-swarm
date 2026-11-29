@@ -17,6 +17,8 @@ pub struct Leases {
     pub table: Mutex<BTreeMap<String, Value>>,
     /// The `overlap` list of the next take answer.
     pub overlap: Mutex<Vec<String>>,
+    /// The dispatcher retry keys: "agent nonce" -> lease key.
+    pub picks: Mutex<BTreeMap<String, String>>,
     /// Each lease request: "METHOD rest".
     pub calls: Mutex<Vec<String>>,
     /// Do the next n lease calls of each method, but close the connection with no answer.
@@ -63,28 +65,17 @@ fn decode(part: &str) -> String {
 }
 
 fn held_by(leases: &BTreeMap<String, Value>, agent: &str) -> Vec<Value> {
-    leases
-        .values()
-        .filter(|l| l["holder"] == agent)
-        .cloned()
-        .collect()
+    leases.values().filter(|l| l["holder"] == agent).cloned().collect()
 }
 
 pub fn handle(state: &State, agent: &str, method: &str, rest: &str, body: &[u8]) -> (u16, Value) {
-    state
-        .leases
-        .calls
-        .lock()
-        .unwrap()
-        .push(format!("{method} {rest}"));
+    state.leases.calls.lock().unwrap().push(format!("{method} {rest}"));
     let mut table = state.leases.table.lock().unwrap();
     let now = "2026-11-29T10:15:02.120Z";
     match (method, rest) {
         ("POST", "/heartbeat") => (200, json!({"leases": held_by(&table, agent), "now": now})),
-        ("GET", "/leases") => (
-            200,
-            json!({"leases": table.values().cloned().collect::<Vec<_>>(), "now": now}),
-        ),
+        ("GET", "/leases") => (200, json!({"leases": table.values().cloned().collect::<Vec<_>>(), "now": now})),
+        ("POST", "/next") => super::next::handle(state, agent, &mut table, body),
         ("POST", "/leases") => {
             let Ok(input) = serde_json::from_slice::<Value>(body) else {
                 return (400, error_body("bad_request", "malformed JSON"));
@@ -93,11 +84,7 @@ pub fn handle(state: &State, agent: &str, method: &str, rest: &str, body: &[u8])
             let key = input["key"].as_str().unwrap_or("").to_string();
             if let Some(held) = table.get(&key) {
                 if held["holder"] != agent {
-                    let text = format!(
-                        "{} holds {key} until {}",
-                        held["holder"].as_str().unwrap_or(""),
-                        held["expires_at"].as_str().unwrap_or("")
-                    );
+                    let text = format!("{} holds {key} until {}", held["holder"].as_str().unwrap_or(""), held["expires_at"].as_str().unwrap_or(""));
                     let mut refusal = error_body("lease_held", &text);
                     refusal["lease"] = held.clone();
                     return (409, refusal);
@@ -119,21 +106,12 @@ pub fn handle(state: &State, agent: &str, method: &str, rest: &str, body: &[u8])
         }
         ("DELETE", path) => {
             let key = decode(path.strip_prefix("/leases/").unwrap_or(""));
-            let holder = table
-                .get(&key)
-                .map(|l| l["holder"].as_str().unwrap_or("").to_string());
+            let holder = table.get(&key).map(|l| l["holder"].as_str().unwrap_or("").to_string());
             match holder {
-                None => (
-                    404,
-                    error_body("not_found", &format!("no live lease has the key {key}")),
-                ),
-                Some(holder) if holder != agent => (
-                    403,
-                    error_body(
-                        "not_holder",
-                        &format!("{holder} holds {key}: only the holder can release it"),
-                    ),
-                ),
+                None => (404, error_body("not_found", &format!("no live lease has the key {key}"))),
+                Some(holder) if holder != agent => {
+                    (403, error_body("not_holder", &format!("{holder} holds {key}: only the holder can release it")))
+                }
                 Some(_) => {
                     let mut lease = table.remove(&key).unwrap_or(Value::Null);
                     lease["op"] = json!("release");
@@ -141,9 +119,6 @@ pub fn handle(state: &State, agent: &str, method: &str, rest: &str, body: &[u8])
                 }
             }
         }
-        _ => (
-            405,
-            error_body("method_not_allowed", "this route does not take this method"),
-        ),
+        _ => (405, error_body("method_not_allowed", "this route does not take this method")),
     }
 }

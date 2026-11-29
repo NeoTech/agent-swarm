@@ -1,0 +1,155 @@
+//! `coor install`: deploy the broker Worker to the Cloudflare account of the user with the Cloudflare REST API, and roll a deploy back; work plan from NeoTech/agent-swarm#4, version rules from NeoTech/agent-swarm#23, secret rules from NeoTech/agent-swarm#19. API reference: https://developers.cloudflare.com/api/resources/workers/.
+
+pub mod admin;
+pub mod args;
+pub mod bundle;
+pub mod bundle_version;
+pub mod cf_api;
+pub mod cf_calls;
+pub mod cf_credentials;
+pub mod clock;
+mod deploy;
+pub mod secret_file;
+pub mod version;
+
+use std::io::Write;
+use std::path::Path;
+
+use self::args::InstallArgs;
+use self::cf_api::{Api, Method};
+use self::cf_calls::Target;
+use crate::error::CoorError;
+use crate::settings::{self, Overrides};
+
+/// The version that `coor install` records in the Worker: the rolling
+/// version of this build (NeoTech/agent-swarm#23: one version for the CLI
+/// and the Worker).
+pub const CLI_VERSION: &str = crate::VERSION;
+
+/// Write one line. A closed stream is an error, not a panic.
+pub(crate) fn say(stream: &mut dyn Write, line: &str) -> Result<(), CoorError> {
+    writeln!(stream, "{line}")
+        .map_err(|err| CoorError::Io(format!("cannot write the output: {}", err.kind())))
+}
+
+/// The calls of a deploy or a rollback, in their order: method, path and a
+/// note. The list has no header and no token.
+fn planned_calls(target: &Target, rollback: bool) -> Vec<(Method, String, &'static str)> {
+    let version = target.version_path("<active version id>");
+    if rollback {
+        return vec![
+            (
+                Method::Get,
+                target.deployments_path(),
+                "find the active version",
+            ),
+            (
+                Method::Get,
+                version,
+                "read the recorded previous version id",
+            ),
+            (
+                Method::Post,
+                target.deployments_path(),
+                "activate the previous version",
+            ),
+        ];
+    }
+    vec![
+        (
+            Method::Get,
+            target.scripts_path(),
+            "find the Worker and its migration tag",
+        ),
+        (
+            Method::Get,
+            target.deployments_path(),
+            "only if the Worker exists: find the active version",
+        ),
+        (
+            Method::Get,
+            version,
+            "only if the Worker exists: read the deployed coor version",
+        ),
+        (
+            Method::Get,
+            target.account_subdomain_path(),
+            "read the workers.dev subdomain of the account (before a change)",
+        ),
+        (
+            Method::Put,
+            target.script_path(),
+            "upload the modules, the Durable Object binding and the migration",
+        ),
+        (
+            Method::Put,
+            target.secrets_path(),
+            "set the Worker secret COOR_ADMIN_SECRET",
+        ),
+        (
+            Method::Post,
+            target.script_subdomain_path(),
+            "enable the workers.dev route",
+        ),
+    ]
+}
+
+fn dry_run(
+    args: &InstallArgs,
+    target: &Target,
+    api_base: &str,
+    out: &mut dyn Write,
+    diag: &mut dyn Write,
+) -> Result<(), CoorError> {
+    say(
+        out,
+        &format!("dry run: no call is made. API address: {api_base}"),
+    )?;
+    if !args.rollback {
+        let modules = bundle::read(Path::new(&args.bundle))?;
+        bundle_version::check(Path::new(&args.bundle), CLI_VERSION, args.force, diag)?;
+        say(
+            out,
+            &format!(
+                "would upload {} modules from {} as the Worker {} with the version {CLI_VERSION}",
+                modules.len(),
+                args.bundle,
+                target.script
+            ),
+        )?;
+    }
+    for (method, path, note) in planned_calls(target, args.rollback) {
+        say(out, &format!("{} {path}  # {note}", method.word()))?;
+    }
+    Ok(())
+}
+
+/// Run `coor install`. `env` reads one environment variable. `out` gets the
+/// result lines, and `diag` gets the notes. No line holds a secret.
+pub fn run(
+    args: &InstallArgs,
+    env: &dyn Fn(&str) -> Option<String>,
+    out: &mut dyn Write,
+    diag: &mut dyn Write,
+) -> Result<(), CoorError> {
+    let overrides = Overrides {
+        home: args.home.clone(),
+        ..Overrides::default()
+    };
+    let home = settings::home_dir(&overrides, env)?;
+    let account = cf_credentials::load(&home, args.account.as_deref(), diag)?;
+    let api_base = cf_api::base_url(env)?;
+    let target = Target {
+        account_id: account.account_id.clone(),
+        script: args.name.clone(),
+    };
+    if args.dry_run {
+        return dry_run(args, &target, &api_base, out, diag);
+    }
+    let api = Api::new(&api_base, &account.token);
+    if args.rollback {
+        deploy::rollback(&api, &target, out, diag)
+    } else {
+        deploy::deploy(args, &api, &target, &account.name, &home, out, diag)
+    }
+}

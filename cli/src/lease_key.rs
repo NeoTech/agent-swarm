@@ -92,15 +92,7 @@ impl LeaseKey {
     /// The key as one URL path part: each byte that is not unreserved
     /// (RFC 3986, section 2.3) is percent-encoded, also `/` and `:`.
     pub fn path_part(&self) -> String {
-        let mut out = String::with_capacity(self.text.len());
-        for byte in self.text.bytes() {
-            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-                out.push(char::from(byte));
-            } else {
-                out.push_str(&format!("%{byte:02X}"));
-            }
-        }
-        out
+        percent_encode(&self.text)
     }
 
     /// The kind of the lease: the one that the caller named, or the default
@@ -155,6 +147,20 @@ pub fn parse_modules(values: &[String]) -> Result<Vec<String>, String> {
         return Err(format!("a lease has at most {MAX_MODULES} modules"));
     }
     Ok(modules)
+}
+
+/// Percent-encode each byte that is not unreserved (RFC 3986, section 2.3).
+/// The result is safe as one path part and as one query value.
+pub fn percent_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 #[cfg(test)]

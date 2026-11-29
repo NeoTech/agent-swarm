@@ -2,20 +2,41 @@
 
 pub mod args;
 pub mod channel;
+pub mod claim;
+pub mod claim_signs;
 pub mod command;
 pub mod credentials;
 pub mod cursor;
 pub mod endpoint;
 pub mod error;
 pub mod http;
+pub mod install;
+pub mod issue_source;
 pub mod lease;
 pub mod lease_args;
 pub mod lease_key;
 pub mod message;
 pub mod monitor;
+pub mod next;
+pub mod next_args;
+pub mod pick;
+pub mod pick_issue;
+pub mod pick_rules;
 pub mod send;
 pub mod settings;
+pub mod skill;
+pub mod skill_guard;
 pub mod stream;
+pub mod token;
+pub mod token_args;
 
 /// The wire protocol version that this CLI speaks (docs/protocol.md).
 pub const PROTOCOL_VERSION: u32 = 1;
+
+/// The rolling version of this build (NeoTech/agent-swarm#23): the manifest
+/// version for a tagged commit, or `<manifest version>-dev.<N>+<commit>`.
+/// build.rs writes it. The Worker build has the same rule
+/// (worker/scripts/version.mjs).
+pub const VERSION: &str = env!("COOR_VERSION");
+/// The first 7 characters of the commit id of this build, or `unknown`.
+pub const COMMIT: &str = env!("COOR_COMMIT");

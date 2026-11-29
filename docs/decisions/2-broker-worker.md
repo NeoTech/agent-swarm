@@ -51,7 +51,7 @@ entry.
 
 ## 2.4 Identity before the tokens of #6
 
-- **Status**: proposed. Issue #6 replaces this.
+- **Status**: replaced by `6-agent-tokens.md` (entries 6.1, 6.4 and 6.8).
 - **Chosen**: the Worker reads the Bearer token in one module
   (`worker/src/auth.ts`). Until #6 adds the signed token, the broker refuses
   each request to a channel with HTTP 401. A local test mode exists: with the
@@ -70,7 +70,7 @@ entry.
 
 ## 2.8 The local test identity only on a loopback host
 
-- **Status**: proposed - waits for the maintainer.
+- **Status**: replaced by `6-agent-tokens.md` (entry 6.8). The loopback rule stays.
 - **Chosen**: the broker accepts the token `dev:<agent id>` only when
   `COOR_DEV_AUTH` is `insecure-local` and the host of the request URL is
   `localhost`, `127.0.0.1` or `[::1]`. On each other host the answer is

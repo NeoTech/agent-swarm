@@ -1,104 +1,24 @@
 // coor channel Durable Object: one object for each channel holds the message log, the leases and the WebSocket readers (docs/protocol.md, sections 5 and 7 to 9); Cloudflare Durable Objects docs (SQLite storage, WebSocket Hibernation API, alarms), RFC 6455.
 
-import { DEV_AUTH_MODE } from "./auth.js";
+import { type SocketState, internalLease, internalSend, leaseTimes, socketState } from "./commands.js";
+import { AUTH_HEADER } from "./forward.js";
+import { CLOSE_TOKEN_ENDED, Gate, actionOf } from "./gate.js";
 import { type DeskAnswer, LeaseDesk } from "./lease_desk.js";
-import { type TakeInput, keyFamily } from "./lease_rules.js";
-import type { LeaseTimes } from "./lease_table.js";
-import { type AppendInput, MessageLog } from "./log.js";
-import {
-  type Envelope,
-  LEASE_KINDS,
-  LEASE_TTL_MS,
-  MAX_REPLAY_LIMIT,
-  MAX_STREAM_BACKLOG,
-  RETENTION_MS,
-  REVIEW_LIMIT_MS,
-  type Refusal,
-  errorResponse,
-} from "./protocol.js";
+import { MessageLog } from "./log.js";
+import { parseNextBody } from "./next_rules.js";
+import { type Envelope, MAX_REPLAY_LIMIT, MAX_STREAM_BACKLOG, RETENTION_MS, type Refusal, errorResponse, refusalResponse } from "./protocol.js";
+import { type Caller, permits } from "./token_rules.js";
+import { TokenTable } from "./token_table.js";
 import { parseClientFrame, parseReplayQuery } from "./validate.js";
-
-/** The header that carries the agent id from the Worker to the object. A client cannot set it: the Worker makes a new request. */
-export const AGENT_HEADER = "x-coor-agent";
-
-/** The state that each WebSocket keeps across hibernation. */
-interface SocketState {
-  agent: string;
-  subscribed: boolean;
-}
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : "unknown error";
 }
 
-function socketState(ws: WebSocket): SocketState | null {
-  const value: unknown = ws.deserializeAttachment();
-  if (typeof value !== "object" || value === null) return null;
-  const record = value as Record<string, unknown>;
-  const agent = record["agent"];
-  const subscribed = record["subscribed"];
-  if (typeof agent !== "string" || typeof subscribed !== "boolean") return null;
-  return { agent, subscribed };
-}
-
-/** Read the send command that the Worker made after its validation. */
-function internalSend(value: unknown): AppendInput | null {
-  if (typeof value !== "object" || value === null) return null;
-  const record = value as Record<string, unknown>;
-  const { channel, from, to, body, nonce } = record;
-  if (typeof channel !== "string" || typeof from !== "string" || typeof to !== "string" || typeof body !== "string") {
-    return null;
-  }
-  if (nonce !== null && typeof nonce !== "string") return null;
-  return { channel, from, to, body, nonce };
-}
-
-/**
- * The lease times. The values of docs/protocol.md are fixed. Only the local
- * test mode (COOR_DEV_AUTH = "insecure-local") can make them shorter, so that
- * a test can see an expiry by the alarm in less than 15 minutes.
- */
-function leaseTimes(env: unknown): LeaseTimes {
-  const times: LeaseTimes = { ttlMs: LEASE_TTL_MS, reviewLimitMs: REVIEW_LIMIT_MS };
-  if (typeof env !== "object" || env === null) return times;
-  const vars = env as Record<string, unknown>;
-  if (vars["COOR_DEV_AUTH"] !== DEV_AUTH_MODE) return times;
-  const short = (name: string, normal: number): number => {
-    const value = vars[name];
-    if (typeof value !== "string" || !/^[1-9][0-9]{0,8}$/.test(value)) return normal;
-    return Math.min(Number(value), normal);
-  };
-  return {
-    ttlMs: short("COOR_TEST_LEASE_TTL_MS", LEASE_TTL_MS),
-    reviewLimitMs: short("COOR_TEST_REVIEW_LIMIT_MS", REVIEW_LIMIT_MS),
-  };
-}
-
-/** Read a lease command that the Worker made after its validation. */
-function internalLease(
-  value: unknown,
-): { channel: string; agent: string; key: string | null; take: TakeInput | null } | null {
-  if (typeof value !== "object" || value === null) return null;
-  const record = value as Record<string, unknown>;
-  const { channel, agent, key, kind, modules, pr } = record;
-  if (typeof channel !== "string" || typeof agent !== "string") return null;
-  if (key === undefined) return { channel, agent, key: null, take: null };
-  if (typeof key !== "string" || keyFamily(key) === null) return null;
-  if (kind === undefined) return { channel, agent, key, take: null };
-  const known = LEASE_KINDS.find((item) => item === kind);
-  if (
-    known === undefined ||
-    !Array.isArray(modules) ||
-    !modules.every((item): item is string => typeof item === "string")
-  )
-    return null;
-  if (pr !== null && typeof pr !== "number") return null;
-  return { channel, agent, key, take: { key, kind: known, modules, pr } };
-}
-
 export class Channel implements DurableObject {
   private readonly log: MessageLog;
   private readonly desk: LeaseDesk;
+  private readonly gate: Gate;
 
   constructor(
     private readonly state: DurableObjectState,
@@ -106,25 +26,43 @@ export class Channel implements DurableObject {
   ) {
     this.log = new MessageLog(state.storage);
     this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env));
+    this.gate = new Gate(new TokenTable(state.storage));
   }
 
-  /** The Worker is the only caller. It validated the channel, the token and the input. */
+  /**
+   * The Worker is the only caller. It validated the channel, the form of the
+   * token and the input. The object finds the caller and checks the role.
+   */
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     try {
+      const action = actionOf(url.pathname);
+      if (action === undefined) return errorResponse(404, "not_found", "unknown route");
+      const command: unknown = request.method === "POST" ? await request.json() : null;
+      // No await from here to the work: a revocation cannot go between the
+      // check of the token and the work.
+      const now = Date.now();
+      const admitted = this.gate.admit(request.headers.get(AUTH_HEADER), action, now);
+      if (!admitted.ok) return refusalResponse(admitted.refusal);
+      const caller = admitted.value;
+      if (action === "admin") {
+        const result = this.gate.desk(url.pathname, command, caller, now);
+        if (result.closeAll || result.closeTokens.length > 0) this.closeStreams(result.closeAll ? null : new Set(result.closeTokens), "token revoked");
+        return result.response;
+      }
       if (url.pathname === "/send" && request.method === "POST") {
-        return await this.send(await request.json());
+        return await this.send(command, caller, now);
       }
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
-        if (!query.ok) return errorResponse(query.refusal.status, query.refusal.code, query.refusal.message);
-        return Response.json(this.log.replay(query.value.after, query.value.limit, Date.now()));
+        if (!query.ok) return refusalResponse(query.refusal);
+        return Response.json(this.log.replay(query.value.after, query.value.limit, now));
       }
       if (url.pathname === "/stream" && request.method === "GET") {
-        return this.openStream(request);
+        return this.openStream(request, caller);
       }
       if (url.pathname.startsWith("/lease/") && request.method === "POST") {
-        return await this.lease(url.pathname, await request.json());
+        return await this.lease(url.pathname, command, caller, now);
       }
     } catch (error) {
       console.error("coor: channel request failed:", describe(error));
@@ -134,48 +72,91 @@ export class Channel implements DurableObject {
   }
 
   /** The lease routes. The table and the log change in one synchronous step, so two takes cannot both succeed. */
-  private async lease(path: string, value: unknown): Promise<Response> {
+  private async lease(path: string, value: unknown, caller: Caller, now: number): Promise<Response> {
     const command = internalLease(value);
-    const now = Date.now();
     let answer: DeskAnswer | null = null;
     if (command === null) {
       console.error("coor: the Worker sent a bad lease command");
+    } else if (path === "/lease/next") {
+      // The Worker validated the request. A second parse here refuses a command of a different form.
+      const input = parseNextBody(JSON.stringify((value as Record<string, unknown>)["next"] ?? null));
+      // The holder is the agent of the token. The lease limit of the token applies as for a take.
+      if (input.ok) answer = this.desk.next(command.channel, caller.agent, input.value, now, caller.limits?.leases ?? null);
+      else console.error("coor: the Worker sent a bad dispatcher command");
     } else if (path === "/lease/take" && command.take !== null) {
-      answer = this.desk.take(command.channel, command.agent, command.take, now);
+      // The holder is the agent of the token. The token sets how many leases it can hold.
+      answer = this.desk.take(command.channel, caller.agent, command.take, now, caller.limits?.leases ?? null);
     } else if (path === "/lease/release" && command.key !== null) {
-      answer = this.desk.release(command.channel, command.agent, command.key, now);
+      // A coordinator must say why it ends the lease of a different agent. An admin can (docs/permissions.md, section 1).
+      const force = permits(caller.role, "force_release") ? { actor: caller.actor, reason: command.reason, needsReason: !permits(caller.role, "admin") } : null;
+      answer = this.desk.release(command.channel, caller.agent, command.key, now, force);
     } else if (path === "/lease/heartbeat") {
-      answer = this.desk.heartbeat(command.channel, command.agent, now);
+      answer = this.desk.heartbeat(command.channel, caller.agent, now);
     } else if (path === "/lease/list") {
       answer = this.desk.list(command.channel, now);
     }
     if (answer === null) return errorResponse(500, "internal", "the broker could not complete the request");
-    for (const message of answer.messages) this.broadcast(message);
+    for (const message of answer.messages) this.broadcast(message, now);
     await this.scheduleAlarm();
     return Response.json(answer.body, { status: answer.status });
   }
 
-  private async send(command: unknown): Promise<Response> {
+  private async send(command: unknown, caller: Caller, now: number): Promise<Response> {
     const input = internalSend(command);
     if (input === null) {
       console.error("coor: the Worker sent a bad send command");
       return errorResponse(500, "internal", "the broker could not complete the request");
     }
+    const limited = this.gate.sendRefusal(caller, new TextEncoder().encode(input.body).length, now);
+    if (limited !== null) {
+      const response = refusalResponse(limited.refusal);
+      if (limited.retryAfter !== undefined) response.headers.set("Retry-After", String(limited.retryAfter));
+      return response;
+    }
     // The write is synchronous and the runtime holds the answer and the
     // WebSocket frames until the write is durable (output gate). Thus the
     // message is in the log before the sender or a reader sees its seq.
-    const result = this.log.append(input, Date.now());
-    if (result.created) this.broadcast(result.message);
+    // The sender is the agent of the token, never a value of the client.
+    const result = this.log.append({ ...input, from: caller.agent }, now);
+    if (result.created) {
+      this.gate.sent(caller, now);
+      this.broadcast(result.message, now);
+    }
     await this.scheduleAlarm();
     return Response.json(result.message, { status: result.created ? 201 : 200 });
   }
 
-  private broadcast(message: Envelope): void {
+  private broadcast(message: Envelope, now: number): void {
     const frame = JSON.stringify(message);
     for (const ws of this.state.getWebSockets()) {
       const state = socketState(ws);
-      if (state === null || !state.subscribed) continue;
+      if (state === null) {
+        // A stream with no good state (from an older broker version) must not stay open and silent: the reader connects again and replays from its cursor.
+        this.closeSocket(ws, "no reader state", 1011);
+        continue;
+      }
+      if (!state.subscribed) continue;
+      if (state.expires !== null && now >= state.expires) {
+        this.closeSocket(ws, "token expired");
+        continue;
+      }
       this.sendFrame(ws, frame);
+    }
+  }
+
+  private closeSocket(ws: WebSocket, reason: string, code = CLOSE_TOKEN_ENDED): void {
+    try {
+      ws.close(code, reason);
+    } catch {
+      // The socket is already closed.
+    }
+  }
+
+  /** Close the streams of the given token ids, or each stream for null. A revoked agent gets no more messages. */
+  private closeStreams(tokens: Set<string> | null, reason: string): void {
+    for (const ws of this.state.getWebSockets()) {
+      const token = socketState(ws)?.token ?? null;
+      if (tokens === null || (token !== null && tokens.has(token))) this.closeSocket(ws, reason);
     }
   }
 
@@ -197,13 +178,15 @@ export class Channel implements DurableObject {
     this.sendFrame(ws, JSON.stringify({ op: "error", error: { code: refusal.code, message: refusal.message } }));
   }
 
-  private openStream(request: Request): Response {
-    const agent = request.headers.get(AGENT_HEADER);
-    if (agent === null || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+  private openStream(request: Request, caller: Caller): Response {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return errorResponse(426, "upgrade_required", "the stream needs a WebSocket upgrade");
     }
+    const open = this.state.getWebSockets().filter((ws) => caller.token !== null && socketState(ws)?.token === caller.token).length;
+    const limited = this.gate.streamRefusal(caller, open);
+    if (limited !== null) return refusalResponse(limited);
     const pair = new WebSocketPair();
-    const state: SocketState = { agent, subscribed: false };
+    const state: SocketState = { agent: caller.agent, subscribed: false, role: caller.role, token: caller.token, expires: caller.expires };
     this.state.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment(state);
     return new Response(null, { status: 101, webSocket: pair[0] });
@@ -256,7 +239,7 @@ export class Channel implements DurableObject {
       }
       if (page.length < MAX_REPLAY_LIMIT) break;
     }
-    ws.serializeAttachment({ agent: state.agent, subscribed: true } satisfies SocketState);
+    ws.serializeAttachment({ ...state, subscribed: true } satisfies SocketState);
   }
 
   async webSocketMessage(ws: WebSocket, frame: string | ArrayBuffer): Promise<void> {
@@ -266,15 +249,25 @@ export class Channel implements DurableObject {
         ws.close(1011, "no reader state");
         return;
       }
+      const now = Date.now();
+      if (state.expires !== null && now >= state.expires) {
+        this.closeSocket(ws, "token expired");
+        return;
+      }
       const parsed = parseClientFrame(frame);
       if (!parsed.ok) {
         this.sendRefusal(ws, parsed.refusal);
         return;
       }
       if (parsed.value.op === "heartbeat") {
+        // `coor monitor` sends the heartbeat with each role. A role that cannot hold a lease renews nothing.
+        if (!permits(state.role, "lease")) {
+          this.sendFrame(ws, JSON.stringify({ op: "heartbeat", leases: [], now: new Date(now).toISOString() }));
+          return;
+        }
         // One heartbeat renews each lease of this agent. Nothing goes into the log, except an expiry that the call finds.
-        const answer = this.desk.heartbeat(null, state.agent, Date.now());
-        for (const message of answer.messages) this.broadcast(message);
+        const answer = this.desk.heartbeat(null, state.agent, now);
+        for (const message of answer.messages) this.broadcast(message, now);
         this.sendFrame(ws, JSON.stringify({ op: "heartbeat", ...(answer.body as object) }));
         await this.scheduleAlarm();
         return;
@@ -340,7 +333,7 @@ export class Channel implements DurableObject {
       console.error("coor: retention failed:", describe(error));
     }
     try {
-      for (const message of this.desk.expire(now)) this.broadcast(message);
+      for (const message of this.desk.expire(now)) this.broadcast(message, now);
     } catch (error) {
       failed = true;
       console.error("coor: the lease expiry failed:", describe(error));

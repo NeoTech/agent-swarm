@@ -1,0 +1,127 @@
+// Admission in the channel object: makes the caller from the credential of the Worker, checks the role and the token limits, and serves the token routes (docs/protocol.md, section 13); NeoTech/agent-swarm#6, NeoTech/agent-swarm#19 (items 2 to 4).
+
+import { audit } from "./audit.js";
+import { type Refusal, type Result, errorResponse, refusalResponse, refuse } from "./protocol.js";
+import { type Action, type Caller, HASH_RE, TOKEN_ID_RE, decodeCredential, parseIssueBody, parseRevokeBody, permits } from "./token_rules.js";
+import type { TokenTable } from "./token_table.js";
+
+/** The WebSocket close code for a stream whose token is revoked or expired (a private code, RFC 6455 section 7.4.2). */
+export const CLOSE_TOKEN_ENDED = 4401;
+
+/** The action of each internal path of the channel object. */
+const ACTIONS: Record<string, Action> = {
+  "/send": "send",
+  "/replay": "read",
+  "/stream": "read",
+  "/lease/take": "lease",
+  "/lease/next": "lease",
+  "/lease/release": "lease",
+  "/lease/heartbeat": "lease",
+  "/lease/list": "read",
+  "/tokens/issue": "admin",
+  "/tokens/list": "admin",
+  "/tokens/revoke": "admin",
+};
+
+export function actionOf(path: string): Action | undefined {
+  return Object.hasOwn(ACTIONS, path) ? ACTIONS[path] : undefined;
+}
+
+/** What the channel object does after a token route: close the streams of these token ids, or each stream. */
+export interface DeskResult {
+  response: Response;
+  closeTokens: string[];
+  closeAll: boolean;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export class Gate {
+  constructor(private readonly tokens: TokenTable) {}
+
+  /**
+   * Find the caller and check that its role permits the action. The token
+   * check reads the table on each request, so a revocation works at once.
+   */
+  admit(header: string | null, action: Action, now: number): Result<Caller> {
+    const credential = decodeCredential(header);
+    if (credential === null) {
+      console.error("coor: the Worker sent no good credential");
+      return refuse(500, "internal", "the broker could not complete the request");
+    }
+    let caller: Caller;
+    if (credential.kind === "secret") {
+      // The admin secret is not an agent: it can use the token routes only.
+      if (action !== "admin") return refuse(403, "forbidden", "the admin secret can use the token routes only");
+      caller = { agent: "", role: "admin", token: null, expires: null, limits: null, actor: "admin secret" };
+    } else if (credential.kind === "dev") {
+      caller = { agent: credential.agent, role: credential.role, token: null, expires: null, limits: null, actor: `dev:${credential.agent}` };
+    } else {
+      const token = this.tokens.check(credential.id, credential.hash, now);
+      if (!token.ok) return token;
+      const { id, agent, role, expires, limits } = token.value;
+      caller = { agent, role, token: id, expires, limits, actor: `${agent} (token ${id})` };
+    }
+    if (!permits(caller.role, action)) {
+      return refuse(403, "forbidden", `the role "${caller.role}" does not permit this request`);
+    }
+    return { ok: true, value: caller };
+  }
+
+  /** The refusal of a send by the limits of the token, or null. `retryAfter` is in seconds. */
+  sendRefusal(caller: Caller, bodyBytes: number, now: number): { refusal: Refusal; retryAfter?: number } | null {
+    if (caller.token === null || caller.limits === null) return null;
+    if (bodyBytes > caller.limits.body_bytes) {
+      return { refusal: { status: 413, code: "too_large", message: `the message body is longer than the ${caller.limits.body_bytes} bytes of this token` } };
+    }
+    const wait = this.tokens.sendWait(caller.token, caller.limits.messages_per_minute, now);
+    if (wait === 0) return null;
+    return {
+      refusal: { status: 429, code: "rate_limited", message: `this token can send ${caller.limits.messages_per_minute} messages in one minute` },
+      retryAfter: wait,
+    };
+  }
+
+  /** Count one stored message against the rate of the token. */
+  sent(caller: Caller, now: number): void {
+    if (caller.token !== null) this.tokens.countSend(caller.token, now);
+  }
+
+  /** The refusal of a new stream when the token has `open` streams, or null. */
+  streamRefusal(caller: Caller, open: number): Refusal | null {
+    if (caller.limits === null || open < caller.limits.streams) return null;
+    return { status: 429, code: "rate_limited", message: `this token can have ${caller.limits.streams} open streams` };
+  }
+
+  /** Serve one token route. The Worker validated the input; the object checks its form again. */
+  desk(path: string, command: unknown, caller: Caller, now: number): DeskResult {
+    const done = (response: Response, closeTokens: string[] = [], closeAll = false): DeskResult => ({ response, closeTokens, closeAll });
+    const bad = (): DeskResult => {
+      console.error("coor: the Worker sent a bad token command");
+      return done(errorResponse(500, "internal", "the broker could not complete the request"));
+    };
+    if (path === "/tokens/list") return done(Response.json({ tokens: this.tokens.list(now) }));
+    if (!isRecord(command)) return bad();
+    if (path === "/tokens/issue") {
+      const { id, hash, input } = command;
+      if (typeof id !== "string" || !TOKEN_ID_RE.test(id) || typeof hash !== "string" || !HASH_RE.test(hash)) return bad();
+      const checked = parseIssueBody(JSON.stringify(input));
+      if (!checked.ok) return bad();
+      const issued = this.tokens.issue(id, hash, checked.value, caller.actor, now);
+      if (!issued.ok) return done(refusalResponse(issued.refusal));
+      // The line has the token id and no secret.
+      audit(caller.actor, "token_issue", `token ${id} (${issued.value.role}) for ${issued.value.agent}`, checked.value.reason, now);
+      return done(Response.json(issued.value, { status: 201 }));
+    }
+    const target = parseRevokeBody(JSON.stringify(command["target"]));
+    if (!target.ok) return bad();
+    const ids = this.tokens.revoke(target.value, caller.actor, now);
+    if (ids === null) return done(errorResponse(404, "not_found", "the channel has no token with this id"));
+    const all = "all" in target.value;
+    const what = "all" in target.value ? "each token of the channel" : "agent" in target.value ? `each token of ${target.value.agent}` : `token ${target.value.token_id}`;
+    audit(caller.actor, all ? "kill_switch" : "token_revoke", `${what}: ${ids.length} revoked`, target.value.reason, now);
+    return done(Response.json({ revoked: ids }), ids, all);
+  }
+}

@@ -70,7 +70,6 @@ pub enum Incoming {
 /// An open stream of one channel.
 pub struct Stream {
     ws: WebSocket<Conn>,
-    tcp: TcpStream,
 }
 
 fn transport(what: &str, err: impl std::fmt::Display) -> CoorError {
@@ -121,13 +120,9 @@ impl Stream {
             .and_then(|()| tcp.set_write_timeout(Some(limit)))
             .and_then(|()| tcp.set_nodelay(true))
             .map_err(|err| transport("socket setup", err))?;
-        let control = tcp
-            .try_clone()
-            .map_err(|err| transport("socket setup", err))?;
         let conn = if endpoint.tls() {
-            let name = ServerName::try_from(endpoint.host().to_string()).map_err(|_| {
-                CoorError::Config("bad worker_url: the host is not a valid TLS name".into())
-            })?;
+            let name = ServerName::try_from(endpoint.host().to_string())
+                .map_err(|_| CoorError::Config("bad worker_url: the host is not a valid TLS name".into()))?;
             let session = ClientConnection::new(tls_config()?, name)
                 .map_err(|err| transport("TLS setup", err))?;
             Conn::Tls(Box::new(StreamOwned::new(session, tcp)))
@@ -138,9 +133,8 @@ impl Stream {
             .stream_url(channel)
             .into_client_request()
             .map_err(|err| transport("stream request", err))?;
-        let mut auth = HeaderValue::from_str(&token.authorization()).map_err(|_| {
-            CoorError::Config("the token has a character that a header cannot hold".into())
-        })?;
+        let mut auth = HeaderValue::from_str(&token.authorization())
+            .map_err(|_| CoorError::Config("the token has a character that a header cannot hold".into()))?;
         auth.set_sensitive(true);
         request.headers_mut().insert(AUTHORIZATION, auth);
         if let Ok(agent) = HeaderValue::from_str(&http::user_agent()) {
@@ -150,7 +144,7 @@ impl Stream {
             .max_message_size(Some(MAX_FRAME_BYTES))
             .max_frame_size(Some(MAX_FRAME_BYTES));
         match tungstenite::client::client_with_config(request, conn, Some(config)) {
-            Ok((ws, _answer)) => Ok(Stream { ws, tcp: control }),
+            Ok((ws, _answer)) => Ok(Stream { ws }),
             Err(HandshakeError::Interrupted(_)) => Err(CoorError::Transport(
                 "the broker did not answer the stream request in time".into(),
             )),
@@ -187,7 +181,13 @@ impl Stream {
     /// Wait at most `wait` for one frame.
     pub fn read(&mut self, wait: Duration) -> Result<Incoming, CoorError> {
         let wait = wait.max(Duration::from_millis(1));
-        self.tcp
+        // Set the wait on the socket that the WebSocket reads. A clone of
+        // the socket does not share its timeout on Windows (#29).
+        let socket = match self.ws.get_mut() {
+            Conn::Plain(tcp) => tcp,
+            Conn::Tls(tls) => tls.get_mut(),
+        };
+        socket
             .set_read_timeout(Some(wait))
             .map_err(|err| transport("socket setup", err))?;
         match self.ws.read() {

@@ -241,6 +241,25 @@ fn a_lost_answer_is_tried_again_and_the_second_take_is_a_renew() {
 }
 
 #[test]
+fn the_reason_of_a_forced_release_is_the_one_query_value() {
+    let broker = Broker::start();
+    let home = broker.agent_home("m5-worker-1");
+    coor(&home, &["lease", "take", "7"]);
+    let run = coor(&home, &["lease", "release", "7", "--reason", "the worker session ended & more?"]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(
+        broker.state.request_lines.lock().unwrap().last().unwrap(),
+        "DELETE /v1/channels/NeoTech/Camcraft/leases/issue%3A7?reason=the%20worker%20session%20ended%20%26%20more%3F HTTP/1.1"
+    );
+    // A bad reason costs no request.
+    let before = calls(&broker).len();
+    for bad in ["", "two\nlines"] {
+        assert_eq!(coor(&home, &["lease", "release", "7", "--reason", bad]).code, Some(2), "{bad:?}");
+    }
+    assert_eq!(calls(&broker).len(), before);
+}
+
+#[test]
 fn a_release_whose_answer_is_lost_is_done_and_is_not_exit_4() {
     let broker = Broker::start();
     let home = broker.agent_home("m5-worker-1");

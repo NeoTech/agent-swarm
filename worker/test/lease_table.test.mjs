@@ -34,6 +34,13 @@ test("take, a second take by a different agent is refused, release, then the key
   assert.equal(second.lease.holder, "agent-a");
   assert.deepEqual(keys(leases.list(T0 + MIN).leases), ["issue:7"]);
   assert.equal(leases.release("issue:7", "agent-b", T0 + MIN).status, "not_holder");
+  // A forced release that needs a reason and has none leaves the lease. The holder can still release its own lease.
+  assert.equal(leases.release("issue:7", "agent-b", T0 + MIN, "needs_reason").status, "needs_reason");
+  assert.equal(leases.list(T0 + MIN).leases.length, 1);
+  assert.equal(leases.release("issue:7", "agent-a", T0 + MIN, "needs_reason").status, "released");
+  assert.equal(leases.take(work("issue:7", "agent-a"), T0 + MIN).status, "taken");
+  assert.equal(leases.release("issue:7", "agent-b", T0 + MIN, true).status, "released");
+  assert.equal(leases.take(work("issue:7", "agent-a"), T0 + MIN).status, "taken");
   assert.equal(leases.release("issue:7", "agent-a", T0 + MIN).status, "released");
   assert.equal(leases.release("issue:7", "agent-a", T0 + MIN).status, "not_found");
   const third = leases.take(work("issue:7", "agent-b"), T0 + 2 * MIN);

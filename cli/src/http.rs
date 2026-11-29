@@ -1,4 +1,4 @@
-//! HTTPS calls to the broker: send one message, replay the log and the lease routes; routes and error form from docs/protocol.md (sections 1, 5 to 8 and 11).
+//! HTTPS calls to the broker: send one message, replay the log, the lease routes and the token routes; routes and error form from docs/protocol.md (sections 1, 5 to 8, 11 and 13).
 
 use std::time::Duration;
 
@@ -97,7 +97,7 @@ impl Client {
         self.finish(answer)
     }
 
-    /// POST a JSON body to a route of the channel (a lease take, a heartbeat).
+    /// POST a JSON body to a route of the channel (a lease take, a heartbeat, a token issue or revoke).
     pub fn post_json(&self, tail: &str, payload: &Value) -> Result<Value, CoorError> {
         let answer = self
             .agent
@@ -108,7 +108,7 @@ impl Client {
         self.finish(answer)
     }
 
-    /// GET a route of the channel that takes no query (the lease list).
+    /// GET a route of the channel that takes no query (the lease list, the token list).
     pub fn get_json(&self, tail: &str) -> Result<Value, CoorError> {
         let answer = self
             .agent

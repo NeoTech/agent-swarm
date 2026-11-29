@@ -6,8 +6,9 @@ The machine-readable form of the message envelope is
 `schema/message.schema.json`. The tests of the two parts check against it.
 
 Status: draft. Issue #1 sets this text. Issues #2 (broker), #3 (CLI), #6
-(tokens) and #7 (leases) implement it. A change to this file that is not
-compatible increments the protocol version (see "Versioning").
+(tokens), #7 (leases) and #9 (dispatcher) implement it. A change to this
+file that is not compatible increments the protocol version (see
+"Versioning").
 
 The words "must", "must not" and "can" have their usual meaning: "must" is a
 requirement, "can" is a permission.
@@ -29,15 +30,27 @@ version 1.
 | `DELETE /v1/channels/<owner>/<repo>/leases/<key>` | release a lease | 7 |
 | `GET /v1/channels/<owner>/<repo>/leases` | list the live leases | 7 |
 | `POST /v1/channels/<owner>/<repo>/heartbeat` | renew all leases of the caller | 8 |
+| `POST /v1/channels/<owner>/<repo>/tokens` | issue one token (admin) | 13 |
+| `GET /v1/channels/<owner>/<repo>/tokens` | list the tokens (admin) | 13 |
+| `POST /v1/channels/<owner>/<repo>/tokens/revoke` | revoke tokens (admin) | 13 |
+| `POST /v1/channels/<owner>/<repo>/next` | the dispatcher: take the lease of the next free issue | 14 |
 
 - Each request, except `/health`, must have the header
   `Authorization: Bearer <token>`. A token is never in a URL, a query string
-  or a message (Research 5/7). Issue #6 defines the token.
+  or a message (Research 5/7). Section 13 defines the token.
 - Request and answer bodies are JSON, UTF-8, `Content-Type:
   application/json`.
 - The Worker validates the channel name before it routes the request. One
   Durable Object holds each channel (section 2).
-- `GET /health` answers `{"ok": true, "service": "coor", "protocol": 1}`.
+- `GET /health` answers `{"ok": true, "service": "coor", "protocol": 1,
+  "version": "0.1.0-dev.41+0a1b2c3", "commit": "0a1b2c3", "deployed_at":
+  "2026-11-29T12:34:56Z"}` (#23).
+  - `version` is the rolling version of the Worker build, and `commit` is
+    the first 7 characters of its commit ID (`unknown` for a build with no
+    git data).
+  - `deployed_at` is the UTC time of the install, or `null` when the Worker
+    has no record of it.
+  - The answer has no secret. A client must permit new fields.
 
 ## 2. Channel names
 
@@ -63,9 +76,10 @@ the `channel` pattern of the JSON Schema against it.
 ## 3. Identities and addresses
 
 - **Agent id**: 1 to 64 characters of `a-z 0-9 . _ -`, the first one a
-  letter or a digit. Example: `m5-worker-2`. The token holds the agent id.
-  The id `broker` is reserved: the broker uses it as `from` for a message
-  that no agent caused (section 7).
+  letter or a digit. Example: `m5-worker-2`. The token gives the agent id
+  (section 13). `all` is an address and is not an agent id. The id `broker`
+  is reserved: the broker uses it as `from` for a message that no agent
+  caused (section 7). No token can have `all` or `broker`.
 - **Group**: a name for a set of agents, for example `coordinator`, `worker`,
   `scout` or `review`. An agent declares its groups in `~/.coor/config.toml`.
   A group is an address only. It gives no permission.
@@ -259,6 +273,9 @@ the claim comment and the `claimed` label, never the other way.
   write. The lease key is also the primary key of the lease table. A test
   sends concurrent takes of one key (`worker/test/leases.test.mjs`).
 - A channel has at most 1000 live leases (`413`, `too_large`).
+- An agent can hold at most the `leases` limit of its token (section 13).
+  A take of one more key gets `409`, code `lease_limit`. A renewal of a held
+  key is not a new lease.
 
 **Modules.** `modules` is a declaration: at most 32 paths, each in the
 normal form of `<path>` above. Only an `issue:` lease has modules.
@@ -279,8 +296,31 @@ normal form of `<path>` above. Only an `issue:` lease has modules.
 (`issue%3A7`, `file%3Adocs%2Fprotocol.md`). Only the holder can release
 (else `403`, `not_holder`). If no live lease has the key, the answer is
 `404`, `not_found`. The broker answers `200` with the lease object and
-writes a `lease` message with `op: "release"`. A release by an agent with
-the `admin` role comes with issue #6.
+writes a `lease` message with `op: "release"`.
+
+A caller with the role `coordinator` or `admin` (section 13) can release the
+lease of a different agent: a forced release. The `from` of the `lease`
+message is the caller, the `holder` in the lease object is the agent that
+held the lease, and the body names the two and the reason. The broker log
+has one audit line for each forced release (`docs/permissions.md`,
+section 5).
+
+The reason is the one query value of the release:
+`DELETE .../leases/<key>?reason=<text>`. It is one line of 1 to 200
+characters, URL-encoded. A `coordinator` must give it: a forced release with
+no reason gets `400`, `bad_request`, and the lease stays. An `admin` can
+give it. A release by the holder ignores it. The release takes no other
+query parameter.
+
+**No token in a stored text.** The broker refuses a lease key, a module, a
+reason or a channel name that holds a text of the token form (`400`), as it
+refuses such a message body (section 13). Each reader gets these texts in
+the `lease` message.
+
+**Roles.** The take, the release and the heartbeat need the role `worker`
+or more. The list needs the role `reader`. A different role gets `403`,
+`forbidden`. A heartbeat frame on the stream of a role that cannot hold a
+lease renews nothing and gets the answer with an empty `leases` list.
 
 **List.** `GET .../leases` answers
 `{"leases": [<lease object>, ...], "now": "<broker time>"}`, in key order.
@@ -296,7 +336,8 @@ write `expire` messages into the log.
 
 `op` is `take`, `release` or `expire`. `lease_id` is random, 8 to 64
 characters of `A-Z a-z 0-9 _ -`. A new take of a key gets a new `lease_id`.
-`pr` is present only on the review lock.
+`pr` is present only on the review lock. `lane` is present only on a lease
+that the dispatcher gave (section 13).
 
 **Lease messages.** Each lease change is one message with `kind: "lease"`
 and `to: "all"`: a take, a release and an expiry. A renew and a refused call
@@ -372,10 +413,14 @@ NeoTech/Camcraft. It is visible on all machines.
 | backlog of one stream subscribe | 1000 messages |
 | WebSocket frame from a client | 16384 bytes |
 | modules on one lease | 32 |
+| candidates of one dispatcher request | 50 |
+| lane limit, `used` count of a lane | 1000 |
 | module path, path of a `file:` key | 256 characters |
 | live leases of one channel | 1000 |
 | log retention | 14 days |
-| send rate | set by issue #6 for each token; HTTP 429 above it |
+| send rate | 60 stored messages in one minute for each token (section 13); HTTP 429 above it |
+| open streams | 4 for each token (section 13); HTTP 429 above it |
+| live tokens | 8 for each agent, 512 for each channel; HTTP 409 above it |
 
 ## 11. Errors
 
@@ -384,18 +429,21 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 
 | HTTP | Code | Cause |
 | --- | --- | --- |
-| 400 | `bad_request` | malformed JSON, unknown or broker-only field, bad value |
+| 400 | `bad_request` | malformed JSON, unknown or broker-only field, bad value, a text with the form of a token, a forced release by a coordinator with no reason |
 | 400 | `bad_channel` | bad channel name |
-| 401 | `unauthorized` | no token, bad token, revoked token |
+| 401 | `unauthorized` | no token, bad token, revoked token, expired token |
 | 403 | `forbidden` | the token role does not permit the request |
 | 403 | `not_holder` | release of a lease that a different agent holds |
 | 404 | `not_found` | unknown route, or no live lease has the key |
 | 405 | `method_not_allowed` | the route does not take this HTTP method |
 | 409 | `lease_held` | a different agent holds the key |
+| 409 | `token_limit` | the agent or the channel has too many live tokens |
 | 409 | `lease_differs` | the caller holds the key with a different kind, `pr` or module list |
+| 409 | `no_candidate` | the dispatcher: each candidate has a lease or is in a full lane |
+| 409 | `lease_limit` | the agent holds as many leases as its token permits |
 | 413 | `too_large` | a limit of section 10 |
 | 426 | `upgrade_required` | `.../stream` without a WebSocket upgrade |
-| 429 | `rate_limited` | too many requests for this token |
+| 429 | `rate_limited` | too many messages or open streams for this token |
 | 500 | `internal` | the broker could not complete the request |
 | 501 | `not_implemented` | the route exists in the plan but not yet in code |
 
@@ -406,3 +454,248 @@ An error answer has the form `{"error": {"code": "<code>", "message":
   name) keeps the version.
 - Each other change increments the version and adds a new path prefix
   (`/v2/`). The broker serves the old prefix until the CLI releases move.
+
+## 13. Tokens, roles and limits
+
+Issue #6 implements this section. It follows the security rules of #19
+(items 2, 3, 4 and 7).
+
+**Token.** One token names one agent in one channel. Its text is
+`coor1.<token id>.<secret>`:
+
+- `<token id>`: 16 characters of `0-9 a-f`. It is not a secret. The list and
+  the log lines of the broker show it.
+- `<secret>`: 32 random bytes in base64url (43 characters).
+- The broker keeps only the SHA-256 hash of the token text, in the token
+  table of the channel object. The token text is in the answer of the issue
+  request and in no other place: not in the storage, not in a log line and
+  not in a later answer.
+- A token is valid in its channel only. It expires 90 days after the issue
+  (`ttl_days`, 1 to 365). The broker clock sets and compares the time.
+- The broker refuses each client text that it stores, if the text holds
+  the token form: a message body, a lease key, a module, a reason (HTTP 400,
+  `bad_request`) and a channel name (HTTP 400, `bad_channel`). The message
+  log also refuses to store such a text from each other path.
+
+**Roles.** A token has one role. Each role has the permissions of the roles
+before it.
+
+| Role | Permits |
+| --- | --- |
+| `reader` | replay and stream (`coor monitor`) |
+| `sender` | and send. The default for the agent of an outside contributor |
+| `worker` | and take, release and heartbeat of leases (sections 7 and 8). `reader` can list the leases |
+| `coordinator` | and the release of a lease that a different agent holds, with a reason |
+| `admin` | and the token routes of the channel |
+
+A request that the role does not permit gets HTTP 403, `forbidden`. The
+full table of operations and roles, the channel scope and the audit lines
+are in `docs/permissions.md`.
+
+**Sender.** The broker writes `from` from the token table. No field and no
+header of a client sets it.
+
+**The admin secret.** The Worker secret `COOR_ADMIN_SECRET` (32 characters
+or more) is the first credential of a broker. Its holder sends it as the
+Bearer token of a token route. It can use the token routes of each channel,
+and no other route: it is not an agent. A token with the role `admin` can
+use the token routes of its channel.
+
+**Issue.** `POST .../tokens` with
+`{"agent": "m5-worker-2", "role": "worker"}`. Optional fields: `role`,
+`ttl_days`, `limits` (an object with some of the four limits below) and
+`reason`. A request with no `role` gets the role with the least permission,
+`reader`. `reason` is one line of 1 to 200 characters: why the admin issues
+the token. Only the audit line of the broker log has it. The answer is
+`201`:
+
+```json
+{"token":"coor1.<token id>.<secret>","token_id":"9f2c41d07a6be385","agent":"m5-worker-2","role":"worker","state":"live","issued_at":"2026-11-29T10:15:02.120Z","expires_at":"2027-02-27T10:15:02.120Z","issued_by":"admin secret","limits":{"messages_per_minute":60,"body_bytes":8192,"streams":4,"leases":8}}
+```
+
+An agent can have more than one live token, so a new token can replace an
+old one with no stop (rotation).
+
+**List.** `GET .../tokens` answers `{"tokens": [...]}`: each kept token as in
+the issue answer, without `token`. `state` is `live`, `revoked` or
+`expired`. A revoked token also has `revoked_at` and `revoked_by`. The
+broker deletes a revoked or expired token from the table after 30 days.
+
+**Revoke.** `POST .../tokens/revoke` with exactly one of:
+
+- `{"token_id": "<token id>"}`: one token. An unknown id gives `404`.
+- `{"agent": "<agent id>"}`: each token of the agent.
+- `{"all": true}`: each token of the channel (the kill switch). The broker
+  also closes each stream of the channel.
+
+Each form can also have `reason` (one line of 1 to 200 characters) for the
+audit line.
+
+The answer is `200` with `{"revoked": [<token id>, ...]}`: the tokens that
+this request revoked. The broker checks the table on each request, so the
+next request with a revoked token gets `401`. The broker closes each open
+stream of a revoked token with the WebSocket close code `4401`. A revoked
+token never becomes valid again.
+
+**Limits for each token** (#19, item 4):
+
+| Limit | Default | Largest | Above it |
+| --- | --- | --- | --- |
+| `messages_per_minute` | 60 (`reader`: 0) | 6000 | `429`, `rate_limited`, with the header `Retry-After` in seconds |
+| `body_bytes` | 8192 | 8192 | `413`, `too_large` |
+| `streams` | 4 | 32 | `429`, `rate_limited` |
+| `leases` | `worker` 8, `coordinator` and `admin` 32, others 0 | 256 | `409`, `lease_limit` (section 7) |
+
+The message rate counts stored messages in a window of one minute of broker
+time. A retry with a known `nonce` (section 6) stores nothing and is not
+counted.
+
+**The local test identity.** A broker for local tests has the variable
+`COOR_DEV_AUTH` = `insecure-local` and no admin secret. Only on such a
+broker, and only for a request to a loopback host (`localhost`,
+`127.0.0.1`, `[::1]`), the token `dev:<agent id>` names an agent with the
+role `worker`, and `dev:<agent id>:<role>` names a different role. This
+identity has no secret and no limits. A deployed broker has an admin secret,
+so it never accepts this identity.
+
+## 14. The dispatcher (`coor next`)
+
+`coor next` gives the caller the next free issue by the Pick order and takes
+its lease in one broker step. Two agents never get the same issue. The
+design is in NeoTech/agent-swarm#11 ("Research 7/7"). The decisions are in
+`docs/decisions/9-coor-next.md`.
+
+**The parts.**
+
+- The Pick order is data in one file: `schema/pick-order.toml`. The CLI
+  holds a copy. `coor next --rules <file>` reads a different file. A process
+  change edits that file only.
+- The CLI reads the open issues from GitHub. It runs
+  `gh issue list --repo <channel> --state open --limit 1000 --json
+  number,labels,createdAt,comments` as a child process, or it reads the same
+  JSON from `--issues <file>` (`-` is stdin). The REST form of the GitHub
+  "List repository issues" answer is also read.
+- The broker has no GitHub token and makes no GitHub call. The GitHub login
+  stays in `gh`. The coor token is not in the arguments or the environment
+  of the child.
+- The CLI makes the Pick: it removes the issues that are not free, sorts the
+  others, and sends the first 50 as candidates. The broker gives the first
+  candidate that has no lease and whose lane has a free slot.
+
+**Which issues are free (the CLI).** An open issue is a candidate if all of
+these are true:
+
+- it has no label of `skip_labels` (`claimed`, `blocked`, `in-review`,
+  `needs-research`, `P?`);
+- no live lease has its key `issue:<N>` (the lease list, section 7);
+- no person who cannot set labels holds it with a live claim comment. A
+  claim comment starts with `claimed:` or `/claim`. It is live while one of
+  three signs is true: the claimant commented on the issue in the last 48
+  hours, the claimant has an open pull request for the issue, or the branch
+  of the claimant for the issue has a commit in the last 48 hours. The
+  claim ends when the claimant ends it (`unclaim`, `/unclaim`, `claim
+  withdrawn`, `releasing this claim`, `the issue is free`) or when an author
+  who can set labels writes `claim by @<login> ...`. For a claim with no
+  comment in the last 48 hours, the CLI reads the open pull requests (`gh
+  pr list`) and the branches of the forks of the claimant (`gh api
+  graphql`). If it cannot read them (also with `--issues <file>`), the
+  claim holds the issue, with a note on stderr. The comment of an author
+  who can set labels (`OWNER`, `MEMBER`, `COLLABORATOR`) is not read as a
+  claim: for that author the `claimed` label is the record;
+- it has a priority label (`P1` to `P9`). An issue with no priority is not
+  triaged, and the CLI writes one note on stderr. An issue with two
+  priority labels is read by the lower number, with a note;
+- it fits `--lane` and `--effort`, if the caller gave them.
+
+**The order (the CLI).** An issue with `enhancement` and without `bug` is in
+the lane `enhancement`. Each other issue is in the lane `bug`.
+
+- Lane `bug`: the lower priority number, then a bug that a user reported (no
+  `source:agent`), then the oldest.
+- Lane `enhancement`: an issue that a user filed (no `source:agent`), then
+  the lower priority number, then the oldest.
+- The issue number decides a tie. The order of the input list has no
+  effect.
+- With no `--lane`, the lanes are merged by priority. Each step takes the
+  first issue of the lane whose first issue has the lower priority number.
+  At the same number, the lane `bug` gives its issue. The order inside a
+  lane does not change. The broker skips a candidate whose lane is full, so
+  the caller gets the best issue of the lanes that have a free slot.
+
+**Request.** `POST .../next` with
+
+```json
+{"candidates":[{"issue":1422,"lane":"bug"},{"issue":1307,"lane":"enhancement"}],"limits":{"bug":2,"enhancement":2},"used":{"bug":1,"enhancement":0},"nonce":"k3J9x0aT2bK7mN4p"}
+```
+
+- `candidates`: 0 to 50 objects in Pick order. `issue` is a number from 1,
+  at most 10 digits. `lane` is 1 to 32 characters of `a-z 0-9 -`, the first
+  one a letter. An issue is in the list at most one time.
+- `limits` (optional): for a lane, the most issues in work (1 to 1000). A
+  lane with no entry has no limit.
+- `used` (optional): for a lane, the slots that the caller found in use and
+  that the broker cannot see (0 to 1000): open issues with the `claimed`
+  label or a live claim comment (not a claim that is live only by an open
+  pull request: its slot is free), and `work` leases with no lane. An issue
+  with a lane lease is not in this count.
+- `nonce`: the retry key, with the form of section 6.
+- The broker refuses each other field. The request has no issue title, no
+  label, no comment text, no time and no holder: the token gives the holder
+  and the broker clock gives the times.
+- The route needs a token with the role `worker` or more (section 13,
+  `docs/permissions.md` row 4). Each other role gets `403`, `forbidden`.
+
+**Answer.** The broker does these steps in one `transactionSync`, with no
+`await` between the reads and the write (as a take, section 7):
+
+1. It deletes the expired leases (section 8).
+2. If the caller holds a live lease that a request with this `nonce` made,
+   the answer is `200` with that lease object. No message is written. Thus a
+   request that is sent again after a lost answer does not take a second
+   issue.
+3. If the token has a lease limit (section 13) and the caller holds that
+   many live leases, the answer is `409`, code `lease_limit`. No lease and no
+   message is written.
+4. It reads the candidates in order. It skips a candidate whose key
+   `issue:<N>` has a live lease (of any agent, also of the caller). It skips
+   a candidate if its lane has a limit and the live leases with that lane
+   plus `used` of that lane are not less than the limit.
+5. The first candidate that is not skipped becomes a lease: kind `work`, no
+   modules, with `lane`. The answer is `201` with the lease object. The
+   broker writes one `lease` message with `op: "take"`, as for a take.
+6. If each candidate is skipped (or the list is empty), the answer is `409`,
+   code `no_candidate`, with `"skipped": {"leased": [<N>, ...], "lane_full":
+   [<N>, ...]}` next to `error`. No lease and no message is written.
+
+The lease is a lease of section 7: heartbeats renew it, the holder releases
+it with `DELETE .../leases/issue%3A<N>`, and it expires as each other lease.
+A lease holds its lane slot until its release or expiry. A lease that
+`POST .../leases` made has no lane and is not counted by the broker: the
+caller counts it in `used`.
+
+**The CLI.**
+
+- `coor next [--lane <lane>] [--effort <effort>] [--issues <file>]
+  [--rules <file>] [--dry-run] [--nonce <key>]`.
+- The CLI reads the lease list first. If the broker does not answer, the CLI
+  makes no GitHub call and prints no issue.
+- With more than 50 candidates, the CLI sends the next 50 after a
+  `no_candidate` answer, with the same `nonce`.
+- stdout has one line: the lease object. `key` is `issue:<N>`.
+- Exit code 0: the caller holds the lease of the printed issue. 5: no issue
+  is free. 1: a failure (the broker or GitHub is not reachable): no lease is
+  printed, and the agent uses the GitHub claim rules. 2: a bad command line,
+  setting or Pick order file.
+- After each attempt got no answer, the stderr line shows the retry key. The
+  same command with `--nonce <key>` gives the lease of that key, if the
+  broker made one.
+- `coor next --dry-run` prints the order of the free issues by the issue
+  list only: `{"dry_run": true, "candidates": [{"issue", "lane",
+  "priority"}, ...], "total": <n>, "used": {...}}`. It calls no broker,
+  reads no token and takes no lease. It is the Pick for the time when the
+  broker is down.
+- The lease is not the GitHub claim. After exit code 0 the agent sets the
+  `claimed` label and writes the claim comment (the mirror of issue #8 does
+  this later). GitHub stays the record.
+- The clock of the computer is used only for the age of a claim comment on
+  GitHub. It is never used for a lease.

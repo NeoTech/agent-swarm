@@ -1,13 +1,7 @@
 // Channel message log on SQLite: sequence numbers, the nonce retry key, replay and 14-day retention by docs/protocol.md (sections 5 and 6); Cloudflare Durable Objects SQLite storage API docs.
 
-import {
-  type Envelope,
-  type LeaseInfo,
-  MESSAGE_KINDS,
-  type MessageKind,
-  PROTOCOL_VERSION,
-  RETENTION_MS,
-} from "./protocol.js";
+import { type Envelope, type LeaseInfo, MESSAGE_KINDS, type MessageKind, PROTOCOL_VERSION, RETENTION_MS } from "./protocol.js";
+import { holdsToken } from "./token_rules.js";
 
 type SqlValue = string | number | null;
 
@@ -148,17 +142,13 @@ export class MessageLog {
       const sql = this.storage.sql;
       let channel = this.channelName();
       if (input.nonce !== null) {
-        const rows = sql
-          .exec("SELECT * FROM messages WHERE sender = ? AND nonce = ?", input.from, input.nonce)
-          .toArray();
+        const rows = sql.exec("SELECT * FROM messages WHERE sender = ? AND nonce = ?", input.from, input.nonce).toArray();
         if (rows[0] !== undefined) {
           // The stored message is the answer (docs/protocol.md, section 6).
           // A different body or address under one nonce is a client bug:
           // say so, without the text of a message.
           if (rows[0]["body"] !== input.body || rows[0]["recipient"] !== input.to) {
-            console.warn(
-              `coor: a retry of ${input.from} used a known nonce with a different message; the stored seq ${numberOf(rows[0], "seq")} is the answer`,
-            );
+            console.warn(`coor: a retry of ${input.from} used a known nonce with a different message; the stored seq ${numberOf(rows[0], "seq")} is the answer`);
           }
           return { message: this.envelope(rows[0], channel ?? input.channel), created: false };
         }
@@ -182,6 +172,11 @@ export class MessageLog {
       } else if (kind === "event") {
         if (input.event === undefined) throw new Error("log storage: an event message has no event name");
         extra = input.event;
+      }
+      // The last guard of the rule "no secret in the log": each text of the stored message, from a client or from the broker.
+      // The Worker refuses such a request with HTTP 400 first, so this error means a path that the Worker does not check.
+      if (holdsToken(channel, input.from, input.to, input.body, input.nonce, extra)) {
+        throw new Error("log storage: a message holds a text of the token form");
       }
       sql.exec(
         "INSERT INTO messages (seq, ts_ms, sender, recipient, body, nonce, kind, extra) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -223,9 +218,7 @@ export class MessageLog {
   replay(after: number, limit: number, now: number): ReplayResult {
     this.purge(now);
     const channel = this.channelName() ?? "";
-    const rows = this.storage.sql
-      .exec("SELECT * FROM messages WHERE seq > ? ORDER BY seq LIMIT ?", after, limit)
-      .toArray();
+    const rows = this.storage.sql.exec("SELECT * FROM messages WHERE seq > ? ORDER BY seq LIMIT ?", after, limit).toArray();
     const purged = this.metaNum("purged_through");
     const result: ReplayResult = {
       messages: rows.map((row) => this.envelope(row, channel)),

@@ -1,8 +1,8 @@
-//! The token from ~/.coor/credentials (file mode 0600); rule from AGENTS.md ("No secret in the log") and NeoTech/agent-swarm#11 (Research 3/7, 5/7).
+//! The token and the admin secret from ~/.coor/credentials (file mode 0600); rule from AGENTS.md ("No secret in the log") and NeoTech/agent-swarm#11 (Research 3/7, 5/7).
 
 use std::fmt;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -50,6 +50,7 @@ impl fmt::Debug for Token {
 #[derive(Deserialize)]
 struct CredentialsFile {
     token: Option<String>,
+    admin_secret: Option<String>,
 }
 
 #[cfg(unix)]
@@ -73,9 +74,8 @@ fn check_mode(_path: &Path, _meta: &std::fs::Metadata) -> Result<(), CoorError> 
     Ok(())
 }
 
-/// Read the token from `<home>/credentials`. The file has one line:
-/// `token = "<value>"`. No error text holds a part of the file content.
-pub fn load(home: &Path) -> Result<Token, CoorError> {
+/// Read `<home>/credentials`. No error text holds a part of the file content.
+fn read(home: &Path) -> Result<(PathBuf, CredentialsFile), CoorError> {
     let path = home.join(CREDENTIALS_FILE);
     let file = std::fs::File::open(&path).map_err(|err| {
         if err.kind() == std::io::ErrorKind::NotFound {
@@ -100,25 +100,47 @@ pub fn load(home: &Path) -> Result<Token, CoorError> {
     let mut text = String::new();
     file.take(MAX_FILE_BYTES + 1)
         .read_to_string(&mut text)
-        .map_err(|err| {
-            CoorError::Config(format!("cannot read {}: {}", path.display(), err.kind()))
-        })?;
-    let invalid = || {
-        CoorError::Config(format!(
-            "{} is not valid: it must have the line token = \"...\" (visible ASCII, no space)",
-            path.display()
-        ))
-    };
+        .map_err(|err| CoorError::Config(format!("cannot read {}: {}", path.display(), err.kind())))?;
     if text.len() as u64 > MAX_FILE_BYTES {
-        return Err(invalid());
+        return Err(invalid(&path, "token"));
     }
     // The parser error can quote the file, so it is dropped here.
-    let parsed: CredentialsFile = toml::from_str(&text).map_err(|_| invalid())?;
+    let parsed: CredentialsFile = toml::from_str(&text).map_err(|_| invalid(&path, "token"))?;
+    Ok((path, parsed))
+}
+
+fn invalid(path: &Path, key: &str) -> CoorError {
+    CoorError::Config(format!(
+        "{} is not valid: it must have the line {key} = \"...\" (visible ASCII, no space)",
+        path.display()
+    ))
+}
+
+/// Read the token from `<home>/credentials`. The file has one line:
+/// `token = "<value>"`. No error text holds a part of the file content.
+pub fn load(home: &Path) -> Result<Token, CoorError> {
+    let (path, parsed) = read(home)?;
     parsed
         .token
         .as_deref()
         .and_then(Token::new)
-        .ok_or_else(invalid)
+        .ok_or_else(|| invalid(&path, "token"))
+}
+
+/// Read the credential of an admin for `coor token`: the line
+/// `admin_secret = "<value>"` (the admin secret of the broker), or, if the
+/// file has no such line, the token (it must have the role `admin`). The
+/// value is never an option of the command line and never in the environment.
+pub fn load_admin(home: &Path) -> Result<Token, CoorError> {
+    let (path, parsed) = read(home)?;
+    match (&parsed.admin_secret, &parsed.token) {
+        (Some(secret), _) => Token::new(secret).ok_or_else(|| invalid(&path, "admin_secret")),
+        (None, Some(token)) => Token::new(token).ok_or_else(|| invalid(&path, "token")),
+        (None, None) => Err(CoorError::Config(format!(
+            "{} has no admin_secret = \"...\" line and no token = \"...\" line; 'coor token' needs one of them",
+            path.display()
+        ))),
+    }
 }
 
 #[cfg(test)]
