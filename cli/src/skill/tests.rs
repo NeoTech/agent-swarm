@@ -14,9 +14,15 @@ fn temp_folder(name: &str) -> PathBuf {
     std::fs::canonicalize(&dir).unwrap()
 }
 
+/// The Windows error `ERROR_PRIVILEGE_NOT_HELD`: the account may not make a
+/// symbolic link (no Developer Mode and no administrator rights).
+#[cfg(windows)]
+const PRIVILEGE_NOT_HELD: i32 = 1314;
+
 /// Make a symbolic link. Unix must make it. Windows makes it only with
-/// Developer Mode or administrator rights: without them the test is skipped
-/// with a line on stderr, and `false` comes back.
+/// Developer Mode or administrator rights: when the system refuses for that
+/// reason, the test is skipped with a line on stderr, and `false` comes back.
+/// Each other error fails the test.
 fn link(to: &Path, at: &Path) -> bool {
     #[cfg(unix)]
     let made = std::os::unix::fs::symlink(to, at);
@@ -30,12 +36,27 @@ fn link(to: &Path, at: &Path) -> bool {
     let made: std::io::Result<()> = Err(std::io::ErrorKind::Unsupported.into());
     match made {
         Ok(()) => true,
-        Err(err) if cfg!(unix) => panic!("cannot make a symbolic link: {err}"),
-        Err(err) => {
-            eprintln!("SKIPPED: this system does not permit a symbolic link here ({err})");
+        #[cfg(windows)]
+        Err(err) if err.raw_os_error() == Some(PRIVILEGE_NOT_HELD) => {
+            eprintln!("SKIPPED: this account may not make a symbolic link (no Developer Mode, no administrator rights): {err}");
             false
         }
+        Err(err) => panic!("cannot make a symbolic link {} -> {}: {err}", at.display(), to.display()),
     }
+}
+
+/// Make a directory junction. Windows makes a junction without special rights.
+#[cfg(windows)]
+fn junction(to: &Path, at: &Path) {
+    let out = std::process::Command::new("cmd")
+        .arg("/C")
+        .arg("mklink")
+        .arg("/J")
+        .arg(at)
+        .arg(to)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "mklink /J failed: {}", String::from_utf8_lossy(&out.stderr));
 }
 
 fn entries(dir: &Path) -> usize {
@@ -146,6 +167,42 @@ fn install_refuses_a_linked_folder_that_leaves_the_current_folder() {
     assert!(link(&outside, &repo3.join("gone")));
     assert_eq!(install_in(&repo3, Path::new("gone/coor"), true).unwrap_err().exit_code(), 2);
     assert!(!outside.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A junction is the Windows link that needs no special rights. The guard
+/// treats it as a symbolic link.
+#[cfg(windows)]
+#[test]
+fn install_refuses_a_junction_that_leaves_the_current_folder() {
+    let dir = temp_folder("junction");
+    let (repo, outside) = (dir.join("repo"), dir.join("outside"));
+    std::fs::create_dir_all(repo.join(".claude")).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    junction(&outside, &repo.join(".claude").join("skills"));
+    for folder in [PathBuf::from(DEFAULT_FOLDER), repo.join(DEFAULT_FOLDER)] {
+        let err = install_in(&repo, &folder, true).unwrap_err();
+        assert_eq!(err.exit_code(), 2, "{err}");
+        assert!(err.to_string().contains("symbolic link"), "{err}");
+    }
+    // An absolute path that is not below the current folder.
+    let err = install_in(&outside, &repo.join(DEFAULT_FOLDER), true).unwrap_err();
+    assert_eq!(err.exit_code(), 2, "{err}");
+    assert_eq!(entries(&outside), 0, "nothing is made in the outside folder");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An absolute path below no link passes, from a different current folder.
+/// On Windows the path starts with a drive prefix; that part is not a link.
+#[test]
+fn install_permits_an_absolute_path_with_no_link() {
+    let dir = temp_folder("absolute");
+    let (here, there) = (dir.join("here"), dir.join("there"));
+    std::fs::create_dir_all(&here).unwrap();
+    std::fs::create_dir_all(&there).unwrap();
+    let folder = there.join("coor");
+    assert!(matches!(install_in(&here, &folder, false).unwrap(), Installed::Written(_)));
+    assert_eq!(std::fs::read_to_string(folder.join(FILE_NAME)).unwrap(), skill_text());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
