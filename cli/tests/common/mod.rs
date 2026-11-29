@@ -38,6 +38,7 @@ fn unique() -> String {
 #[derive(Default)]
 pub struct State {
     pub token: String,
+    pub health_protocol: AtomicU64,
     pub log: Mutex<Vec<Value>>,
     pub nonces: Mutex<HashMap<String, u64>>,
     /// The body of each POST, also of a retry.
@@ -99,6 +100,7 @@ impl Broker {
         let addr = listener.local_addr().unwrap();
         let state = Arc::new(State {
             token,
+            health_protocol: AtomicU64::new(1),
             first_kept: AtomicU64::new(1),
             ..State::default()
         });
@@ -270,6 +272,15 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     if stream.read_exact(&mut body).is_err() {
         return;
     }
+    if path == "/health" && method == "GET" && !headers.contains_key("authorization") {
+        return answer(
+            &mut stream,
+            200,
+            &json!({
+                "ok": true, "service": "coor", "protocol": state.health_protocol.load(Ordering::SeqCst),
+            }),
+        );
+    }
     if !authorized {
         return answer(
             &mut stream,
@@ -278,6 +289,9 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
         );
     }
     let rest = path.strip_prefix(base.as_str()).unwrap_or("");
+    if rest == "/identity" && method == "GET" {
+        return answer(&mut stream, 200, &json!({"role": "worker"}));
+    }
     if rest.starts_with("/tokens") {
         let (status, value) = tokens::handle(state, method, rest, &body);
         return answer(&mut stream, status, &value);

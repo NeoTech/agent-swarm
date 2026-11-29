@@ -62,6 +62,9 @@ export class Channel implements DurableObject {
       if (url.pathname === "/send" && request.method === "POST") {
         return await this.send(command, caller, now);
       }
+      if (url.pathname === "/identity" && request.method === "GET") {
+        return Response.json({ role: caller.role }, { headers: { "Cache-Control": "no-store" } });
+      }
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
         if (!query.ok) return refusalResponse(query.refusal);

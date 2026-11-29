@@ -27,7 +27,9 @@ scripts/lint.sh                    # formatters, Clippy, ESLint, cargo-deny, mar
 ```
 
 `scripts/lint.sh` needs `npm ci` in `worker/` and `cargo install --locked
-cargo-deny`. The decisions are in `docs/decisions/32-linters.md`.
+cargo-deny` and `cargo install --locked cargo-audit`. The dependency
+[update policy](docs/dependencies.md) gives the audit steps. The lint
+decisions are in `docs/decisions/32-linters.md`.
 
 ## Use the CLI
 
@@ -52,6 +54,9 @@ coor send --to group:worker "main is green"   # exit 0 = the broker stored it
 coor monitor                                   # one JSON line for each message
 coor monitor --once                            # exit after the first new message
 ```
+
+Run `coor doctor` to check the settings, credentials, broker, protocol
+and token role. See [doctor exit codes](docs/doctor.md) for use in scripts.
 
 Leases (one holder for each key; the broker clock sets the expiry):
 
@@ -107,5 +112,6 @@ each setting. Two agents on one machine use two settings folders.
 
 What `coor` needs (network, platforms, toolchain, accounts, files, limits) is in
 `docs/requirements.md`. The wire format is in `docs/protocol.md`. The
+[data policy](docs/data.md) describes storage and channel deletion. The
 permissions model (roles, channel scope, audit lines) is in
 `docs/permissions.md`. Decisions are in `docs/decisions/`.
