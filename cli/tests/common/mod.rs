@@ -5,6 +5,9 @@ pub mod leases;
 pub mod run;
 pub mod tokens;
 
+#[allow(unused_imports)]
+pub use run::{wait_for, write_credentials};
+
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -158,27 +161,6 @@ impl Broker {
         .unwrap();
         write_credentials(&home, &format!("token = \"{}\"\n", self.token()), 0o600);
         home
-    }
-}
-
-pub fn write_credentials(home: &std::path::Path, text: &str, mode: u32) {
-    let path = home.join("credentials");
-    std::fs::write(&path, text).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
-    }
-    #[cfg(not(unix))]
-    let _ = mode;
-}
-
-/// Wait until `done` is true. Panics after 10 seconds.
-pub fn wait_for(what: &str, done: impl Fn() -> bool) {
-    let start = Instant::now();
-    while !done() {
-        assert!(start.elapsed() < Duration::from_secs(10), "timeout: {what}");
-        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
