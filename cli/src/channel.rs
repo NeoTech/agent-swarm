@@ -108,4 +108,29 @@ mod tests {
         let long_repo = format!("o/{}", "r".repeat(MAX_REPO_LEN + 1));
         assert_eq!(Channel::parse(&long_repo), Err(ChannelError::BadRepo));
     }
+
+    /// The vectors that the Worker tests also read, so the two rules stay the same.
+    const SHARED_VECTORS: &str = include_str!("../../schema/channel-names.txt");
+
+    #[test]
+    fn agrees_with_shared_vectors() {
+        let mut count = 0;
+        for line in SHARED_VECTORS.lines() {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let fields: Vec<&str> = line.split(' ').collect();
+            match fields.as_slice() {
+                ["ok", name, key] => {
+                    let c = Channel::parse(name).unwrap_or_else(|e| panic!("{name}: {e}"));
+                    assert_eq!(c.as_str(), *name);
+                    assert_eq!(&c.key(), key, "{name}");
+                }
+                ["bad", name] => assert!(Channel::parse(name).is_err(), "{name}"),
+                _ => panic!("bad vector line: {line}"),
+            }
+            count += 1;
+        }
+        assert!(count >= 20, "the vector file is not empty");
+    }
 }

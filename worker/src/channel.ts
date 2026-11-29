@@ -27,3 +27,14 @@ export function parseChannel(owner: string, repo: string): ChannelResult {
   const display = `${owner}/${repo}`;
   return { ok: true, display, key: display.toLowerCase() };
 }
+
+/** Validate a full `owner/repo` name. There must be exactly one `/`. */
+export function parseChannelName(name: string): ChannelResult {
+  const parts = name.split("/");
+  const owner = parts[0];
+  const repo = parts[1];
+  if (parts.length !== 2 || owner === undefined || repo === undefined) {
+    return { ok: false, error: "channel must have the form owner/repo" };
+  }
+  return parseChannel(owner, repo);
+}
