@@ -1,0 +1,195 @@
+// Channel message log on SQLite: sequence numbers, the nonce retry key, replay and 14-day retention by docs/protocol.md (sections 5 and 6); Cloudflare Durable Objects SQLite storage API docs.
+
+import { type Envelope, PROTOCOL_VERSION, RETENTION_MS } from "./protocol.js";
+
+type SqlValue = string | number | null;
+
+/** The part of the Durable Object storage that the log uses. A test can give a different SQLite. */
+export interface LogStorage {
+  sql: { exec(query: string, ...bindings: SqlValue[]): { toArray(): Record<string, unknown>[] } };
+  transactionSync<T>(closure: () => T): T;
+}
+
+export interface AppendInput {
+  /** The channel name as the caller wrote it. The log keeps the first one. */
+  channel: string;
+  from: string;
+  to: string;
+  body: string;
+  nonce: string | null;
+}
+
+export interface AppendResult {
+  message: Envelope;
+  /** False when the (from, nonce) pair was already in the log and nothing was stored. */
+  created: boolean;
+}
+
+export interface ReplayResult {
+  messages: Envelope[];
+  /** The seq of the oldest kept message, or the next seq if the log keeps none. */
+  first_seq: number;
+  /** The seq of the newest accepted message, or 0. */
+  last_seq: number;
+  gap?: { from: number; to: number };
+}
+
+function numberOf(row: Record<string, unknown> | undefined, key: string): number {
+  const value = row?.[key];
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+    throw new Error(`log storage: column ${key} is not a whole number`);
+  }
+  return value;
+}
+
+function stringOf(row: Record<string, unknown>, key: string): string {
+  const value = row[key];
+  if (typeof value !== "string") {
+    throw new Error(`log storage: column ${key} is not text`);
+  }
+  return value;
+}
+
+export class MessageLog {
+  constructor(private readonly storage: LogStorage) {
+    const sql = storage.sql;
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY, ts_ms INTEGER NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, body TEXT NOT NULL, nonce TEXT)",
+    );
+    sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS messages_nonce ON messages (sender, nonce) WHERE nonce IS NOT NULL");
+    sql.exec("CREATE INDEX IF NOT EXISTS messages_ts ON messages (ts_ms)");
+    sql.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, num INTEGER NOT NULL DEFAULT 0, txt TEXT)");
+  }
+
+  private metaNum(key: string): number {
+    const row = this.storage.sql.exec("SELECT num FROM meta WHERE key = ?", key).toArray()[0];
+    return row === undefined ? 0 : numberOf(row, "num");
+  }
+
+  private setMetaNum(key: string, value: number): void {
+    this.storage.sql.exec(
+      "INSERT INTO meta (key, num) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET num = excluded.num",
+      key,
+      value,
+    );
+  }
+
+  /** The channel name as the first sender wrote it, or null before the first message. */
+  channelName(): string | null {
+    const row = this.storage.sql.exec("SELECT txt FROM meta WHERE key = 'channel'").toArray()[0];
+    return row === undefined ? null : stringOf(row, "txt");
+  }
+
+  private envelope(row: Record<string, unknown>, channel: string): Envelope {
+    const message: Envelope = {
+      v: PROTOCOL_VERSION,
+      seq: numberOf(row, "seq"),
+      ts: new Date(numberOf(row, "ts_ms")).toISOString(),
+      channel,
+      from: stringOf(row, "sender"),
+      to: stringOf(row, "recipient"),
+      kind: "msg",
+      body: stringOf(row, "body"),
+    };
+    const nonce = row["nonce"];
+    if (typeof nonce === "string") message.nonce = nonce;
+    return message;
+  }
+
+  /** The broker time of the oldest kept message, or null. */
+  oldestTs(): number | null {
+    const row = this.storage.sql.exec("SELECT ts_ms FROM messages ORDER BY seq LIMIT 1").toArray()[0];
+    return row === undefined ? null : numberOf(row, "ts_ms");
+  }
+
+  /** Delete each message older than the retention time. Returns the count of deleted messages. */
+  purge(now: number): number {
+    const cutoff = now - RETENTION_MS;
+    const oldest = this.oldestTs();
+    if (oldest === null || oldest >= cutoff) return 0;
+    return this.storage.transactionSync(() => {
+      const sql = this.storage.sql;
+      const rows = sql.exec("SELECT COUNT(*) AS n, MAX(seq) AS top FROM messages WHERE ts_ms < ?", cutoff).toArray();
+      const count = numberOf(rows[0], "n");
+      if (count === 0) return 0;
+      const top = numberOf(rows[0], "top");
+      // The times in the log never go down, so the old messages are one prefix of the sequence.
+      sql.exec("DELETE FROM messages WHERE seq <= ?", top);
+      this.setMetaNum("purged_through", Math.max(top, this.metaNum("purged_through")));
+      return count;
+    });
+  }
+
+  /**
+   * Store one message and give it the next sequence number. The write is one
+   * transaction: the message and the counter change together or not at all.
+   */
+  append(input: AppendInput, now: number): AppendResult {
+    this.purge(now);
+    return this.storage.transactionSync(() => {
+      const sql = this.storage.sql;
+      let channel = this.channelName();
+      if (input.nonce !== null) {
+        const rows = sql.exec("SELECT * FROM messages WHERE sender = ? AND nonce = ?", input.from, input.nonce).toArray();
+        if (rows[0] !== undefined) {
+          return { message: this.envelope(rows[0], channel ?? input.channel), created: false };
+        }
+      }
+      if (channel === null) {
+        channel = input.channel;
+        sql.exec("INSERT INTO meta (key, txt) VALUES ('channel', ?)", channel);
+      }
+      const last = this.metaNum("last_seq");
+      if (last >= Number.MAX_SAFE_INTEGER - 1) {
+        throw new Error("log storage: the sequence is at its limit");
+      }
+      const seq = last + 1;
+      // A broker clock that goes back must not put a new message before an old one.
+      const ts = Math.max(now, this.metaNum("last_ts"));
+      sql.exec(
+        "INSERT INTO messages (seq, ts_ms, sender, recipient, body, nonce) VALUES (?, ?, ?, ?, ?, ?)",
+        seq,
+        ts,
+        input.from,
+        input.to,
+        input.body,
+        input.nonce,
+      );
+      this.setMetaNum("last_seq", seq);
+      this.setMetaNum("last_ts", ts);
+      const message: Envelope = {
+        v: PROTOCOL_VERSION,
+        seq,
+        ts: new Date(ts).toISOString(),
+        channel,
+        from: input.from,
+        to: input.to,
+        kind: "msg",
+        body: input.body,
+      };
+      if (input.nonce !== null) message.nonce = input.nonce;
+      return { message, created: true };
+    });
+  }
+
+  /** The count of kept messages with a seq larger than `after`. */
+  countAfter(after: number): number {
+    const rows = this.storage.sql.exec("SELECT COUNT(*) AS n FROM messages WHERE seq > ?", after).toArray();
+    return numberOf(rows[0], "n");
+  }
+
+  /** The kept messages with a seq larger than `after`, in order, at most `limit`. */
+  replay(after: number, limit: number, now: number): ReplayResult {
+    this.purge(now);
+    const channel = this.channelName() ?? "";
+    const rows = this.storage.sql.exec("SELECT * FROM messages WHERE seq > ? ORDER BY seq LIMIT ?", after, limit).toArray();
+    const purged = this.metaNum("purged_through");
+    const result: ReplayResult = {
+      messages: rows.map((row) => this.envelope(row, channel)),
+      first_seq: purged + 1,
+      last_seq: this.metaNum("last_seq"),
+    };
+    if (after < purged) result.gap = { from: after + 1, to: purged };
+    return result;
+  }
+}

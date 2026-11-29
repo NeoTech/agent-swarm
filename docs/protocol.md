@@ -92,8 +92,11 @@ of stdout.
 - A client sends only `to`, `kind`, `body` and `nonce`. A client can send
   only `kind: "msg"`. The broker refuses a client value for a broker field
   (HTTP 400, `bad_request`). The broker writes `lease` and `event` messages.
-- The broker refuses a body that is not valid UTF-8, that has a NUL
-  character, or that is longer than 8192 bytes (HTTP 413, `too_large`).
+- The broker refuses a body that is longer than 8192 bytes (HTTP 413,
+  `too_large`). It refuses a body that is not valid UTF-8 or that has a NUL
+  character (HTTP 400, `bad_request`). A lone surrogate in a JSON string
+  (`"\ud800"`) is not valid UTF-8.
+- A send request must have `Content-Type: application/json`.
 - An unknown field in a request is refused (HTTP 400, `bad_request`). A
   reader ignores an unknown field in a message of the same version.
 
@@ -119,9 +122,32 @@ Example:
   `{"messages": [...], "first_seq": <oldest kept>, "last_seq": <newest>}`.
   If messages after `after` were deleted, the answer also has
   `"gap": {"from": <first deleted>, "to": <last deleted>}`.
+  - `first_seq` is the `seq` of the oldest kept message. If the log keeps no
+    message, it is the next `seq` (`last_seq` + 1). `last_seq` is 0 before
+    the first message.
+  - `after` and `limit` are the only query parameters. The broker refuses
+    each other parameter (HTTP 400), so a token cannot be in a URL.
 - **Stream.** The client opens `.../stream` and then sends
   `{"op": "subscribe", "after": <seq>}`. The broker sends each kept message
   after that `seq`, then each new message, in `seq` order.
+  - A frame of the broker is one JSON object in a text frame. A frame
+    without `op` is a message envelope (section 4). A frame with `op` is a
+    control frame.
+  - The broker answers a good subscribe with
+    `{"op": "subscribed", "after": <seq>, "first_seq": <n>, "last_seq": <n>}`
+    before the first message. This frame has `gap` as the replay answer has.
+  - The broker answers a bad frame with
+    `{"op": "error", "error": {"code": "<code>", "message": "<text>"}}`. The
+    codes are those of section 11. The socket stays open.
+  - A reader gets no message before its subscribe.
+  - If more than 1000 kept messages are after `after`, the broker refuses
+    the subscribe with the code `too_large`. The reader then gets pages with
+    the replay and subscribes again from its new cursor.
+  - If `after` is larger than `last_seq`, the broker refuses the subscribe
+    with the code `bad_request`. A reader with such a cursor would drop each
+    new message.
+  - A client frame is JSON text of at most 16384 bytes. A binary frame is
+    refused.
 - **Cursor.** `coor monitor` keeps the last `seq` that it printed in
   `~/.coor/cursor-<owner>-<repo>`. It writes the cursor after it prints the
   line. After a restart or a reconnect it subscribes with `after` = cursor.
@@ -142,7 +168,9 @@ that message.
 
 - The broker keeps the pair (`from`, `nonce`) for each message in the log.
 - A send with a pair that is already in the log stores nothing. The answer is
-  `200` with the stored message and its first `seq`.
+  `200` with the stored message and its first `seq`. The broker does not
+  compare the bodies: the stored message is the answer.
+- When retention deletes a message (section 5), the broker forgets its pair.
 - A send without `nonce` is accepted. Then a retry can give a second message.
 
 ## 7. Leases
@@ -228,6 +256,8 @@ NeoTech/Camcraft. It is visible on all machines.
 | message body | 8192 bytes of UTF-8 |
 | request body | 16384 bytes |
 | replay page | 500 messages |
+| backlog of one stream subscribe | 1000 messages |
+| WebSocket frame from a client | 16384 bytes |
 | modules on one lease | 32 |
 | log retention | 14 days |
 | send rate | set by issue #6 for each token; HTTP 429 above it |
@@ -245,6 +275,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 403 | `forbidden` | the token role does not permit the request |
 | 403 | `not_holder` | release of a lease that a different agent holds |
 | 404 | `not_found` | unknown route or lease |
+| 405 | `method_not_allowed` | the route does not take this HTTP method |
 | 409 | `lease_held` | a different agent holds the key |
 | 413 | `too_large` | a limit of section 10 |
 | 426 | `upgrade_required` | `.../stream` without a WebSocket upgrade |
