@@ -29,7 +29,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     }
 
     let settings = settings::load(&flags, env)?;
-    let token = credentials::load(&settings.home)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel)?;
     let health = http::health(&settings.endpoint)?;
     if health["ok"].as_bool() != Some(true) || health["service"].as_str() != Some("coor") {
         return Err(CoorError::Protocol(
@@ -52,7 +52,9 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     let identity =
         http::Client::new(&settings.endpoint, &settings.channel, &token).get_json("identity")?;
     let role = match identity["role"].as_str() {
-        Some(role @ ("reader" | "sender" | "worker" | "coordinator" | "admin")) => role,
+        Some(
+            role @ ("reader" | "sender" | "worker" | "coordinator" | "admin" | "channel-admin"),
+        ) => role,
         _ => {
             return Err(CoorError::Protocol(
                 "the identity response has no valid token role".into(),

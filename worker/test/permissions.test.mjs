@@ -178,7 +178,7 @@ test("row 7, the tokens and the kill switch: only an admin issues, lists and rev
     const start = `coor: audit {"who":"${who}","what":"${what}","target":"${target}","why":"${why}","when":"`;
     const at = lines.indexOf(start);
     assert.ok(at >= 0, what);
-    assert.match(lines.slice(at + start.length, at + start.length + 26), /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"\}$/, `${what}: the time of the broker`);
+    assert.match(lines.slice(at + start.length, at + start.length + 24), /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/, `${what}: the time of the broker`);
   }
   for (const role of ROLES) assert.ok(!lines.includes(tokens[role].token.split(".")[2]), "no token is in an audit line");
 });

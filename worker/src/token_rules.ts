@@ -3,13 +3,19 @@
 import { MAX_BODY_BYTES, type Result, refuse } from "./protocol.js";
 import { isAgentId, isWellFormed } from "./validate.js";
 
-/** The roles, from the least to the most permission. Each role has the permissions of the roles before it. */
-export const ROLES = ["reader", "sender", "worker", "coordinator", "admin"] as const;
+/** The agent roles inherit permissions in this order. */
+const AGENT_ROLES = ["reader", "sender", "worker", "coordinator", "admin"] as const;
+export const ROLES = [...AGENT_ROLES, "channel-admin"] as const;
 export type Role = (typeof ROLES)[number];
 
-/** What a request does. Each action has the lowest role that can do it. */
-export type Action = "read" | "send" | "lease" | "force_release" | "admin";
-const NEEDS: Record<Action, Role> = {
+/**
+ * What a request does. Each action has the lowest role that can do it.
+ * `identify` (the identity route) tells the caller its own role, so each role
+ * has it, also `channel-admin`.
+ */
+export type Action = "identify" | "read" | "send" | "lease" | "force_release" | "admin";
+const NEEDS: Record<Action, (typeof AGENT_ROLES)[number]> = {
+  identify: "reader",
   read: "reader",
   send: "sender",
   lease: "worker",
@@ -23,7 +29,8 @@ export function isRole(value: unknown): value is Role {
 
 /** True if a caller with `role` can do `action`. */
 export function permits(role: Role, action: Action): boolean {
-  return ROLES.indexOf(role) >= ROLES.indexOf(NEEDS[action]);
+  if (role === "channel-admin") return action === "admin" || action === "identify";
+  return AGENT_ROLES.indexOf(role) >= AGENT_ROLES.indexOf(NEEDS[action]);
 }
 
 /** The limits of one token (NeoTech/agent-swarm#19, item 4). */

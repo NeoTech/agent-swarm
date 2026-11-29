@@ -7,6 +7,7 @@ pub mod install;
 pub mod leases;
 pub mod next;
 pub mod next_fixtures;
+mod replay;
 pub mod run;
 mod stream;
 pub mod tokens;
@@ -38,6 +39,8 @@ fn unique() -> String {
 #[derive(Default)]
 pub struct State {
     pub token: String,
+    channel: &'static str,
+    other_channels: Mutex<HashMap<&'static str, Arc<State>>>,
     pub health_protocol: AtomicU64,
     pub log: Mutex<Vec<Value>>,
     pub nonces: Mutex<HashMap<String, u64>>,
@@ -96,10 +99,15 @@ impl Broker {
     }
 
     pub fn start_at(addr: SocketAddr, token: String) -> Broker {
+        Self::start_channel(addr, token, CHANNEL)
+    }
+
+    fn start_channel(addr: SocketAddr, token: String, channel: &'static str) -> Broker {
         let listener = TcpListener::bind(addr).unwrap();
         let addr = listener.local_addr().unwrap();
         let state = Arc::new(State {
             token,
+            channel,
             health_protocol: AtomicU64::new(1),
             first_kept: AtomicU64::new(1),
             ..State::default()
@@ -117,6 +125,20 @@ impl Broker {
             }
         });
         Broker { addr, state }
+    }
+
+    pub fn add_channel(&self, channel: &'static str) -> Broker {
+        let other = Self::start_channel(
+            "127.0.0.1:0".parse().unwrap(),
+            format!("test-token-{}", unique()),
+            channel,
+        );
+        self.state
+            .other_channels
+            .lock()
+            .unwrap()
+            .insert(channel, other.state.clone());
+        other
     }
 
     pub fn url(&self) -> String {
@@ -193,7 +215,7 @@ fn store(state: &State, mut value: Value) -> u64 {
     value["v"] = json!(1);
     value["seq"] = json!(seq);
     value["ts"] = json!("2026-11-29T10:15:02.120Z");
-    value["channel"] = json!(CHANNEL);
+    value["channel"] = json!(state.channel);
     log.push(value);
     seq
 }
@@ -237,14 +259,24 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
         .filter_map(|l| l.split_once(':'))
         .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
         .collect();
+    let mut parts = request_line.split(' ');
+    let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let routed = state
+        .other_channels
+        .lock()
+        .unwrap()
+        .iter()
+        .find_map(|(channel, target)| {
+            path.strip_prefix(&format!("/v1/channels/{channel}/"))
+                .map(|_| target.clone())
+        });
+    let state = routed.as_ref().unwrap_or(state);
     state
         .request_lines
         .lock()
         .unwrap()
         .push(request_line.clone());
-    let mut parts = request_line.split(' ');
-    let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-    let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let bearer = headers
         .get("authorization")
         .and_then(|v| v.strip_prefix("Bearer "))
@@ -255,7 +287,7 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
         state.agents.lock().unwrap().get(bearer).cloned()
     };
     let authorized = caller.is_some();
-    let base = format!("/v1/channels/{CHANNEL}");
+    let base = format!("/v1/channels/{}", state.channel);
 
     if path == format!("{base}/stream") && headers.contains_key("upgrade") {
         return stream::serve_stream(stream, state, authorized);
@@ -339,35 +371,7 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
             let stored = state.log.lock().unwrap()[seq as usize - 1].clone();
             answer(&mut stream, status, &stored);
         }
-        "GET" => {
-            let param = |key: &str| {
-                query
-                    .split('&')
-                    .filter_map(|p| p.split_once('='))
-                    .find(|(k, _)| *k == key)
-                    .and_then(|(_, v)| v.parse::<u64>().ok())
-            };
-            let after = param("after").unwrap_or(0);
-            let limit = param("limit").unwrap_or(100) as usize;
-            let first_kept = state.first_kept.load(Ordering::SeqCst);
-            let log = state.log.lock().unwrap();
-            let messages: Vec<Value> = log
-                .iter()
-                .filter(|m| {
-                    m["seq"]
-                        .as_u64()
-                        .is_some_and(|s| s > after && s >= first_kept)
-                })
-                .take(limit)
-                .cloned()
-                .collect();
-            let mut page =
-                json!({"messages": messages, "first_seq": first_kept, "last_seq": log.len()});
-            if after + 1 < first_kept {
-                page["gap"] = json!({"from": after + 1, "to": first_kept - 1});
-            }
-            answer(&mut stream, 200, &page);
-        }
+        "GET" => answer(&mut stream, 200, &replay::page(state, query)),
         _ => answer(&mut stream, 404, &error_body("not_found", "unknown route")),
     }
 }

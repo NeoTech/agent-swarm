@@ -36,7 +36,7 @@ connect. Run it from a network with direct access.
 
 ## Steps 1 and 2: set up the deploy credential
 
-Follow the [Cloudflare admin guide](admin-guide.md) to create a bootstrap
+Follow the [Cloudflare admin guide](admin-guide.md#set-up-cloudflare) to create a bootstrap
 token and run `coor admin cloudflare init`. Use the same settings folder
 for the admin commands and `coor install`.
 

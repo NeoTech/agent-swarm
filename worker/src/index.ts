@@ -165,7 +165,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     return stub.fetch(`${OBJECT_ORIGIN}/identity`, { headers: authHeader(credential) });
   }
   if (resource === "tokens") {
-    return tokenRoutes(request, url, stub, credential, parts.slice(2));
+    return tokenRoutes(request, url, stub, channel.key, credential, parts.slice(2));
   }
   if (resource === "leases" || (resource === "heartbeat" && parts.length === 3)) {
     return leases(request, url, stub, channel.display, credential, parts.slice(2));

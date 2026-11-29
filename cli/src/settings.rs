@@ -1,5 +1,6 @@
 //! Settings from ~/.coor/config.toml with flag and environment overrides; layout from NeoTech/agent-swarm#11 (Research 3/7), TOML v1.0 syntax.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -48,6 +49,7 @@ pub struct Settings {
 struct ConfigFile {
     worker_url: Option<String>,
     channel: Option<String>,
+    channels: Option<Vec<String>>,
     agent_id: Option<String>,
     #[serde(default)]
     groups: Vec<String>,
@@ -101,24 +103,90 @@ pub fn load(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Settings, CoorError> {
     let home = home_dir(flags, env)?;
+    let file = read_config(&home.join(CONFIG_FILE))?;
+    let channel = choose_channel(flags, env, file.channel.as_deref());
+    resolve(home, flags, env, file, channel.as_deref())
+}
+
+/// Resolve monitor channels in flag, environment, or file order.
+pub fn load_monitors(
+    flags: &Overrides,
+    channels: &[String],
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Vec<Settings>, CoorError> {
+    let home = home_dir(flags, env)?;
+    let mut file = read_config(&home.join(CONFIG_FILE))?;
+    let names = if !channels.is_empty() {
+        channels.to_vec()
+    } else if let Some(channel) = choose_channel(flags, env, None) {
+        return resolve(home, flags, env, file, Some(&channel)).map(|settings| vec![settings]);
+    } else if let Some(channels) = file.channels.take() {
+        channels
+    } else {
+        let channel = file.channel.clone();
+        return resolve(home, flags, env, file, channel.as_deref()).map(|settings| vec![settings]);
+    };
+    let (channel, rest) = names.split_first().ok_or_else(|| {
+        CoorError::Config("the channels list must have at least one channel".into())
+    })?;
+    let first = resolve(home, flags, env, file, Some(channel))?;
+    let mut seen = HashSet::from([first.channel.key()]);
+    let mut settings = vec![first.clone()];
+    for name in rest {
+        let channel = parse_channel(name)?;
+        if !seen.insert(channel.key()) {
+            return Err(CoorError::Config(format!(
+                "repeated channel {}",
+                channel.as_str()
+            )));
+        }
+        settings.push(Settings {
+            channel,
+            ..first.clone()
+        });
+    }
+    Ok(settings)
+}
+
+fn choose_channel(
+    flags: &Overrides,
+    env: &dyn Fn(&str) -> Option<String>,
+    file: Option<&str>,
+) -> Option<String> {
+    flags
+        .channel
+        .clone()
+        .or_else(|| env(ENV_CHANNEL))
+        .or_else(|| file.map(str::to_owned))
+}
+
+fn parse_channel(name: &str) -> Result<Channel, CoorError> {
+    Channel::parse(name).map_err(|err| CoorError::Config(format!("bad channel: {err}")))
+}
+
+fn missing(home: &Path, key: &str, var: &str, flag: &str) -> CoorError {
+    CoorError::Config(format!(
+        "no {key}: set it in {}, in {var} or with {flag}",
+        home.join(CONFIG_FILE).display()
+    ))
+}
+
+fn resolve(
+    home: PathBuf,
+    flags: &Overrides,
+    env: &dyn Fn(&str) -> Option<String>,
+    file: ConfigFile,
+    channel: Option<&str>,
+) -> Result<Settings, CoorError> {
     let path = home.join(CONFIG_FILE);
-    let file = read_config(&path)?;
     let pick = |flag: &Option<String>, var: &str, from_file: Option<String>| {
         flag.clone()
             .or_else(|| env(var))
             .or(from_file)
             .filter(|v| !v.trim().is_empty())
     };
-    let missing = |key: &str, var: &str, flag: &str| {
-        CoorError::Config(format!(
-            "no {key}: set it in {}, in {var} or with {flag}",
-            path.display()
-        ))
-    };
     let worker_url = pick(&flags.worker_url, ENV_WORKER_URL, file.worker_url)
-        .ok_or_else(|| missing("worker_url", ENV_WORKER_URL, "--worker-url"))?;
-    let channel = pick(&flags.channel, ENV_CHANNEL, file.channel)
-        .ok_or_else(|| missing("channel", ENV_CHANNEL, "--channel"))?;
+        .ok_or_else(|| missing(&home, "worker_url", ENV_WORKER_URL, "--worker-url"))?;
     let agent_id = pick(&flags.agent_id, ENV_AGENT_ID, file.agent_id);
     if let Some(id) = &agent_id {
         if !message::is_agent_id(id) {
@@ -136,8 +204,10 @@ pub fn load(
         }
     }
     let endpoint = Endpoint::parse(&worker_url)?;
-    let channel =
-        Channel::parse(&channel).map_err(|err| CoorError::Config(format!("bad channel: {err}")))?;
+    let name = channel
+        .filter(|name| !name.trim().is_empty())
+        .ok_or_else(|| missing(&home, "channel", ENV_CHANNEL, "--channel"))?;
+    let channel = parse_channel(name)?;
     Ok(Settings {
         home,
         endpoint,
@@ -205,6 +275,42 @@ mod tests {
         assert_eq!(s.channel.as_str(), "flag/repo");
         assert_eq!(s.agent_id.as_deref(), Some("flag-agent"));
         assert_eq!(s.endpoint.host(), "flag.example.dev");
+    }
+
+    #[test]
+    fn monitor_channel_selection_keeps_writes_single_channel() {
+        let home = temp_home("multi");
+        std::fs::write(
+            home.join(CONFIG_FILE),
+            format!("{FILE}channels = [\"one/repo\", \"two/repo\"]\n"),
+        )
+        .unwrap();
+        let flags = Overrides::default();
+        let file = env_of(&[(ENV_HOME, home.to_str().unwrap())]);
+        let names: Vec<_> = load_monitors(&flags, &[], &file)
+            .unwrap()
+            .into_iter()
+            .map(|settings| settings.channel.as_str().to_owned())
+            .collect();
+        assert_eq!(names, ["one/repo", "two/repo"]);
+        assert_eq!(load(&flags, &file).unwrap().channel.as_str(), "file/repo");
+        let env = env_of(&[
+            (ENV_HOME, home.to_str().unwrap()),
+            (ENV_CHANNEL, "env/repo"),
+        ]);
+        assert_eq!(
+            load_monitors(&flags, &[], &env).unwrap()[0]
+                .channel
+                .as_str(),
+            "env/repo"
+        );
+        let explicit = load_monitors(&flags, &["flag/repo".into()], &env).unwrap();
+        assert_eq!(explicit.len(), 1);
+        assert_eq!(explicit[0].channel.as_str(), "flag/repo");
+        let duplicate =
+            load_monitors(&flags, &["one/repo".into(), "ONE/REPO".into()], &env).unwrap_err();
+        assert!(duplicate.to_string().contains("repeated channel"));
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

@@ -12,17 +12,18 @@ Three rules of this file wait for the maintainer. Section 7 lists them.
 
 A token has one role. The roles are in one line, from the least permission
 to the most: `reader`, `sender`, `worker`, `coordinator`, `admin`. Each role
-has the permissions of the roles before it.
+has the permissions of the roles before it. The separate role
+`channel-admin` uses the token routes only.
 
-| Operation | reader | sender | worker | coordinator | admin |
-| --- | --- | --- | --- | --- | --- |
-| 1. Monitor the channel (replay, stream, list the leases) | yes | yes | yes | yes | yes |
-| 2. Send a message | no | yes | yes | yes | yes |
-| 3. Take, renew or release its own lease | no | no | yes | yes | yes |
-| 4. `coor next` (take the next item) | no | no | yes | yes | yes |
-| 5. Take, renew or release its own review lock | no | no | yes | yes | yes |
-| 6. Release the lease or the review lock of a different agent (forced release) | no | no | no | yes, with a reason, logged | yes, logged |
-| 7. Issue, list or revoke tokens; the kill switch of the channel | no | no | no | no | yes |
+| Operation | reader | sender | worker | coordinator | admin | channel-admin |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1. Monitor the channel (replay, stream, list the leases) | yes | yes | yes | yes | yes | no |
+| 2. Send a message | no | yes | yes | yes | yes | no |
+| 3. Take, renew or release its own lease | no | no | yes | yes | yes | no |
+| 4. `coor next` (take the next item) | no | no | yes | yes | yes | no |
+| 5. Take, renew or release its own review lock | no | no | yes | yes | yes | no |
+| 6. Release the lease or the review lock of a different agent (forced release) | no | no | no | yes, with a reason, logged | yes, logged | no |
+| 7. Issue, list or revoke tokens; the kill switch of the channel | no | no | no | no | yes | yes |
 
 - A "no" is HTTP 403 with the code `forbidden`. The request changes nothing.
 - Row 6, `worker`: the answer is HTTP 403 with the code `not_holder`.
@@ -36,7 +37,7 @@ has the permissions of the roles before it.
   (`docs/protocol.md`, section 9).
 
 **The roles of #24 and the roles of the code.** #24 names four roles. The
-code has five (decision 6.2). The mapping is:
+original model has five agent roles (decision 6.2). The mapping is:
 
 | Role of #24 | Role of the code | Difference |
 | --- | --- | --- |
@@ -51,8 +52,9 @@ report but must not hold a lease, for example the agent of an outside
 contributor. In each row of the table, `sender` has the answer of `reader`,
 except row 2.
 
-**Tests.** One test for each row, with each of the five roles, allowed and
-refused. The names are the test names in `worker/test/permissions.test.mjs`.
+**Tests.** One test for each row, with each of the original five roles.
+`worker/test/channel_admin.test.mjs` checks channel administration.
+The table gives the test names in `worker/test/permissions.test.mjs`.
 
 | Row | Test |
 | --- | --- |
@@ -77,7 +79,19 @@ Other tests of the same rules:
 - A token is valid in one channel only: the channel that issued it. Each
   channel has its own token table. A token of one channel gets HTTP 401 in
   each other channel, for each route. It cannot read or write there.
-- An `admin` token can use the token routes of its channel only.
+- An `admin` token can manage tokens in its channel. A `channel-admin`
+  token can issue agent tokens, list tokens, revoke tokens and use the kill
+  switch in its channel. A broker admin can issue a `channel-admin` token
+  with the broker admin secret or an `admin` token for that channel.
+- Each role, also `channel-admin`, can read its own role on the identity
+  route (`docs/protocol.md`, section 1). `coor doctor` uses this route.
+- To add a team, issue its administrator a `channel-admin` token in the
+  team's channel. See [Add a team](admin-guide.md#add-a-team).
+- The broker admin controls the Worker and its storage. The broker host
+  can read all messages in all channels. Issue and PR references are
+  suitable for public repositories. Keep private data out of shared
+  brokers. For full separation, each team runs `coor install` in its own
+  account and sets `worker_url` to its own broker.
 - The admin secret (`COOR_ADMIN_SECRET`) is not an agent token. It opens the
   token routes and no other route: it cannot read, send or hold a lease. An
   agent session never has it. It is only in the Worker secret and in the
@@ -159,6 +173,8 @@ coor: audit {"who":"m5-coordinator (token 9f2c41d07a6be385)","what":"forced_rele
   characters. On the wire it is the query value `reason` of the release, or
   the field `reason` of a token request. In the CLI it is `--reason <text>`.
 - `when`: the time of the broker clock.
+- Token operations include `channel` and the affected `token_ids`. The
+  channel name is in lowercase.
 - No line holds a token or a secret. The broker refuses a reason that holds
   a text of the token form.
 

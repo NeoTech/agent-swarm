@@ -14,9 +14,8 @@ Usage: coor token issue <agent_id> --out <file> [--role <role>] [limits] [settin
        coor token revoke --all --confirm <owner/repo> [settings]
        (issue and revoke also take --reason <text>)
 
-Only an admin can use these commands. The credentials file of the admin has
-the line admin_secret = \"...\" (the admin secret of the broker), or a token
-with the role admin.
+Use the broker admin secret or a token with the role admin or channel-admin.
+A channel-admin manages agent tokens in its own channel.
 
   issue             make one token for an agent. The token goes only into
                     <file> (a new credentials file, mode 0600), never to the
@@ -24,7 +23,8 @@ with the role admin.
   --role <role>     reader (monitor only; the default), sender (and send),
                     worker (and leases), coordinator (and release the lease
                     of a different agent) or admin (and the tokens of the
-                    channel). Give the lowest role that the work needs.
+                    channel), or channel-admin (token routes only). Give the
+                    lowest role that the work needs.
   --reason <text>   why you issue or revoke; the audit line of the broker
                     log has it
   --ttl-days <n>    the token expires after n days (default 90, at most 365)
@@ -38,8 +38,15 @@ with the role admin.
                     --all: each token of the channel (the kill switch).
 ";
 
-/// The roles of docs/protocol.md (section 13), from the least permission.
-pub const ROLES: [&str; 5] = ["reader", "sender", "worker", "coordinator", "admin"];
+/// The roles of docs/protocol.md (section 13).
+pub const ROLES: [&str; 6] = [
+    "reader",
+    "sender",
+    "worker",
+    "coordinator",
+    "admin",
+    "channel-admin",
+];
 
 /// What `coor token revoke` ends.
 #[derive(Debug, Clone, PartialEq, Eq)]
