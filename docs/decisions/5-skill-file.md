@@ -2,7 +2,7 @@
 
 Issue: #5. Rules: #19 item 1 (message injection) and item 10, #20 section 2
 (agent behaviour while the broker is down). Command forms: `cli/src/args.rs`
-on `main`, and `cli/src/lease_args.rs` of PR #21 for `coor lease`.
+and `cli/src/lease_args.rs` on `main` (`coor lease` merged with PR #21).
 
 ## 5.1 Path of the skill file
 
@@ -23,6 +23,13 @@ on `main`, and `cli/src/lease_args.rs` of PR #21 for `coor lease`.
   the text that matches its own commands.
 - **Why**: no network call, no download and no second copy that can be
   different from the binary.
+- **Line ends**: `.gitattributes` keeps `*.md` at LF, and `skill_text()`
+  changes CRLF to LF. Thus a Windows checkout builds and installs the same
+  bytes. An installed copy that is different only by CRLF is "up to date".
+- **Open for the release work**: the `include_str!` path points out of the
+  crate folder (`../../skill/coor/SKILL.md`). `cargo package` and `cargo
+  publish` of `coor` cannot follow it. The crate has `publish = false` now.
+  Before a publish, copy the file into `cli/` in the build, or move it.
 - **Dropped**: a download from the repository at install time (network,
   and a text that can be newer than the binary).
 
@@ -30,25 +37,38 @@ on `main`, and `cli/src/lease_args.rs` of PR #21 for `coor lease`.
 
 - **Status**: proposed.
 - **Chosen**: the same text: no write, exit 0 ("up to date"). A different
-  text: exit 2 with one line, and no write. `--force` replaces it. A
-  symbolic link at the target is refused. The write uses a temporary file
-  and a rename.
+  text: exit 2 with one line, and no write. `--force` replaces it. The
+  write uses a temporary file and a rename. The temporary file is made with
+  `create_new`, so a file or link that is already at that name is not
+  followed.
+- **Links** (`cli/src/skill_guard.rs`), checked before a folder is made:
+  - A symbolic link at the target file is refused always.
+  - Each folder of the path below the current folder is checked. A link
+    that points out of the current folder is refused (exit 2). A link that
+    stays in the current folder is permitted.
+  - For an absolute `--path` that is not below the current folder, a link is
+    refused when it points out of the folder that holds the link. A system
+    link such as `/tmp` passes.
+  - A link that cannot be resolved is refused. A `..` after a folder name
+    is refused, because it can hide a link from the check.
+  - Limit: a link that a different process makes between the check and the
+    write is not seen. The guard is for a link that is already in the
+    repository. The file has no secret.
 - **Why**: in NeoTech/Camcraft, `.claude/skills/` is a process file. A
   silent overwrite can remove a reviewed local change. A link can point out
-  of the repository.
+  of the repository, at the file or at a parent folder.
 - **Dropped**: overwrite always; a `.bak` copy (one more file to clean).
 
 ## 5.4 Leases in the skill before PR #21 merges
 
-- **Status**: proposed - waits for the maintainer.
-- **Chosen**: the skill gives the `coor lease` forms of PR #21 (issue #7).
-  It tells the agent to run `coor lease --help` one time: exit code 3 (not
-  implemented) means "use only the GitHub claim rules".
-- **Why**: the leases are the main use of the skill. A skill without them
-  needs a second release of the text when #21 merges. The exit-code-3 rule
-  makes the text safe with a build that has no leases.
-- **Dropped**: no lease section until #21 merges. If the maintainer changes
-  the lease command forms in #21, this text must change with them.
+- **Status**: resolved. PR #21 (issue #7) merged into `main`, and the lease
+  command forms in the skill are the merged forms.
+- **Chosen**: the skill gives the `coor lease` forms. Exit code 3 ("not
+  implemented") stays only as a note for an old build from before #7: the
+  agent then installs a current `coor` and uses only the GitHub claim rules.
+- **Why**: the leases are the main use of the skill. The note makes the
+  text safe with an old build.
+- **Dropped**: no lease section until #21 merges (not necessary now).
 
 ## 5.5 Both checks before a new issue: lease free and no GitHub claim
 

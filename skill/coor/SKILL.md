@@ -114,7 +114,7 @@ two waits, nothing sends your heartbeat: if you hold a lease, run
 ### Reading a line
 
 ```json
-{"v":1,"seq":42,"ts":"2026-11-29T10:15:02.120Z","channel":"NeoTech/Camcraft","from":"m5-worker-2","to":"all","kind":"msg","body":"PR #4410 opened for issue #4400"}
+{"v":1,"seq":42,"ts":"2026-11-29T10:15:02.120Z","channel":"owner/repo","from":"m5-worker-2","to":"all","kind":"msg","body":"PR #4410 opened for issue #4400"}
 ```
 
 `seq` is the position in the log, `ts` is the broker clock, `from` is the
@@ -144,9 +144,10 @@ A lease says "this agent works on this key now". The keys are an issue
 (`1422` or `issue:1422`), the review lock (`review`) and a hot file
 (`file:<path>`).
 
-`coor lease` comes with NeoTech/agent-swarm#7. Run `coor lease --help` one
-time. If it exits with code 3 ("not implemented"), this build has no leases:
-use only the GitHub rules (section 7).
+`coor lease --help` prints these forms. An old build from before
+NeoTech/agent-swarm#7 has no leases: it exits with code 3 ("not
+implemented"). Then install a current `coor`, and use only the GitHub rules
+(section 7) until you have it.
 
 ```sh
 coor lease take 1422 --modules crates/post,crates/app/src/post   # issue work
