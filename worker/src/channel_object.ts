@@ -5,6 +5,7 @@ import { AUTH_HEADER } from "./forward.js";
 import { CLOSE_TOKEN_ENDED, Gate, actionOf } from "./gate.js";
 import { type DeskAnswer, LeaseDesk } from "./lease_desk.js";
 import { MessageLog } from "./log.js";
+import { parseNextBody } from "./next_rules.js";
 import { type Envelope, MAX_REPLAY_LIMIT, MAX_STREAM_BACKLOG, RETENTION_MS, type Refusal, errorResponse, refusalResponse } from "./protocol.js";
 import { type Caller, permits } from "./token_rules.js";
 import { TokenTable } from "./token_table.js";
@@ -76,6 +77,12 @@ export class Channel implements DurableObject {
     let answer: DeskAnswer | null = null;
     if (command === null) {
       console.error("coor: the Worker sent a bad lease command");
+    } else if (path === "/lease/next") {
+      // The Worker validated the request. A second parse here refuses a command of a different form.
+      const input = parseNextBody(JSON.stringify((value as Record<string, unknown>)["next"] ?? null));
+      // The holder is the agent of the token. The lease limit of the token applies as for a take.
+      if (input.ok) answer = this.desk.next(command.channel, caller.agent, input.value, now, caller.limits?.leases ?? null);
+      else console.error("coor: the Worker sent a bad dispatcher command");
     } else if (path === "/lease/take" && command.take !== null) {
       // The holder is the agent of the token. The token sets how many leases it can hold.
       answer = this.desk.take(command.channel, caller.agent, command.take, now, caller.limits?.leases ?? null);

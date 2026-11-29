@@ -4,6 +4,7 @@ import type { LogStorage, MessageLog } from "./log.js";
 import { type TakeInput } from "./lease_rules.js";
 import { audit } from "./audit.js";
 import { type LeaseRow, LeaseTable, type LeaseTimes } from "./lease_table.js";
+import type { NextInput } from "./next_rules.js";
 import { BROKER_AGENT, type Envelope, type ErrorBody, type LeaseInfo, type LeaseOp, MAX_LEASES, OVERLAP_EVENT } from "./protocol.js";
 
 /** The HTTP answer of a lease call, and the new messages that the channel must send to its readers. */
@@ -35,6 +36,7 @@ function info(lease: LeaseRow, op: LeaseOp, overlap: string[] = []): LeaseInfo {
     overlap,
   };
   if (lease.pr !== null) result.pr = lease.pr;
+  if (lease.lane !== null) result.lane = lease.lane;
   return result;
 }
 
@@ -141,6 +143,40 @@ export class LeaseDesk {
           });
         }
       }
+      return { status: 201, body: taken };
+    });
+  }
+
+  /**
+   * The dispatcher route: the first free candidate becomes a lease of the
+   * caller, with its `take` message. `maxHeld` is the lease limit of the
+   * token, as for a take. A repeat of a known `nonce` gets its lease, also at
+   * the limit, so a retry after a lost answer never takes a second issue.
+   */
+  next(channel: string, holder: string, input: NextInput, now: number, maxHeld: number | null = null): DeskAnswer {
+    return this.call(channel, now, (write) => {
+      if (maxHeld !== null) {
+        // The count and the pick are in one transaction.
+        const live = this.table.list(now);
+        this.writeExpired(write, live.expired);
+        const mine = live.leases.filter((lease) => lease.holder === holder);
+        if (mine.length >= maxHeld && !mine.some((lease) => lease.pick === input.nonce)) {
+          return { status: 409, body: refusal("lease_limit", `the token of ${holder} can hold ${maxHeld} leases: release one first`) };
+        }
+      }
+      const outcome = this.table.next({ ...input, holder }, now);
+      this.writeExpired(write, outcome.expired);
+      if (outcome.status === "full") {
+        return { status: 413, body: refusal("too_large", `the channel has ${MAX_LEASES} live leases`) };
+      }
+      if (outcome.status === "none") {
+        const text = `no candidate is free: ${outcome.leased.length} have a lease and ${outcome.laneFull.length} are in a lane that is full`;
+        return { status: 409, body: { ...refusal("no_candidate", text), skipped: { leased: outcome.leased, lane_full: outcome.laneFull } } };
+      }
+      const lease = outcome.lease;
+      if (outcome.status === "repeat") return { status: 200, body: info(lease, "take") };
+      const taken = info(lease, "take");
+      write(holder, "all", `${holder} took ${lease.key} (${lease.kind}) from the pick order, lane ${lease.lane ?? "none"}`, { kind: "lease", lease: taken });
       return { status: 201, body: taken };
     });
   }

@@ -144,3 +144,43 @@ test("CLI and Worker: a lease expires when its heartbeat stops, and `coor lease 
     await fast.dispose();
   }
 });
+
+test("CLI and Worker: six agents run `coor next` at the same time; each issue has one holder and each lane holds its limit", { skip }, async () => {
+  const channel = "NeoTech/e2e-next";
+  const agents = [1, 2, 3, 4, 5, 6].map((n) => `m5-worker-${n}`);
+  const homes = await Promise.all(agents.map((agent) => home(agent, channel)));
+  // A fake GitHub issue list. No GitHub call is made: `--issues` reads the file.
+  const issue = (number, day, labels) => ({ number, createdAt: `2026-10-${String(day).padStart(2, "0")}T00:00:00Z`, labels: labels.map((name) => ({ name })), comments: [] });
+  const list = [
+    issue(11, 9, ["bug", "P2"]),
+    issue(12, 5, ["bug", "P1", "source:agent"]),
+    issue(13, 7, ["bug", "P1"]),
+    issue(14, 1, ["bug", "P1", "blocked"]),
+    issue(21, 3, ["enhancement", "P6", "source:agent"]),
+    issue(22, 8, ["enhancement", "P7"]),
+    issue(23, 2, ["enhancement", "P4"]),
+  ];
+  const file = join(dir, "issues.json");
+  await writeFile(file, JSON.stringify(list));
+  const order = json(await coor(homes[0], ["next", "--issues", file, "--dry-run"]));
+  assert.deepEqual(order.candidates.map((item) => item.issue), [13, 12, 11, 23, 22, 21], "the hand Pick of the list");
+
+  const runs = await Promise.all(homes.map((folder) => coor(folder, ["next", "--issues", file])));
+  assert.deepEqual(runs.map((run) => run.code).sort(), [0, 0, 0, 0, 5, 5], runs.map((run) => run.stderr).join(" | "));
+  const won = runs.filter((run) => run.code === 0).map(json);
+  // Two slots in each lane: the two first issues of each lane, each with one holder.
+  assert.deepEqual(won.map((lease) => lease.key).sort(), ["issue:12", "issue:13", "issue:22", "issue:23"]);
+  assert.equal(new Set(won.map((lease) => lease.holder)).size, 4);
+  for (const lost of runs.filter((run) => run.code === 5)) assert.equal(lost.stdout, "");
+  const live = json(await coor(homes[0], ["lease", "list"]));
+  assert.deepEqual(live.leases.map((lease) => [lease.key, lease.lane]), [["issue:12", "bug"], ["issue:13", "bug"], ["issue:22", "enhancement"], ["issue:23", "enhancement"]]);
+  for (const lease of won) assert.equal(live.leases.find((item) => item.key === lease.key).holder, lease.holder);
+
+  // A release frees a slot: the next call gives the next issue of that lane.
+  const holder = homes[agents.indexOf(won.find((lease) => lease.key === "issue:13").holder)];
+  assert.equal((await coor(holder, ["lease", "release", "13"])).code, 0);
+  const again = await coor(homes[agents.indexOf(won.find((lease) => lease.key === "issue:12").holder)], ["next", "--issues", file]);
+  assert.equal(again.code, 0, again.stderr);
+  assert.equal(json(again).key, "issue:13");
+  assert.equal((await coor(holder, ["next", "--issues", file, "--lane", "bug"])).code, 5, "the bug lane is full again");
+});

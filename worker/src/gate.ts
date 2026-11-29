@@ -14,6 +14,7 @@ const ACTIONS: Record<string, Action> = {
   "/replay": "read",
   "/stream": "read",
   "/lease/take": "lease",
+  "/lease/next": "lease",
   "/lease/release": "lease",
   "/lease/heartbeat": "lease",
   "/lease/list": "read",

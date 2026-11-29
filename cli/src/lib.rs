@@ -2,6 +2,8 @@
 
 pub mod args;
 pub mod channel;
+pub mod claim;
+pub mod claim_signs;
 pub mod command;
 pub mod credentials;
 pub mod cursor;
@@ -9,11 +11,17 @@ pub mod endpoint;
 pub mod error;
 pub mod http;
 pub mod install;
+pub mod issue_source;
 pub mod lease;
 pub mod lease_args;
 pub mod lease_key;
 pub mod message;
 pub mod monitor;
+pub mod next;
+pub mod next_args;
+pub mod pick;
+pub mod pick_issue;
+pub mod pick_rules;
 pub mod send;
 pub mod settings;
 pub mod skill;

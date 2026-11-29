@@ -80,6 +80,21 @@ Each agent has its own token with a role: `reader`, `sender`, `worker`,
 `coordinator` or `admin`. The broker writes the sender of a message from the
 token. A client cannot set it.
 
+The dispatcher (the next free issue by the Pick order, with its lease in one
+broker step):
+
+```bash
+coor next                    # exit 0 = you hold the lease of the printed issue; exit 5 = no issue is free
+coor next --lane bug --effort high
+coor next --dry-run          # the order by the GitHub issue list only: no broker call, no lease
+```
+
+`coor next` reads the open issues with `gh issue list` (or from `--issues
+<file>`). The broker gets issue numbers and lane names only, and no GitHub
+token. The Pick order is data in `schema/pick-order.toml`. The lease is not
+the GitHub claim: set the `claimed` label and write the claim comment after
+exit code 0.
+
 `coor monitor` keeps its position in `~/.coor/cursor-<owner>.<repo>`. After a
 restart it continues after the last printed message. A flag (`--worker-url`,
 `--channel`, `--agent-id`, `--home`) or an environment variable

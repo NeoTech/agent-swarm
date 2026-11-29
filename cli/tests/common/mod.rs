@@ -5,6 +5,7 @@ pub mod cloudflare;
 pub mod cloudflare_wire;
 pub mod install;
 pub mod leases;
+pub mod next;
 pub mod run;
 pub mod tokens;
 mod stream;
@@ -249,7 +250,7 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
         let (status, value) = tokens::handle(state, method, rest, &body);
         return answer(&mut stream, status, &value);
     }
-    if rest.starts_with("/leases") || rest == "/heartbeat" {
+    if rest.starts_with("/leases") || rest == "/heartbeat" || rest == "/next" {
         let agent = caller.unwrap_or_default();
         let (status, value) = leases::handle(state, &agent, method, rest, &body);
         if state.leases.loses_answer(&state.drop_posts, method) {

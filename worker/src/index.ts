@@ -5,6 +5,7 @@ import { readJsonText } from "./body.js";
 import { parseChannel } from "./channel.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { parseHeartbeatBody, parseKeyPath, parseReleaseQuery, parseTakeBody } from "./lease_rules.js";
+import { parseNextBody } from "./next_rules.js";
 import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, errorResponse, refusalResponse } from "./protocol.js";
 import { type Credential, holdsToken } from "./token_rules.js";
 import { tokenRoutes } from "./token_routes.js";
@@ -97,6 +98,18 @@ async function leases(request: Request, url: URL, stub: DurableObjectStub, chann
   return command(stub, "/lease/release", credential, { channel, key: key.value, reason: reason.value });
 }
 
+/** The dispatcher route of docs/protocol.md (section 14). The candidate list is data from the client: the broker holds no GitHub token. */
+async function next(request: Request, url: URL, stub: DurableObjectStub, channel: string, credential: Credential): Promise<Response> {
+  if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
+  if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "this route does not take this method");
+  const text = await readJsonText(request, MAX_REQUEST_BYTES);
+  if (!text.ok) return refusalResponse(text.refusal);
+  const input = parseNextBody(text.value);
+  if (!input.ok) return refusalResponse(input.refusal);
+  // The command has no agent: the channel object takes the holder from the credential.
+  return command(stub, "/lease/next", credential, { channel, next: input.value });
+}
+
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/health") {
@@ -123,6 +136,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (resource === "leases" || (resource === "heartbeat" && parts.length === 3)) {
     return leases(request, url, stub, channel.display, credential, parts.slice(2));
   }
+  if (resource === "next" && parts.length === 3) return next(request, url, stub, channel.display, credential);
   if (parts.length !== 3 || (resource !== "messages" && resource !== "stream")) {
     return errorResponse(404, "not_found", "unknown route");
   }

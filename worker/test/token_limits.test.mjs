@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { listLeases, newNonce, openStream, release, replay, send, startBroker, take } from "./support/broker.mjs";
+import { listLeases, newNonce, next, openStream, release, replay, send, startBroker, take } from "./support/broker.mjs";
 import { issueToken, listTokens, revoke, startTokenBroker, tokenCall } from "./support/tokens.mjs";
 
 let mf;
@@ -214,4 +214,23 @@ test("no token and no admin secret is in the storage of the object or in a log l
   } finally {
     await rm(persist, { recursive: true, force: true });
   }
+});
+
+test("next and the token: the role worker or more, and the lease limit of the token; a retry with a known nonce gets its lease at the limit", async () => {
+  const base = channel("next");
+  const sender = await issueToken(mf, secret, "m5-sender", "sender", {}, { base });
+  const worker = await issueToken(mf, secret, "m5-worker-1", "worker", { limits: { leases: 1 } }, { base });
+  const candidates = [{ issue: 1, lane: "bug" }, { issue: 2, lane: "bug" }];
+  const refused = await next(mf, undefined, { candidates }, { token: sender.token, base });
+  assert.deepEqual([refused.status, refused.body.error.code], [403, "forbidden"]);
+  const nonce = newNonce();
+  const first = await next(mf, undefined, { candidates, nonce }, { token: worker.token, base });
+  assert.deepEqual([first.status, first.body.key, first.body.holder], [201, "issue:1", "m5-worker-1"]);
+  // The same request again after a lost answer: the same lease, not a refusal.
+  const again = await next(mf, undefined, { candidates, nonce }, { token: worker.token, base });
+  assert.deepEqual([again.status, again.body.lease_id], [200, first.body.lease_id]);
+  const over = await next(mf, undefined, { candidates }, { token: worker.token, base });
+  assert.deepEqual([over.status, over.body.error.code], [409, "lease_limit"]);
+  const live = await listLeases(mf, undefined, { token: worker.token, base });
+  assert.deepEqual(live.body.leases.map((lease) => lease.key), ["issue:1"]);
 });
