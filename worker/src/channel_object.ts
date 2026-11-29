@@ -133,6 +133,15 @@ export class Channel implements DurableObject {
   }
 
   private subscribe(ws: WebSocket, state: SocketState, after: number): void {
+    // A second backlog on a live socket would repeat frames for this reader.
+    if (state.subscribed) {
+      this.sendRefusal(ws, {
+        status: 400,
+        code: "bad_request",
+        message: "this stream is already subscribed: open a new stream for a different cursor",
+      });
+      return;
+    }
     const now = Date.now();
     const head = this.log.replay(after, 1, now);
     if (after > head.last_seq) {
@@ -214,10 +223,15 @@ export class Channel implements DurableObject {
     }
   }
 
-  /** Set the alarm that deletes old messages, if there is none. A failure here does not lose the stored message. */
-  private async scheduleRetention(): Promise<void> {
+  /**
+   * Set the alarm that deletes old messages, if there is none. The alarm
+   * handler sets `replace`: it must always set the next alarm, also if the
+   * runtime still reports the alarm that runs now. A failure here does not
+   * lose the stored message.
+   */
+  private async scheduleRetention(replace = false): Promise<void> {
     try {
-      if ((await this.state.storage.getAlarm()) !== null) return;
+      if (!replace && (await this.state.storage.getAlarm()) !== null) return;
       const oldest = this.log.oldestTs();
       if (oldest !== null) await this.state.storage.setAlarm(oldest + RETENTION_MS + 1);
     } catch (error) {
@@ -232,6 +246,6 @@ export class Channel implements DurableObject {
     } catch (error) {
       console.error("coor: retention failed:", describe(error));
     }
-    await this.scheduleRetention();
+    await this.scheduleRetention(true);
   }
 }

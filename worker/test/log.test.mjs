@@ -68,12 +68,22 @@ test("a failed write gives no seq, and the next message gets the next seq with n
   assert.deepEqual(log.replay(0, 100, T0 + 5).messages.map((m) => m.body), ["one", "lost 2"]);
 });
 
-test("the retry key is the pair of sender and nonce", () => {
+test("the retry key is the pair of sender and nonce", (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
   const log = new MessageLog(storage());
   const first = log.append(input("a", "nonce-0001"), T0);
   const again = log.append(input("a", "nonce-0001"), T0 + 5);
   assert.equal(again.created, false);
   assert.deepEqual(again.message, first.message);
+  assert.equal(warn.mock.callCount(), 0, "an equal retry gives no diagnostic");
+  // A known nonce with a different body: the stored message is the answer, with one diagnostic that has no message text.
+  const changed = log.append(input("secret other text", "nonce-0001"), T0 + 5);
+  assert.equal(changed.created, false);
+  assert.deepEqual(changed.message, first.message);
+  assert.equal(warn.mock.callCount(), 1);
+  const line = warn.mock.calls[0].arguments.join(" ");
+  assert.match(line, /known nonce with a different message/);
+  assert.ok(!line.includes("secret other text") && !line.includes("nonce-0001"), line);
   assert.equal(log.append(input("a", "nonce-0001", "agent-b"), T0 + 6).message.seq, 2);
   assert.equal(log.append(input("a"), T0 + 7).message.seq, 3);
   assert.equal(log.append(input("a"), T0 + 8).message.seq, 4, "no nonce: each send is a new message");

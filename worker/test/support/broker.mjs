@@ -23,11 +23,24 @@ export async function startBroker(options = {}) {
   return mf;
 }
 
+let nonceCount = 0;
+/** A new retry key for one test message. */
+export function newNonce() {
+  nonceCount += 1;
+  return `test-nonce-${process.pid}-${nonceCount}`;
+}
+
+/**
+ * Send one message. An object without `nonce` gets a new one, because the
+ * protocol requires it. A string or bytes go to the broker as they are.
+ */
 export function send(mf, message, { agent, base = BASE } = {}) {
+  const raw = typeof message === "string" || message instanceof Uint8Array;
+  const object = raw || "nonce" in message ? message : { ...message, nonce: newNonce() };
   return mf.dispatchFetch(`${base}/messages`, {
     method: "POST",
     headers: { ...auth(agent), "Content-Type": "application/json" },
-    body: typeof message === "string" || message instanceof Uint8Array ? message : JSON.stringify(message),
+    body: raw ? message : JSON.stringify(object),
   });
 }
 

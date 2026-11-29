@@ -146,14 +146,17 @@ Example:
     `{"op": "error", "error": {"code": "<code>", "message": "<text>"}}`. The
     codes are those of section 11. The socket stays open.
   - A reader gets no message before its subscribe.
+  - A stream takes one good subscribe. The broker refuses a second subscribe
+    on a stream that is already subscribed (`bad_request`) and sends no
+    backlog again. A reader that needs a different cursor opens a new stream.
   - If more than 1000 kept messages are after `after`, the broker refuses
     the subscribe with the code `too_large`. The reader then gets pages with
     the replay and subscribes again from its new cursor.
   - If `after` is larger than `last_seq`, the broker refuses the subscribe
     with the code `bad_request`. A reader with such a cursor would drop each
     new message.
-  - A client frame is JSON text of at most 16384 bytes. A binary frame is
-    refused.
+  - A client frame is JSON text of at most 16384 bytes of UTF-8. A binary
+    frame is refused.
 - **Cursor.** `coor monitor` keeps the last `seq` that it processed in
   `~/.coor/cursor-<owner>-<repo>`. A message is processed when the monitor
   printed it, or when the `to` filter (section 3) dropped it. The monitor
