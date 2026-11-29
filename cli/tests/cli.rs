@@ -84,7 +84,9 @@ fn unknown_command_exits_2() {
 #[test]
 fn each_subcommand_is_implemented() {
     // Exit code 3 was "not implemented yet". With `next` (#9) no subcommand is planned.
-    for word in ["monitor", "send", "install", "admin", "lease", "token", "next", "skill"] {
+    for word in [
+        "monitor", "send", "install", "admin", "lease", "token", "next", "skill",
+    ] {
         let out = coor(&[word, "--help"]);
         assert_eq!(
             out.status.code(),
