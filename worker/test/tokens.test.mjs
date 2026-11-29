@@ -69,12 +69,17 @@ test("only the holder, a coordinator or an admin can release a lease, and a forc
   assert.deepEqual([notHolder.status, notHolder.body.error.code], [403, "not_holder"]);
   const noRole = await release(mf, undefined, "issue:7", { token: sender.token, base });
   assert.deepEqual([noRole.status, noRole.body.error.code], [403, "forbidden"]);
-  const forced = await release(mf, undefined, "issue:7", { token: coordinator.token, base });
+  // A coordinator must say why. Without a reason the lease stays.
+  const noReason = await release(mf, undefined, "issue:7", { token: coordinator.token, base });
+  assert.deepEqual([noReason.status, noReason.body.error.code, noReason.body.lease.holder], [400, "bad_request", "m5-worker-1"]);
+  assert.equal((await listLeases(mf, undefined, { token: holder.token, base })).body.leases.length, 1);
+  const forced = await release(mf, undefined, "issue:7", { token: coordinator.token, base, reason: "the worker session ended" });
   assert.deepEqual([forced.status, forced.body.op, forced.body.holder], [200, "release", "m5-worker-1"]);
   const log = (await replay(mf, "", { token: holder.token, base })).body.messages;
   const last = log.at(-1);
   assert.deepEqual([last.kind, last.from, last.lease.op, last.lease.holder], ["lease", "m5-coordinator", "release", "m5-worker-1"]);
-  assert.equal(last.body, "m5-coordinator released issue:7 of m5-worker-1 (forced release)");
+  assert.equal(last.body, "m5-coordinator released issue:7 of m5-worker-1 (forced release: the worker session ended)");
+  assert.match(broker.console(), new RegExp(`coor: audit \\{"who":"m5-coordinator \\(token ${coordinator.token_id}\\)","what":"forced_release","target":"lease issue:7 of m5-worker-1","why":"the worker session ended","when":"`));
   assert.deepEqual((await listLeases(mf, undefined, { token: holder.token, base })).body.leases, []);
   // The key is free: the other worker can take it.
   assert.equal((await take(mf, undefined, { key: "issue:7", kind: "work" }, { token: other.token, base })).status, 201);
@@ -174,6 +179,34 @@ test("a message that holds a token is refused and not stored", async () => {
     assert.deepEqual(await code(send(mf, { body: `my token is ${leaked} ok` }, { token, base })), [400, "bad_request"]);
   }
   assert.equal((await replay(mf, "", { token, base })).body.last_seq, 0);
+});
+
+test("a lease key, a module or a reason that holds a token is refused, and nothing goes into the log or the lease list", async () => {
+  const base = channel("leak-lease");
+  const { token } = await issueToken(mf, secret, "m5-worker-1", "worker", {}, { base });
+  const coordinator = await issueToken(mf, secret, "m5-coordinator", "coordinator", {}, { base });
+  for (const leaked of [token, fakeToken()]) {
+    const asKey = await take(mf, undefined, { key: `file:${leaked}`, kind: "file" }, { token, base });
+    assert.deepEqual([asKey.status, asKey.body.error.code], [400, "bad_request"], "lease key");
+    const inFolder = await take(mf, undefined, { key: `file:docs/${leaked}/notes.md`, kind: "file" }, { token, base });
+    assert.deepEqual([inFolder.status, inFolder.body.error.code], [400, "bad_request"], "lease key with a folder");
+    const asModule = await take(mf, undefined, { key: "issue:7", kind: "work", modules: ["docs", `crates/${leaked}`] }, { token, base });
+    assert.deepEqual([asModule.status, asModule.body.error.code], [400, "bad_request"], "module");
+    const asRelease = await release(mf, undefined, `file:${leaked}`, { token, base });
+    assert.deepEqual([asRelease.status, asRelease.body.error.code], [400, "bad_request"], "release key");
+    assert.ok(!JSON.stringify([asKey.body, asModule.body, asRelease.body]).includes(leaked), "the refusal does not repeat the token");
+  }
+  // A reason goes into the `lease` message of a forced release.
+  assert.equal((await take(mf, undefined, { key: "issue:8", kind: "work" }, { token, base })).status, 201);
+  const asReason = await release(mf, undefined, "issue:8", { token: coordinator.token, base, reason: `see ${token}` });
+  assert.deepEqual([asReason.status, asReason.body.error.code], [400, "bad_request"], "reason");
+  const log = (await replay(mf, "", { token, base })).body;
+  assert.deepEqual(log.messages.map((m) => m.body), ["m5-worker-1 took issue:8 (work)"]);
+  const leases = (await listLeases(mf, undefined, { token, base })).body.leases;
+  assert.deepEqual(leases.map((lease) => lease.key), ["issue:8"]);
+  // A channel name with the form of a token is refused before a request gets to the channel object.
+  const named = await mf.dispatchFetch(`http://localhost/v1/channels/NeoTech/${fakeToken()}/messages`, { headers: { Authorization: `Bearer ${token}` } });
+  assert.deepEqual([named.status, (await named.json()).error.code], [400, "bad_channel"]);
 });
 
 test("a revoked token can no longer send or monitor, at once", async () => {

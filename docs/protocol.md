@@ -291,8 +291,21 @@ writes a `lease` message with `op: "release"`.
 A caller with the role `coordinator` or `admin` (section 13) can release the
 lease of a different agent: a forced release. The `from` of the `lease`
 message is the caller, the `holder` in the lease object is the agent that
-held the lease, and the body names the two. The broker log has one line
-for each forced release.
+held the lease, and the body names the two and the reason. The broker log
+has one audit line for each forced release (`docs/permissions.md`,
+section 5).
+
+The reason is the one query value of the release:
+`DELETE .../leases/<key>?reason=<text>`. It is one line of 1 to 200
+characters, URL-encoded. A `coordinator` must give it: a forced release with
+no reason gets `400`, `bad_request`, and the lease stays. An `admin` can
+give it. A release by the holder ignores it. The release takes no other
+query parameter.
+
+**No token in a stored text.** The broker refuses a lease key, a module, a
+reason or a channel name that holds a text of the token form (`400`), as it
+refuses such a message body (section 13). Each reader gets these texts in
+the `lease` message.
 
 **Roles.** The take, the release and the heartbeat need the role `worker`
 or more. The list needs the role `reader`. A different role gets `403`,
@@ -403,7 +416,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 
 | HTTP | Code | Cause |
 |---|---|---|
-| 400 | `bad_request` | malformed JSON, unknown or broker-only field, bad value |
+| 400 | `bad_request` | malformed JSON, unknown or broker-only field, bad value, a text with the form of a token, a forced release by a coordinator with no reason |
 | 400 | `bad_channel` | bad channel name |
 | 401 | `unauthorized` | no token, bad token, revoked token, expired token |
 | 403 | `forbidden` | the token role does not permit the request |
@@ -445,8 +458,10 @@ Issue #6 implements this section. It follows the security rules of #19
   not in a later answer.
 - A token is valid in its channel only. It expires 90 days after the issue
   (`ttl_days`, 1 to 365). The broker clock sets and compares the time.
-- The broker refuses a message whose body holds a text of the token form
-  (HTTP 400, `bad_request`).
+- The broker refuses each client text that it stores, if the text holds
+  the token form: a message body, a lease key, a module, a reason (HTTP 400,
+  `bad_request`) and a channel name (HTTP 400, `bad_channel`). The message
+  log also refuses to store such a text from each other path.
 
 **Roles.** A token has one role. Each role has the permissions of the roles
 before it.
@@ -456,10 +471,12 @@ before it.
 | `reader` | replay and stream (`coor monitor`) |
 | `sender` | and send. The default for the agent of an outside contributor |
 | `worker` | and take, release and heartbeat of leases (sections 7 and 8). `reader` can list the leases |
-| `coordinator` | and the release of a lease that a different agent holds |
+| `coordinator` | and the release of a lease that a different agent holds, with a reason |
 | `admin` | and the token routes of the channel |
 
-A request that the role does not permit gets HTTP 403, `forbidden`.
+A request that the role does not permit gets HTTP 403, `forbidden`. The
+full table of operations and roles, the channel scope and the audit lines
+are in `docs/permissions.md`.
 
 **Sender.** The broker writes `from` from the token table. No field and no
 header of a client sets it.
@@ -471,8 +488,11 @@ and no other route: it is not an agent. A token with the role `admin` can
 use the token routes of its channel.
 
 **Issue.** `POST .../tokens` with
-`{"agent": "m5-worker-2", "role": "worker"}`. Optional fields: `ttl_days`
-and `limits` (an object with some of the four limits below). The answer is
+`{"agent": "m5-worker-2", "role": "worker"}`. Optional fields: `role`,
+`ttl_days`, `limits` (an object with some of the four limits below) and
+`reason`. A request with no `role` gets the role with the least permission,
+`reader`. `reason` is one line of 1 to 200 characters: why the admin issues
+the token. Only the audit line of the broker log has it. The answer is
 `201`:
 
 ```json
@@ -493,6 +513,9 @@ broker deletes a revoked or expired token from the table after 30 days.
 - `{"agent": "<agent id>"}`: each token of the agent.
 - `{"all": true}`: each token of the channel (the kill switch). The broker
   also closes each stream of the channel.
+
+Each form can also have `reason` (one line of 1 to 200 characters) for the
+audit line.
 
 The answer is `200` with `{"revoked": [<token id>, ...]}`: the tokens that
 this request revoked. The broker checks the table on each request, so the

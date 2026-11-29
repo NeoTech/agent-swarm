@@ -1,6 +1,7 @@
 // Lease input rules: keys, kinds, module paths and the overlap test of docs/protocol.md (sections 7 and 9); design from NeoTech/agent-swarm#11 (Research 4/7).
 
 import { LEASE_KINDS, type LeaseKind, MAX_MODULES, MAX_PATH_CHARS, type Result, refuse } from "./protocol.js";
+import { MAX_REASON_CHARS, isReason } from "./token_rules.js";
 import { isWellFormed, parseObject } from "./validate.js";
 
 const ISSUE_KEY_RE = /^issue:[1-9][0-9]{0,9}$/;
@@ -135,4 +136,19 @@ export function parseKeyPath(segments: readonly string[]): Result<string> {
     return bad;
   }
   return keyFamily(key) === null ? bad : { ok: true, value: key };
+}
+
+/**
+ * Read the query of `DELETE .../leases/<key>`: nothing, or one `reason`
+ * (why a coordinator or an admin releases the lease of a different agent).
+ */
+export function parseReleaseQuery(params: URLSearchParams): Result<string | null> {
+  const names = [...params.keys()];
+  if (names.length === 0) return { ok: true, value: null };
+  const reason = params.get("reason");
+  if (names.length !== 1 || reason === null) return refuse(400, "bad_request", 'a release takes only the query parameter "reason"');
+  if (!isReason(reason)) {
+    return refuse(400, "bad_request", `the reason must be one line of 1 to ${MAX_REASON_CHARS} characters with no token`);
+  }
+  return { ok: true, value: reason };
 }

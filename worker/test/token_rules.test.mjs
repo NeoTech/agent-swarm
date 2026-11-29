@@ -3,12 +3,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  DEFAULT_ROLE,
   LIMIT_CAPS,
   ROLES,
   TOKEN_RE,
   decodeCredential,
   defaultLimits,
   holdsToken,
+  isReason,
   parseIssueBody,
   parseRevokeBody,
   permits,
@@ -79,8 +81,13 @@ test("the issue request is validated", () => {
     "",
     "[]",
     "{",
-    '{"agent":"a"}',
     '{"role":"worker"}',
+    '{"agent":"a","role":null}',
+    '{"agent":"a","role":""}',
+    '{"agent":"a","reason":""}',
+    '{"agent":"a","reason":"two\\nlines"}',
+    `{"agent":"a","reason":"${"x".repeat(201)}"}`,
+    `{"agent":"a","reason":"see ${fakeToken()}"}`,
     '{"agent":"all","role":"worker"}',
     '{"agent":"broker","role":"worker"}',
     '{"agent":"Bad Agent","role":"worker"}',
@@ -101,6 +108,36 @@ test("the issue request is validated", () => {
     assert.equal(result.ok, false, bad);
     assert.equal(result.refusal.status, 400, bad);
   }
+});
+
+test("least privilege: a token with no named role is a reader", () => {
+  const plain = parseIssueBody('{"agent":"fork-agent"}');
+  assert.deepEqual(plain.value, { agent: "fork-agent", role: "reader", ttl_days: 90, limits: defaultLimits("reader") });
+  assert.equal(DEFAULT_ROLE, ROLES[0], "the default role is the role with the least permission");
+  assert.deepEqual(plain.value.limits, { messages_per_minute: 0, body_bytes: 8192, streams: 4, leases: 0 });
+  const why = parseIssueBody('{"agent":"a","role":"worker","reason":"new session of m5"}');
+  assert.equal(why.value.reason, "new session of m5");
+  assert.deepEqual(parseIssueBody(JSON.stringify(why.value)).value, why.value);
+});
+
+test("a reason is one short line with no token", () => {
+  for (const good of ["x", "the worker session ended", "a".repeat(200), "naïve 理由"]) assert.equal(isReason(good), true, good);
+  for (const bad of ["", "   ", "a".repeat(201), "two\nlines", "tab\there", "nul\u0000", "\ud800", 7, null, undefined, `see ${fakeToken()}`]) {
+    assert.equal(isReason(bad), false, String(bad));
+  }
+  assert.deepEqual(parseRevokeBody('{"all":true,"reason":"the channel leaked"}').value, { all: true, reason: "the channel leaked" });
+  assert.deepEqual(parseRevokeBody('{"reason":"first","agent":"a"}').value, { agent: "a", reason: "first" });
+  for (const bad of ['{"reason":"no target"}', '{"all":true,"reason":""}', '{"all":true,"reason":7}', `{"agent":"a","reason":"${fakeToken()}"}`]) {
+    assert.equal(parseRevokeBody(bad).ok, false, bad);
+  }
+});
+
+test("the token guard reads each text that it gets", () => {
+  const token = fakeToken();
+  assert.equal(holdsToken("plain", null, undefined, "file:docs/protocol.md"), false);
+  assert.equal(holdsToken(), false);
+  assert.equal(holdsToken("plain", `file:${token}`), true);
+  assert.equal(holdsToken(null, JSON.stringify({ modules: [`crates/${token}/src`] })), true);
 });
 
 test("the revoke request has exactly one target", () => {

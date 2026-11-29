@@ -9,7 +9,7 @@ use crate::credentials::Token;
 use crate::error::CoorError;
 use crate::http::Client;
 use crate::settings::Settings;
-use crate::token_args::{is_token_id, RevokeTarget, TokenAction, TokenArgs};
+use crate::token_args::{is_token_id, with_reason, RevokeTarget, TokenAction, TokenArgs};
 
 /// Make the file for the new token before the broker makes the token: a
 /// path that cannot be written must not cost a token. The file is new (an
@@ -47,16 +47,13 @@ fn print(out: &mut dyn Write, value: &Value) -> Result<(), CoorError> {
         .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))
 }
 
-fn issue(
-    client: &Client,
-    agent: &str,
-    role: &str,
-    out_path: &Path,
-    ttl_days: Option<u64>,
-    limits: &[(&'static str, u64)],
-    out: &mut dyn Write,
-) -> Result<(), CoorError> {
-    let mut payload = json!({"agent": agent, "role": role});
+/// The body of the issue request.
+fn issue_payload(agent: &str, role: Option<&str>, reason: Option<&str>, ttl_days: Option<u64>, limits: &[(&'static str, u64)]) -> Value {
+    let mut payload = with_reason(json!({"agent": agent}), reason);
+    // With no role, the broker gives the role with the least permission.
+    if let Some(role) = role {
+        payload["role"] = json!(role);
+    }
     if let Some(days) = ttl_days {
         payload["ttl_days"] = json!(days);
     }
@@ -64,13 +61,17 @@ fn issue(
         let map: Map<String, Value> = limits.iter().map(|(key, value)| (key.to_string(), json!(value))).collect();
         payload["limits"] = Value::Object(map);
     }
+    payload
+}
+
+fn issue(client: &Client, payload: &Value, out_path: &Path, out: &mut dyn Write) -> Result<(), CoorError> {
     let mut file = reserve(out_path)?;
     let drop_file = |err: CoorError| {
         // The file is empty: no token is lost with it.
         let _ = std::fs::remove_file(out_path);
         err
     };
-    let mut answer = client.post_json("tokens", &payload).map_err(drop_file)?;
+    let mut answer = client.post_json("tokens", payload).map_err(drop_file)?;
     let token = answer
         .as_object_mut()
         .and_then(|object| object.remove("token"))
@@ -114,7 +115,8 @@ pub fn run(settings: &Settings, credential: &Token, args: &TokenArgs, out: &mut 
     match &args.action {
         TokenAction::Help => Ok(()),
         TokenAction::Issue { agent, role, out: path, ttl_days, limits } => {
-            issue(&client, agent, role, Path::new(path), *ttl_days, limits, out)
+            let payload = issue_payload(agent, role.as_deref(), args.reason.as_deref(), *ttl_days, limits);
+            issue(&client, &payload, Path::new(path), out)
         }
         TokenAction::List => list(&client, out),
         TokenAction::Revoke(target) => {
@@ -137,7 +139,7 @@ pub fn run(settings: &Settings, credential: &Token, args: &TokenArgs, out: &mut 
                     json!({"all": true})
                 }
             };
-            print(out, &client.post_json("tokens/revoke", &payload)?)
+            print(out, &client.post_json("tokens/revoke", &with_reason(payload, args.reason.as_deref()))?)
         }
     }
 }

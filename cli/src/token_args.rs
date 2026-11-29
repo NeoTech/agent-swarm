@@ -7,11 +7,12 @@ use crate::settings::Overrides;
 
 /// The usage text of `coor token`.
 pub const TOKEN_USAGE: &str = "\
-Usage: coor token issue <agent_id> --role <role> --out <file> [limits] [settings]
+Usage: coor token issue <agent_id> --out <file> [--role <role>] [limits] [settings]
        coor token list [settings]
        coor token revoke <token_id> [settings]
        coor token revoke --agent <agent_id> [settings]
        coor token revoke --all --confirm <owner/repo> [settings]
+       (issue and revoke also take --reason <text>)
 
 Only an admin can use these commands. The credentials file of the admin has
 the line admin_secret = \"...\" (the admin secret of the broker), or a token
@@ -20,9 +21,12 @@ with the role admin.
   issue             make one token for an agent. The token goes only into
                     <file> (a new credentials file, mode 0600), never to the
                     screen. Move the file to the settings folder of the agent.
-  --role <role>     reader (monitor only), sender (and send), worker (and
-                    leases), coordinator (and release the lease of a different
-                    agent) or admin (and the tokens of the channel)
+  --role <role>     reader (monitor only; the default), sender (and send),
+                    worker (and leases), coordinator (and release the lease
+                    of a different agent) or admin (and the tokens of the
+                    channel). Give the lowest role that the work needs.
+  --reason <text>   why you issue or revoke; the audit line of the broker
+                    log has it
   --ttl-days <n>    the token expires after n days (default 90, at most 365)
   --rate <n>        limit: stored messages in one minute
   --body-bytes <n>  limit: bytes of one message body
@@ -51,7 +55,8 @@ pub enum RevokeTarget {
 pub enum TokenAction {
     Issue {
         agent: String,
-        role: String,
+        /// `None`: the broker gives the role with the least permission, `reader`.
+        role: Option<String>,
         out: String,
         ttl_days: Option<u64>,
         /// The limits that the admin set: the wire name and the value.
@@ -62,6 +67,14 @@ pub enum TokenAction {
     Help,
 }
 
+/// The part of the request body that `issue` and `revoke` share.
+pub fn with_reason(mut payload: serde_json::Value, reason: Option<&str>) -> serde_json::Value {
+    if let Some(why) = reason {
+        payload["reason"] = serde_json::Value::String(why.to_string());
+    }
+    payload
+}
+
 /// The parsed words after `coor token`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenArgs {
@@ -69,6 +82,8 @@ pub struct TokenArgs {
     pub action: TokenAction,
     /// The value of `--confirm`. `coor token` compares it with the channel.
     pub confirm: Option<String>,
+    /// The value of `--reason`: why the admin issues or revokes.
+    pub reason: Option<String>,
 }
 
 fn usage(text: impl Into<String>) -> CoorError {
@@ -94,7 +109,7 @@ fn limit_name(option: &str) -> Option<&'static str> {
 pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
     let mut overrides = Overrides::default();
     let mut plain: Vec<String> = Vec::new();
-    let (mut role, mut out, mut agent, mut confirm) = (None, None, None, None);
+    let (mut role, mut out, mut agent, mut confirm, mut reason) = (None, None, None, None, None);
     let mut ttl_days: Option<u64> = None;
     let mut limits: Vec<(&'static str, u64)> = Vec::new();
     let (mut all, mut help) = (false, false);
@@ -120,6 +135,7 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
             "out" => out = Some(reader.value(&name, inline)?),
             "agent" => agent = Some(reader.value(&name, inline)?),
             "confirm" => confirm = Some(reader.value(&name, inline)?),
+            "reason" => reason = Some(args::reason(reader.value(&name, inline)?)?),
             "ttl-days" => ttl_days = Some(number(&mut reader, inline)?),
             "all" => {
                 args::no_value(&name, &inline)?;
@@ -136,7 +152,7 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
             }
         }
     }
-    let done = |action| Ok(TokenArgs { overrides: overrides.clone(), action, confirm: confirm.clone() });
+    let done = |action| Ok(TokenArgs { overrides: overrides.clone(), action, confirm: confirm.clone(), reason: reason.clone() });
     if help {
         return done(TokenAction::Help);
     }
@@ -153,7 +169,8 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
     }
     let issue_only = role.is_some() || out.is_some() || ttl_days.is_some() || !limits.is_empty();
     let revoke_only = agent.is_some() || all || confirm.is_some();
-    if (verb != "issue" && issue_only) || (verb != "revoke" && revoke_only) {
+    let no_reason = verb != "issue" && verb != "revoke" && reason.is_some();
+    if (verb != "issue" && issue_only) || (verb != "revoke" && revoke_only) || no_reason {
         return Err(usage(format!(
             "an option does not go with 'coor token {}'; run 'coor token --help'",
             one_line(&verb).chars().take(40).collect::<String>()
@@ -166,8 +183,8 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
             if !message::is_agent_id(&agent) {
                 return Err(bad_agent());
             }
-            let role = role.ok_or_else(|| usage("coor token issue needs --role <role>"))?;
-            if !ROLES.contains(&role.as_str()) {
+            // Least privilege: with no --role, the token is a reader.
+            if role.as_deref().is_some_and(|role| !ROLES.contains(&role)) {
                 return Err(usage(format!("bad --role: use one of {}", ROLES.join(", "))));
             }
             let out = out
@@ -214,8 +231,14 @@ mod tests {
         let args = parse(&["issue", "m5-worker-2", "--role", "worker", "--out=/x/cred", "--channel", "a/b"]).unwrap();
         assert_eq!(
             args.action,
-            TokenAction::Issue { agent: "m5-worker-2".into(), role: "worker".into(), out: "/x/cred".into(), ttl_days: None, limits: vec![] }
+            TokenAction::Issue { agent: "m5-worker-2".into(), role: Some("worker".into()), out: "/x/cred".into(), ttl_days: None, limits: vec![] }
         );
+        // Least privilege: no --role means that the broker gives the role reader.
+        let plain = parse(&["issue", "fork-agent", "--out", "f", "--reason", "an outside agent"]).unwrap();
+        assert_eq!(plain.action, TokenAction::Issue { agent: "fork-agent".into(), role: None, out: "f".into(), ttl_days: None, limits: vec![] });
+        assert_eq!(plain.reason.as_deref(), Some("an outside agent"));
+        assert_eq!(with_reason(serde_json::json!({"all": true}), Some("x")), serde_json::json!({"all": true, "reason": "x"}));
+        assert_eq!(with_reason(serde_json::json!({"all": true}), None), serde_json::json!({"all": true}));
         assert_eq!(args.overrides.channel.as_deref(), Some("a/b"));
         let args = parse(&["issue", "a", "--role", "sender", "--out", "f", "--ttl-days", "7", "--rate", "3", "--streams=1", "--rate", "5", "--body-bytes", "100", "--leases", "0"]).unwrap();
         let TokenAction::Issue { ttl_days, limits, .. } = args.action else { panic!("not issue") };
@@ -242,6 +265,9 @@ mod tests {
             vec!["issue"],
             vec!["issue", "a"],
             vec!["issue", "a", "--role", "worker"],
+            vec!["issue", "a", "--out", "f", "--reason", ""],
+            vec!["issue", "a", "--out", "f", "--reason", "two\nlines"],
+            vec!["list", "--reason", "x"],
             vec!["issue", "a", "--role", "root", "--out", "f"],
             vec!["issue", "a", "--role", "lease", "--out", "f"],
             vec!["issue", "Bad Agent", "--role", "worker", "--out", "f"],

@@ -82,6 +82,25 @@ fn issue_sends_the_time_and_the_limits() {
 }
 
 #[test]
+fn issue_with_no_role_sends_no_role_and_the_reason_goes_into_the_body() {
+    let broker = Broker::start();
+    let home = admin_home(&broker);
+    let out = home.join("cred");
+    // Least privilege: the CLI names no role, so the broker gives the role reader.
+    let run = coor(&home, &["token", "issue", "fork-agent", "--out", out.to_str().unwrap(), "--reason", "an outside agent"]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    let revoked = coor(&home, &["token", "revoke", "--agent", "fork-agent", "--reason", "the work is done"]);
+    assert_eq!(revoked.code, Some(0), "{}", revoked.stderr);
+    assert_eq!(
+        broker.state.tokens.requests.lock().unwrap().clone(),
+        vec![
+            serde_json::json!({"agent": "fork-agent", "reason": "an outside agent"}),
+            serde_json::json!({"agent": "fork-agent", "reason": "the work is done"}),
+        ]
+    );
+}
+
+#[test]
 fn an_admin_token_works_when_the_file_has_no_admin_secret() {
     let broker = Broker::start();
     // `Broker::home` writes the line token = "..." only.

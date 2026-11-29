@@ -221,6 +221,21 @@ pub fn parse_send(args: &[String]) -> Result<SendArgs, CoorError> {
     Ok(parsed)
 }
 
+/// The most characters of a `--reason` (docs/protocol.md, sections 7 and 13).
+pub const MAX_REASON_CHARS: usize = 200;
+
+/// Check the value of `--reason`: one line of 1 to 200 characters. The
+/// broker has the same rule, and it also refuses a reason with a token.
+pub fn reason(text: String) -> Result<String, CoorError> {
+    let count = text.chars().count();
+    if text.trim().is_empty() || count > MAX_REASON_CHARS || text.chars().any(char::is_control) {
+        return Err(CoorError::Usage(format!(
+            "the option --reason needs one line of 1 to {MAX_REASON_CHARS} characters"
+        )));
+    }
+    Ok(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

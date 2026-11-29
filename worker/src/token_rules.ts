@@ -1,7 +1,7 @@
 // Token form, roles, limits and the input rules of the token routes by docs/protocol.md (section 13); design from NeoTech/agent-swarm#6 and NeoTech/agent-swarm#19 (items 2 to 4), Bearer scheme per RFC 6750.
 
 import { MAX_BODY_BYTES, type Result, refuse } from "./protocol.js";
-import { isAgentId } from "./validate.js";
+import { isAgentId, isWellFormed } from "./validate.js";
 
 /** The roles, from the least to the most permission. Each role has the permissions of the roles before it. */
 export const ROLES = ["reader", "sender", "worker", "coordinator", "admin"] as const;
@@ -68,9 +68,28 @@ export const HASH_RE = /^[0-9a-f]{64}$/;
 /** Agent ids that are addresses or broker names. No token can have one. */
 const RESERVED_AGENTS = new Set(["all", "broker"]);
 
-export function holdsToken(text: string): boolean {
-  return TOKEN_IN_TEXT_RE.test(text);
+/** True if one of the texts holds the form of a token. Each client text that the broker stores goes through this rule (decision 6.10). */
+export function holdsToken(...texts: (string | null | undefined)[]): boolean {
+  return texts.some((text) => typeof text === "string" && TOKEN_IN_TEXT_RE.test(text));
 }
+
+/** The role of a new token when the admin names none: the role with the least permission (docs/permissions.md, section 4). */
+export const DEFAULT_ROLE: Role = "reader";
+
+/** The most characters of a reason (a forced release, a token issue, a revoke). */
+export const MAX_REASON_CHARS = 200;
+
+/** True for a reason: one line of 1 to 200 characters, well-formed, no control character, not only spaces, and no text of the token form. */
+export function isReason(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > MAX_REASON_CHARS || value.trim() === "" || !isWellFormed(value)) return false;
+  for (let i = 0; i < value.length; i++) {
+    const unit = value.charCodeAt(i);
+    if (unit < 0x20 || (unit >= 0x7f && unit <= 0x9f)) return false;
+  }
+  return !holdsToken(value);
+}
+
+const BAD_REASON = `the field "reason" must be one line of 1 to ${MAX_REASON_CHARS} characters with no token`;
 
 export function isTokenAgent(value: unknown): value is string {
   return typeof value === "string" && isAgentId(value) && !RESERVED_AGENTS.has(value);
@@ -122,9 +141,12 @@ export interface IssueInput {
   role: Role;
   ttl_days: number;
   limits: Limits;
+  /** Why the admin issues the token. Only the audit line has it. */
+  reason?: string;
 }
 
-export type RevokeInput = { token_id: string } | { agent: string } | { all: true };
+/** `reason`: why the admin revokes. Only the audit line has it. */
+export type RevokeInput = ({ token_id: string } | { agent: string } | { all: true }) & { reason?: string };
 
 function parseObject(text: string): Result<Record<string, unknown>> {
   let parsed: unknown;
@@ -149,11 +171,15 @@ export function parseIssueBody(text: string): Result<IssueInput> {
   if (!object.ok) return object;
   const input = object.value;
   for (const key of Object.keys(input)) {
-    if (key !== "agent" && key !== "role" && key !== "ttl_days" && key !== "limits") {
+    if (key !== "agent" && key !== "role" && key !== "ttl_days" && key !== "limits" && key !== "reason") {
       return refuse(400, "bad_request", "the request has an unknown field");
     }
   }
-  const { agent, role } = input;
+  const agent = input["agent"];
+  // Least privilege: a token with no named role is a reader.
+  const role = input["role"] === undefined ? DEFAULT_ROLE : input["role"];
+  const reason = input["reason"];
+  if (reason !== undefined && !isReason(reason)) return refuse(400, "bad_request", BAD_REASON);
   if (!isTokenAgent(agent)) {
     return refuse(400, "bad_request", 'the field "agent" must be an agent id; "all" and "broker" are not permitted');
   }
@@ -178,22 +204,25 @@ export function parseIssueBody(text: string): Result<IssueInput> {
     }
     limits[name] = value;
   }
-  return { ok: true, value: { agent, role, ttl_days: ttl, limits } };
+  return { ok: true, value: { agent, role, ttl_days: ttl, limits, ...(reason === undefined ? {} : { reason }) } };
 }
 
-/** Validate the JSON text of `POST .../tokens/revoke`: exactly one of `token_id`, `agent` and `all`. It never throws. */
+/** Validate the JSON text of `POST .../tokens/revoke`: exactly one of `token_id`, `agent` and `all`, and an optional `reason`. It never throws. */
 export function parseRevokeBody(text: string): Result<RevokeInput> {
   const object = parseObject(text);
   if (!object.ok) return object;
   const input = object.value;
-  const keys = Object.keys(input);
+  const reason = input["reason"];
+  if (reason !== undefined && !isReason(reason)) return refuse(400, "bad_request", BAD_REASON);
+  const why = reason === undefined ? {} : { reason };
+  const keys = Object.keys(input).filter((name) => name !== "reason");
   const key = keys[0];
   if (keys.length !== 1 || key === undefined) {
     return refuse(400, "bad_request", 'the request must have exactly one of the fields "token_id", "agent" and "all"');
   }
   const value = input[key];
-  if (key === "token_id" && typeof value === "string" && TOKEN_ID_RE.test(value)) return { ok: true, value: { token_id: value } };
-  if (key === "agent" && typeof value === "string" && isAgentId(value)) return { ok: true, value: { agent: value } };
-  if (key === "all" && value === true) return { ok: true, value: { all: true } };
+  if (key === "token_id" && typeof value === "string" && TOKEN_ID_RE.test(value)) return { ok: true, value: { token_id: value, ...why } };
+  if (key === "agent" && typeof value === "string" && isAgentId(value)) return { ok: true, value: { agent: value, ...why } };
+  if (key === "all" && value === true) return { ok: true, value: { all: true, ...why } };
   return refuse(400, "bad_request", 'the request must have a good "token_id", a good "agent" or "all": true');
 }

@@ -2,6 +2,7 @@
 
 import type { LogStorage, MessageLog } from "./log.js";
 import { type TakeInput } from "./lease_rules.js";
+import { audit } from "./audit.js";
 import { type LeaseRow, LeaseTable, type LeaseTimes } from "./lease_table.js";
 import { BROKER_AGENT, type Envelope, type ErrorBody, type LeaseInfo, type LeaseOp, MAX_LEASES, OVERLAP_EVENT } from "./protocol.js";
 
@@ -144,11 +145,19 @@ export class LeaseDesk {
     });
   }
 
-  /** `force`: the caller has a role that can release the lease of a different agent. The message names the two agents. */
-  release(channel: string, caller: string, key: string, now: number, force = false): DeskAnswer {
+  /**
+   * `force`: the caller has a role that can release the lease of a different
+   * agent (null: it has not). The message names the two agents and the
+   * reason. A role that needs a reason and gives none releases nothing.
+   */
+  release(channel: string, caller: string, key: string, now: number, force: ForcedRelease | null = null): DeskAnswer {
     return this.call(channel, now, (write) => {
-      const outcome = this.table.release(key, caller, now, force);
+      const outcome = this.table.release(key, caller, now, force === null ? false : force.needsReason && force.reason === null ? "needs_reason" : true);
       this.writeExpired(write, outcome.expired);
+      if (outcome.status === "needs_reason") {
+        const text = `${outcome.lease.holder} holds ${key}: a forced release by a coordinator needs a reason ("?reason=<text>")`;
+        return { status: 400, body: refusal("bad_request", text, outcome.lease) };
+      }
       if (outcome.status === "not_found") {
         return { status: 404, body: refusal("not_found", `no live lease has the key ${key}`) };
       }
@@ -157,9 +166,11 @@ export class LeaseDesk {
       }
       const released = info(outcome.lease, "release");
       const forced = outcome.lease.holder !== caller;
-      // A forced release is in the channel log and in the broker log with the actor (NeoTech/agent-swarm#19, item 3).
-      if (forced) console.log(`coor: ${caller} released the lease ${key} of ${outcome.lease.holder} (forced release)`);
-      write(caller, "all", forced ? `${caller} released ${key} of ${outcome.lease.holder} (forced release)` : `${caller} released ${key}`, { kind: "lease", lease: released });
+      const why = force?.reason ?? null;
+      // A forced release is in the channel log and in the broker log with the actor and the reason (NeoTech/agent-swarm#19, item 3; docs/permissions.md, section 5).
+      if (forced) audit(force?.actor ?? caller, "forced_release", `lease ${key} of ${outcome.lease.holder}`, why, now);
+      const how = why === null ? "(forced release)" : `(forced release: ${why})`;
+      write(caller, "all", forced ? `${caller} released ${key} of ${outcome.lease.holder} ${how}` : `${caller} released ${key}`, { kind: "lease", lease: released });
       return { status: 200, body: released };
     });
   }
@@ -188,6 +199,16 @@ export class LeaseDesk {
       return { status: 200, body: null };
     }).messages;
   }
+}
+
+/** The forced release of a caller with the role `coordinator` or `admin`. */
+export interface ForcedRelease {
+  /** The actor name of the caller for the audit line: the agent and its token id. */
+  actor: string;
+  /** Why the caller ends the lease of a different agent, or null. */
+  reason: string | null;
+  /** True for a coordinator: it must give a reason. An admin can give one. */
+  needsReason: boolean;
 }
 
 type Writer = (

@@ -105,9 +105,10 @@ export async function openStream(mf, { agent, token, base = BASE, subscribe } = 
   return reader;
 }
 
-/** One lease call. `key` is for a release. Returns the status and the JSON answer. */
-export async function lease(mf, method, { agent, token, base = BASE, body, key, path } = {}) {
-  const url = path ?? (key === undefined ? `${base}/leases` : `${base}/leases/${encodeURIComponent(key)}`);
+/** One lease call. `key` is for a release, and `reason` is the reason of a forced release. Returns the status and the JSON answer. */
+export async function lease(mf, method, { agent, token, base = BASE, body, key, path, reason } = {}) {
+  const query = reason === undefined ? "" : `?reason=${encodeURIComponent(reason)}`;
+  const url = path ?? (key === undefined ? `${base}/leases` : `${base}/leases/${encodeURIComponent(key)}${query}`);
   const res = await mf.dispatchFetch(url, {
     method,
     headers: { ...bearer(agent, token), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },

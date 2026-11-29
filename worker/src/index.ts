@@ -4,7 +4,7 @@ import { type AuthEnv, readCredential } from "./auth.js";
 import { readJsonText } from "./body.js";
 import { parseChannel } from "./channel.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
-import { parseHeartbeatBody, parseKeyPath, parseTakeBody } from "./lease_rules.js";
+import { parseHeartbeatBody, parseKeyPath, parseReleaseQuery, parseTakeBody } from "./lease_rules.js";
 import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, errorResponse, refusalResponse } from "./protocol.js";
 import { type Credential, holdsToken } from "./token_rules.js";
 import { tokenRoutes } from "./token_routes.js";
@@ -19,15 +19,18 @@ export interface Env extends AuthEnv {
 
 const CHANNEL_PREFIX = "/v1/channels/";
 
+/** The one refusal for a client text with the form of a token (decision 6.10). The answer does not repeat the text. */
+function tokenInText(): Response {
+  return errorResponse(400, "bad_request", "the request holds a token: a token must never be in a message, a lease key, a module or a reason");
+}
+
 async function send(request: Request, stub: DurableObjectStub, channel: string, credential: Credential): Promise<Response> {
   const text = await readJsonText(request, MAX_REQUEST_BYTES);
   if (!text.ok) return refusalResponse(text.refusal);
   const input = parseSendBody(text.value);
   if (!input.ok) return refusalResponse(input.refusal);
   // Each reader of the channel gets the log, so a token must never be in it.
-  if (holdsToken(input.value.body)) {
-    return errorResponse(400, "bad_request", "the message body holds a token: a token must never be in a message");
-  }
+  if (holdsToken(input.value.to, input.value.body, input.value.nonce)) return tokenInText();
   // The command has no sender: the channel object takes it from the credential.
   return command(stub, "/send", credential, { channel, to: input.value.to, body: input.value.body, nonce: input.value.nonce });
 }
@@ -40,7 +43,9 @@ async function send(request: Request, stub: DurableObjectStub, channel: string, 
 async function leases(request: Request, url: URL, stub: DurableObjectStub, channel: string, credential: Credential, rest: string[]): Promise<Response> {
   const method = request.method;
   const wrongMethod = errorResponse(405, "method_not_allowed", "this route does not take this method");
-  if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
+  // Only the release has a query: the reason of a forced release.
+  const isRelease = rest[0] === "leases" && rest.length > 1 && method === "DELETE";
+  if (url.search !== "" && !isRelease) return errorResponse(400, "bad_request", "this route takes no query parameter");
   if (rest[0] === "heartbeat") {
     if (method !== "POST") return wrongMethod;
     const text = await readJsonText(request, MAX_REQUEST_BYTES, true);
@@ -56,12 +61,17 @@ async function leases(request: Request, url: URL, stub: DurableObjectStub, chann
     if (!text.ok) return refusalResponse(text.refusal);
     const input = parseTakeBody(text.value);
     if (!input.ok) return refusalResponse(input.refusal);
+    // The key and the modules go into the `lease` message that each reader gets.
+    if (holdsToken(input.value.key, ...input.value.modules)) return tokenInText();
     return command(stub, "/lease/take", credential, { channel, ...input.value });
   }
   const key = parseKeyPath(rest.slice(1));
   if (!key.ok) return refusalResponse(key.refusal);
   if (method !== "DELETE") return wrongMethod;
-  return command(stub, "/lease/release", credential, { channel, key: key.value });
+  const reason = parseReleaseQuery(url.searchParams);
+  if (!reason.ok) return refusalResponse(reason.refusal);
+  if (holdsToken(key.value)) return tokenInText();
+  return command(stub, "/lease/release", credential, { channel, key: key.value, reason: reason.value });
 }
 
 async function route(request: Request, env: Env): Promise<Response> {
@@ -77,6 +87,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (!channel.ok) {
     return errorResponse(400, "bad_channel", channel.error);
   }
+  // The channel name is in each stored message.
+  if (holdsToken(channel.display)) return errorResponse(400, "bad_channel", "the channel name holds a token");
   const resource = parts[2] ?? "";
   const caller = await readCredential(request, env, url.hostname, resource === "tokens");
   if (!caller.ok) return refusalResponse(caller.refusal);

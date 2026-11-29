@@ -123,6 +123,14 @@ or a name that the maintainer must choose.
   `lease_limit`. A renewal, and a key that a different agent holds, get the
   usual answers of #7. The CLI gives exit code 1 for `lease_limit`: a new
   attempt cannot succeed before a release.
+- **`leases` with two tokens**: the count is for the agent, across each of
+  its tokens. The number is that of the token of the request. An agent with
+  a `worker` token (8) and a `coordinator` token (32) thus gets a different
+  answer for each token: with 8 held leases, the first token is refused and
+  the second is not. This is not unsafe: no token gets more than its own
+  number. The message says "the token of <agent>". One agent with tokens of
+  two roles is a state of a rotation or of a role change, not the usual
+  state.
 - **Dropped**: a count in memory (it starts again when the object sleeps);
   a limit on all requests (replay, stream open): it needs a write for each
   read. This is a gap: a valid token can read without a limit. The admin
@@ -173,12 +181,22 @@ or a name that the maintainer must choose.
 ## 6.10 A message with a token is refused
 
 - **Status**: proposed.
-- **Chosen**: the Worker refuses a message body that holds a text of the
-  token form (HTTP 400).
+- **Chosen**: one rule for the whole class. The Worker refuses each client
+  text that the broker stores, if it holds a text of the token form
+  (HTTP 400): a message body, an address, a `nonce`, a lease key, a module,
+  a reason and a channel name. One function, `holdsToken`, does each check.
+  The message log has the last guard: `MessageLog.append` refuses to store
+  a message whose channel, sender, address, body, `nonce`, lease object or
+  event name holds the form. A lease change and its message are one
+  transaction, so the lease table cannot keep such a key or module.
 - **Why**: each reader gets the log (Prime Directive, "No secret in the
-  log").
+  log"). The first form of this entry checked only the message body. The
+  review of PR #34 found that a `file:` key and a module also go into the
+  `lease` message.
 - **Dropped**: to revoke the token that was in the message (a wrong match
-  would stop an agent); a check in the CLI only.
+  would stop an agent); a check in the CLI only; a check of the body only.
+- **Result**: the guard in the log gives HTTP 500, not 400. It is for a
+  path that the Worker does not check. No such path is known.
 
 ## 6.11 The lease routes use the roles (merge of #7)
 
@@ -205,3 +223,72 @@ or a name that the maintainer must choose.
 
 No new dependency. The hash and the random bytes come from the Web Crypto
 API of the Workers runtime.
+
+## 6.13 The permissions model of #24 and the five roles
+
+- **Status**: proposed - waits for the maintainer (#24 has three questions;
+  `docs/permissions.md`, section 7, lists them with the option of the code).
+- **Chosen**: `docs/permissions.md` is the model of #24. Its table has the
+  seven operations of #24 and the five roles of entry 6.2. The four roles of
+  #24 keep their names. `sender` is the added role: a `reader` that can also
+  send. In each row it has the answer of `reader`, except "send a message".
+  An outside contributor gets `reader` or `sender` on the main channel.
+- **Why**: #24 asks that #6 follows the model and that tests pin each row.
+  #19 (item 7) asks for a role that reports but holds no lease.
+- **Dropped**: to delete `sender` (an outside agent could then only read,
+  or would get the leases of `worker`); a separate outside channel as the
+  only option (it works now with no code change, but the maintainer has not
+  chosen it).
+- **Not done**: the broker does not read the collaborator list of GitHub
+  (#8). `coor next` (#9) has no code in this branch: its row uses the test
+  of the take route.
+
+## 6.14 Least privilege: a new token is a reader
+
+- **Status**: proposed.
+- **Chosen**: `role` is optional in `POST .../tokens`, and `--role` is
+  optional in `coor token issue`. With no role the broker gives `reader`.
+  The CLI sends no role, so the broker makes the decision in one place. The
+  role of a token never changes: a role change is a new token and a revoke.
+- **Why**: #24, section 4 ("A new token is a reader until an admin raises
+  it"). Before, `--role` was necessary, so no default existed.
+- **Dropped**: a route that changes the role of a token (one more admin
+  operation to protect; the two steps already work and give two audit
+  lines).
+- **Note**: the local test identity `dev:<agent id>` keeps the role
+  `worker`. It is not a token and a deployed broker never accepts it
+  (entry 6.8).
+
+## 6.15 A forced release by a coordinator needs a reason
+
+- **Status**: proposed - waits for the maintainer (question 1 of #24).
+- **Chosen**: `DELETE .../leases/<key>?reason=<text>`. The reason is one
+  line of 1 to 200 characters with no token. A `coordinator` that releases
+  the lease of a different agent with no reason gets HTTP 400 and the lease
+  stays. An `admin` can give a reason. The reason is in the body of the
+  `lease` message and in the audit line. `coor lease release` has
+  `--reason <text>`.
+- **Why**: #24, table row 6: "yes, with a reason, logged" for the
+  coordinator and "yes, logged" for the admin.
+- **Dropped**: a request body on `DELETE` (many HTTP clients and proxies
+  drop it); a new field in the lease object (an old reader ignores the body
+  text with no schema change); a reason for the release of its own lease.
+
+## 6.16 Audit lines
+
+- **Status**: proposed.
+- **Chosen**: one line in the broker log for each forced release, token
+  issue, token revoke and kill switch: the prefix `coor: audit ` and one
+  JSON object with `who`, `what`, `target`, `why` and `when`
+  (`worker/src/audit.ts`). Token requests take an optional `reason`. These
+  lines replace the three log lines of entries 6.5 and 6.11.
+- **Why**: #24, section 5 (who, what, why and when). One form for each
+  line, so that a log search finds them.
+- **Not done**: a route that gives the lines to a `coordinator` or an
+  `admin`. #24 asks that the two roles can read the log. Now a forced
+  release is in the channel log, the token list has `issued_by` and
+  `revoked_by`, and the lines are in the Worker log of the account holder.
+  A table and a route for the lines is a new feature with its own storage
+  and retention rules.
+- **Not done**: the reason of a token issue or revoke is not in the token
+  table. Only the audit line has it.

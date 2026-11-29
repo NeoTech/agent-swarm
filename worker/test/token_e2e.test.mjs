@@ -1,18 +1,14 @@
-// End-to-end test of NeoTech/agent-swarm#6: the real coor CLI binary against the real Worker in workerd (Miniflare) on 127.0.0.1, with an admin secret and tokens that the test run makes. It is skipped if the binary is not built (`cargo build -p coor`). No Cloudflare account is used.
+// End-to-end test of NeoTech/agent-swarm#6: the real coor CLI binary against the real Worker in workerd (Miniflare) on 127.0.0.1, with an admin secret and tokens that the test run makes. It is skipped, with a warning line, if the binary is not built (`cargo build -p coor`); `npm run test:e2e` builds it first and fails if it is missing. No Cloudflare account is used.
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
 import { chmod, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { startTokenBroker } from "./support/tokens.mjs";
+import { BIN, skip } from "./support/cli_bin.mjs";
 
-const exe = process.platform === "win32" ? "coor.exe" : "coor";
-const BIN = process.env.COOR_BIN ?? fileURLToPath(new URL(`../../target/debug/${exe}`, import.meta.url));
-const skip = existsSync(BIN) ? false : `the coor binary is not built: run "cargo build -p coor" (looked for ${BIN})`;
 const CHANNEL = "NeoTech/e2e-tokens";
 
 let broker;
@@ -71,10 +67,11 @@ test("CLI and Worker: an admin issues tokens, each role does only its work, and 
 
   // Issue: the token goes only into the new file.
   const agents = {};
-  for (const [agent, role] of [["m5-worker-1", "worker"], ["m5-scout-1", "reader"], ["m5-worker-2", "sender"]]) {
+  for (const [agent, role] of [["m5-worker-1", "worker"], ["m5-scout-1", "reader"], ["m5-worker-2", "sender"], ["m5-coordinator", "coordinator"]]) {
     const folder = await home(agent, null);
     const out = join(folder, "new-credentials");
-    const issued = await run(admin, ["token", "issue", agent, "--role", role, "--out", out]);
+    // Least privilege: with no --role the broker gives the role reader.
+    const issued = await run(admin, ["token", "issue", agent, ...(role === "reader" ? [] : ["--role", role]), "--out", out, "--reason", "e2e test"]);
     assert.equal(issued.code, 0, issued.stderr);
     const shown = JSON.parse(issued.stdout);
     assert.deepEqual([shown.agent, shown.role, shown.state, shown.token], [agent, role, "live", undefined]);
@@ -95,6 +92,20 @@ test("CLI and Worker: an admin issues tokens, each role does only its work, and 
   const noAdmin = await run(agents["m5-worker-1"].folder, ["token", "list"]);
   assert.equal(noAdmin.code, 1);
   assert.match(noAdmin.stderr, /HTTP 403 forbidden/);
+
+  // A forced release: a worker cannot, a coordinator needs a reason, and the reason is in the channel log.
+  const worker = agents["m5-worker-1"].folder;
+  const coordinator = agents["m5-coordinator"].folder;
+  assert.equal((await run(worker, ["lease", "take", "7"])).code, 0);
+  assert.equal((await run(agents["m5-worker-2"].folder, ["lease", "release", "7", "--reason", "a sender cannot"])).code, 1);
+  const noReason = await run(coordinator, ["lease", "release", "7"]);
+  assert.equal(noReason.code, 1);
+  assert.match(noReason.stderr, /HTTP 400 bad_request: m5-worker-1 holds issue:7: a forced release by a coordinator needs a reason/);
+  const forced = await run(coordinator, ["lease", "release", "7", "--reason", "the session of m5-worker-1 ended"]);
+  assert.equal(forced.code, 0, forced.stderr);
+  assert.deepEqual([JSON.parse(forced.stdout).op, JSON.parse(forced.stdout).holder], ["release", "m5-worker-1"]);
+  assert.deepEqual(JSON.parse((await run(worker, ["lease", "list"])).stdout).leases, []);
+  assert.match(broker.console(), /"what":"forced_release","target":"lease issue:7 of m5-worker-1","why":"the session of m5-worker-1 ended"/);
 
   // The reader monitors. It sees a message, then the admin revokes it.
   const monitor = start(agents["m5-scout-1"].folder, ["monitor", "--all"]);
@@ -119,12 +130,12 @@ test("CLI and Worker: an admin issues tokens, each role does only its work, and 
   // The list shows the states. The kill switch ends each token of the channel.
   const list = await run(admin, ["token", "list"]);
   const rows = list.stdout.trim().split("\n").map((line) => JSON.parse(line));
-  assert.deepEqual(rows.map((row) => [row.agent, row.state]).sort(), [["m5-scout-1", "revoked"], ["m5-worker-1", "live"], ["m5-worker-2", "live"]]);
+  assert.deepEqual(rows.map((row) => [row.agent, row.state]).sort(), [["m5-coordinator", "live"], ["m5-scout-1", "revoked"], ["m5-worker-1", "live"], ["m5-worker-2", "live"]]);
   const wrong = await run(admin, ["token", "revoke", "--all", "--confirm", "NeoTech/other"]);
   assert.equal(wrong.code, 2);
   const kill = await run(admin, ["token", "revoke", "--all", "--confirm", CHANNEL]);
   assert.equal(kill.code, 0, kill.stderr);
-  assert.equal(JSON.parse(kill.stdout).revoked.length, 2);
+  assert.equal(JSON.parse(kill.stdout).revoked.length, 3);
   for (const agent of ["m5-worker-1", "m5-worker-2"]) {
     const dead = await run(agents[agent].folder, ["send", "after the kill switch"]);
     assert.equal(dead.code, 1, agent);

@@ -80,7 +80,9 @@ export class Channel implements DurableObject {
       // The holder is the agent of the token. The token sets how many leases it can hold.
       answer = this.desk.take(command.channel, caller.agent, command.take, now, caller.limits?.leases ?? null);
     } else if (path === "/lease/release" && command.key !== null) {
-      answer = this.desk.release(command.channel, caller.agent, command.key, now, permits(caller.role, "force_release"));
+      // A coordinator must say why it ends the lease of a different agent. An admin can (docs/permissions.md, section 1).
+      const force = permits(caller.role, "force_release") ? { actor: caller.actor, reason: command.reason, needsReason: !permits(caller.role, "admin") } : null;
+      answer = this.desk.release(command.channel, caller.agent, command.key, now, force);
     } else if (path === "/lease/heartbeat") {
       answer = this.desk.heartbeat(command.channel, caller.agent, now);
     } else if (path === "/lease/list") {

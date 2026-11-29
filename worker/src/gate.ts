@@ -1,5 +1,6 @@
 // Admission in the channel object: makes the caller from the credential of the Worker, checks the role and the token limits, and serves the token routes (docs/protocol.md, section 13); NeoTech/agent-swarm#6, NeoTech/agent-swarm#19 (items 2 to 4).
 
+import { audit } from "./audit.js";
 import { type Refusal, type Result, errorResponse, refusalResponse, refuse } from "./protocol.js";
 import { type Action, type Caller, HASH_RE, TOKEN_ID_RE, decodeCredential, parseIssueBody, parseRevokeBody, permits } from "./token_rules.js";
 import type { TokenTable } from "./token_table.js";
@@ -110,7 +111,7 @@ export class Gate {
       const issued = this.tokens.issue(id, hash, checked.value, caller.actor, now);
       if (!issued.ok) return done(refusalResponse(issued.refusal));
       // The line has the token id and no secret.
-      console.log(`coor: ${caller.actor} issued the token ${id} (${issued.value.role}) for ${issued.value.agent}`);
+      audit(caller.actor, "token_issue", `token ${id} (${issued.value.role}) for ${issued.value.agent}`, checked.value.reason, now);
       return done(Response.json(issued.value, { status: 201 }));
     }
     const target = parseRevokeBody(JSON.stringify(command["target"]));
@@ -118,7 +119,8 @@ export class Gate {
     const ids = this.tokens.revoke(target.value, caller.actor, now);
     if (ids === null) return done(errorResponse(404, "not_found", "the channel has no token with this id"));
     const all = "all" in target.value;
-    console.log(`coor: ${caller.actor} revoked ${ids.length} tokens${all ? " (each token of the channel)" : ""}`);
+    const what = "all" in target.value ? "each token of the channel" : "agent" in target.value ? `each token of ${target.value.agent}` : `token ${target.value.token_id}`;
+    audit(caller.actor, all ? "kill_switch" : "token_revoke", `${what}: ${ids.length} revoked`, target.value.reason, now);
     return done(Response.json({ revoked: ids }), ids, all);
   }
 }

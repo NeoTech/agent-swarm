@@ -4,7 +4,7 @@ import { DEV_AUTH_MODE } from "./auth.js";
 import { type TakeInput, keyFamily } from "./lease_rules.js";
 import type { LeaseTimes } from "./lease_table.js";
 import { LEASE_KINDS, LEASE_TTL_MS, REVIEW_LIMIT_MS } from "./protocol.js";
-import { type Role, isRole } from "./token_rules.js";
+import { type Role, isReason, isRole } from "./token_rules.js";
 
 /** The state that each WebSocket keeps across hibernation. */
 export interface SocketState {
@@ -40,18 +40,20 @@ export function internalSend(value: unknown): { channel: string; to: string; bod
 }
 
 /** Read a lease command that the Worker made after its validation. It has no agent: the caller of the token is the agent. */
-export function internalLease(value: unknown): { channel: string; key: string | null; take: TakeInput | null } | null {
+export function internalLease(value: unknown): { channel: string; key: string | null; take: TakeInput | null; reason: string | null } | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
-  const { channel, key, kind, modules, pr } = record;
+  const { channel, key, kind, modules, pr, reason } = record;
   if (typeof channel !== "string") return null;
-  if (key === undefined) return { channel, key: null, take: null };
+  if (key === undefined) return { channel, key: null, take: null, reason: null };
   if (typeof key !== "string" || keyFamily(key) === null) return null;
-  if (kind === undefined) return { channel, key, take: null };
+  // Only a release has a reason: why a coordinator or an admin ends the lease of a different agent.
+  if (reason !== undefined && reason !== null && !isReason(reason)) return null;
+  if (kind === undefined) return { channel, key, take: null, reason: reason ?? null };
   const known = LEASE_KINDS.find((item) => item === kind);
   if (known === undefined || !Array.isArray(modules) || !modules.every((item): item is string => typeof item === "string")) return null;
   if (pr !== null && typeof pr !== "number") return null;
-  return { channel, key, take: { key, kind: known, modules, pr } };
+  return { channel, key, take: { key, kind: known, modules, pr }, reason: null };
 }
 
 /**

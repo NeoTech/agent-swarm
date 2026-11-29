@@ -205,8 +205,8 @@ test("no token and no admin secret is in the storage of the object or in a log l
     const stored = Buffer.concat(files);
     assert.ok(stored.includes(Buffer.from(worker.token_id)), "the storage has the token id");
     const lines = broker.console();
-    assert.match(lines, new RegExp(`issued the token ${worker.token_id} \\(worker\\) for m5-worker-1`));
-    assert.match(lines, /admin secret revoked 1 tokens/);
+    assert.match(lines, new RegExp(`"what":"token_issue","target":"token ${worker.token_id} \\(worker\\) for m5-worker-1"`));
+    assert.match(lines, new RegExp(`"who":"admin secret","what":"token_revoke","target":"token ${worker.token_id}: 1 revoked"`));
     for (const value of secrets) {
       assert.ok(!stored.includes(Buffer.from(value)), "a secret is in the storage");
       assert.ok(!lines.includes(value), "a secret is in a log line");

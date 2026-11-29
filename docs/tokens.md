@@ -1,6 +1,7 @@
 # Tokens: steps for an admin
 
-The rules are in `docs/protocol.md`, section 13. The decisions are in
+The rules are in `docs/protocol.md`, section 13. The table of operations
+and roles is in `docs/permissions.md`. The decisions are in
 `docs/decisions/6-agent-tokens.md`. This file is the part of the runbook of
 #20 (section 3, "Token problems") that is about tokens.
 
@@ -33,8 +34,14 @@ coor token issue m5-worker-2 --role worker --out ./m5-worker-2.credentials
 ```
 
 - The roles are `reader`, `sender`, `worker`, `coordinator` and `admin`.
-  Give the agent of an outside contributor `sender`, or `reader`. Give
+  With no `--role`, the token is a `reader`: the role with the least
+  permission. Give the lowest role that the work needs.
+- Give the agent of an outside contributor `reader`, or `sender`. Give
   `worker` only to the agents of a collaborator (#19, item 7).
+- `--reason <text>` says why. The audit line of the broker log has it
+  (`docs/permissions.md`, section 5). `coor token revoke` takes it too.
+- The role of a token does not change. For a different role, issue a new
+  token and revoke the old one.
 - The command shows the token id. The token is only in the new file.
 - Move the file to the machine of the agent as
   `~/.coor/credentials` with file mode 0600. Use a private path (for
@@ -67,6 +74,18 @@ because each admin token of the channel is revoked too.
 If the admin secret leaked: set a new Worker secret `COOR_ADMIN_SECRET`,
 then use the kill switch in each channel and issue new tokens. A person
 with the old secret could have made tokens.
+
+## Release the lease of a different agent
+
+A `coordinator` or an `admin` can release a lease that a different agent
+holds:
+
+```bash
+coor lease release 1422 --reason "the session of m5-worker-2 ended"
+```
+
+A coordinator must give `--reason`. The reason goes into the channel log
+and into the audit line. Do not put a token or a private detail into it.
 
 ## When the broker refuses a token
 

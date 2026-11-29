@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { MessageLog } from "../dist/log.js";
 import { RETENTION_MS } from "../dist/protocol.js";
+import { fakeToken } from "./support/tokens.mjs";
 
 /** A LogStorage on an in-memory SQLite. `failOn` makes one statement fail, to test the rollback. */
 function storage() {
@@ -126,4 +127,22 @@ test("the sequence continues after retention deleted the whole log", () => {
   assert.deepEqual(log.replay(0, 100, later), { messages: [], first_seq: 4, last_seq: 3, gap: { from: 1, to: 3 } });
   assert.equal(log.append(input("m4"), later).message.seq, 4);
   assert.equal(log.channelName(), "NeoTech/Camcraft");
+});
+
+test("the log stores no text of the token form, in each field of a message, and a refused write gives no seq", () => {
+  const log = new MessageLog(storage());
+  const token = fakeToken();
+  const lease = { op: "take", key: "issue:7", kind: "work", holder: "agent-a", lease_id: "q3V9x0aT2bK7mN4p", modules: [], expires_at: "2026-11-01T00:15:00.000Z", overlap: [] };
+  const bad = [
+    input(`my token is ${token}`),
+    { ...input("x"), channel: `NeoTech/${token}` },
+    { ...input("x", `n-${token}`) },
+    { ...input("took a file"), kind: "lease", lease: { ...lease, key: `file:${token}` } },
+    { ...input("took an issue"), kind: "lease", lease: { ...lease, modules: ["docs", `crates/${token}`] } },
+    { ...input("x"), kind: "event", event: token },
+  ];
+  for (const message of bad) assert.throws(() => log.append(message, T0), /a message holds a text of the token form/);
+  assert.deepEqual(log.replay(0, 100, T0), { messages: [], first_seq: 1, last_seq: 0 });
+  assert.equal(log.channelName(), null, "the refused first message did not set the channel name");
+  assert.equal(log.append({ ...input("took an issue"), kind: "lease", lease }, T0).message.seq, 1);
 });

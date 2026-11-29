@@ -9,7 +9,7 @@ use crate::credentials::Token;
 use crate::error::CoorError;
 use crate::http::Client;
 use crate::lease_args::LeaseAction;
-use crate::lease_key::LeaseKey;
+use crate::lease_key::{percent_encode, LeaseKey};
 use crate::settings::Settings;
 
 /// How `coor lease` tries a call again.
@@ -161,8 +161,10 @@ pub fn run(
             }
             print(out, &answer)
         }
-        LeaseAction::Release { key } => {
-            let tail = format!("leases/{}", key.path_part());
+        LeaseAction::Release { key, reason } => {
+            // The reason of a forced release is the one query value of the route.
+            let query = reason.as_deref().map(|why| format!("?reason={}", percent_encode(why))).unwrap_or_default();
+            let tail = format!("leases/{}{query}", key.path_part());
             let tried = try_call(options, || client.delete_json(&tail));
             match tried.result {
                 Ok(answer) => {
