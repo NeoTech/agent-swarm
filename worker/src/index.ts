@@ -4,6 +4,7 @@ import { authenticate } from "./auth.js";
 import { parseChannel } from "./channel.js";
 import { AGENT_HEADER } from "./channel_object.js";
 import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, type Result, errorResponse, refusalResponse, refuse } from "./protocol.js";
+import { parseHeartbeatBody, parseKeyPath, parseTakeBody } from "./lease_rules.js";
 import { decodeUtf8, parseReplayQuery, parseSendBody } from "./validate.js";
 
 export { Channel } from "./channel_object.js";
@@ -43,23 +44,62 @@ async function readBounded(request: Request, max: number): Promise<Result<Uint8A
   return { ok: true, value: bytes.subarray(0, length) };
 }
 
-async function send(request: Request, stub: DurableObjectStub, channel: string, agent: string): Promise<Response> {
-  const type = request.headers.get("Content-Type") ?? "";
-  if (!/^application\/json\s*(;|$)/i.test(type)) {
-    return errorResponse(400, "bad_request", "Content-Type must be application/json");
+/** Read the JSON text of a request: the content type, the size limit and strict UTF-8. */
+async function readJsonText(request: Request, bodyOptional = false): Promise<Result<string>> {
+  const type = request.headers.get("Content-Type");
+  if (!(bodyOptional && type === null) && !/^application\/json\s*(;|$)/i.test(type ?? "")) {
+    return refuse(400, "bad_request", "Content-Type must be application/json");
   }
   const bytes = await readBounded(request, MAX_REQUEST_BYTES);
-  if (!bytes.ok) return refusalResponse(bytes.refusal);
+  if (!bytes.ok) return bytes;
   const text = decodeUtf8(bytes.value);
-  if (text === null) return errorResponse(400, "bad_request", "the request body is not valid UTF-8");
-  const input = parseSendBody(text);
-  if (!input.ok) return refusalResponse(input.refusal);
-  const command = { channel, from: agent, to: input.value.to, body: input.value.body, nonce: input.value.nonce };
-  return stub.fetch(`${OBJECT_ORIGIN}/send`, {
+  if (text === null) return refuse(400, "bad_request", "the request body is not valid UTF-8");
+  return { ok: true, value: text };
+}
+
+/** Send a validated command to the channel object. The object never gets the client request or its headers. */
+function command(stub: DurableObjectStub, path: string, value: unknown): Promise<Response> {
+  return stub.fetch(`${OBJECT_ORIGIN}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(command),
+    body: JSON.stringify(value),
   });
+}
+
+async function send(request: Request, stub: DurableObjectStub, channel: string, agent: string): Promise<Response> {
+  const text = await readJsonText(request);
+  if (!text.ok) return refusalResponse(text.refusal);
+  const input = parseSendBody(text.value);
+  if (!input.ok) return refusalResponse(input.refusal);
+  return command(stub, "/send", { channel, from: agent, to: input.value.to, body: input.value.body, nonce: input.value.nonce });
+}
+
+/** The lease and heartbeat routes of docs/protocol.md (sections 7 and 8). `rest` are the path parts after the channel. */
+async function leases(request: Request, url: URL, stub: DurableObjectStub, channel: string, agent: string, rest: string[]): Promise<Response> {
+  const method = request.method;
+  const wrongMethod = errorResponse(405, "method_not_allowed", "this route does not take this method");
+  if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
+  if (rest[0] === "heartbeat") {
+    if (method !== "POST") return wrongMethod;
+    const text = await readJsonText(request, true);
+    if (!text.ok) return refusalResponse(text.refusal);
+    const body = parseHeartbeatBody(text.value);
+    if (!body.ok) return refusalResponse(body.refusal);
+    return command(stub, "/lease/heartbeat", { channel, agent });
+  }
+  if (rest.length === 1) {
+    if (method === "GET") return command(stub, "/lease/list", { channel, agent });
+    if (method !== "POST") return wrongMethod;
+    const text = await readJsonText(request);
+    if (!text.ok) return refusalResponse(text.refusal);
+    const input = parseTakeBody(text.value);
+    if (!input.ok) return refusalResponse(input.refusal);
+    return command(stub, "/lease/take", { channel, agent, ...input.value });
+  }
+  const key = parseKeyPath(rest.slice(1));
+  if (!key.ok) return refusalResponse(key.refusal);
+  if (method !== "DELETE") return wrongMethod;
+  return command(stub, "/lease/release", { channel, agent, key: key.value });
 }
 
 async function route(request: Request, env: Env): Promise<Response> {
@@ -78,14 +118,14 @@ async function route(request: Request, env: Env): Promise<Response> {
   const caller = authenticate(request, env.COOR_DEV_AUTH);
   if (!caller.ok) return refusalResponse(caller.refusal);
   const resource = parts[2] ?? "";
+  const stub = env.CHANNEL.get(env.CHANNEL.idFromName(channel.key));
+  const agent = caller.value.agent;
   if (resource === "leases" || (resource === "heartbeat" && parts.length === 3)) {
-    return errorResponse(501, "not_implemented", "leases and the heartbeat come with NeoTech/agent-swarm#7");
+    return leases(request, url, stub, channel.display, agent, parts.slice(2));
   }
   if (parts.length !== 3 || (resource !== "messages" && resource !== "stream")) {
     return errorResponse(404, "not_found", "unknown route");
   }
-  const stub = env.CHANNEL.get(env.CHANNEL.idFromName(channel.key));
-  const agent = caller.value.agent;
   if (resource === "messages" && request.method === "POST") {
     return send(request, stub, channel.display, agent);
   }

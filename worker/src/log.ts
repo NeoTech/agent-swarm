@@ -1,6 +1,6 @@
 // Channel message log on SQLite: sequence numbers, the nonce retry key, replay and 14-day retention by docs/protocol.md (sections 5 and 6); Cloudflare Durable Objects SQLite storage API docs.
 
-import { type Envelope, PROTOCOL_VERSION, RETENTION_MS } from "./protocol.js";
+import { type Envelope, type LeaseInfo, MESSAGE_KINDS, type MessageKind, PROTOCOL_VERSION, RETENTION_MS } from "./protocol.js";
 
 type SqlValue = string | number | null;
 
@@ -17,6 +17,12 @@ export interface AppendInput {
   to: string;
   body: string;
   nonce: string | null;
+  /** Only the broker writes a `lease` or an `event` message. The default is `msg`. */
+  kind?: MessageKind;
+  /** The lease object of a `lease` message. */
+  lease?: LeaseInfo;
+  /** The event name of an `event` message. */
+  event?: string;
 }
 
 export interface AppendResult {
@@ -54,7 +60,7 @@ export class MessageLog {
   constructor(private readonly storage: LogStorage) {
     const sql = storage.sql;
     sql.exec(
-      "CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY, ts_ms INTEGER NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, body TEXT NOT NULL, nonce TEXT)",
+      "CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY, ts_ms INTEGER NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, body TEXT NOT NULL, nonce TEXT, kind TEXT NOT NULL DEFAULT 'msg', extra TEXT)",
     );
     sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS messages_nonce ON messages (sender, nonce) WHERE nonce IS NOT NULL");
     sql.exec("CREATE INDEX IF NOT EXISTS messages_ts ON messages (ts_ms)");
@@ -81,6 +87,8 @@ export class MessageLog {
   }
 
   private envelope(row: Record<string, unknown>, channel: string): Envelope {
+    const kind = MESSAGE_KINDS.find((known) => known === row["kind"]);
+    if (kind === undefined) throw new Error("log storage: unknown message kind");
     const message: Envelope = {
       v: PROTOCOL_VERSION,
       seq: numberOf(row, "seq"),
@@ -88,11 +96,14 @@ export class MessageLog {
       channel,
       from: stringOf(row, "sender"),
       to: stringOf(row, "recipient"),
-      kind: "msg",
+      kind,
       body: stringOf(row, "body"),
     };
     const nonce = row["nonce"];
     if (typeof nonce === "string") message.nonce = nonce;
+    // The broker wrote `extra` itself: the lease object as JSON, or the event name.
+    if (kind === "lease") message.lease = JSON.parse(stringOf(row, "extra")) as LeaseInfo;
+    if (kind === "event") message.event = stringOf(row, "extra");
     return message;
   }
 
@@ -146,14 +157,25 @@ export class MessageLog {
       const seq = last + 1;
       // A broker clock that goes back must not put a new message before an old one.
       const ts = Math.max(now, this.metaNum("last_ts"));
+      const kind = input.kind ?? "msg";
+      let extra: string | null = null;
+      if (kind === "lease") {
+        if (input.lease === undefined) throw new Error("log storage: a lease message has no lease object");
+        extra = JSON.stringify(input.lease);
+      } else if (kind === "event") {
+        if (input.event === undefined) throw new Error("log storage: an event message has no event name");
+        extra = input.event;
+      }
       sql.exec(
-        "INSERT INTO messages (seq, ts_ms, sender, recipient, body, nonce) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO messages (seq, ts_ms, sender, recipient, body, nonce, kind, extra) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         seq,
         ts,
         input.from,
         input.to,
         input.body,
         input.nonce,
+        kind,
+        extra,
       );
       this.setMetaNum("last_seq", seq);
       this.setMetaNum("last_ts", ts);
@@ -164,10 +186,12 @@ export class MessageLog {
         channel,
         from: input.from,
         to: input.to,
-        kind: "msg",
+        kind,
         body: input.body,
       };
       if (input.nonce !== null) message.nonce = input.nonce;
+      if (kind === "lease" && input.lease !== undefined) message.lease = input.lease;
+      if (kind === "event" && input.event !== undefined) message.event = input.event;
       return { message, created: true };
     });
   }

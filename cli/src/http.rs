@@ -1,4 +1,4 @@
-//! HTTPS calls to the broker: send one message and replay the log; routes and error form from docs/protocol.md (sections 1, 5, 6 and 11).
+//! HTTPS calls to the broker: send one message, replay the log and the lease routes; routes and error form from docs/protocol.md (sections 1, 5 to 8 and 11).
 
 use std::time::Duration;
 
@@ -89,6 +89,37 @@ impl Client {
             .header("Authorization", self.token.authorization())
             .header("Content-Type", "application/json")
             .send(payload.as_str());
+        self.finish(answer)
+    }
+
+    /// POST a JSON body to a route of the channel (a lease take, a heartbeat).
+    pub fn post_json(&self, tail: &str, payload: &Value) -> Result<Value, CoorError> {
+        let answer = self
+            .agent
+            .post(self.endpoint.http_url(&self.channel, tail))
+            .header("Authorization", self.token.authorization())
+            .header("Content-Type", "application/json")
+            .send(payload.to_string().as_str());
+        self.finish(answer)
+    }
+
+    /// GET a route of the channel that takes no query (the lease list).
+    pub fn get_json(&self, tail: &str) -> Result<Value, CoorError> {
+        let answer = self
+            .agent
+            .get(self.endpoint.http_url(&self.channel, tail))
+            .header("Authorization", self.token.authorization())
+            .call();
+        self.finish(answer)
+    }
+
+    /// DELETE a route of the channel (a lease release).
+    pub fn delete_json(&self, tail: &str) -> Result<Value, CoorError> {
+        let answer = self
+            .agent
+            .delete(self.endpoint.http_url(&self.channel, tail))
+            .header("Authorization", self.token.authorization())
+            .call();
         self.finish(answer)
     }
 
