@@ -208,6 +208,11 @@ export class MessageLog {
     });
   }
 
+  /** The latest sequence number, including after old messages are removed. */
+  lastSeq(): number {
+    return this.metaNum("last_seq");
+  }
+
   /** The count of kept messages with a seq larger than `after`. */
   countAfter(after: number): number {
     const rows = this.storage.sql.exec("SELECT COUNT(*) AS n FROM messages WHERE seq > ?", after).toArray();
@@ -223,7 +228,7 @@ export class MessageLog {
     const result: ReplayResult = {
       messages: rows.map((row) => this.envelope(row, channel)),
       first_seq: purged + 1,
-      last_seq: this.metaNum("last_seq"),
+      last_seq: this.lastSeq(),
     };
     if (after < purged) result.gap = { from: after + 1, to: purged };
     return result;

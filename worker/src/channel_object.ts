@@ -36,6 +36,14 @@ export class Channel implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     try {
+      if (url.pathname === "/health" && request.method === "GET") {
+        const header = request.headers.get(AUTH_HEADER);
+        if (header !== null) {
+          const admitted = this.gate.admit(header, "read", Date.now());
+          if (!admitted.ok) return refusalResponse(admitted.refusal);
+        }
+        return Response.json({ last_seq: this.log.lastSeq(), broker_time: new Date().toISOString() });
+      }
       const action = actionOf(url.pathname);
       if (action === undefined) return errorResponse(404, "not_found", "unknown route");
       const command: unknown = request.method === "POST" ? await request.json() : null;

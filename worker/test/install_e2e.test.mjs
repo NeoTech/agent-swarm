@@ -143,7 +143,10 @@ test("coor install uploads a Worker that runs: health answers and each caller is
     const health = await mf.dispatchFetch("http://localhost/health");
     assert.equal(health.status, 200);
     const text = await health.text();
-    assert.deepEqual(JSON.parse(text), { ok: true, service: "coor", protocol: 1, version: built.version, commit: built.commit, deployed_at: vars.COOR_DEPLOYED_AT });
+    const { last_seq, broker_time, ...build } = JSON.parse(text);
+    assert.equal(last_seq, 0);
+    assert.ok(Number.isFinite(Date.parse(broker_time)));
+    assert.deepEqual(build, { ok: true, service: "coor", protocol: 1, version: built.version, commit: built.commit, deployed_at: vars.COOR_DEPLOYED_AT });
     assert.ok(!text.includes(admin), "health shows the admin secret");
     // A deployed broker has no local test identity: the test token is refused.
     const refused = await mf.dispatchFetch("http://localhost/v1/channels/NeoTech/Camcraft/messages", { headers: { Authorization: "Bearer dev:m5-worker-1" } });
