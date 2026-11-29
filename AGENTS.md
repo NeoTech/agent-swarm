@@ -131,12 +131,14 @@ A broker that agents trust must be correct or visibly refuse.
 
 ## Layout
 
-The layout is decided in issue #1. Until then, use this plan:
+The layout is decided in issue #1 (`docs/decisions/1-repo-layout.md`, waits
+for the maintainer):
 
 | Path | Content |
 |---|---|
-| `worker/` | TypeScript Worker, Durable Object, `wrangler.toml` for local tests only |
+| `worker/` | TypeScript Worker and Durable Object; local tests in Miniflare |
 | `cli/` | Rust crate `coor`: `monitor`, `send`, `install`, `next` |
+| `schema/message.schema.json` | JSON Schema of the message envelope |
 | `docs/decisions/` | decision records |
 | `docs/protocol.md` | the message and lease wire format |
 | `.claude/skills/` | the skills of the table above |

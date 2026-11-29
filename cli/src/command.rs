@@ -1,0 +1,176 @@
+//! Command-line parsing for the coor subcommands of NeoTech/agent-swarm#11 (Research 3/7); the options of monitor and send are in args.rs.
+
+use std::fmt;
+
+/// One parsed command line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// `coor help`, `coor --help`, `coor -h` or no arguments.
+    Help,
+    /// `coor --version` or `coor version`.
+    Version,
+    /// A subcommand with its arguments. `main` runs monitor and send; a
+    /// later issue implements each other one.
+    Sub { name: Subcommand, args: Vec<String> },
+}
+
+/// The subcommands of the design, and the issue that implements each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Subcommand {
+    Monitor,
+    Send,
+    Install,
+    Lease,
+    Token,
+    Next,
+    Skill,
+}
+
+impl Subcommand {
+    /// Every subcommand, in the order of the help text.
+    pub const ALL: [Subcommand; 7] = [
+        Subcommand::Monitor,
+        Subcommand::Send,
+        Subcommand::Install,
+        Subcommand::Lease,
+        Subcommand::Token,
+        Subcommand::Next,
+        Subcommand::Skill,
+    ];
+
+    /// The word on the command line.
+    pub fn word(self) -> &'static str {
+        match self {
+            Subcommand::Monitor => "monitor",
+            Subcommand::Send => "send",
+            Subcommand::Install => "install",
+            Subcommand::Lease => "lease",
+            Subcommand::Token => "token",
+            Subcommand::Next => "next",
+            Subcommand::Skill => "skill",
+        }
+    }
+
+    /// The issue that implements the subcommand.
+    pub fn issue(self) -> &'static str {
+        match self {
+            Subcommand::Monitor | Subcommand::Send => "NeoTech/agent-swarm#3",
+            Subcommand::Install => "NeoTech/agent-swarm#4",
+            Subcommand::Skill => "NeoTech/agent-swarm#5",
+            Subcommand::Token => "NeoTech/agent-swarm#6",
+            Subcommand::Lease => "NeoTech/agent-swarm#7",
+            Subcommand::Next => "NeoTech/agent-swarm#9",
+        }
+    }
+
+    /// One line of help.
+    pub fn summary(self) -> &'static str {
+        match self {
+            Subcommand::Monitor => "print one line for each channel message; replay from the cursor",
+            Subcommand::Send => "post one message to the channel",
+            Subcommand::Install => "deploy the broker to your own Cloudflare account",
+            Subcommand::Lease => "take, renew or release a lease",
+            Subcommand::Token => "issue or revoke agent tokens (admin)",
+            Subcommand::Next => "show the next issue by the pick order",
+            Subcommand::Skill => "install the agent skill file",
+        }
+    }
+
+    fn from_word(word: &str) -> Option<Subcommand> {
+        Subcommand::ALL.into_iter().find(|s| s.word() == word)
+    }
+}
+
+/// A command line that the parser refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UsageError {
+    /// The first word is not a known subcommand.
+    UnknownCommand(String),
+}
+
+impl fmt::Display for UsageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            UsageError::UnknownCommand(word) => {
+                write!(f, "unknown command '{word}'; run 'coor help'")
+            }
+        }
+    }
+}
+
+impl std::error::Error for UsageError {}
+
+/// Parse the arguments after the program name.
+pub fn parse<I, S>(args: I) -> Result<Command, UsageError>
+where
+    I: IntoIterator<Item = S>,
+    S: Into<String>,
+{
+    let mut args = args.into_iter().map(Into::into);
+    let first = match args.next() {
+        None => return Ok(Command::Help),
+        Some(word) => word,
+    };
+    match first.as_str() {
+        "help" | "--help" | "-h" => Ok(Command::Help),
+        "version" | "--version" | "-V" => Ok(Command::Version),
+        word => match Subcommand::from_word(word) {
+            Some(name) => Ok(Command::Sub {
+                name,
+                args: args.collect(),
+            }),
+            None => Err(UsageError::UnknownCommand(word.to_string())),
+        },
+    }
+}
+
+/// The help text.
+pub fn help_text() -> String {
+    let mut text = String::from("coor - coordination broker client for coding agents\n\nUsage: coor <command> [args]\n\nCommands:\n");
+    for sub in Subcommand::ALL {
+        text.push_str(&format!("  {:<8} {}\n", sub.word(), sub.summary()));
+    }
+    text.push_str("  help     show this text\n  version  show the version\n");
+    text.push_str("\nRun 'coor monitor --help' or 'coor send --help' for the options.\n");
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_and_help_give_help() {
+        assert_eq!(parse(Vec::<String>::new()), Ok(Command::Help));
+        assert_eq!(parse(["--help"]), Ok(Command::Help));
+        assert_eq!(parse(["-h"]), Ok(Command::Help));
+    }
+
+    #[test]
+    fn version() {
+        assert_eq!(parse(["--version"]), Ok(Command::Version));
+    }
+
+    #[test]
+    fn subcommands_keep_their_args() {
+        assert_eq!(
+            parse(["send", "--to", "all", "hello"]),
+            Ok(Command::Sub {
+                name: Subcommand::Send,
+                args: vec!["--to".into(), "all".into(), "hello".into()],
+            })
+        );
+        for sub in Subcommand::ALL {
+            assert!(matches!(parse([sub.word()]), Ok(Command::Sub { name, .. }) if name == sub));
+            assert!(help_text().contains(sub.word()));
+        }
+    }
+
+    #[test]
+    fn unknown_command_is_a_usage_error() {
+        assert_eq!(
+            parse(["frobnicate"]),
+            Err(UsageError::UnknownCommand("frobnicate".into()))
+        );
+    }
+}

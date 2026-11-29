@@ -1,0 +1,98 @@
+//! coor binary entry point: dispatches the parsed command line; subcommand plan from NeoTech/agent-swarm#11 (Research 3/7).
+
+use std::io::Write;
+use std::process::ExitCode;
+
+use coor::command::{self, Command, Subcommand};
+use coor::error::{CoorError, EXIT_USAGE};
+use coor::monitor::MonitorOptions;
+use coor::send::SendOptions;
+use coor::{args, credentials, monitor, send, settings};
+
+/// Exit code for a subcommand that is not implemented yet.
+const EXIT_NOT_IMPLEMENTED: u8 = 3;
+
+fn env(key: &str) -> Option<String> {
+    std::env::var(key).ok()
+}
+
+/// Print a text to stdout. A closed stdout is not a reason to panic.
+fn show(text: &str) -> ExitCode {
+    let mut out = std::io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
+fn run_monitor(words: &[String]) -> Result<ExitCode, CoorError> {
+    let parsed = args::parse_monitor(words)?;
+    if parsed.help {
+        return Ok(show(&format!("{}\n{}", args::MONITOR_USAGE, args::SETTINGS_USAGE)));
+    }
+    let settings = settings::load(&parsed.overrides, &env)?;
+    let token = credentials::load(&settings.home)?;
+    let options = MonitorOptions {
+        limit: parsed.once.then_some(1),
+        all: parsed.all,
+        from: parsed.from,
+        ..MonitorOptions::default()
+    };
+    let mut out = std::io::stdout().lock();
+    let mut diag = std::io::stderr();
+    monitor::run(&settings, &token, &options, &mut out, &mut diag)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
+    let parsed = args::parse_send(words)?;
+    if parsed.help {
+        return Ok(show(&format!("{}\n{}", args::SEND_USAGE, args::SETTINGS_USAGE)));
+    }
+    let mut options = SendOptions::new(parsed.to.as_deref().unwrap_or("all"), &parsed.message);
+    options.nonce = parsed.nonce;
+    send::check(&options)?;
+    let settings = settings::load(&parsed.overrides, &env)?;
+    let token = credentials::load(&settings.home)?;
+    let mut out = std::io::stdout().lock();
+    send::run(&settings, &token, &options, &mut out)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Run a subcommand and turn its error into one stderr line and an exit code.
+fn finish(name: Subcommand, result: Result<ExitCode, CoorError>) -> ExitCode {
+    match result {
+        Ok(code) => code,
+        Err(err) => {
+            eprintln!("coor {}: {err}", name.word());
+            ExitCode::from(err.exit_code())
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    match command::parse(std::env::args().skip(1)) {
+        Ok(Command::Help) => show(&command::help_text()),
+        Ok(Command::Version) => show(&format!(
+            "coor {} (protocol {})\n",
+            env!("CARGO_PKG_VERSION"),
+            coor::PROTOCOL_VERSION
+        )),
+        Ok(Command::Sub { name, args }) => match name {
+            Subcommand::Monitor => finish(name, run_monitor(&args)),
+            Subcommand::Send => finish(name, run_send(&args)),
+            _ => {
+                eprintln!(
+                    "coor {}: not implemented yet (see {})",
+                    name.word(),
+                    name.issue()
+                );
+                ExitCode::from(EXIT_NOT_IMPLEMENTED)
+            }
+        },
+        Err(err) => {
+            eprintln!("coor: {err}");
+            ExitCode::from(EXIT_USAGE)
+        }
+    }
+}
