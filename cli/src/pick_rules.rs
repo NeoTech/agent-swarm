@@ -48,6 +48,10 @@ pub struct ClaimRules {
     pub prefixes: Vec<String>,
     #[serde(default)]
     pub end_prefixes: Vec<String>,
+    /// A comment of a label setter that starts with one of these, then the
+    /// name of the claimant, ends the claim of that person.
+    #[serde(default)]
+    pub release_prefixes: Vec<String>,
     pub live_hours: u32,
     #[serde(default)]
     pub label_setters: Vec<String>,
@@ -104,7 +108,7 @@ impl PickRules {
         if self.claims.live_hours == 0 || self.claims.live_hours > 24 * 366 {
             return Err(bad("'claims.live_hours' must be from 1 to 8784"));
         }
-        let all_text = [&self.skip_labels, &self.priorities, &self.slot_labels, &self.claims.prefixes, &self.claims.end_prefixes];
+        let all_text = [&self.skip_labels, &self.priorities, &self.slot_labels, &self.claims.prefixes, &self.claims.end_prefixes, &self.claims.release_prefixes];
         if all_text.iter().any(|list| list.iter().any(|item| item.trim().is_empty())) || self.agent_label.is_empty() || self.bug_label.is_empty() {
             return Err(bad("a label or a prefix is empty"));
         }

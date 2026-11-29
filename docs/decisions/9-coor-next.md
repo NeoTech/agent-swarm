@@ -43,6 +43,10 @@ maintainer can overrule each entry.
   from one client changes only which free issue that client gets. It cannot
   take an issue that has a lease, and it cannot pass a lane limit that the
   request names.
+- **Limit**: the limit of a lane is the number in the request. It holds
+  only among the clients that use the same rules file. A client with a
+  different `--rules` file, or with no limit for a lane, is not held by the
+  limit of the other clients (9.3).
 - **Chosen**: a lease that the dispatcher gave has the new field `lane`. The
   lease table gets the columns `lane` and `pick` (the retry key). There is
   no migration: no broker is deployed (the same note as 7.8).
@@ -71,6 +75,13 @@ maintainer can overrule each entry.
 - **Limit**: count 1 is exact. Count 2 comes from a GitHub read that is
   some seconds old. Two agents can read GitHub before a hand claim shows.
   This is the same gap as with a hand Pick today.
+- **Limit**: the lane count can be one too low in a short race. The CLI
+  leaves an issue out of `used` when its lease has a lane in the lease list
+  that the CLI read: the broker counts that lease. If the lease is released
+  or expires before the broker step, and the `claimed` label stays on
+  GitHub, neither side counts the slot. The lane can then hold one issue
+  more than its limit. The time between the two steps is short, and the
+  GitHub claim stays the record.
 - **Limit**: a lease keeps its slot until its release or expiry. An agent
   releases the lease when its PR is open, or the slot stays in use.
 - **Dropped**: a limit for each agent id (each agent holds one issue, so the
@@ -91,9 +102,19 @@ maintainer can overrule each entry.
     and no `source:agent`), then the oldest.
   - Enhancement lane: no `source:agent` first, "then the lower number", then
     the oldest. "The lower number" is read as the priority number.
-  - With no `--lane`, the bug lane comes first, then the enhancement lane.
-    The two lanes have their own slots, so this order decides only which
-    lane a caller gets when the two have a free slot.
+  - With no `--lane`, the lanes are merged by priority ("the lowest
+    priority number first"). Each step takes the first issue of the lane
+    whose first issue has the lower priority number. At the same number,
+    the lane that is first in `lane_order` (the bug lane) gives its issue.
+    Thus a P4 enhancement comes before a P7 bug when the two lanes have a
+    free slot. The broker skips a candidate whose lane is full, so a caller
+    gets the best issue of the lanes that have a free slot.
+  - The order inside a lane does not change in the merged list. In the
+    enhancement lane an issue that a user filed stays before an issue that
+    an agent filed, also when the second one has the lower number.
+  - Changed after the review of PR #38: before, each bug-lane candidate came
+    before each enhancement candidate, and a P7 bug came before a P4
+    enhancement.
   - The issue number decides a tie, so that the order is total.
 - **Dropped**: the order in Rust code; a rule language with conditions (the
   four order keys cover the text of `AGENTS.md`).
@@ -114,25 +135,64 @@ maintainer can overrule each entry.
 ## 9.6 Claim comments
 
 - **Status**: proposed.
-- **Chosen**: the rule of `docs/protocol.md`, section 13: a claim comment of
-  a person who cannot set labels holds the issue while the last comment of
-  that person is newer than 48 hours, until that person ends it. The comment
-  of an owner, member or collaborator is not read: for them the `claimed`
-  label is the record.
+- **Chosen**: the three signs of `AGENTS.md`, "A claim must be live". A
+  claim comment of a person who cannot set labels holds the issue while one
+  of these is true, and until the claim ends:
+  1. the claimant commented on the issue in the last 48 hours;
+  2. the claimant has an open pull request for the issue;
+  3. the branch of the claimant for the issue has a commit in the last 48
+     hours.
+- **Chosen**: sign 1 comes from the issue list. The CLI reads signs 2 and 3
+  only for an issue whose claim has no comment in the last 48 hours (an old
+  claim) and that has no skip label. Most runs have no such issue and make
+  no more calls.
+  - Sign 2: one call `gh pr list --repo <channel> --state open --limit 1000
+    --json author,headRefName,title,body`. A pull request is "for the
+    issue" if its author is the claimant and its head branch name has the
+    issue number, or its title or body has `#N` or `issues/N`.
+  - Sign 3: one call `gh api graphql` for each claimant of an old claim
+    with no such pull request. It reads the 20 forks of the claimant with
+    the newest push, and for each fork of the channel repository the
+    branches whose name has the issue number. The branch "for the issue"
+    has the issue number in its name (`issue/N-<slug>`).
+- **Chosen**: an old claim with sign 2 holds the issue and no lane slot
+  ("from the claim until its PR is open"). With sign 3 it holds the issue
+  and a slot. With a full read and no sign, the claim is stale and the issue
+  is free.
+- **Chosen**: if a sign cannot be read, the old claim holds the issue (the
+  safe side), with a note on stderr. This is so with `--issues <file>` (no
+  pull request and no branch is read), when a `gh` call fails, when the pull
+  request list has 1000 items, when the answer for the branches can be cut
+  (more than 100 branches with the number in the name; or no fork of the
+  repository in the 20 forks, and the last of them has a push in the last
+  48 hours), and after 20 branch reads in one run. Such a claim holds no lane slot: most old claims
+  are stale, and a full lane with no work would stop the team.
+- **Chosen**: a comment of a person who can set labels that starts with
+  `claim by @<login>` (the fixed release and withdraw texts of the Camcraft
+  `issue-claims` skill) ends the claim of that person. Thus the stale
+  release of the maintenance step frees an issue also when the signs are
+  not read. The prefix is `release_prefixes` in the rules file.
+- **Chosen**: the comment of an owner, member or collaborator is not read
+  as a claim: for them the `claimed` label is the record.
 - **Why**: `AGENTS.md`, "A claim comment is a claim" and "A claim must be
-  live".
-- **Limit**: the list has no pull requests and no branches, so two of the
-  three signs of a live claim (an open PR, a commit in the last 48 hours)
-  are not read. A contributor claim older than 48 hours with an open PR is
-  read as stale. The agent still reads the comments before it claims
-  (`gh issue view N --comments`), as the process says.
-- **Limit**: a comment of a different account that releases a stale claim
-  is not read. The claim then holds the issue until the 48 hours end. This
-  is the safe side.
+  live". Before the review of PR #38 only sign 1 was read, and the issue of
+  a contributor with an open pull request and no new comment was given to
+  an agent.
+- **Limit**: a number in a branch name is read as the issue number. The
+  pull request of the claimant from the branch `patch-1` holds an old claim
+  of that person on issue 1. A branch for the issue with no issue number in
+  its name is not found.
+- **Limit**: a claim with a new comment (sign 1) and an open pull request
+  still holds a lane slot: the pull requests are read only for old claims.
 - **Chosen**: a comment with no time, or with no association, is read as a
-  live claim of a contributor (the safe side).
-- **Chosen**: the clock of the computer gives the age of a claim comment. It
-  is never used for a lease.
+  live claim of a contributor (the safe side). A branch commit with no time
+  is read as new.
+- **Chosen**: the clock of the computer gives the age of a claim comment
+  and of a branch commit. It is never used for a lease.
+- **Dropped**: to hold each old claim with no read (an issue with a stale
+  claim would stay held until a person releases it); `gh pr list --search`
+  for each issue (one call for each old claim, and the search is not
+  exact); the REST fork list (many pages for a repository with many forks).
 
 ## 9.7 Retries, the exit code 5 and the dry run
 
@@ -166,6 +226,12 @@ maintainer can overrule each entry.
 - **Limit**: the comments of each issue come in the same call. For a
   repository with many open issues the call is slow. A mirror (#8) removes
   this.
+- **Limit**: `gh issue list --json comments` gives only a part of the
+  comments of an issue that has many. A late claim comment on such an issue
+  is not read. The agent reads the comments again before it claims (`gh
+  issue view N --comments`).
+- **Chosen**: the pull requests and the branches for an old claim (9.6)
+  come from the same child program, with the same limits of time and size.
 - **Dropped**: REST calls from the CLI with a token in `~/.coor/` (one more
   secret to keep); one call for each issue (many calls for one Pick).
 

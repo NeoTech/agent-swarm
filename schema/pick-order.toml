@@ -24,7 +24,9 @@ bug_label = "bug"
 # `--effort high` selects the label "effort:high".
 effort_prefix = "effort:"
 
-# With no `--lane`, the lanes are tried in this order.
+# With no `--lane`, the lanes are merged by priority: each step takes the
+# first issue of the lane whose first issue has the better priority. At the
+# same priority, the lane that is first in this list gives its issue.
 lane_order = ["bug", "enhancement"]
 
 # The claim comment of a person who cannot set labels.
@@ -33,7 +35,13 @@ lane_order = ["bug", "enhancement"]
 prefixes = ["claimed:", "/claim"]
 # A later comment of the claimant that starts with one of these ends it.
 end_prefixes = ["unclaim", "/unclaim", "claim withdrawn", "releasing this claim", "the issue is free"]
-# The claim is live while the last comment of the claimant is newer than this.
+# A comment of a label setter that starts with one of these, then the name
+# of the claimant ("claim by @sam released ..."), ends the claim of that
+# person.
+release_prefixes = ["claim by @"]
+# The claim is live while one of its three signs is newer than this: a
+# comment of the claimant, an open pull request of the claimant for the
+# issue (always live), a commit on the branch of the claimant for the issue.
 live_hours = 48
 # The comment of an author with one of these GitHub associations is not a
 # claim for `coor next`: that author can set the `claimed` label, and the

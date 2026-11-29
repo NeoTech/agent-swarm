@@ -2,6 +2,8 @@
 
 pub mod args;
 pub mod channel;
+pub mod claim;
+pub mod claim_signs;
 pub mod command;
 pub mod credentials;
 pub mod cursor;

@@ -444,12 +444,19 @@ these are true:
   `needs-research`, `P?`);
 - no live lease has its key `issue:<N>` (the lease list, section 7);
 - no person who cannot set labels holds it with a live claim comment. A
-  claim comment starts with `claimed:` or `/claim`. It is live while the
-  last comment of the claimant is newer than 48 hours, and until the
-  claimant ends it (`unclaim`, `/unclaim`, `claim withdrawn`, `releasing
-  this claim`, `the issue is free`). The comment of an author who can set
-  labels (`OWNER`, `MEMBER`, `COLLABORATOR`) is not read: for that author
-  the `claimed` label is the record;
+  claim comment starts with `claimed:` or `/claim`. It is live while one of
+  three signs is true: the claimant commented on the issue in the last 48
+  hours, the claimant has an open pull request for the issue, or the branch
+  of the claimant for the issue has a commit in the last 48 hours. The
+  claim ends when the claimant ends it (`unclaim`, `/unclaim`, `claim
+  withdrawn`, `releasing this claim`, `the issue is free`) or when an author
+  who can set labels writes `claim by @<login> ...`. For a claim with no
+  comment in the last 48 hours, the CLI reads the open pull requests (`gh
+  pr list`) and the branches of the forks of the claimant (`gh api
+  graphql`). If it cannot read them (also with `--issues <file>`), the
+  claim holds the issue, with a note on stderr. The comment of an author
+  who can set labels (`OWNER`, `MEMBER`, `COLLABORATOR`) is not read as a
+  claim: for that author the `claimed` label is the record;
 - it has a priority label (`P1` to `P9`). An issue with no priority is not
   triaged, and the CLI writes one note on stderr. An issue with two
   priority labels is read by the lower number, with a note;
@@ -464,8 +471,11 @@ the lane `enhancement`. Each other issue is in the lane `bug`.
   the lower priority number, then the oldest.
 - The issue number decides a tie. The order of the input list has no
   effect.
-- With no `--lane`, the candidates of the lane `bug` come first, then those
-  of the lane `enhancement`.
+- With no `--lane`, the lanes are merged by priority. Each step takes the
+  first issue of the lane whose first issue has the lower priority number.
+  At the same number, the lane `bug` gives its issue. The order inside a
+  lane does not change. The broker skips a candidate whose lane is full, so
+  the caller gets the best issue of the lanes that have a free slot.
 
 **Request.** `POST .../next` with
 
@@ -480,7 +490,8 @@ the lane `enhancement`. Each other issue is in the lane `bug`.
   lane with no entry has no limit.
 - `used` (optional): for a lane, the slots that the caller found in use and
   that the broker cannot see (0 to 1000): open issues with the `claimed`
-  label or a live claim comment, and `work` leases with no lane. An issue
+  label or a live claim comment (not a claim that is live only by an open
+  pull request: its slot is free), and `work` leases with no lane. An issue
   with a lane lease is not in this count.
 - `nonce`: the retry key, with the form of section 6.
 - The broker refuses each other field. The request has no issue title, no

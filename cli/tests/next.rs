@@ -14,6 +14,8 @@ fn issue(number: u64, day: u32, labels: &[&str]) -> Value {
 
 /// The fake GitHub list. The hand Pick by AGENTS.md "Issue Law" gives:
 /// bug lane 104, 101, 103, 102, 110, 105 and enhancement lane 203, 202, 201.
+/// With a free slot in each lane, the lower priority number comes first:
+/// 203 (P6) comes before 105 (P7).
 fn fixed_set() -> Vec<Value> {
     vec![
         issue(101, 5, &["bug", "P1", "source:agent", "effort:high"]),
@@ -34,7 +36,7 @@ fn fixed_set() -> Vec<Value> {
     ]
 }
 
-const HAND_PICK: [u64; 9] = [104, 101, 103, 102, 110, 105, 203, 202, 201];
+const HAND_PICK: [u64; 9] = [104, 101, 103, 102, 110, 203, 105, 202, 201];
 
 fn write(home: &Path, name: &str, text: &str) -> String {
     let path: PathBuf = home.join(name);

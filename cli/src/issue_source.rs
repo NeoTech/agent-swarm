@@ -60,17 +60,20 @@ pub fn gh_args(repo: &str) -> Vec<String> {
         .collect()
 }
 
-fn run_gh(program: &str, repo: &str, timeout: Duration) -> Result<String, CoorError> {
-    let failed = |text: String| CoorError::Transport(format!("the issue list from '{}' failed: {text}", one_line(program)));
+/// Run the GitHub CLI (or the program of `COOR_GH`) with these arguments and
+/// give its stdout. The child gets no stdin, and coor adds nothing to its
+/// environment.
+pub fn run_program(program: &str, args: &[String], timeout: Duration) -> Result<String, CoorError> {
+    let failed = |text: String| CoorError::Transport(format!("the call of '{}' failed: {text}", one_line(program)));
     let mut child = Command::new(program)
-        .args(gh_args(repo))
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|err| failed(format!("cannot start it ({err}); install the GitHub CLI or use --issues <file>")))?;
     // Read the two pipes on threads, so that a full pipe cannot stop the child.
-    let stdout = child.stdout.take().map(|pipe| std::thread::spawn(move || read_bounded(pipe, "the issue list")));
+    let stdout = child.stdout.take().map(|pipe| std::thread::spawn(move || read_bounded(pipe, "the list from GitHub")));
     let stderr = child.stderr.take().map(|pipe| std::thread::spawn(move || read_bounded(pipe.take(4096), "the error text")));
     let start = Instant::now();
     let status = loop {
@@ -106,7 +109,7 @@ pub fn read(source: &Source) -> Result<String, CoorError> {
             let file = std::fs::File::open(path).map_err(|err| CoorError::Io(format!("cannot open the issue list {}: {err}", path.display())))?;
             read_bounded(file, "the issue list")
         }
-        Source::Gh { program, repo, timeout } => run_gh(program, repo, *timeout),
+        Source::Gh { program, repo, timeout } => run_program(program, &gh_args(repo), *timeout),
     }
 }
 

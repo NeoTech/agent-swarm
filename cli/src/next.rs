@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use crate::claim::Signs;
+use crate::claim_signs;
 use crate::credentials::Token;
 use crate::error::{one_line, CoorError};
 use crate::http::Client;
@@ -124,11 +126,30 @@ fn load_issues(options: &NextOptions, diag: &mut dyn Write) -> Result<Vec<Issue>
     Ok(issues)
 }
 
+/// The signs of the claims whose comments are older than the live window:
+/// an open pull request or a branch commit of the claimant. They are read
+/// with the GitHub CLI. With `--issues`, no sign is read, and such a claim
+/// is held as live.
+fn load_signs(rules: &PickRules, options: &NextOptions, issues: &[Issue], diag: &mut dyn Write) -> Signs {
+    let Source::Gh { program, repo, timeout } = &options.source else {
+        return Signs::new();
+    };
+    let old = claim_signs::old_claims(rules, issues, options.now);
+    let mut notes = Vec::new();
+    let run = |args: Vec<String>| issue_source::run_program(program, &args, *timeout);
+    let signs = claim_signs::gather(&old, repo, crate::claim::cutoff(&rules.claims, options.now), &run, &mut notes);
+    for text in &notes {
+        note(diag, text);
+    }
+    signs
+}
+
 /// `coor next --dry-run`: the order of the free issues by the issue list
 /// only. It calls no broker and takes no lease.
 pub fn dry_run(rules: &PickRules, options: &NextOptions, out: &mut dyn Write, diag: &mut dyn Write) -> Result<(), CoorError> {
     let issues = load_issues(options, diag)?;
-    let plan = pick::plan(rules, &issues, &[], &options.filter, options.now);
+    let signs = load_signs(rules, options, &issues, diag);
+    let plan = pick::plan(rules, &issues, &[], &signs, &options.filter, options.now);
     for text in &plan.notes {
         note(diag, text);
     }
@@ -160,7 +181,8 @@ pub fn run(
     // The broker comes first: if it is down, the GitHub call is not made.
     let leases = lease_views(&with_retries(options, || client.get_json("leases"))?)?;
     let issues = load_issues(options, diag)?;
-    let plan = pick::plan(rules, &issues, &leases, &options.filter, options.now);
+    let signs = load_signs(rules, options, &issues, diag);
+    let plan = pick::plan(rules, &issues, &leases, &signs, &options.filter, options.now);
     for text in &plan.notes {
         note(diag, text);
     }

@@ -29,6 +29,12 @@ one line of JSON: 'key' is issue:<N>.
 
 Without --issues, coor runs 'gh issue list' for the channel. The program name
 comes from COOR_GH (default: gh). The broker never gets a GitHub token.
+With no --lane, the lanes are merged: the lower priority number comes first.
+
+A claim comment of a contributor with no comment in the last 48 hours is
+checked with 'gh pr list' and 'gh api graphql': an open pull request or a
+branch commit in the last 48 hours keeps the claim live. With --issues, such
+a claim holds its issue.
 
 The lease is not the GitHub claim. After exit code 0, set the 'claimed' label
 and write the claim comment, as the process rules say.
