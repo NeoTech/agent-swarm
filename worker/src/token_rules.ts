@@ -8,9 +8,14 @@ const AGENT_ROLES = ["reader", "sender", "worker", "coordinator", "admin"] as co
 export const ROLES = [...AGENT_ROLES, "channel-admin"] as const;
 export type Role = (typeof ROLES)[number];
 
-/** What a request does. Each action has the lowest role that can do it. */
-export type Action = "read" | "send" | "lease" | "force_release" | "admin";
+/**
+ * What a request does. Each action has the lowest role that can do it.
+ * `identify` (the identity route) tells the caller its own role, so each role
+ * has it, also `channel-admin`.
+ */
+export type Action = "identify" | "read" | "send" | "lease" | "force_release" | "admin";
 const NEEDS: Record<Action, (typeof AGENT_ROLES)[number]> = {
+  identify: "reader",
   read: "reader",
   send: "sender",
   lease: "worker",
@@ -24,7 +29,7 @@ export function isRole(value: unknown): value is Role {
 
 /** True if a caller with `role` can do `action`. */
 export function permits(role: Role, action: Action): boolean {
-  if (role === "channel-admin") return action === "admin";
+  if (role === "channel-admin") return action === "admin" || action === "identify";
   return AGENT_ROLES.indexOf(role) >= AGENT_ROLES.indexOf(NEEDS[action]);
 }
 
@@ -83,7 +88,8 @@ export const MAX_REASON_CHARS = 200;
 
 /** True for a reason: one line of 1 to 200 characters, well-formed, no control character, not only spaces, and no text of the token form. */
 export function isReason(value: unknown): value is string {
-  if (typeof value !== "string" || value.length > MAX_REASON_CHARS || value.trim() === "" || !isWellFormed(value)) return false;
+  if (typeof value !== "string" || value.length > MAX_REASON_CHARS || value.trim() === "" || !isWellFormed(value))
+    return false;
   for (let i = 0; i < value.length; i++) {
     const unit = value.charCodeAt(i);
     if (unit < 0x20 || (unit >= 0x7f && unit <= 0x9f)) return false;
@@ -99,9 +105,7 @@ export function isTokenAgent(value: unknown): value is string {
 
 /** Who the Worker found at the edge. The channel object makes the caller from it. */
 export type Credential =
-  | { kind: "token"; id: string; hash: string }
-  | { kind: "dev"; agent: string; role: Role }
-  | { kind: "secret" };
+  { kind: "token"; id: string; hash: string } | { kind: "dev"; agent: string; role: Role } | { kind: "secret" };
 
 /** Read the credential that the Worker sent to the channel object. Returns null for a bad value. */
 export function decodeCredential(text: string | null): Credential | null {
@@ -117,7 +121,13 @@ export function decodeCredential(text: string | null): Credential | null {
   const { kind, id, hash, agent, role } = record;
   if (kind === "secret") return { kind };
   if (kind === "dev" && isTokenAgent(agent) && isRole(role)) return { kind, agent, role };
-  if (kind === "token" && typeof id === "string" && TOKEN_ID_RE.test(id) && typeof hash === "string" && HASH_RE.test(hash)) {
+  if (
+    kind === "token" &&
+    typeof id === "string" &&
+    TOKEN_ID_RE.test(id) &&
+    typeof hash === "string" &&
+    HASH_RE.test(hash)
+  ) {
     return { kind, id, hash };
   }
   return null;
@@ -202,7 +212,11 @@ export function parseIssueBody(text: string): Result<IssueInput> {
     if (name === undefined) return refuse(400, "bad_request", 'the field "limits" has an unknown field');
     const min = name === "body_bytes" ? 1 : 0;
     if (!wholeNumber(value, min, LIMIT_CAPS[name])) {
-      return refuse(400, "bad_request", `the limit "${name}" must be a whole number from ${min} to ${LIMIT_CAPS[name]}`);
+      return refuse(
+        400,
+        "bad_request",
+        `the limit "${name}" must be a whole number from ${min} to ${LIMIT_CAPS[name]}`,
+      );
     }
     limits[name] = value;
   }
@@ -223,8 +237,10 @@ export function parseRevokeBody(text: string): Result<RevokeInput> {
     return refuse(400, "bad_request", 'the request must have exactly one of the fields "token_id", "agent" and "all"');
   }
   const value = input[key];
-  if (key === "token_id" && typeof value === "string" && TOKEN_ID_RE.test(value)) return { ok: true, value: { token_id: value, ...why } };
-  if (key === "agent" && typeof value === "string" && isAgentId(value)) return { ok: true, value: { agent: value, ...why } };
+  if (key === "token_id" && typeof value === "string" && TOKEN_ID_RE.test(value))
+    return { ok: true, value: { token_id: value, ...why } };
+  if (key === "agent" && typeof value === "string" && isAgentId(value))
+    return { ok: true, value: { agent: value, ...why } };
   if (key === "all" && value === true) return { ok: true, value: { all: true, ...why } };
   return refuse(400, "bad_request", 'the request must have a good "token_id", a good "agent" or "all": true');
 }

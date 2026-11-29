@@ -218,13 +218,20 @@ mod tests {
         first.advance(11).unwrap();
         let err = Cursor::open(&home, &channel()).unwrap_err();
         assert_eq!(err.exit_code(), 2);
-        assert!(err.to_string().contains("a different coor monitor"), "{err}");
+        assert!(
+            err.to_string().contains("a different coor monitor"),
+            "{err}"
+        );
         // A different channel has its own cursor and its own lock.
         let other = Channel::parse("other/repo").unwrap();
         assert!(Cursor::open(&home, &other).is_ok());
         drop(first);
         let again = Cursor::open(&home, &channel()).unwrap();
-        assert_eq!(again.get(), Some(11), "the next monitor continues after the first one");
+        assert_eq!(
+            again.get(),
+            Some(11),
+            "the next monitor continues after the first one"
+        );
     }
 
     #[cfg(unix)]
@@ -233,10 +240,17 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let home = temp_home("mode");
         drop(Cursor::open(&home, &channel()).unwrap());
-        assert_eq!(folder_warning(&home), None, "coor makes the folder with 0700");
+        assert_eq!(
+            folder_warning(&home),
+            None,
+            "coor makes the folder with 0700"
+        );
         std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).unwrap();
         let text = folder_warning(&home).unwrap();
-        assert!(text.contains("0755") && text.contains("chmod 700"), "{text}");
+        assert!(
+            text.contains("0755") && text.contains("chmod 700"),
+            "{text}"
+        );
     }
 
     #[test]

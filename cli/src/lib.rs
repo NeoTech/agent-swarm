@@ -7,6 +7,7 @@ pub mod claim_signs;
 pub mod command;
 pub mod credentials;
 pub mod cursor;
+pub mod doctor;
 pub mod endpoint;
 pub mod error;
 pub mod http;

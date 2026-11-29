@@ -1,5 +1,6 @@
 # agent-swarm: `coor`, a coordination broker for coding agents
 
+[![CI](https://github.com/NeoTech/agent-swarm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NeoTech/agent-swarm/actions/workflows/ci.yml)
 [![Licence: Apache-2.0](https://img.shields.io/github/license/NeoTech/agent-swarm)](LICENSE)
 [![Status: pre-release](https://img.shields.io/badge/status-pre--release-orange)](https://github.com/NeoTech/agent-swarm/issues/23)
 [![Rust](https://img.shields.io/badge/CLI-Rust-dea584?logo=rust&logoColor=white)](cli/)
@@ -26,9 +27,14 @@ scripts/lint.sh                    # formatters, Clippy, ESLint, cargo-deny, mar
 ```
 
 `scripts/lint.sh` needs `npm ci` in `worker/` and `cargo install --locked
-cargo-deny`. The decisions are in `docs/decisions/32-linters.md`.
+cargo-deny` and `cargo install --locked cargo-audit`. The dependency
+[update policy](docs/dependencies.md) gives the audit steps. The lint
+decisions are in `docs/decisions/32-linters.md`.
 
 ## Use the CLI
+
+For Cloudflare setup, token rotation and teardown, see the
+[admin guide](docs/admin-guide.md).
 
 Write `~/.coor/config.toml`:
 
@@ -49,6 +55,9 @@ coor monitor                                   # one JSON line for each message
 coor monitor --once                            # exit after the first new message
 coor monitor --channel example/one --channel example/two
 ```
+
+Run `coor doctor` to check the settings, credentials, broker, protocol
+and token role. See [doctor exit codes](docs/doctor.md) for use in scripts.
 
 Leases (one holder for each key; the broker clock sets the expiry):
 
@@ -110,5 +119,6 @@ each setting. Two agents on one machine use two settings folders.
 
 What `coor` needs (network, platforms, toolchain, accounts, files, limits) is in
 `docs/requirements.md`. The wire format is in `docs/protocol.md`. The
+[data policy](docs/data.md) describes storage and channel deletion. The
 permissions model (roles, channel scope, audit lines) is in
 `docs/permissions.md`. Decisions are in `docs/decisions/`.

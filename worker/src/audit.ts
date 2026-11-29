@@ -19,11 +19,27 @@ interface TokenAudit {
  * time. No field holds a token: the token rules refuse a reason with the form
  * of a token, and the other fields come from the token table.
  */
-export function auditLine(who: string, what: AuditWhat, target: string, why: string | null | undefined, when: number, tokens?: TokenAudit): string {
-  return AUDIT_PREFIX + JSON.stringify({ who, what, target, why: why ?? "", when: new Date(when).toISOString(), ...tokens });
+export function auditLine(
+  who: string,
+  what: AuditWhat,
+  target: string,
+  why: string | null | undefined,
+  when: number,
+  tokens?: TokenAudit,
+): string {
+  return (
+    AUDIT_PREFIX + JSON.stringify({ who, what, target, why: why ?? "", when: new Date(when).toISOString(), ...tokens })
+  );
 }
 
 /** Write one audit line to the broker log. */
-export function audit(who: string, what: AuditWhat, target: string, why: string | null | undefined, when: number, tokens?: TokenAudit): void {
+export function audit(
+  who: string,
+  what: AuditWhat,
+  target: string,
+  why: string | null | undefined,
+  when: number,
+  tokens?: TokenAudit,
+): void {
   console.log(auditLine(who, what, target, why, when, tokens));
 }

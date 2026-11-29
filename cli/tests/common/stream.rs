@@ -19,7 +19,10 @@ pub(super) fn serve_stream(stream: TcpStream, state: &Arc<State>, authorized: bo
             return Ok(resp);
         }
         let body = error_body("unauthorized", "no valid token").to_string();
-        Err(tungstenite::http::Response::builder().status(401).body(Some(body)).unwrap())
+        Err(tungstenite::http::Response::builder()
+            .status(401)
+            .body(Some(body))
+            .unwrap())
     };
     let Ok(mut ws) = tungstenite::accept_hdr(stream, check) else {
         return;
@@ -36,10 +39,14 @@ pub(super) fn serve_stream(stream: TcpStream, state: &Arc<State>, authorized: bo
     };
     let generation = state.generation.load(Ordering::SeqCst);
     state.subscribes.lock().unwrap().push(after);
-    let _ = ws.get_ref().set_read_timeout(Some(Duration::from_millis(5)));
+    let _ = ws
+        .get_ref()
+        .set_read_timeout(Some(Duration::from_millis(5)));
     let mut sent = after;
     loop {
-        if state.stop.load(Ordering::SeqCst) || state.generation.load(Ordering::SeqCst) != generation {
+        if state.stop.load(Ordering::SeqCst)
+            || state.generation.load(Ordering::SeqCst) != generation
+        {
             return; // drop the TCP connection with no close frame
         }
         let raw: Vec<String> = std::mem::take(&mut *state.raw_frames.lock().unwrap());
@@ -47,7 +54,11 @@ pub(super) fn serve_stream(stream: TcpStream, state: &Arc<State>, authorized: bo
             let log = state.log.lock().unwrap();
             let hidden = state.hidden.lock().unwrap();
             log.iter()
-                .filter(|m| m["seq"].as_u64().is_some_and(|s| s > sent && !hidden.contains(&s)))
+                .filter(|m| {
+                    m["seq"]
+                        .as_u64()
+                        .is_some_and(|s| s > sent && !hidden.contains(&s))
+                })
                 .cloned()
                 .collect()
         };
@@ -66,7 +77,9 @@ pub(super) fn serve_stream(stream: TcpStream, state: &Arc<State>, authorized: bo
             Ok(Message::Text(text)) => {
                 if text.as_str().contains("\"heartbeat\"") {
                     state.heartbeats.fetch_add(1, Ordering::SeqCst);
-                    let _ = ws.send(Message::text(json!({"op": "heartbeat", "ok": true}).to_string()));
+                    let _ = ws.send(Message::text(
+                        json!({"op": "heartbeat", "ok": true}).to_string(),
+                    ));
                 }
             }
             Ok(Message::Close(_)) => return,
@@ -74,7 +87,10 @@ pub(super) fn serve_stream(stream: TcpStream, state: &Arc<State>, authorized: bo
                 let _ = ws.flush();
             }
             Err(tungstenite::Error::Io(err))
-                if matches!(err.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
             Err(_) => return,
         }
     }

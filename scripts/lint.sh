@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Lint gate of NeoTech/agent-swarm#32: format, Clippy, ESLint, cargo-deny, markdownlint and the AGENTS.md repo rules (400-line files, provenance comments).
+# Lint gate of NeoTech/agent-swarm#32: format, Clippy, ESLint, dependency audits, cargo-deny, markdownlint and the AGENTS.md repo rules (400-line files, provenance comments).
 #
 # Usage: scripts/lint.sh   (from any directory; needs `npm ci` in worker/ first)
 # Exit status: 0 when no check fails, 1 when one or more checks fail.
 
 set -u
 
-# The format checks are warnings until the one-time reformat PR (branch
-# issue/32-cargo-fmt) merges. That PR, or the first PR after it, sets 1 here.
-FORMAT_STRICT=0
+# 1: a format check that finds an unformatted file fails the gate. The
+# one-time reformat (branch issue/32-cargo-fmt) set this from 0 to 1.
+FORMAT_STRICT=1
 
 # No source file grows past about 400 lines (AGENTS.md, "Layout").
 MAX_LINES=400
@@ -119,9 +119,19 @@ cargo_deny() {
   cargo deny check
 }
 
+cargo_audit() {
+  if ! command -v cargo-audit >/dev/null 2>&1; then
+    echo "cargo-audit is not installed: run 'cargo install --locked cargo-audit'"
+    return 1
+  fi
+  cargo audit
+}
+
 run_format "cargo fmt --check" cargo fmt --all -- --check
 run "cargo clippy" cargo clippy -p coor --all-targets -- -D warnings
 run "cargo deny" cargo_deny
+run "cargo audit" cargo_audit
+run "npm audit" bash -c 'cd worker && npm audit'
 
 if run "worker modules" need_worker_modules; then
   run_format "prettier --check" in_worker prettier --check src

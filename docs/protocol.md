@@ -23,6 +23,7 @@ version 1.
 | Method and path | Use | Section |
 | --- | --- | --- |
 | `GET /health` | liveness; no token | 1 |
+| `GET /v1/channels/<owner>/<repo>/identity` | role of the caller | 1 |
 | `POST /v1/channels/<owner>/<repo>/messages` | send one message | 4, 6 |
 | `GET /v1/channels/<owner>/<repo>/messages?after=<seq>&limit=<n>` | replay | 5 |
 | `GET /v1/channels/<owner>/<repo>/stream` | WebSocket upgrade | 5 |
@@ -51,6 +52,12 @@ version 1.
   - `deployed_at` is the UTC time of the install, or `null` when the Worker
     has no record of it.
   - The answer has no secret. A client must permit new fields.
+
+- `GET /v1/channels/<owner>/<repo>/identity` answers with the role of the
+  caller, for example `{"role":"reader"}`. Each live agent token can use
+  this route on its own channel. The route takes no query parameters and
+  sends `Cache-Control: no-store`. It returns HTTP 401 for an invalid,
+  expired, revoked or cross-channel token and for the admin secret.
 
 ## 2. Channel names
 

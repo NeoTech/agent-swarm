@@ -88,13 +88,20 @@ fn read_config(path: &Path) -> Result<ConfigFile, CoorError> {
         }
     };
     toml::from_str(&text).map_err(|err| {
-        CoorError::Config(format!("{} is not valid: {}", path.display(), err.message()))
+        CoorError::Config(format!(
+            "{} is not valid: {}",
+            path.display(),
+            err.message()
+        ))
     })
 }
 
 /// Load the settings. `env` reads one environment variable, so that a test
 /// can give its own values.
-pub fn load(flags: &Overrides, env: &dyn Fn(&str) -> Option<String>) -> Result<Settings, CoorError> {
+pub fn load(
+    flags: &Overrides,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Settings, CoorError> {
     let home = home_dir(flags, env)?;
     let file = read_config(&home.join(CONFIG_FILE))?;
     let channel = choose_channel(flags, env, file.channel.as_deref());
@@ -128,9 +135,15 @@ pub fn load_monitors(
     for name in rest {
         let channel = parse_channel(name)?;
         if !seen.insert(channel.key()) {
-            return Err(CoorError::Config(format!("repeated channel {}", channel.as_str())));
+            return Err(CoorError::Config(format!(
+                "repeated channel {}",
+                channel.as_str()
+            )));
         }
-        settings.push(Settings { channel, ..first.clone() });
+        settings.push(Settings {
+            channel,
+            ..first.clone()
+        });
     }
     Ok(settings)
 }
@@ -140,7 +153,11 @@ fn choose_channel(
     env: &dyn Fn(&str) -> Option<String>,
     file: Option<&str>,
 ) -> Option<String> {
-    flags.channel.clone().or_else(|| env(ENV_CHANNEL)).or_else(|| file.map(str::to_owned))
+    flags
+        .channel
+        .clone()
+        .or_else(|| env(ENV_CHANNEL))
+        .or_else(|| file.map(str::to_owned))
 }
 
 fn parse_channel(name: &str) -> Result<Channel, CoorError> {
@@ -187,7 +204,8 @@ fn resolve(
         }
     }
     let endpoint = Endpoint::parse(&worker_url)?;
-    let name = channel.filter(|name| !name.trim().is_empty())
+    let name = channel
+        .filter(|name| !name.trim().is_empty())
         .ok_or_else(|| missing(&home, "channel", ENV_CHANNEL, "--channel"))?;
     let channel = parse_channel(name)?;
     Ok(Settings {
@@ -265,19 +283,32 @@ mod tests {
         std::fs::write(
             home.join(CONFIG_FILE),
             format!("{FILE}channels = [\"one/repo\", \"two/repo\"]\n"),
-        ).unwrap();
+        )
+        .unwrap();
         let flags = Overrides::default();
         let file = env_of(&[(ENV_HOME, home.to_str().unwrap())]);
-        let names: Vec<_> = load_monitors(&flags, &[], &file).unwrap().into_iter()
-            .map(|settings| settings.channel.as_str().to_owned()).collect();
+        let names: Vec<_> = load_monitors(&flags, &[], &file)
+            .unwrap()
+            .into_iter()
+            .map(|settings| settings.channel.as_str().to_owned())
+            .collect();
         assert_eq!(names, ["one/repo", "two/repo"]);
         assert_eq!(load(&flags, &file).unwrap().channel.as_str(), "file/repo");
-        let env = env_of(&[(ENV_HOME, home.to_str().unwrap()), (ENV_CHANNEL, "env/repo")]);
-        assert_eq!(load_monitors(&flags, &[], &env).unwrap()[0].channel.as_str(), "env/repo");
+        let env = env_of(&[
+            (ENV_HOME, home.to_str().unwrap()),
+            (ENV_CHANNEL, "env/repo"),
+        ]);
+        assert_eq!(
+            load_monitors(&flags, &[], &env).unwrap()[0]
+                .channel
+                .as_str(),
+            "env/repo"
+        );
         let explicit = load_monitors(&flags, &["flag/repo".into()], &env).unwrap();
         assert_eq!(explicit.len(), 1);
         assert_eq!(explicit[0].channel.as_str(), "flag/repo");
-        let duplicate = load_monitors(&flags, &["one/repo".into(), "ONE/REPO".into()], &env).unwrap_err();
+        let duplicate =
+            load_monitors(&flags, &["one/repo".into(), "ONE/REPO".into()], &env).unwrap_err();
         assert!(duplicate.to_string().contains("repeated channel"));
         std::fs::remove_dir_all(home).unwrap();
     }
@@ -300,7 +331,9 @@ mod tests {
             PathBuf::from("/users/a").join(".coor")
         );
         let env = env_of(&[("USERPROFILE", "C:\\Users\\a")]);
-        assert!(home_dir(&Overrides::default(), &env).unwrap().ends_with(".coor"));
+        assert!(home_dir(&Overrides::default(), &env)
+            .unwrap()
+            .ends_with(".coor"));
         assert!(home_dir(&Overrides::default(), &env_of(&[])).is_err());
     }
 
@@ -314,7 +347,10 @@ mod tests {
         let err = load(&Overrides::default(), &env).unwrap_err();
         assert!(err.to_string().contains("no channel"), "{err}");
         std::fs::write(home.join(CONFIG_FILE), "worker_url = [1\n").unwrap();
-        assert_eq!(load(&Overrides::default(), &env).unwrap_err().exit_code(), 2);
+        assert_eq!(
+            load(&Overrides::default(), &env).unwrap_err().exit_code(),
+            2
+        );
         std::fs::write(home.join(CONFIG_FILE), "wrker_url = \"https://a.dev\"\n").unwrap();
         assert!(load(&Overrides::default(), &env).is_err());
         std::fs::write(
@@ -322,13 +358,19 @@ mod tests {
             "worker_url = \"https://a.dev\"\nchannel = \"nochannel\"\n",
         )
         .unwrap();
-        assert!(load(&Overrides::default(), &env).unwrap_err().to_string().contains("bad channel"));
+        assert!(load(&Overrides::default(), &env)
+            .unwrap_err()
+            .to_string()
+            .contains("bad channel"));
         std::fs::write(
             home.join(CONFIG_FILE),
             "worker_url = \"https://a.dev\"\nchannel = \"a/b\"\nagent_id = \"Bad Id\"\n",
         )
         .unwrap();
-        assert!(load(&Overrides::default(), &env).unwrap_err().to_string().contains("bad agent_id"));
+        assert!(load(&Overrides::default(), &env)
+            .unwrap_err()
+            .to_string()
+            .contains("bad agent_id"));
         // `all` is the address of each agent. It cannot be the id of one.
         let flags = Overrides {
             worker_url: Some("https://a.dev".into()),
@@ -338,6 +380,10 @@ mod tests {
         };
         let err = load(&flags, &env_of(&[(ENV_HOME, home.to_str().unwrap())])).unwrap_err();
         assert_eq!(err.exit_code(), 2);
-        assert!(err.to_string().contains("'all' is the address of each agent"), "{err}");
+        assert!(
+            err.to_string()
+                .contains("'all' is the address of each agent"),
+            "{err}"
+        );
     }
 }

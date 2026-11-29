@@ -39,7 +39,14 @@ A channel-admin manages agent tokens in its own channel.
 ";
 
 /// The roles of docs/protocol.md (section 13).
-pub const ROLES: [&str; 6] = ["reader", "sender", "worker", "coordinator", "admin", "channel-admin"];
+pub const ROLES: [&str; 6] = [
+    "reader",
+    "sender",
+    "worker",
+    "coordinator",
+    "admin",
+    "channel-admin",
+];
 
 /// What `coor token revoke` ends.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,7 +99,10 @@ fn usage(text: impl Into<String>) -> CoorError {
 
 /// True for a token id: 16 characters of `0-9 a-f`.
 pub fn is_token_id(text: &str) -> bool {
-    text.len() == 16 && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    text.len() == 16
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn limit_name(option: &str) -> Option<&'static str> {
@@ -152,7 +162,14 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
             }
         }
     }
-    let done = |action| Ok(TokenArgs { overrides: overrides.clone(), action, confirm: confirm.clone(), reason: reason.clone() });
+    let done = |action| {
+        Ok(TokenArgs {
+            overrides: overrides.clone(),
+            action,
+            confirm: confirm.clone(),
+            reason: reason.clone(),
+        })
+    };
     if help {
         return done(TokenAction::Help);
     }
@@ -176,7 +193,11 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
             one_line(&verb).chars().take(40).collect::<String>()
         )));
     }
-    let bad_agent = || usage("bad agent id: use 1-64 characters of a-z 0-9 . _ - and start with a letter or a digit");
+    let bad_agent = || {
+        usage(
+            "bad agent id: use 1-64 characters of a-z 0-9 . _ - and start with a letter or a digit",
+        )
+    };
     match verb.as_str() {
         "issue" => {
             let agent = subject.ok_or_else(|| usage("coor token issue needs an agent id"))?;
@@ -185,12 +206,21 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
             }
             // Least privilege: with no --role, the token is a reader.
             if role.as_deref().is_some_and(|role| !ROLES.contains(&role)) {
-                return Err(usage(format!("bad --role: use one of {}", ROLES.join(", "))));
+                return Err(usage(format!(
+                    "bad --role: use one of {}",
+                    ROLES.join(", ")
+                )));
             }
-            let out = out
-                .filter(|path| !path.is_empty())
-                .ok_or_else(|| usage("coor token issue needs --out <file>: the token goes only into that file"))?;
-            done(TokenAction::Issue { agent, role, out, ttl_days, limits })
+            let out = out.filter(|path| !path.is_empty()).ok_or_else(|| {
+                usage("coor token issue needs --out <file>: the token goes only into that file")
+            })?;
+            done(TokenAction::Issue {
+                agent,
+                role,
+                out,
+                ttl_days,
+                limits,
+            })
         }
         "list" if subject.is_none() => done(TokenAction::List),
         "list" => Err(usage("coor token list takes no argument")),
@@ -214,83 +244,12 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
             }
             done(TokenAction::Revoke(target))
         }
-        _ => Err(usage("coor token needs issue, list or revoke; run 'coor token --help'")),
+        _ => Err(usage(
+            "coor token needs issue, list or revoke; run 'coor token --help'",
+        )),
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parse(list: &[&str]) -> Result<TokenArgs, CoorError> {
-        parse_token(&list.iter().map(|w| w.to_string()).collect::<Vec<_>>())
-    }
-
-    #[test]
-    fn issue_options() {
-        let args = parse(&["issue", "m5-worker-2", "--role", "worker", "--out=/x/cred", "--channel", "a/b"]).unwrap();
-        assert_eq!(
-            args.action,
-            TokenAction::Issue { agent: "m5-worker-2".into(), role: Some("worker".into()), out: "/x/cred".into(), ttl_days: None, limits: vec![] }
-        );
-        // Least privilege: no --role means that the broker gives the role reader.
-        let plain = parse(&["issue", "fork-agent", "--out", "f", "--reason", "an outside agent"]).unwrap();
-        assert_eq!(plain.action, TokenAction::Issue { agent: "fork-agent".into(), role: None, out: "f".into(), ttl_days: None, limits: vec![] });
-        assert_eq!(plain.reason.as_deref(), Some("an outside agent"));
-        assert_eq!(with_reason(serde_json::json!({"all": true}), Some("x")), serde_json::json!({"all": true, "reason": "x"}));
-        assert_eq!(with_reason(serde_json::json!({"all": true}), None), serde_json::json!({"all": true}));
-        assert_eq!(args.overrides.channel.as_deref(), Some("a/b"));
-        let args = parse(&["issue", "a", "--role", "sender", "--out", "f", "--ttl-days", "7", "--rate", "3", "--streams=1", "--rate", "5", "--body-bytes", "100", "--leases", "0"]).unwrap();
-        let TokenAction::Issue { ttl_days, limits, .. } = args.action else { panic!("not issue") };
-        assert_eq!(ttl_days, Some(7));
-        assert_eq!(limits, vec![("streams", 1), ("messages_per_minute", 5), ("body_bytes", 100), ("leases", 0)]);
-    }
-
-    #[test]
-    fn list_and_revoke() {
-        assert_eq!(parse(&["list"]).unwrap().action, TokenAction::List);
-        assert_eq!(parse(&["--help"]).unwrap().action, TokenAction::Help);
-        assert_eq!(parse(&["revoke", "0123456789abcdef"]).unwrap().action, TokenAction::Revoke(RevokeTarget::Token("0123456789abcdef".into())));
-        assert_eq!(parse(&["revoke", "--agent", "m5-worker-2"]).unwrap().action, TokenAction::Revoke(RevokeTarget::Agent("m5-worker-2".into())));
-        let all = parse(&["revoke", "--all", "--confirm", "NeoTech/Camcraft"]).unwrap();
-        assert_eq!(all.action, TokenAction::Revoke(RevokeTarget::All));
-        assert_eq!(all.confirm.as_deref(), Some("NeoTech/Camcraft"));
-    }
-
-    #[test]
-    fn bad_words_are_usage_errors() {
-        for bad in [
-            vec![],
-            vec!["make"],
-            vec!["issue"],
-            vec!["issue", "a"],
-            vec!["issue", "a", "--role", "worker"],
-            vec!["issue", "a", "--out", "f", "--reason", ""],
-            vec!["issue", "a", "--out", "f", "--reason", "two\nlines"],
-            vec!["list", "--reason", "x"],
-            vec!["issue", "a", "--role", "root", "--out", "f"],
-            vec!["issue", "a", "--role", "lease", "--out", "f"],
-            vec!["issue", "Bad Agent", "--role", "worker", "--out", "f"],
-            vec!["issue", "a", "b", "--role", "worker", "--out", "f"],
-            vec!["issue", "a", "--role", "worker", "--out", "f", "--rate", "x"],
-            vec!["issue", "a", "--role", "worker", "--out", "f", "--ttl-days", "-1"],
-            vec!["issue", "a", "--role", "worker", "--out", "f", "--token", "x"],
-            vec!["issue", "a", "--role", "worker", "--out", "f", "--agent", "b"],
-            vec!["list", "x"],
-            vec!["list", "--role", "worker"],
-            vec!["revoke"],
-            vec!["revoke", "m5-worker-2"],
-            vec!["revoke", "0123456789ABCDEF"],
-            vec!["revoke", "0123456789abcdef", "--agent", "a"],
-            vec!["revoke", "--agent", "A B"],
-            vec!["revoke", "--all"],
-            vec!["revoke", "--all=yes", "--confirm", "a/b"],
-            vec!["revoke", "--agent", "a", "--confirm", "a/b"],
-            vec!["revoke", "--all", "--agent", "a", "--confirm", "a/b"],
-            vec!["revoke", "0123456789abcdef", "--out", "f"],
-        ] {
-            let err = parse(&bad).unwrap_err();
-            assert_eq!(err.exit_code(), 2, "{bad:?}");
-        }
-    }
-}
+#[path = "token_args_tests.rs"]
+mod tests;

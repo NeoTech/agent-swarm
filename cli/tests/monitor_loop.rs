@@ -75,7 +75,9 @@ fn start(home: &std::path::Path, url: Option<String>, options: MonitorOptions) -
     let (mut out2, mut diag2) = (out.clone(), diag.clone());
     let (tx, done) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(monitor::run(&settings, &token, &options, &mut out2, &mut diag2));
+        let _ = tx.send(monitor::run(
+            &settings, &token, &options, &mut out2, &mut diag2,
+        ));
     });
     Running { out, diag, done }
 }
@@ -105,9 +107,16 @@ fn a_dropped_connection_loses_no_message_and_repeats_none() {
     broker.push("a1", "all", "five");
     running.result().unwrap();
     assert_eq!(seqs_of(&running.out.text()), vec![1, 2, 3, 4, 5]);
-    assert_eq!(broker.subscribes(), vec![0, 1], "the replay starts after the cursor");
+    assert_eq!(
+        broker.subscribes(),
+        vec![0, 1],
+        "the replay starts after the cursor"
+    );
     let diag = running.diag.text();
-    assert!(diag.starts_with("coor monitor: connection failed"), "{diag}");
+    assert!(
+        diag.starts_with("coor monitor: connection failed"),
+        "{diag}"
+    );
     assert!(diag.contains("the next attempt is in"), "{diag}");
     assert_eq!(diag.lines().count(), 1, "one line for one drop: {diag}");
     assert!(!diag.contains(broker.token()));
@@ -119,8 +128,14 @@ fn the_monitor_waits_for_a_broker_that_is_down_and_then_reads() {
     let seed = Broker::start();
     let home = seed.home("m5-worker-2");
     let running = start(&home, Some(format!("http://{addr}")), options(1));
-    wait_for("two failed attempts", || running.diag.text().lines().count() >= 2);
-    assert!(running.diag.text().contains("connection failed"), "{}", running.diag.text());
+    wait_for("two failed attempts", || {
+        running.diag.text().lines().count() >= 2
+    });
+    assert!(
+        running.diag.text().contains("connection failed"),
+        "{}",
+        running.diag.text()
+    );
     assert_eq!(running.out.text(), "");
     let broker = Broker::start_at(addr, seed.token().to_string());
     wait_for("subscribe", || !broker.subscribes().is_empty());
@@ -140,7 +155,11 @@ fn a_gap_in_the_stream_is_filled_by_a_replay() {
         broker.push("a1", "all", &format!("message {n}"));
     }
     running.result().unwrap();
-    assert_eq!(seqs_of(&running.out.text()), vec![1, 2, 3, 4], "in order, none lost");
+    assert_eq!(
+        seqs_of(&running.out.text()),
+        vec![1, 2, 3, 4],
+        "in order, none lost"
+    );
     assert_eq!(running.diag.text(), "");
 }
 
@@ -196,8 +215,14 @@ fn a_heartbeat_goes_out_at_each_interval() {
     let mut opts = options(1);
     opts.timings.heartbeat = Duration::from_millis(40);
     let running = start(&home, None, opts);
-    wait_for("three heartbeats", || broker.state.heartbeats.load(Ordering::SeqCst) >= 3);
-    assert_eq!(running.out.text(), "", "a heartbeat answer is not a message");
+    wait_for("three heartbeats", || {
+        broker.state.heartbeats.load(Ordering::SeqCst) >= 3
+    });
+    assert_eq!(
+        running.out.text(),
+        "",
+        "a heartbeat answer is not a message"
+    );
     broker.push("a1", "all", "after the heartbeats");
     running.result().unwrap();
     assert_eq!(seqs_of(&running.out.text()), vec![1]);
@@ -219,7 +244,9 @@ fn bad_frames_and_bad_messages_give_diagnostics_and_do_not_stop_the_monitor() {
     wait_for("subscribe", || !broker.subscribes().is_empty());
     // Bad broker data of version 1: no build of coor can read it.
     broker.push_raw(json!({"v":1,"ts":"t","channel":"NeoTech/Camcraft","from":"Bad Id","to":"all","kind":"msg","body":"x"}));
-    broker.push_raw(json!({"v":1,"ts":"t","channel":"NeoTech/Camcraft","from":"a1","to":"all","kind":"msg"}));
+    broker.push_raw(
+        json!({"v":1,"ts":"t","channel":"NeoTech/Camcraft","from":"a1","to":"all","kind":"msg"}),
+    );
     broker.push("a1", "all", "a good message");
     running.result().unwrap();
     assert_eq!(seqs_of(&running.out.text()), vec![3]);
@@ -257,9 +284,20 @@ fn a_message_of_a_newer_protocol_stops_the_monitor_and_keeps_the_cursor() {
         assert!(!err.is_transient());
         assert_eq!(err.exit_code(), 1);
         let text = err.to_string();
-        assert!(text.contains("cannot read the message 2") && text.contains("update coor"), "{text}");
-        assert_eq!(seqs_of(&running.out.text()), vec![1], "nothing after the message is printed");
-        assert_eq!(std::fs::read_to_string(&cursor).unwrap(), "1\n", "the cursor did not pass it");
+        assert!(
+            text.contains("cannot read the message 2") && text.contains("update coor"),
+            "{text}"
+        );
+        assert_eq!(
+            seqs_of(&running.out.text()),
+            vec![1],
+            "nothing after the message is printed"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&cursor).unwrap(),
+            "1\n",
+            "the cursor did not pass it"
+        );
         // A restart of the same build stops at the same place. It skips nothing.
         let again = start(&home, None, options(1));
         assert!(matches!(again.result(), Err(CoorError::Version(_))));
@@ -291,13 +329,24 @@ fn a_second_monitor_on_the_same_folder_is_refused_and_loses_no_message() {
         opts.all = all;
         let err = start(&home, None, opts).result().unwrap_err();
         assert_eq!(err.exit_code(), 2);
-        assert!(err.to_string().contains("a different coor monitor"), "{err}");
+        assert!(
+            err.to_string().contains("a different coor monitor"),
+            "{err}"
+        );
     }
-    assert_eq!(broker.subscribes(), vec![10], "the second monitor made no request");
+    assert_eq!(
+        broker.subscribes(),
+        vec![10],
+        "the second monitor made no request"
+    );
     broker.push("a1", "all", "message 11");
     broker.push("a1", "all", "message 12");
     long.result().unwrap();
-    assert_eq!(seqs_of(&long.out.text()), vec![11, 12], "the first monitor saw each message");
+    assert_eq!(
+        seqs_of(&long.out.text()),
+        vec![11, 12],
+        "the first monitor saw each message"
+    );
     // The lock ends with the first monitor.
     broker.push("a1", "all", "message 13");
     let next = start(&home, None, options(1));
@@ -314,6 +363,9 @@ fn an_error_frame_with_a_final_code_ends_the_monitor() {
     );
     let running = start(&home, None, options(1));
     let err = running.result().unwrap_err();
-    assert!(matches!(err, CoorError::Refused { status: 401, .. }), "{err:?}");
+    assert!(
+        matches!(err, CoorError::Refused { status: 401, .. }),
+        "{err:?}"
+    );
     assert_eq!(running.out.text(), "");
 }

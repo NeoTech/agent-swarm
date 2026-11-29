@@ -6,9 +6,11 @@ pub mod cloudflare_wire;
 pub mod install;
 pub mod leases;
 pub mod next;
+pub mod next_fixtures;
+mod replay;
 pub mod run;
-pub mod tokens;
 mod stream;
+pub mod tokens;
 
 #[allow(unused_imports)]
 pub use run::{wait_for, write_credentials};
@@ -27,7 +29,11 @@ pub const CHANNEL: &str = "NeoTech/Camcraft";
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 fn unique() -> String {
-    format!("{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst))
+    format!(
+        "{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    )
 }
 
 #[derive(Default)]
@@ -35,6 +41,7 @@ pub struct State {
     pub token: String,
     channel: &'static str,
     other_channels: Mutex<HashMap<&'static str, Arc<State>>>,
+    pub health_protocol: AtomicU64,
     pub log: Mutex<Vec<Value>>,
     pub nonces: Mutex<HashMap<String, u64>>,
     /// The body of each POST, also of a retry.
@@ -77,12 +84,18 @@ impl Drop for Broker {
 
 /// An address on 127.0.0.1 with no listener.
 pub fn free_addr() -> SocketAddr {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap()
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
 }
 
 impl Broker {
     pub fn start() -> Broker {
-        Broker::start_at("127.0.0.1:0".parse().unwrap(), format!("test-token-{}", unique()))
+        Broker::start_at(
+            "127.0.0.1:0".parse().unwrap(),
+            format!("test-token-{}", unique()),
+        )
     }
 
     pub fn start_at(addr: SocketAddr, token: String) -> Broker {
@@ -95,6 +108,7 @@ impl Broker {
         let state = Arc::new(State {
             token,
             channel,
+            health_protocol: AtomicU64::new(1),
             first_kept: AtomicU64::new(1),
             ..State::default()
         });
@@ -114,8 +128,16 @@ impl Broker {
     }
 
     pub fn add_channel(&self, channel: &'static str) -> Broker {
-        let other = Self::start_channel("127.0.0.1:0".parse().unwrap(), format!("test-token-{}", unique()), channel);
-        self.state.other_channels.lock().unwrap().insert(channel, other.state.clone());
+        let other = Self::start_channel(
+            "127.0.0.1:0".parse().unwrap(),
+            format!("test-token-{}", unique()),
+            channel,
+        );
+        self.state
+            .other_channels
+            .lock()
+            .unwrap()
+            .insert(channel, other.state.clone());
         other
     }
 
@@ -129,7 +151,10 @@ impl Broker {
 
     /// Store one message as the broker does. Returns its `seq`.
     pub fn push(&self, from: &str, to: &str, body: &str) -> u64 {
-        store(&self.state, json!({"from": from, "to": to, "kind": "msg", "body": body}))
+        store(
+            &self.state,
+            json!({"from": from, "to": to, "kind": "msg", "body": body}),
+        )
     }
 
     /// Store a value with a `seq` and no check, to test bad broker data.
@@ -152,7 +177,11 @@ impl Broker {
     /// A settings folder for one more agent, with a token of its own.
     pub fn agent_home(&self, agent_id: &str) -> PathBuf {
         let token = format!("{}-{agent_id}", self.token());
-        self.state.agents.lock().unwrap().insert(token.clone(), agent_id.to_string());
+        self.state
+            .agents
+            .lock()
+            .unwrap()
+            .insert(token.clone(), agent_id.to_string());
         let home = self.home(agent_id);
         write_credentials(&home, &format!("token = \"{token}\"\n"), 0o600);
         home
@@ -233,12 +262,25 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     let mut parts = request_line.split(' ');
     let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    let routed = state.other_channels.lock().unwrap().iter().find_map(|(channel, target)| {
-        path.strip_prefix(&format!("/v1/channels/{channel}/")).map(|_| target.clone())
-    });
+    let routed = state
+        .other_channels
+        .lock()
+        .unwrap()
+        .iter()
+        .find_map(|(channel, target)| {
+            path.strip_prefix(&format!("/v1/channels/{channel}/"))
+                .map(|_| target.clone())
+        });
     let state = routed.as_ref().unwrap_or(state);
-    state.request_lines.lock().unwrap().push(request_line.clone());
-    let bearer = headers.get("authorization").and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
+    state
+        .request_lines
+        .lock()
+        .unwrap()
+        .push(request_line.clone());
+    let bearer = headers
+        .get("authorization")
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
     let caller = if bearer == state.token || state.tokens.live(bearer) {
         Some(leases::DEFAULT_AGENT.to_string())
     } else {
@@ -254,15 +296,34 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     if stream.read_exact(&mut head_bytes).is_err() {
         return;
     }
-    let length: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let length: usize = headers
+        .get("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     let mut body = vec![0u8; length];
     if stream.read_exact(&mut body).is_err() {
         return;
     }
+    if path == "/health" && method == "GET" && !headers.contains_key("authorization") {
+        return answer(
+            &mut stream,
+            200,
+            &json!({
+                "ok": true, "service": "coor", "protocol": state.health_protocol.load(Ordering::SeqCst),
+            }),
+        );
+    }
     if !authorized {
-        return answer(&mut stream, 401, &error_body("unauthorized", "no valid token"));
+        return answer(
+            &mut stream,
+            401,
+            &error_body("unauthorized", "no valid token"),
+        );
     }
     let rest = path.strip_prefix(base.as_str()).unwrap_or("");
+    if rest == "/identity" && method == "GET" {
+        return answer(&mut stream, 200, &json!({"role": "worker"}));
+    }
     if rest.starts_with("/tokens") {
         let (status, value) = tokens::handle(state, method, rest, &body);
         return answer(&mut stream, status, &value);
@@ -281,7 +342,11 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     match method {
         "POST" => {
             let Ok(value) = serde_json::from_slice::<Value>(&body) else {
-                return answer(&mut stream, 400, &error_body("bad_request", "malformed JSON"));
+                return answer(
+                    &mut stream,
+                    400,
+                    &error_body("bad_request", "malformed JSON"),
+                );
             };
             state.posts.lock().unwrap().push(value.clone());
             let nonce = value["nonce"].as_str().unwrap_or("").to_string();
@@ -306,30 +371,7 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
             let stored = state.log.lock().unwrap()[seq as usize - 1].clone();
             answer(&mut stream, status, &stored);
         }
-        "GET" => {
-            let param = |key: &str| {
-                query
-                    .split('&')
-                    .filter_map(|p| p.split_once('='))
-                    .find(|(k, _)| *k == key)
-                    .and_then(|(_, v)| v.parse::<u64>().ok())
-            };
-            let after = param("after").unwrap_or(0);
-            let limit = param("limit").unwrap_or(100) as usize;
-            let first_kept = state.first_kept.load(Ordering::SeqCst);
-            let log = state.log.lock().unwrap();
-            let messages: Vec<Value> = log
-                .iter()
-                .filter(|m| m["seq"].as_u64().is_some_and(|s| s > after && s >= first_kept))
-                .take(limit)
-                .cloned()
-                .collect();
-            let mut page = json!({"messages": messages, "first_seq": first_kept, "last_seq": log.len()});
-            if after + 1 < first_kept {
-                page["gap"] = json!({"from": after + 1, "to": first_kept - 1});
-            }
-            answer(&mut stream, 200, &page);
-        }
+        "GET" => answer(&mut stream, 200, &replay::page(state, query)),
         _ => answer(&mut stream, 404, &error_body("not_found", "unknown route")),
     }
 }

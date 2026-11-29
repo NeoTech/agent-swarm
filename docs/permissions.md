@@ -83,6 +83,8 @@ Other tests of the same rules:
   token can issue agent tokens, list tokens, revoke tokens and use the kill
   switch in its channel. A broker admin can issue a `channel-admin` token
   with the broker admin secret or an `admin` token for that channel.
+- Each role, also `channel-admin`, can read its own role on the identity
+  route (`docs/protocol.md`, section 1). `coor doctor` uses this route.
 - To add a team, issue its administrator a `channel-admin` token in the
   team's channel. See [Add a team](admin-guide.md#add-a-team).
 - The broker admin controls the Worker and its storage. The broker host

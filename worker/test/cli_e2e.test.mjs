@@ -184,3 +184,22 @@ test("CLI and Worker: six agents run `coor next` at the same time; each issue ha
   assert.equal(json(again).key, "issue:13");
   assert.equal((await coor(holder, ["next", "--issues", file, "--lane", "bug"])).code, 5, "the bug lane is full again");
 });
+
+test("CLI and Worker: the shared agent skill uses shell commands for doctor and one-message monitor", { skip }, async () => {
+  const channel = "example/agent-compatibility";
+  const sender = await home("sender", channel);
+  const skill = await coor(sender, ["skill", "show"]);
+  assert.equal(skill.code, 0, skill.stderr);
+  assert.ok(skill.stdout.includes("### Codex, Grok Build and Google Antigravity (`AGENTS.md`)"));
+  for (const agent of ["codex", "grok", "agy"]) {
+    const folder = await home(agent, channel);
+    const doctor = await coor(folder, ["doctor"]);
+    assert.equal(doctor.code, 0, doctor.stderr);
+    assert.match(doctor.stdout, /^role=worker$/m);
+    const sent = await coor(sender, ["send", "--to", agent, "compatibility check"]);
+    assert.equal(sent.code, 0, sent.stderr);
+    const read = await coor(folder, ["monitor", "--once", "--from", String(json(sent).seq - 1)]);
+    assert.equal(read.code, 0, read.stderr);
+    assert.equal(json(read).body, "compatibility check");
+  }
+});

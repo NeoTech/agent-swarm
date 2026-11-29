@@ -71,7 +71,12 @@ impl CoorError {
             }
             CoorError::Unconfirmed { .. } => true,
             CoorError::Cloudflare { status, .. } => *status == 429 || *status >= 500,
-            CoorError::Usage(_) | CoorError::Config(_) | CoorError::Io(_) | CoorError::Version(_) | CoorError::NotHolder(_) | CoorError::NoWork(_) => false,
+            CoorError::Usage(_)
+            | CoorError::Config(_)
+            | CoorError::Io(_)
+            | CoorError::Version(_)
+            | CoorError::NotHolder(_)
+            | CoorError::NoWork(_) => false,
         }
     }
 }
@@ -79,7 +84,12 @@ impl CoorError {
 impl fmt::Display for CoorError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let text = match self {
-            CoorError::Usage(m) | CoorError::Config(m) | CoorError::Io(m) | CoorError::Version(m) | CoorError::NotHolder(m) | CoorError::NoWork(m) => m.clone(),
+            CoorError::Usage(m)
+            | CoorError::Config(m)
+            | CoorError::Io(m)
+            | CoorError::Version(m)
+            | CoorError::NotHolder(m)
+            | CoorError::NoWork(m) => m.clone(),
             // The retry key comes first: the 300-character limit of the
             // line can cut the cause, but not the key.
             CoorError::Unconfirmed { nonce, cause } => format!(
@@ -90,7 +100,9 @@ impl fmt::Display for CoorError {
                 status,
                 code,
                 message,
-            } => format!("the Cloudflare API refused the call: HTTP {status}, code {code}: {message}"),
+            } => format!(
+                "the Cloudflare API refused the call: HTTP {status}, code {code}: {message}"
+            ),
             CoorError::Transport(m) => format!("connection failed: {m}"),
             CoorError::Protocol(m) => format!("bad broker data: {m}"),
             CoorError::Refused {
@@ -145,7 +157,10 @@ mod tests {
         assert!(!CoorError::NoWork("x".into()).is_transient());
         let version = CoorError::Version("x".into());
         assert_eq!(version.exit_code(), 1);
-        assert!(!version.is_transient(), "a new attempt cannot read a newer protocol");
+        assert!(
+            !version.is_transient(),
+            "a new attempt cannot read a newer protocol"
+        );
     }
 
     #[test]

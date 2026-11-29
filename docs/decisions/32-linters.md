@@ -16,9 +16,9 @@
   - markdownlint (markdownlint-cli2) on `README.md` and `docs/`.
   - Two repository checks: a source file over 400 lines, and a source file
     without a comment in its first 3 lines (the provenance comment).
-- The two format checks are warnings until the one-time reformat PR
-  (branch `issue/32-cargo-fmt`) merges. Then `FORMAT_STRICT=1` in
-  `scripts/lint.sh` makes them failures. All other checks are failures now.
+- The two format checks were warnings until the one-time reformat PR
+  (branch `issue/32-cargo-fmt`) merged. That PR set `FORMAT_STRICT=1` in
+  `scripts/lint.sh`. Now all checks are failures.
 - Tests can use `unwrap`, `expect` and `panic`. `clippy.toml` sets
   `allow-unwrap-in-tests`, `allow-expect-in-tests` and `allow-panic-in-tests`.
   These settings do not cover the helper functions of the integration test

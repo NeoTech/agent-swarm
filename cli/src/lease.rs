@@ -49,12 +49,20 @@ fn try_call(options: &LeaseOptions, call: impl Fn() -> Result<Value, CoorError>)
                 wait *= 2;
                 attempt += 1;
             }
-            result => return Tried { result, after_lost_answer: attempt > 1 },
+            result => {
+                return Tried {
+                    result,
+                    after_lost_answer: attempt > 1,
+                }
+            }
         }
     }
 }
 
-fn with_retries(options: &LeaseOptions, call: impl Fn() -> Result<Value, CoorError>) -> Result<Value, CoorError> {
+fn with_retries(
+    options: &LeaseOptions,
+    call: impl Fn() -> Result<Value, CoorError>,
+) -> Result<Value, CoorError> {
     try_call(options, call).result
 }
 
@@ -73,8 +81,14 @@ fn lost_release(key: &LeaseKey) -> Value {
 /// error, and thus its own exit code.
 fn not_holder(err: CoorError) -> CoorError {
     match err {
-        CoorError::Refused { status, code, message }
-            if matches!((status, code.as_str()), (409, "lease_held") | (403, "not_holder") | (404, "not_found")) =>
+        CoorError::Refused {
+            status,
+            code,
+            message,
+        } if matches!(
+            (status, code.as_str()),
+            (409, "lease_held") | (403, "not_holder") | (404, "not_found")
+        ) =>
         {
             CoorError::NotHolder(format!("you do not hold the lease: {message}"))
         }
@@ -89,7 +103,9 @@ fn check_lease(answer: &Value, key: &LeaseKey) -> Result<(), CoorError> {
     if named == Some(key.as_str()) && has_expiry {
         Ok(())
     } else {
-        Err(CoorError::Protocol("the answer is not the lease object of the key".into()))
+        Err(CoorError::Protocol(
+            "the answer is not the lease object of the key".into(),
+        ))
     }
 }
 
@@ -108,7 +124,13 @@ fn print(out: &mut dyn Write, answer: &Value) -> Result<(), CoorError> {
 
 /// The warning line for a take whose modules overlap other leases.
 fn overlap_warning(answer: &Value) -> Option<String> {
-    let keys: Vec<&str> = answer.get("overlap")?.as_array()?.iter().filter_map(Value::as_str).take(10).collect();
+    let keys: Vec<&str> = answer
+        .get("overlap")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .take(10)
+        .collect();
     if keys.is_empty() {
         return None;
     }
@@ -131,7 +153,12 @@ pub fn run(
     let client = Client::new(&settings.endpoint, &settings.channel, token);
     match action {
         LeaseAction::Help => Ok(()),
-        LeaseAction::Take { key, kind, modules, pr } => {
+        LeaseAction::Take {
+            key,
+            kind,
+            modules,
+            pr,
+        } => {
             let mut payload = json!({"key": key.as_str(), "kind": kind});
             if !modules.is_empty() {
                 payload["modules"] = json!(modules);
@@ -139,7 +166,8 @@ pub fn run(
             if let Some(pr) = pr {
                 payload["pr"] = json!(pr);
             }
-            let answer = with_retries(options, || client.post_json("leases", &payload)).map_err(not_holder)?;
+            let answer = with_retries(options, || client.post_json("leases", &payload))
+                .map_err(not_holder)?;
             check_lease(&answer, key)?;
             if let Some(warning) = overlap_warning(&answer) {
                 // A warning that cannot be written must not undo a lease that the broker gave.
@@ -151,7 +179,9 @@ pub fn run(
             let answer = with_retries(options, || client.post_json("heartbeat", &json!({})))?;
             let leases = leases_of(&answer)?;
             if let Some(key) = key {
-                let held = leases.iter().any(|lease| lease.get("key").and_then(Value::as_str) == Some(key.as_str()));
+                let held = leases
+                    .iter()
+                    .any(|lease| lease.get("key").and_then(Value::as_str) == Some(key.as_str()));
                 if !held {
                     return Err(CoorError::NotHolder(format!(
                         "you do not hold the lease {}: it expired, or it was released",
@@ -163,7 +193,10 @@ pub fn run(
         }
         LeaseAction::Release { key, reason } => {
             // The reason of a forced release is the one query value of the route.
-            let query = reason.as_deref().map(|why| format!("?reason={}", percent_encode(why))).unwrap_or_default();
+            let query = reason
+                .as_deref()
+                .map(|why| format!("?reason={}", percent_encode(why)))
+                .unwrap_or_default();
             let tail = format!("leases/{}{query}", key.path_part());
             let tried = try_call(options, || client.delete_json(&tail));
             match tried.result {
@@ -200,7 +233,11 @@ mod tests {
     use super::*;
 
     fn refused(status: u16, code: &str) -> CoorError {
-        CoorError::Refused { status, code: code.into(), message: "m5-worker-1 holds issue:7".into() }
+        CoorError::Refused {
+            status,
+            code: code.into(),
+            message: "m5-worker-1 holds issue:7".into(),
+        }
     }
 
     #[test]
@@ -218,11 +255,18 @@ mod tests {
 
     #[test]
     fn a_transient_failure_is_tried_again_and_a_refusal_is_not() {
-        let options = LeaseOptions { attempts: 3, retry_wait: Duration::from_millis(1) };
+        let options = LeaseOptions {
+            attempts: 3,
+            retry_wait: Duration::from_millis(1),
+        };
         let calls = std::cell::Cell::new(0);
         let result = with_retries(&options, || {
             calls.set(calls.get() + 1);
-            if calls.get() < 3 { Err(CoorError::Transport("down".into())) } else { Ok(json!({"ok": true})) }
+            if calls.get() < 3 {
+                Err(CoorError::Transport("down".into()))
+            } else {
+                Ok(json!({"ok": true}))
+            }
         });
         assert_eq!((result.is_ok(), calls.get()), (true, 3));
         calls.set(0);
@@ -241,27 +285,48 @@ mod tests {
 
     #[test]
     fn only_a_call_that_was_tried_again_reports_a_lost_answer() {
-        let options = LeaseOptions { attempts: 3, retry_wait: Duration::from_millis(1) };
+        let options = LeaseOptions {
+            attempts: 3,
+            retry_wait: Duration::from_millis(1),
+        };
         let first = try_call(&options, || Err(refused(404, "not_found")));
-        assert!(!first.after_lost_answer, "a 404 on the first attempt is a clear answer");
+        assert!(
+            !first.after_lost_answer,
+            "a 404 on the first attempt is a clear answer"
+        );
         let calls = std::cell::Cell::new(0);
         let second = try_call(&options, || {
             calls.set(calls.get() + 1);
-            if calls.get() == 1 { Err(CoorError::Transport("no answer".into())) } else { Err(refused(404, "not_found")) }
+            if calls.get() == 1 {
+                Err(CoorError::Transport("no answer".into()))
+            } else {
+                Err(refused(404, "not_found"))
+            }
         });
         assert!(second.after_lost_answer);
         assert!(second.result.as_ref().is_err_and(is_no_lease));
         assert!(!is_no_lease(&refused(403, "not_holder")));
         assert!(!is_no_lease(&refused(404, "unknown")));
         let key = LeaseKey::parse("7").unwrap();
-        assert_eq!(lost_release(&key), json!({"op": "release", "key": "issue:7", "answer_lost": true}));
+        assert_eq!(
+            lost_release(&key),
+            json!({"op": "release", "key": "issue:7", "answer_lost": true})
+        );
     }
 
     #[test]
     fn the_answer_must_be_the_lease_of_the_key() {
         let key = LeaseKey::parse("7").unwrap();
-        assert!(check_lease(&json!({"key": "issue:7", "expires_at": "2026-11-29T10:30:02.120Z"}), &key).is_ok());
-        assert!(check_lease(&json!({"key": "issue:8", "expires_at": "2026-11-29T10:30:02.120Z"}), &key).is_err());
+        assert!(check_lease(
+            &json!({"key": "issue:7", "expires_at": "2026-11-29T10:30:02.120Z"}),
+            &key
+        )
+        .is_ok());
+        assert!(check_lease(
+            &json!({"key": "issue:8", "expires_at": "2026-11-29T10:30:02.120Z"}),
+            &key
+        )
+        .is_err());
         assert!(check_lease(&json!({"key": "issue:7"}), &key).is_err());
         assert!(check_lease(&json!([]), &key).is_err());
     }
@@ -271,6 +336,9 @@ mod tests {
         assert_eq!(overlap_warning(&json!({"overlap": []})), None);
         assert_eq!(overlap_warning(&json!({})), None);
         let line = overlap_warning(&json!({"overlap": ["issue:1", "issue:3\nx"]})).unwrap();
-        assert_eq!(line, "coor lease: warning: your modules overlap the lease issue:1, issue:3 x");
+        assert_eq!(
+            line,
+            "coor lease: warning: your modules overlap the lease issue:1, issue:3 x"
+        );
     }
 }

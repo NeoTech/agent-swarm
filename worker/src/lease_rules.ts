@@ -95,9 +95,17 @@ export function parseTakeBody(text: string): Result<TakeInput> {
     return refuse(400, "bad_request", 'the field "kind" must be "work", "research", "review" or "file"');
   }
   const fits =
-    family === "issue" ? kind === "work" || kind === "research" : family === "review" ? kind === "review" : kind === "file";
+    family === "issue"
+      ? kind === "work" || kind === "research"
+      : family === "review"
+        ? kind === "review"
+        : kind === "file";
   if (!fits) {
-    return refuse(400, "bad_request", "the kind does not fit the key: issue:<N> is work or research, review is review, file:<path> is file");
+    return refuse(
+      400,
+      "bad_request",
+      "the kind does not fit the key: issue:<N> is work or research, review is review, file:<path> is file",
+    );
   }
   const modules = parseModules(input["modules"]);
   if (!modules.ok) return modules;
@@ -146,9 +154,14 @@ export function parseReleaseQuery(params: URLSearchParams): Result<string | null
   const names = [...params.keys()];
   if (names.length === 0) return { ok: true, value: null };
   const reason = params.get("reason");
-  if (names.length !== 1 || reason === null) return refuse(400, "bad_request", 'a release takes only the query parameter "reason"');
+  if (names.length !== 1 || reason === null)
+    return refuse(400, "bad_request", 'a release takes only the query parameter "reason"');
   if (!isReason(reason)) {
-    return refuse(400, "bad_request", `the reason must be one line of 1 to ${MAX_REASON_CHARS} characters with no token`);
+    return refuse(
+      400,
+      "bad_request",
+      `the reason must be one line of 1 to ${MAX_REASON_CHARS} characters with no token`,
+    );
   }
   return { ok: true, value: reason };
 }

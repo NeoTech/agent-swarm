@@ -104,7 +104,9 @@ fn read(home: &Path) -> Result<(PathBuf, CredentialsFile), CoorError> {
     let mut text = String::new();
     file.take(MAX_FILE_BYTES + 1)
         .read_to_string(&mut text)
-        .map_err(|err| CoorError::Config(format!("cannot read {}: {}", path.display(), err.kind())))?;
+        .map_err(|err| {
+            CoorError::Config(format!("cannot read {}: {}", path.display(), err.kind()))
+        })?;
     if text.len() as u64 > MAX_FILE_BYTES {
         return Err(invalid(&path, "token"));
     }
@@ -142,7 +144,9 @@ pub fn load_admin(home: &Path, channel: &Channel) -> Result<Token, CoorError> {
     let (path, parsed) = read(home)?;
     match parsed.admin_secret.as_deref() {
         Some(secret) => Token::new(secret).ok_or_else(|| invalid(&path, "admin_secret")),
-        None if parsed.token.is_some() || !parsed.tokens.is_empty() => agent_token(&path, &parsed, channel),
+        None if parsed.token.is_some() || !parsed.tokens.is_empty() => {
+            agent_token(&path, &parsed, channel)
+        }
         None => Err(CoorError::Config(format!(
             "{} has no admin_secret or token; 'coor token' needs one of them",
             path.display()
@@ -162,19 +166,29 @@ fn agent_token(path: &Path, file: &CredentialsFile, channel: &Channel) -> Result
             selected = Some(value.as_str());
         }
         if !seen.insert(name) {
-            return Err(CoorError::Config(format!("repeated channel key in {}", path.display())));
+            return Err(CoorError::Config(format!(
+                "repeated channel key in {}",
+                path.display()
+            )));
         }
     }
     if file.tokens.is_empty() {
-        return file.token.as_deref().and_then(Token::new).ok_or_else(|| invalid(path, "token"));
+        return file
+            .token
+            .as_deref()
+            .and_then(Token::new)
+            .ok_or_else(|| invalid(path, "token"));
     }
     selected
         .or(file.token.as_deref())
         .and_then(Token::new)
-        .ok_or_else(|| CoorError::Config(format!(
-            "{} has no valid token for channel {}",
-            path.display(), channel.as_str()
-        )))
+        .ok_or_else(|| {
+            CoorError::Config(format!(
+                "{} has no valid token for channel {}",
+                path.display(),
+                channel.as_str()
+            ))
+        })
 }
 
 #[cfg(test)]

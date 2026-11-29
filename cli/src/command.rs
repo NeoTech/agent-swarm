@@ -10,7 +10,7 @@ pub enum Command {
     /// `coor --version` or `coor version`.
     Version,
     /// A subcommand with its arguments. `main` runs each subcommand: monitor, send,
-    /// lease, install, skill, token and next.
+    /// lease, install, admin, skill, token, next and doctor.
     Sub { name: Subcommand, args: Vec<String> },
 }
 
@@ -20,22 +20,26 @@ pub enum Subcommand {
     Monitor,
     Send,
     Install,
+    Admin,
     Lease,
     Token,
     Next,
     Skill,
+    Doctor,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 7] = [
+    pub const ALL: [Subcommand; 9] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
+        Subcommand::Admin,
         Subcommand::Lease,
         Subcommand::Token,
         Subcommand::Next,
         Subcommand::Skill,
+        Subcommand::Doctor,
     ];
 
     /// The word on the command line.
@@ -44,10 +48,12 @@ impl Subcommand {
             Subcommand::Monitor => "monitor",
             Subcommand::Send => "send",
             Subcommand::Install => "install",
+            Subcommand::Admin => "admin",
             Subcommand::Lease => "lease",
             Subcommand::Token => "token",
             Subcommand::Next => "next",
             Subcommand::Skill => "skill",
+            Subcommand::Doctor => "doctor",
         }
     }
 
@@ -56,7 +62,9 @@ impl Subcommand {
         match self {
             Subcommand::Monitor | Subcommand::Send => "NeoTech/agent-swarm#3",
             Subcommand::Install => "NeoTech/agent-swarm#4",
+            Subcommand::Admin => "NeoTech/agent-swarm#40",
             Subcommand::Skill => "NeoTech/agent-swarm#5",
+            Subcommand::Doctor => "NeoTech/agent-swarm#28",
             Subcommand::Token => "NeoTech/agent-swarm#6",
             Subcommand::Lease => "NeoTech/agent-swarm#7",
             Subcommand::Next => "NeoTech/agent-swarm#9",
@@ -66,13 +74,17 @@ impl Subcommand {
     /// One line of help.
     pub fn summary(self) -> &'static str {
         match self {
-            Subcommand::Monitor => "print one line for each channel message; replay from the cursor",
+            Subcommand::Monitor => {
+                "print one line for each channel message; replay from the cursor"
+            }
             Subcommand::Send => "post one message to the channel",
             Subcommand::Install => "deploy the broker to your own Cloudflare account",
+            Subcommand::Admin => "manage Cloudflare deploy credentials and the Worker",
             Subcommand::Lease => "take, renew, release or list leases",
             Subcommand::Token => "issue, list or revoke agent tokens (admin)",
             Subcommand::Next => "take the lease of the next free issue by the Pick order",
             Subcommand::Skill => "install the agent skill file",
+            Subcommand::Doctor => "check settings, broker protocol and token role",
         }
     }
 
