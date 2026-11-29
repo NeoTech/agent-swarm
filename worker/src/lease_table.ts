@@ -46,9 +46,7 @@ export type TakeOutcome = { expired: LeaseRow[] } & (
 );
 
 export type ReleaseOutcome = { expired: LeaseRow[] } & (
-  | { status: "released"; lease: LeaseRow }
-  | { status: "not_found" }
-  | { status: "not_holder"; lease: LeaseRow }
+  { status: "released"; lease: LeaseRow } | { status: "not_found" } | { status: "not_holder"; lease: LeaseRow }
 );
 
 function text(row: Record<string, unknown>, column: string): string {
@@ -113,7 +111,10 @@ export class LeaseTable {
   }
 
   private rows(query: string, ...bindings: (string | number | null)[]): LeaseRow[] {
-    return this.storage.sql.exec(query, ...bindings).toArray().map(toLease);
+    return this.storage.sql
+      .exec(query, ...bindings)
+      .toArray()
+      .map(toLease);
   }
 
   /** The new expiry of a renewed lease: never earlier than the old one, never later than the hard limit. */
@@ -180,9 +181,10 @@ export class LeaseTable {
       const overlap =
         lease.modules.length === 0 || (lease.kind !== "work" && lease.kind !== "research")
           ? []
-          : this.rows("SELECT * FROM leases WHERE holder <> ? AND kind IN ('work', 'research') ORDER BY key", lease.holder).filter(
-              (other) => overlappingModules(lease.modules, other.modules).length > 0,
-            );
+          : this.rows(
+              "SELECT * FROM leases WHERE holder <> ? AND kind IN ('work', 'research') ORDER BY key",
+              lease.holder,
+            ).filter((other) => overlappingModules(lease.modules, other.modules).length > 0);
       // A plain INSERT: if a lease of this key were in the table, the primary key refuses the write.
       sql.exec(
         "INSERT INTO leases (key, kind, holder, lease_id, modules, pr, taken_ms, expires_ms, hard_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",

@@ -100,7 +100,9 @@ pub fn load(home: &Path) -> Result<Token, CoorError> {
     let mut text = String::new();
     file.take(MAX_FILE_BYTES + 1)
         .read_to_string(&mut text)
-        .map_err(|err| CoorError::Config(format!("cannot read {}: {}", path.display(), err.kind())))?;
+        .map_err(|err| {
+            CoorError::Config(format!("cannot read {}: {}", path.display(), err.kind()))
+        })?;
     let invalid = || {
         CoorError::Config(format!(
             "{} is not valid: it must have the line token = \"...\" (visible ASCII, no space)",

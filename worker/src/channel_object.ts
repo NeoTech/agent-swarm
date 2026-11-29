@@ -68,11 +68,16 @@ function leaseTimes(env: unknown): LeaseTimes {
     if (typeof value !== "string" || !/^[1-9][0-9]{0,8}$/.test(value)) return normal;
     return Math.min(Number(value), normal);
   };
-  return { ttlMs: short("COOR_TEST_LEASE_TTL_MS", LEASE_TTL_MS), reviewLimitMs: short("COOR_TEST_REVIEW_LIMIT_MS", REVIEW_LIMIT_MS) };
+  return {
+    ttlMs: short("COOR_TEST_LEASE_TTL_MS", LEASE_TTL_MS),
+    reviewLimitMs: short("COOR_TEST_REVIEW_LIMIT_MS", REVIEW_LIMIT_MS),
+  };
 }
 
 /** Read a lease command that the Worker made after its validation. */
-function internalLease(value: unknown): { channel: string; agent: string; key: string | null; take: TakeInput | null } | null {
+function internalLease(
+  value: unknown,
+): { channel: string; agent: string; key: string | null; take: TakeInput | null } | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
   const { channel, agent, key, kind, modules, pr } = record;
@@ -81,7 +86,12 @@ function internalLease(value: unknown): { channel: string; agent: string; key: s
   if (typeof key !== "string" || keyFamily(key) === null) return null;
   if (kind === undefined) return { channel, agent, key, take: null };
   const known = LEASE_KINDS.find((item) => item === kind);
-  if (known === undefined || !Array.isArray(modules) || !modules.every((item): item is string => typeof item === "string")) return null;
+  if (
+    known === undefined ||
+    !Array.isArray(modules) ||
+    !modules.every((item): item is string => typeof item === "string")
+  )
+    return null;
   if (pr !== null && typeof pr !== "number") return null;
   return { channel, agent, key, take: { key, kind: known, modules, pr } };
 }

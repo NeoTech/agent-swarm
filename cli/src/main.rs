@@ -5,10 +5,10 @@ use std::process::ExitCode;
 
 use coor::command::{self, Command, Subcommand};
 use coor::error::{CoorError, EXIT_USAGE};
-use coor::monitor::MonitorOptions;
-use coor::send::SendOptions;
 use coor::lease::LeaseOptions;
 use coor::lease_args::{self, LeaseAction};
+use coor::monitor::MonitorOptions;
+use coor::send::SendOptions;
 use coor::{args, credentials, lease, monitor, send, settings};
 
 /// Exit code for a subcommand that is not implemented yet.
@@ -30,7 +30,11 @@ fn show(text: &str) -> ExitCode {
 fn run_monitor(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = args::parse_monitor(words)?;
     if parsed.help {
-        return Ok(show(&format!("{}\n{}", args::MONITOR_USAGE, args::SETTINGS_USAGE)));
+        return Ok(show(&format!(
+            "{}\n{}",
+            args::MONITOR_USAGE,
+            args::SETTINGS_USAGE
+        )));
     }
     let settings = settings::load(&parsed.overrides, &env)?;
     let token = credentials::load(&settings.home)?;
@@ -49,7 +53,11 @@ fn run_monitor(words: &[String]) -> Result<ExitCode, CoorError> {
 fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = args::parse_send(words)?;
     if parsed.help {
-        return Ok(show(&format!("{}\n{}", args::SEND_USAGE, args::SETTINGS_USAGE)));
+        return Ok(show(&format!(
+            "{}\n{}",
+            args::SEND_USAGE,
+            args::SETTINGS_USAGE
+        )));
     }
     let mut options = SendOptions::new(parsed.to.as_deref().unwrap_or("all"), &parsed.message);
     options.nonce = parsed.nonce;
@@ -64,13 +72,24 @@ fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
 fn run_lease(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = lease_args::parse_lease(words)?;
     if parsed.action == LeaseAction::Help {
-        return Ok(show(&format!("{}\n{}", lease_args::LEASE_USAGE, args::SETTINGS_USAGE)));
+        return Ok(show(&format!(
+            "{}\n{}",
+            lease_args::LEASE_USAGE,
+            args::SETTINGS_USAGE
+        )));
     }
     let settings = settings::load(&parsed.overrides, &env)?;
     let token = credentials::load(&settings.home)?;
     let mut out = std::io::stdout().lock();
     let mut diag = std::io::stderr();
-    lease::run(&settings, &token, &parsed.action, &LeaseOptions::default(), &mut out, &mut diag)?;
+    lease::run(
+        &settings,
+        &token,
+        &parsed.action,
+        &LeaseOptions::default(),
+        &mut out,
+        &mut diag,
+    )?;
     Ok(ExitCode::SUCCESS)
 }
 

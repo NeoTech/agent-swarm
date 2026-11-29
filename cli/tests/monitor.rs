@@ -42,7 +42,11 @@ fn a_restart_continues_after_the_stored_sequence() {
     std::fs::write(home.join(CURSOR), "2\n").unwrap();
     let first = coor(&home, &["monitor", "--once"]);
     assert_eq!(first.code, Some(0), "{}", first.stderr);
-    assert_eq!(first.seqs(), vec![3], "1 and 2 were read before the restart");
+    assert_eq!(
+        first.seqs(),
+        vec![3],
+        "1 and 2 were read before the restart"
+    );
     let second = coor(&home, &["monitor", "--once"]);
     assert_eq!(second.seqs(), vec![4], "no loss and no repeat");
     assert_eq!(broker.subscribes(), vec![2, 3]);
@@ -60,7 +64,12 @@ fn a_refused_token_ends_the_monitor_with_one_line() {
     let run = coor(&home, &["monitor"]);
     assert_eq!(run.code, Some(1));
     assert_eq!(run.stdout, "");
-    assert!(run.stderr.starts_with("coor monitor: the broker refused the request: HTTP 401 unauthorized"), "{}", run.stderr);
+    assert!(
+        run.stderr
+            .starts_with("coor monitor: the broker refused the request: HTTP 401 unauthorized"),
+        "{}",
+        run.stderr
+    );
     assert_eq!(run.stderr.lines().count(), 1);
     assert!(!run.stderr.contains("wrong-token-value"));
 }
@@ -72,7 +81,11 @@ fn a_damaged_cursor_file_is_refused() {
     std::fs::write(home.join(CURSOR), "garbage").unwrap();
     let run = coor(&home, &["monitor", "--once"]);
     assert_eq!(run.code, Some(2));
-    assert!(run.stderr.contains("does not hold a sequence number"), "{}", run.stderr);
+    assert!(
+        run.stderr.contains("does not hold a sequence number"),
+        "{}",
+        run.stderr
+    );
     assert!(broker.state.request_lines.lock().unwrap().is_empty());
 }
 
@@ -99,9 +112,19 @@ fn a_second_monitor_exits_2_and_a_killed_monitor_leaves_no_lock() {
     let second = coor(&home, &["monitor", "--once"]);
     assert_eq!(second.code, Some(2));
     assert_eq!(second.stdout, "");
-    assert!(second.stderr.starts_with("coor monitor: a different coor monitor uses the cursor"), "{}", second.stderr);
+    assert!(
+        second
+            .stderr
+            .starts_with("coor monitor: a different coor monitor uses the cursor"),
+        "{}",
+        second.stderr
+    );
     assert_eq!(second.stderr.lines().count(), 1);
-    assert_eq!(broker.subscribes(), vec![1], "the second monitor made no request");
+    assert_eq!(
+        broker.subscribes(),
+        vec![1],
+        "the second monitor made no request"
+    );
     first.kill().unwrap();
     first.wait().unwrap();
     broker.push("m5-coordinator", "all", "after the crash");
@@ -121,7 +144,15 @@ fn a_settings_folder_that_other_users_can_open_gives_one_diagnostic() {
     let run = coor(&home, &["monitor", "--once", "--from", "0"]);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert_eq!(run.seqs(), vec![1], "the monitor continues");
-    assert!(run.stderr.starts_with("coor monitor: the folder "), "{}", run.stderr);
-    assert!(run.stderr.contains("0755") && run.stderr.contains("chmod 700"), "{}", run.stderr);
+    assert!(
+        run.stderr.starts_with("coor monitor: the folder "),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        run.stderr.contains("0755") && run.stderr.contains("chmod 700"),
+        "{}",
+        run.stderr
+    );
     assert_eq!(run.stderr.lines().count(), 1);
 }

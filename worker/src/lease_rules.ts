@@ -94,9 +94,17 @@ export function parseTakeBody(text: string): Result<TakeInput> {
     return refuse(400, "bad_request", 'the field "kind" must be "work", "research", "review" or "file"');
   }
   const fits =
-    family === "issue" ? kind === "work" || kind === "research" : family === "review" ? kind === "review" : kind === "file";
+    family === "issue"
+      ? kind === "work" || kind === "research"
+      : family === "review"
+        ? kind === "review"
+        : kind === "file";
   if (!fits) {
-    return refuse(400, "bad_request", "the kind does not fit the key: issue:<N> is work or research, review is review, file:<path> is file");
+    return refuse(
+      400,
+      "bad_request",
+      "the kind does not fit the key: issue:<N> is work or research, review is review, file:<path> is file",
+    );
   }
   const modules = parseModules(input["modules"]);
   if (!modules.ok) return modules;

@@ -21,7 +21,11 @@ impl Run {
 pub fn seqs_of(stdout: &str) -> Vec<u64> {
     stdout
         .lines()
-        .map(|line| serde_json::from_str::<Value>(line).expect("one JSON object for each line")["seq"].as_u64().unwrap())
+        .map(|line| {
+            serde_json::from_str::<Value>(line).expect("one JSON object for each line")["seq"]
+                .as_u64()
+                .unwrap()
+        })
         .collect()
 }
 

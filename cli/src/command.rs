@@ -66,7 +66,9 @@ impl Subcommand {
     /// One line of help.
     pub fn summary(self) -> &'static str {
         match self {
-            Subcommand::Monitor => "print one line for each channel message; replay from the cursor",
+            Subcommand::Monitor => {
+                "print one line for each channel message; replay from the cursor"
+            }
             Subcommand::Send => "post one message to the channel",
             Subcommand::Install => "deploy the broker to your own Cloudflare account",
             Subcommand::Lease => "take, renew, release or list leases",
@@ -131,7 +133,9 @@ pub fn help_text() -> String {
         text.push_str(&format!("  {:<8} {}\n", sub.word(), sub.summary()));
     }
     text.push_str("  help     show this text\n  version  show the version\n");
-    text.push_str("\nRun 'coor monitor --help', 'coor send --help' or 'coor lease --help' for the options.\n");
+    text.push_str(
+        "\nRun 'coor monitor --help', 'coor send --help' or 'coor lease --help' for the options.\n",
+    );
     text
 }
 

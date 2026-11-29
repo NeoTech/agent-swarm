@@ -4,7 +4,14 @@ import { authenticate } from "./auth.js";
 import { readBounded } from "./body.js";
 import { parseChannel } from "./channel.js";
 import { AGENT_HEADER } from "./channel_object.js";
-import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, type Result, errorResponse, refusalResponse, refuse } from "./protocol.js";
+import {
+  MAX_REQUEST_BYTES,
+  PROTOCOL_VERSION,
+  type Result,
+  errorResponse,
+  refusalResponse,
+  refuse,
+} from "./protocol.js";
 import { parseHeartbeatBody, parseKeyPath, parseTakeBody } from "./lease_rules.js";
 import { decodeUtf8, parseReplayQuery, parseSendBody } from "./validate.js";
 
@@ -47,11 +54,24 @@ async function send(request: Request, stub: DurableObjectStub, channel: string, 
   if (!text.ok) return refusalResponse(text.refusal);
   const input = parseSendBody(text.value);
   if (!input.ok) return refusalResponse(input.refusal);
-  return command(stub, "/send", { channel, from: agent, to: input.value.to, body: input.value.body, nonce: input.value.nonce });
+  return command(stub, "/send", {
+    channel,
+    from: agent,
+    to: input.value.to,
+    body: input.value.body,
+    nonce: input.value.nonce,
+  });
 }
 
 /** The lease and heartbeat routes of docs/protocol.md (sections 7 and 8). `rest` are the path parts after the channel. */
-async function leases(request: Request, url: URL, stub: DurableObjectStub, channel: string, agent: string, rest: string[]): Promise<Response> {
+async function leases(
+  request: Request,
+  url: URL,
+  stub: DurableObjectStub,
+  channel: string,
+  agent: string,
+  rest: string[],
+): Promise<Response> {
   const method = request.method;
   const wrongMethod = errorResponse(405, "method_not_allowed", "this route does not take this method");
   if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");

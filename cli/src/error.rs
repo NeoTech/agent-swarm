@@ -57,7 +57,11 @@ impl CoorError {
                 *status == 429 || (*status >= 500 && *status != 501)
             }
             CoorError::Unconfirmed { .. } => true,
-            CoorError::Usage(_) | CoorError::Config(_) | CoorError::Io(_) | CoorError::Version(_) | CoorError::NotHolder(_) => false,
+            CoorError::Usage(_)
+            | CoorError::Config(_)
+            | CoorError::Io(_)
+            | CoorError::Version(_)
+            | CoorError::NotHolder(_) => false,
         }
     }
 }
@@ -65,7 +69,11 @@ impl CoorError {
 impl fmt::Display for CoorError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let text = match self {
-            CoorError::Usage(m) | CoorError::Config(m) | CoorError::Io(m) | CoorError::Version(m) | CoorError::NotHolder(m) => m.clone(),
+            CoorError::Usage(m)
+            | CoorError::Config(m)
+            | CoorError::Io(m)
+            | CoorError::Version(m)
+            | CoorError::NotHolder(m) => m.clone(),
             // The retry key comes first: the 300-character limit of the
             // line can cut the cause, but not the key.
             CoorError::Unconfirmed { nonce, cause } => format!(
@@ -124,7 +132,10 @@ mod tests {
         assert!(!CoorError::NotHolder("x".into()).is_transient());
         let version = CoorError::Version("x".into());
         assert_eq!(version.exit_code(), 1);
-        assert!(!version.is_transient(), "a new attempt cannot read a newer protocol");
+        assert!(
+            !version.is_transient(),
+            "a new attempt cannot read a newer protocol"
+        );
     }
 
     #[test]

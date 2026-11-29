@@ -121,10 +121,13 @@ impl Stream {
             .and_then(|()| tcp.set_write_timeout(Some(limit)))
             .and_then(|()| tcp.set_nodelay(true))
             .map_err(|err| transport("socket setup", err))?;
-        let control = tcp.try_clone().map_err(|err| transport("socket setup", err))?;
+        let control = tcp
+            .try_clone()
+            .map_err(|err| transport("socket setup", err))?;
         let conn = if endpoint.tls() {
-            let name = ServerName::try_from(endpoint.host().to_string())
-                .map_err(|_| CoorError::Config("bad worker_url: the host is not a valid TLS name".into()))?;
+            let name = ServerName::try_from(endpoint.host().to_string()).map_err(|_| {
+                CoorError::Config("bad worker_url: the host is not a valid TLS name".into())
+            })?;
             let session = ClientConnection::new(tls_config()?, name)
                 .map_err(|err| transport("TLS setup", err))?;
             Conn::Tls(Box::new(StreamOwned::new(session, tcp)))
@@ -135,8 +138,9 @@ impl Stream {
             .stream_url(channel)
             .into_client_request()
             .map_err(|err| transport("stream request", err))?;
-        let mut auth = HeaderValue::from_str(&token.authorization())
-            .map_err(|_| CoorError::Config("the token has a character that a header cannot hold".into()))?;
+        let mut auth = HeaderValue::from_str(&token.authorization()).map_err(|_| {
+            CoorError::Config("the token has a character that a header cannot hold".into())
+        })?;
         auth.set_sensitive(true);
         request.headers_mut().insert(AUTHORIZATION, auth);
         if let Ok(agent) = HeaderValue::from_str(&http::user_agent()) {
