@@ -1,9 +1,11 @@
 //! `coor install` refusals: the cloudflare.json file (file mode, form, entry name), a token on the command line, the API address, and the proof that the leak guard of each run works; rules from NeoTech/agent-swarm#4 and NeoTech/agent-swarm#19 (item 2).
+// Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
 
 use common::cloudflare::ACCOUNT_ID;
-use common::install::{fake_token, find_leak, Fixture};
+use common::install::{error_lines, fake_token, find_leak, Fixture};
 
 const OTHER_ID: &str = "fedcba9876543210fedcba9876543210";
 
@@ -32,15 +34,35 @@ fn a_credentials_file_that_others_can_read_is_refused() {
     assert_eq!(fx.install(&[]).code, Some(0));
 }
 
+/// Windows has no file mode bits. The behaviour that exists there: the
+/// check is not done, one stderr note for each run says so, and no message
+/// tells the person to run `chmod`.
 #[cfg(not(unix))]
 #[test]
 fn a_system_without_file_modes_says_that_the_check_is_not_done() {
+    let note = "the file permission check is not done on Windows";
     let fx = Fixture::new();
     let run = fx.install(&["--dry-run"]);
     assert_eq!(run.code, Some(0));
+    assert!(run.stderr.contains(note), "{}", run.stderr);
+    assert_eq!(fx.install(&[]).code, Some(0));
+    // The second install reads two secret files, and the note comes one time.
+    let run = fx.install(&[]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(run.stderr.matches(note).count(), 1, "{}", run.stderr);
+    assert!(
+        run.stdout.contains("no file mode on Windows"),
+        "{}",
+        run.stdout
+    );
+    assert!(!run.stdout.contains("file mode 0600"), "{}", run.stdout);
+    std::fs::remove_file(fx.home.join("cloudflare.json")).unwrap();
+    let run = fx.install(&[]);
+    assert_eq!(run.code, Some(2));
+    assert!(!run.stderr.contains("chmod"), "{}", run.stderr);
     assert!(
         run.stderr
-            .contains("the file permission check is not done on Windows"),
+            .contains("keep it private in your user profile folder"),
         "{}",
         run.stderr
     );
@@ -57,6 +79,9 @@ fn a_missing_or_bad_credentials_file_gives_a_clear_error_with_no_token() {
         "{}",
         run.stderr
     );
+    // The instruction for a system with file modes. The Windows text is in
+    // `a_system_without_file_modes_says_that_the_check_is_not_done`.
+    #[cfg(unix)]
     assert!(run.stderr.contains("chmod 600"), "{}", run.stderr);
     let token = &fx.token;
     let cases = [
@@ -73,7 +98,8 @@ fn a_missing_or_bad_credentials_file_gives_a_clear_error_with_no_token() {
         let run = fx.install(&[]);
         assert_eq!(run.code, Some(2), "{expected}");
         assert!(run.stderr.contains(expected), "{}", run.stderr);
-        assert_eq!(run.stderr.lines().count(), 1);
+        // One error line. Windows adds its `note:` line about file modes.
+        assert_eq!(error_lines(&run.stderr).len(), 1, "{}", run.stderr);
         assert_eq!(run.stdout, "");
     }
     assert!(fx.cf.requests().is_empty());
@@ -166,8 +192,11 @@ fn the_token_goes_to_cloudflare_or_to_a_loopback_address_only() {
     let dead = format!("http://{}/client/v4", common::free_addr());
     let run = fx.coor(&["install", "--bundle", &bundle], Some(&dead));
     assert_eq!(run.code, Some(1));
+    // Windows puts its `note:` line about file modes before the error line.
+    let errors = error_lines(&run.stderr);
+    assert_eq!(errors.len(), 1, "{}", run.stderr);
     assert!(
-        run.stderr.starts_with("coor install: connection failed"),
+        errors[0].starts_with("coor install: connection failed"),
         "{}",
         run.stderr
     );
@@ -182,6 +211,17 @@ fn a_missing_worker_build_is_a_clear_error() {
     assert_eq!(run.code, Some(2));
     assert!(run.stderr.contains("no index.js"), "{}", run.stderr);
     assert!(run.stderr.contains("npm run build"), "{}", run.stderr);
+    // A build with a subfolder of modules is not a flat bundle.
+    std::fs::write(fx.bundle.join("index.js"), "export default {};\n").unwrap();
+    std::fs::create_dir(fx.bundle.join("lib")).unwrap();
+    std::fs::write(fx.bundle.join("lib").join("util.js"), "export {};\n").unwrap();
+    let run = fx.install(&[]);
+    assert_eq!(run.code, Some(2));
+    assert!(
+        run.stderr.contains("subfolder with module files"),
+        "{}",
+        run.stderr
+    );
     assert!(fx.cf.requests().is_empty());
 }
 
@@ -217,6 +257,7 @@ fn each_install_test_runs_the_cli_through_the_leak_guard() {
             include_str!("install_credentials.rs"),
         ),
         ("install_versions.rs", include_str!("install_versions.rs")),
+        ("install_admin.rs", include_str!("install_admin.rs")),
     ] {
         for direct in [
             concat!("CARGO_BIN", "_EXE_coor"),
@@ -238,7 +279,11 @@ fn each_install_test_runs_the_cli_through_the_leak_guard() {
         "the fixture has one place that starts the CLI"
     );
     // The guard reads the two streams of that run and stops the test.
-    for needed in ["(\"stdout\", &run.stdout)", "(\"stderr\", &run.stderr)", "\"LEAK: {leak}"] {
+    for needed in [
+        "(\"stdout\", &run.stdout)",
+        "(\"stderr\", &run.stderr)",
+        "\"LEAK: {leak}",
+    ] {
         assert!(fixture.contains(needed), "the leak guard lost: {needed}");
     }
 }

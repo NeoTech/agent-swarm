@@ -3,9 +3,11 @@
 pub mod admin;
 pub mod args;
 pub mod bundle;
+pub mod bundle_version;
 pub mod cf_api;
 pub mod cf_calls;
 pub mod cf_credentials;
+pub mod clock;
 mod deploy;
 pub mod secret_file;
 pub mod version;
@@ -19,9 +21,10 @@ use self::cf_calls::Target;
 use crate::error::CoorError;
 use crate::settings::{self, Overrides};
 
-/// The version that `coor install` records in the Worker: the CLI version
-/// (NeoTech/agent-swarm#23: one version for the CLI and the Worker).
-pub const CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The version that `coor install` records in the Worker: the rolling
+/// version of this build (NeoTech/agent-swarm#23: one version for the CLI
+/// and the Worker).
+pub const CLI_VERSION: &str = crate::VERSION;
 
 /// Write one line. A closed stream is an error, not a panic.
 pub(crate) fn say(stream: &mut dyn Write, line: &str) -> Result<(), CoorError> {
@@ -69,6 +72,11 @@ fn planned_calls(target: &Target, rollback: bool) -> Vec<(Method, String, &'stat
             "only if the Worker exists: read the deployed coor version",
         ),
         (
+            Method::Get,
+            target.account_subdomain_path(),
+            "read the workers.dev subdomain of the account (before a change)",
+        ),
+        (
             Method::Put,
             target.script_path(),
             "upload the modules, the Durable Object binding and the migration",
@@ -83,11 +91,6 @@ fn planned_calls(target: &Target, rollback: bool) -> Vec<(Method, String, &'stat
             target.script_subdomain_path(),
             "enable the workers.dev route",
         ),
-        (
-            Method::Get,
-            target.account_subdomain_path(),
-            "read the workers.dev subdomain of the account",
-        ),
     ]
 }
 
@@ -96,6 +99,7 @@ fn dry_run(
     target: &Target,
     api_base: &str,
     out: &mut dyn Write,
+    diag: &mut dyn Write,
 ) -> Result<(), CoorError> {
     say(
         out,
@@ -103,6 +107,7 @@ fn dry_run(
     )?;
     if !args.rollback {
         let modules = bundle::read(Path::new(&args.bundle))?;
+        bundle_version::check(Path::new(&args.bundle), CLI_VERSION, args.force, diag)?;
         say(
             out,
             &format!(
@@ -139,11 +144,11 @@ pub fn run(
         script: args.name.clone(),
     };
     if args.dry_run {
-        return dry_run(args, &target, &api_base, out);
+        return dry_run(args, &target, &api_base, out, diag);
     }
     let api = Api::new(&api_base, &account.token);
     if args.rollback {
-        deploy::rollback(&api, &target, out)
+        deploy::rollback(&api, &target, out, diag)
     } else {
         deploy::deploy(args, &api, &target, &account.name, &home, out, diag)
     }

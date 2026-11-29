@@ -20,11 +20,19 @@ pub const VERSION_VAR: &str = "COOR_VERSION";
 /// The plain-text binding that records the version id that was active
 /// before this upload. `coor install --rollback` activates it.
 pub const PREVIOUS_VAR: &str = "COOR_PREVIOUS_VERSION_ID";
+/// The plain-text binding with the time of the install (RFC 3339, UTC).
+/// `GET /health` shows it as `deployed_at`.
+pub const DEPLOYED_VAR: &str = "COOR_DEPLOYED_AT";
+/// The plain-text binding that says: this install made a new admin secret
+/// for a Worker that was deployed. `coor install --rollback` reads it.
+pub const SECRET_NEW_VAR: &str = "COOR_ADMIN_SECRET_NEW";
 /// The content type of an ES module part.
 pub const MODULE_TYPE: &str = "application/javascript+module";
 /// The limits of a bundle. The broker is about 12 small modules.
 const MAX_MODULES: usize = 200;
 const MAX_BUNDLE_BYTES: u64 = 10 * 1024 * 1024;
+/// How deep `read` looks into a subfolder for a module file.
+const MAX_SUBFOLDER_DEPTH: usize = 8;
 
 /// One ES module of the Worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,8 +51,33 @@ fn is_module_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
+/// True if a subfolder holds a `*.js` file at some level. A folder that
+/// cannot be read, or that is deeper than the limit, counts as "yes": the
+/// caller then refuses the bundle and does not upload a part of it.
+fn holds_module(dir: &Path, depth: usize) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return true;
+    };
+    for entry in entries {
+        let Ok(entry) = entry else {
+            return true;
+        };
+        let is_dir = entry.file_type().map(|kind| kind.is_dir()).unwrap_or(true);
+        if is_dir {
+            if depth >= MAX_SUBFOLDER_DEPTH || holds_module(&entry.path(), depth + 1) {
+                return true;
+            }
+        } else if entry.file_name().to_string_lossy().ends_with(".js") {
+            return true;
+        }
+    }
+    false
+}
+
 /// Read each `*.js` file of the build folder. The main module is first, and
-/// the other modules follow in the order of their names.
+/// the other modules follow in the order of their names. Only the top level
+/// is a bundle: a subfolder with a `*.js` file is refused, because the
+/// upload would not have that module.
 pub fn read(dir: &Path) -> Result<Vec<Module>, CoorError> {
     let hint =
         "build the Worker with 'npm ci && npm run build' in worker/, or use --bundle <folder>";
@@ -62,6 +95,17 @@ pub fn read(dir: &Path) -> Result<Vec<Module>, CoorError> {
             CoorError::Io(format!("cannot read {}: {}", dir.display(), err.kind()))
         })?;
         let name = entry.file_name().to_string_lossy().into_owned();
+        // A link to a folder is not followed: `file_type` reads the link.
+        let is_dir = entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
+        if is_dir {
+            if holds_module(&entry.path(), 1) {
+                return Err(CoorError::Config(format!(
+                    "the Worker build has a subfolder with module files, and coor install uploads only the top folder. Build a flat set of modules in {}",
+                    dir.display()
+                )));
+            }
+            continue;
+        }
         if !name.ends_with(".js") {
             continue;
         }
@@ -93,19 +137,42 @@ pub fn read(dir: &Path) -> Result<Vec<Module>, CoorError> {
     Ok(modules)
 }
 
+/// What one upload records in the Worker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Record<'a> {
+    /// The rolling version of this coor (`COOR_VERSION`).
+    pub version: &'a str,
+    /// The time of the install (`COOR_DEPLOYED_AT`).
+    pub deployed_at: &'a str,
+    /// The version id that is active before the upload.
+    pub previous_version_id: Option<&'a str>,
+    /// True if this install replaces the admin secret of a deployed Worker.
+    pub admin_secret_new: bool,
+    /// True if the Worker does not have the Durable Object migration.
+    pub with_migration: bool,
+}
+
 /// The metadata part of the upload.
 /// - The Durable Object binding `CHANNEL` of the class `Channel`.
-/// - `COOR_VERSION` and, after the first install, `COOR_PREVIOUS_VERSION_ID`.
+/// - `COOR_VERSION`, `COOR_DEPLOYED_AT` and, after the first install,
+///   `COOR_PREVIOUS_VERSION_ID`.
+/// - `COOR_ADMIN_SECRET_NEW`, only when the install replaces the admin
+///   secret of a deployed Worker.
 /// - `keep_bindings`: an upload keeps the secrets of the Worker.
 /// - The migration, only when the Worker does not have it: a migration is
 ///   applied one time.
-pub fn metadata(version: &str, previous_version_id: Option<&str>, with_migration: bool) -> Value {
+pub fn metadata(record: &Record<'_>) -> Value {
+    let text = |name: &str, text: &str| json!({"type": "plain_text", "name": name, "text": text});
     let mut bindings = vec![
         json!({"type": "durable_object_namespace", "name": DO_BINDING, "class_name": DO_CLASS}),
-        json!({"type": "plain_text", "name": VERSION_VAR, "text": version}),
+        text(VERSION_VAR, record.version),
+        text(DEPLOYED_VAR, record.deployed_at),
     ];
-    if let Some(id) = previous_version_id {
-        bindings.push(json!({"type": "plain_text", "name": PREVIOUS_VAR, "text": id}));
+    if let Some(id) = record.previous_version_id {
+        bindings.push(text(PREVIOUS_VAR, id));
+    }
+    if record.admin_secret_new {
+        bindings.push(text(SECRET_NEW_VAR, "1"));
     }
     let mut metadata = json!({
         "main_module": MAIN_MODULE,
@@ -113,7 +180,7 @@ pub fn metadata(version: &str, previous_version_id: Option<&str>, with_migration
         "bindings": bindings,
         "keep_bindings": ["secret_text"],
     });
-    if with_migration {
+    if record.with_migration {
         metadata["migrations"] =
             json!({"new_tag": MIGRATION_TAG, "new_sqlite_classes": [DO_CLASS]});
     }
@@ -173,98 +240,4 @@ pub fn multipart(metadata: &Value, modules: &[Module], boundary: &str) -> Vec<u8
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn temp_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("coor-bundle-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[test]
-    fn the_main_module_is_first_and_other_files_are_not_read() {
-        let dir = temp_dir("read");
-        for (name, text) in [
-            ("auth.js", "a"),
-            ("index.js", "i"),
-            ("zeta.js", "z"),
-            ("index.d.ts", "t"),
-            ("notes.txt", "n"),
-        ] {
-            std::fs::write(dir.join(name), text).unwrap();
-        }
-        let names: Vec<String> = read(&dir).unwrap().into_iter().map(|m| m.name).collect();
-        assert_eq!(names, ["index.js", "auth.js", "zeta.js"]);
-    }
-
-    #[test]
-    fn a_bad_folder_is_a_config_error() {
-        let dir = temp_dir("bad");
-        assert!(read(&dir.join("none"))
-            .unwrap_err()
-            .to_string()
-            .contains("npm run build"));
-        std::fs::write(dir.join("auth.js"), "a").unwrap();
-        assert!(read(&dir).unwrap_err().to_string().contains("no index.js"));
-        std::fs::write(dir.join("index.js"), "i").unwrap();
-        std::fs::write(dir.join("a\"b.js"), "x").unwrap();
-        assert_eq!(read(&dir).unwrap_err().exit_code(), 2);
-    }
-
-    #[test]
-    fn the_metadata_has_the_binding_the_version_and_the_migration() {
-        let first = metadata("0.3.0", None, true);
-        assert_eq!(first["main_module"], "index.js");
-        assert_eq!(
-            first["bindings"][0],
-            json!({"type": "durable_object_namespace", "name": "CHANNEL", "class_name": "Channel"})
-        );
-        assert_eq!(
-            first["bindings"][1],
-            json!({"type": "plain_text", "name": "COOR_VERSION", "text": "0.3.0"})
-        );
-        assert_eq!(first["bindings"].as_array().unwrap().len(), 2);
-        assert_eq!(
-            first["migrations"],
-            json!({"new_tag": "v1", "new_sqlite_classes": ["Channel"]})
-        );
-        assert_eq!(first["keep_bindings"], json!(["secret_text"]));
-        let second = metadata("0.3.1", Some("version-a"), false);
-        assert_eq!(
-            second["bindings"][2],
-            json!({"type": "plain_text", "name": "COOR_PREVIOUS_VERSION_ID", "text": "version-a"})
-        );
-        assert!(second.get("migrations").is_none());
-    }
-
-    #[test]
-    fn the_form_has_each_part_between_boundaries() {
-        let modules = vec![
-            Module {
-                name: "index.js".into(),
-                bytes: b"export default {};\n".to_vec(),
-            },
-            Module {
-                name: "auth.js".into(),
-                bytes: b"export const a = 1;".to_vec(),
-            },
-        ];
-        let boundary = new_boundary(&modules).unwrap();
-        assert_ne!(boundary, new_boundary(&modules).unwrap());
-        let body = String::from_utf8(multipart(
-            &json!({"main_module": "index.js"}),
-            &modules,
-            &boundary,
-        ))
-        .unwrap();
-        let parts: Vec<&str> = body.split(&format!("--{boundary}")).collect();
-        assert_eq!(parts.len(), 5);
-        assert_eq!(parts[0], "");
-        assert_eq!(parts[1], "\r\nContent-Disposition: form-data; name=\"metadata\"\r\nContent-Type: application/json\r\n\r\n{\"main_module\":\"index.js\"}\r\n");
-        assert_eq!(parts[2], "\r\nContent-Disposition: form-data; name=\"index.js\"; filename=\"index.js\"\r\nContent-Type: application/javascript+module\r\n\r\nexport default {};\n\r\n");
-        assert!(parts[3].ends_with("\r\n\r\nexport const a = 1;\r\n"));
-        assert_eq!(parts[4], "--\r\n");
-    }
-}
+mod tests;

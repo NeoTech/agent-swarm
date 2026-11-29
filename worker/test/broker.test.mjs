@@ -56,7 +56,9 @@ async function refusedOrCut(resPromise, what) {
 test("health answers with the protocol version", async () => {
   const res = await mf.dispatchFetch("http://localhost/health");
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { ok: true, service: "coor", protocol: 1 });
+  const body = await res.json();
+  // The version fields are pinned in test/version.test.mjs.
+  assert.deepEqual({ ok: body.ok, service: body.service, protocol: body.protocol }, { ok: true, service: "coor", protocol: 1 });
 });
 
 test("a bad channel name is refused at the edge", async () => {

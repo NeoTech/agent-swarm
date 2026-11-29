@@ -1,14 +1,17 @@
 //! `coor install` against the mock Cloudflare API: the upload, the secret, the token rule, the dry run and an API error; behaviour from NeoTech/agent-swarm#4.
+// Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
 
 use common::cloudflare::{ACCOUNT_ID, SUBDOMAIN};
 use common::install::{
-    metadata_of, no_ids, scripts, update_lines, Fixture, AUTH_JS, INDEX_JS, WORKER,
+    error_lines, metadata_of, no_ids, scripts, update_lines, Fixture, AUTH_JS, INDEX_JS, WORKER,
 };
 use serde_json::json;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The rolling version of the build (NeoTech/agent-swarm#23).
+const VERSION: &str = coor::VERSION;
 
 #[test]
 fn the_first_install_uploads_the_modules_the_binding_the_migration_and_the_secret() {
@@ -20,10 +23,10 @@ fn the_first_install_uploads_the_modules_the_binding_the_migration_and_the_secre
         fx.cf.lines(),
         [
             format!("GET {s}"),
+            format!("GET /accounts/{ACCOUNT_ID}/workers/subdomain"),
             format!("PUT {s}/{WORKER}"),
             format!("PUT {s}/{WORKER}/secrets"),
-            format!("POST {s}/{WORKER}/subdomain"),
-            format!("GET /accounts/{ACCOUNT_ID}/workers/subdomain")
+            format!("POST {s}/{WORKER}/subdomain")
         ]
     );
     // The upload: the metadata part and one ES module part for each file.
@@ -51,6 +54,28 @@ fn the_first_install_uploads_the_modules_the_binding_the_migration_and_the_secre
             .any(|b| b["name"] == "COOR_PREVIOUS_VERSION_ID"),
         "a first install has no previous version"
     );
+    let deployed_at = bindings
+        .iter()
+        .find(|b| b["name"] == "COOR_DEPLOYED_AT")
+        .and_then(|b| b["text"].as_str())
+        .expect("the install time");
+    assert!(
+        coor::install::clock::is_utc_text(deployed_at),
+        "{deployed_at}"
+    );
+    assert!(
+        run.stdout.contains(&format!(
+            "with the version {VERSION} (2 modules) to the account 'test' at {deployed_at}"
+        )),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        !bindings
+            .iter()
+            .any(|b| b["name"] == "COOR_ADMIN_SECRET_NEW"),
+        "a first install replaces no admin secret"
+    );
     assert!(
         !bindings.iter().any(|b| b["name"] == "COOR_DEV_AUTH"),
         "the local test identity is never deployed"
@@ -64,7 +89,7 @@ fn the_first_install_uploads_the_modules_the_binding_the_migration_and_the_secre
     let admin = fx.admin_secret().expect("credentials-admin");
     assert_eq!(admin.len(), 64);
     assert!(admin.bytes().all(|b| b.is_ascii_hexdigit()));
-    let secret = fx.cf.requests()[2].json();
+    let secret = fx.cf.requests()[3].json();
     assert_eq!(
         secret,
         json!({"name": "COOR_ADMIN_SECRET", "text": admin, "type": "secret_text"})
@@ -77,12 +102,12 @@ fn the_first_install_uploads_the_modules_the_binding_the_migration_and_the_secre
     for (index, request) in fx.cf.requests().iter().enumerate() {
         assert_eq!(
             String::from_utf8_lossy(&request.body).contains(&admin),
-            index == 2,
+            index == 3,
             "the admin secret goes only into the secrets call"
         );
     }
     assert_eq!(
-        fx.cf.requests()[3].json(),
+        fx.cf.requests()[4].json(),
         json!({"enabled": true, "previews_enabled": false})
     );
     assert!(fx.cf.with_script(WORKER, |s| s.subdomain_enabled));
@@ -177,7 +202,7 @@ fn the_token_is_only_in_the_authorization_header() {
         // A generic client name: no user or project detail.
         assert_eq!(
             request.header("User-Agent"),
-            Some(format!("coor/{VERSION}").as_str())
+            Some(concat!("coor/", env!("CARGO_PKG_VERSION")))
         );
     }
     // No file of the settings folder got the token, except the file of the user.
@@ -258,7 +283,7 @@ fn an_api_error_is_one_scrubbed_line_and_a_new_run_completes_the_install() {
         "{}",
         run.stderr
     );
-    assert_eq!(run.stderr.lines().count(), 1);
+    assert_eq!(error_lines(&run.stderr).len(), 1, "{}", run.stderr);
     let admin = fx
         .admin_secret()
         .expect("the secret file is written before the first change");
@@ -271,4 +296,48 @@ fn an_api_error_is_one_scrubbed_line_and_a_new_run_completes_the_install() {
         Some(admin)
     );
     assert!(metadata_of(&fx, 1).get("migrations").is_none());
+}
+
+#[test]
+fn an_account_with_no_workers_dev_subdomain_is_refused_before_a_change() {
+    let fx = Fixture::new();
+    let s = scripts();
+    let not_found = json!({"success": false, "errors": [{"code": 10007, "message": "not found"}]});
+    let no_label = json!({"success": true, "errors": [], "result": {"subdomain": null}});
+    for (status, answer) in [(404, not_found), (200, no_label)] {
+        let calls = fx.cf.lines().len();
+        fx.cf.fail_next("/workers/subdomain", status, answer);
+        let run = fx.install(&[]);
+        assert_eq!(run.code, Some(2), "{}", run.stderr);
+        assert!(
+            run.stderr
+                .contains("the account has no workers.dev subdomain"),
+            "{}",
+            run.stderr
+        );
+        assert!(run.stderr.contains("Nothing was changed"), "{}", run.stderr);
+        assert_eq!(
+            fx.cf.lines()[calls..],
+            [
+                format!("GET {s}"),
+                format!("GET /accounts/{ACCOUNT_ID}/workers/subdomain")
+            ],
+            "no upload, no secret and no route"
+        );
+    }
+    assert!(fx.cf.state.scripts.lock().unwrap().is_empty());
+    assert!(fx.admin_secret().is_none(), "no secret file");
+    assert!(!fx.home.join("config.toml").exists());
+    // A refused token is not a subdomain problem.
+    let refused =
+        json!({"success": false, "errors": [{"code": 10000, "message": "Authentication error"}]});
+    fx.cf.fail_next("/workers/subdomain", 403, refused);
+    let run = fx.install(&[]);
+    assert_eq!(run.code, Some(1));
+    assert!(
+        run.stderr.contains("HTTP 403, code 10000"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(fx.install(&[]).code, Some(0));
 }

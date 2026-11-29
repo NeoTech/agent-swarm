@@ -117,7 +117,7 @@ fn main() -> ExitCode {
         Ok(Command::Help) => show(&command::help_text()),
         Ok(Command::Version) => show(&format!(
             "coor {} (protocol {})\n",
-            env!("CARGO_PKG_VERSION"),
+            coor::VERSION,
             coor::PROTOCOL_VERSION
         )),
         Ok(Command::Sub { name, args }) => match name {

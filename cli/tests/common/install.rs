@@ -91,6 +91,7 @@ impl Fixture {
         fixture.write_accounts(&[("test", ACCOUNT_ID)], 0o600);
         std::fs::write(fixture.bundle.join("index.js"), INDEX_JS).unwrap();
         std::fs::write(fixture.bundle.join("auth.js"), AUTH_JS).unwrap();
+        fixture.write_bundle_version(coor::VERSION);
         fixture
     }
 
@@ -108,6 +109,12 @@ impl Fixture {
         let _ = std::fs::remove_file(&path);
         std::fs::write(&path, text).unwrap();
         set_mode(&path, mode);
+    }
+
+    /// Write version.json of the Worker build folder, as the Worker build does.
+    pub fn write_bundle_version(&self, version: &str) {
+        let text = serde_json::json!({"version": version, "commit": "0000000"}).to_string();
+        std::fs::write(self.bundle.join("version.json"), format!("{text}\n")).unwrap();
     }
 
     /// The admin secret that the CLI wrote, if the file exists.
@@ -171,11 +178,21 @@ pub fn update_lines() -> Vec<String> {
         format!("GET {s}"),
         format!("GET {s}/{WORKER}/deployments"),
         format!("GET {s}/{WORKER}/versions/<id>"),
+        format!("GET /accounts/{ACCOUNT_ID}/workers/subdomain"),
         format!("PUT {s}/{WORKER}"),
         format!("PUT {s}/{WORKER}/secrets"),
         format!("POST {s}/{WORKER}/subdomain"),
-        format!("GET /accounts/{ACCOUNT_ID}/workers/subdomain"),
     ]
+}
+
+/// The stderr lines that are not a `note:` line. A system without file
+/// mode bits (Windows) gets one note for each run, so a test counts the
+/// lines with this function and not with `stderr.lines()`.
+pub fn error_lines(stderr: &str) -> Vec<&str> {
+    stderr
+        .lines()
+        .filter(|line| !line.starts_with("note: "))
+        .collect()
 }
 
 /// Replace a version id in a path with `<id>`.

@@ -35,11 +35,36 @@ fn check_mode(
     _meta: &std::fs::Metadata,
     diag: &mut dyn Write,
 ) -> Result<(), CoorError> {
+    use std::sync::atomic::{AtomicBool, Ordering};
     // There are no file mode bits here. The check is not done, and the
-    // person is told so.
-    let _ = writeln!(diag, "{NO_MODE_CHECK_NOTE}");
+    // person is told so, one time for each run.
+    static NOTED: AtomicBool = AtomicBool::new(false);
+    if !NOTED.swap(true, Ordering::SeqCst) {
+        let _ = writeln!(diag, "{NO_MODE_CHECK_NOTE}");
+    }
     Ok(())
 }
+
+/// How to make a secret file private on this system, for a message.
+#[cfg(unix)]
+pub fn private_hint(path: &Path) -> String {
+    format!("run: chmod 600 {}", path.display())
+}
+
+/// How to make a secret file private on this system, for a message. There
+/// is no `chmod` here.
+#[cfg(not(unix))]
+pub fn private_hint(_path: &Path) -> String {
+    "keep it private in your user profile folder".to_string()
+}
+
+/// The words for the protection of a secret file that coor wrote.
+#[cfg(unix)]
+pub const PRIVATE_WORDS: &str = "file mode 0600";
+/// The words for the protection of a secret file that coor wrote. There are
+/// no file mode bits here.
+#[cfg(not(unix))]
+pub const PRIVATE_WORDS: &str = "no file mode on Windows; keep the settings folder private";
 
 /// Read a secret file. `Ok(None)` means: there is no such file. The file is
 /// refused if other users can read it. No error text holds file content.
@@ -106,35 +131,49 @@ fn make_private_dir(dir: &Path) -> std::io::Result<()> {
 }
 
 /// Write a new secret file with file mode 0600. The file has the mode from
-/// its first byte: it is made under a different name and then renamed. An
-/// existing file is not replaced.
+/// its first byte: it is made under a different name. An existing file is
+/// not replaced, also not a file that a different process makes at the same
+/// time: a hard link is made only if the name is free (`link(2)`,
+/// `CreateHardLinkW`), and a rename would replace the file.
 pub fn write_new_private(path: &Path, text: &str) -> Result<(), CoorError> {
     let failed = |what: &str, kind: std::io::ErrorKind| {
         CoorError::Io(format!("cannot {what} {}: {kind}", path.display()))
     };
+    let exists = || CoorError::Io(format!("{} exists; it is not replaced", path.display()));
     if let Some(dir) = path.parent() {
         make_private_dir(dir).map_err(|err| failed("make the folder of", err.kind()))?;
     }
-    if path.exists() {
-        return Err(CoorError::Io(format!(
-            "{} exists; it is not replaced",
-            path.display()
-        )));
-    }
+    // The partial name is new for each call, so two writers (two processes
+    // or two threads) never have the same partial file.
+    let mut random = [0u8; 8];
+    getrandom::fill(&mut random)
+        .map_err(|err| CoorError::Io(format!("no random source for a file name: {err}")))?;
+    let random: String = random.iter().map(|b| format!("{b:02x}")).collect();
     let mut partial = path.as_os_str().to_owned();
-    partial.push(format!(".new-{}", std::process::id()));
+    partial.push(format!(".new-{}-{random}", std::process::id()));
     let partial = std::path::PathBuf::from(partial);
-    let written = open_new_private(&partial)
-        .and_then(|mut file| {
+    let write_to = |target: &Path| {
+        open_new_private(target).and_then(|mut file| {
             file.write_all(text.as_bytes())?;
             file.sync_all()
         })
-        .and_then(|()| std::fs::rename(&partial, path));
-    if let Err(err) = written {
+    };
+    if let Err(err) = write_to(&partial) {
         let _ = std::fs::remove_file(&partial);
         return Err(failed("write", err.kind()));
     }
-    Ok(())
+    let linked = std::fs::hard_link(&partial, path);
+    let _ = std::fs::remove_file(&partial);
+    match linked {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => Err(exists()),
+        // A file system with no hard links: make the file under its own
+        // name. `create_new` also refuses a name that is not free.
+        Err(_) => write_to(path).map_err(|err| match err.kind() {
+            std::io::ErrorKind::AlreadyExists => exists(),
+            kind => failed("write", kind),
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -174,13 +213,50 @@ mod tests {
                 0o700
             );
         }
-        assert!(write_new_private(&path, "two\n").is_err());
+        let err = write_new_private(&path, "two\n").unwrap_err();
+        assert!(err.to_string().contains("it is not replaced"), "{err}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "one\n");
         assert_eq!(
             std::fs::read_dir(dir.join("inner")).unwrap().count(),
             1,
             "no partial file stays"
         );
+    }
+
+    /// Many writers of one name at the same time: one writer wins, each
+    /// other writer gets "exists", and the file has the text of the winner.
+    #[test]
+    fn writers_at_the_same_time_do_not_replace_each_other() {
+        let dir = temp_dir("race");
+        let path = dir.join("secret");
+        for round in 0..20 {
+            let _ = std::fs::remove_file(&path);
+            let start = std::sync::Arc::new(std::sync::Barrier::new(4));
+            let writers: Vec<_> = (0..4)
+                .map(|writer| {
+                    let (path, start) = (path.clone(), start.clone());
+                    std::thread::spawn(move || {
+                        start.wait();
+                        write_new_private(&path, &format!("writer-{writer}\n")).map(|()| writer)
+                    })
+                })
+                .collect();
+            let results: Vec<_> = writers.into_iter().map(|w| w.join().unwrap()).collect();
+            let winners: Vec<_> = results.iter().filter_map(|r| r.as_ref().ok()).collect();
+            assert_eq!(winners.len(), 1, "round {round}: one writer makes the file");
+            for lost in results.iter().filter_map(|r| r.as_ref().err()) {
+                assert!(lost.to_string().contains("it is not replaced"), "{lost}");
+            }
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                format!("writer-{}\n", winners[0])
+            );
+            assert_eq!(
+                std::fs::read_dir(&dir).unwrap().count(),
+                1,
+                "no partial file stays"
+            );
+        }
     }
 
     #[test]

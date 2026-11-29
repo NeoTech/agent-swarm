@@ -103,9 +103,9 @@ pub fn load(home: &Path, wanted: Option<&str>, diag: &mut dyn Write) -> Result<A
     let path = home.join(CLOUDFLARE_FILE);
     let text = secret_file::read_private(&path, diag)?.ok_or_else(|| {
         CoorError::Config(format!(
-            "no Cloudflare credentials file: make {} (a JSON list of {{\"name\", \"account_id\", \"api_token\"}}) and run: chmod 600 {}",
+            "no Cloudflare credentials file: make {} (a JSON list of {{\"name\", \"account_id\", \"api_token\"}}) and {}",
             path.display(),
-            path.display()
+            secret_file::private_hint(&path)
         ))
     })?;
     let mut accounts = parse(&text, &path)?;

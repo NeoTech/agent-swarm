@@ -20,6 +20,57 @@ fn version_prints_protocol() {
     assert!(text.contains("protocol 1"), "{text}");
 }
 
+/// NeoTech/agent-swarm#23: `coor --version` prints the rolling version of
+/// the build. The Worker manifest has the same base version.
+#[test]
+fn version_is_the_rolling_version_of_the_build() {
+    let out = coor(&["--version"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(text, format!("coor {} (protocol 1)\n", coor::VERSION));
+    let base = env!("CARGO_PKG_VERSION");
+    match coor::VERSION.strip_prefix(base) {
+        // A tagged commit: the manifest version.
+        Some("") => {}
+        Some(rest) => {
+            let (count, commit) = rest
+                .strip_prefix("-dev.")
+                .and_then(|rest| rest.split_once('+'))
+                .expect("<base>-dev.<N>+<commit>");
+            assert!(
+                !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit()),
+                "{count}"
+            );
+            assert_eq!(commit, coor::COMMIT);
+        }
+        None => panic!("{} does not start with {base}", coor::VERSION),
+    }
+    assert!(
+        coor::COMMIT == "unknown"
+            || (coor::COMMIT.len() == 7 && coor::COMMIT.bytes().all(|b| b.is_ascii_hexdigit())),
+        "{}",
+        coor::COMMIT
+    );
+    // With git data, the commit is the one of the source tree.
+    let head = Command::new("git")
+        .args(["rev-parse", "--verify", "HEAD"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output();
+    if let Ok(head) = head.as_ref().map(|out| String::from_utf8_lossy(&out.stdout)) {
+        if head.trim().len() >= 7 {
+            assert_eq!(coor::COMMIT, &head.trim()[..7]);
+        }
+    }
+    let manifest = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../worker/package.json"),
+    )
+    .expect("worker/package.json");
+    let manifest: serde_json::Value = serde_json::from_str(&manifest).expect("JSON");
+    assert_eq!(
+        manifest["version"], base,
+        "the CLI and the Worker have one base version"
+    );
+}
+
 #[test]
 fn unknown_command_exits_2() {
     let out = coor(&["frobnicate"]);

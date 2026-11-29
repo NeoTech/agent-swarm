@@ -162,9 +162,13 @@ pub fn upload(api: &Api, target: &Target, boundary: &str, form: &[u8]) -> Result
 
 /// Set one Worker secret. The secret text goes only into the request body.
 pub fn put_secret(api: &Api, target: &Target, name: &str, secret: &Token) -> Result<(), CoorError> {
-    // `authorization()` is the one way out of the `Token` type.
+    // `authorization()` is the one way out of the `Token` type. If its form
+    // changes, the call stops here: an empty secret is never sent.
     let header = secret.authorization();
-    let text = header.strip_prefix("Bearer ").unwrap_or_default();
+    let text = header
+        .strip_prefix("Bearer ")
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| CoorError::Io("cannot read the secret text for the Worker secret".into()))?;
     let payload = json!({"name": name, "text": text, "type": "secret_text"});
     api.call(Method::Put, &target.secrets_path(), Body::Json(&payload))
         .map(|_| ())
@@ -182,14 +186,37 @@ pub fn enable_subdomain(api: &Api, target: &Target) -> Result<(), CoorError> {
 }
 
 /// The broker address: `https://<script>.<account subdomain>.workers.dev`.
+/// The deploy reads it before the upload: an account with no workers.dev
+/// subdomain is refused before a call changes the account.
 /// ASSUMPTION A4: the account subdomain answer has `subdomain` (one label).
+/// An account with no subdomain gives an API error or an answer with no
+/// label. The two cases get the same instruction.
 pub fn broker_url(api: &Api, target: &Target) -> Result<String, CoorError> {
-    let result = api.call(Method::Get, &target.account_subdomain_path(), Body::None)?;
+    let no_subdomain = |detail: String| {
+        CoorError::Config(format!(
+            "the account has no workers.dev subdomain ({detail}). Open 'Workers & Pages' in the Cloudflare dashboard one time, then run the command again. Nothing was changed"
+        ))
+    };
+    let result = match api.call(Method::Get, &target.account_subdomain_path(), Body::None) {
+        Ok(result) => result,
+        // The token or the account is wrong: this is not a subdomain problem.
+        Err(
+            err @ CoorError::Cloudflare {
+                status: 401 | 403, ..
+            },
+        ) => return Err(err),
+        Err(CoorError::Cloudflare {
+            status: status @ 400..=499,
+            code,
+            ..
+        }) => return Err(no_subdomain(format!("HTTP {status}, code {code}"))),
+        Err(err) => return Err(err),
+    };
     let label = result
         .get("subdomain")
         .and_then(Value::as_str)
         .filter(|label| is_subdomain(label))
-        .ok_or_else(|| bad_answer("good workers.dev subdomain of the account"))?;
+        .ok_or_else(|| no_subdomain("the answer has no good subdomain label".into()))?;
     Ok(format!("https://{}.{label}.workers.dev", target.script))
 }
 

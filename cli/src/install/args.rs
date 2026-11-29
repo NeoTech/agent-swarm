@@ -21,8 +21,9 @@ Deploy the broker to your own Cloudflare account with the Cloudflare REST API.
   --bundle <folder>  the folder with the built Worker (default: worker/dist;
                      build it with 'npm ci && npm run build' in worker/)
   --dry-run          print the API calls (method and path) and make no call
-  --force            deploy over a newer version, or over a Worker that coor
-                     did not install
+  --force            deploy over a newer version, over a Worker that coor did
+                     not install, with a Worker build of a different version,
+                     or with a new admin secret for a deployed Worker
   --rollback         activate the version that was active before the last
                      install
   --home <folder>    COOR_HOME   the settings folder (default ~/.coor)

@@ -38,39 +38,56 @@ pub struct AdminSecret {
     pub created: bool,
 }
 
-/// Read the admin secret from `<home>/credentials-admin`, or make a new one
-/// and write the file. The file has one line: `admin_secret = "<value>"`.
+/// Read the admin secret from `<home>/credentials-admin`. `Ok(None)`: there
+/// is no such file. The file has one line: `admin_secret = "<value>"`.
 /// A file that is not valid is an error: it is never replaced.
-pub fn load_or_create(home: &Path, diag: &mut dyn Write) -> Result<AdminSecret, CoorError> {
+pub fn load(home: &Path, diag: &mut dyn Write) -> Result<Option<Token>, CoorError> {
     let path = home.join(ADMIN_FILE);
-    if let Some(text) = secret_file::read_private(&path, diag)? {
-        let invalid = || {
-            CoorError::Config(format!(
-                "{} is not valid: it must have the line admin_secret = \"...\" (32 or more visible ASCII characters). Correct it, or move it away to make a new admin secret",
-                path.display()
-            ))
-        };
-        // The parser error can quote the file, so it is dropped here.
-        let parsed: AdminFile = toml::from_str(&text).map_err(|_| invalid())?;
-        let secret = parsed
-            .admin_secret
-            .filter(|value| value.len() >= MIN_SECRET_LEN)
-            .as_deref()
-            .and_then(Token::new)
-            .ok_or_else(invalid)?;
-        return Ok(AdminSecret {
-            secret,
-            created: false,
-        });
-    }
+    let Some(text) = secret_file::read_private(&path, diag)? else {
+        return Ok(None);
+    };
+    let invalid = || {
+        CoorError::Config(format!(
+            "{} is not valid: it must have the line admin_secret = \"...\" (32 or more visible ASCII characters). Correct it, or move it away to make a new admin secret",
+            path.display()
+        ))
+    };
+    // The parser error can quote the file, so it is dropped here.
+    let parsed: AdminFile = toml::from_str(&text).map_err(|_| invalid())?;
+    parsed
+        .admin_secret
+        .filter(|value| value.len() >= MIN_SECRET_LEN)
+        .as_deref()
+        .and_then(Token::new)
+        .map(Some)
+        .ok_or_else(invalid)
+}
+
+/// Make a new admin secret and write `<home>/credentials-admin`. An
+/// existing file is not replaced.
+pub fn create(home: &Path) -> Result<Token, CoorError> {
     let value = new_secret()?;
     let secret = Token::new(&value)
         .ok_or_else(|| CoorError::Io("the new admin secret is not valid".into()))?;
-    secret_file::write_new_private(&path, &format!("admin_secret = \"{value}\"\n"))?;
-    Ok(AdminSecret {
-        secret,
-        created: true,
-    })
+    secret_file::write_new_private(
+        &home.join(ADMIN_FILE),
+        &format!("admin_secret = \"{value}\"\n"),
+    )?;
+    Ok(secret)
+}
+
+/// Read the admin secret, or make a new one when there is no file.
+pub fn load_or_create(home: &Path, diag: &mut dyn Write) -> Result<AdminSecret, CoorError> {
+    match load(home, diag)? {
+        Some(secret) => Ok(AdminSecret {
+            secret,
+            created: false,
+        }),
+        None => Ok(AdminSecret {
+            secret: create(home)?,
+            created: true,
+        }),
+    }
 }
 
 #[cfg(test)]

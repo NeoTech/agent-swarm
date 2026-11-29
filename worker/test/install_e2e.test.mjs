@@ -90,7 +90,16 @@ test("the build output is a flat set of ES modules that import each other by fil
   }
 });
 
+test("the CLI and the Worker build have one rolling version", { skip }, async () => {
+  // NeoTech/agent-swarm#23. If this fails, the two were built from different commits: run "npm run build" and "cargo build -p coor".
+  const built = JSON.parse(readFileSync(join(DIST, "version.json"), "utf8"));
+  const run = await coor(["--version"]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(run.stdout, `coor ${built.version} (protocol 1)\n`);
+});
+
 test("coor install uploads a Worker that runs: health answers and each caller is refused", { skip }, async () => {
+  const built = JSON.parse(readFileSync(join(DIST, "version.json"), "utf8"));
   const run = await coor(["install", "--bundle", DIST]);
   assert.equal(run.code, 0, run.stderr);
   const adminFile = await readFile(join(home, "credentials-admin"), "utf8");
@@ -121,7 +130,8 @@ test("coor install uploads a Worker that runs: health answers and each caller is
   const object = metadata.bindings.find((binding) => binding.type === "durable_object_namespace");
   const vars = Object.fromEntries(metadata.bindings.filter((binding) => binding.type === "plain_text").map((binding) => [binding.name, binding.text]));
   assert.ok(metadata.migrations.new_sqlite_classes.includes(object.class_name), "the class has SQLite storage");
-  assert.match(vars.COOR_VERSION, /^\d+\.\d+\.\d+/);
+  assert.equal(vars.COOR_VERSION, built.version, "the install records the rolling version of the build");
+  assert.match(vars.COOR_DEPLOYED_AT, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
   assert.ok(!("COOR_DEV_AUTH" in vars), "the local test identity is never deployed");
   const mf = new Miniflare({
     modules: modules.map((part) => ({ type: "ESModule", path: part.name, contents: part.text })),
@@ -132,7 +142,9 @@ test("coor install uploads a Worker that runs: health answers and each caller is
   try {
     const health = await mf.dispatchFetch("http://localhost/health");
     assert.equal(health.status, 200);
-    assert.equal((await health.json()).ok, true);
+    const text = await health.text();
+    assert.deepEqual(JSON.parse(text), { ok: true, service: "coor", protocol: 1, version: built.version, commit: built.commit, deployed_at: vars.COOR_DEPLOYED_AT });
+    assert.ok(!text.includes(admin), "health shows the admin secret");
     // A deployed broker has no local test identity: the test token is refused.
     const refused = await mf.dispatchFetch("http://localhost/v1/channels/NeoTech/Camcraft/messages", { headers: { Authorization: "Bearer dev:m5-worker-1" } });
     assert.equal(refused.status, 401);
