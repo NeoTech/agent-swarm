@@ -28,6 +28,14 @@ export default {
       return errorResponse(400, "bad_channel", channel.error);
     }
     const id = env.CHANNEL.idFromName(channel.key);
-    return env.CHANNEL.get(id).fetch(request);
+    try {
+      return await env.CHANNEL.get(id).fetch(request);
+    } catch (err) {
+      // A thrown Durable Object error must keep the error format of
+      // docs/protocol.md ("Errors"). The log line has the error name only:
+      // an error message could hold request data.
+      console.error(`channel object failed: ${err instanceof Error ? err.name : "unknown error"}`);
+      return errorResponse(500, "internal", "the broker could not complete the request");
+    }
   },
 } satisfies ExportedHandler<Env>;
