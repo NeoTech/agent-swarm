@@ -1,4 +1,4 @@
-//! The dispatcher route of the mock broker: `POST .../next` by docs/protocol.md (section 13): the first candidate with no lease and a free lane slot, and the retry key.
+//! The dispatcher route of the mock broker: `POST .../next` by docs/protocol.md (section 14): the first candidate with no lease and a free lane slot, and the retry key.
 
 use std::collections::BTreeMap;
 

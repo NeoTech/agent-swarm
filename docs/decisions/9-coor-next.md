@@ -1,7 +1,7 @@
 # 9: the deterministic dispatcher `coor next`
 
 Issue: #9. Research: NeoTech/agent-swarm#11, comment "Research 7/7". The
-protocol is in `docs/protocol.md`, section 13. The Pick order is that of
+protocol is in `docs/protocol.md`, section 14. The Pick order is that of
 NeoTech/Camcraft `AGENTS.md`, "Issue Law".
 
 Issue #9 depends on #7 (leases) and #8 (GitHub mirror). The branch is made

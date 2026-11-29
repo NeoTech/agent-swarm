@@ -1,4 +1,4 @@
-//! `coor next`: the deterministic dispatcher. It reads the open issues, makes the Pick and asks the broker for the first free candidate, which becomes a lease in one broker step (docs/protocol.md, section 13); design from NeoTech/agent-swarm#11 (Research 7/7).
+//! `coor next`: the deterministic dispatcher. It reads the open issues, makes the Pick and asks the broker for the first free candidate, which becomes a lease in one broker step (docs/protocol.md, section 14); design from NeoTech/agent-swarm#11 (Research 7/7).
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -18,7 +18,7 @@ use crate::pick_issue::{self, Issue};
 use crate::pick_rules::PickRules;
 use crate::settings::Settings;
 
-/// The most candidates of one broker request (docs/protocol.md, section 13).
+/// The most candidates of one broker request (docs/protocol.md, section 14).
 pub const MAX_CANDIDATES: usize = 50;
 
 /// What one run of `coor next` must do.

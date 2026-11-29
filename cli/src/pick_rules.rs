@@ -8,7 +8,7 @@ use crate::error::CoorError;
 pub const DEFAULT_RULES: &str = include_str!("../../schema/pick-order.toml");
 /// The format version that this build reads.
 pub const RULES_VERSION: u32 = 1;
-/// The largest lane limit (the same as the broker, docs/protocol.md section 13).
+/// The largest lane limit (the same as the broker, docs/protocol.md section 14).
 pub const MAX_LANE_LIMIT: u32 = 1000;
 
 /// One key of a lane order.

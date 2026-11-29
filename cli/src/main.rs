@@ -14,10 +14,9 @@ use coor::next::NextOptions;
 use coor::pick::Filter;
 use coor::pick_rules::PickRules;
 use coor::skill::{Installed, SkillAction};
-use coor::{args, credentials, install, lease, monitor, next, next_args, send, settings, skill};
+use coor::token_args::{self, TokenAction};
+use coor::{args, credentials, install, lease, monitor, next, next_args, send, settings, skill, token};
 
-/// Exit code for a subcommand that is not implemented yet.
-const EXIT_NOT_IMPLEMENTED: u8 = 3;
 
 fn env(key: &str) -> Option<String> {
     std::env::var(key).ok()
@@ -143,6 +142,18 @@ fn run_install(words: &[String]) -> Result<ExitCode, CoorError> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn run_token(words: &[String]) -> Result<ExitCode, CoorError> {
+    let parsed = token_args::parse_token(words)?;
+    if parsed.action == TokenAction::Help {
+        return Ok(show(&format!("{}\n{}", token_args::TOKEN_USAGE, args::SETTINGS_USAGE)));
+    }
+    let settings = settings::load(&parsed.overrides, &env)?;
+    let credential = credentials::load_admin(&settings.home)?;
+    let mut out = std::io::stdout().lock();
+    token::run(&settings, &credential, &parsed, &mut out)?;
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Run a subcommand and turn its error into one stderr line and an exit code.
 fn finish(name: Subcommand, result: Result<ExitCode, CoorError>) -> ExitCode {
     match result {
@@ -169,14 +180,7 @@ fn main() -> ExitCode {
             Subcommand::Next => finish(name, run_next(&args)),
             Subcommand::Install => finish(name, run_install(&args)),
             Subcommand::Skill => finish(name, run_skill(&args)),
-            _ => {
-                eprintln!(
-                    "coor {}: not implemented yet (see {})",
-                    name.word(),
-                    name.issue()
-                );
-                ExitCode::from(EXIT_NOT_IMPLEMENTED)
-            }
+            Subcommand::Token => finish(name, run_token(&args)),
         },
         Err(err) => {
             eprintln!("coor: {err}");

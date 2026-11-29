@@ -2,7 +2,7 @@
 # only. Source: NeoTech/Camcraft AGENTS.md, "Issue Law" (Pick, Priorities,
 # "Two lanes, two issues each", "A claim comment is a claim").
 # The reader is cli/src/pick_rules.rs. `coor next --rules <file>` reads a
-# different file with this format (docs/protocol.md, section 13).
+# different file with this format (docs/protocol.md, section 14).
 
 version = 1
 

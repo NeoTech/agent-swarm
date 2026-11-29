@@ -1,18 +1,14 @@
-// End-to-end test: the real coor CLI binary against the real Worker in workerd (Miniflare) on 127.0.0.1. It is skipped if the binary is not built (`cargo build -p coor`). No Cloudflare account is used.
+// End-to-end test: the real coor CLI binary against the real Worker in workerd (Miniflare) on 127.0.0.1. It is skipped, with a warning line, if the binary is not built (`cargo build -p coor`); `npm run test:e2e` builds it first and fails if it is missing. No Cloudflare account is used.
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { startBroker } from "./support/broker.mjs";
+import { BIN, skip } from "./support/cli_bin.mjs";
 
-const exe = process.platform === "win32" ? "coor.exe" : "coor";
-const BIN = process.env.COOR_BIN ?? fileURLToPath(new URL(`../../target/debug/${exe}`, import.meta.url));
-const skip = existsSync(BIN) ? false : `the coor binary is not built: run "cargo build -p coor" (looked for ${BIN})`;
 
 let mf;
 let url;

@@ -71,7 +71,11 @@ export type ReleaseOutcome = { expired: LeaseRow[] } & (
   | { status: "released"; lease: LeaseRow }
   | { status: "not_found" }
   | { status: "not_holder"; lease: LeaseRow }
+  | { status: "needs_reason"; lease: LeaseRow }
 );
+
+/** How a release can end the lease of a different agent: not at all, always, or only with a reason (and the caller gave none). */
+export type Force = false | true | "needs_reason";
 
 function text(row: Record<string, unknown>, column: string): string {
   const value = row[column];
@@ -293,13 +297,16 @@ export class LeaseTable {
   }
 
   /** Release a lease. Only its holder can do this. */
-  release(key: string, caller: string, now: number): ReleaseOutcome {
+  release(key: string, caller: string, now: number, force: Force = false): ReleaseOutcome {
     return this.storage.transactionSync((): ReleaseOutcome => {
       const expired = this.expire(now);
       const lease = this.rows("SELECT * FROM leases WHERE key = ?", key)[0];
       if (lease === undefined) return { expired, status: "not_found" };
-      if (lease.holder !== caller) return { expired, status: "not_holder", lease };
-      this.storage.sql.exec("DELETE FROM leases WHERE key = ? AND holder = ?", key, caller);
+      // `force` is the forced release of a coordinator or an admin (docs/protocol.md, section 7).
+      if (lease.holder !== caller && !force) return { expired, status: "not_holder", lease };
+      // The lease stays: a coordinator must say why it ends the lease of a different agent.
+      if (lease.holder !== caller && force === "needs_reason") return { expired, status: "needs_reason", lease };
+      this.storage.sql.exec("DELETE FROM leases WHERE key = ? AND holder = ?", key, lease.holder);
       return { expired, status: "released", lease };
     });
   }

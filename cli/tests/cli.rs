@@ -79,10 +79,13 @@ fn unknown_command_exits_2() {
 }
 
 #[test]
-fn planned_command_exits_3_and_names_issue() {
-    let out = coor(&["token"]);
-    assert_eq!(out.status.code(), Some(3));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("NeoTech/agent-swarm#6"));
+fn each_subcommand_is_implemented() {
+    // Exit code 3 was "not implemented yet". With `next` (#9) no subcommand is planned.
+    for word in ["monitor", "send", "install", "lease", "token", "next", "skill"] {
+        let out = coor(&[word, "--help"]);
+        assert_eq!(out.status.code(), Some(0), "coor {word} --help: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("not implemented"));
+    }
 }
 
 #[test]

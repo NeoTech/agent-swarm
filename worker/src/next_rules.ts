@@ -1,4 +1,4 @@
-// Input rules of the dispatcher route `POST .../next` (docs/protocol.md, section 13): an ordered candidate list, lane limits and a retry key; design from NeoTech/agent-swarm#11 (Research 7/7) and NeoTech/agent-swarm#9.
+// Input rules of the dispatcher route `POST .../next` (docs/protocol.md, section 14): an ordered candidate list, lane limits and a retry key; design from NeoTech/agent-swarm#11 (Research 7/7) and NeoTech/agent-swarm#9.
 
 import { MAX_CANDIDATES, MAX_LANE_COUNT, type Result, refuse } from "./protocol.js";
 import { parseObject } from "./validate.js";

@@ -1,4 +1,4 @@
-//! A local mock broker for the CLI tests: the routes of docs/protocol.md (sections 1, 5 to 8 and 11) on 127.0.0.1, with no network and no real account.
+//! A local mock broker for the CLI tests: the routes of docs/protocol.md (sections 1, 5 to 8, 11 and 13) on 127.0.0.1, with no network and no real account.
 #![allow(dead_code)]
 
 pub mod cloudflare;
@@ -7,7 +7,11 @@ pub mod install;
 pub mod leases;
 pub mod next;
 pub mod run;
+pub mod tokens;
 mod stream;
+
+#[allow(unused_imports)]
+pub use run::{wait_for, write_credentials};
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
@@ -52,6 +56,8 @@ pub struct State {
     pub leases: leases::Leases,
     /// More tokens, each with its agent id (see `Broker::agent_home`).
     pub agents: Mutex<HashMap<String, String>>,
+    /// The tokens of the token routes.
+    pub tokens: tokens::Tokens,
     stop: AtomicBool,
 }
 
@@ -161,27 +167,6 @@ impl Broker {
     }
 }
 
-pub fn write_credentials(home: &std::path::Path, text: &str, mode: u32) {
-    let path = home.join("credentials");
-    std::fs::write(&path, text).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
-    }
-    #[cfg(not(unix))]
-    let _ = mode;
-}
-
-/// Wait until `done` is true. Panics after 10 seconds.
-pub fn wait_for(what: &str, done: impl Fn() -> bool) {
-    let start = Instant::now();
-    while !done() {
-        assert!(start.elapsed() < Duration::from_secs(10), "timeout: {what}");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
 fn store(state: &State, mut value: Value) -> u64 {
     let mut log = state.log.lock().unwrap();
     let seq = log.len() as u64 + 1;
@@ -237,7 +222,7 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let bearer = headers.get("authorization").and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
-    let caller = if bearer == state.token {
+    let caller = if bearer == state.token || state.tokens.live(bearer) {
         Some(leases::DEFAULT_AGENT.to_string())
     } else {
         state.agents.lock().unwrap().get(bearer).cloned()
@@ -261,6 +246,10 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
         return answer(&mut stream, 401, &error_body("unauthorized", "no valid token"));
     }
     let rest = path.strip_prefix(base.as_str()).unwrap_or("");
+    if rest.starts_with("/tokens") {
+        let (status, value) = tokens::handle(state, method, rest, &body);
+        return answer(&mut stream, status, &value);
+    }
     if rest.starts_with("/leases") || rest == "/heartbeat" || rest == "/next" {
         let agent = caller.unwrap_or_default();
         let (status, value) = leases::handle(state, &agent, method, rest, &body);

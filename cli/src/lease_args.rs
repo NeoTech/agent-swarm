@@ -9,7 +9,7 @@ use crate::settings::Overrides;
 pub const LEASE_USAGE: &str = "\
 Usage: coor lease take <key> [--kind <kind>] [--modules <paths>] [--pr <n>] [settings]
        coor lease renew [<key>] [settings]
-       coor lease release <key> [settings]
+       coor lease release <key> [--reason <text>] [settings]
        coor lease list [settings]
 
 A lease gives one agent a key. It expires 15 minutes after the last heartbeat,
@@ -19,7 +19,10 @@ by the clock of the broker. 'coor monitor' sends the heartbeats.
   take              take a free key, or renew the lease that you hold
   renew             one heartbeat: renew each lease that you hold;
                     with <key>, fail if you do not hold that lease
-  release           release a lease that you hold
+  release           release a lease that you hold. A coordinator or an admin
+                    can also release the lease of a different agent
+  --reason <text>   why you release the lease of a different agent (necessary
+                    for a coordinator); it goes into the channel log
   list              show the live leases of the channel
   --kind <kind>     work (default) or research for an issue
   --modules <paths> the paths that the work changes, divided by ','; an overlap
@@ -41,7 +44,11 @@ pub enum LeaseAction {
         pr: Option<u64>,
     },
     Renew { key: Option<LeaseKey> },
-    Release { key: LeaseKey },
+    Release {
+        key: LeaseKey,
+        /// Why a coordinator or an admin releases the lease of a different agent.
+        reason: Option<String>,
+    },
     List,
     Help,
 }
@@ -64,6 +71,7 @@ pub fn parse_lease(words: &[String]) -> Result<LeaseArgs, CoorError> {
     let mut kind: Option<String> = None;
     let mut modules: Vec<String> = Vec::new();
     let mut pr: Option<u64> = None;
+    let mut reason: Option<String> = None;
     let mut help = false;
     let mut reader = Words::new(words);
     while let Some(word) = reader.next() {
@@ -78,6 +86,7 @@ pub fn parse_lease(words: &[String]) -> Result<LeaseArgs, CoorError> {
             "help" => help = true,
             "kind" => kind = Some(reader.value(&name, inline)?),
             "modules" => modules.push(reader.value(&name, inline)?),
+            "reason" => reason = Some(args::reason(reader.value(&name, inline)?)?),
             "pr" => {
                 let text = reader.value(&name, inline)?;
                 pr = Some(parse_number(&text).ok_or_else(|| usage("the option --pr needs a pull request number"))?);
@@ -102,6 +111,9 @@ pub fn parse_lease(words: &[String]) -> Result<LeaseArgs, CoorError> {
     if verb != "take" && take_only {
         return Err(usage("--kind, --modules and --pr are options of 'coor lease take'"));
     }
+    if verb != "release" && reason.is_some() {
+        return Err(usage("--reason is an option of 'coor lease release'"));
+    }
     let need_key = |key: Option<LeaseKey>| key.ok_or_else(|| usage(format!("coor lease {verb} needs a key; run 'coor lease --help'")));
     let action = match verb.as_str() {
         "take" => {
@@ -118,7 +130,7 @@ pub fn parse_lease(words: &[String]) -> Result<LeaseArgs, CoorError> {
             LeaseAction::Take { key, kind, modules, pr }
         }
         "renew" => LeaseAction::Renew { key },
-        "release" => LeaseAction::Release { key: need_key(key)? },
+        "release" => LeaseAction::Release { key: need_key(key)?, reason },
         "list" if key.is_none() => LeaseAction::List,
         "list" => return Err(usage("coor lease list takes no key")),
         _ => {
@@ -160,7 +172,9 @@ mod tests {
         let renew = parse(&["renew", "7"]).unwrap().action;
         assert!(matches!(renew, LeaseAction::Renew { key: Some(ref key) } if key.as_str() == "issue:7"));
         let release = parse(&["release", "review"]).unwrap().action;
-        assert!(matches!(release, LeaseAction::Release { ref key } if key.as_str() == "review"));
+        assert!(matches!(release, LeaseAction::Release { ref key, reason: None } if key.as_str() == "review"));
+        let forced = parse(&["release", "7", "--reason", "the worker session ended"]).unwrap().action;
+        assert!(matches!(forced, LeaseAction::Release { reason: Some(ref why), .. } if why == "the worker session ended"));
         assert_eq!(parse(&["list"]).unwrap().action, LeaseAction::List);
         assert_eq!(parse(&["--help"]).unwrap().action, LeaseAction::Help);
         assert_eq!(parse(&["take", "-h"]).unwrap().action, LeaseAction::Help);
@@ -187,6 +201,11 @@ mod tests {
             vec!["take", "file:a", "--modules", "docs"],
             vec!["release"],
             vec!["release", "7", "--kind", "work"],
+            vec!["release", "7", "--reason", ""],
+            vec!["release", "7", "--reason", "two\nlines"],
+            vec!["release", "7", "--reason"],
+            vec!["take", "7", "--reason", "x"],
+            vec!["list", "--reason", "x"],
             vec!["renew", "7", "--modules", "docs"],
             vec!["list", "7"],
         ] {

@@ -34,7 +34,7 @@ pub enum CoorError {
     Io(String),
     /// The caller does not hold the lease (docs/protocol.md, section 7).
     NotHolder(String),
-    /// `coor next` found no free issue (docs/protocol.md, section 13).
+    /// `coor next` found no free issue (docs/protocol.md, section 14).
     NoWork(String),
     /// The broker sent a message of a protocol that this build does not
     /// read. Only a newer coor can read it, so the monitor stops.
