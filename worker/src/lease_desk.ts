@@ -65,6 +65,7 @@ export class LeaseDesk {
     private readonly log: MessageLog,
     times: LeaseTimes,
     newId: () => string = randomLeaseId,
+    private readonly onChange?: (message: Envelope) => void,
   ) {
     this.table = new LeaseTable(storage, times, newId);
   }
@@ -98,6 +99,7 @@ export class LeaseDesk {
         const name = channel ?? this.log.channelName();
         if (name === null) throw new Error("lease desk: a lease has no channel name");
         const stored = this.log.append({ channel: name, from, to, body, nonce: null, ...extra }, now);
+        this.onChange?.(stored.message);
         messages.push(stored.message);
       };
       const answer = work(write);

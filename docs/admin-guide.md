@@ -40,6 +40,8 @@ The broker host can read all messages on the Worker. For full separation,
 install a separate broker in the team's Cloudflare account. Set the team's
 `worker_url` to that broker.
 
+For GitHub App setup, see the [GitHub mirror decision](decisions/8-github-mirror.md).
+
 ## Set up Cloudflare
 
 ### Dashboard setup

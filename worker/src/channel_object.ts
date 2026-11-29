@@ -3,6 +3,11 @@
 import { type SocketState, internalLease, internalSend, leaseTimes, socketState } from "./commands.js";
 import { AUTH_HEADER } from "./forward.js";
 import { CLOSE_TOKEN_ENDED, Gate, actionOf } from "./gate.js";
+import { GitHubApi, appOptions } from "./github_api.js";
+import { GitHubCache } from "./github_cache.js";
+import { GitHubMirror } from "./github_mirror.js";
+import { type GitHubEvent, githubRepo } from "./github_webhook.js";
+import type { Env } from "./index.js";
 import { type DeskAnswer, LeaseDesk } from "./lease_desk.js";
 import { MessageLog } from "./log.js";
 import { parseNextBody } from "./next_rules.js";
@@ -27,23 +32,38 @@ export class Channel implements DurableObject {
   private readonly log: MessageLog;
   private readonly desk: LeaseDesk;
   private readonly gate: Gate;
+  private readonly cache?: GitHubCache;
+  private readonly mirror?: GitHubMirror;
 
   constructor(
     private readonly state: DurableObjectState,
-    env: unknown,
+    env: Env,
   ) {
     this.log = new MessageLog(state.storage);
-    this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env));
+    const repo = githubRepo(env);
+    if (repo !== null && env.CHANNEL.idFromName(repo).toString() === state.id.toString()) {
+      this.cache = new GitHubCache(state.storage);
+      const app = appOptions(env);
+      if (app !== null) this.mirror = new GitHubMirror(state.storage, new GitHubApi(repo, app), repo);
+    }
+    this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), undefined, (message) =>
+      this.mirror?.change(message),
+    );
     this.gate = new Gate(new TokenTable(state.storage));
   }
 
-  /**
-   * The Worker is the only caller. It validated the channel, the form of the
-   * token and the input. The object finds the caller and checks the role.
-   */
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     try {
+      if (url.pathname === "/github/webhook" && request.method === "POST" && this.cache !== undefined) {
+        // Only the Worker can call this internal route. It verified and projected the delivery.
+        const input = await request.json<GitHubEvent>();
+        const now = Date.now();
+        const message = this.cache.accept(this.log, input, now);
+        if (message !== null) this.broadcast(message, now);
+        await this.scheduleAlarm();
+        return new Response(null, { status: 204 });
+      }
       const action = actionOf(url.pathname);
       if (action === undefined) return errorResponse(404, "not_found", "unknown route");
       const command: unknown = request.method === "POST" ? await request.json() : null;
@@ -53,6 +73,9 @@ export class Channel implements DurableObject {
       const admitted = this.gate.admit(request.headers.get(AUTH_HEADER), action, now);
       if (!admitted.ok) return refusalResponse(admitted.refusal);
       const caller = admitted.value;
+      if (this.mirror !== undefined) this.state.waitUntil(this.scheduleAlarm());
+      if (url.pathname === "/github/issues" && request.method === "GET" && this.cache !== undefined)
+        return this.cache.openIssues();
       if (action === "admin") {
         const result = this.gate.desk(url.pathname, command, caller, now);
         if (result.closeAll || result.closeTokens.length > 0)
@@ -77,7 +100,7 @@ export class Channel implements DurableObject {
         return await this.lease(url.pathname, command, caller, now);
       }
     } catch (error) {
-      console.error("coor: channel request failed:", describe(error));
+      console.error("coor: channel request failed:", error instanceof Error ? error.name : "unknown error");
       return errorResponse(500, "internal", "the broker could not complete the request");
     }
     return errorResponse(404, "not_found", "unknown route");
@@ -320,21 +343,16 @@ export class Channel implements DurableObject {
     }
   }
 
-  /**
-   * Set the one alarm of the object to the earliest work: the retention of the
-   * oldest message or the expiry of a lease. An alarm that is already earlier
-   * stays. The alarm handler sets `replace`: it must always set the next
-   * alarm, also if the runtime still reports the alarm that runs now. A
-   * failure here does not lose a stored message or a lease: each request also
-   * deletes expired leases and old messages.
-   */
+  // Keep an earlier alarm. The handler replaces the alarm that just ran.
   private async scheduleAlarm(notBefore = 0, replace = false): Promise<void> {
     try {
       const oldest = this.log.oldestTs();
       const expiry = this.desk.nextExpiry();
-      const times = [oldest === null ? null : oldest + RETENTION_MS + 1, expiry === null ? null : expiry + 1].filter(
-        (time): time is number => time !== null,
-      );
+      const times = [
+        oldest === null ? null : oldest + RETENTION_MS + 1,
+        expiry === null ? null : expiry + 1,
+        this.mirror?.nextAlarm(Date.now()) ?? null,
+      ].filter((time): time is number => time !== null);
       if (times.length === 0) return;
       const wanted = Math.max(Math.min(...times), notBefore);
       const current = await this.state.storage.getAlarm();
@@ -360,6 +378,12 @@ export class Channel implements DurableObject {
     } catch (error) {
       failed = true;
       console.error("coor: the lease expiry failed:", describe(error));
+    }
+    try {
+      for (const message of (await this.mirror?.run(this.log, now)) ?? []) this.broadcast(message, Date.now());
+    } catch {
+      failed = true;
+      console.error("coor: GitHub alarm failed");
     }
     // After a failure the next try is not immediate, so a fault cannot make a busy loop.
     await this.scheduleAlarm(failed ? now + 1000 : 0, true);

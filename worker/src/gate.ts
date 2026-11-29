@@ -22,6 +22,7 @@ export const CLOSE_TOKEN_ENDED = 4401;
 const ACTIONS: Record<string, Action> = {
   "/send": "send",
   "/replay": "read",
+  "/github/issues": "read",
   "/identity": "identify",
   "/stream": "read",
   "/lease/take": "lease",

@@ -21,7 +21,11 @@ export async function startBroker(options = {}) {
     scriptPath: new URL("../../dist/index.js", import.meta.url).pathname,
     compatibilityDate: "2026-07-01",
     durableObjects: { CHANNEL: { className: "Channel", useSQLite: true } },
-    bindings: { ...(options.devAuth === false ? {} : { COOR_DEV_AUTH: "insecure-local" }), ...(options.bindings ?? {}) },
+    bindings: {
+      ...(options.devAuth === false ? {} : { COOR_DEV_AUTH: "insecure-local" }),
+      ...(options.bindings ?? {}),
+    },
+    ...(options.outboundService ? { outboundService: options.outboundService } : {}),
     ...(options.persist ? { durableObjectsPersist: options.persist } : {}),
     // A real port on 127.0.0.1, for a client that is not in this process.
     ...(options.listen ? { host: "127.0.0.1", port: 0 } : {}),
@@ -120,7 +124,8 @@ export async function lease(mf, method, { agent, token, base = BASE, body, key, 
 export const take = (mf, agent, body, options = {}) => lease(mf, "POST", { agent, body, ...options });
 export const release = (mf, agent, key, options = {}) => lease(mf, "DELETE", { agent, key, ...options });
 export const listLeases = (mf, agent, options = {}) => lease(mf, "GET", { agent, ...options });
-export const heartbeat = (mf, agent, { base = BASE, token } = {}) => lease(mf, "POST", { agent, token, body: {}, path: `${base}/heartbeat` });
+export const heartbeat = (mf, agent, { base = BASE, token } = {}) =>
+  lease(mf, "POST", { agent, token, body: {}, path: `${base}/heartbeat` });
 
 /** One dispatcher call (`POST .../next`). An object without `nonce` gets a new one. */
 export function next(mf, agent, body, { base = BASE, token } = {}) {
