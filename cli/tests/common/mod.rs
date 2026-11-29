@@ -261,8 +261,7 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     if rest.starts_with("/leases") || rest == "/heartbeat" {
         let agent = caller.unwrap_or_default();
         let (status, value) = leases::handle(state, &agent, method, rest, &body);
-        if method == "POST" && state.drop_posts.load(Ordering::SeqCst) > 0 {
-            state.drop_posts.fetch_sub(1, Ordering::SeqCst);
+        if state.leases.loses_answer(&state.drop_posts, method) {
             return; // done, but the caller gets no answer
         }
         return answer(&mut stream, status, &value);

@@ -227,7 +227,12 @@ the claim comment and the `claimed` label, never the other way.
 - `<N>` is 1 to 10 digits without a leading zero.
 - `<path>` is 1 to 256 characters, relative to the repository root, in one
   normal form: parts divided by `/`, no empty part, no `.` or `..` part, no
-  `\` and no control character. Thus two keys cannot name one file.
+  `\` and no control character. Thus `.`, `..` and an empty part cannot give
+  two keys for one file.
+- The broker compares keys and module paths as exact text. Two paths that
+  differ only in letter case (`README.md`, `readme.md`) or in Unicode form
+  (NFC, NFD) are two keys, also where a file system reads them as one file.
+  This is a known limit: write a path as `git ls-files` shows it.
 - The kind must fit the key (else `400`, `bad_request`).
 
 **Take.** `POST .../leases` with
@@ -279,7 +284,9 @@ the `admin` role comes with issue #6.
 
 **List.** `GET .../leases` answers
 `{"leases": [<lease object>, ...], "now": "<broker time>"}`, in key order.
-`now` lets a reader compare `expires_at` without its own clock.
+`now` lets a reader compare `expires_at` without its own clock. A list is a
+lease request (section 8): it deletes the expired leases first, so it can
+write `expire` messages into the log.
 
 **Lease object** (in answers, and as `lease` in a `lease` message):
 

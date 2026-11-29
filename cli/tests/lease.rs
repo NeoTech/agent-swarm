@@ -173,6 +173,34 @@ fn a_lost_answer_is_tried_again_and_the_second_take_is_a_renew() {
 }
 
 #[test]
+fn a_release_whose_answer_is_lost_is_done_and_is_not_exit_4() {
+    let broker = Broker::start();
+    let home = broker.agent_home("m5-worker-1");
+    coor(&home, &["lease", "take", "7"]);
+    // The broker releases the lease, but the first answer does not arrive.
+    broker.state.leases.drop_answers.store(1, std::sync::atomic::Ordering::SeqCst);
+    let run = coor(&home, &["lease", "release", "7"]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(line(&run.stdout), json!({"op": "release", "key": "issue:7", "answer_lost": true}));
+    assert_eq!(
+        run.stderr,
+        "coor lease: note: an attempt got no answer, and no live lease has the key issue:7 now: the release is done\n"
+    );
+    assert_eq!(calls(&broker)[1..], ["DELETE /leases/issue%3A7", "DELETE /leases/issue%3A7"]);
+    assert!(broker.state.leases.table.lock().unwrap().is_empty());
+    // With no lost answer, a release of a key that has no lease stays exit code 4.
+    let gone = coor(&home, &["lease", "release", "7"]);
+    assert_eq!(gone.code, Some(4));
+    assert_eq!(gone.stdout, "");
+    // A different agent holds the key at the second attempt: the refusal is not hidden.
+    coor(&home, &["lease", "take", "8"]);
+    broker.state.leases.drop_answers.store(1, std::sync::atomic::Ordering::SeqCst);
+    let other = coor(&broker.agent_home("m5-worker-2"), &["lease", "release", "8"]);
+    assert_eq!(other.code, Some(4));
+    assert!(other.stderr.contains("m5-worker-1 holds issue:8"), "{}", other.stderr);
+}
+
+#[test]
 fn bad_words_and_a_bad_token_fail_cleanly() {
     let broker = Broker::start();
     let home = broker.agent_home("m5-worker-1");

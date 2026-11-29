@@ -63,7 +63,19 @@ export class LeaseDesk {
     return this.table.nextExpiry();
   }
 
-  /** Run one lease call. The lease change and its messages are written together or not at all. */
+  /**
+   * Run one lease call. The lease change and its messages are written together or not at all.
+   *
+   * Nested transactions: this `transactionSync` holds those of the lease
+   * table (take, release, heartbeat, list and, in them, expire) and of the
+   * log (append). That is three levels. Source: the Cloudflare documentation
+   * of the SQLite storage API of Durable Objects, `transactionSync`
+   * (https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/).
+   * The tests in worker/test/leases.test.mjs run these nested calls in
+   * workerd. Read that page again when the workerd or Miniflare version
+   * changes. If a runtime refuses a nested call, those tests fail: then keep
+   * this outer transaction and make the inner calls plain functions.
+   */
   private call(channel: string | null, now: number, work: (write: Writer) => { status: number; body: unknown }): DeskAnswer {
     return this.storage.transactionSync(() => {
       const messages: Envelope[] = [];

@@ -31,7 +31,15 @@ impl Default for LeaseOptions {
     }
 }
 
-fn with_retries(options: &LeaseOptions, call: impl Fn() -> Result<Value, CoorError>) -> Result<Value, CoorError> {
+/// The result of a call that can be tried again.
+struct Tried {
+    result: Result<Value, CoorError>,
+    /// True if an earlier attempt failed with no clear answer. The broker
+    /// can have done the work of that attempt.
+    after_lost_answer: bool,
+}
+
+fn try_call(options: &LeaseOptions, call: impl Fn() -> Result<Value, CoorError>) -> Tried {
     let mut wait = options.retry_wait;
     let mut attempt = 1;
     loop {
@@ -41,9 +49,24 @@ fn with_retries(options: &LeaseOptions, call: impl Fn() -> Result<Value, CoorErr
                 wait *= 2;
                 attempt += 1;
             }
-            result => return result,
+            result => return Tried { result, after_lost_answer: attempt > 1 },
         }
     }
+}
+
+fn with_retries(options: &LeaseOptions, call: impl Fn() -> Result<Value, CoorError>) -> Result<Value, CoorError> {
+    try_call(options, call).result
+}
+
+/// True for the answer "no live lease has the key" (`404`, `not_found`).
+fn is_no_lease(err: &CoorError) -> bool {
+    matches!(err, CoorError::Refused { status: 404, code, .. } if code == "not_found")
+}
+
+/// The stdout line of a release whose first answer was lost. The broker
+/// gave no lease object, so the line has `answer_lost` in its place.
+fn lost_release(key: &LeaseKey) -> Value {
+    json!({"op": "release", "key": key.as_str(), "answer_lost": true})
 }
 
 /// A refusal that means "the caller does not hold the lease" gets its own
@@ -140,9 +163,27 @@ pub fn run(
         }
         LeaseAction::Release { key } => {
             let tail = format!("leases/{}", key.path_part());
-            let answer = with_retries(options, || client.delete_json(&tail)).map_err(not_holder)?;
-            check_lease(&answer, key)?;
-            print(out, &answer)
+            let tried = try_call(options, || client.delete_json(&tail));
+            match tried.result {
+                Ok(answer) => {
+                    check_lease(&answer, key)?;
+                    print(out, &answer)
+                }
+                // An earlier attempt got no answer and no lease has the key
+                // now: that attempt released the lease, or the lease was
+                // already gone. No agent holds the key, so this is not
+                // "you do not hold the lease" (exit code 4).
+                Err(err) if tried.after_lost_answer && is_no_lease(&err) => {
+                    let note = format!(
+                        "coor lease: note: an attempt got no answer, and no live lease has the key {} now: the release is done",
+                        key.as_str()
+                    );
+                    // A note that cannot be written must not turn a done release into a failure.
+                    let _ = writeln!(diag, "{}", crate::error::one_line(&note));
+                    print(out, &lost_release(key))
+                }
+                Err(err) => Err(not_holder(err)),
+            }
         }
         LeaseAction::List => {
             let answer = with_retries(options, || client.get_json("leases"))?;
@@ -194,6 +235,24 @@ mod tests {
             Err(CoorError::Transport("down".into()))
         });
         assert_eq!((result.is_err(), calls.get()), (true, 3));
+    }
+
+    #[test]
+    fn only_a_call_that_was_tried_again_reports_a_lost_answer() {
+        let options = LeaseOptions { attempts: 3, retry_wait: Duration::from_millis(1) };
+        let first = try_call(&options, || Err(refused(404, "not_found")));
+        assert!(!first.after_lost_answer, "a 404 on the first attempt is a clear answer");
+        let calls = std::cell::Cell::new(0);
+        let second = try_call(&options, || {
+            calls.set(calls.get() + 1);
+            if calls.get() == 1 { Err(CoorError::Transport("no answer".into())) } else { Err(refused(404, "not_found")) }
+        });
+        assert!(second.after_lost_answer);
+        assert!(second.result.as_ref().is_err_and(is_no_lease));
+        assert!(!is_no_lease(&refused(403, "not_holder")));
+        assert!(!is_no_lease(&refused(404, "unknown")));
+        let key = LeaseKey::parse("7").unwrap();
+        assert_eq!(lost_release(&key), json!({"op": "release", "key": "issue:7", "answer_lost": true}));
     }
 
     #[test]

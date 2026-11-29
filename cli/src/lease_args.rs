@@ -28,6 +28,7 @@ by the clock of the broker. 'coor monitor' sends the heartbeats.
 
 Exit code 0: done. 4: you do not hold the lease (a different agent holds the
 key, or your lease is gone). 1: other failure. 2: bad command line or settings.
+A release that got no answer and then finds no lease of the key is done (0).
 ";
 
 /// What `coor lease` must do.

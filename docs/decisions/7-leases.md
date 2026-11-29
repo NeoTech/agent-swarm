@@ -21,6 +21,11 @@ working name `coor` and the WebSocket and HTTPS transport are kept from
   request at a time, so two takes cannot run together. The primary key is a
   second guard: the storage refuses a second row for a key, also after a
   code fault.
+- **Corrected at the review fix**: the first text said "the object handles
+  one request at a time". That is not the guard (`docs/protocol.md`, section
+  7, text from #2): the input gate holds other requests only while the code
+  waits for storage. The guard is the one `transactionSync` with no `await`
+  between the read and the write, and the primary key.
 - **Dropped**: the key-value storage API (no index on the expiry time); a
   lease table in a separate object (two objects cannot change in one
   transaction, and each lease change must write a message).
@@ -40,6 +45,9 @@ working name `coor` and the WebSocket and HTTPS transport are kept from
   a Durable Object alarm). Path 1 gives "no manual step". Path 2 makes the
   result correct when the alarm is late: a late alarm cannot give a double
   lease, and a late heartbeat cannot make an expired lease live again.
+- **Note**: the lease list (`GET .../leases`) is a lease request of path 2.
+  Thus a read can write `expire` messages into the log
+  (`docs/protocol.md`, section 7, "List").
 - **Chosen**: a heartbeat never makes `expires_at` earlier. If the broker
   clock goes back, a lease lives longer, not shorter, and there is still one
   holder.
@@ -92,13 +100,31 @@ working name `coor` and the WebSocket and HTTPS transport are kept from
   `event` message with an address reaches each of the two agents.
 - **Chosen**: a path has one normal form (no `.`, `..`, empty part or `\`).
   The broker refuses each other form. The CLI drops one `/` at the end.
+- **Limit**: the warning compares only the modules of `issue:` leases. A
+  `file:` lease gives no warning and gets none: `file:crates/post/x.rs` of
+  one agent and the module `crates/post` of a different agent are two
+  leases with no warning. A `file:` lease is a lock on one hot file, and a
+  take of the same `file:` key is refused. A warning between a `file:` key
+  and a module is possible later if the agents need it.
+- **Limit**: keys and paths are compared as exact text. Two paths that
+  differ only in letter case or in Unicode form (NFC, NFD) are two keys,
+  also on a file system that reads them as one file (macOS, Windows). Agents
+  write a path as `git ls-files` shows it. One folded form for each key was
+  dropped: a Linux checkout can hold `README.md` and `readme.md` as two
+  files, and Unicode data in the Worker and in the CLI must agree.
 - **Dropped**: a plain text prefix test (false warning for `crates/postfix`);
   a warning for two leases of the same agent; a refusal; the comparison with
   the PR diff (a later step, Research 4/7).
 
 ## 7.6 The review lock
 
-- **Status**: proposed.
+- **Status**: proposed - waits for the maintainer. The agent cannot take
+  this choice alone, because it does not follow the text of issue #7.
+- **Question for the maintainer**: is the review lock one lock for each
+  channel (key `review`, the choice in the code now), or one lock for each
+  pull request (key `review:<pr>`, the text of issue #7)?
+- **Recommended**: one lock for each channel. The code stays on this option
+  until the maintainer answers.
 - **Chosen**: one key `review` for each channel, with `pr`. A different
   agent gets `lease_held` and sees the `pr` under review. The holder cannot
   change the `pr` (7.4). Heartbeats renew the lock. A hard limit ends it 90
@@ -134,6 +160,10 @@ working name `coor` and the WebSocket and HTTPS transport are kept from
   its change, must not be possible.
 - **Note**: there is no migration for the new columns. The table of #2 is
   not released and no broker is deployed.
+- **Note**: the code nests `transactionSync` three levels deep (the lease
+  desk, the lease table, then the expiry and the log append). The tests run
+  this in workerd. `worker/src/lease_desk.ts` names the Cloudflare page to
+  read again when the runtime version changes.
 
 ## 7.9 The CLI: `renew`, the exit code 4 and retries
 
@@ -147,8 +177,18 @@ working name `coor` and the WebSocket and HTTPS transport are kept from
 - **Why**: an agent script must tell "pick a different issue" (4) from
   "the broker is down: use the GitHub claim rules" (1), Research 6/7.
 - **Chosen**: each lease call makes three attempts on a transient failure.
-  Each call is safe to send again (7.4). A release that is sent again after
-  a lost answer gets `not_found` and exit code 4: the lease is released.
+  Each call is safe to send again (7.4).
+- **Changed at the review fix**: a release that is sent again after an
+  attempt with no answer can get `404`, `not_found`. The first attempt
+  released the lease, or the lease was already gone. The CLI then exits
+  with code 0, prints `{"op":"release","key":"<key>","answer_lost":true}`
+  on stdout and one note line on stderr. Before the fix this was exit code
+  4, "you do not hold the lease", and an agent script could read it as "a
+  different agent holds the issue". `not_found` means that no agent holds
+  the key, so the release is done.
+- A `not_found` on the first attempt stays exit code 4: the broker gave a
+  clear answer and the caller did not hold a lease. A `403`, `not_holder`
+  on a later attempt also stays exit code 4.
 - **Chosen**: the output is the JSON answer of the broker on one stdout
   line. No new dependency.
 - **Dropped**: issue #7 lists `take`, `release` and `list`; `renew` is added

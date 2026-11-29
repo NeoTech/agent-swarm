@@ -1,6 +1,7 @@
 //! The lease routes of the mock broker: take, renew, release, list and heartbeat by docs/protocol.md (sections 7, 8 and 11). The expiry is the work of the real broker and is not here.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
@@ -18,6 +19,27 @@ pub struct Leases {
     pub overlap: Mutex<Vec<String>>,
     /// Each lease request: "METHOD rest".
     pub calls: Mutex<Vec<String>>,
+    /// Do the next n lease calls of each method, but close the connection with no answer.
+    pub drop_answers: AtomicUsize,
+}
+
+impl Leases {
+    /// True if the answer of this call must be lost. The call was done.
+    pub fn loses_answer(&self, drop_posts: &AtomicUsize, method: &str) -> bool {
+        take_one(&self.drop_answers) || (method == "POST" && take_one(drop_posts))
+    }
+}
+
+/// Decrement a counter that is not 0. True if it was decremented.
+fn take_one(count: &AtomicUsize) -> bool {
+    let mut seen = count.load(Ordering::SeqCst);
+    while seen > 0 {
+        match count.compare_exchange(seen, seen - 1, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => return true,
+            Err(now) => seen = now,
+        }
+    }
+    false
 }
 
 fn decode(part: &str) -> String {
