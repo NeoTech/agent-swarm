@@ -1,0 +1,3 @@
+# rustfmt uses the default style (NeoTech/agent-swarm#32). Do not add options
+# without a decision record.
+edition = "2021"

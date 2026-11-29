@@ -1,4 +1,4 @@
-// Unit tests of the bounded body read (worker/src/body.ts) in Node.js with the Fetch Request: the 413 answer for a body with and without Content-Length. No network is used.
+// Unit tests of the bounded body read (worker/src/body.ts) in Node.js with the Fetch Request: the 413 answer for a body with and without Content-Length, and the 400 answer for chunks that are not bytes. No network is used.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -81,4 +81,21 @@ test("a request without a body gives zero bytes", async () => {
   const result = await readBounded(new Request("http://localhost/x", { method: "POST" }), MAX_REQUEST_BYTES);
   assert.ok(result.ok);
   assert.equal(result.value.length, 0);
+});
+
+test("a body stream with chunks that are not bytes gets 400 and is cancelled", async () => {
+  let cancelled = false;
+  const body = new ReadableStream({
+    pull(controller) {
+      controller.enqueue("not bytes");
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const result = await readBounded({ headers: new Headers(), body }, MAX_REQUEST_BYTES);
+  assert.equal(result.ok, false);
+  assert.equal(result.refusal.status, 400);
+  assert.equal(result.refusal.code, "bad_request");
+  assert.ok(cancelled, "the stream was cancelled");
 });

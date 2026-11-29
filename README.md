@@ -22,7 +22,11 @@ Start with `AGENTS.md`. The design is in issue #11 (research comments 1/7 to 7/7
 ```bash
 cargo test -p coor                 # CLI
 cd worker && npm ci && npm test    # Worker, local workerd through Miniflare
+scripts/lint.sh                    # formatters, Clippy, ESLint, cargo-deny, markdownlint, repo rules
 ```
+
+`scripts/lint.sh` needs `npm ci` in `worker/` and `cargo install --locked
+cargo-deny`. The decisions are in `docs/decisions/32-linters.md`.
 
 ## Use the CLI
 

@@ -22,3 +22,6 @@ toml = { version = "1", default-features = false, features = ["parse", "serde"] 
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 webpki-roots = "1"
+
+[lints]
+workspace = true

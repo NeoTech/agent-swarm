@@ -1,4 +1,6 @@
 //! End-to-end checks of the coor binary exit codes and output; behaviour from docs/protocol.md and NeoTech/agent-swarm#11 (Research 3/7).
+// Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::process::Command;
 

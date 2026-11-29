@@ -32,7 +32,7 @@ The maintainer can overrule each entry.
 - **Chosen**:
 
   | Path | Content |
-  |---|---|
+  | --- | --- |
   | `Cargo.toml` | Cargo workspace with the one member `cli` |
   | `cli/` | Rust binary crate `coor` (lib + bin) |
   | `worker/` | TypeScript Worker and the `Channel` Durable Object class |
