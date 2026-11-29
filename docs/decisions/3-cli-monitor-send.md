@@ -15,7 +15,7 @@ maintainer can overrule each one.
 - **Chosen**: eight direct dependencies. `Cargo.lock` pins each version.
 
   | Crate | Version | Licence | Use |
-  |---|---|---|---|
+  | --- | --- | --- | --- |
   | `ureq` | 3.5.2 | MIT OR Apache-2.0 | HTTPS calls (send, replay) |
   | `tungstenite` | 0.30.0 | MIT OR Apache-2.0 | WebSocket (RFC 6455) for the stream |
   | `rustls` | 0.23.46 | Apache-2.0 OR ISC OR MIT | TLS for the stream |

@@ -20,7 +20,7 @@ Worker cannot accept inbound public TCP, so there is no `tcp://` endpoint
 version 1.
 
 | Method and path | Use | Section |
-|---|---|---|
+| --- | --- | --- |
 | `GET /health` | liveness; no token | 1 |
 | `POST /v1/channels/<owner>/<repo>/messages` | send one message | 4, 6 |
 | `GET /v1/channels/<owner>/<repo>/messages?after=<seq>&limit=<n>` | replay | 5 |
@@ -84,7 +84,7 @@ One message is one JSON object. `coor monitor` writes one object on one line
 of stdout.
 
 | Field | Type | Set by | Meaning |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `v` | integer | broker | protocol version, `1` |
 | `seq` | integer | broker | position in the channel log, section 5 |
 | `ts` | string | broker | broker clock, RFC 3339 UTC with milliseconds |
@@ -219,7 +219,7 @@ the claim comment and the `claimed` label, never the other way.
 **Keys and kinds:**
 
 | Key | Lease kind | Use |
-|---|---|---|
+| --- | --- | --- |
 | `issue:<N>` | `work` or `research` | an agent works issue N |
 | `review` | `review` | the review lock, section 9 |
 | `file:<path>` | `file` | a hot file, for example `file:CHANGELOG.md` |
@@ -304,7 +304,7 @@ write nothing. The lease change and its message are one storage
 transaction.
 
 | Message | `from` |
-|---|---|
+| --- | --- |
 | `lease`, `op: "take"` | the new holder |
 | `lease`, `op: "release"` | the agent that released |
 | `lease`, `op: "expire"` | `broker` |
@@ -365,7 +365,7 @@ NeoTech/Camcraft. It is visible on all machines.
 ## 10. Limits
 
 | Item | Limit |
-|---|---|
+| --- | --- |
 | message body | 8192 bytes of UTF-8 |
 | request body | 16384 bytes |
 | replay page | 500 messages |
@@ -383,7 +383,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 "<text>"}}`. The text never holds a token or a secret.
 
 | HTTP | Code | Cause |
-|---|---|---|
+| --- | --- | --- |
 | 400 | `bad_request` | malformed JSON, unknown or broker-only field, bad value |
 | 400 | `bad_channel` | bad channel name |
 | 401 | `unauthorized` | no token, bad token, revoked token |

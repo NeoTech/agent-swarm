@@ -1,4 +1,6 @@
 //! `coor lease` against the local mock broker: take, renew, release, list, the exit codes and the request forms; behaviour from NeoTech/agent-swarm#7 and docs/protocol.md (sections 7, 8 and 11).
+// Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
 
