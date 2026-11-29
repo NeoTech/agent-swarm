@@ -69,6 +69,9 @@ stay the same.
 - The broker sends every message of a channel to every reader of the channel.
   The `to` field selects what `coor monitor` prints. It is not access
   control. Thus a message must not hold a secret (Prime Directive).
+- `coor monitor` prints a message when `to` is `all`, its agent id or one of
+  its groups. It does not print a message that its own agent id sent.
+  `coor monitor --all` prints each message.
 
 ## 4. Message envelope
 
@@ -148,9 +151,16 @@ Example:
     new message.
   - A client frame is JSON text of at most 16384 bytes. A binary frame is
     refused.
-- **Cursor.** `coor monitor` keeps the last `seq` that it printed in
-  `~/.coor/cursor-<owner>-<repo>`. It writes the cursor after it prints the
-  line. After a restart or a reconnect it subscribes with `after` = cursor.
+- **Cursor.** `coor monitor` keeps the last `seq` that it handled in
+  `~/.coor/cursor-<owner>.<repo>` (the name in lower case; an owner name has
+  no `.`, so two channels never share a file). It writes the cursor after it
+  prints the line. After a restart or a reconnect it subscribes with `after`
+  = cursor.
+  - A first run has no cursor file. Then the monitor asks for `last_seq`
+    (a replay with `after=0&limit=1`) and starts after it: the old log is not
+    news for a new reader. `coor monitor --from <seq>` sets the position.
+  - The cursor also passes a message that the monitor does not print (a
+    message for a different address, section 3).
   - The delivery to a reader is "at least once": after a crash between the
     print and the cursor write, the reader can see the last line again. A
     reader drops a message whose `seq` is not larger than its cursor.
@@ -234,6 +244,10 @@ characters of `A-Z a-z 0-9 _ -`. `pr` is present only on the review lock.
   cannot give a double lease.
 - The broker does not write a heartbeat into the log. This keeps the log and
   the row writes small (Research 6/7).
+- On the WebSocket the broker can answer a heartbeat or a subscribe with a
+  JSON object that has no `seq`. A reader ignores it. An object
+  `{"error": {"code": ..., "message": ...}}` on the WebSocket has the meaning
+  of section 11.
 
 ## 9. The review lock
 

@@ -1,4 +1,4 @@
-//! Command-line parsing for the coor subcommands of NeoTech/agent-swarm#11 (Research 3/7); no third-party parser in the skeleton.
+//! Command-line parsing for the coor subcommands of NeoTech/agent-swarm#11 (Research 3/7); the options of monitor and send are in args.rs.
 
 use std::fmt;
 
@@ -9,8 +9,9 @@ pub enum Command {
     Help,
     /// `coor --version` or `coor version`.
     Version,
-    /// A subcommand that a later issue implements. Its arguments are kept.
-    Planned { name: Subcommand, args: Vec<String> },
+    /// A subcommand with its arguments. `main` runs monitor and send; a
+    /// later issue implements each other one.
+    Sub { name: Subcommand, args: Vec<String> },
 }
 
 /// The subcommands of the design, and the issue that implements each.
@@ -114,7 +115,7 @@ where
         "help" | "--help" | "-h" => Ok(Command::Help),
         "version" | "--version" | "-V" => Ok(Command::Version),
         word => match Subcommand::from_word(word) {
-            Some(name) => Ok(Command::Planned {
+            Some(name) => Ok(Command::Sub {
                 name,
                 args: args.collect(),
             }),
@@ -130,6 +131,7 @@ pub fn help_text() -> String {
         text.push_str(&format!("  {:<8} {}\n", sub.word(), sub.summary()));
     }
     text.push_str("  help     show this text\n  version  show the version\n");
+    text.push_str("\nRun 'coor monitor --help' or 'coor send --help' for the options.\n");
     text
 }
 
@@ -153,13 +155,13 @@ mod tests {
     fn subcommands_keep_their_args() {
         assert_eq!(
             parse(["send", "--to", "all", "hello"]),
-            Ok(Command::Planned {
+            Ok(Command::Sub {
                 name: Subcommand::Send,
                 args: vec!["--to".into(), "all".into(), "hello".into()],
             })
         );
         for sub in Subcommand::ALL {
-            assert!(matches!(parse([sub.word()]), Ok(Command::Planned { name, .. }) if name == sub));
+            assert!(matches!(parse([sub.word()]), Ok(Command::Sub { name, .. }) if name == sub));
             assert!(help_text().contains(sub.word()));
         }
     }
