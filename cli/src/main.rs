@@ -11,7 +11,7 @@ use coor::lease::LeaseOptions;
 use coor::lease_args::{self, LeaseAction};
 use coor::skill::{Installed, SkillAction};
 use coor::token_args::{self, TokenAction};
-use coor::{args, credentials, lease, monitor, send, settings, skill, token};
+use coor::{args, credentials, install, lease, monitor, send, settings, skill, token};
 
 /// Exit code for a subcommand that is not implemented yet.
 const EXIT_NOT_IMPLEMENTED: u8 = 3;
@@ -91,6 +91,17 @@ fn run_lease(words: &[String]) -> Result<ExitCode, CoorError> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn run_install(words: &[String]) -> Result<ExitCode, CoorError> {
+    let parsed = install::args::parse_install(words)?;
+    if parsed.help {
+        return Ok(show(install::args::INSTALL_USAGE));
+    }
+    let mut out = std::io::stdout().lock();
+    let mut diag = std::io::stderr();
+    install::run(&parsed, &env, &mut out, &mut diag)?;
+    Ok(ExitCode::SUCCESS)
+}
+
 fn run_token(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = token_args::parse_token(words)?;
     if parsed.action == TokenAction::Help {
@@ -119,15 +130,16 @@ fn main() -> ExitCode {
         Ok(Command::Help) => show(&command::help_text()),
         Ok(Command::Version) => show(&format!(
             "coor {} (protocol {})\n",
-            env!("CARGO_PKG_VERSION"),
+            coor::VERSION,
             coor::PROTOCOL_VERSION
         )),
         Ok(Command::Sub { name, args }) => match name {
             Subcommand::Monitor => finish(name, run_monitor(&args)),
             Subcommand::Send => finish(name, run_send(&args)),
             Subcommand::Lease => finish(name, run_lease(&args)),
-            Subcommand::Token => finish(name, run_token(&args)),
+            Subcommand::Install => finish(name, run_install(&args)),
             Subcommand::Skill => finish(name, run_skill(&args)),
+            Subcommand::Token => finish(name, run_token(&args)),
             _ => {
                 eprintln!(
                     "coor {}: not implemented yet (see {})",

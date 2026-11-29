@@ -9,15 +9,38 @@ import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, errorResponse, refusalResponse } f
 import { type Credential, holdsToken } from "./token_rules.js";
 import { tokenRoutes } from "./token_routes.js";
 import { parseReplayQuery, parseSendBody } from "./validate.js";
+import { BUILD_COMMIT, BUILD_VERSION } from "./version.js";
 
 export { Channel } from "./channel_object.js";
 
 /** COOR_DEV_AUTH and COOR_ADMIN_SECRET are in worker/src/auth.ts. */
 export interface Env extends AuthEnv {
   CHANNEL: DurableObjectNamespace;
+  /** The time of the install, set by `coor install` (docs/install.md). It is not a secret. */
+  COOR_DEPLOYED_AT?: string;
 }
 
 const CHANNEL_PREFIX = "/v1/channels/";
+
+/** The form of `COOR_DEPLOYED_AT`: an RFC 3339 UTC time with seconds. */
+const DEPLOYED_AT_FORM = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+
+/**
+ * The answer of `GET /health` (docs/protocol.md, section 1): the build of the
+ * Worker and the time of the install. It has no secret and no binding text
+ * other than the checked install time.
+ */
+function health(env: Env): Response {
+  const deployedAt = env.COOR_DEPLOYED_AT;
+  return Response.json({
+    ok: true,
+    service: "coor",
+    protocol: PROTOCOL_VERSION,
+    version: BUILD_VERSION,
+    commit: BUILD_COMMIT,
+    deployed_at: typeof deployedAt === "string" && DEPLOYED_AT_FORM.test(deployedAt) ? deployedAt : null,
+  });
+}
 
 /** The one refusal for a client text with the form of a token (decision 6.10). The answer does not repeat the text. */
 function tokenInText(): Response {
@@ -77,7 +100,7 @@ async function leases(request: Request, url: URL, stub: DurableObjectStub, chann
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/health") {
-    return Response.json({ ok: true, service: "coor", protocol: PROTOCOL_VERSION });
+    return health(env);
   }
   if (!url.pathname.startsWith(CHANNEL_PREFIX)) {
     return errorResponse(404, "not_found", "unknown route");

@@ -40,7 +40,15 @@ version 1.
   application/json`.
 - The Worker validates the channel name before it routes the request. One
   Durable Object holds each channel (section 2).
-- `GET /health` answers `{"ok": true, "service": "coor", "protocol": 1}`.
+- `GET /health` answers `{"ok": true, "service": "coor", "protocol": 1,
+  "version": "0.1.0-dev.41+0a1b2c3", "commit": "0a1b2c3", "deployed_at":
+  "2026-11-29T12:34:56Z"}` (#23).
+  - `version` is the rolling version of the Worker build, and `commit` is
+    the first 7 characters of its commit ID (`unknown` for a build with no
+    git data).
+  - `deployed_at` is the UTC time of the install, or `null` when the Worker
+    has no record of it.
+  - The answer has no secret. A client must permit new fields.
 
 ## 2. Channel names
 
