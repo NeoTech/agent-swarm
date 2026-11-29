@@ -50,7 +50,16 @@ test("a new token has the form, a random part and a SHA-256 hash", async () => {
 test("the token form is strict", () => {
   const good = fakeToken();
   assert.match(good, TOKEN_RE);
-  for (const bad of [good.slice(1), `${good}x`, good.replace("coor1", "coor2"), good.toUpperCase(), ` ${good}`, good.replace(".", ":"), "dev:agent", ""]) {
+  for (const bad of [
+    good.slice(1),
+    `${good}x`,
+    good.replace("coor1", "coor2"),
+    good.toUpperCase(),
+    ` ${good}`,
+    good.replace(".", ":"),
+    "dev:agent",
+    "",
+  ]) {
     assert.doesNotMatch(bad, TOKEN_RE, bad.length ? "variant" : "empty");
   }
   assert.ok(holdsToken(`see ${good} here`));
@@ -73,7 +82,9 @@ test("the default limits follow the role", () => {
 test("the issue request is validated", () => {
   const ok = parseIssueBody('{"agent":"m5-worker-2","role":"worker"}');
   assert.deepEqual(ok.value, { agent: "m5-worker-2", role: "worker", ttl_days: 90, limits: defaultLimits("worker") });
-  const set = parseIssueBody('{"agent":"a","role":"sender","ttl_days":1,"limits":{"messages_per_minute":3,"streams":1}}');
+  const set = parseIssueBody(
+    '{"agent":"a","role":"sender","ttl_days":1,"limits":{"messages_per_minute":3,"streams":1}}',
+  );
   assert.equal(set.value.ttl_days, 1);
   assert.deepEqual(set.value.limits, { ...defaultLimits("sender"), messages_per_minute: 3, streams: 1 });
   // The checked value passes the check again: the channel object checks what the Worker sent.
@@ -122,13 +133,34 @@ test("least privilege: a token with no named role is a reader", () => {
 });
 
 test("a reason is one short line with no token", () => {
-  for (const good of ["x", "the worker session ended", "a".repeat(200), "naïve 理由"]) assert.equal(isReason(good), true, good);
-  for (const bad of ["", "   ", "a".repeat(201), "two\nlines", "tab\there", "nul\u0000", "\ud800", 7, null, undefined, `see ${fakeToken()}`]) {
+  for (const good of ["x", "the worker session ended", "a".repeat(200), "naïve 理由"])
+    assert.equal(isReason(good), true, good);
+  for (const bad of [
+    "",
+    "   ",
+    "a".repeat(201),
+    "two\nlines",
+    "tab\there",
+    "nul\u0000",
+    "\ud800",
+    7,
+    null,
+    undefined,
+    `see ${fakeToken()}`,
+  ]) {
     assert.equal(isReason(bad), false, String(bad));
   }
-  assert.deepEqual(parseRevokeBody('{"all":true,"reason":"the channel leaked"}').value, { all: true, reason: "the channel leaked" });
+  assert.deepEqual(parseRevokeBody('{"all":true,"reason":"the channel leaked"}').value, {
+    all: true,
+    reason: "the channel leaked",
+  });
   assert.deepEqual(parseRevokeBody('{"reason":"first","agent":"a"}').value, { agent: "a", reason: "first" });
-  for (const bad of ['{"reason":"no target"}', '{"all":true,"reason":""}', '{"all":true,"reason":7}', `{"agent":"a","reason":"${fakeToken()}"}`]) {
+  for (const bad of [
+    '{"reason":"no target"}',
+    '{"all":true,"reason":""}',
+    '{"all":true,"reason":7}',
+    `{"agent":"a","reason":"${fakeToken()}"}`,
+  ]) {
     assert.equal(parseRevokeBody(bad).ok, false, bad);
   }
 });
@@ -145,17 +177,45 @@ test("the revoke request has exactly one target", () => {
   assert.deepEqual(parseRevokeBody('{"token_id":"0123456789abcdef"}').value, { token_id: "0123456789abcdef" });
   assert.deepEqual(parseRevokeBody('{"agent":"m5-worker-2"}').value, { agent: "m5-worker-2" });
   assert.deepEqual(parseRevokeBody('{"all":true}').value, { all: true });
-  for (const bad of ["{}", '{"all":false}', '{"all":"yes"}', '{"token_id":"xyz"}', '{"agent":"A B"}', '{"agent":"a","all":true}', '{"other":1}', "null", "x"]) {
+  for (const bad of [
+    "{}",
+    '{"all":false}',
+    '{"all":"yes"}',
+    '{"token_id":"xyz"}',
+    '{"agent":"A B"}',
+    '{"agent":"a","all":true}',
+    '{"other":1}',
+    "null",
+    "x",
+  ]) {
     assert.equal(parseRevokeBody(bad).ok, false, bad);
   }
 });
 
 test("the channel object accepts only a credential of a known form", () => {
   const hash = "a".repeat(64);
-  assert.deepEqual(decodeCredential(JSON.stringify({ kind: "token", id: "0123456789abcdef", hash })), { kind: "token", id: "0123456789abcdef", hash });
-  assert.deepEqual(decodeCredential('{"kind":"dev","agent":"a","role":"admin"}'), { kind: "dev", agent: "a", role: "admin" });
+  assert.deepEqual(decodeCredential(JSON.stringify({ kind: "token", id: "0123456789abcdef", hash })), {
+    kind: "token",
+    id: "0123456789abcdef",
+    hash,
+  });
+  assert.deepEqual(decodeCredential('{"kind":"dev","agent":"a","role":"admin"}'), {
+    kind: "dev",
+    agent: "a",
+    role: "admin",
+  });
   assert.deepEqual(decodeCredential('{"kind":"secret"}'), { kind: "secret" });
-  for (const bad of [null, "", "x", "null", "[]", '{"kind":"token","id":"short","hash":"x"}', '{"kind":"dev","agent":"all","role":"admin"}', '{"kind":"dev","agent":"a","role":"root"}', '{"kind":"other"}']) {
+  for (const bad of [
+    null,
+    "",
+    "x",
+    "null",
+    "[]",
+    '{"kind":"token","id":"short","hash":"x"}',
+    '{"kind":"dev","agent":"all","role":"admin"}',
+    '{"kind":"dev","agent":"a","role":"root"}',
+    '{"kind":"other"}',
+  ]) {
     assert.equal(decodeCredential(bad), null, String(bad));
   }
 });

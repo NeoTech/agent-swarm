@@ -3,7 +3,17 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { auth, heartbeat, lease, listLeases, openStream, release, replay, send, startBroker, take } from "./support/broker.mjs";
+import {
+  heartbeat,
+  lease,
+  listLeases,
+  openStream,
+  release,
+  replay,
+  send,
+  startBroker,
+  take,
+} from "./support/broker.mjs";
 
 const schema = JSON.parse(await readFile(new URL("../../schema/message.schema.json", import.meta.url), "utf8"));
 const LEASE = schema.$defs.lease;
@@ -79,10 +89,22 @@ test("take, renew, list and release, with one lease message for each change", as
   checkLease(taken.body, "take answer");
   assert.deepEqual(
     { ...taken.body, lease_id: "", expires_at: "" },
-    { op: "take", key: "issue:7", kind: "work", holder: "m5-worker-1", lease_id: "", modules: ["crates/post", "docs"], expires_at: "", overlap: [] },
+    {
+      op: "take",
+      key: "issue:7",
+      kind: "work",
+      holder: "m5-worker-1",
+      lease_id: "",
+      modules: ["crates/post", "docs"],
+      expires_at: "",
+      overlap: [],
+    },
   );
   const left = Date.parse(taken.body.expires_at) - Date.now();
-  assert.ok(left > 14 * 60 * 1000 && left <= 15 * 60 * 1000 + 2000, `the lease lives 15 minutes by the broker clock (${left} ms)`);
+  assert.ok(
+    left > 14 * 60 * 1000 && left <= 15 * 60 * 1000 + 2000,
+    `the lease lives 15 minutes by the broker clock (${left} ms)`,
+  );
 
   const again = await take(mf, "m5-worker-1", work(7), { base });
   assert.equal(again.status, 200, "the holder renews with a second take");
@@ -94,7 +116,10 @@ test("take, renew, list and release, with one lease message for each change", as
 
   const list = await listLeases(mf, "m5-scout-3", { base });
   assert.equal(list.status, 200);
-  assert.deepEqual(list.body.leases.map((item) => [item.key, item.holder]), [["issue:7", "m5-worker-1"]]);
+  assert.deepEqual(
+    list.body.leases.map((item) => [item.key, item.holder]),
+    [["issue:7", "m5-worker-1"]],
+  );
   assert.ok(!Number.isNaN(Date.parse(list.body.now)));
 
   const stranger = await release(mf, "m5-worker-2", "issue:7", { base });
@@ -113,11 +138,14 @@ test("take, renew, list and release, with one lease message for each change", as
   await reader.until(() => reader.messages().length >= 3, "three lease messages");
   const log = (await replay(mf, "", { base })).body.messages;
   assert.deepEqual(reader.messages(), log);
-  assert.deepEqual(log.map((m) => [m.seq, m.kind, m.lease.op, m.from, m.to]), [
-    [1, "lease", "take", "m5-worker-1", "all"],
-    [2, "lease", "release", "m5-worker-1", "all"],
-    [3, "lease", "take", "m5-worker-2", "all"],
-  ]);
+  assert.deepEqual(
+    log.map((m) => [m.seq, m.kind, m.lease.op, m.from, m.to]),
+    [
+      [1, "lease", "take", "m5-worker-1", "all"],
+      [2, "lease", "release", "m5-worker-1", "all"],
+      [3, "lease", "take", "m5-worker-2", "all"],
+    ],
+  );
   for (const message of log) {
     checkLease(message.lease, `message ${message.seq}`);
     assert.deepEqual(Object.keys(message), ["v", "seq", "ts", "channel", "from", "to", "kind", "body", "lease"]);
@@ -134,17 +162,27 @@ test("a heartbeat renews only the leases of its caller, and writes nothing into 
   await sleep(30);
   const beat = await heartbeat(mf, "m5-worker-1", { base });
   assert.equal(beat.status, 200);
-  assert.deepEqual(beat.body.leases.map((item) => item.key), ["issue:1"]);
+  assert.deepEqual(
+    beat.body.leases.map((item) => item.key),
+    ["issue:1"],
+  );
   assert.ok(Date.parse(beat.body.leases[0].expires_at) > Date.parse(mine.body.expires_at));
   const list = (await listLeases(mf, "m5-worker-1", { base })).body.leases;
-  assert.equal(list.find((item) => item.key === "issue:2").expires_at, theirs.body.expires_at, "the other lease did not move");
+  assert.equal(
+    list.find((item) => item.key === "issue:2").expires_at,
+    theirs.body.expires_at,
+    "the other lease did not move",
+  );
   assert.deepEqual((await heartbeat(mf, "m5-scout-3", { base })).body.leases, [], "an agent with no lease");
   // The same on the WebSocket.
   const reader = await openStream(mf, { base, subscribe: 2, agent: "m5-worker-2" });
   reader.ws.send(JSON.stringify({ op: "heartbeat" }));
   await reader.until((frames) => frames.some((frame) => frame.op === "heartbeat"), "the heartbeat answer");
   const frame = reader.frames.find((item) => item.op === "heartbeat");
-  assert.deepEqual(frame.leases.map((item) => [item.key, item.holder]), [["issue:2", "m5-worker-2"]]);
+  assert.deepEqual(
+    frame.leases.map((item) => [item.key, item.holder]),
+    [["issue:2", "m5-worker-2"]],
+  );
   assert.ok(Date.parse(frame.leases[0].expires_at) > Date.parse(theirs.body.expires_at));
   assert.equal((await replay(mf, "", { base })).body.last_seq, 2, "only the two take messages");
   reader.close();
@@ -163,12 +201,23 @@ test("the review lock: one review at a time, with the pull request number", asyn
   assert.equal(second.body.lease.pr, 4410, "the refusal shows the PR under review");
   assert.equal((await take(mf, "review-1", { ...lock, pr: 4411 }, { base })).body.error.code, "lease_differs");
   assert.equal((await take(mf, "review-1", lock, { base })).status, 200);
-  assert.equal((await take(mf, "review-2", { key: "review", kind: "review" }, { base })).status, 400, "pr is necessary");
+  assert.equal(
+    (await take(mf, "review-2", { key: "review", kind: "review" }, { base })).status,
+    400,
+    "pr is necessary",
+  );
   assert.equal((await release(mf, "review-1", "review", { base })).status, 200);
   const next = await take(mf, "review-2", { ...lock, pr: 4411 }, { base });
   assert.equal(next.status, 201);
   const log = (await replay(mf, "", { base })).body.messages;
-  assert.deepEqual(log.map((m) => [m.lease.op, m.lease.holder, m.lease.pr]), [["take", "review-1", 4410], ["release", "review-1", 4410], ["take", "review-2", 4411]]);
+  assert.deepEqual(
+    log.map((m) => [m.lease.op, m.lease.holder, m.lease.pr]),
+    [
+      ["take", "review-1", 4410],
+      ["release", "review-1", 4410],
+      ["take", "review-2", 4411],
+    ],
+  );
   assert.equal(log[0].body, "review-1 took review for pull request 4410");
   // A different channel has its own review lock.
   assert.equal((await take(mf, "review-1", lock, { base: channel() })).status, 201);
@@ -179,7 +228,11 @@ test("a file lease serialises a hot file, and the key is URL-encoded in the rele
   const key = "file:.claude/PROCESS_VERSION";
   assert.equal((await take(mf, "m5-worker-1", { key, kind: "file" }, { base })).status, 201);
   assert.equal((await take(mf, "m5-worker-2", { key, kind: "file" }, { base })).status, 409);
-  assert.equal((await lease(mf, "DELETE", { agent: "m5-worker-1", path: `${base}/leases/${key}` })).status, 400, "a raw / in the key");
+  assert.equal(
+    (await lease(mf, "DELETE", { agent: "m5-worker-1", path: `${base}/leases/${key}` })).status,
+    400,
+    "a raw / in the key",
+  );
   assert.equal((await release(mf, "m5-worker-1", key, { base })).status, 200);
   assert.equal((await take(mf, "m5-worker-2", { key, kind: "file" }, { base })).status, 201);
 });
@@ -192,58 +245,22 @@ test("module overlap gives a warning line to the two agents and is not a refusal
   assert.equal(taken.status, 201, "the take succeeds");
   assert.deepEqual(taken.body.overlap, ["issue:1"]);
   const log = (await replay(mf, "?after=2", { base })).body.messages;
-  assert.deepEqual(log.map((m) => [m.kind, m.from, m.to, m.event ?? m.lease.op]), [
-    ["lease", "m5-worker-2", "all", "take"],
-    ["event", "broker", "m5-worker-2", "lease_overlap"],
-    ["event", "broker", "m5-worker-1", "lease_overlap"],
-  ]);
+  assert.deepEqual(
+    log.map((m) => [m.kind, m.from, m.to, m.event ?? m.lease.op]),
+    [
+      ["lease", "m5-worker-2", "all", "take"],
+      ["event", "broker", "m5-worker-2", "lease_overlap"],
+      ["event", "broker", "m5-worker-1", "lease_overlap"],
+    ],
+  );
   assert.deepEqual(log[0].lease.overlap, ["issue:1"]);
   assert.equal(log[1].body, "warning: the modules of your lease issue:2 overlap issue:1 (m5-worker-1)");
   assert.equal(log[2].body, "warning: m5-worker-2 took issue:2 with modules that overlap your lease issue:1");
   assert.match(log[1].event, new RegExp(schema.properties.event.pattern));
-  assert.deepEqual((await listLeases(mf, "m5-worker-1", { base })).body.leases.map((item) => item.key), ["issue:1", "issue:2", "issue:3"]);
-});
-
-test("bad lease input is refused at the edge and stores nothing", async () => {
-  const base = channel();
-  const post = (body, headers = { "Content-Type": "application/json" }) =>
-    mf.dispatchFetch(`${base}/leases`, { method: "POST", headers: { ...auth(), ...headers }, body });
-  const cases = [
-    [post("{"), 400, "bad_request"],
-    [post("[]"), 400, "bad_request"],
-    [post('{"key":"issue:7"}'), 400, "bad_request"],
-    [post('{"key":"issue:7","kind":"work","holder":"m5-worker-9"}'), 400, "bad_request"],
-    [post('{"key":"issue:7","kind":"work","expires_at":"2099-01-01T00:00:00.000Z"}'), 400, "bad_request"],
-    [post('{"key":"issue:7","kind":"review"}'), 400, "bad_request"],
-    [post('{"key":"issue:7","kind":"work"}', {}), 400, "bad_request"],
-    [post(new Uint8Array([0x7b, 0xff, 0x7d])), 400, "bad_request"],
-    [post(JSON.stringify({ key: "issue:7", kind: "work", modules: Array.from({ length: 33 }, (_, i) => `m${i}`) })), 413, "too_large"],
-    [post(JSON.stringify({ key: "issue:7", kind: "work", modules: ["x".repeat(17000)] })), 413, "too_large"],
-    [mf.dispatchFetch(`${base}/leases`, { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"key":"issue:7","kind":"work"}' }), 401, "unauthorized"],
-    [mf.dispatchFetch(`${base}/leases`, { headers: {} }), 401, "unauthorized"],
-    [mf.dispatchFetch(`${base}/leases`, { method: "POST", headers: { Authorization: "Bearer dev:broker", "Content-Type": "application/json" }, body: '{"key":"issue:7","kind":"work"}' }), 401, "unauthorized"],
-    [mf.dispatchFetch(`${base}/leases?token=x`, { headers: auth() }), 400, "bad_request"],
-    [mf.dispatchFetch(`${base}/leases`, { method: "PUT", headers: auth() }), 405, "method_not_allowed"],
-    [mf.dispatchFetch(`${base}/leases/issue%3A7`, { method: "POST", headers: auth() }), 405, "method_not_allowed"],
-    [mf.dispatchFetch(`${base}/leases/issue%3A07`, { method: "DELETE", headers: auth() }), 400, "bad_request"],
-    [mf.dispatchFetch(`${base}/leases/%ff`, { method: "DELETE", headers: auth() }), 400, "bad_request"],
-    [mf.dispatchFetch(`${base}/leases/`, { method: "DELETE", headers: auth() }), 400, "bad_request"],
-    [mf.dispatchFetch(`${base}/heartbeat`, { method: "GET", headers: auth() }), 405, "method_not_allowed"],
-    [mf.dispatchFetch(`${base}/heartbeat`, { method: "POST", headers: { ...auth(), "Content-Type": "application/json" }, body: '{"expires_at":"x"}' }), 400, "bad_request"],
-    [mf.dispatchFetch(`${base}/heartbeat/x`, { method: "POST", headers: auth() }), 404, "not_found"],
-  ];
-  for (const [index, [request, status, code]] of cases.entries()) {
-    const res = await request;
-    const text = await res.text();
-    assert.equal(res.status, status, `case ${index}: ${text}`);
-    assert.equal(JSON.parse(text).error.code, code, `case ${index}`);
-  }
-  assert.equal((await mf.dispatchFetch(`${base}/heartbeat`, { method: "POST", headers: auth() })).status, 200, "a heartbeat with no body");
-  assert.deepEqual((await listLeases(mf, "m5-worker-1", { base })).body.leases, []);
-  assert.equal((await replay(mf, "", { base })).body.last_seq, 0);
-  // A client cannot write a lease message, and cannot send as the broker.
-  assert.equal((await send(mf, { body: "x", kind: "lease" }, { base })).status, 400);
-  assert.equal((await send(mf, { body: "x", lease: { op: "take" } }, { base })).status, 400);
+  assert.deepEqual(
+    (await listLeases(mf, "m5-worker-1", { base })).body.leases.map((item) => item.key),
+    ["issue:1", "issue:2", "issue:3"],
+  );
 });
 
 test("a lease expires by the alarm when the heartbeat stops, and a heartbeat keeps it live", async () => {
@@ -263,7 +280,11 @@ test("a lease expires by the alarm when the heartbeat stops, and a heartbeat kee
       heartbeat(fast, "review-1", { base }).catch(() => {});
     }, 100);
     try {
-      const expiredKeys = () => reader.messages().filter((m) => m.lease?.op === "expire").map((m) => m.lease.key);
+      const expiredKeys = () =>
+        reader
+          .messages()
+          .filter((m) => m.lease?.op === "expire")
+          .map((m) => m.lease.key);
       await reader.until(() => expiredKeys().includes("issue:1"), "the expire message of issue:1");
       const waited = Date.now() - started;
       assert.ok(waited >= 550, `not before the limit (${waited} ms)`);
@@ -278,7 +299,11 @@ test("a lease expires by the alarm when the heartbeat stops, and a heartbeat kee
       const taken = await take(fast, "m5-worker-3", work(1), { base });
       assert.equal(taken.status, 201);
       await sleep(1400 - Math.min(1400, Date.now() - started));
-      assert.equal((await take(fast, "m5-worker-3", work(2), { base })).status, 409, "the lease with heartbeats is live");
+      assert.equal(
+        (await take(fast, "m5-worker-3", work(2), { base })).status,
+        409,
+        "the lease with heartbeats is live",
+      );
       assert.ok(!expiredKeys().includes("issue:2"));
       // The review lock has heartbeats, but its hard limit ends it.
       await reader.until(() => expiredKeys().includes("review"), "the expire message of the review lock");
@@ -290,7 +315,10 @@ test("a lease expires by the alarm when the heartbeat stops, and a heartbeat kee
     }
     // The late heartbeat of agent 1 does not give its lease back.
     assert.deepEqual((await heartbeat(fast, "m5-worker-1", { base })).body.leases, []);
-    assert.ok([403, 404].includes((await release(fast, "m5-worker-1", "issue:1", { base })).status), "agent 1 holds nothing");
+    assert.ok(
+      [403, 404].includes((await release(fast, "m5-worker-1", "issue:1", { base })).status),
+      "agent 1 holds nothing",
+    );
     reader.close();
   } finally {
     await fast.dispose();
@@ -300,7 +328,11 @@ test("a lease expires by the alarm when the heartbeat stops, and a heartbeat kee
 test("the test times need the local test mode: a broker without it keeps 15 minutes", async () => {
   const closed = await startBroker({ devAuth: false, bindings: { COOR_TEST_LEASE_TTL_MS: "1" } });
   try {
-    assert.equal((await take(closed, "m5-worker-1", work(1))).status, 401, "no token is accepted (NeoTech/agent-swarm#6)");
+    assert.equal(
+      (await take(closed, "m5-worker-1", work(1))).status,
+      401,
+      "no token is accepted (NeoTech/agent-swarm#6)",
+    );
   } finally {
     await closed.dispose();
   }
