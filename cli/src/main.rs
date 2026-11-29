@@ -7,7 +7,8 @@ use coor::command::{self, Command, Subcommand};
 use coor::error::{CoorError, EXIT_USAGE};
 use coor::monitor::MonitorOptions;
 use coor::send::SendOptions;
-use coor::{args, credentials, monitor, send, settings};
+use coor::skill::{Installed, SkillAction};
+use coor::{args, credentials, monitor, send, settings, skill};
 
 /// Exit code for a subcommand that is not implemented yet.
 const EXIT_NOT_IMPLEMENTED: u8 = 3;
@@ -59,6 +60,21 @@ fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn run_skill(words: &[String]) -> Result<ExitCode, CoorError> {
+    match skill::parse(words)? {
+        SkillAction::Help => Ok(show(skill::SKILL_USAGE)),
+        SkillAction::Show => Ok(show(skill::SKILL_TEXT)),
+        SkillAction::Install { folder, force } => {
+            let line = match skill::install(&folder, force)? {
+                Installed::Written(path) => format!("wrote {}\n", path.display()),
+                Installed::Replaced(path) => format!("replaced {}\n", path.display()),
+                Installed::Unchanged(path) => format!("{} is up to date\n", path.display()),
+            };
+            Ok(show(&line))
+        }
+    }
+}
+
 /// Run a subcommand and turn its error into one stderr line and an exit code.
 fn finish(name: Subcommand, result: Result<ExitCode, CoorError>) -> ExitCode {
     match result {
@@ -81,6 +97,7 @@ fn main() -> ExitCode {
         Ok(Command::Sub { name, args }) => match name {
             Subcommand::Monitor => finish(name, run_monitor(&args)),
             Subcommand::Send => finish(name, run_send(&args)),
+            Subcommand::Skill => finish(name, run_skill(&args)),
             _ => {
                 eprintln!(
                     "coor {}: not implemented yet (see {})",
