@@ -1,4 +1,6 @@
 //! `coor next` against the local mock broker and a fake GitHub issue list: the Pick order, skip of leased and claimed issues, lane limits, the race of agents, the retry key and the failure paths; behaviour from NeoTech/agent-swarm#9 and docs/protocol.md (section 13).
+// Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
 

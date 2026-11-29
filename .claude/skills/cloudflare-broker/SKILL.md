@@ -33,8 +33,8 @@ cargo clippy -p coor --all-targets -- -D warnings
 
 Deploy only when the issue says so and the maintainer named the account (#4). Never deploy from an agent session to the maintainer's production account without an `ASK:` answer.
 
-- `coor install` calls the Cloudflare REST API with an API token the user supplies. The token goes into `~/.coor/credentials` or a Worker secret. It never goes into a log, an issue or a PR.
-- The upload of a Durable Object Worker through the REST API without `wrangler` is not tested yet. Prove it against a throwaway account first and record the result on issue #4.
+- `coor install` calls the Cloudflare REST API with an API token the user supplies. The token is read only from `~/.coor/cloudflare.json` (file mode 0600), never from a command line. It never goes into a log, an issue or a PR. The steps are in `docs/install.md`.
+- The upload of a Durable Object Worker through the REST API without `wrangler` is tested against a local mock only. Prove it against a throwaway account first (the assumptions are in `docs/decisions/4-install.md`, section 4.9) and record the result on issue #4.
 - Use a separate throwaway Worker name and channel for each test run. Delete them at the end.
 
 ## Never

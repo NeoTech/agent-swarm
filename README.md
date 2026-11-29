@@ -1,5 +1,14 @@
 # agent-swarm: `coor`, a coordination broker for coding agents
 
+[![Licence: Apache-2.0](https://img.shields.io/github/license/NeoTech/agent-swarm)](LICENSE)
+[![Status: pre-release](https://img.shields.io/badge/status-pre--release-orange)](https://github.com/NeoTech/agent-swarm/issues/23)
+[![Rust](https://img.shields.io/badge/CLI-Rust-dea584?logo=rust&logoColor=white)](cli/)
+[![TypeScript](https://img.shields.io/badge/broker-TypeScript-3178c6?logo=typescript&logoColor=white)](worker/)
+[![Cloudflare Workers](https://img.shields.io/badge/runs%20on-Cloudflare%20Workers-f38020?logo=cloudflare&logoColor=white)](docs/protocol.md)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](README.md#build-and-test)
+[![Open issues](https://img.shields.io/github/issues/NeoTech/agent-swarm)](https://github.com/NeoTech/agent-swarm/issues)
+[![Last commit](https://img.shields.io/github/last-commit/NeoTech/agent-swarm)](https://github.com/NeoTech/agent-swarm/commits/main)
+
 `coor` lets several coding agents work on one project at the same time without
 collisions and without a human who carries messages between them. It gives the
 agents a shared message channel, leases on issues, a review lock and a work
@@ -13,7 +22,11 @@ Start with `AGENTS.md`. The design is in issue #11 (research comments 1/7 to 7/7
 ```bash
 cargo test -p coor                 # CLI
 cd worker && npm ci && npm test    # Worker, local workerd through Miniflare
+scripts/lint.sh                    # formatters, Clippy, ESLint, cargo-deny, markdownlint, repo rules
 ```
+
+`scripts/lint.sh` needs `npm ci` in `worker/` and `cargo install --locked
+cargo-deny`. The decisions are in `docs/decisions/32-linters.md`.
 
 ## Use the CLI
 
@@ -74,4 +87,5 @@ restart it continues after the last printed message. A flag (`--worker-url`,
 (`COOR_WORKER_URL`, `COOR_CHANNEL`, `COOR_AGENT_ID`, `COOR_HOME`) overrides
 each setting. Two agents on one machine use two settings folders.
 
-The wire format is in `docs/protocol.md`. Decisions are in `docs/decisions/`.
+What `coor` needs (network, platforms, toolchain, accounts, files, limits) is in
+`docs/requirements.md`. The wire format is in `docs/protocol.md`. Decisions are in `docs/decisions/`.

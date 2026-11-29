@@ -42,6 +42,13 @@ pub enum CoorError {
     /// `coor send` got no answer that confirms the message. The broker can
     /// have it in the log. A send with the same `nonce` makes no duplicate.
     Unconfirmed { nonce: String, cause: String },
+    /// The Cloudflare API refused a call of `coor install`. `code` is the
+    /// first error code of the answer (0 when the answer has none).
+    Cloudflare {
+        status: u16,
+        code: u64,
+        message: String,
+    },
 }
 
 impl CoorError {
@@ -63,6 +70,7 @@ impl CoorError {
                 *status == 429 || (*status >= 500 && *status != 501)
             }
             CoorError::Unconfirmed { .. } => true,
+            CoorError::Cloudflare { status, .. } => *status == 429 || *status >= 500,
             CoorError::Usage(_) | CoorError::Config(_) | CoorError::Io(_) | CoorError::Version(_) | CoorError::NotHolder(_) | CoorError::NoWork(_) => false,
         }
     }
@@ -78,6 +86,11 @@ impl fmt::Display for CoorError {
                 "the broker did not confirm the message, and it can be in the log; \
                  to send it again with no duplicate, add --nonce {nonce}; cause: {cause}"
             ),
+            CoorError::Cloudflare {
+                status,
+                code,
+                message,
+            } => format!("the Cloudflare API refused the call: HTTP {status}, code {code}: {message}"),
             CoorError::Transport(m) => format!("connection failed: {m}"),
             CoorError::Protocol(m) => format!("bad broker data: {m}"),
             CoorError::Refused {

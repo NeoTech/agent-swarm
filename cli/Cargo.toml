@@ -1,6 +1,6 @@
 [package]
 name = "coor"
-version = "0.0.0"
+version = "0.1.0"
 description = "Coordination broker client for concurrent coding agents"
 edition.workspace = true
 license.workspace = true
@@ -22,3 +22,6 @@ toml = { version = "1", default-features = false, features = ["parse", "serde"] 
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 webpki-roots = "1"
+
+[lints]
+workspace = true

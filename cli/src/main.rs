@@ -13,7 +13,8 @@ use coor::issue_source::{Source, ENV_GH};
 use coor::next::NextOptions;
 use coor::pick::Filter;
 use coor::pick_rules::PickRules;
-use coor::{args, credentials, lease, monitor, next, next_args, send, settings};
+use coor::skill::{Installed, SkillAction};
+use coor::{args, credentials, install, lease, monitor, next, next_args, send, settings, skill};
 
 /// Exit code for a subcommand that is not implemented yet.
 const EXIT_NOT_IMPLEMENTED: u8 = 3;
@@ -63,6 +64,21 @@ fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
     let mut out = std::io::stdout().lock();
     send::run(&settings, &token, &options, &mut out)?;
     Ok(ExitCode::SUCCESS)
+}
+
+fn run_skill(words: &[String]) -> Result<ExitCode, CoorError> {
+    match skill::parse(words)? {
+        SkillAction::Help => Ok(show(skill::SKILL_USAGE)),
+        SkillAction::Show => Ok(show(&skill::skill_text())),
+        SkillAction::Install { folder, force } => {
+            let line = match skill::install(&folder, force)? {
+                Installed::Written(path) => format!("wrote {}\n", path.display()),
+                Installed::Replaced(path) => format!("replaced {}\n", path.display()),
+                Installed::Unchanged(path) => format!("{} is up to date\n", path.display()),
+            };
+            Ok(show(&line))
+        }
+    }
 }
 
 fn run_lease(words: &[String]) -> Result<ExitCode, CoorError> {
@@ -116,6 +132,17 @@ fn run_next(words: &[String]) -> Result<ExitCode, CoorError> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn run_install(words: &[String]) -> Result<ExitCode, CoorError> {
+    let parsed = install::args::parse_install(words)?;
+    if parsed.help {
+        return Ok(show(install::args::INSTALL_USAGE));
+    }
+    let mut out = std::io::stdout().lock();
+    let mut diag = std::io::stderr();
+    install::run(&parsed, &env, &mut out, &mut diag)?;
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Run a subcommand and turn its error into one stderr line and an exit code.
 fn finish(name: Subcommand, result: Result<ExitCode, CoorError>) -> ExitCode {
     match result {
@@ -132,7 +159,7 @@ fn main() -> ExitCode {
         Ok(Command::Help) => show(&command::help_text()),
         Ok(Command::Version) => show(&format!(
             "coor {} (protocol {})\n",
-            env!("CARGO_PKG_VERSION"),
+            coor::VERSION,
             coor::PROTOCOL_VERSION
         )),
         Ok(Command::Sub { name, args }) => match name {
@@ -140,6 +167,8 @@ fn main() -> ExitCode {
             Subcommand::Send => finish(name, run_send(&args)),
             Subcommand::Lease => finish(name, run_lease(&args)),
             Subcommand::Next => finish(name, run_next(&args)),
+            Subcommand::Install => finish(name, run_install(&args)),
+            Subcommand::Skill => finish(name, run_skill(&args)),
             _ => {
                 eprintln!(
                     "coor {}: not implemented yet (see {})",

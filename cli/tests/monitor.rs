@@ -1,4 +1,6 @@
 //! The `coor monitor` binary against the local mock broker: `--once`, the cursor file and a restart; behaviour from NeoTech/agent-swarm#3 and docs/protocol.md (section 5).
+// Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
 

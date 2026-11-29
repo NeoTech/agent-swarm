@@ -1,4 +1,6 @@
 //! `coor next` and the three signs of a live contributor claim, against a fake GitHub CLI: an old claim comment with an open pull request or a new branch commit holds the issue; rule of NeoTech/Camcraft AGENTS.md "A claim must be live" (the finding of the review of NeoTech/agent-swarm#38).
+// Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 // The fake GitHub CLI is a shell script: the tests that use it run on Unix only.
 #![cfg_attr(not(unix), allow(unused_imports, dead_code))]
