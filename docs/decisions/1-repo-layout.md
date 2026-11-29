@@ -85,11 +85,27 @@ The maintainer can overrule each entry.
 - **Dropped**: a CI workflow with a trigger; a `workflow_dispatch` workflow
   (the maintainer chooses the runner and the release flow).
 
-## 1.7 No licence file
+## 1.7 Licence: Apache-2.0
 
-- **Status**: proposed.
-- **Chosen**: no `LICENSE` file and no `license` field in `Cargo.toml` or
-  `package.json`. The npm package is `private`, the crate has
-  `publish = false`.
-- **Why**: the licence is the maintainer's decision.
-- **Dropped**: a licence chosen by an agent.
+- **Status**: accepted (issue #17).
+- **Chosen**: the manifests state `Apache-2.0`: `license` in
+  `[workspace.package]` of `Cargo.toml` with `license.workspace = true` in
+  `cli/Cargo.toml`, and `"license"` in `worker/package.json`. The `LICENSE`
+  and `NOTICE` files come with the PR of #17, not with this PR.
+- **Why**: issue #17 records the maintainer's request: the same licence as
+  NeoTech/Camcraft.
+- **Dropped**: no `license` field (the first text of this record, before
+  #17); a licence chosen by an agent.
+
+## 1.8 Merge waits for the maintainer
+
+- **Status**: proposed - waits for the maintainer.
+- **Chosen**: this PR stays a draft and must not merge before the maintainer
+  answers the tool and repository name (#1) and the transport (#2). The code
+  stays on the recommended options (1.1, 1.2 and the transport record in
+  `1-protocol-v1.md`).
+- **Why**: `AGENTS.md` ("Autonomous Work Law") lists the two decisions as
+  the maintainer's. A draft with `Refs #1` lets the later issues build on
+  one text, but it is not an answer.
+- **Dropped**: a wait with no code (the stacked work of #2, #3 and #7 has no
+  base).
