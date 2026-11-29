@@ -19,7 +19,7 @@ Status of the parts (read this first):
 ### What the CLI connects to
 
 | Item | Fact | Source |
-|---|---|---|
+| --- | --- | --- |
 | Direction | Outbound only. The CLI opens each connection. An agent machine needs no inbound port. | `cli/src/http.rs`, `cli/src/stream.rs` |
 | Address | One `worker_url`. The scheme is `https://`. | `cli/src/endpoint.rs` |
 | Port | 443, unless `worker_url` has a port (`https://host:8443`). | `cli/src/endpoint.rs` |
@@ -71,7 +71,7 @@ it at this commit.
 ## 2. Platforms
 
 | Platform | State |
-|---|---|
+| --- | --- |
 | macOS arm64 | The CLI is built and tested here by the maintainer's agents. |
 | Linux x86_64, Linux arm64 | The code has no platform-specific part except the file mode check (Unix). Not tested by an agent at this commit. |
 | Windows x86_64 | The code has a Windows branch for the file mode check (below). Not tested by an agent at this commit. |
@@ -98,7 +98,7 @@ published. A user builds `coor` from the source (section 3).
 ## 3. Toolchain to build
 
 | Item | Fact | Source |
-|---|---|---|
+| --- | --- | --- |
 | Rust edition | 2021 | `Cargo.toml` |
 | Minimum Rust version | 1.89, set as `rust-version` in `cli/Cargo.toml`. Cause: `std::fs::File::try_lock` is stable from 1.89. | `cli/Cargo.toml` |
 | Rust version tested | The latest check of this file used `rustc 1.100.1` and `cargo 1.100.1`. The version 1.89 itself was not built for this file. The `rust-version` line was not changed. | this commit |
@@ -173,7 +173,7 @@ All files are under the settings folder. The folder is, in this order:
 (`cli/src/settings.rs`).
 
 | File | Content | Written by | Size | Mode |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `config.toml` | `worker_url`, `channel`, `agent_id`, `groups`. Unknown keys are refused. | The user | Not limited by the code | Not checked |
 | `credentials` | One line: `token = "..."` | The user | At most 16 KiB (16384 bytes) | Unix: no group or other bit (0600). Windows: not checked. |
 | `cursor-<owner>.<repo>` | One decimal number: the last processed sequence number. The name is in lower case. | `coor monitor` | A few bytes | The default of the process (the umask on Unix) |
@@ -195,7 +195,7 @@ All files are under the settings folder. The folder is, in this order:
 ### Sizes
 
 | Limit | Value | Source |
-|---|---|---|
+| --- | --- | --- |
 | Message body | 8192 bytes of UTF-8 (8 KiB). No NUL character. | `worker/src/protocol.ts`, `cli/src/message.rs` |
 | Request body, and WebSocket frame from a client | 16384 bytes (16 KiB). A larger body gets HTTP 413. | `worker/src/protocol.ts` |
 | Frame that the CLI accepts from the broker | 131072 bytes (128 KiB) | `cli/src/stream.rs` |
@@ -206,10 +206,10 @@ All files are under the settings folder. The folder is, in this order:
 | Channel name | Owner at most 39 characters, repository at most 100 | `worker/src/channel.ts`, `cli/src/channel.rs` |
 | Token | 1 to 4096 characters | `cli/src/credentials.rs` |
 
-### Time
+### Time limits
 
 | Item | Value | Source |
-|---|---|---|
+| --- | --- | --- |
 | Log retention | 14 days. Older messages are deleted by an alarm in the Durable Object. A replay that starts before the oldest kept message reports a `gap`. | `worker/src/protocol.ts`, `worker/src/log.ts` |
 | Lease expiry | 15 minutes after the last heartbeat | `worker/src/protocol.ts` |
 | Review lock hard limit | 90 minutes. Heartbeats do not extend it. | `worker/src/protocol.ts` |
@@ -223,7 +223,7 @@ All files are under the settings folder. The folder is, in this order:
 ### Leases
 
 | Limit | Value | Source |
-|---|---|---|
+| --- | --- | --- |
 | Live leases for each channel | 1000. More gives HTTP 413 `too_large`. | `worker/src/protocol.ts`, `worker/src/lease_desk.ts` |
 | Modules for each lease | 32 | `worker/src/protocol.ts`, `cli/src/lease_key.rs` |
 | Characters in a module path or a `file:` path | 256 | `worker/src/protocol.ts`, `cli/src/lease_key.rs` |

@@ -56,12 +56,21 @@ pub fn check_folder_links(base: &Path, folder: &Path) -> Result<(), CoorError> {
     for part in parts.components() {
         let holder = cursor.clone();
         cursor.push(part);
+        // A drive prefix (`C:`, `\\?\C:`, `\\server\share`) and the root are
+        // not links. On Windows `\\?\C:` without the root names the volume
+        // device, and its metadata read fails with an error that is not
+        // "not found", so these parts are not read.
+        if matches!(part, Component::Prefix(_) | Component::RootDir) {
+            continue;
+        }
         let meta = match std::fs::symlink_metadata(&cursor) {
             Ok(meta) => meta,
             // The rest of the path does not exist yet, so it has no link.
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(err) => return Err(io_error("read", &cursor, err)),
         };
+        // On Windows `is_symlink` is true for each name-surrogate reparse
+        // point: a symbolic link and a junction (mount point) both.
         if !meta.file_type().is_symlink() {
             continue;
         }
