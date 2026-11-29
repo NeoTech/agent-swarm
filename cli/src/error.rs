@@ -31,6 +31,12 @@ pub enum CoorError {
     Io(String),
     /// The caller does not hold the lease (docs/protocol.md, section 7).
     NotHolder(String),
+    /// The broker sent a message of a protocol that this build does not
+    /// read. Only a newer coor can read it, so the monitor stops.
+    Version(String),
+    /// `coor send` got no answer that confirms the message. The broker can
+    /// have it in the log. A send with the same `nonce` makes no duplicate.
+    Unconfirmed { nonce: String, cause: String },
 }
 
 impl CoorError {
@@ -50,7 +56,8 @@ impl CoorError {
             CoorError::Refused { status, .. } => {
                 *status == 429 || (*status >= 500 && *status != 501)
             }
-            CoorError::Usage(_) | CoorError::Config(_) | CoorError::Io(_) | CoorError::NotHolder(_) => false,
+            CoorError::Unconfirmed { .. } => true,
+            CoorError::Usage(_) | CoorError::Config(_) | CoorError::Io(_) | CoorError::Version(_) | CoorError::NotHolder(_) => false,
         }
     }
 }
@@ -58,7 +65,13 @@ impl CoorError {
 impl fmt::Display for CoorError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let text = match self {
-            CoorError::Usage(m) | CoorError::Config(m) | CoorError::Io(m) | CoorError::NotHolder(m) => m.clone(),
+            CoorError::Usage(m) | CoorError::Config(m) | CoorError::Io(m) | CoorError::Version(m) | CoorError::NotHolder(m) => m.clone(),
+            // The retry key comes first: the 300-character limit of the
+            // line can cut the cause, but not the key.
+            CoorError::Unconfirmed { nonce, cause } => format!(
+                "the broker did not confirm the message, and it can be in the log; \
+                 to send it again with no duplicate, add --nonce {nonce}; cause: {cause}"
+            ),
             CoorError::Transport(m) => format!("connection failed: {m}"),
             CoorError::Protocol(m) => format!("bad broker data: {m}"),
             CoorError::Refused {
@@ -109,6 +122,22 @@ mod tests {
         assert!(!CoorError::Io("x".into()).is_transient());
         assert_eq!(CoorError::NotHolder("x".into()).exit_code(), 4);
         assert!(!CoorError::NotHolder("x".into()).is_transient());
+        let version = CoorError::Version("x".into());
+        assert_eq!(version.exit_code(), 1);
+        assert!(!version.is_transient(), "a new attempt cannot read a newer protocol");
+    }
+
+    #[test]
+    fn an_unconfirmed_send_always_shows_its_retry_key() {
+        let err = CoorError::Unconfirmed {
+            nonce: "retry-key-0001".into(),
+            cause: "x".repeat(1000),
+        };
+        assert_eq!(err.exit_code(), 1);
+        assert!(err.is_transient());
+        let line = err.to_string();
+        assert!(line.contains("--nonce retry-key-0001"), "{line}");
+        assert!(!line.contains('\n'));
     }
 
     #[test]

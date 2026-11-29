@@ -140,6 +140,11 @@ impl Broker {
     pub fn home(&self, agent_id: &str) -> PathBuf {
         let home = std::env::temp_dir().join(format!("coor-test-{}", unique()));
         std::fs::create_dir_all(&home).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
         std::fs::write(
             home.join("config.toml"),
             format!(

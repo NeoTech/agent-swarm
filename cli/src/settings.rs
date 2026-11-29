@@ -116,7 +116,7 @@ pub fn load(flags: &Overrides, env: &dyn Fn(&str) -> Option<String>) -> Result<S
     if let Some(id) = &agent_id {
         if !message::is_agent_id(id) {
             return Err(CoorError::Config(
-                "bad agent_id: use 1-64 characters of a-z 0-9 . _ - and start with a letter or a digit".into(),
+                "bad agent_id: use 1-64 characters of a-z 0-9 . _ - and start with a letter or a digit; 'all' is the address of each agent and is not permitted".into(),
             ));
         }
     }
@@ -247,5 +247,15 @@ mod tests {
         )
         .unwrap();
         assert!(load(&Overrides::default(), &env).unwrap_err().to_string().contains("bad agent_id"));
+        // `all` is the address of each agent. It cannot be the id of one.
+        let flags = Overrides {
+            worker_url: Some("https://a.dev".into()),
+            channel: Some("a/b".into()),
+            agent_id: Some("all".into()),
+            home: None,
+        };
+        let err = load(&flags, &env_of(&[(ENV_HOME, home.to_str().unwrap())])).unwrap_err();
+        assert_eq!(err.exit_code(), 2);
+        assert!(err.to_string().contains("'all' is the address of each agent"), "{err}");
     }
 }

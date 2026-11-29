@@ -66,7 +66,8 @@ fn broker_down_gives_exit_1_and_one_stderr_line() {
     let run = coor(&home, &["send", "--worker-url", &url, "hello"]);
     assert_eq!(run.code, Some(1));
     assert_eq!(run.stdout, "");
-    assert!(run.stderr.starts_with("coor send: connection failed"), "{}", run.stderr);
+    assert!(run.stderr.starts_with("coor send: the broker did not confirm the message"), "{}", run.stderr);
+    assert!(run.stderr.contains("--nonce ") && run.stderr.contains("connection failed"), "{}", run.stderr);
     assert!(one_line(&run.stderr), "{}", run.stderr);
     assert!(!run.stderr.contains(broker.token()));
 }
@@ -196,4 +197,51 @@ fn flags_override_the_file() {
     let run = common::run::finish(command.spawn().unwrap());
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert_eq!(broker.state.log.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn a_failed_send_shows_its_retry_key_and_a_second_run_with_it_makes_no_duplicate() {
+    let broker = Broker::start();
+    // The broker stores the message, but each of the three answers is lost.
+    broker.state.drop_posts.store(3, std::sync::atomic::Ordering::SeqCst);
+    let home = broker.home("m5-worker-2");
+    let failed = coor(&home, &["send", "--to", "group:worker", "only one time"]);
+    assert_eq!(failed.code, Some(1));
+    assert_eq!(failed.stdout, "");
+    assert!(one_line(&failed.stderr), "{}", failed.stderr);
+    assert!(failed.stderr.starts_with("coor send: the broker did not confirm the message"), "{}", failed.stderr);
+    assert!(!failed.stderr.contains(broker.token()));
+    let posts = broker.state.posts.lock().unwrap().clone();
+    assert_eq!(posts.len(), 3);
+    let nonce = posts[0]["nonce"].as_str().unwrap().to_string();
+    assert!(failed.stderr.contains(&format!("--nonce {nonce};")), "{}", failed.stderr);
+    assert_eq!(broker.state.log.lock().unwrap().len(), 1, "stored, but the sender does not know");
+    // The caller runs the command again with the key from the stderr line.
+    let again = coor(&home, &["send", "--to", "group:worker", "--nonce", &nonce, "only one time"]);
+    assert_eq!(again.code, Some(0), "{}", again.stderr);
+    assert_eq!(again.seqs(), vec![1], "the first stored message, not a new one");
+    assert_eq!(broker.state.log.lock().unwrap().len(), 1, "no duplicate in the log");
+    // The same key with a different message is not a silent success.
+    let other = coor(&home, &["send", "--nonce", &nonce, "a different message"]);
+    assert_eq!(other.code, Some(2));
+    assert_eq!(other.stdout, "");
+    assert!(other.stderr.contains("a different message with this --nonce"), "{}", other.stderr);
+    assert_eq!(broker.state.log.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_bad_retry_key_is_refused_before_any_request() {
+    let broker = Broker::start();
+    let home = broker.home("m5-worker-2");
+    let long = "k".repeat(65);
+    for key in ["short", "has space in it", "semi;colon;key", long.as_str()] {
+        let run = coor(&home, &["send", "--nonce", key, "hello"]);
+        assert_eq!(run.code, Some(2), "{key}");
+        assert!(run.stderr.starts_with("coor send: bad --nonce"), "{}", run.stderr);
+        assert!(one_line(&run.stderr));
+    }
+    assert!(broker.state.request_lines.lock().unwrap().is_empty());
+    let run = coor(&home, &["send", "--nonce", "caller-key_01", "hello"]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(broker.state.posts.lock().unwrap()[0]["nonce"], "caller-key_01");
 }

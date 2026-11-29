@@ -19,9 +19,46 @@ pub struct Envelope {
     pub line: String,
 }
 
+/// Why the monitor does not print a message of the broker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// The message breaks a rule of protocol version 1. No build of coor
+    /// can read it. The monitor writes a diagnostic and passes it.
+    Malformed(String),
+    /// The message has a different protocol version or a `kind` that this
+    /// build does not know. A newer coor can read it, so the monitor must
+    /// stop and must not pass it.
+    Unsupported(String),
+}
+
+impl Refusal {
+    /// The rule that failed. The text does not repeat the message content.
+    pub fn reason(&self) -> &str {
+        match self {
+            Refusal::Malformed(reason) | Refusal::Unsupported(reason) => reason,
+        }
+    }
+}
+
+impl From<&str> for Refusal {
+    fn from(reason: &str) -> Refusal {
+        Refusal::Malformed(reason.to_string())
+    }
+}
+
+impl From<String> for Refusal {
+    fn from(reason: String) -> Refusal {
+        Refusal::Malformed(reason)
+    }
+}
+
 /// True for an agent id: 1 to 64 characters of `a-z 0-9 . _ -`, the first
-/// one a letter or a digit.
+/// one a letter or a digit. `all` is not an agent id: it is the address of
+/// each agent.
 pub fn is_agent_id(text: &str) -> bool {
+    if text == "all" {
+        return false;
+    }
     let bytes = text.as_bytes();
     let first_ok = bytes
         .first()
@@ -41,6 +78,15 @@ pub fn is_group_name(text: &str) -> bool {
         && bytes
             .iter()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+}
+
+/// True for a retry key: 8 to 64 characters of `A-Z a-z 0-9 _ -`
+/// (docs/protocol.md, section 6).
+pub fn is_nonce(text: &str) -> bool {
+    (8..=64).contains(&text.len())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
 }
 
 /// True for an address: `all`, `group:<name>` or an agent id.
@@ -81,20 +127,34 @@ fn text_field<'a>(value: &'a Value, key: &'static str) -> Result<&'a str, String
 }
 
 /// Validate one message of the broker. The error says which rule failed. It
-/// does not repeat the message content.
-pub fn parse_envelope(value: &Value, channel: &Channel) -> Result<Envelope, String> {
+/// does not repeat the message content. A different protocol version or an
+/// unknown `kind` is `Refusal::Unsupported`. Each other failure is
+/// `Refusal::Malformed`.
+pub fn parse_envelope(value: &Value, channel: &Channel) -> Result<Envelope, Refusal> {
     if !value.is_object() {
         return Err("the message is not a JSON object".into());
     }
     let seq = seq_of(value).ok_or("the field 'seq' is not a whole number from 1")?;
     match value.get("v").and_then(Value::as_u64) {
         Some(v) if v == u64::from(crate::PROTOCOL_VERSION) => {}
-        Some(_) => return Err("the protocol version is not 1; update coor".into()),
+        // The version is checked before each other field: a different
+        // version can have different fields.
+        Some(v) => {
+            return Err(Refusal::Unsupported(format!(
+                "it has the protocol version {v}, and this coor reads only version {}",
+                crate::PROTOCOL_VERSION
+            )))
+        }
         None => return Err("the field 'v' is not a whole number".into()),
+    }
+    let kind = text_field(value, "kind")?;
+    if !matches!(kind, "msg" | "lease" | "event") {
+        return Err(Refusal::Unsupported(
+            "it has a 'kind' that this coor does not know".into(),
+        ));
     }
     let from = text_field(value, "from")?;
     let to = text_field(value, "to")?;
-    let kind = text_field(value, "kind")?;
     let body = text_field(value, "body")?;
     text_field(value, "ts")?;
     let name = text_field(value, "channel")?;
@@ -107,13 +167,11 @@ pub fn parse_envelope(value: &Value, channel: &Channel) -> Result<Envelope, Stri
     if !is_address(to) {
         return Err("the field 'to' is not an address".into());
     }
-    if !matches!(kind, "msg" | "lease" | "event") {
-        return Err("the field 'kind' is not msg, lease or event".into());
-    }
     if body.len() > MAX_BODY_BYTES {
         return Err("the body is longer than 8192 bytes".into());
     }
-    let line = serde_json::to_string(value).map_err(|_| "the message cannot be written as JSON")?;
+    let line = serde_json::to_string(value)
+        .map_err(|_| Refusal::from("the message cannot be written as JSON"))?;
     Ok(Envelope {
         seq,
         from: from.to_string(),

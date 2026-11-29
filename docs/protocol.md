@@ -69,7 +69,8 @@ the `channel` pattern of the JSON Schema against it.
 - **Group**: a name for a set of agents, for example `coordinator`, `worker`,
   `scout` or `review`. An agent declares its groups in `~/.coor/config.toml`.
   A group is an address only. It gives no permission.
-- **Address** (`to`): `all`, `group:<name>` or one agent id.
+- **Address** (`to`): `all`, `group:<name>` or one agent id. `all` is an
+  address only. It is not an agent id.
 - The broker sends every message of a channel to every reader of the channel.
   The `to` field selects what `coor monitor` prints. It is not access
   control. Thus a message must not hold a secret (Prime Directive).
@@ -162,16 +163,17 @@ Example:
     new message.
   - A client frame is JSON text of at most 16384 bytes of UTF-8. A binary
     frame is refused.
-- **Cursor.** `coor monitor` keeps the last `seq` that it handled in
+- **Cursor.** `coor monitor` keeps the last `seq` that it processed in
   `~/.coor/cursor-<owner>.<repo>` (the name in lower case; an owner name has
-  no `.`, so two channels never share a file). It writes the cursor after it
-  prints the line. After a restart or a reconnect it subscribes with `after`
-  = cursor.
+  no `.`, so two channels never share a file). A message is processed when
+  the monitor printed it, or when the `to` filter (section 3) dropped it.
+  The monitor processes the messages in `seq` order and moves the cursor for
+  each one, also for a message that it does not print. It writes the cursor
+  after it prints the line. After a restart or a reconnect it subscribes
+  with `after` = cursor.
   - A first run has no cursor file. Then the monitor asks for `last_seq`
     (a replay with `after=0&limit=1`) and starts after it: the old log is not
     news for a new reader. `coor monitor --from <seq>` sets the position.
-  - The cursor also passes a message that the monitor does not print (a
-    message for a different address, section 3).
   - The delivery to a reader is "at least once": after a crash between the
     print and the cursor write, the reader can see the last line again. A
     reader drops a message whose `seq` is not larger than its cursor.
@@ -181,6 +183,13 @@ Example:
     moved the cursor.
   - A `gap` in a replay answer gives one diagnostic line on stderr. The
     monitor does not stop.
+  - A message with a different `v`, or with a `kind` that the monitor does
+    not know, stops the monitor (exit code 1). The cursor does not pass it:
+    a newer `coor` reads it after the update. A message that breaks a rule
+    of its own version gives one diagnostic line, and the cursor passes it.
+  - One cursor has one monitor. The monitor holds an advisory lock of the
+    operating system on `~/.coor/cursor-<owner>.<repo>.lock`. A second
+    monitor on the same cursor exits with code 2.
 
 ## 6. Retries without duplicates
 
@@ -197,6 +206,9 @@ of that message.
 - A send without `nonce` is refused (HTTP 400, `bad_request`). Thus version
   1 has no send that a retry can duplicate.
 - A message that the broker writes (`lease`, `event`) has no `nonce`.
+- `coor send` that fails with no confirmed answer shows its `nonce` on
+  stderr. `coor send --nonce <key>` sends the same message again with that
+  key, so a retry by the caller makes no duplicate.
 
 ## 7. Leases
 

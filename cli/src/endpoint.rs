@@ -20,6 +20,9 @@ pub struct Endpoint {
     prefix: String,
 }
 
+/// The address that `localhost` means for an `http://` address.
+const PLAIN_LOCALHOST: &str = "127.0.0.1";
+
 fn bad(text: &str) -> CoorError {
     CoorError::Config(format!("bad worker_url: {text}"))
 }
@@ -27,6 +30,8 @@ fn bad(text: &str) -> CoorError {
 impl Endpoint {
     /// Parse a Worker address. `https://` is the rule. `http://` is permitted
     /// only for a loopback host, because the token would go in clear text.
+    /// With `http://`, the name `localhost` becomes the address 127.0.0.1:
+    /// no name lookup can send the clear-text token to a different machine.
     pub fn parse(url: &str) -> Result<Endpoint, CoorError> {
         let url = url.trim();
         if url.is_empty() {
@@ -67,11 +72,23 @@ impl Endpoint {
             return Err(bad("the port must not be 0"));
         }
         let prefix = uri.path().trim_end_matches('/').to_string();
+        let mut authority = authority.to_string();
+        let mut host = host;
+        if !tls && host.parse::<IpAddr>().is_err() {
+            // Only `localhost` gets here (see `is_loopback`). The system
+            // resolver is not asked: a hosts file can give a different
+            // machine for the name.
+            host = PLAIN_LOCALHOST.to_string();
+            authority = match uri.port_u16() {
+                Some(port) => format!("{PLAIN_LOCALHOST}:{port}"),
+                None => PLAIN_LOCALHOST.to_string(),
+            };
+        }
         Ok(Endpoint {
             tls,
             host,
             port,
-            authority: authority.to_string(),
+            authority,
             prefix,
         })
     }
@@ -153,6 +170,35 @@ mod tests {
         let v6 = Endpoint::parse("http://[::1]:9000").unwrap();
         assert_eq!(v6.host(), "::1");
         assert!(v6.http_url(&channel(), "messages").starts_with("http://[::1]:9000/v1/"));
+    }
+
+    #[test]
+    fn plain_http_never_uses_a_name_lookup() {
+        // `localhost` goes to 127.0.0.1 in the URL and in the TCP target,
+        // so a hosts file cannot send the clear-text token off the machine.
+        for (url, authority) in [
+            ("http://localhost:8787", "127.0.0.1:8787"),
+            ("http://LocalHost", "127.0.0.1"),
+        ] {
+            let e = Endpoint::parse(url).unwrap();
+            assert_eq!(e.host(), "127.0.0.1", "{url}");
+            assert!(e.host().parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()));
+            assert_eq!(
+                e.http_url(&channel(), "messages"),
+                format!("http://{authority}/v1/channels/NeoTech/Camcraft/messages")
+            );
+            assert!(e.stream_url(&channel()).starts_with(&format!("ws://{authority}/")));
+        }
+        // Each permitted plain address is a literal loopback address.
+        for url in ["http://127.0.0.1:1", "http://127.9.9.9", "http://[::1]:2"] {
+            let e = Endpoint::parse(url).unwrap();
+            assert!(e.host().parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()), "{url}");
+        }
+        for url in ["http://localhost.example.com", "http://10.0.0.1", "http://[::2]", "http://0.0.0.0"] {
+            assert!(Endpoint::parse(url).is_err(), "{url}");
+        }
+        // With TLS the certificate proves the host, so the name stays.
+        assert_eq!(Endpoint::parse("https://localhost:8443").unwrap().host(), "localhost");
     }
 
     #[test]

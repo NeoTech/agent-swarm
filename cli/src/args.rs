@@ -18,11 +18,17 @@ in the settings folder, so a restart continues after the last printed message.
 
 /// The usage text of `coor send`.
 pub const SEND_USAGE: &str = "\
-Usage: coor send [--to <address>] [settings] [--] <message>
+Usage: coor send [--to <address>] [--nonce <key>] [settings] [--] <message>
 
 Post one message. Exit code 0 means that the broker stored it.
 
   --to <address>  all (default), group:<name> or an agent id
+  --nonce <key>   the retry key: 8 to 64 characters of A-Z a-z 0-9 _ -
+                  (default: a new random key)
+
+After exit code 1 the broker can have the message. The stderr line then shows
+the retry key. Run the same command again with '--nonce <key>': the broker
+stores the message one time.
 ";
 
 /// The settings options that the two commands share.
@@ -51,6 +57,7 @@ pub struct MonitorArgs {
 pub struct SendArgs {
     pub overrides: Overrides,
     pub to: Option<String>,
+    pub nonce: Option<String>,
     pub message: String,
     pub help: bool,
 }
@@ -197,6 +204,7 @@ pub fn parse_send(args: &[String]) -> Result<SendArgs, CoorError> {
         match name.as_str() {
             "help" => parsed.help = true,
             "to" => parsed.to = Some(words.value(&name, inline)?),
+            "nonce" => parsed.nonce = Some(words.value(&name, inline)?),
             _ => {
                 if !settings_option(&mut parsed.overrides, &mut words, &name, inline)? {
                     return Err(unknown("send", &name));
@@ -251,6 +259,10 @@ mod tests {
         let args = parse_send(&words(&["--to", "group:worker", "main", "is", "green"])).unwrap();
         assert_eq!(args.to.as_deref(), Some("group:worker"));
         assert_eq!(args.message, "main is green");
+        assert_eq!(args.nonce, None);
+        let args = parse_send(&words(&["--nonce=retry-key_0001", "again"])).unwrap();
+        assert_eq!(args.nonce.as_deref(), Some("retry-key_0001"));
+        assert_eq!(parse_send(&words(&["x", "--nonce"])).unwrap_err().exit_code(), 2);
         let args = parse_send(&words(&[
             "--home", "/x", "--worker-url", "https://a.dev", "--agent-id", "me", "--", "--not-an-option",
         ]))

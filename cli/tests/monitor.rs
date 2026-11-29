@@ -84,3 +84,42 @@ fn help_and_bad_options() {
     assert_eq!(coor(&home, &["monitor", "--bogus"]).code, Some(2));
     assert_eq!(coor(&home, &["monitor", "extra"]).code, Some(2));
 }
+
+/// The lock is from the operating system, so it ends with the process. A
+/// killed monitor (a crash) does not block the next one.
+#[test]
+fn a_second_monitor_exits_2_and_a_killed_monitor_leaves_no_lock() {
+    let broker = Broker::start();
+    broker.push("old-agent", "all", "old news");
+    let home = broker.home("m5-worker-2");
+    let mut first = coor_command(&home, &["monitor"]).spawn().unwrap();
+    wait_for("subscribe", || broker.subscribes() == vec![1]);
+    let second = coor(&home, &["monitor", "--once"]);
+    assert_eq!(second.code, Some(2));
+    assert_eq!(second.stdout, "");
+    assert!(second.stderr.starts_with("coor monitor: a different coor monitor uses the cursor"), "{}", second.stderr);
+    assert_eq!(second.stderr.lines().count(), 1);
+    assert_eq!(broker.subscribes(), vec![1], "the second monitor made no request");
+    first.kill().unwrap();
+    first.wait().unwrap();
+    broker.push("m5-coordinator", "all", "after the crash");
+    let third = coor(&home, &["monitor", "--once"]);
+    assert_eq!(third.code, Some(0), "{}", third.stderr);
+    assert_eq!(third.seqs(), vec![2]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_settings_folder_that_other_users_can_open_gives_one_diagnostic() {
+    use std::os::unix::fs::PermissionsExt;
+    let broker = Broker::start();
+    broker.push("a1", "all", "one");
+    let home = broker.home("m5-worker-2");
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let run = coor(&home, &["monitor", "--once", "--from", "0"]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(run.seqs(), vec![1], "the monitor continues");
+    assert!(run.stderr.starts_with("coor monitor: the folder "), "{}", run.stderr);
+    assert!(run.stderr.contains("0755") && run.stderr.contains("chmod 700"), "{}", run.stderr);
+    assert_eq!(run.stderr.lines().count(), 1);
+}

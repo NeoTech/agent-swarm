@@ -215,9 +215,9 @@ fn bad_frames_and_bad_messages_give_diagnostics_and_do_not_stop_the_monitor() {
     ]);
     let running = start(&home, None, options(1));
     wait_for("subscribe", || !broker.subscribes().is_empty());
-    // Bad broker data: a kind that the protocol does not have.
-    broker.push_raw(json!({"v":1,"ts":"t","channel":"NeoTech/Camcraft","from":"a1","to":"all","kind":"shout","body":"x"}));
-    broker.push_raw(json!({"v":2,"ts":"t","channel":"NeoTech/Camcraft","from":"a1","to":"all","kind":"msg","body":"x"}));
+    // Bad broker data of version 1: no build of coor can read it.
+    broker.push_raw(json!({"v":1,"ts":"t","channel":"NeoTech/Camcraft","from":"Bad Id","to":"all","kind":"msg","body":"x"}));
+    broker.push_raw(json!({"v":1,"ts":"t","channel":"NeoTech/Camcraft","from":"a1","to":"all","kind":"msg"}));
     broker.push("a1", "all", "a good message");
     running.result().unwrap();
     assert_eq!(seqs_of(&running.out.text()), vec![3]);
@@ -225,8 +225,82 @@ fn bad_frames_and_bad_messages_give_diagnostics_and_do_not_stop_the_monitor() {
     assert!(diag.contains("not JSON"), "{diag}");
     assert!(diag.contains("bad 'seq'"), "{diag}");
     assert!(diag.contains("refused the message 1"), "{diag}");
-    assert!(diag.contains("refused the message 2") && diag.contains("update coor"), "{diag}");
+    assert!(diag.contains("refused the message 2"), "{diag}");
     assert_eq!(diag.lines().count(), 4, "{diag}");
+}
+
+/// A message that only a newer coor can read stops the monitor. The cursor
+/// stays before it, so the message is not lost: the updated coor prints it.
+#[test]
+fn a_message_of_a_newer_protocol_stops_the_monitor_and_keeps_the_cursor() {
+    let newer = [
+        json!({"v":2,"ts":"t","channel":"NeoTech/Camcraft","from":"a1","to":"all","kind":"msg","body":"x"}),
+        json!({"v":1,"ts":"t","channel":"NeoTech/Camcraft","from":"a1","to":"all","kind":"vote","body":"x"}),
+    ];
+    for (hide, message) in newer.into_iter().enumerate().map(|(n, m)| (n == 1, m)) {
+        let broker = Broker::start();
+        let home = broker.home("m5-worker-2");
+        let cursor = home.join("cursor-neotech.camcraft");
+        if hide {
+            // The second run gets the message from a replay, not from the stream.
+            broker.state.hidden.lock().unwrap().insert(2);
+        }
+        let running = start(&home, None, options(3));
+        wait_for("subscribe", || !broker.subscribes().is_empty());
+        broker.push("a1", "all", "before");
+        broker.push_raw(message);
+        broker.push("a1", "all", "after");
+        let err = running.result().unwrap_err();
+        assert!(matches!(err, CoorError::Version(_)), "{err:?}");
+        assert!(!err.is_transient());
+        assert_eq!(err.exit_code(), 1);
+        let text = err.to_string();
+        assert!(text.contains("cannot read the message 2") && text.contains("update coor"), "{text}");
+        assert_eq!(seqs_of(&running.out.text()), vec![1], "nothing after the message is printed");
+        assert_eq!(std::fs::read_to_string(&cursor).unwrap(), "1\n", "the cursor did not pass it");
+        // A restart of the same build stops at the same place. It skips nothing.
+        let again = start(&home, None, options(1));
+        assert!(matches!(again.result(), Err(CoorError::Version(_))));
+        assert_eq!(again.out.text(), "");
+        assert_eq!(std::fs::read_to_string(&cursor).unwrap(), "1\n");
+        // The operator can pass the message by hand with --from.
+        let mut opts = options(1);
+        opts.from = Some(2);
+        let passed = start(&home, None, opts);
+        passed.result().unwrap();
+        assert_eq!(seqs_of(&passed.out.text()), vec![3]);
+    }
+}
+
+/// Two monitors on one settings folder: the second one is refused, so it
+/// cannot move the cursor past a message that the first one did not print.
+#[test]
+fn a_second_monitor_on_the_same_folder_is_refused_and_loses_no_message() {
+    let broker = Broker::start();
+    let home = broker.home("m5-worker-2");
+    for n in 1..=10 {
+        broker.push("a1", "all", &format!("message {n}"));
+    }
+    std::fs::write(home.join("cursor-neotech.camcraft"), "10\n").unwrap();
+    let long = start(&home, None, options(2));
+    wait_for("subscribe", || broker.subscribes() == vec![10]);
+    for all in [false, true] {
+        let mut opts = options(1);
+        opts.all = all;
+        let err = start(&home, None, opts).result().unwrap_err();
+        assert_eq!(err.exit_code(), 2);
+        assert!(err.to_string().contains("a different coor monitor"), "{err}");
+    }
+    assert_eq!(broker.subscribes(), vec![10], "the second monitor made no request");
+    broker.push("a1", "all", "message 11");
+    broker.push("a1", "all", "message 12");
+    long.result().unwrap();
+    assert_eq!(seqs_of(&long.out.text()), vec![11, 12], "the first monitor saw each message");
+    // The lock ends with the first monitor.
+    broker.push("a1", "all", "message 13");
+    let next = start(&home, None, options(1));
+    next.result().unwrap();
+    assert_eq!(seqs_of(&next.out.text()), vec![13]);
 }
 
 #[test]
