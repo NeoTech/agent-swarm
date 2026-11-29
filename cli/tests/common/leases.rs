@@ -1,0 +1,121 @@
+//! The lease routes of the mock broker: take, renew, release, list and heartbeat by docs/protocol.md (sections 7, 8 and 11). The expiry is the work of the real broker and is not here.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+use serde_json::{json, Value};
+
+use super::{error_body, State};
+
+/// The agent id of the first token of the mock broker.
+pub const DEFAULT_AGENT: &str = "sender-from-token";
+
+#[derive(Default)]
+pub struct Leases {
+    /// key -> lease object.
+    pub table: Mutex<BTreeMap<String, Value>>,
+    /// The `overlap` list of the next take answer.
+    pub overlap: Mutex<Vec<String>>,
+    /// Each lease request: "METHOD rest".
+    pub calls: Mutex<Vec<String>>,
+    /// Do the next n lease calls of each method, but close the connection with no answer.
+    pub drop_answers: AtomicUsize,
+}
+
+impl Leases {
+    /// True if the answer of this call must be lost. The call was done.
+    pub fn loses_answer(&self, drop_posts: &AtomicUsize, method: &str) -> bool {
+        take_one(&self.drop_answers) || (method == "POST" && take_one(drop_posts))
+    }
+}
+
+/// Decrement a counter that is not 0. True if it was decremented.
+fn take_one(count: &AtomicUsize) -> bool {
+    let mut seen = count.load(Ordering::SeqCst);
+    while seen > 0 {
+        match count.compare_exchange(seen, seen - 1, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => return true,
+            Err(now) => seen = now,
+        }
+    }
+    false
+}
+
+fn decode(part: &str) -> String {
+    let bytes = part.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = (bytes[i] == b'%').then(|| part.get(i + 1..i + 3)).flatten();
+        match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+            Some(byte) => {
+                out.push(byte);
+                i += 3;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn held_by(leases: &BTreeMap<String, Value>, agent: &str) -> Vec<Value> {
+    leases.values().filter(|l| l["holder"] == agent).cloned().collect()
+}
+
+pub fn handle(state: &State, agent: &str, method: &str, rest: &str, body: &[u8]) -> (u16, Value) {
+    state.leases.calls.lock().unwrap().push(format!("{method} {rest}"));
+    let mut table = state.leases.table.lock().unwrap();
+    let now = "2026-11-29T10:15:02.120Z";
+    match (method, rest) {
+        ("POST", "/heartbeat") => (200, json!({"leases": held_by(&table, agent), "now": now})),
+        ("GET", "/leases") => (200, json!({"leases": table.values().cloned().collect::<Vec<_>>(), "now": now})),
+        ("POST", "/leases") => {
+            let Ok(input) = serde_json::from_slice::<Value>(body) else {
+                return (400, error_body("bad_request", "malformed JSON"));
+            };
+            state.posts.lock().unwrap().push(input.clone());
+            let key = input["key"].as_str().unwrap_or("").to_string();
+            if let Some(held) = table.get(&key) {
+                if held["holder"] != agent {
+                    let text = format!("{} holds {key} until {}", held["holder"].as_str().unwrap_or(""), held["expires_at"].as_str().unwrap_or(""));
+                    let mut refusal = error_body("lease_held", &text);
+                    refusal["lease"] = held.clone();
+                    return (409, refusal);
+                }
+                return (200, held.clone());
+            }
+            let mut lease = json!({
+                "op": "take", "key": key, "kind": input["kind"], "holder": agent,
+                "lease_id": format!("lease-id-{:04}", table.len() + 1),
+                "modules": input.get("modules").cloned().unwrap_or(json!([])),
+                "expires_at": "2026-11-29T10:30:02.120Z", "overlap": [],
+            });
+            if let Some(pr) = input.get("pr") {
+                lease["pr"] = pr.clone();
+            }
+            table.insert(key, lease.clone());
+            lease["overlap"] = json!(std::mem::take(&mut *state.leases.overlap.lock().unwrap()));
+            (201, lease)
+        }
+        ("DELETE", path) => {
+            let key = decode(path.strip_prefix("/leases/").unwrap_or(""));
+            let holder = table.get(&key).map(|l| l["holder"].as_str().unwrap_or("").to_string());
+            match holder {
+                None => (404, error_body("not_found", &format!("no live lease has the key {key}"))),
+                Some(holder) if holder != agent => {
+                    (403, error_body("not_holder", &format!("{holder} holds {key}: only the holder can release it")))
+                }
+                Some(_) => {
+                    let mut lease = table.remove(&key).unwrap_or(Value::Null);
+                    lease["op"] = json!("release");
+                    (200, lease)
+                }
+            }
+        }
+        _ => (405, error_body("method_not_allowed", "this route does not take this method")),
+    }
+}

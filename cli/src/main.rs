@@ -7,8 +7,10 @@ use coor::command::{self, Command, Subcommand};
 use coor::error::{CoorError, EXIT_USAGE};
 use coor::monitor::MonitorOptions;
 use coor::send::SendOptions;
+use coor::lease::LeaseOptions;
+use coor::lease_args::{self, LeaseAction};
 use coor::skill::{Installed, SkillAction};
-use coor::{args, credentials, monitor, send, settings, skill};
+use coor::{args, credentials, lease, monitor, send, settings, skill};
 
 /// Exit code for a subcommand that is not implemented yet.
 const EXIT_NOT_IMPLEMENTED: u8 = 3;
@@ -75,6 +77,19 @@ fn run_skill(words: &[String]) -> Result<ExitCode, CoorError> {
     }
 }
 
+fn run_lease(words: &[String]) -> Result<ExitCode, CoorError> {
+    let parsed = lease_args::parse_lease(words)?;
+    if parsed.action == LeaseAction::Help {
+        return Ok(show(&format!("{}\n{}", lease_args::LEASE_USAGE, args::SETTINGS_USAGE)));
+    }
+    let settings = settings::load(&parsed.overrides, &env)?;
+    let token = credentials::load(&settings.home)?;
+    let mut out = std::io::stdout().lock();
+    let mut diag = std::io::stderr();
+    lease::run(&settings, &token, &parsed.action, &LeaseOptions::default(), &mut out, &mut diag)?;
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Run a subcommand and turn its error into one stderr line and an exit code.
 fn finish(name: Subcommand, result: Result<ExitCode, CoorError>) -> ExitCode {
     match result {
@@ -97,6 +112,7 @@ fn main() -> ExitCode {
         Ok(Command::Sub { name, args }) => match name {
             Subcommand::Monitor => finish(name, run_monitor(&args)),
             Subcommand::Send => finish(name, run_send(&args)),
+            Subcommand::Lease => finish(name, run_lease(&args)),
             Subcommand::Skill => finish(name, run_skill(&args)),
             _ => {
                 eprintln!(

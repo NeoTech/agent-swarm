@@ -16,8 +16,10 @@ export async function startBroker(options = {}) {
     scriptPath: new URL("../../dist/index.js", import.meta.url).pathname,
     compatibilityDate: "2026-07-01",
     durableObjects: { CHANNEL: { className: "Channel", useSQLite: true } },
-    bindings: options.devAuth === false ? {} : { COOR_DEV_AUTH: "insecure-local" },
+    bindings: { ...(options.devAuth === false ? {} : { COOR_DEV_AUTH: "insecure-local" }), ...(options.bindings ?? {}) },
     ...(options.persist ? { durableObjectsPersist: options.persist } : {}),
+    // A real port on 127.0.0.1, for a client that is not in this process.
+    ...(options.listen ? { host: "127.0.0.1", port: 0 } : {}),
   });
   await mf.ready;
   return mf;
@@ -88,3 +90,19 @@ export async function openStream(mf, { agent, base = BASE, subscribe } = {}) {
   }
   return reader;
 }
+
+/** One lease call. `key` is for a release. Returns the status and the JSON answer. */
+export async function lease(mf, method, { agent, base = BASE, body, key, path } = {}) {
+  const url = path ?? (key === undefined ? `${base}/leases` : `${base}/leases/${encodeURIComponent(key)}`);
+  const res = await mf.dispatchFetch(url, {
+    method,
+    headers: { ...auth(agent), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+export const take = (mf, agent, body, options = {}) => lease(mf, "POST", { agent, body, ...options });
+export const release = (mf, agent, key, options = {}) => lease(mf, "DELETE", { agent, key, ...options });
+export const listLeases = (mf, agent, options = {}) => lease(mf, "GET", { agent, ...options });
+export const heartbeat = (mf, agent, { base = BASE } = {}) => lease(mf, "POST", { agent, body: {}, path: `${base}/heartbeat` });
