@@ -1,0 +1,141 @@
+// End-to-end test of NeoTech/agent-swarm#6: the real coor CLI binary against the real Worker in workerd (Miniflare) on 127.0.0.1, with an admin secret and tokens that the test run makes. It is skipped if the binary is not built (`cargo build -p coor`). No Cloudflare account is used.
+
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { chmod, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { startTokenBroker } from "./support/tokens.mjs";
+
+const exe = process.platform === "win32" ? "coor.exe" : "coor";
+const BIN = process.env.COOR_BIN ?? fileURLToPath(new URL(`../../target/debug/${exe}`, import.meta.url));
+const skip = existsSync(BIN) ? false : `the coor binary is not built: run "cargo build -p coor" (looked for ${BIN})`;
+const CHANNEL = "NeoTech/e2e-tokens";
+
+let broker;
+let url;
+let dir;
+before(async () => {
+  if (skip) return;
+  broker = await startTokenBroker({ listen: true });
+  url = String(await broker.mf.ready).replace(/\/$/, "");
+  dir = await mkdtemp(join(tmpdir(), "coor-token-e2e-"));
+});
+after(async () => {
+  await broker?.mf.dispose();
+  if (dir) await rm(dir, { recursive: true, force: true });
+});
+
+/** A settings folder. `credentials` is the text of the credentials file, or null for none. */
+async function home(agent, credentials) {
+  const folder = await mkdtemp(join(dir, `${agent}-`));
+  await writeFile(join(folder, "config.toml"), `worker_url = "${url}"\nchannel = "${CHANNEL}"\nagent_id = "${agent}"\n`);
+  if (credentials !== null) {
+    await writeFile(join(folder, "credentials"), credentials);
+    await chmod(join(folder, "credentials"), 0o600);
+  }
+  return folder;
+}
+
+/** Start coor with a clean environment. `done` resolves at the exit. The process is killed after 30 s. */
+function start(folder, args) {
+  const child = spawn(BIN, args, { env: { COOR_HOME: folder, PATH: process.env.PATH ?? "" }, stdio: ["ignore", "pipe", "pipe"] });
+  const run = { child, stdout: "", stderr: "" };
+  child.stdout.on("data", (chunk) => (run.stdout += chunk));
+  child.stderr.on("data", (chunk) => (run.stderr += chunk));
+  run.done = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => child.kill(), 30000);
+    child.on("error", reject);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ code, stdout: run.stdout, stderr: run.stderr });
+    });
+  });
+  return run;
+}
+
+const coor = (folder, args) => start(folder, args).done;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("CLI and Worker: an admin issues tokens, each role does only its work, and a revoked agent can no longer send or monitor", { skip }, async () => {
+  const admin = await home("m5-admin", `admin_secret = "${broker.secret}"\n`);
+  const outputs = [];
+  const run = async (folder, args) => {
+    const result = await coor(folder, args);
+    outputs.push(result.stdout, result.stderr);
+    return result;
+  };
+
+  // Issue: the token goes only into the new file.
+  const agents = {};
+  for (const [agent, role] of [["m5-worker-1", "worker"], ["m5-scout-1", "reader"], ["m5-worker-2", "sender"]]) {
+    const folder = await home(agent, null);
+    const out = join(folder, "new-credentials");
+    const issued = await run(admin, ["token", "issue", agent, "--role", role, "--out", out]);
+    assert.equal(issued.code, 0, issued.stderr);
+    const shown = JSON.parse(issued.stdout);
+    assert.deepEqual([shown.agent, shown.role, shown.state, shown.token], [agent, role, "live", undefined]);
+    const text = await readFile(out, "utf8");
+    assert.match(text, /^token = "coor1\.[0-9a-f]{16}\.[A-Za-z0-9_-]{43}"\n$/);
+    if (process.platform !== "win32") assert.equal((await stat(out)).mode & 0o777, 0o600);
+    await rename(out, join(folder, "credentials"));
+    agents[agent] = { folder, id: shown.token_id, token: text.slice(9, -2) };
+  }
+
+  // The sender is the agent of the token, also when the settings name a different agent.
+  const sent = await run(agents["m5-worker-1"].folder, ["send", "--agent-id", "m5-coordinator", "hello"]);
+  assert.equal(sent.code, 0, sent.stderr);
+  assert.equal(JSON.parse(sent.stdout).from, "m5-worker-1");
+  const refused = await run(agents["m5-scout-1"].folder, ["send", "a reader cannot send"]);
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /HTTP 403 forbidden/);
+  const noAdmin = await run(agents["m5-worker-1"].folder, ["token", "list"]);
+  assert.equal(noAdmin.code, 1);
+  assert.match(noAdmin.stderr, /HTTP 403 forbidden/);
+
+  // The reader monitors. It sees a message, then the admin revokes it.
+  const monitor = start(agents["m5-scout-1"].folder, ["monitor", "--all"]);
+  for (let i = 0; i < 100 && monitor.stdout === ""; i++) {
+    assert.equal((await run(agents["m5-worker-2"].folder, ["send", `tick ${i}`])).code, 0);
+    await sleep(100);
+  }
+  assert.notEqual(monitor.stdout, "", `the monitor printed no message: ${monitor.stderr}`);
+  const revoked = await run(admin, ["token", "revoke", "--agent", "m5-scout-1"]);
+  assert.equal(revoked.code, 0, revoked.stderr);
+  assert.deepEqual(JSON.parse(revoked.stdout), { revoked: [agents["m5-scout-1"].id] });
+  const ended = await monitor.done;
+  outputs.push(ended.stdout, ended.stderr);
+  assert.equal(ended.code, 1, ended.stderr);
+  // The broker closed the stream, and the new stream is refused. The CLI does not read the error text of a refused WebSocket handshake.
+  assert.match(ended.stderr, /the broker closed the stream/);
+  assert.match(ended.stderr, /the broker refused the request: HTTP 401/);
+  const again = await run(agents["m5-scout-1"].folder, ["monitor", "--once"]);
+  assert.equal(again.code, 1);
+  assert.match(again.stderr, /HTTP 401/);
+
+  // The list shows the states. The kill switch ends each token of the channel.
+  const list = await run(admin, ["token", "list"]);
+  const rows = list.stdout.trim().split("\n").map((line) => JSON.parse(line));
+  assert.deepEqual(rows.map((row) => [row.agent, row.state]).sort(), [["m5-scout-1", "revoked"], ["m5-worker-1", "live"], ["m5-worker-2", "live"]]);
+  const wrong = await run(admin, ["token", "revoke", "--all", "--confirm", "NeoTech/other"]);
+  assert.equal(wrong.code, 2);
+  const kill = await run(admin, ["token", "revoke", "--all", "--confirm", CHANNEL]);
+  assert.equal(kill.code, 0, kill.stderr);
+  assert.equal(JSON.parse(kill.stdout).revoked.length, 2);
+  for (const agent of ["m5-worker-1", "m5-worker-2"]) {
+    const dead = await run(agents[agent].folder, ["send", "after the kill switch"]);
+    assert.equal(dead.code, 1, agent);
+    assert.match(dead.stderr, /HTTP 401 unauthorized: the token is revoked/);
+  }
+
+  // No output of the CLI and no log line of the Worker holds a token or the admin secret.
+  await sleep(200);
+  const text = outputs.join("\n") + broker.console();
+  for (const secret of [broker.secret, ...Object.values(agents).map((agent) => agent.token)]) {
+    assert.ok(!text.includes(secret), "a secret is in an output");
+    assert.ok(!text.includes(secret.split(".")[2] ?? secret), "a part of a secret is in an output");
+  }
+});

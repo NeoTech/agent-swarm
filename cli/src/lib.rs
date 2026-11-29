@@ -13,6 +13,8 @@ pub mod monitor;
 pub mod send;
 pub mod settings;
 pub mod stream;
+pub mod token;
+pub mod token_args;
 
 /// The wire protocol version that this CLI speaks (docs/protocol.md).
 pub const PROTOCOL_VERSION: u32 = 1;

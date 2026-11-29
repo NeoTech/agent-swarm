@@ -1,6 +1,7 @@
 // coor channel Durable Object: one object for each channel holds the message log and the WebSocket readers (docs/protocol.md, section 5); Cloudflare Durable Objects docs (SQLite storage, WebSocket Hibernation API, alarms), RFC 6455.
 
-import { type AppendInput, MessageLog } from "./log.js";
+import { AUTH_HEADER, CLOSE_TOKEN_ENDED, Gate, actionOf } from "./gate.js";
+import { MessageLog } from "./log.js";
 import {
   type Envelope,
   MAX_REPLAY_LIMIT,
@@ -8,16 +9,20 @@ import {
   RETENTION_MS,
   type Refusal,
   errorResponse,
+  refusalResponse,
 } from "./protocol.js";
+import type { Caller } from "./token_rules.js";
+import { TokenTable } from "./token_table.js";
 import { parseClientFrame, parseReplayQuery } from "./validate.js";
-
-/** The header that carries the agent id from the Worker to the object. A client cannot set it: the Worker makes a new request. */
-export const AGENT_HEADER = "x-coor-agent";
 
 /** The state that each WebSocket keeps across hibernation. */
 interface SocketState {
   agent: string;
   subscribed: boolean;
+  /** The id of the token that opened the stream, or null for the local test identity. */
+  token: string | null;
+  /** The broker time when that token expires, or null. */
+  expires: number | null;
 }
 
 function describe(error: unknown): string {
@@ -31,45 +36,66 @@ function socketState(ws: WebSocket): SocketState | null {
   const agent = record["agent"];
   const subscribed = record["subscribed"];
   if (typeof agent !== "string" || typeof subscribed !== "boolean") return null;
-  return { agent, subscribed };
+  const token = record["token"];
+  const expires = record["expires"];
+  return { agent, subscribed, token: typeof token === "string" ? token : null, expires: typeof expires === "number" ? expires : null };
 }
 
-/** Read the send command that the Worker made after its validation. */
-function internalSend(value: unknown): AppendInput | null {
+/** Read the send command that the Worker made after its validation. It has no sender: the caller of the token is the sender. */
+function internalSend(value: unknown): { channel: string; to: string; body: string; nonce: string | null } | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
-  const { channel, from, to, body, nonce } = record;
-  if (typeof channel !== "string" || typeof from !== "string" || typeof to !== "string" || typeof body !== "string") {
+  const { channel, to, body, nonce } = record;
+  if (typeof channel !== "string" || typeof to !== "string" || typeof body !== "string") {
     return null;
   }
   if (nonce !== null && typeof nonce !== "string") return null;
-  return { channel, from, to, body, nonce };
+  return { channel, to, body, nonce };
 }
 
 export class Channel implements DurableObject {
   private readonly log: MessageLog;
+  private readonly gate: Gate;
 
   constructor(
     private readonly state: DurableObjectState,
     _env: unknown,
   ) {
     this.log = new MessageLog(state.storage);
+    this.gate = new Gate(new TokenTable(state.storage));
   }
 
-  /** The Worker is the only caller. It validated the channel, the token and the input. */
+  /**
+   * The Worker is the only caller. It validated the channel, the form of the
+   * token and the input. The object finds the caller and checks the role.
+   */
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     try {
+      const action = actionOf(url.pathname);
+      if (action === undefined) return errorResponse(404, "not_found", "unknown route");
+      const command: unknown = request.method === "POST" ? await request.json() : null;
+      // No await from here to the answer: a revocation cannot go between
+      // the check of the token and the work.
+      const now = Date.now();
+      const admitted = this.gate.admit(request.headers.get(AUTH_HEADER), action, now);
+      if (!admitted.ok) return refusalResponse(admitted.refusal);
+      const caller = admitted.value;
+      if (action === "admin") {
+        const result = this.gate.desk(url.pathname, command, caller, now);
+        if (result.closeAll || result.closeTokens.length > 0) this.closeStreams(result.closeAll ? null : new Set(result.closeTokens), "token revoked");
+        return result.response;
+      }
       if (url.pathname === "/send" && request.method === "POST") {
-        return await this.send(await request.json());
+        return await this.send(command, caller, now);
       }
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
-        if (!query.ok) return errorResponse(query.refusal.status, query.refusal.code, query.refusal.message);
+        if (!query.ok) return refusalResponse(query.refusal);
         return Response.json(this.log.replay(query.value.after, query.value.limit, Date.now()));
       }
       if (url.pathname === "/stream" && request.method === "GET") {
-        return this.openStream(request);
+        return this.openStream(request, caller);
       }
     } catch (error) {
       console.error("coor: channel request failed:", describe(error));
@@ -78,27 +104,57 @@ export class Channel implements DurableObject {
     return errorResponse(404, "not_found", "unknown route");
   }
 
-  private async send(command: unknown): Promise<Response> {
+  private async send(command: unknown, caller: Caller, now: number): Promise<Response> {
     const input = internalSend(command);
     if (input === null) {
       console.error("coor: the Worker sent a bad send command");
       return errorResponse(500, "internal", "the broker could not complete the request");
     }
+    const limited = this.gate.sendRefusal(caller, new TextEncoder().encode(input.body).length, now);
+    if (limited !== null) {
+      const response = refusalResponse(limited.refusal);
+      if (limited.retryAfter !== undefined) response.headers.set("Retry-After", String(limited.retryAfter));
+      return response;
+    }
     // The write is synchronous and the runtime holds the answer and the
     // WebSocket frames until the write is durable (output gate). Thus the
     // message is in the log before the sender or a reader sees its seq.
-    const result = this.log.append(input, Date.now());
-    if (result.created) this.broadcast(result.message);
+    // The sender is the agent of the token, never a value of the client.
+    const result = this.log.append({ ...input, from: caller.agent }, now);
+    if (result.created) {
+      this.gate.sent(caller, now);
+      this.broadcast(result.message, now);
+    }
     await this.scheduleRetention();
     return Response.json(result.message, { status: result.created ? 201 : 200 });
   }
 
-  private broadcast(message: Envelope): void {
+  private broadcast(message: Envelope, now: number): void {
     const frame = JSON.stringify(message);
     for (const ws of this.state.getWebSockets()) {
       const state = socketState(ws);
       if (state === null || !state.subscribed) continue;
+      if (state.expires !== null && now >= state.expires) {
+        this.closeSocket(ws, "token expired");
+        continue;
+      }
       this.sendFrame(ws, frame);
+    }
+  }
+
+  private closeSocket(ws: WebSocket, reason: string): void {
+    try {
+      ws.close(CLOSE_TOKEN_ENDED, reason);
+    } catch {
+      // The socket is already closed.
+    }
+  }
+
+  /** Close the streams of the given token ids, or each stream for null. A revoked agent gets no more messages. */
+  private closeStreams(tokens: Set<string> | null, reason: string): void {
+    for (const ws of this.state.getWebSockets()) {
+      const token = socketState(ws)?.token ?? null;
+      if (tokens === null || (token !== null && tokens.has(token))) this.closeSocket(ws, reason);
     }
   }
 
@@ -120,13 +176,15 @@ export class Channel implements DurableObject {
     this.sendFrame(ws, JSON.stringify({ op: "error", error: { code: refusal.code, message: refusal.message } }));
   }
 
-  private openStream(request: Request): Response {
-    const agent = request.headers.get(AGENT_HEADER);
-    if (agent === null || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+  private openStream(request: Request, caller: Caller): Response {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return errorResponse(426, "upgrade_required", "the stream needs a WebSocket upgrade");
     }
+    const open = this.state.getWebSockets().filter((ws) => caller.token !== null && socketState(ws)?.token === caller.token).length;
+    const limited = this.gate.streamRefusal(caller, open);
+    if (limited !== null) return refusalResponse(limited);
     const pair = new WebSocketPair();
-    const state: SocketState = { agent, subscribed: false };
+    const state: SocketState = { agent: caller.agent, subscribed: false, token: caller.token, expires: caller.expires };
     this.state.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment(state);
     return new Response(null, { status: 101, webSocket: pair[0] });
@@ -179,7 +237,7 @@ export class Channel implements DurableObject {
       }
       if (page.length < MAX_REPLAY_LIMIT) break;
     }
-    ws.serializeAttachment({ agent: state.agent, subscribed: true } satisfies SocketState);
+    ws.serializeAttachment({ ...state, subscribed: true } satisfies SocketState);
   }
 
   webSocketMessage(ws: WebSocket, frame: string | ArrayBuffer): void {
@@ -187,6 +245,10 @@ export class Channel implements DurableObject {
       const state = socketState(ws);
       if (state === null) {
         ws.close(1011, "no reader state");
+        return;
+      }
+      if (state.expires !== null && Date.now() >= state.expires) {
+        this.closeSocket(ws, "token expired");
         return;
       }
       const parsed = parseClientFrame(frame);

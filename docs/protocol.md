@@ -29,10 +29,13 @@ version 1.
 | `DELETE /v1/channels/<owner>/<repo>/leases/<key>` | release a lease | 7 |
 | `GET /v1/channels/<owner>/<repo>/leases` | list the live leases | 7 |
 | `POST /v1/channels/<owner>/<repo>/heartbeat` | renew all leases of the caller | 8 |
+| `POST /v1/channels/<owner>/<repo>/tokens` | issue one token (admin) | 13 |
+| `GET /v1/channels/<owner>/<repo>/tokens` | list the tokens (admin) | 13 |
+| `POST /v1/channels/<owner>/<repo>/tokens/revoke` | revoke tokens (admin) | 13 |
 
 - Each request, except `/health`, must have the header
   `Authorization: Bearer <token>`. A token is never in a URL, a query string
-  or a message (Research 5/7). Issue #6 defines the token.
+  or a message (Research 5/7). Section 13 defines the token.
 - Request and answer bodies are JSON, UTF-8, `Content-Type:
   application/json`.
 - The Worker validates the channel name before it routes the request. One
@@ -63,7 +66,8 @@ the `channel` pattern of the JSON Schema against it.
 ## 3. Identities and addresses
 
 - **Agent id**: 1 to 64 characters of `a-z 0-9 . _ -`, the first one a
-  letter or a digit. Example: `m5-worker-2`. The token holds the agent id.
+  letter or a digit. Example: `m5-worker-2`. The token gives the agent id
+  (section 13). `all` and `broker` are not agent ids: no token can have them.
 - **Group**: a name for a set of agents, for example `coordinator`, `worker`,
   `scout` or `review`. An agent declares its groups in `~/.coor/config.toml`.
   A group is an address only. It gives no permission.
@@ -308,7 +312,9 @@ NeoTech/Camcraft. It is visible on all machines.
 | WebSocket frame from a client | 16384 bytes |
 | modules on one lease | 32 |
 | log retention | 14 days |
-| send rate | set by issue #6 for each token; HTTP 429 above it |
+| send rate | 60 stored messages in one minute for each token (section 13); HTTP 429 above it |
+| open streams | 4 for each token (section 13); HTTP 429 above it |
+| live tokens | 8 for each agent, 512 for each channel; HTTP 409 above it |
 
 ## 11. Errors
 
@@ -319,15 +325,16 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 |---|---|---|
 | 400 | `bad_request` | malformed JSON, unknown or broker-only field, bad value |
 | 400 | `bad_channel` | bad channel name |
-| 401 | `unauthorized` | no token, bad token, revoked token |
+| 401 | `unauthorized` | no token, bad token, revoked token, expired token |
 | 403 | `forbidden` | the token role does not permit the request |
 | 403 | `not_holder` | release of a lease that a different agent holds |
 | 404 | `not_found` | unknown route or lease |
 | 405 | `method_not_allowed` | the route does not take this HTTP method |
 | 409 | `lease_held` | a different agent holds the key |
+| 409 | `token_limit` | the agent or the channel has too many live tokens |
 | 413 | `too_large` | a limit of section 10 |
 | 426 | `upgrade_required` | `.../stream` without a WebSocket upgrade |
-| 429 | `rate_limited` | too many requests for this token |
+| 429 | `rate_limited` | too many messages or open streams for this token |
 | 500 | `internal` | the broker could not complete the request |
 | 501 | `not_implemented` | the route exists in the plan but not yet in code |
 
@@ -338,3 +345,96 @@ An error answer has the form `{"error": {"code": "<code>", "message":
   name) keeps the version.
 - Each other change increments the version and adds a new path prefix
   (`/v2/`). The broker serves the old prefix until the CLI releases move.
+
+## 13. Tokens, roles and limits
+
+Issue #6 implements this section. It follows the security rules of #19
+(items 2, 3, 4 and 7).
+
+**Token.** One token names one agent in one channel. Its text is
+`coor1.<token id>.<secret>`:
+
+- `<token id>`: 16 characters of `0-9 a-f`. It is not a secret. The list and
+  the log lines of the broker show it.
+- `<secret>`: 32 random bytes in base64url (43 characters).
+- The broker keeps only the SHA-256 hash of the token text, in the token
+  table of the channel object. The token text is in the answer of the issue
+  request and in no other place: not in the storage, not in a log line and
+  not in a later answer.
+- A token is valid in its channel only. It expires 90 days after the issue
+  (`ttl_days`, 1 to 365). The broker clock sets and compares the time.
+- The broker refuses a message whose body holds a text of the token form
+  (HTTP 400, `bad_request`).
+
+**Roles.** A token has one role. Each role has the permissions of the roles
+before it.
+
+| Role | Permits |
+|---|---|
+| `reader` | replay and stream (`coor monitor`) |
+| `sender` | and send. The default for the agent of an outside contributor |
+| `worker` | and the lease routes and the heartbeat (sections 7 and 8) |
+| `coordinator` | and the release of a lease that a different agent holds |
+| `admin` | and the token routes of the channel |
+
+A request that the role does not permit gets HTTP 403, `forbidden`.
+
+**Sender.** The broker writes `from` from the token table. No field and no
+header of a client sets it.
+
+**The admin secret.** The Worker secret `COOR_ADMIN_SECRET` (32 characters
+or more) is the first credential of a broker. Its holder sends it as the
+Bearer token of a token route. It can use the token routes of each channel,
+and no other route: it is not an agent. A token with the role `admin` can
+use the token routes of its channel.
+
+**Issue.** `POST .../tokens` with
+`{"agent": "m5-worker-2", "role": "worker"}`. Optional fields: `ttl_days`
+and `limits` (an object with some of the four limits below). The answer is
+`201`:
+
+```json
+{"token":"coor1.<token id>.<secret>","token_id":"9f2c41d07a6be385","agent":"m5-worker-2","role":"worker","state":"live","issued_at":"2026-11-29T10:15:02.120Z","expires_at":"2027-02-27T10:15:02.120Z","issued_by":"admin secret","limits":{"messages_per_minute":60,"body_bytes":8192,"streams":4,"leases":8}}
+```
+
+An agent can have more than one live token, so a new token can replace an
+old one with no stop (rotation).
+
+**List.** `GET .../tokens` answers `{"tokens": [...]}`: each kept token as in
+the issue answer, without `token`. `state` is `live`, `revoked` or
+`expired`. A revoked token also has `revoked_at` and `revoked_by`. The
+broker deletes a revoked or expired token from the table after 30 days.
+
+**Revoke.** `POST .../tokens/revoke` with exactly one of:
+
+- `{"token_id": "<token id>"}`: one token. An unknown id gives `404`.
+- `{"agent": "<agent id>"}`: each token of the agent.
+- `{"all": true}`: each token of the channel (the kill switch). The broker
+  also closes each stream of the channel.
+
+The answer is `200` with `{"revoked": [<token id>, ...]}`: the tokens that
+this request revoked. The broker checks the table on each request, so the
+next request with a revoked token gets `401`. The broker closes each open
+stream of a revoked token with the WebSocket close code `4401`. A revoked
+token never becomes valid again.
+
+**Limits for each token** (#19, item 4):
+
+| Limit | Default | Largest | Above it |
+|---|---|---|---|
+| `messages_per_minute` | 60 (`reader`: 0) | 6000 | `429`, `rate_limited`, with the header `Retry-After` in seconds |
+| `body_bytes` | 8192 | 8192 | `413`, `too_large` |
+| `streams` | 4 | 32 | `429`, `rate_limited` |
+| `leases` | `worker` 8, `coordinator` and `admin` 32, others 0 | 256 | the lease routes of #7 use this value |
+
+The message rate counts stored messages in a window of one minute of broker
+time. A retry with a known `nonce` (section 6) stores nothing and is not
+counted.
+
+**The local test identity.** A broker for local tests has the variable
+`COOR_DEV_AUTH` = `insecure-local` and no admin secret. Only on such a
+broker, and only for a request to a loopback host (`localhost`,
+`127.0.0.1`, `[::1]`), the token `dev:<agent id>` names an agent with the
+role `worker`, and `dev:<agent id>:<role>` names a different role. This
+identity has no secret and no limits. A deployed broker has an admin secret,
+so it never accepts this identity.

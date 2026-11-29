@@ -1,0 +1,199 @@
+// Token form, roles, limits and the input rules of the token routes by docs/protocol.md (section 13); design from NeoTech/agent-swarm#6 and NeoTech/agent-swarm#19 (items 2 to 4), Bearer scheme per RFC 6750.
+
+import { MAX_BODY_BYTES, type Result, refuse } from "./protocol.js";
+import { isAgentId } from "./validate.js";
+
+/** The roles, from the least to the most permission. Each role has the permissions of the roles before it. */
+export const ROLES = ["reader", "sender", "worker", "coordinator", "admin"] as const;
+export type Role = (typeof ROLES)[number];
+
+/** What a request does. Each action has the lowest role that can do it. */
+export type Action = "read" | "send" | "lease" | "force_release" | "admin";
+const NEEDS: Record<Action, Role> = {
+  read: "reader",
+  send: "sender",
+  lease: "worker",
+  force_release: "coordinator",
+  admin: "admin",
+};
+
+export function isRole(value: unknown): value is Role {
+  return typeof value === "string" && (ROLES as readonly string[]).includes(value);
+}
+
+/** True if a caller with `role` can do `action`. */
+export function permits(role: Role, action: Action): boolean {
+  return ROLES.indexOf(role) >= ROLES.indexOf(NEEDS[action]);
+}
+
+/** The limits of one token (NeoTech/agent-swarm#19, item 4). */
+export interface Limits {
+  /** Stored messages in one minute. */
+  messages_per_minute: number;
+  /** The largest message body, in bytes of UTF-8. */
+  body_bytes: number;
+  /** Open streams at one time. */
+  streams: number;
+  /** Leases held at one time. The lease code of NeoTech/agent-swarm#7 reads it. */
+  leases: number;
+}
+
+/** The largest value that an admin can give for each limit. */
+export const LIMIT_CAPS: Limits = { messages_per_minute: 6000, body_bytes: MAX_BODY_BYTES, streams: 32, leases: 256 };
+const LIMIT_KEYS = ["messages_per_minute", "body_bytes", "streams", "leases"] as const;
+
+/** The limits of a new token when the admin gives none. */
+export function defaultLimits(role: Role): Limits {
+  const sends = permits(role, "send");
+  const leases = permits(role, "force_release") ? 32 : permits(role, "lease") ? 8 : 0;
+  return { messages_per_minute: sends ? 60 : 0, body_bytes: MAX_BODY_BYTES, streams: 4, leases };
+}
+
+/** A token lives 90 days when the admin gives no time, and never more than 365 days. */
+export const DEFAULT_TTL_DAYS = 90;
+export const MAX_TTL_DAYS = 365;
+export const DAY_MS = 24 * 60 * 60 * 1000;
+/** The most tokens of one agent, and of one channel, that are not revoked and not expired. */
+export const MAX_TOKENS_PER_AGENT = 8;
+export const MAX_TOKENS_PER_CHANNEL = 512;
+/** The shortest admin secret that the broker accepts. */
+export const MIN_ADMIN_SECRET_LEN = 32;
+
+/** `coor1.<token id>.<secret>`: 16 hex characters, then 32 random bytes in base64url. */
+export const TOKEN_RE = /^coor1\.([0-9a-f]{16})\.[A-Za-z0-9_-]{43}$/;
+/** The same form in a longer text, to keep a token out of the log. */
+const TOKEN_IN_TEXT_RE = /coor1\.[0-9a-f]{16}\.[A-Za-z0-9_-]{43}/;
+export const TOKEN_ID_RE = /^[0-9a-f]{16}$/;
+export const HASH_RE = /^[0-9a-f]{64}$/;
+/** Agent ids that are addresses or broker names. No token can have one. */
+const RESERVED_AGENTS = new Set(["all", "broker"]);
+
+export function holdsToken(text: string): boolean {
+  return TOKEN_IN_TEXT_RE.test(text);
+}
+
+export function isTokenAgent(value: unknown): value is string {
+  return typeof value === "string" && isAgentId(value) && !RESERVED_AGENTS.has(value);
+}
+
+/** Who the Worker found at the edge. The channel object makes the caller from it. */
+export type Credential =
+  | { kind: "token"; id: string; hash: string }
+  | { kind: "dev"; agent: string; role: Role }
+  | { kind: "secret" };
+
+/** Read the credential that the Worker sent to the channel object. Returns null for a bad value. */
+export function decodeCredential(text: string | null): Credential | null {
+  if (text === null) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Record<string, unknown>;
+  const { kind, id, hash, agent, role } = record;
+  if (kind === "secret") return { kind };
+  if (kind === "dev" && isTokenAgent(agent) && isRole(role)) return { kind, agent, role };
+  if (kind === "token" && typeof id === "string" && TOKEN_ID_RE.test(id) && typeof hash === "string" && HASH_RE.test(hash)) {
+    return { kind, id, hash };
+  }
+  return null;
+}
+
+/** An authenticated caller. No field holds a secret. */
+export interface Caller {
+  /** The agent id. The broker writes it as `from`. Empty for the admin secret, which is not an agent. */
+  agent: string;
+  role: Role;
+  /** The token id, or null for the admin secret and the local test identity. */
+  token: string | null;
+  /** The broker time when the token expires, or null. */
+  expires: number | null;
+  /** Null means no limit: the admin secret and the local test identity. */
+  limits: Limits | null;
+  /** The name in the token table and in a log line: who issued or revoked. */
+  actor: string;
+}
+
+export interface IssueInput {
+  agent: string;
+  role: Role;
+  ttl_days: number;
+  limits: Limits;
+}
+
+export type RevokeInput = { token_id: string } | { agent: string } | { all: true };
+
+function parseObject(text: string): Result<Record<string, unknown>> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return refuse(400, "bad_request", "the request body is not valid JSON");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return refuse(400, "bad_request", "the request body must be one JSON object");
+  }
+  return { ok: true, value: parsed as Record<string, unknown> };
+}
+
+function wholeNumber(value: unknown, min: number, max: number): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
+}
+
+/** Validate the JSON text of `POST .../tokens`. It never throws. */
+export function parseIssueBody(text: string): Result<IssueInput> {
+  const object = parseObject(text);
+  if (!object.ok) return object;
+  const input = object.value;
+  for (const key of Object.keys(input)) {
+    if (key !== "agent" && key !== "role" && key !== "ttl_days" && key !== "limits") {
+      return refuse(400, "bad_request", "the request has an unknown field");
+    }
+  }
+  const { agent, role } = input;
+  if (!isTokenAgent(agent)) {
+    return refuse(400, "bad_request", 'the field "agent" must be an agent id; "all" and "broker" are not permitted');
+  }
+  if (!isRole(role)) {
+    return refuse(400, "bad_request", `the field "role" must be one of: ${ROLES.join(", ")}`);
+  }
+  const ttl = input["ttl_days"] ?? DEFAULT_TTL_DAYS;
+  if (!wholeNumber(ttl, 1, MAX_TTL_DAYS)) {
+    return refuse(400, "bad_request", `the field "ttl_days" must be a whole number from 1 to ${MAX_TTL_DAYS}`);
+  }
+  const limits = defaultLimits(role);
+  const given = input["limits"] ?? {};
+  if (typeof given !== "object" || given === null || Array.isArray(given)) {
+    return refuse(400, "bad_request", 'the field "limits" must be an object');
+  }
+  for (const [key, value] of Object.entries(given)) {
+    const name = LIMIT_KEYS.find((known) => known === key);
+    if (name === undefined) return refuse(400, "bad_request", 'the field "limits" has an unknown field');
+    const min = name === "body_bytes" ? 1 : 0;
+    if (!wholeNumber(value, min, LIMIT_CAPS[name])) {
+      return refuse(400, "bad_request", `the limit "${name}" must be a whole number from ${min} to ${LIMIT_CAPS[name]}`);
+    }
+    limits[name] = value;
+  }
+  return { ok: true, value: { agent, role, ttl_days: ttl, limits } };
+}
+
+/** Validate the JSON text of `POST .../tokens/revoke`: exactly one of `token_id`, `agent` and `all`. It never throws. */
+export function parseRevokeBody(text: string): Result<RevokeInput> {
+  const object = parseObject(text);
+  if (!object.ok) return object;
+  const input = object.value;
+  const keys = Object.keys(input);
+  const key = keys[0];
+  if (keys.length !== 1 || key === undefined) {
+    return refuse(400, "bad_request", 'the request must have exactly one of the fields "token_id", "agent" and "all"');
+  }
+  const value = input[key];
+  if (key === "token_id" && typeof value === "string" && TOKEN_ID_RE.test(value)) return { ok: true, value: { token_id: value } };
+  if (key === "agent" && typeof value === "string" && isAgentId(value)) return { ok: true, value: { agent: value } };
+  if (key === "all" && value === true) return { ok: true, value: { all: true } };
+  return refuse(400, "bad_request", 'the request must have a good "token_id", a good "agent" or "all": true');
+}

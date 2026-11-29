@@ -1,7 +1,8 @@
-//! A local mock broker for the CLI tests: the routes of docs/protocol.md (sections 1, 5, 6, 8 and 11) on 127.0.0.1, with no network and no real account.
+//! A local mock broker for the CLI tests: the routes of docs/protocol.md (sections 1, 5, 6, 8, 11 and 13) on 127.0.0.1, with no network and no real account.
 #![allow(dead_code)]
 
 pub mod run;
+pub mod tokens;
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
@@ -44,6 +45,8 @@ pub struct State {
     pub first_kept: AtomicU64,
     /// Text frames that the next stream sends as they are.
     pub raw_frames: Mutex<Vec<String>>,
+    /// The tokens of the token routes.
+    pub tokens: tokens::Tokens,
     stop: AtomicBool,
 }
 
@@ -185,7 +188,7 @@ fn answer(stream: &mut TcpStream, status: u16, body: &Value) {
     );
 }
 
-fn error_body(code: &str, message: &str) -> Value {
+pub fn error_body(code: &str, message: &str) -> Value {
     json!({"error": {"code": code, "message": message}})
 }
 
@@ -219,7 +222,8 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     let mut parts = request_line.split(' ');
     let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    let authorized = headers.get("authorization") == Some(&format!("Bearer {}", state.token));
+    let bearer = headers.get("authorization").and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
+    let authorized = bearer == state.token || state.tokens.live(bearer);
     let base = format!("/v1/channels/{CHANNEL}");
 
     if path == format!("{base}/stream") && headers.contains_key("upgrade") {
@@ -236,6 +240,11 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     }
     if !authorized {
         return answer(&mut stream, 401, &error_body("unauthorized", "no valid token"));
+    }
+    let rest = path.strip_prefix(base.as_str()).unwrap_or("");
+    if rest.starts_with("/tokens") {
+        let (status, value) = tokens::handle(state, method, rest, &body);
+        return answer(&mut stream, status, &value);
     }
     if path != format!("{base}/messages") {
         return answer(&mut stream, 404, &error_body("not_found", "unknown route"));

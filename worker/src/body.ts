@@ -30,3 +30,18 @@ export async function readBounded(request: Request, max: number): Promise<Result
   }
   return { ok: true, value: bytes.subarray(0, length) };
 }
+
+/** Read the JSON text of a request: the content type, the size limit and strict UTF-8. */
+export async function readJsonText(request: Request, max: number): Promise<Result<string>> {
+  const type = request.headers.get("Content-Type") ?? "";
+  if (!/^application\/json\s*(;|$)/i.test(type)) {
+    return refuse(400, "bad_request", "Content-Type must be application/json");
+  }
+  const bytes = await readBounded(request, max);
+  if (!bytes.ok) return bytes;
+  try {
+    return { ok: true, value: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.value) };
+  } catch {
+    return refuse(400, "bad_request", "the request body is not valid UTF-8");
+  }
+}

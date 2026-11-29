@@ -1,4 +1,4 @@
-//! Options of `coor monitor` and `coor send`; command forms from NeoTech/agent-swarm#11 (Research 3/7).
+//! Options of `coor monitor` and `coor send`, and the word reader that `coor token` shares; command forms from NeoTech/agent-swarm#11 (Research 3/7).
 
 use crate::error::CoorError;
 use crate::message::MAX_SEQ;
@@ -63,7 +63,7 @@ pub struct SendArgs {
 }
 
 /// One word of the command line.
-enum Word {
+pub(crate) enum Word {
     /// `--name` or `--name=value`.
     Option(String, Option<String>),
     /// A word that is not an option.
@@ -71,20 +71,20 @@ enum Word {
 }
 
 /// Walks the words. After `--` each word is plain.
-struct Words<'a> {
+pub(crate) struct Words<'a> {
     items: std::iter::Cloned<std::slice::Iter<'a, String>>,
     plain_only: bool,
 }
 
 impl<'a> Words<'a> {
-    fn new(args: &'a [String]) -> Words<'a> {
+    pub(crate) fn new(args: &'a [String]) -> Words<'a> {
         Words {
             items: args.iter().cloned(),
             plain_only: false,
         }
     }
 
-    fn next(&mut self) -> Option<Word> {
+    pub(crate) fn next(&mut self) -> Option<Word> {
         loop {
             let item = self.items.next()?;
             if self.plain_only {
@@ -108,14 +108,14 @@ impl<'a> Words<'a> {
     }
 
     /// The value of an option: after `=`, or the next word.
-    fn value(&mut self, name: &str, inline: Option<String>) -> Result<String, CoorError> {
+    pub(crate) fn value(&mut self, name: &str, inline: Option<String>) -> Result<String, CoorError> {
         inline
             .or_else(|| self.items.next())
             .ok_or_else(|| CoorError::Usage(format!("the option --{name} needs a value")))
     }
 }
 
-fn no_value(name: &str, inline: &Option<String>) -> Result<(), CoorError> {
+pub(crate) fn no_value(name: &str, inline: &Option<String>) -> Result<(), CoorError> {
     match inline {
         None => Ok(()),
         Some(_) => Err(CoorError::Usage(format!("the option --{name} takes no value"))),
@@ -123,7 +123,7 @@ fn no_value(name: &str, inline: &Option<String>) -> Result<(), CoorError> {
 }
 
 /// Handle a settings option. `Ok(false)` means: the option is not one.
-fn settings_option(
+pub(crate) fn settings_option(
     overrides: &mut Overrides,
     words: &mut Words<'_>,
     name: &str,
@@ -140,7 +140,7 @@ fn settings_option(
     Ok(true)
 }
 
-fn unknown(command: &str, name: &str) -> CoorError {
+pub(crate) fn unknown(command: &str, name: &str) -> CoorError {
     CoorError::Usage(format!(
         "unknown option --{name}; run 'coor {command} --help'"
     ))

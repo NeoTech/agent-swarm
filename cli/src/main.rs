@@ -7,7 +7,8 @@ use coor::command::{self, Command, Subcommand};
 use coor::error::{CoorError, EXIT_USAGE};
 use coor::monitor::MonitorOptions;
 use coor::send::SendOptions;
-use coor::{args, credentials, monitor, send, settings};
+use coor::token_args::{self, TokenAction};
+use coor::{args, credentials, monitor, send, settings, token};
 
 /// Exit code for a subcommand that is not implemented yet.
 const EXIT_NOT_IMPLEMENTED: u8 = 3;
@@ -59,6 +60,18 @@ fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn run_token(words: &[String]) -> Result<ExitCode, CoorError> {
+    let parsed = token_args::parse_token(words)?;
+    if parsed.action == TokenAction::Help {
+        return Ok(show(&format!("{}\n{}", token_args::TOKEN_USAGE, args::SETTINGS_USAGE)));
+    }
+    let settings = settings::load(&parsed.overrides, &env)?;
+    let credential = credentials::load_admin(&settings.home)?;
+    let mut out = std::io::stdout().lock();
+    token::run(&settings, &credential, &parsed, &mut out)?;
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Run a subcommand and turn its error into one stderr line and an exit code.
 fn finish(name: Subcommand, result: Result<ExitCode, CoorError>) -> ExitCode {
     match result {
@@ -81,6 +94,7 @@ fn main() -> ExitCode {
         Ok(Command::Sub { name, args }) => match name {
             Subcommand::Monitor => finish(name, run_monitor(&args)),
             Subcommand::Send => finish(name, run_send(&args)),
+            Subcommand::Token => finish(name, run_token(&args)),
             _ => {
                 eprintln!(
                     "coor {}: not implemented yet (see {})",
