@@ -121,4 +121,6 @@ What `coor` needs (network, platforms, toolchain, accounts, files, limits) is in
 `docs/requirements.md`. The wire format is in `docs/protocol.md`. The
 [data policy](docs/data.md) describes storage and channel deletion. The
 permissions model (roles, channel scope, audit lines) is in
-`docs/permissions.md`. Decisions are in `docs/decisions/`.
+`docs/permissions.md`. Review security changes against the
+[threat model](docs/decisions/19-threat-model.md). See the other
+[decision records](docs/decisions/).
