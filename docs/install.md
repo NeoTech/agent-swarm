@@ -22,7 +22,9 @@ coor join example/repo
 The script runs with POSIX `sh` on Linux and macOS. It installs the CLI to
 `~/.local/bin/coor`. Add `~/.local/bin` to `PATH` if necessary.
 It downloads the latest release and checks its SHA-256 checksum. If `gh`
-is present, its attestation check must also pass. An API or download error
+is present, its attestation check must also pass. A `gh` older than 2.49
+has no `gh attestation`; the script then counts it as absent, checks only
+the checksum and prints a note. An API or download error
 stops the script. A failed checksum or attestation also stops the script.
 
 If GitHub reports that no release exists, the script builds `main` with

@@ -30,7 +30,11 @@ try {
     $download = Join-Path $stage $asset
     if ((Get-FileHash $download -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected) { throw 'Checksum check failed' }
     $ghAttest = $false
-    if (Get-Command gh -ErrorAction SilentlyContinue) { & gh attestation --help *> $null; $ghAttest = ($LASTEXITCODE -eq 0) }
+    # Windows PowerShell 5.1 with 'Stop' turns redirected native stderr into a terminating error.
+    # An old gh writes 'unknown command' to stderr, so a throw from the probe also counts as absent.
+    if (Get-Command gh -ErrorAction SilentlyContinue) {
+        try { & gh attestation --help *> $null; $ghAttest = ($LASTEXITCODE -eq 0) } catch { $ghAttest = $false }
+    }
     if ($ghAttest) {
         & gh attestation verify $download --repo $repository --signer-workflow "$repository/.github/workflows/release.yml"
         if ($LASTEXITCODE -ne 0) { throw 'Attestation check failed' }
