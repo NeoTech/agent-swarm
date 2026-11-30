@@ -3,9 +3,11 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { checkRoundTrip } from "../scripts/probe.mjs";
 import { startBroker } from "./support/broker.mjs";
 import { BIN, skip } from "./support/cli_bin.mjs";
 
@@ -266,3 +268,14 @@ test(
     }
   },
 );
+
+test("the external probe sends and replays the same message through the CLI", { skip }, async () => {
+  const channel = "example/_probe";
+  const first = await home("probe-one", channel);
+  const second = await home("probe-two", channel);
+  const nonce = randomUUID();
+  assert.equal(await checkRoundTrip(BIN, first, url, channel, nonce), true);
+  assert.equal(await checkRoundTrip(BIN, second, url, channel, randomUUID()), true);
+  // A lost confirmation can cause a retry after another host sent a message.
+  assert.equal(await checkRoundTrip(BIN, first, url, channel, nonce), true);
+});
