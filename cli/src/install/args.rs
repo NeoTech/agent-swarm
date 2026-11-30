@@ -29,7 +29,7 @@ Deploy the broker to your own Cloudflare account with the Cloudflare REST API.
   --home <folder>    COOR_HOME   the settings folder (default ~/.coor)
 
 The Cloudflare API token is read only from the file 'cloudflare.json' in the
-settings folder (file mode 0600). The file is a JSON list:
+settings folder (mode 0600 on Unix, private ACL on Windows). The file is a JSON list:
   [{\"name\": \"...\", \"account_id\": \"...\", \"api_token\": \"...\"}]
 No option takes a token. The admin secret of the broker goes to the file
 'credentials-admin' in the settings folder. It is never printed.
