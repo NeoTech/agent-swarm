@@ -149,7 +149,7 @@ The Rust dependencies are `getrandom`, `rustls`, `serde`, `serde_json`,
 
 - Channel requests need `Authorization: Bearer <token>`. The GitHub
   webhook uses a delivery signature. Keep tokens out of URLs, queries and
-  messages (`docs/protocol.md`, sections 1 and 15).
+  messages (`docs/protocol.md`, sections 1 and 17).
 - The signed token is not implemented (#6). Until then, the broker refuses
   each caller with HTTP 401, except in one test mode: if the variable
   `COOR_DEV_AUTH` is `insecure-local`, the token `dev:<agent id>` names the

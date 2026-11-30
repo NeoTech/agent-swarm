@@ -38,12 +38,12 @@ version 1.
 | `GET /v1/channels/<owner>/<repo>/tokens` | list the tokens (admin) | 13 |
 | `POST /v1/channels/<owner>/<repo>/tokens/revoke` | revoke tokens (admin) | 13 |
 | `POST /v1/channels/<owner>/<repo>/next` | the dispatcher: take the lease of the next free issue | 14 |
-| `POST /v1/github/webhook` | receive a signed GitHub delivery | 15 |
-| `GET /v1/channels/<owner>/<repo>/github/issues` | read the GitHub issue cache | 15 |
+| `POST /v1/github/webhook` | receive a signed GitHub delivery | 17 |
+| `GET /v1/channels/<owner>/<repo>/github/issues` | read the GitHub issue cache | 17 |
 
 - Channel requests must have the header `Authorization: Bearer <token>`.
   Keep the token out of URLs, query strings and messages (Research 5/7).
-  Section 13 defines the token. Section 15 defines the webhook signature.
+  Section 13 defines the token. Section 17 defines the webhook signature.
 - Request and answer bodies are JSON, UTF-8, `Content-Type:
   application/json`.
 - The Worker validates the channel name before it routes the request. One
@@ -616,7 +616,7 @@ design is in NeoTech/agent-swarm#11 ("Research 7/7"). The decisions are in
   JSON from `--issues <file>` (`-` is stdin). The REST form of the GitHub
   "List repository issues" answer is also read.
 - The CLI's GitHub login stays in `gh`. The child process runs without the
-  coor token. Section 15 describes the optional broker App and its separate
+  coor token. Section 17 describes the optional broker App and its separate
   installation token.
 - The CLI makes the Pick: it removes the issues that are not free, sorts the
   others, and sends the first 50 as candidates. The broker gives the first
