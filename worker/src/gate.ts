@@ -33,6 +33,7 @@ const ACTIONS: Record<string, Action> = {
   "/lease/heartbeat": "lease",
   "/lease/list": "read",
   "/audit": "audit",
+  "/metrics": "metrics",
   "/login/config": "admin",
   "/tokens/issue": "admin",
   "/tokens/list": "admin",

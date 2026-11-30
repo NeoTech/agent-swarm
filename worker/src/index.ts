@@ -2,6 +2,7 @@
 
 import { type AuthEnv, containsAdminSecret, readCredential } from "./auth.js";
 import { readJsonText } from "./body.js";
+import { httpMetricsStub, metricsAlias, recordHttp } from "./http_metrics.js";
 import { health, publicHealth } from "./health.js";
 import { parseChannel } from "./channel.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
@@ -128,6 +129,12 @@ async function next(
 
 async function route(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
+  if (url.pathname === "/metrics") {
+    const alias = metricsAlias(request);
+    return alias === null
+      ? errorResponse(400, "bad_request", "metrics needs one channel parameter")
+      : route(alias, env, ctx);
+  }
   if (url.pathname === "/v1/github/webhook") return webhook(request, env);
   if (url.pathname === "/health") {
     return publicHealth(request, url, env, ctx);
@@ -178,6 +185,19 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
     return stub.fetch(`${OBJECT_ORIGIN}/github/issues`, { headers: authHeader(credential) });
   }
+  if (resource === "metrics" && parts.length === 3) {
+    if (request.method !== "GET") return errorResponse(405, "method_not_allowed", "metrics needs GET");
+    if (url.search !== "") return errorResponse(400, "bad_request", "metrics takes no query parameter");
+    const answer = await stub.fetch(`${OBJECT_ORIGIN}/metrics`, { headers: authHeader(credential) });
+    if (answer.status !== 200) return answer;
+    const local: unknown = await answer.json();
+    const global = await httpMetricsStub(env).fetch(`${OBJECT_ORIGIN}/metrics/http`);
+    if (!global.ok) throw new Error("HTTP metrics read failed");
+    return Response.json(
+      { ...(local as Record<string, unknown>), http: await global.json() },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
   if ((resource === "identity" || resource === "presence" || resource === "audit") && parts.length === 3) {
     if (request.method !== "GET")
       return errorResponse(405, "method_not_allowed", "this route does not take this method");
@@ -218,13 +238,20 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
 
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+    let response: Response;
     try {
-      return await route(request, env, ctx);
+      response = await route(request, env, ctx);
     } catch (error) {
       // The log line has the error name only: an error message could hold
       // request data.
       console.error("coor: request failed:", error instanceof Error ? error.name : "unknown error");
-      return errorResponse(500, "internal", "the broker could not complete the request");
+      response = errorResponse(500, "internal", "the broker could not complete the request");
     }
+    try {
+      await recordHttp(request, response.status, env);
+    } catch {
+      console.error("coor: HTTP metrics write failed");
+    }
+    return response;
   },
 } satisfies ExportedHandler<Env>;

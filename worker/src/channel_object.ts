@@ -13,25 +13,19 @@ import { LoginDesk } from "./login_desk.js";
 import { MessageLog } from "./log.js";
 import { presence } from "./presence.js";
 import { parseNextBody } from "./next_rules.js";
-import {
-  type Envelope,
-  MAX_REPLAY_LIMIT,
-  MAX_STREAM_BACKLOG,
-  RETENTION_MS,
-  PROTOCOL_VERSION,
-  type Refusal,
-  errorResponse,
-  refusalResponse,
-} from "./protocol.js";
+import { type Envelope, RETENTION_MS, type Refusal, errorResponse, refusalResponse } from "./protocol.js";
 import { type Caller, permits } from "./token_rules.js";
 import { TokenTable } from "./token_table.js";
 import { parseClientFrame, parseReplayQuery } from "./validate.js";
-import { BUILD_VERSION } from "./version.js";
+import { subscribe } from "./stream_replay.js";
+import { Metrics } from "./metrics.js";
+import { serveHttpMetrics } from "./http_metrics.js";
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : "unknown error";
 }
 export class Channel implements DurableObject {
+  private readonly metrics: Metrics;
   private readonly audit: AuditLog;
   private readonly log: MessageLog;
   private readonly desk: LeaseDesk;
@@ -44,6 +38,7 @@ export class Channel implements DurableObject {
     private readonly state: DurableObjectState,
     env: Env,
   ) {
+    this.metrics = new Metrics(state.storage);
     this.log = new MessageLog(state.storage);
     this.audit = new AuditLog(state.storage);
     const isChannel = (repo: string): boolean => env.CHANNEL.idFromName(repo).toString() === state.id.toString();
@@ -59,6 +54,8 @@ export class Channel implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     try {
+      const telemetry = await serveHttpMetrics(request, this.metrics);
+      if (telemetry !== null) return telemetry;
       if (url.pathname === "/github/webhook" && request.method === "POST" && this.cache !== undefined) {
         // Only the Worker can call this internal route. It verified and projected the delivery.
         const input = await request.json<GitHubEvent>();
@@ -93,6 +90,14 @@ export class Channel implements DurableObject {
       if (url.pathname === "/login/config")
         return request.method === "GET" ? this.login.config() : this.login.configure(command);
       if (action === "audit" && request.method === "GET") return this.audit.read();
+      if (action === "metrics" && request.method === "GET") {
+        const streams = (await presence(this.state.getWebSockets(), now).json<{ streams: { agent_id: string }[] }>())
+          .streams;
+        return Response.json(
+          { ...this.metrics.snapshot(now), gauges: this.metrics.gauges(streams, now) },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
       if (action === "admin") {
         const result = this.state.storage.transactionSync(() => this.gate.desk(url.pathname, command, caller, now));
         if (result.auditLine !== undefined) console.log(result.auditLine);
@@ -252,58 +257,6 @@ export class Channel implements DurableObject {
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
-  private subscribe(ws: WebSocket, state: SocketState, after: number): void {
-    // A second backlog on a live socket would repeat frames for this reader.
-    if (state.subscribed) {
-      this.sendRefusal(ws, {
-        status: 400,
-        code: "bad_request",
-        message: "this stream is already subscribed: open a new stream for a different cursor",
-      });
-      return;
-    }
-    const now = Date.now();
-    const head = this.log.replay(after, 1, now);
-    if (after > head.last_seq) {
-      this.sendRefusal(ws, {
-        status: 400,
-        code: "bad_request",
-        message: `"after" is ${after} but the newest seq of the channel is ${head.last_seq}`,
-      });
-      return;
-    }
-    if (this.log.countAfter(after) > MAX_STREAM_BACKLOG) {
-      this.sendRefusal(ws, {
-        status: 413,
-        code: "too_large",
-        message: `more than ${MAX_STREAM_BACKLOG} messages are after ${after}: replay with GET .../messages first`,
-      });
-      return;
-    }
-    const subscribed: Record<string, unknown> = {
-      op: "subscribed",
-      protocol: PROTOCOL_VERSION,
-      version: BUILD_VERSION,
-      after,
-      first_seq: head.first_seq,
-      last_seq: head.last_seq,
-    };
-    if (head.gap !== undefined) subscribed["gap"] = head.gap;
-    this.sendFrame(ws, JSON.stringify(subscribed));
-    // No await from here to the end: a new message cannot go between the
-    // backlog and the live stream.
-    let cursor = after;
-    for (;;) {
-      const page = this.log.replay(cursor, MAX_REPLAY_LIMIT, now).messages;
-      for (const message of page) {
-        this.sendFrame(ws, JSON.stringify(message));
-        cursor = message.seq;
-      }
-      if (page.length < MAX_REPLAY_LIMIT) break;
-    }
-    ws.serializeAttachment({ ...state, subscribed: true } satisfies SocketState);
-  }
-
   async webSocketMessage(ws: WebSocket, frame: string | ArrayBuffer): Promise<void> {
     try {
       const state = socketState(ws);
@@ -335,7 +288,7 @@ export class Channel implements DurableObject {
         await this.scheduleAlarm();
         return;
       }
-      this.subscribe(ws, state, parsed.value.after);
+      subscribe(this.log, ws, state, parsed.value.after, this.sendFrame.bind(this), this.sendRefusal.bind(this));
     } catch (error) {
       console.error("coor: a stream frame failed:", describe(error));
       this.sendRefusal(ws, { status: 500, code: "internal", message: "the broker could not complete the request" });
