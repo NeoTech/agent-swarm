@@ -12,7 +12,7 @@ Cloudflare REST API. It does not use `wrangler`.
 
 ## Connect to an existing broker
 
-A collaborator can install the CLI and connect without a local repository:
+A collaborator can install the CLI and connect from the project folder:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/NeoTech/agent-swarm/main/scripts/install.sh | sh
@@ -67,9 +67,10 @@ After approval, `join` writes `worker_url`, `channel`, and the assigned
 `agent_id` to `config.toml`. It keeps an existing matching settings file.
 A different settings file needs `--force`. A settings file without
 `agent_id` also needs `--force`, and join refuses it before sign-in. The channel credential goes
-only into the private credentials file. The command installs the skill in
-`~/.claude/skills/coor`, even when `--home` selects another settings folder.
-It writes no skill into the current repository.
+only into the private credentials file. Run `coor join` from the project
+folder. The command installs the skill at `.claude/skills/coor/SKILL.md`
+in the current folder, as `coor skill install` does. The `--home` option
+selects only the settings folder. It does not change the skill folder.
 
 The command then runs the `coor doctor` checks. On success it prints:
 
@@ -81,8 +82,11 @@ A failed check returns an error. Settings, credentials, or the skill can
 already be saved when a later step fails. Correct the reported problem
 and run `coor join` again. Use the same agent option for an agent suffix.
 On Windows, build the CLI from source and run `coor join example/repo`.
-The user skill goes into `%USERPROFILE%\.claude\skills\coor` when `HOME`
-is not set.
+The skill goes into `.claude\skills\coor\SKILL.md` in the current folder.
+
+An earlier version installed the skill in the user home folder. If that
+copy is no longer needed, remove `~/.claude/skills/coor/` (on Windows,
+`%USERPROFILE%\.claude\skills\coor\`). The command does not remove it.
 
 ## Safety rules
 

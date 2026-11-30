@@ -3,6 +3,7 @@
 use super::*;
 use std::io::Read;
 use std::net::TcpListener;
+use std::path::PathBuf;
 
 fn options(words: &[&str]) -> Options {
     parse(&words.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap()
@@ -109,8 +110,31 @@ fn temp() -> PathBuf {
     path
 }
 
+// Each child has its own current folder. Parallel tests never change process state.
+fn isolated_project(test: &str) -> bool {
+    if std::env::var_os("COOR_JOIN_TEST_PROJECT").is_some() {
+        return true;
+    }
+    let project = temp();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture"])
+        .current_dir(&project)
+        .env("COOR_JOIN_TEST_PROJECT", &project)
+        .status()
+        .unwrap();
+    std::fs::remove_dir_all(project).unwrap();
+    assert!(status.success(), "isolated onboarding test failed");
+    false
+}
+
 #[test]
-fn onboarding_writes_assigned_identity_and_user_skill_then_checks() {
+fn onboarding_writes_assigned_identity_and_project_skill_then_checks() {
+    if !isolated_project(
+        "join::tests::onboarding_writes_assigned_identity_and_project_skill_then_checks",
+    ) {
+        return;
+    }
+    let project = std::env::current_dir().unwrap();
     let user = temp();
     let home = user.join("settings");
     let env = |key: &str| match key {
@@ -155,7 +179,13 @@ fn onboarding_writes_assigned_identity_and_user_skill_then_checks() {
             assert_eq!(loaded.agent_id.as_deref(), Some("gh-123-worker-1"));
             assert_eq!(loaded.channel.as_str(), "example/repo");
             assert!(crate::credentials::load_channel(&home, &loaded.channel).is_ok());
-            assert!(user.join(".claude/skills/coor/SKILL.md").is_file());
+            assert_eq!(
+                std::fs::read_to_string(project.join(skill::DEFAULT_FOLDER).join(skill::FILE_NAME))
+                    .unwrap(),
+                skill::skill_text()
+            );
+            assert!(!user.join(skill::DEFAULT_FOLDER).exists());
+            assert!(!home.join(skill::DEFAULT_FOLDER).exists());
             Ok(())
         },
     )
@@ -233,6 +263,11 @@ fn config_conflict_force_idempotence_and_competing_writer() {
 
 #[test]
 fn conflicts_precede_sign_in_and_failures_do_not_report_success() {
+    if !isolated_project(
+        "join::tests::conflicts_precede_sign_in_and_failures_do_not_report_success",
+    ) {
+        return;
+    }
     let user = temp();
     let env = |key: &str| (key == "HOME").then(|| user.to_string_lossy().into_owned());
     let home = user.join(".coor");
