@@ -220,6 +220,15 @@ fn config_conflict_force_idempotence_and_competing_writer() {
     .unwrap();
     assert!(config::read(&home).unwrap().unwrap().contains("gh-2"));
     std::fs::remove_dir_all(home).unwrap();
+    let partial = "worker_url = \"https://a.example\"\nchannel = \"example/repo\"\n";
+    assert!(config::check(
+        Some(partial),
+        "https://a.example",
+        "example/repo",
+        None,
+        false
+    )
+    .is_err());
 }
 
 #[test]

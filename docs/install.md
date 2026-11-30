@@ -65,7 +65,8 @@ This option skips discovery and uses the repository argument as the channel.
 Open the GitHub page that the command shows and enter the user code.
 After approval, `join` writes `worker_url`, `channel`, and the assigned
 `agent_id` to `config.toml`. It keeps an existing matching settings file.
-A different settings file needs `--force`. The channel credential goes
+A different settings file needs `--force`. A settings file without
+`agent_id` also needs `--force`, and join refuses it before sign-in. The channel credential goes
 only into the private credentials file. The command installs the skill in
 `~/.claude/skills/coor`, even when `--home` selects another settings folder.
 It writes no skill into the current repository.

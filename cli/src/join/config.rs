@@ -41,9 +41,11 @@ pub(super) fn check(
         let value: toml::Value = toml::from_str(old).map_err(|_| conflict())?;
         if value.get("worker_url").and_then(toml::Value::as_str) != Some(worker)
             || value.get("channel").and_then(toml::Value::as_str) != Some(channel)
-            || agent.is_some_and(|agent| {
-                value.get("agent_id").and_then(toml::Value::as_str) != Some(agent)
-            })
+            || value
+                .get("agent_id")
+                .and_then(toml::Value::as_str)
+                // No agent yet: a file without agent_id fails before sign-in.
+                .is_none_or(|old| agent.is_some_and(|agent| old != agent))
         {
             return Err(conflict());
         }
