@@ -87,7 +87,7 @@ impl Subcommand {
             }
             Subcommand::Send => "post one message to the channel",
             Subcommand::Install => "deploy the broker to your own Cloudflare account",
-            Subcommand::Admin => "manage Cloudflare deploy credentials and the Worker",
+            Subcommand::Admin => "manage Cloudflare, the Worker and GitHub sign-in",
             Subcommand::Lease => "take, renew, release or list leases",
             Subcommand::Token => "issue, list or revoke agent tokens (admin)",
             Subcommand::Next => "take the lease of the next free issue by the Pick order",

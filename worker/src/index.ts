@@ -155,8 +155,11 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if (!caller.ok) return refusalResponse(caller.refusal);
   const credential = caller.value;
   if (loginConfig) {
-    if (request.method !== "PUT") return errorResponse(405, "method_not_allowed", "the login config route takes PUT");
+    if (request.method !== "PUT" && request.method !== "GET")
+      return errorResponse(405, "method_not_allowed", "the login config route takes GET and PUT");
     if (url.search !== "") return errorResponse(400, "bad_request", "the login config route takes no query");
+    if (request.method === "GET")
+      return stub.fetch(`${OBJECT_ORIGIN}/login/config`, { headers: authHeader(credential) });
     const text = await readJsonText(request, 1024);
     if (!text.ok) return refusalResponse(text.refusal);
     let value: unknown;

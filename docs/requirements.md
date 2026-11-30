@@ -105,6 +105,7 @@ published. A user builds `coor` from the source (section 3).
 | Rust edition | 2021 | `Cargo.toml` |
 | Minimum Rust version | 1.89, set as `rust-version` in `cli/Cargo.toml`. Cause: `std::fs::File::try_lock` is stable from 1.89. | `cli/Cargo.toml` |
 | Rust version tested | The latest check of this file used `rustc 1.100.1` and `cargo 1.100.1`. The version 1.89 itself was not built for this file. The `rust-version` line was not changed. | this commit |
+| Python 3 | Required only for the hidden terminal prompt test on Linux and macOS. Run `python3` from the command search path. | `cli/tests/common/hidden_prompt.py` |
 | Node.js | 22.13 or later (`engines.node` in `worker/package.json`). Tested with Node v26.13.1. | `worker/package.json` |
 | npm | The version that comes with Node. Use `npm ci`: `worker/package-lock.json` pins each package. | `worker/package-lock.json` |
 | TypeScript | 5.9.3 (pinned) | `worker/package.json` |

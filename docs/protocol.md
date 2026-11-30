@@ -785,6 +785,9 @@ message log and lease table unchanged.
 
 The broker takes these routes over HTTPS. Login is off for each new channel.
 
+- `GET /v1/channels/<owner>/<repo>/login/config` returns
+  `{"login":"on"}` or `{"login":"off"}`. A new channel returns `off`.
+  It requires a broker admin or a channel administrator credential.
 - `PUT /v1/channels/<owner>/<repo>/login/config` takes the JSON body
   `{"login":"on"}` or `{"login":"off"}`. Use the broker admin secret or a
   token with the admin or channel-admin role. The answer is the saved value.
