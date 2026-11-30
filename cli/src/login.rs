@@ -90,8 +90,36 @@ fn response(answer: Result<Response, ureq::Error>, service: &str) -> Result<Valu
         }
     }
     if !status.is_success() {
+        let details = if service == "GitHub" {
+            answer
+                .body_mut()
+                .with_config()
+                .limit(16_384)
+                .read_to_string()
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .map(|value| {
+                    ["error", "error_description"]
+                        .iter()
+                        .filter_map(|key| value[*key].as_str())
+                        .map(|text| {
+                            text.chars()
+                                .filter(|ch| !ch.is_control())
+                                .take(1024)
+                                .collect::<String>()
+                        })
+                        .filter(|text| !text.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(": ")
+                })
+                .filter(|text| !text.is_empty())
+                .map(|text| format!(": {text}"))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         return Err(CoorError::Transport(format!(
-            "{service} refused login (HTTP {status})"
+            "{service} refused login (HTTP {status}){details}"
         )));
     }
     let body = answer
@@ -101,6 +129,21 @@ fn response(answer: Result<Response, ureq::Error>, service: &str) -> Result<Valu
         .read_to_string()
         .map_err(transport)?;
     serde_json::from_str(&body).map_err(|_| bad_answer(service))
+}
+
+fn github_request(
+    agent: &ureq::Agent,
+    base: &str,
+    path: &str,
+    form: &[(&str, &str)],
+) -> Result<Value, CoorError> {
+    response(
+        agent
+            .post(format!("{base}/{path}"))
+            .header("Accept", "application/json")
+            .send_form(form.iter().copied()),
+        "GitHub",
+    )
 }
 
 fn bad_answer(service: &str) -> CoorError {
@@ -137,7 +180,7 @@ fn poll(value: &Value) -> Result<Poll, CoorError> {
         )),
         None if value["error"].is_null() => value["access_token"]
             .as_str()
-            .filter(|token| token.starts_with("gho_"))
+            .filter(|token| token.starts_with("gho_") || token.starts_with("ghu_"))
             .and_then(Token::new)
             .map(Poll::Token)
             .ok_or_else(|| bad_answer("GitHub")),
@@ -153,7 +196,7 @@ fn device_flow(
 ) -> Result<Token, CoorError> {
     let started = Instant::now();
     let device = request(
-        "device/code",
+        "login/device/code",
         &[("client_id", client_id), ("scope", "repo")],
     )?;
     let device: Device = serde_json::from_value(device).map_err(|_| bad_answer("GitHub"))?;
@@ -250,15 +293,7 @@ pub fn run(
                 })
         })
         .ok_or_else(|| bad_answer("broker"))?;
-    let github = |path: &str, form: &[(&str, &str)]| {
-        response(
-            agent
-                .post(format!("{GITHUB}/{path}"))
-                .header("Accept", "application/json")
-                .send_form(form.iter().copied()),
-            "GitHub",
-        )
-    };
+    let github = |path: &str, form: &[(&str, &str)]| github_request(&agent, GITHUB, path, form);
     let github_token = device_flow(github, client_id, output, std::thread::sleep)?;
     let mut payload = json!({});
     if let Some(alias) = options.agent {
@@ -298,66 +333,5 @@ pub fn run(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::cell::Cell;
-
-    #[test]
-    fn device_flow_polls_at_the_required_interval_and_shows_only_the_user_code() {
-        let mut bytes = [0u8; 16];
-        getrandom::fill(&mut bytes).unwrap();
-        let suffix: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-        let device_code = format!("device-{suffix}");
-        let access_token = format!("gho_{suffix}");
-        let calls = Cell::new(0);
-        let github = |path: &str, form: &[(&str, &str)]| {
-            let call = calls.get();
-            calls.set(call + 1);
-            if call == 0 {
-                assert_eq!(path, "device/code");
-                assert!(form.contains(&("client_id", "public-client")));
-                Ok(json!({
-                    "device_code": device_code, "user_code": "ABCD-WXYZ",
-                    "verification_uri": "https://github.com/login/device",
-                    "expires_in": 900, "interval": 5
-                }))
-            } else {
-                assert_eq!(path, "login/oauth/access_token");
-                assert!(form.contains(&("device_code", device_code.as_str())));
-                Ok(match call {
-                    1 => json!({"error": "authorization_pending"}),
-                    2 => json!({"error": "slow_down"}),
-                    _ => json!({"access_token": access_token}),
-                })
-            }
-        };
-        let mut waits = Vec::new();
-        let mut output = Vec::new();
-        let found = device_flow(github, "public-client", &mut output, |interval| {
-            waits.push(interval.as_secs());
-        })
-        .unwrap();
-        assert!(found.authorization() == format!("Bearer {access_token}"));
-        assert_eq!(waits, [5, 5, 10]);
-        let output = String::from_utf8(output).unwrap();
-        assert_eq!(
-            output,
-            "Open https://github.com/login/device and enter ABCD-WXYZ.\n"
-        );
-        assert!(!output.contains(&suffix));
-    }
-
-    #[test]
-    fn rejects_denial_bad_options_and_plain_http_without_a_network_call() {
-        assert!(poll(&json!({"error": "access_denied"})).is_err());
-        assert!(poll(&json!({"error": "expired_token"})).is_err());
-        assert!(parse(&["--role".into(), "admin".into()]).is_err());
-        let flags =
-            ["--worker-url", "http://localhost", "--channel", "test/repo"].map(String::from);
-        let home = std::env::temp_dir().join(format!("coor-login-{}", std::process::id()));
-        let env = |key: &str| (key == "COOR_HOME").then(|| home.to_string_lossy().into_owned());
-        assert!(
-            matches!(run(&flags, &env, &mut Vec::new()), Err(CoorError::Config(text)) if text.contains("HTTPS"))
-        );
-    }
-}
+#[path = "login_tests.rs"]
+mod tests;
