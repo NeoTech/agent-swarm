@@ -1,0 +1,81 @@
+# Broker performance
+
+The targets in issue #27 are [proposed](decisions/27-load-targets.md).
+
+| Measure | Target |
+| --- | --- |
+| Local delivery to `coor monitor` | p95 below 100 ms for each monitor |
+| Deployed delivery to `coor monitor` | p95 below 1 s for each monitor |
+| Size | 50 agents on one channel, 10 channels, 100 messages per minute in total, and 200 leases held |
+| Lease contention | One winner out of ten agents, all answers in less than 1 s |
+| Replay | 1,000 missed messages in less than 5 s |
+| Plan usage | Requests and Durable Object duration within the limits of the selected plan |
+
+## Run the local test
+
+From the repository root, run:
+
+```sh
+cargo build -p coor
+cd worker
+npm ci
+npm run test:load
+```
+
+The script starts a new local broker in Miniflare. It generates local
+tokens and gives each monitor a temporary settings folder. It removes
+the folders when the run ends. It uses the debug CLI by default.
+Set `COOR_BIN` to an absolute path to use a different build.
+
+The script makes the agents contend for the final lease while 199 are
+held. It verifies one winner and nine refusals and checks the lease list.
+With 200 leases held, the script waits for a readiness message on each
+monitor. Then it starts 100 sends at 600 ms intervals. It sends one message
+to each secondary channel and 91 to the busy channel. The script verifies
+each monitor's message count, channel, sequence and body. It measures from
+the start of each HTTP send to receipt of the monitor's stdout line.
+It reports p95 across deliveries, by channel, and for the slowest
+monitor. It stops the monitors, writes 1,000 more messages, and restarts
+one monitor with its saved cursor. The replay time runs from process
+start to receipt of the last missed message.
+
+The script exits with an error if a result is wrong or a local time limit
+fails. Run it on an idle host. Repeat it for each release (#23) and
+record the date, revision, host, versions and results. `npm test` runs a
+short case when the CLI is available.
+
+## Local baseline
+
+On 2026-11-29, the issue #27 changes on base `d3dbd59` ran on Linux
+x86-64 with an Intel Core i7-12700T, Node.js 22.22.1, Rust 1.100.1,
+and Miniflare 4.20260730.0. The CLI used the debug build.
+
+| Measure | Result |
+| --- | --- |
+| Delivery p95 across 4,559 deliveries | 3.23 ms |
+| Highest p95 for any monitor | 3.51 ms |
+| Time to send and get answers for 100 messages | 59.40 s |
+| Lease contention | One winner and nine refusals in 10.36 ms |
+| Replay from the saved cursor | 1,000 messages in 30.92 ms |
+
+## Cloudflare plan usage
+
+Both Workers Free and Durable Objects Free allow 100,000 requests per
+day. Durable Objects Free also allows 13,000 GB-s per day. The Paid plan
+includes 10 million Worker requests, 1 million Durable Object requests,
+and 400,000 GB-s of Durable Object duration per month.
+[Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/),
+[Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/).
+
+Continuous use at 100 sends per minute makes 144,000 send requests per
+day and 4.32 million in 30 days. Each send goes to the Worker and then to
+one Durable Object. Sends alone exceed both Free request allowances and
+the included Paid Durable Object request allowance. Connections,
+heartbeats, replay, lease calls, and alarms can add requests.
+
+The local test measures elapsed time on one host. Use the Cloudflare
+limits watch in #20 to record billed requests and Durable Object GB-s on a
+throwaway deployment. Compare daily peaks with the daily limits and
+monthly usage with the limits of the selected plan. Deployed delivery,
+billed duration, and plan capacity still need measurement. Keep deployed
+load data and credentials separate from production channels.

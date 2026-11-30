@@ -28,7 +28,10 @@ after(async () => {
 /** A settings folder. `credentials` is the text of the credentials file, or null for none. */
 async function home(agent, credentials) {
   const folder = await mkdtemp(join(dir, `${agent}-`));
-  await writeFile(join(folder, "config.toml"), `worker_url = "${url}"\nchannel = "${CHANNEL}"\nagent_id = "${agent}"\n`);
+  await writeFile(
+    join(folder, "config.toml"),
+    `worker_url = "${url}"\nchannel = "${CHANNEL}"\nagent_id = "${agent}"\n`,
+  );
   if (credentials !== null) {
     await writeFile(join(folder, "credentials"), credentials);
     await chmod(join(folder, "credentials"), 0o600);
@@ -38,7 +41,10 @@ async function home(agent, credentials) {
 
 /** Start coor with a clean environment. `done` resolves at the exit. The process is killed after 30 s. */
 function start(folder, args) {
-  const child = spawn(BIN, args, { env: { COOR_HOME: folder, PATH: process.env.PATH ?? "" }, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(BIN, args, {
+    env: { COOR_HOME: folder, PATH: process.env.PATH ?? "" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   const run = { child, stdout: "", stderr: "" };
   child.stdout.on("data", (chunk) => (run.stdout += chunk));
   child.stderr.on("data", (chunk) => (run.stderr += chunk));
@@ -56,109 +62,160 @@ function start(folder, args) {
 const coor = (folder, args) => start(folder, args).done;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test("CLI and Worker: an admin issues tokens, each role does only its work, and a revoked agent can no longer send or monitor", { skip }, async () => {
-  const admin = await home("m5-admin", `admin_secret = "${broker.secret}"\n`);
-  const outputs = [];
-  const run = async (folder, args) => {
-    const result = await coor(folder, args);
-    outputs.push(result.stdout, result.stderr);
-    return result;
-  };
+test(
+  "CLI and Worker: an admin issues tokens, each role does only its work, and a revoked agent can no longer send or monitor",
+  { skip },
+  async () => {
+    const admin = await home("m5-admin", `admin_secret = "${broker.secret}"\n`);
+    const outputs = [];
+    const run = async (folder, args) => {
+      const result = await coor(folder, args);
+      outputs.push(result.stdout, result.stderr);
+      return result;
+    };
 
-  // Issue: the token goes only into the new file.
-  const agents = {};
-  for (const [agent, role] of [["m5-worker-1", "worker"], ["m5-scout-1", "reader"], ["m5-worker-2", "sender"], ["m5-coordinator", "coordinator"]]) {
-    const folder = await home(agent, null);
-    const out = join(folder, "new-credentials");
-    // Least privilege: with no --role the broker gives the role reader.
-    const issued = await run(admin, ["token", "issue", agent, ...(role === "reader" ? [] : ["--role", role]), "--out", out, "--reason", "e2e test"]);
-    assert.equal(issued.code, 0, issued.stderr);
-    const shown = JSON.parse(issued.stdout);
-    assert.deepEqual([shown.agent, shown.role, shown.state, shown.token], [agent, role, "live", undefined]);
-    const text = await readFile(out, "utf8");
-    assert.match(text, /^token = "coor1\.[0-9a-f]{16}\.[A-Za-z0-9_-]{43}"\n$/);
-    if (process.platform !== "win32") assert.equal((await stat(out)).mode & 0o777, 0o600);
-    await rename(out, join(folder, "credentials"));
-    agents[agent] = { folder, id: shown.token_id, token: text.slice(9, -2) };
-  }
+    // Issue: the token goes only into the new file.
+    const agents = {};
+    for (const [agent, role] of [
+      ["m5-worker-1", "worker"],
+      ["m5-scout-1", "reader"],
+      ["m5-worker-2", "sender"],
+      ["m5-coordinator", "coordinator"],
+    ]) {
+      const folder = await home(agent, null);
+      const out = join(folder, "new-credentials");
+      // Least privilege: with no --role the broker gives the role reader.
+      const issued = await run(admin, [
+        "token",
+        "issue",
+        agent,
+        ...(role === "reader" ? [] : ["--role", role]),
+        "--out",
+        out,
+        "--reason",
+        "e2e test",
+      ]);
+      assert.equal(issued.code, 0, issued.stderr);
+      const shown = JSON.parse(issued.stdout);
+      assert.deepEqual([shown.agent, shown.role, shown.state, shown.token], [agent, role, "live", undefined]);
+      const text = await readFile(out, "utf8");
+      assert.match(text, /^token = "coor1\.[0-9a-f]{16}\.[A-Za-z0-9_-]{43}"\n$/);
+      if (process.platform !== "win32") assert.equal((await stat(out)).mode & 0o777, 0o600);
+      await rename(out, join(folder, "credentials"));
+      agents[agent] = { folder, id: shown.token_id, token: text.slice(9, -2) };
+    }
 
-  // The sender is the agent of the token, also when the settings name a different agent.
-  const sent = await run(agents["m5-worker-1"].folder, ["send", "--agent-id", "m5-coordinator", "hello"]);
-  assert.equal(sent.code, 0, sent.stderr);
-  assert.equal(JSON.parse(sent.stdout).from, "m5-worker-1");
-  const refused = await run(agents["m5-scout-1"].folder, ["send", "a reader cannot send"]);
-  assert.equal(refused.code, 1);
-  assert.match(refused.stderr, /HTTP 403 forbidden/);
-  const noAdmin = await run(agents["m5-worker-1"].folder, ["token", "list"]);
-  assert.equal(noAdmin.code, 1);
-  assert.match(noAdmin.stderr, /HTTP 403 forbidden/);
+    // The sender is the agent of the token, also when the settings name a different agent.
+    const sent = await run(agents["m5-worker-1"].folder, ["send", "--agent-id", "m5-coordinator", "hello"]);
+    assert.equal(sent.code, 0, sent.stderr);
+    assert.equal(JSON.parse(sent.stdout).from, "m5-worker-1");
+    const refused = await run(agents["m5-scout-1"].folder, ["send", "a reader cannot send"]);
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /HTTP 403 forbidden/);
+    const noAdmin = await run(agents["m5-worker-1"].folder, ["token", "list"]);
+    assert.equal(noAdmin.code, 1);
+    assert.match(noAdmin.stderr, /HTTP 403 forbidden/);
 
-  // A forced release: a worker cannot, a coordinator needs a reason, and the reason is in the channel log.
-  const worker = agents["m5-worker-1"].folder;
-  const coordinator = agents["m5-coordinator"].folder;
-  assert.equal((await run(worker, ["lease", "take", "7"])).code, 0);
-  assert.equal((await run(agents["m5-worker-2"].folder, ["lease", "release", "7", "--reason", "a sender cannot"])).code, 1);
-  const noReason = await run(coordinator, ["lease", "release", "7"]);
-  assert.equal(noReason.code, 1);
-  assert.match(noReason.stderr, /HTTP 400 bad_request: m5-worker-1 holds issue:7: a forced release by a coordinator needs a reason/);
-  const forced = await run(coordinator, ["lease", "release", "7", "--reason", "the session of m5-worker-1 ended"]);
-  assert.equal(forced.code, 0, forced.stderr);
-  assert.deepEqual([JSON.parse(forced.stdout).op, JSON.parse(forced.stdout).holder], ["release", "m5-worker-1"]);
-  assert.deepEqual(JSON.parse((await run(worker, ["lease", "list"])).stdout).leases, []);
-  assert.match(broker.console(), /"what":"forced_release","target":"lease issue:7 of m5-worker-1","why":"the session of m5-worker-1 ended"/);
+    // A forced release: a worker cannot, a coordinator needs a reason, and the reason is in the channel log.
+    const worker = agents["m5-worker-1"].folder;
+    const coordinator = agents["m5-coordinator"].folder;
+    assert.equal((await run(worker, ["lease", "take", "7"])).code, 0);
+    assert.equal(
+      (await run(agents["m5-worker-2"].folder, ["lease", "release", "7", "--reason", "a sender cannot"])).code,
+      1,
+    );
+    const noReason = await run(coordinator, ["lease", "release", "7"]);
+    assert.equal(noReason.code, 1);
+    assert.match(
+      noReason.stderr,
+      /HTTP 400 bad_request: m5-worker-1 holds issue:7: a forced release by a coordinator needs a reason/,
+    );
+    const forced = await run(coordinator, ["lease", "release", "7", "--reason", "the session of m5-worker-1 ended"]);
+    assert.equal(forced.code, 0, forced.stderr);
+    assert.deepEqual([JSON.parse(forced.stdout).op, JSON.parse(forced.stdout).holder], ["release", "m5-worker-1"]);
+    assert.deepEqual(JSON.parse((await run(worker, ["lease", "list"])).stdout).leases, []);
+    assert.match(
+      broker.console(),
+      /"what":"forced_release","target":"lease issue:7 of m5-worker-1","why":"the session of m5-worker-1 ended"/,
+    );
 
-  // The reader monitors. It sees a message, then the admin revokes it.
-  const monitor = start(agents["m5-scout-1"].folder, ["monitor", "--all"]);
-  for (let i = 0; i < 100 && monitor.stdout === ""; i++) {
-    assert.equal((await run(agents["m5-worker-2"].folder, ["send", `tick ${i}`])).code, 0);
-    await sleep(100);
-  }
-  assert.notEqual(monitor.stdout, "", `the monitor printed no message: ${monitor.stderr}`);
-  const revoked = await run(admin, ["token", "revoke", "--agent", "m5-scout-1"]);
-  assert.equal(revoked.code, 0, revoked.stderr);
-  assert.deepEqual(JSON.parse(revoked.stdout), { revoked: [agents["m5-scout-1"].id] });
-  const ended = await monitor.done;
-  outputs.push(ended.stdout, ended.stderr);
-  assert.equal(ended.code, 1, ended.stderr);
-  // The broker closed the stream, and the new stream is refused. The CLI does not read the error text of a refused WebSocket handshake.
-  assert.match(ended.stderr, /the broker closed the stream/);
-  assert.match(ended.stderr, /the broker refused the request: HTTP 401/);
-  const again = await run(agents["m5-scout-1"].folder, ["monitor", "--once"]);
-  assert.equal(again.code, 1);
-  assert.match(again.stderr, /HTTP 401/);
+    // The reader monitors. It sees a message, then the admin revokes it.
+    const monitor = start(agents["m5-scout-1"].folder, ["monitor", "--all"]);
+    for (let i = 0; i < 100 && monitor.stdout === ""; i++) {
+      assert.equal((await run(agents["m5-worker-2"].folder, ["send", `tick ${i}`])).code, 0);
+      await sleep(100);
+    }
+    assert.notEqual(monitor.stdout, "", `the monitor printed no message: ${monitor.stderr}`);
+    const revoked = await run(admin, ["token", "revoke", "--agent", "m5-scout-1"]);
+    assert.equal(revoked.code, 0, revoked.stderr);
+    assert.deepEqual(JSON.parse(revoked.stdout), { revoked: [agents["m5-scout-1"].id] });
+    const ended = await monitor.done;
+    outputs.push(ended.stdout, ended.stderr);
+    assert.equal(ended.code, 1, ended.stderr);
+    // The broker closed the stream, and the new stream is refused. The CLI does not read the error text of a refused WebSocket handshake.
+    assert.match(ended.stderr, /the broker closed the stream/);
+    assert.match(ended.stderr, /the broker refused the request: HTTP 401/);
+    const again = await run(agents["m5-scout-1"].folder, ["monitor", "--once"]);
+    assert.equal(again.code, 1);
+    assert.match(again.stderr, /HTTP 401/);
 
-  // The list shows the states. The kill switch ends each token of the channel.
-  const list = await run(admin, ["token", "list"]);
-  const rows = list.stdout.trim().split("\n").map((line) => JSON.parse(line));
-  assert.deepEqual(rows.map((row) => [row.agent, row.state]).sort(), [["m5-coordinator", "live"], ["m5-scout-1", "revoked"], ["m5-worker-1", "live"], ["m5-worker-2", "live"]]);
-  const wrong = await run(admin, ["token", "revoke", "--all", "--confirm", "NeoTech/other"]);
-  assert.equal(wrong.code, 2);
-  const kill = await run(admin, ["token", "revoke", "--all", "--confirm", CHANNEL]);
-  assert.equal(kill.code, 0, kill.stderr);
-  assert.equal(JSON.parse(kill.stdout).revoked.length, 3);
-  for (const agent of ["m5-worker-1", "m5-worker-2"]) {
-    const dead = await run(agents[agent].folder, ["send", "after the kill switch"]);
-    assert.equal(dead.code, 1, agent);
-    assert.match(dead.stderr, /HTTP 401 unauthorized: the token is revoked/);
-  }
+    // The list shows the states. The kill switch ends each token of the channel.
+    const list = await run(admin, ["token", "list"]);
+    const rows = list.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(rows.map((row) => [row.agent, row.state]).sort(), [
+      ["m5-coordinator", "live"],
+      ["m5-scout-1", "revoked"],
+      ["m5-worker-1", "live"],
+      ["m5-worker-2", "live"],
+    ]);
+    const wrong = await run(admin, ["token", "revoke", "--all", "--confirm", "NeoTech/other"]);
+    assert.equal(wrong.code, 2);
+    const kill = await run(admin, ["token", "revoke", "--all", "--confirm", CHANNEL]);
+    assert.equal(kill.code, 0, kill.stderr);
+    assert.equal(JSON.parse(kill.stdout).revoked.length, 3);
+    for (const agent of ["m5-worker-1", "m5-worker-2"]) {
+      const dead = await run(agents[agent].folder, ["send", "after the kill switch"]);
+      assert.equal(dead.code, 1, agent);
+      assert.match(dead.stderr, /HTTP 401 unauthorized: the token is revoked/);
+    }
 
-  // No output of the CLI and no log line of the Worker holds a token or the admin secret.
-  await sleep(200);
-  const text = outputs.join("\n") + broker.console();
-  for (const secret of [broker.secret, ...Object.values(agents).map((agent) => agent.token)]) {
-    assert.ok(!text.includes(secret), "a secret is in an output");
-    assert.ok(!text.includes(secret.split(".")[2] ?? secret), "a part of a secret is in an output");
-  }
-});
+    // No output of the CLI and no log line of the Worker holds a token or the admin secret.
+    await sleep(200);
+    const text = outputs.join("\n") + broker.console();
+    for (const secret of [broker.secret, ...Object.values(agents).map((agent) => agent.token)]) {
+      assert.ok(!text.includes(secret), "a secret is in an output");
+      assert.ok(!text.includes(secret.split(".")[2] ?? secret), "a part of a secret is in an output");
+    }
+  },
+);
 
 test("CLI and Worker: the broker admin gives token management to a channel admin", { skip }, async () => {
   const owner = await home("broker-owner", `admin_secret = "${broker.secret}"\n`);
   const team = await home("team-admin", null);
-  const issued = await coor(owner, ["token", "issue", "team-admin", "--role", "channel-admin", "--out", join(team, "credentials")]);
+  const issued = await coor(owner, [
+    "token",
+    "issue",
+    "team-admin",
+    "--role",
+    "channel-admin",
+    "--out",
+    join(team, "credentials"),
+  ]);
   assert.equal(issued.code, 0, issued.stderr);
   assert.equal(JSON.parse(issued.stdout).role, "channel-admin");
   const agent = await home("team-agent", null);
-  const added = await coor(team, ["token", "issue", "team-agent", "--role", "worker", "--out", join(agent, "credentials")]);
+  const added = await coor(team, [
+    "token",
+    "issue",
+    "team-agent",
+    "--role",
+    "worker",
+    "--out",
+    join(agent, "credentials"),
+  ]);
   assert.equal(added.code, 0, added.stderr);
   const id = JSON.parse(added.stdout).token_id;
   const removed = await coor(team, ["token", "revoke", id]);

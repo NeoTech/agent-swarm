@@ -45,7 +45,7 @@ and [Restrict tokens](https://developers.cloudflare.com/fundamentals/api/how-to/
    ```
 
 2. Use a text editor to make `~/.coor/cloudflare.json`. On Windows, use
-   `%USERPROFILE%\.coor\cloudflare.json` and keep the folder private.
+   `%USERPROFILE%\.coor\cloudflare.json`. See [Windows credential files](#windows-credential-files).
    Replace the two placeholders in the example. Keep the name `broker`
    or use your own entry name.
 
@@ -195,7 +195,8 @@ coor token issue team-admin --channel example/other --role channel-admin --out .
 ```
 
 The team administrator sets that channel and the broker URL in their
-settings and uses the private file as `credentials`. They can issue, list
+settings and uses the private file as `credentials`. On Windows, see
+[Windows credential files](#windows-credential-files). They can issue, list
 and revoke tokens in that channel. The broker host can read all channels.
 For separation from the host, the other team installs its own broker in
 its own Cloudflare account.
@@ -210,8 +211,9 @@ its own Cloudflare account.
   Run `coor send --home <probe-folder> "probe"`. Subtract one from the
   returned sequence number. Use that number as `<previous-seq>` in
   `coor monitor --home <probe-folder> --once --from <previous-seq>`.
-  Confirm that the sequence and message match the send. Automated probes,
-  alerts and the portable export and restore commands are work in #20.
+  Confirm that the sequence and message match the send. For the automated
+  probe and outage steps, see the [runbook](runbook.md#probe-setup). The
+  alert mailbox and the portable export and restore commands are pending.
 - For recovery of an existing SQLite Durable Object, Cloudflare provides
   [point-in-time recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/).
   It can restore storage within a 30-day window. It requires code in the
@@ -297,3 +299,34 @@ any Cloudflare tokens that served only this broker.
 - [ ] Verify a send and replay on the probe channel.
 - [ ] Record token expiry dates, the rotation owner and the recovery steps.
 - [ ] Revoke the bootstrap token when setup is complete.
+
+## Windows credential files
+
+The default settings folder is `%USERPROFILE%\.coor`. Run these commands
+in Command Prompt to inspect the folder and one credential file.
+
+```cmd
+icacls "%USERPROFILE%\.coor"
+icacls "%USERPROFILE%\.coor\credentials"
+```
+
+Check each of `credentials`, `credentials-admin`, and `cloudflare.json`.
+The CLI accepts read access for the file owner, SYSTEM, and the local
+Administrators group. The CLI refuses a grant of read access to a
+different account or group, including an inherited grant.
+
+Run `coor doctor --fix-permissions` to replace the access control list
+on each existing credential file with a protected owner-only list.
+Use `--home <folder>` for a different settings folder. Use the file
+owner's account to run the command.
+
+For a file outside the settings folder with only unwanted inherited
+grants, substitute its path for `<file>` and run this command.
+
+```cmd
+icacls "<file>" /inheritance:r /grant:r "%USERNAME%:F"
+```
+
+Run `icacls` again to verify access. This command removes inherited grants.
+Explicit grants to other accounts stay in effect. Remove each unwanted
+explicit grant with `icacls "<file>" /remove:g "<account>"`.

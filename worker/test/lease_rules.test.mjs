@@ -3,7 +3,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { isRepoPath, keyFamily, overlappingModules, parseHeartbeatBody, parseKeyPath, parseReleaseQuery, parseTakeBody, pathsOverlap } from "../dist/lease_rules.js";
+import {
+  isRepoPath,
+  keyFamily,
+  overlappingModules,
+  parseHeartbeatBody,
+  parseKeyPath,
+  parseReleaseQuery,
+  parseTakeBody,
+  pathsOverlap,
+} from "../dist/lease_rules.js";
 import { prng } from "./support/sqlite.mjs";
 import { fakeToken } from "./support/tokens.mjs";
 
@@ -12,11 +21,30 @@ const KEY = new RegExp(schema.$defs.lease.properties.key.pattern, "u");
 const take = (object) => parseTakeBody(JSON.stringify(object));
 
 test("each rule of the take parser, one by one", () => {
-  assert.deepEqual(take({ key: "issue:1422", kind: "work", modules: ["crates/post"] }).value, { key: "issue:1422", kind: "work", modules: ["crates/post"], pr: null });
-  assert.deepEqual(take({ key: "issue:7", kind: "research" }).value, { key: "issue:7", kind: "research", modules: [], pr: null });
-  assert.deepEqual(take({ key: "review", kind: "review", pr: 4410 }).value, { key: "review", kind: "review", modules: [], pr: 4410 });
+  assert.deepEqual(take({ key: "issue:1422", kind: "work", modules: ["crates/post"] }).value, {
+    key: "issue:1422",
+    kind: "work",
+    modules: ["crates/post"],
+    pr: null,
+  });
+  assert.deepEqual(take({ key: "issue:7", kind: "research" }).value, {
+    key: "issue:7",
+    kind: "research",
+    modules: [],
+    pr: null,
+  });
+  assert.deepEqual(take({ key: "review", kind: "review", pr: 4410 }).value, {
+    key: "review",
+    kind: "review",
+    modules: [],
+    pr: 4410,
+  });
   assert.deepEqual(take({ key: "file:.claude/PROCESS_VERSION", kind: "file" }).value.kind, "file");
-  assert.deepEqual(take({ key: "issue:7", kind: "work", modules: ["b", "a", "b"] }).value.modules, ["a", "b"], "sorted, no repeat");
+  assert.deepEqual(
+    take({ key: "issue:7", kind: "work", modules: ["b", "a", "b"] }).value.modules,
+    ["a", "b"],
+    "sorted, no repeat",
+  );
   const bad = [
     {},
     { key: "issue:7" },
@@ -62,7 +90,10 @@ test("each rule of the take parser, one by one", () => {
     assert.equal(result.ok, false, JSON.stringify(object));
     assert.equal(result.refusal.status, 400, JSON.stringify(object));
   }
-  assert.equal(take({ key: "issue:7", kind: "work", modules: Array.from({ length: 33 }, (_, i) => `m${i}`) }).refusal.status, 413);
+  assert.equal(
+    take({ key: "issue:7", kind: "work", modules: Array.from({ length: 33 }, (_, i) => `m${i}`) }).refusal.status,
+    413,
+  );
   assert.equal(take({ key: "issue:7", kind: "work", modules: Array.from({ length: 32 }, (_, i) => `m${i}`) }).ok, true);
   for (const text of ["", "[]", "null", "7", "{", '"issue:7"']) assert.equal(parseTakeBody(text).ok, false, text);
   assert.equal(parseTakeBody('{"key":"file:\\ud800","kind":"file"}').ok, false, "a lone surrogate");
@@ -82,7 +113,16 @@ test("the key in a release path is one URL-encoded part", () => {
   assert.deepEqual(parseKeyPath(["issue%3A7"]), { ok: true, value: "issue:7" });
   assert.deepEqual(parseKeyPath(["issue:7"]), { ok: true, value: "issue:7" });
   assert.deepEqual(parseKeyPath(["file%3Adocs%2Fprotocol.md"]), { ok: true, value: "file:docs/protocol.md" });
-  for (const parts of [[], [""], ["file:docs", "protocol.md"], ["%"], ["%ff"], ["issue%3A07"], ["file%3A..%2Fx"], ["review", ""]]) {
+  for (const parts of [
+    [],
+    [""],
+    ["file:docs", "protocol.md"],
+    ["%"],
+    ["%ff"],
+    ["issue%3A07"],
+    ["file%3A..%2Fx"],
+    ["review", ""],
+  ]) {
     assert.equal(parseKeyPath(parts).ok, false, JSON.stringify(parts));
   }
 });
@@ -91,7 +131,16 @@ test("a release takes no query, or one reason", () => {
   const query = (text) => parseReleaseQuery(new URLSearchParams(text));
   assert.deepEqual(query(""), { ok: true, value: null });
   assert.deepEqual(query("reason=the%20worker%20session%20ended"), { ok: true, value: "the worker session ended" });
-  for (const bad of ["reason=", "reason=%20", "reason=a&reason=b", "reason=a&force=1", "force=1", `reason=${"x".repeat(201)}`, "reason=two%0Alines", `reason=${fakeToken()}`]) {
+  for (const bad of [
+    "reason=",
+    "reason=%20",
+    "reason=a&reason=b",
+    "reason=a&force=1",
+    "force=1",
+    `reason=${"x".repeat(201)}`,
+    "reason=two%0Alines",
+    `reason=${fakeToken()}`,
+  ]) {
     const result = query(bad);
     assert.deepEqual([result.ok, result.refusal?.status], [false, 400], bad);
   }
@@ -122,16 +171,67 @@ test("overlap is by path parts, and it is symmetric", () => {
 test("fuzz: the lease parsers never throw, and each accepted value obeys the schema", () => {
   const random = prng(23);
   const pick = (list) => list[Math.floor(random() * list.length)];
-  const KEYS = ["issue:7", "issue:1422", "review", "file:CHANGELOG.md", "file:a/b", "issue:", "issue:-1", "file:/x", "file:a/./b", "", "review ", "ISSUE:7", 7, null, [], {}];
+  const KEYS = [
+    "issue:7",
+    "issue:1422",
+    "review",
+    "file:CHANGELOG.md",
+    "file:a/b",
+    "issue:",
+    "issue:-1",
+    "file:/x",
+    "file:a/./b",
+    "",
+    "review ",
+    "ISSUE:7",
+    7,
+    null,
+    [],
+    {},
+  ];
   const KINDS = ["work", "research", "review", "file", "msg", "", 1, null];
-  const PATHS = ["crates/post", "docs", "a", "a/b/c", "", "/", "..", "a/..", "a//b", "a\u0000b", "a\u007fb", "é/ü", "\ud800", "x".repeat(256), "x".repeat(257), 3, null, {}];
-  const PIECES = ['{"key":', '"issue:7"', ',"kind":"work"', "}", "[", "\\u0000", '"modules":[', "]", ",", '"pr":', "1e400", "\ud83d"];
+  const PATHS = [
+    "crates/post",
+    "docs",
+    "a",
+    "a/b/c",
+    "",
+    "/",
+    "..",
+    "a/..",
+    "a//b",
+    "a\u0000b",
+    "a\u007fb",
+    "é/ü",
+    "\ud800",
+    "x".repeat(256),
+    "x".repeat(257),
+    3,
+    null,
+    {},
+  ];
+  const PIECES = [
+    '{"key":',
+    '"issue:7"',
+    ',"kind":"work"',
+    "}",
+    "[",
+    "\\u0000",
+    '"modules":[',
+    "]",
+    ",",
+    '"pr":',
+    "1e400",
+    "\ud83d",
+  ];
   let accepted = 0;
   for (let i = 0; i < 20000; i++) {
     const object = {};
     if (random() < 0.95) object.key = pick(KEYS);
     if (random() < 0.95) object.kind = pick(KINDS);
-    if (random() < 0.5) object.modules = random() < 0.1 ? pick(PATHS) : Array.from({ length: Math.floor(random() * 4) }, () => pick(PATHS));
+    if (random() < 0.5)
+      object.modules =
+        random() < 0.1 ? pick(PATHS) : Array.from({ length: Math.floor(random() * 4) }, () => pick(PATHS));
     if (random() < 0.3) object.pr = pick([1, 4410, 0, -1, 1.5, "1", null, 2 ** 53]);
     if (random() < 0.05) object[pick(["holder", "lease_id", "op", "overlap", "__proto__", "expires_at"])] = pick(KEYS);
     const text = random() < 0.15 ? Array.from({ length: 6 }, () => pick(PIECES)).join("") : JSON.stringify(object);

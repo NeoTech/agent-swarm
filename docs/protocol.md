@@ -22,7 +22,8 @@ version 1.
 
 | Method and path | Use | Section |
 | --- | --- | --- |
-| `GET /health` | liveness; no token | 1 |
+| `GET /health` | readiness of a fixed probe object, with no token | 1 |
+| `GET /v1/channels/<owner>/<repo>/health` | readiness of a channel, with a read token | 1 |
 | `GET /v1/channels/<owner>/<repo>/identity` | role of the caller | 1 |
 | `POST /v1/channels/<owner>/<repo>/messages` | send one message | 4, 6 |
 | `GET /v1/channels/<owner>/<repo>/messages?after=<seq>&limit=<n>` | replay | 5 |
@@ -45,13 +46,20 @@ version 1.
   Durable Object holds each channel (section 2).
 - `GET /health` answers `{"ok": true, "service": "coor", "protocol": 1,
   "version": "0.1.0-dev.41+0a1b2c3", "commit": "0a1b2c3", "deployed_at":
-  "2026-11-29T12:34:56Z"}` (#23).
+  "2026-11-29T12:34:56Z", "last_seq": 0, "broker_time":
+  "2026-11-29T12:35:00.000Z"}` (#20, #23).
   - `version` is the rolling version of the Worker build, and `commit` is
     the first 7 characters of its commit ID (`unknown` for a build with no
     git data).
   - `deployed_at` is the UTC time of the install, or `null` when the Worker
     has no record of it.
-  - The answer has no secret. A client must permit new fields.
+  - `last_seq` is the last sequence number in the object. It is 0 before
+    the first message. `broker_time` is the UTC time of the object.
+  - The public route checks a fixed probe object. Use the channel route to
+    check a work channel. The channel route checks the read permission.
+  - A failed object check gives HTTP 503 with code `unavailable`.
+  - The successful answer has no secret. A client must permit new fields.
+    The Worker sets `Cache-Control: no-store` on readiness results.
 
 - `GET /v1/channels/<owner>/<repo>/identity` answers with the role of the
   caller, for example `{"role":"reader"}`. Each live agent token can use
@@ -453,6 +461,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 429 | `rate_limited` | too many messages or open streams for this token |
 | 500 | `internal` | the broker could not complete the request |
 | 501 | `not_implemented` | the route exists in the plan but not yet in code |
+| 503 | `unavailable` | the health check could not read the Durable Object |
 
 ## 12. Versioning
 

@@ -107,8 +107,7 @@ impl Fixture {
     pub fn write_cloudflare_file(&self, text: &str, mode: u32) {
         let path = self.home.join("cloudflare.json");
         let _ = std::fs::remove_file(&path);
-        std::fs::write(&path, text).unwrap();
-        set_mode(&path, mode);
+        super::run::write_secret_fixture(&path, text, mode);
     }
 
     /// Write version.json of the Worker build folder, as the Worker build does.
@@ -185,9 +184,7 @@ pub fn update_lines() -> Vec<String> {
     ]
 }
 
-/// The stderr lines that are not a `note:` line. A system without file
-/// mode bits (Windows) gets one note for each run, so a test counts the
-/// lines with this function and not with `stderr.lines()`.
+/// The stderr lines that are not a `note:` line.
 pub fn error_lines(stderr: &str) -> Vec<&str> {
     stderr
         .lines()
