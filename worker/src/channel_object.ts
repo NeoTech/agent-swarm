@@ -6,27 +6,23 @@ import { AUTH_HEADER } from "./forward.js";
 import { CLOSE_TOKEN_ENDED, Gate, actionOf } from "./gate.js";
 import type { GitHubCache } from "./github_cache.js";
 import { type GitHubMirror, githubParts } from "./github_mirror.js";
-import type { GitHubEvent } from "./github_webhook.js";
+import { githubRepo, type GitHubEvent } from "./github_webhook.js";
 import type { Env } from "./index.js";
 import { type DeskAnswer, LeaseDesk } from "./lease_desk.js";
 import { LoginDesk } from "./login_desk.js";
 import { MessageLog } from "./log.js";
 import { presence } from "./presence.js";
 import { parseNextBody } from "./next_rules.js";
-import {
-  type Envelope,
-  MAX_REPLAY_LIMIT,
-  MAX_STREAM_BACKLOG,
-  RETENTION_MS,
-  PROTOCOL_VERSION,
-  type Refusal,
-  errorResponse,
-  refusalResponse,
-} from "./protocol.js";
+import { type Envelope, type Refusal, errorResponse, refusalResponse } from "./protocol.js";
 import { type Caller, permits } from "./token_rules.js";
 import { TokenTable } from "./token_table.js";
 import { parseClientFrame, parseReplayQuery } from "./validate.js";
-import { BUILD_VERSION } from "./version.js";
+import { subscribe } from "./channel_stream.js";
+
+import { WorkflowDesk } from "./workflow_desk.js";
+import { workflowGitHub, type WorkflowGitHub } from "./workflow_github.js";
+import { scheduleChannelAlarm } from "./channel_alarm.js";
+import { serveQueue, queueTick } from "./workflow_service.js";
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : "unknown error";
@@ -39,6 +35,8 @@ export class Channel implements DurableObject {
   private readonly cache: GitHubCache | undefined;
   private readonly mirror: GitHubMirror | undefined;
   private readonly login: LoginDesk;
+  private readonly workflow: WorkflowDesk;
+  private readonly workflowSource: WorkflowGitHub | undefined;
 
   constructor(
     private readonly state: DurableObjectState,
@@ -46,7 +44,10 @@ export class Channel implements DurableObject {
   ) {
     this.log = new MessageLog(state.storage);
     this.audit = new AuditLog(state.storage);
+    this.workflow = new WorkflowDesk(state.storage, this.log);
     const isChannel = (repo: string): boolean => env.CHANNEL.idFromName(repo).toString() === state.id.toString();
+    this.workflowSource =
+      githubRepo(env) !== null && isChannel(githubRepo(env) ?? "") ? workflowGitHub(env) : undefined;
     ({ cache: this.cache, mirror: this.mirror } = githubParts(state.storage, env, isChannel));
     this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit, undefined, (message) =>
       this.mirror?.change(message),
@@ -78,6 +79,16 @@ export class Channel implements DurableObject {
         }
         return Response.json({ last_seq: this.log.lastSeq(), broker_time: new Date().toISOString() });
       }
+      if (url.pathname === "/workflow" && request.method === "POST")
+        return await serveQueue(
+          request,
+          this.state.storage,
+          this.workflow,
+          this.workflowSource,
+          this.gate,
+          (message, now) => this.broadcast(message, now),
+          () => this.scheduleAlarm(),
+        );
       const action = actionOf(url.pathname);
       if (action === undefined) return errorResponse(404, "not_found", "unknown route");
       const command: unknown = request.method === "POST" ? await request.json() : null;
@@ -132,11 +143,25 @@ export class Channel implements DurableObject {
       const input = parseNextBody(JSON.stringify((value as Record<string, unknown>)["next"] ?? null));
       // The holder is the agent of the token. The lease limit of the token applies as for a take.
       if (input.ok)
-        answer = this.desk.next(command.channel, caller.agent, input.value, now, caller.limits?.leases ?? null);
+        answer = this.desk.next(
+          command.channel,
+          caller.agent,
+          input.value,
+          now,
+          caller.limits === null ? null : Math.max(0, caller.limits.leases - this.workflow.held(caller.agent, now)),
+        );
       else console.error("coor: the Worker sent a bad dispatcher command");
     } else if (path === "/lease/take" && command.take !== null) {
       // The holder is the agent of the token. The token sets how many leases it can hold.
-      answer = this.desk.take(command.channel, caller.agent, command.take, now, caller.limits?.leases ?? null);
+      if (command.take.kind === "review" && this.workflow.hasReviews(now))
+        return errorResponse(409, "lease_held", "review queue entries exist: use coor queue");
+      answer = this.desk.take(
+        command.channel,
+        caller.agent,
+        command.take,
+        now,
+        caller.limits === null ? null : Math.max(0, caller.limits.leases - this.workflow.held(caller.agent, now)),
+      );
     } else if (path === "/lease/release" && command.key !== null) {
       // A coordinator must say why it ends the lease of a different agent. An admin can (docs/permissions.md, section 1).
       const force = permits(caller.role, "force_release")
@@ -145,10 +170,14 @@ export class Channel implements DurableObject {
       answer = this.desk.release(command.channel, caller.agent, command.key, now, force);
     } else if (path === "/lease/heartbeat") {
       answer = this.desk.heartbeat(command.channel, caller.agent, now);
+      this.workflow.heartbeat(caller.agent, now);
     } else if (path === "/lease/list") {
       answer = this.desk.list(command.channel, now);
+      answer.messages.push(...queueTick(this.state.storage, this.log, this.workflow, now));
+      answer.body = { ...(answer.body as object), queue: this.workflow.snapshot() };
     }
     if (answer === null) return errorResponse(500, "internal", "the broker could not complete the request");
+    if (path === "/lease/release") answer.messages.push(...queueTick(this.state.storage, this.log, this.workflow, now));
     if (answer.auditLine !== undefined) console.log(answer.auditLine);
     for (const message of answer.messages) this.broadcast(message, now);
     await this.scheduleAlarm();
@@ -252,58 +281,6 @@ export class Channel implements DurableObject {
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
-  private subscribe(ws: WebSocket, state: SocketState, after: number): void {
-    // A second backlog on a live socket would repeat frames for this reader.
-    if (state.subscribed) {
-      this.sendRefusal(ws, {
-        status: 400,
-        code: "bad_request",
-        message: "this stream is already subscribed: open a new stream for a different cursor",
-      });
-      return;
-    }
-    const now = Date.now();
-    const head = this.log.replay(after, 1, now);
-    if (after > head.last_seq) {
-      this.sendRefusal(ws, {
-        status: 400,
-        code: "bad_request",
-        message: `"after" is ${after} but the newest seq of the channel is ${head.last_seq}`,
-      });
-      return;
-    }
-    if (this.log.countAfter(after) > MAX_STREAM_BACKLOG) {
-      this.sendRefusal(ws, {
-        status: 413,
-        code: "too_large",
-        message: `more than ${MAX_STREAM_BACKLOG} messages are after ${after}: replay with GET .../messages first`,
-      });
-      return;
-    }
-    const subscribed: Record<string, unknown> = {
-      op: "subscribed",
-      protocol: PROTOCOL_VERSION,
-      version: BUILD_VERSION,
-      after,
-      first_seq: head.first_seq,
-      last_seq: head.last_seq,
-    };
-    if (head.gap !== undefined) subscribed["gap"] = head.gap;
-    this.sendFrame(ws, JSON.stringify(subscribed));
-    // No await from here to the end: a new message cannot go between the
-    // backlog and the live stream.
-    let cursor = after;
-    for (;;) {
-      const page = this.log.replay(cursor, MAX_REPLAY_LIMIT, now).messages;
-      for (const message of page) {
-        this.sendFrame(ws, JSON.stringify(message));
-        cursor = message.seq;
-      }
-      if (page.length < MAX_REPLAY_LIMIT) break;
-    }
-    ws.serializeAttachment({ ...state, subscribed: true } satisfies SocketState);
-  }
-
   async webSocketMessage(ws: WebSocket, frame: string | ArrayBuffer): Promise<void> {
     try {
       const state = socketState(ws);
@@ -330,12 +307,20 @@ export class Channel implements DurableObject {
         }
         // One heartbeat renews each lease of this agent. Nothing goes into the log, except an expiry that the call finds.
         const answer = this.desk.heartbeat(null, state.agent, now);
+        this.workflow.heartbeat(state.agent, now);
         for (const message of answer.messages) this.broadcast(message, now);
         this.sendFrame(ws, JSON.stringify({ op: "heartbeat", ...(answer.body as object) }));
         await this.scheduleAlarm();
         return;
       }
-      this.subscribe(ws, state, parsed.value.after);
+      subscribe(
+        this.log,
+        ws,
+        state,
+        parsed.value.after,
+        (socket, frame) => this.sendFrame(socket, frame),
+        (socket, refusal) => this.sendRefusal(socket, refusal),
+      );
     } catch (error) {
       console.error("coor: a stream frame failed:", describe(error));
       this.sendRefusal(ws, { status: 500, code: "internal", message: "the broker could not complete the request" });
@@ -354,21 +339,7 @@ export class Channel implements DurableObject {
 
   // Keep an earlier alarm. The handler replaces the alarm that just ran.
   private async scheduleAlarm(notBefore = 0, replace = false): Promise<void> {
-    try {
-      const oldest = this.log.oldestTs();
-      const expiry = this.desk.nextExpiry();
-      const times = [
-        oldest === null ? null : oldest + RETENTION_MS + 1,
-        expiry === null ? null : expiry + 1,
-        this.mirror?.nextAlarm(Date.now()) ?? null,
-      ].filter((time): time is number => time !== null);
-      if (times.length === 0) return;
-      const wanted = Math.max(Math.min(...times), notBefore);
-      const current = await this.state.storage.getAlarm();
-      if (replace || current === null || wanted < current) await this.state.storage.setAlarm(wanted);
-    } catch (error) {
-      console.error("coor: the alarm was not set:", describe(error));
-    }
+    await scheduleChannelAlarm(this.state.storage, this.log, this.desk, this.workflow, this.mirror, notBefore, replace);
   }
 
   /** The alarm deletes old messages and expires each lease whose heartbeat stopped. No agent has to ask. */
@@ -393,6 +364,12 @@ export class Channel implements DurableObject {
     } catch {
       failed = true;
       console.error("coor: GitHub alarm failed");
+    }
+    try {
+      for (const message of queueTick(this.state.storage, this.log, this.workflow, now)) this.broadcast(message, now);
+    } catch {
+      failed = true;
+      console.error("coor: queue alarm failed");
     }
     // After a failure the next try is not immediate, so a fault cannot make a busy loop.
     await this.scheduleAlarm(failed ? now + 1000 : 0, true);

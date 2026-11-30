@@ -41,6 +41,11 @@ function checkLease(info, what) {
     if (rule.pattern) assert.match(value, new RegExp(rule.pattern, "u"), `${what}: ${field}`);
   }
   assert.ok(!Number.isNaN(Date.parse(info.expires_at)), what);
+  assert.equal(new Date(info.taken_at).toISOString(), info.taken_at, what);
+  if (info.kind === "review") {
+    assert.equal(Date.parse(info.hard_limit) - Date.parse(info.taken_at), 90 * 60_000, what);
+    assert.ok(Date.parse(info.expires_at) <= Date.parse(info.hard_limit), what);
+  } else assert.equal(info.hard_limit, null, what);
 }
 
 test("two agents race for one lease and exactly one wins, in each of 40 rounds", async () => {
@@ -88,7 +93,7 @@ test("take, renew, list and release, with one lease message for each change", as
   assert.equal(taken.status, 201);
   checkLease(taken.body, "take answer");
   assert.deepEqual(
-    { ...taken.body, lease_id: "", expires_at: "" },
+    { ...taken.body, lease_id: "", expires_at: "", taken_at: "" },
     {
       op: "take",
       key: "issue:7",
@@ -97,6 +102,8 @@ test("take, renew, list and release, with one lease message for each change", as
       lease_id: "",
       modules: ["crates/post", "docs"],
       expires_at: "",
+      taken_at: "",
+      hard_limit: null,
       overlap: [],
     },
   );

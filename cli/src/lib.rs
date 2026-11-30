@@ -25,6 +25,7 @@ pub mod next_args;
 pub mod pick;
 pub mod pick_issue;
 pub mod pick_rules;
+pub mod queue;
 pub mod release;
 mod secret_permissions;
 pub mod send;

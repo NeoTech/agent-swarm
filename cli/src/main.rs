@@ -192,6 +192,9 @@ fn run_install(words: &[String]) -> Result<ExitCode, CoorError> {
 }
 
 fn run_admin(words: &[String]) -> Result<ExitCode, CoorError> {
+    if words.first().is_some_and(|s| s == "queue") {
+        return coor::queue::run(&words[1..], &env).map(|text| show(&text));
+    }
     let mut out = std::io::stdout().lock();
     let mut diag = std::io::stderr();
     install::cloudflare_admin::run(words, &env, &mut out, &mut diag)?;
@@ -246,6 +249,9 @@ fn main() -> ExitCode {
                 name,
                 coor::release::self_update(&args).map(|()| ExitCode::SUCCESS),
             ),
+            Subcommand::Queue => {
+                finish(name, coor::queue::run(&args, &env).map(|text| show(&text)))
+            }
             Subcommand::Who => finish(name, who::run(&args, &env).map(|text| show(&text))),
             Subcommand::Doctor => finish(
                 name,

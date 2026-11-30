@@ -1,0 +1,291 @@
+//! Review reservations and merge ordering for issue #82; broker queue operations in docs/protocol.md.
+use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAGE};
+use crate::error::CoorError;
+use crate::{credentials, http, settings};
+use serde_json::{json, Map, Value};
+
+const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --lease-id <ID>         generation from next (check and release)\n  --hold <true|false> --reason <text>           manual hold (coordinator)\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n\nCheck the lease immediately before posting a review or merging. Exit 4 means\nyou do not hold the exact PR, head and generation. Check GitHub reviews, head\nand checks before each merge. A queue entry gives no approval.\n";
+
+fn number(text: &str, cap: u64) -> Result<Value, CoorError> {
+    text.parse::<u64>()
+        .ok()
+        .filter(|n| *n > 0 && *n <= cap)
+        .map(|n| json!(n))
+        .ok_or_else(|| CoorError::Usage("invalid queue number".into()))
+}
+fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorError> {
+    let mut flags = settings::Overrides::default();
+    let mut words = Words::new(args);
+    let mut plain = Vec::new();
+    let mut body = Map::new();
+    let mut help = false;
+    while let Some(word) = words.next() {
+        match word {
+            Word::Plain(text) => plain.push(text),
+            Word::Option(name, inline) => match name.as_str() {
+                "help" => {
+                    no_value(&name, &inline)?;
+                    help = true;
+                }
+                "pr" | "head" | "base" | "host" | "lease-id" | "hold" | "reason" | "priority"
+                | "review-limit" | "host-limit" | "agent-limit" => {
+                    let value = words.value(&name, inline)?;
+                    let value = match name.as_str() {
+                        "pr" => number(&value, crate::lease_key::MAX_NUMBER)?,
+                        "review-limit" | "host-limit" | "agent-limit" => number(&value, 32)?,
+                        "hold" => match value.as_str() {
+                            "true" => json!(true),
+                            "false" => json!(false),
+                            _ => return Err(CoorError::Usage("--hold needs true or false".into())),
+                        },
+                        _ => json!(value),
+                    };
+                    if body.insert(name.replace('-', "_"), value).is_some() {
+                        return Err(CoorError::Usage("repeated queue option".into()));
+                    }
+                }
+                _ => {
+                    if !settings_option(&mut flags, &mut words, &name, inline)? {
+                        return Err(unknown("queue", &name));
+                    }
+                }
+            },
+        }
+    }
+    if help {
+        return Ok((flags, Value::Null, true));
+    }
+    if plain.len() != 2 || !["review", "merge"].contains(&plain[0].as_str()) {
+        return Err(CoorError::Usage(
+            "use coor queue <review|merge> <operation>".into(),
+        ));
+    }
+    let op = plain[1].as_str();
+    let allowed: &[&str] = match op {
+        "enqueue" => &["pr", "head", "base", "host"],
+        "next" => &["pr", "head", "base"],
+        "check" | "release" => &["pr", "head", "base", "lease_id"],
+        "cancel" => &["pr", "head", "base"],
+        "list" => &[],
+        "rules" => &["review_limit", "host_limit", "agent_limit", "reason"],
+        "hold" => &["hold", "reason"],
+        "priority" => &["pr", "head", "base", "priority", "reason"],
+        _ => return Err(CoorError::Usage("unknown queue operation".into())),
+    };
+    if body.keys().any(|k| !allowed.contains(&k.as_str())) {
+        return Err(CoorError::Usage(
+            "option does not fit queue operation".into(),
+        ));
+    }
+    if ["enqueue", "check", "release", "cancel", "priority"].contains(&op) {
+        for key in ["pr", "head", "base"] {
+            if !body.contains_key(key) {
+                return Err(CoorError::Usage(format!("queue {op} needs --{key}")));
+            }
+        }
+    }
+    if op == "enqueue" && plain[0] == "review" && !body.contains_key("host") {
+        return Err(CoorError::Usage(
+            "review enqueue needs --host with an opaque host ID".into(),
+        ));
+    }
+    for (key, needed) in [
+        ("lease_id", ["check", "release"].contains(&op)),
+        ("reason", ["hold", "rules", "priority"].contains(&op)),
+        ("hold", op == "hold"),
+        ("priority", op == "priority"),
+    ] {
+        if needed && !body.contains_key(key) {
+            return Err(CoorError::Usage(format!(
+                "queue {op} needs --{}",
+                key.replace('_', "-")
+            )));
+        }
+    }
+    if let Some(head) = body.get("head").and_then(Value::as_str) {
+        if head.len() != 40
+            || !head
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err(CoorError::Usage(
+                "--head needs a full lowercase Git commit SHA".into(),
+            ));
+        }
+    }
+    body.insert("kind".into(), json!(plain[0]));
+    body.insert("op".into(), json!(op));
+    Ok((flags, Value::Object(body), false))
+}
+fn map_error(err: CoorError) -> CoorError {
+    match &err {
+        CoorError::Refused { code, .. }
+            if ["not_holder", "lease_held", "stale_head"].contains(&code.as_str()) =>
+        {
+            CoorError::NotHolder(err.to_string())
+        }
+        CoorError::Refused { code, .. } if code == "queue_wait" => {
+            CoorError::NoWork(err.to_string())
+        }
+        _ => err,
+    }
+}
+fn check_answer(answer: &Value, request: &Value) -> Result<(), CoorError> {
+    let bad = || CoorError::Protocol("invalid queue response or lease identity".into());
+    if !answer.is_object() {
+        return Err(bad());
+    }
+    let op = request["op"].as_str().unwrap_or("");
+    if !["enqueue", "next", "check", "release", "cancel", "priority"].contains(&op) {
+        return Ok(());
+    }
+    for key in ["kind", "pr", "head", "base", "lease_id"] {
+        if request.get(key).is_some_and(|v| answer.get(key) != Some(v)) {
+            return Err(bad());
+        }
+    }
+    if !answer["pr"]
+        .as_u64()
+        .is_some_and(|n| (1..=crate::lease_key::MAX_NUMBER).contains(&n))
+        || !answer["head"].as_str().is_some_and(|s| {
+            s.len() == 40
+                && s.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+        || !answer["base"].as_str().is_some_and(|s| !s.is_empty())
+        || !answer["agent"]
+            .as_str()
+            .is_some_and(crate::message::is_agent_id)
+        || !matches!(
+            answer["state"].as_str(),
+            Some("waiting" | "reserved" | "active")
+        )
+    {
+        return Err(bad());
+    }
+    if ["next", "check"].contains(&op) {
+        if answer["state"] != "active"
+            || !answer["lease_id"].as_str().is_some_and(|s| {
+                s.len() == 16
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+            })
+        {
+            return Err(bad());
+        }
+        let times: Option<Vec<u64>> = ["taken_at", "expires_at", "hard_limit"]
+            .iter()
+            .map(|k| answer[k].as_u64().filter(|n| *n <= crate::message::MAX_SEQ))
+            .collect();
+        if !times.is_some_and(|t| t[0] <= t[1] && t[1] <= t[2]) {
+            return Err(bad());
+        }
+    }
+    Ok(())
+}
+
+pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<String, CoorError> {
+    let (flags, body, help) = parse(args)?;
+    if help {
+        return Ok(format!("{USAGE}\n{SETTINGS_USAGE}"));
+    }
+    let settings = settings::load(&flags, env)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let answer = http::Client::new(&settings.endpoint, &settings.channel, &token)
+        .post_json("queue", &body)
+        .map_err(map_error)?;
+    check_answer(&answer, &body)?;
+    if ["next", "check"].contains(&body["op"].as_str().unwrap_or(""))
+        && settings
+            .agent_id
+            .as_deref()
+            .is_some_and(|agent| answer["agent"].as_str() != Some(agent))
+    {
+        return Err(CoorError::Protocol(
+            "queue lease belongs to a different agent".into(),
+        ));
+    }
+    let text = serde_json::to_string(&answer)
+        .map_err(|_| CoorError::Protocol("cannot format queue response".into()))?;
+    Ok(format!("{}\n", token.scrub(&text)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn args(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+    #[test]
+    fn exact_identity_is_required_and_settings_are_separate() {
+        assert!(parse(&args(&["review", "check", "--pr", "7"])).is_err());
+        assert!(parse(&args(&[
+            "review",
+            "enqueue",
+            "--pr",
+            "7",
+            "--head",
+            &"a".repeat(40),
+            "--base",
+            "main"
+        ]))
+        .is_err());
+        let (flags, v, _) = parse(&args(&[
+            "review",
+            "check",
+            "--pr",
+            "7",
+            "--head",
+            &"a".repeat(40),
+            "--base",
+            "main",
+            "--lease-id",
+            "abcdefghijklmnop",
+            "--home",
+            "/tmp/queue-home",
+        ]))
+        .unwrap();
+        assert_eq!(v["pr"], 7);
+        assert!(flags.home.is_some());
+        assert!(v.get("home").is_none());
+    }
+    #[test]
+    fn invalid_flags_and_heads_fail_before_settings_load() {
+        for v in [
+            vec!["merge", "next", "--priority", "fix-hold"],
+            vec!["merge", "hold", "--hold", "yes", "--reason", "hold"],
+            vec!["review", "list", "--pr", "1"],
+            vec!["merge", "next", "--head", "bad"],
+            vec![
+                "merge",
+                "rules",
+                "--review-limit",
+                "33",
+                "--reason",
+                "capacity",
+            ],
+        ] {
+            assert!(parse(&args(&v)).is_err());
+        }
+    }
+    #[test]
+    fn exit_codes_refuse_posting_without_ownership() {
+        for code in ["not_holder", "lease_held", "stale_head"] {
+            assert_eq!(
+                map_error(CoorError::Refused {
+                    status: 409,
+                    code: code.into(),
+                    message: "refused".into()
+                })
+                .exit_code(),
+                4
+            );
+        }
+    }
+    #[test]
+    fn help_needs_no_home_or_credential() {
+        assert!(run(&args(&["--help"]), &|_| None)
+            .unwrap()
+            .contains("--lease-id"));
+    }
+}

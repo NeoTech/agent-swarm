@@ -118,6 +118,11 @@ working name `coor` and the WebSocket and HTTPS transport are kept from
 
 ## 7.6 The review lock
 
+Issue #82 supersedes this choice for the queue commands. The maintainer
+accepted one review lease for each PR, with channel and host limits. See
+[review and merge queues](82-review-merge-queues.md). The text below records
+the old channel lock, which remains for older clients.
+
 - **Status**: proposed - waits for the maintainer. The agent cannot take
   this choice alone, because it does not follow the text of issue #7.
 - **Question for the maintainer**: is the review lock one lock for each

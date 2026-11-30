@@ -22,7 +22,7 @@ test("next gives the first free candidate as a work lease and writes one take me
   const first = await next(mf, "m5-worker-1", { candidates: list, limits: { bug: 2, enhancement: 2 } }, { base });
   assert.equal(first.status, 201);
   assert.deepEqual(
-    { ...first.body, lease_id: "x", expires_at: "x" },
+    { ...first.body, lease_id: "x", expires_at: "x", taken_at: "x" },
     {
       op: "take",
       key: "issue:1422",
@@ -31,10 +31,14 @@ test("next gives the first free candidate as a work lease and writes one take me
       lease_id: "x",
       modules: [],
       expires_at: "x",
+      taken_at: "x",
+      hard_limit: null,
       overlap: [],
       lane: "bug",
     },
   );
+  assert.equal(new Date(first.body.taken_at).toISOString(), first.body.taken_at);
+  assert.equal(Date.parse(first.body.expires_at) - Date.parse(first.body.taken_at), 15 * 60_000);
   const second = await next(mf, "m5-worker-2", { candidates: list }, { base });
   assert.deepEqual([second.status, second.body.key, second.body.lane], [201, "issue:9", "enhancement"]);
   const live = await listLeases(mf, "m5-worker-1", { base });

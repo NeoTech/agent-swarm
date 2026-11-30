@@ -39,6 +39,7 @@ export class GitHubApi {
   constructor(
     private readonly repo: string,
     private readonly options: AppOptions,
+    private readonly readPulls = false,
   ) {}
 
   get appId(): number {
@@ -93,7 +94,13 @@ export class GitHubApi {
       `/app/installations/${this.options.installation}/access_tokens`,
       await this.jwt(now),
       "POST",
-      { repositories: [this.repo.split("/")[1]], permissions: { issues: "write" } },
+      {
+        repositories: [this.repo.split("/")[1]],
+        permissions: {
+          issues: this.readPulls ? "read" : "write",
+          ...(this.readPulls ? { pull_requests: "read" } : {}),
+        },
+      },
     );
     if (!response.ok) return rejectResponse(response);
     const result = record(await response.json());
@@ -113,9 +120,34 @@ export class GitHubApi {
     return rejectResponse(response);
   }
 
-  async *items(path: string, allowMissing = false): AsyncGenerator<Record<string, unknown>> {
+  async pull(path: string, deadline = Infinity): Promise<Response> {
+    if (Date.now() >= deadline) throw new Error("GitHub read budget expired");
+    const response = await this.request(`/repos/${this.repo}/pulls${path}`, await this.accessToken(), "GET");
+    if (response.status === 401) this.token = undefined;
+    if (response.ok || response.status === 404) return response;
+    return rejectResponse(response);
+  }
+
+  async *pullItems(path: string, deadline = Infinity): AsyncGenerator<Record<string, unknown>> {
+    for (let page = 1; ; page++) {
+      const response = await this.pull(`${path}?per_page=100&page=${page}`, deadline);
+      if (!response.ok) return rejectResponse(response);
+      const more = /rel="next"/.test(response.headers.get("Link") ?? "");
+      const values: unknown = await response.json();
+      if (!Array.isArray(values)) throw new Error("bad GitHub review list");
+      for (const value of values) {
+        const item = record(value);
+        if (item === null) throw new Error("bad GitHub review");
+        yield item;
+      }
+      if (!more) return;
+    }
+  }
+
+  async *items(path: string, allowMissing = false, deadline = Infinity): AsyncGenerator<Record<string, unknown>> {
     const join = path.includes("?") ? "&" : "?";
     for (let page = 1; ; page++) {
+      if (Date.now() >= deadline) throw new Error("GitHub read budget expired");
       const response = await this.issue(`${path}${join}per_page=100&page=${page}`);
       if (allowMissing && response.status === 404) {
         await response.body?.cancel();

@@ -15,6 +15,8 @@ import { type Credential, holdsToken } from "./token_rules.js";
 import { tokenRoutes } from "./token_routes.js";
 import { parseReplayQuery, parseSendBody } from "./validate.js";
 
+import { workflowRoute } from "./workflow_routes.js";
+
 export { Channel } from "./channel_object.js";
 
 /** COOR_DEV_AUTH and COOR_ADMIN_SECRET are in worker/src/auth.ts. */
@@ -184,6 +186,8 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     if (url.search !== "") return errorResponse(400, "bad_request", `the ${resource} route takes no query parameter`);
     return stub.fetch(`${OBJECT_ORIGIN}/${resource}`, { headers: authHeader(credential) });
   }
+  if (resource === "queue" && parts.length === 3)
+    return workflowRoute(request, stub, channel.display, credential, env.COOR_ADMIN_SECRET);
   if (resource === "tokens") {
     return tokenRoutes(request, url, stub, channel.key, credential, parts.slice(2), env.COOR_ADMIN_SECRET);
   }

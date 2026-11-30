@@ -56,6 +56,8 @@ export interface LeaseInfo {
   /** Only on a lease that the dispatcher gave (docs/protocol.md, section 14). */
   lane?: string;
   expires_at: string;
+  taken_at?: string;
+  hard_limit?: string | null;
   overlap: string[];
 }
 
