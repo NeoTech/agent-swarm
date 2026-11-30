@@ -7,7 +7,7 @@ import { parseChannel } from "./channel.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { parseHeartbeatBody, parseKeyPath, parseReleaseQuery, parseTakeBody } from "./lease_rules.js";
 import { parseNextBody } from "./next_rules.js";
-import { MAX_REQUEST_BYTES, errorResponse, refusalResponse } from "./protocol.js";
+import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, errorResponse, refusalResponse } from "./protocol.js";
 import { type Credential, holdsToken } from "./token_rules.js";
 import { tokenRoutes } from "./token_routes.js";
 import { parseReplayQuery, parseSendBody } from "./validate.js";
@@ -125,6 +125,10 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   if (!url.pathname.startsWith(CHANNEL_PREFIX)) {
     return errorResponse(404, "not_found", "unknown route");
+  }
+  const protocol = request.headers.get("Coor-Protocol");
+  if (protocol !== null && protocol !== String(PROTOCOL_VERSION)) {
+    return errorResponse(400, "unsupported_protocol", "the broker does not support the requested protocol");
   }
   const parts = url.pathname.slice(CHANNEL_PREFIX.length).split("/");
   const channel = parseChannel(parts[0] ?? "", parts[1] ?? "");

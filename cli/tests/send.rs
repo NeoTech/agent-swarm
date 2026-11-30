@@ -40,7 +40,10 @@ fn send_stores_the_message_and_prints_it_with_its_seq() {
     let lines = broker.state.request_lines.lock().unwrap().clone();
     assert_eq!(
         lines,
-        vec!["POST /v1/channels/NeoTech/Camcraft/messages HTTP/1.1"]
+        vec![
+            "GET /health HTTP/1.1",
+            "POST /v1/channels/NeoTech/Camcraft/messages HTTP/1.1"
+        ]
     );
     assert!(!run.stdout.contains(broker.token()));
 }
@@ -85,17 +88,10 @@ fn broker_down_gives_exit_1_and_one_stderr_line() {
     let run = coor(&home, &["send", "--worker-url", &url, "hello"]);
     assert_eq!(run.code, Some(1));
     assert_eq!(run.stdout, "");
-    assert!(
-        run.stderr
-            .starts_with("coor send: the broker did not confirm the message"),
-        "{}",
-        run.stderr
-    );
-    assert!(
-        run.stderr.contains("--nonce ") && run.stderr.contains("connection failed"),
-        "{}",
-        run.stderr
-    );
+    assert!(run
+        .stderr
+        .contains("cannot read the broker health response"));
+    assert!(!run.stderr.contains("--nonce "));
     assert!(one_line(&run.stderr), "{}", run.stderr);
     assert!(!run.stderr.contains(broker.token()));
 }
@@ -348,5 +344,27 @@ fn a_bad_retry_key_is_refused_before_any_request() {
     assert_eq!(
         broker.state.posts.lock().unwrap()[0]["nonce"],
         "caller-key_01"
+    );
+}
+
+#[test]
+fn an_incompatible_broker_receives_no_message() {
+    let broker = Broker::start();
+    let home = broker.home("worker");
+    broker
+        .state
+        .health_protocol
+        .store(2, std::sync::atomic::Ordering::SeqCst);
+
+    let result = coor(&home, &["send", "do not send"]);
+    assert_eq!(result.code, Some(1));
+    assert!(result
+        .stderr
+        .contains("broker protocol 2 differs from CLI protocol 1"));
+    assert!(result.stdout.is_empty());
+    assert!(broker.state.posts.lock().unwrap().is_empty());
+    assert_eq!(
+        *broker.state.request_lines.lock().unwrap(),
+        ["GET /health HTTP/1.1"]
     );
 }

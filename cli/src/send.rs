@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::credentials::Token;
 use crate::error::CoorError;
-use crate::http::Client;
+use crate::http::{self, Client};
 use crate::message;
 use crate::settings::Settings;
 
@@ -81,23 +81,26 @@ pub fn run(
     let mut wait = options.retry_wait;
     let mut attempt = 1;
     let stored = loop {
-        let result = client
-            .post_message(&options.to, &options.message, &nonce)
-            .and_then(|stored| match message::seq_of(&stored) {
-                Some(_) => Ok(stored),
-                None => Err(CoorError::Protocol(
+        let health = http::compatible_health(&settings.endpoint);
+        let may_have_posted = health.is_ok();
+        let result = health.and_then(|_| {
+            let stored = client.post_message(&options.to, &options.message, &nonce)?;
+            if message::seq_of(&stored).is_none() {
+                return Err(CoorError::Protocol(
                     "the answer does not have the 'seq' of the stored message".into(),
-                )),
-            });
+                ));
+            }
+            Ok(stored)
+        });
         match result {
             Ok(stored) => break stored,
             Err(err) if err.is_transient() && attempt < options.attempts => {
-                unknown = true;
+                unknown |= may_have_posted;
                 std::thread::sleep(wait);
                 wait *= 2;
                 attempt += 1;
             }
-            Err(err) if unknown || err.is_transient() => {
+            Err(err) if unknown || (may_have_posted && err.is_transient()) => {
                 return Err(CoorError::Unconfirmed {
                     nonce,
                     cause: err.to_string(),

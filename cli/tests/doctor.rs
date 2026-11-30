@@ -48,3 +48,16 @@ fn doctor_checks_protocol_and_channel_role() {
     }
     std::fs::remove_dir_all(home).unwrap();
 }
+
+#[test]
+fn doctor_warns_on_a_build_difference_and_accepts_its_protocol() {
+    let broker = Broker::start();
+    let home = broker.home("worker");
+    *broker.state.health_version.lock().unwrap() = "0.0.1";
+    let result = run::coor(&home, &["doctor"]);
+    assert_eq!(result.code, Some(0));
+    assert!(result.stdout.contains("protocol=1"));
+    assert!(result
+        .stderr
+        .contains("the broker build differs from CLI version"));
+}
