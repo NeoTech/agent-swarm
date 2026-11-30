@@ -7,7 +7,7 @@ import { type Result, refuse } from "./protocol.js";
  * Content-Length over the limit is refused before the read. A body without
  * a declared length (chunked) is refused when its bytes pass the limit.
  */
-export async function readBounded(request: Request, max: number): Promise<Result<Uint8Array>> {
+export async function readBounded(request: Request | Response, max: number): Promise<Result<Uint8Array>> {
   const tooLarge = refuse(413, "too_large", `the request body is longer than ${max} bytes`);
   const declared = request.headers.get("Content-Length");
   if (declared !== null) {
