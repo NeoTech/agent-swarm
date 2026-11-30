@@ -62,6 +62,8 @@ pub struct State {
     pub hidden: Mutex<HashSet<u64>>,
     /// Messages with a smaller `seq` are deleted for the replay route.
     pub first_kept: AtomicU64,
+    /// Earliest unread direct message position on first monitor start.
+    pub inbox_after: Mutex<Option<u64>>,
     /// Text frames that the next stream sends as they are.
     pub raw_frames: Mutex<Vec<String>>,
     /// The lease table of the lease routes.

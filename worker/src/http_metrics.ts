@@ -7,6 +7,8 @@ import { OBJECT_ORIGIN } from "./forward.js";
 import type { Env } from "./index.js";
 
 const ROUTES = new Set([
+  "console",
+  "inbox",
   "health",
   "metrics",
   "messages",

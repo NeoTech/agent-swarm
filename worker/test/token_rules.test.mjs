@@ -22,16 +22,42 @@ import { fakeToken } from "./support/tokens.mjs";
 
 test("each role has only its actions", () => {
   const table = {
-    reader: ["identify", "read"],
-    sender: ["identify", "read", "send"],
-    worker: ["identify", "read", "send", "lease"],
-    coordinator: ["identify", "read", "send", "lease", "force_release", "audit"],
-    admin: ["identify", "read", "send", "lease", "force_release", "audit", "admin"],
-    "channel-admin": ["identify", "admin"],
+    reader: ["identify", "read", "presence", "stream"],
+    sender: ["identify", "read", "presence", "stream", "send"],
+    worker: ["identify", "read", "presence", "stream", "send", "lease"],
+    coordinator: ["identify", "read", "presence", "stream", "send", "lease", "force_release", "audit"],
+    admin: [
+      "identify",
+      "read",
+      "presence",
+      "stream",
+      "send",
+      "lease",
+      "force_release",
+      "audit",
+      "admin",
+      "metrics",
+      "recover",
+    ],
+    "channel-admin": ["identify", "admin", "presence"],
+    console: ["identify", "read", "send", "audit", "metrics", "presence", "console"],
   };
   assert.deepEqual(Object.keys(table), [...ROLES]);
   for (const role of ROLES) {
-    for (const action of ["identify", "read", "send", "lease", "force_release", "audit", "admin"]) {
+    for (const action of [
+      "identify",
+      "read",
+      "presence",
+      "stream",
+      "send",
+      "lease",
+      "force_release",
+      "audit",
+      "admin",
+      "metrics",
+      "recover",
+      "console",
+    ]) {
       assert.equal(permits(role, action), table[role].includes(action), `${role} ${action}`);
     }
   }

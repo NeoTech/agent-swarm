@@ -11,7 +11,7 @@ const noStore = { "Cache-Control": "no-store" };
 
 interface LoginInput {
   agent?: string;
-  role?: "reader" | "sender" | "worker";
+  role?: "reader" | "sender" | "worker" | "console";
 }
 
 function loginInput(text: string): Result<LoginInput> {
@@ -23,7 +23,8 @@ function loginInput(text: string): Result<LoginInput> {
     if (input !== value || Object.keys(input).some((key) => key !== "agent" && key !== "role")) return bad();
     const { agent, role } = input;
     if (agent !== undefined && !isLoginAlias(agent)) return bad();
-    if (role !== undefined && role !== "reader" && role !== "sender" && role !== "worker") return bad();
+    if (role !== undefined && role !== "reader" && role !== "sender" && role !== "worker" && role !== "console")
+      return bad();
     return { ok: true, value: { ...(agent === undefined ? {} : { agent }), ...(role === undefined ? {} : { role }) } };
   } catch {
     return refuse(400, "bad_request", "the request body must be JSON");

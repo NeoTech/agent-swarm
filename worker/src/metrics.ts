@@ -32,6 +32,7 @@ export class Metrics {
   http(route: string, status: number, send: boolean, now: number): void {
     this.storage.transactionSync(() => {
       this.count(`http.${route}.${Math.floor(status / 100)}xx`, now);
+      if (status === 429) this.count(`http.${route}.429`, now);
       if (send && status >= 400) {
         const reason = status === 401 || status === 403 ? "auth" : String(status);
         this.count(`messages.refused.${reason}`, now);

@@ -18,6 +18,16 @@
       "maxLength": 8192,
       "description": "The limit is 8192 bytes of UTF-8. maxLength counts characters, so it is only an upper bound. The broker checks the bytes."
     },
+    "operator": {
+      "type": "object",
+      "required": ["github_id", "login"],
+      "additionalProperties": false,
+      "properties": {
+        "github_id": { "type": "integer", "minimum": 1 },
+        "login": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$" }
+      },
+      "description": "The broker sets this field for a verified console message. It grants no authority."
+    },
     "nonce": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },
     "lease": { "$ref": "#/$defs/lease" },
     "event": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" }

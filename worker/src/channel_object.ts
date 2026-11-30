@@ -1,8 +1,10 @@
 // coor channel Durable Object: one object for each channel holds the message log, the leases and the WebSocket readers (docs/protocol.md, sections 5 and 7 to 9); Cloudflare Durable Objects docs (SQLite storage, WebSocket Hibernation API, alarms), RFC 6455.
 
+import { sendChannel } from "./channel_send.js";
+import { ConsoleDesk } from "./console_desk.js";
 import { AuditLog } from "./audit.js";
 import { closeSocket, describe, sendFrame } from "./socket_output.js";
-import { type SocketState, internalLease, internalSend, leaseTimes, socketState } from "./commands.js";
+import { type SocketState, internalLease, leaseTimes, socketState } from "./commands.js";
 import { AUTH_HEADER } from "./forward.js";
 import { Gate, actionOf } from "./gate.js";
 import type { Env } from "./index.js";
@@ -25,6 +27,7 @@ import { scheduleChannelAlarm } from "./channel_alarm.js";
 import { serveQueue, queueTick } from "./workflow_service.js";
 
 export class Channel implements DurableObject {
+  private readonly console: ConsoleDesk;
   private readonly metrics: Metrics;
   private readonly ops: Operations;
   private readonly audit: AuditLog;
@@ -47,6 +50,7 @@ export class Channel implements DurableObject {
     const tokens = new TokenTable(state.storage);
     this.gate = new Gate(tokens, this.audit);
     this.login = new LoginDesk(state.storage.sql, tokens, this.audit);
+    this.console = new ConsoleDesk(state.storage, this.log);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -82,6 +86,24 @@ export class Channel implements DurableObject {
       const admitted = this.gate.admit(request.headers.get(AUTH_HEADER), action, now);
       if (!admitted.ok) return refusalResponse(admitted.refusal);
       const caller = admitted.value;
+      if (url.pathname === "/inbox") {
+        if (request.method !== "GET" && request.method !== "POST")
+          return errorResponse(405, "method_not_allowed", "inbox needs GET or POST");
+        this.console.seen(caller.agent, caller.role, now);
+        const response = this.console.inbox(
+          caller,
+          url.searchParams,
+          request.method === "POST" ? (command ?? {}) : null,
+          now,
+        );
+        await this.scheduleAlarm();
+        return response;
+      }
+      if (url.pathname === "/console" && request.method === "GET") {
+        const query = parseReplayQuery(url.searchParams);
+        if (!query.ok) return refusalResponse(query.refusal);
+        return this.console.response(query.value.after, this.state.getWebSockets(), now, this.metrics, this.workflow);
+      }
       if (url.pathname === "/login/config")
         return request.method === "GET" ? this.login.config() : this.login.configure(command);
       if (action === "audit" && request.method === "GET") return this.audit.read();
@@ -113,7 +135,21 @@ export class Channel implements DurableObject {
           this.closeStreams(result.closeAll ? null : new Set(result.closeTokens), "token revoked");
         return result.response;
       }
-      if (url.pathname === "/send" && request.method === "POST") return await this.send(command, caller, now);
+      if (url.pathname === "/send" && request.method === "POST") {
+        const response = sendChannel(
+          command,
+          caller,
+          now,
+          this.state.storage,
+          this.log,
+          this.gate,
+          this.console,
+          this.audit,
+          (m, time) => this.broadcast(m, time),
+        );
+        await this.scheduleAlarm();
+        return response;
+      }
       if (url.pathname === "/identity" && request.method === "GET") {
         return Response.json({ role: caller.role }, { headers: { "Cache-Control": "no-store" } });
       }
@@ -121,9 +157,16 @@ export class Channel implements DurableObject {
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
         if (!query.ok) return refusalResponse(query.refusal);
-        return Response.json(this.log.replay(query.value.after, query.value.limit, now));
+        return Response.json({
+          ...this.log.replay(query.value.after, query.value.limit, now),
+          inbox_after: this.console.pendingAfter(caller.agent, now),
+        });
       }
-      if (url.pathname === "/stream" && request.method === "GET") return this.openStream(request, caller, now);
+      if (url.pathname === "/stream" && request.method === "GET") {
+        const response = this.openStream(request, caller, now);
+        await this.scheduleAlarm();
+        return response;
+      }
       if (url.pathname.startsWith("/lease/") && request.method === "POST") {
         return await this.lease(url.pathname, command, caller, now);
       }
@@ -186,31 +229,6 @@ export class Channel implements DurableObject {
     return Response.json(answer.body, { status: answer.status });
   }
 
-  private async send(command: unknown, caller: Caller, now: number): Promise<Response> {
-    const input = internalSend(command);
-    if (input === null) {
-      console.error("coor: the Worker sent a bad send command");
-      return errorResponse(500, "internal", "the broker could not complete the request");
-    }
-    const limited = this.gate.sendRefusal(caller, new TextEncoder().encode(input.body).length, now);
-    if (limited !== null) {
-      const response = refusalResponse(limited.refusal);
-      if (limited.retryAfter !== undefined) response.headers.set("Retry-After", String(limited.retryAfter));
-      return response;
-    }
-    // The write is synchronous and the runtime holds the answer and the
-    // WebSocket frames until the write is durable (output gate). Thus the
-    // message is in the log before the sender or a reader sees its seq.
-    // The sender is the agent of the token, never a value of the client.
-    const result = this.log.append({ ...input, from: caller.agent }, now);
-    if (result.created) {
-      this.gate.sent(caller, now);
-      this.broadcast(result.message, now);
-    }
-    await this.scheduleAlarm();
-    return Response.json(result.message, { status: result.created ? 201 : 200 });
-  }
-
   private broadcast(message: Envelope, now: number): void {
     const frame = JSON.stringify(message);
     for (const ws of this.state.getWebSockets()) {
@@ -262,6 +280,7 @@ export class Channel implements DurableObject {
     };
     this.state.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment(state);
+    this.console.seen(caller.agent, caller.role, now, "connect");
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -284,6 +303,7 @@ export class Channel implements DurableObject {
       }
       if (parsed.value.op === "heartbeat") {
         ws.serializeAttachment({ ...state, lastSeen: now } satisfies SocketState);
+        this.console.seen(state.agent, state.role, now);
         // `coor monitor` sends the heartbeat with each role. A role that cannot hold a lease renews nothing.
         if (!permits(state.role, "lease") || this.ops.recovery.active()) {
           sendFrame(ws, JSON.stringify({ op: "heartbeat", leases: [], now: new Date(now).toISOString() }));
@@ -305,6 +325,8 @@ export class Channel implements DurableObject {
   }
 
   webSocketClose(ws: WebSocket, code: number): void {
+    const state = socketState(ws);
+    if (state !== null) this.console.seen(state.agent, state.role, Date.now(), "disconnect");
     // 1005 and 1006 are not legal in a close frame (RFC 6455, section 7.4.1).
     closeSocket(ws, "closed", code === 1005 || code === 1006 ? 1000 : code);
   }
@@ -316,7 +338,15 @@ export class Channel implements DurableObject {
 
   // Keep an earlier alarm. The handler replaces the alarm that just ran.
   private async scheduleAlarm(notBefore = 0, replace = false): Promise<void> {
-    await scheduleChannelAlarm(this.state.storage, this.log, this.desk, this.workflow, notBefore, replace);
+    await scheduleChannelAlarm(
+      this.state.storage,
+      this.log,
+      this.desk,
+      this.workflow,
+      notBefore,
+      replace,
+      this.console.nextExpiry(),
+    );
   }
 
   /** The alarm deletes old messages and expires each lease whose heartbeat stopped. No agent has to ask. */
@@ -324,6 +354,7 @@ export class Channel implements DurableObject {
     const now = Date.now();
     let failed = false;
     try {
+      this.console.purge(now);
       const deleted = this.log.purge(now);
       if (deleted > 0) console.log(`coor: retention deleted ${deleted} messages`);
     } catch (error) {

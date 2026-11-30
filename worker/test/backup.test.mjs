@@ -136,3 +136,35 @@ test("a restore write failure rolls back the log, sequence and leases", () => {
   target.backup.restore(snapshot, CHANNEL, T0 + 2);
   assert.equal(target.log.lastSeq(), 1);
 });
+
+test("backup restore preserves the operator mark and message retry identity", () => {
+  const source = setup();
+  const input = {
+    channel: CHANNEL,
+    from: "gh-123",
+    to: "offline-agent",
+    body: "operator message",
+    nonce: "operator-retry-001",
+    operator: { github_id: 123, login: "ExampleUser" },
+  };
+  const original = source.log.append(input, T0).message;
+  const snapshot = source.backup.export(CHANNEL, T0 + 1);
+  const target = setup();
+  target.backup.restore(snapshot, CHANNEL, T0 + 2);
+  assert.deepEqual(target.log.replay(0, 100, T0 + 2).messages, [original]);
+  const retry = target.log.append(input, T0 + 3);
+  assert.equal(retry.created, false);
+  assert.deepEqual(retry.message.operator, input.operator);
+  for (const invalid of [
+    { github_id: 0, login: "ExampleUser" },
+    { github_id: 123, login: "invalid user" },
+    { github_id: 123, login: "ExampleUser", admin: true },
+    { github_id: 123 },
+  ]) {
+    const altered = structuredClone(snapshot);
+    altered.messages[0].extra = JSON.stringify(invalid);
+    const empty = setup();
+    assert.throws(() => empty.backup.restore(altered, CHANNEL, T0 + 2));
+    assert.equal(empty.log.lastSeq(), 0);
+  }
+});

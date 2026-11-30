@@ -5,7 +5,7 @@ import { isAgentId, isWellFormed } from "./validate.js";
 
 /** The agent roles inherit permissions in this order. */
 const AGENT_ROLES = ["reader", "sender", "worker", "coordinator", "admin"] as const;
-export const ROLES = [...AGENT_ROLES, "channel-admin"] as const;
+export const ROLES = [...AGENT_ROLES, "channel-admin", "console"] as const;
 export type Role = (typeof ROLES)[number];
 
 /**
@@ -14,8 +14,21 @@ export type Role = (typeof ROLES)[number];
  * has it, also `channel-admin`.
  */
 export type Action =
-  "metrics" | "identify" | "presence" | "read" | "send" | "lease" | "force_release" | "audit" | "admin" | "recover";
+  | "stream"
+  | "console"
+  | "metrics"
+  | "identify"
+  | "presence"
+  | "read"
+  | "send"
+  | "lease"
+  | "force_release"
+  | "audit"
+  | "admin"
+  | "recover";
 const NEEDS: Record<Action, (typeof AGENT_ROLES)[number]> = {
+  stream: "reader",
+  console: "admin",
   identify: "reader",
   presence: "reader",
   read: "reader",
@@ -34,6 +47,9 @@ export function isRole(value: unknown): value is Role {
 
 /** True if a caller with `role` can do `action`. */
 export function permits(role: Role, action: Action): boolean {
+  if (role === "console")
+    return ["console", "identify", "read", "send", "presence", "metrics", "audit"].includes(action);
+  if (action === "console") return false;
   if (role === "channel-admin") return action === "admin" || action === "identify" || action === "presence";
   return AGENT_ROLES.indexOf(role) >= AGENT_ROLES.indexOf(NEEDS[action]);
 }
@@ -74,7 +90,7 @@ export const MIN_ADMIN_SECRET_LEN = 32;
 /** `coor1.<token id>.<secret>`: 16 hex characters, then 32 random bytes in base64url. */
 export const TOKEN_RE = /^coor1\.([0-9a-f]{16})\.[A-Za-z0-9_-]{43}$/;
 /** The same form in a longer text, to keep a token out of the log. */
-const TOKEN_IN_TEXT_RE = /coor1\.[0-9a-f]{16}\.[A-Za-z0-9_-]{43}/;
+const TOKEN_IN_TEXT_RE = /coor1\.[0-9a-f]{16}\.[A-Za-z0-9_-]{43}|(?:gh[opusr]_|github_pat_)[A-Za-z0-9_]{20,}/;
 export const TOKEN_ID_RE = /^[0-9a-f]{16}$/;
 export const HASH_RE = /^[0-9a-f]{64}$/;
 /** Agent ids that are addresses or broker names. No token can have one. */
@@ -207,7 +223,7 @@ export function parseIssueBody(text: string): Result<IssueInput> {
   if (!isTokenAgent(agent)) {
     return refuse(400, "bad_request", 'the field "agent" must be an agent id; "all" and "broker" are not permitted');
   }
-  if (!isRole(role)) {
+  if (!isRole(role) || role === "console") {
     return refuse(400, "bad_request", `the field "role" must be one of: ${ROLES.join(", ")}`);
   }
   const ttl = input["ttl_days"] ?? DEFAULT_TTL_DAYS;

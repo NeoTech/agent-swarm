@@ -105,10 +105,39 @@ pub fn check_body(body: &str) -> Result<(), &'static str> {
     if body.len() > MAX_BODY_BYTES {
         return Err("the message is longer than 8192 bytes");
     }
+    if contains_token(body) {
+        return Err("a message must not contain a token");
+    }
     if body.contains('\0') {
         return Err("the message has a NUL character");
     }
     Ok(())
+}
+
+/// Refuse recognized credential forms before a message enters the private outbox.
+pub fn contains_token(text: &str) -> bool {
+    for tail in text.split("coor1.").skip(1) {
+        let bytes = tail.as_bytes();
+        if bytes.len() >= 60
+            && bytes[..16].iter().all(u8::is_ascii_hexdigit)
+            && bytes[16] == b'.'
+            && bytes[17..60]
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        {
+            return true;
+        }
+    }
+    ["gho_", "ghu_", "ghp_", "ghs_", "ghr_", "github_pat_"]
+        .iter()
+        .any(|prefix| {
+            text.split(prefix).skip(1).any(|tail| {
+                tail.bytes()
+                    .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                    .count()
+                    >= 20
+            })
+        })
 }
 
 /// Read the `seq` of a JSON value, if it is a whole number from 1 to `MAX_SEQ`.

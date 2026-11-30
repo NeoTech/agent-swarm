@@ -16,6 +16,9 @@ export class LoginDesk {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS login_policy (id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL, minute INTEGER NOT NULL, attempts INTEGER NOT NULL)",
     );
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS console_sessions (token_id TEXT PRIMARY KEY, account INTEGER NOT NULL, login TEXT NOT NULL)",
+    );
   }
 
   config(): Response {
@@ -75,11 +78,12 @@ export class LoginDesk {
       !Number.isSafeInteger(account) ||
       account <= 0 ||
       !githubLogin(login) ||
-      (permission !== "pull" && permission !== "push") ||
+      !["pull", "push", "maintain", "admin"].includes(String(permission)) ||
       (requestedRole !== undefined &&
         requestedRole !== "reader" &&
         requestedRole !== "sender" &&
-        requestedRole !== "worker") ||
+        requestedRole !== "worker" &&
+        requestedRole !== "console") ||
       (alias !== undefined && !isLoginAlias(alias)) ||
       typeof id !== "string" ||
       !TOKEN_ID_RE.test(id) ||
@@ -105,15 +109,45 @@ export class LoginDesk {
       const { agent: oldAgent, role: oldRole } = old.value;
       if (
         (oldAgent !== prefix && !oldAgent.startsWith(`${prefix}.`)) ||
-        (oldRole !== "reader" && oldRole !== "sender" && oldRole !== "worker")
+        (oldRole !== "reader" && oldRole !== "sender" && oldRole !== "worker" && oldRole !== "console")
       )
         return errorResponse(403, "github_access", "this GitHub account cannot refresh this credential");
       agent = oldAgent;
       cap = oldRole;
+      // Rotation ends the previous console session in the issuance transaction.
+      if (oldRole === "console") this.tokens.revoke({ token_id: oldId }, `github:${login}`, now);
     }
+    const consolePrefix = `${prefix}.console`;
+    if (cap === "console" && refresh === undefined) {
+      if (typeof alias === "string" && alias.length > 32)
+        return errorResponse(400, "bad_request", "console alias has at most 32 characters");
+      agent = alias === undefined ? consolePrefix : `${consolePrefix}.${alias}`;
+    }
+    if (cap !== "console" && (agent === consolePrefix || agent.startsWith(`${consolePrefix}.`)))
+      return errorResponse(400, "bad_request", "this agent name is reserved for console sessions");
     if (!isTokenAgent(agent) || !LOGIN_AGENT.test(agent)) return bad();
-    const role = cap === "reader" || cap === "sender" ? cap : permission === "push" ? "worker" : "sender";
+    if (cap === "console" && permission !== "admin" && permission !== "maintain")
+      return errorResponse(403, "github_access", "console requires admin or maintain permission");
+    const role =
+      cap === "console"
+        ? "console"
+        : cap === "reader" || cap === "sender"
+          ? cap
+          : permission !== "pull"
+            ? "worker"
+            : "sender";
 
+    if (
+      role === "console" &&
+      this.sql
+        .exec(
+          "SELECT 1 FROM tokens WHERE agent = ? AND role != 'console' AND revoked_ms IS NULL AND expires_ms > ? LIMIT 1",
+          agent,
+          now,
+        )
+        .toArray().length > 0
+    )
+      return errorResponse(409, "agent_conflict", "revoke the old agent credential or choose a console alias");
     // Existing manually issued agent names can predate the reserved namespace.
     const actor = `github:${login}`;
     if (
@@ -121,12 +155,32 @@ export class LoginDesk {
         .length
     )
       return errorResponse(409, "agent_conflict", "this agent name is already in use");
-    const issued = this.tokens.issue(id, hash, { agent, role, limits: defaultLimits(role), ttl_days: 30 }, actor, now);
+    const issued = this.tokens.issue(
+      id,
+      hash,
+      { agent, role, limits: defaultLimits(role), ttl_days: role === "console" ? 15 / 1440 : 30 },
+      actor,
+      now,
+    );
     if (!issued.ok) return refusalResponse(issued.refusal);
-    const auditLine = this.audit.record(actor, "token_login", `token ${id} (${role}) for ${agent}`, permission, now, {
-      channel,
-      token_ids: [id],
-    });
+    if (role === "console") {
+      this.sql.exec(
+        "DELETE FROM console_sessions WHERE token_id NOT IN (SELECT id FROM tokens WHERE expires_ms > ? AND revoked_ms IS NULL)",
+        now,
+      );
+      this.sql.exec("INSERT INTO console_sessions VALUES (?, ?, ?)", id, account, login);
+    }
+    const auditLine = this.audit.record(
+      actor,
+      role === "console" ? "console_login" : "token_login",
+      `token ${id} (${role}) for ${agent}`,
+      String(permission),
+      now,
+      {
+        channel,
+        token_ids: [id],
+      },
+    );
     return { response: Response.json(issued.value, { status: 201 }), auditLine };
   }
 }

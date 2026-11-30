@@ -135,3 +135,15 @@ and [#10][process].
 [ci]: https://github.com/NeoTech/agent-swarm/issues/25
 [lint]: https://github.com/NeoTech/agent-swarm/issues/32
 [operations]: https://github.com/NeoTech/agent-swarm/issues/20
+
+## 11. Human console
+
+GitHub OAuth must prove `admin` or `maintain` permission for console access.
+The Worker gives a separate role with a 15-minute life. It checks permission
+again at issue and refresh. Revocation applies on each request. The console
+cannot change tokens, leases or queues. Record console login and messages in
+the audit. The broker sets the operator identity. That mark grants no action
+authority. Messages remain data. Keep credentials out of the feed. Refuse
+known broker and GitHub token forms and configured secrets in message text.
+See the [console decision](101-admin-console.md) and
+[console guide](../console.md).

@@ -55,6 +55,8 @@ struct CredentialsFile {
     admin_secret: Option<String>,
     #[serde(default)]
     tokens: BTreeMap<String, String>,
+    #[serde(default)]
+    console_tokens: BTreeMap<String, String>,
 }
 
 /// Read `<home>/credentials`. No error text holds a part of the file content.
@@ -101,6 +103,32 @@ pub(crate) fn store_channel(
     channel: &Channel,
     token: &Token,
 ) -> Result<(), CoorError> {
+    store_scoped(home, channel, token, false)
+}
+
+/// Save the console session separately from agent credentials.
+pub(crate) fn store_console(
+    home: &Path,
+    channel: &Channel,
+    token: &Token,
+) -> Result<(), CoorError> {
+    store_scoped(home, channel, token, true)
+}
+
+/// Load only an OAuth console session. Never fall back to an agent token.
+pub fn load_console(home: &Path, channel: &Channel) -> Result<Token, CoorError> {
+    let (path, mut parsed) = read(home)?;
+    parsed.tokens = std::mem::take(&mut parsed.console_tokens);
+    parsed.token = None;
+    agent_token(&path, &parsed, channel)
+}
+
+fn store_scoped(
+    home: &Path,
+    channel: &Channel,
+    token: &Token,
+    console: bool,
+) -> Result<(), CoorError> {
     use crate::cursor::create_private_dir;
     use crate::install::secret_file::replace_private;
     use std::fmt::Write as _;
@@ -136,8 +164,13 @@ pub(crate) fn store_channel(
             )))
         }
     };
+    let selected = if console {
+        &mut file.console_tokens
+    } else {
+        &mut file.tokens
+    };
     let mut keys = HashSet::new();
-    for (name, value) in &file.tokens {
+    for (name, value) in selected.iter() {
         let key = Channel::parse(name)
             .map_err(|_| invalid(&path, "tokens"))?
             .key();
@@ -146,9 +179,8 @@ pub(crate) fn store_channel(
         }
     }
     let key = channel.key();
-    file.tokens
-        .retain(|name, _| !name.eq_ignore_ascii_case(&key));
-    file.tokens.insert(key, token.0.clone());
+    selected.retain(|name, _| !name.eq_ignore_ascii_case(&key));
+    selected.insert(key, token.0.clone());
 
     // A validated visible ASCII string has the same quoted form in TOML and JSON.
     let mut text = String::new();
@@ -164,10 +196,19 @@ pub(crate) fn store_channel(
             append(key, &value)?;
         }
     }
-    text.push_str("[tokens]\n");
-    for (key, value) in file.tokens {
-        writeln!(text, "{key:?} = {value:?}")
+    for (name, tokens) in [
+        ("tokens", file.tokens),
+        ("console_tokens", file.console_tokens),
+    ] {
+        writeln!(text, "[{name}]")
             .map_err(|_| CoorError::Io("cannot format credentials".into()))?;
+        for (key, value) in tokens {
+            if Token::new(&value).is_none() {
+                return Err(invalid(&path, name));
+            }
+            writeln!(text, "{key:?} = {value:?}")
+                .map_err(|_| CoorError::Io("cannot format credentials".into()))?;
+        }
     }
     if text.len() as u64 > MAX_FILE_BYTES {
         return Err(CoorError::Config(
@@ -312,3 +353,7 @@ mod tests {
         assert!(Token::new(&"a".repeat(MAX_TOKEN_LEN + 1)).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "credentials_console_tests.rs"]
+mod console_tests;

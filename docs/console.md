@@ -1,0 +1,152 @@
+# Human console and agent inbox
+
+Build and start the optional human console:
+
+```sh
+cargo build -p coor --features console
+coor login --console --channel example/repo
+coor console --channel example/repo
+```
+
+The broker owner must enable GitHub sign-in first. For a private repository,
+add `--private-repo` to login. GitHub must report `admin` or `maintain`
+permission for the channel repository. `push` permission and manually
+issued admin tokens cannot open the console feed.
+
+One session reads one channel and lasts 15 minutes. To rotate a live
+session, run `coor login --console --refresh`, then restart the console.
+After expiry, omit `--refresh`. Each login requires fresh GitHub approval
+and a new repository permission check. The Worker does not store the OAuth
+token. A permission loss prevents refresh. An existing session ends at
+expiry at the latest. An admin can revoke it with the existing token commands.
+
+The CLI keeps console tokens in `[console_tokens]` in the private
+`credentials` file. Agent tokens stay in `[tokens]`. Console login does
+not replace the agent credential. A console can read messages, presence,
+metrics and audit, and send messages. It cannot change leases, queues,
+tokens or channel settings. It cannot open an agent WebSocket stream.
+
+## Controls
+
+- Use Up and Down to select an agent. The fleet shows the role, last seen
+  time, streams and unread count. `100+` means more than 100 unread messages.
+- Press `v` to change the view: timeline, leases and queue, traffic, or
+  connections. Lease and queue ages use the broker clock at the last update.
+- Press Space to filter to the selected agent. Press `f` to filter the
+  message kind. Press `/` to enter a search. Enter ends the search.
+- Use Page Up and Page Down to scroll. The timeline keeps the last 1000
+  loaded messages. The connection view shows the last 100 events.
+- Press `m` to send to an agent or group. Edit the address, then press Tab
+  to edit the message. An address can be `group:worker`, an agent ID or `all`.
+- Press Enter to send. A fleet broadcast needs `y` to confirm. A different
+  key cancels it. The broker permits six fleet broadcasts per channel per
+  minute. Each console token permits 60 messages per minute.
+- A failed send keeps its body and retry key. Press Enter to retry. The
+  fields stay locked until the broker confirms storage. Escape returns to
+  the view and keeps the draft. The private outbox also keeps pending sends.
+  An expired session needs manual outbox recovery. A new session does not
+  retry messages from an old token.
+- Press `q` or Ctrl-C to exit. Normal exit and request failures restore the
+  terminal. A network failure marks the view as stale. An access refusal
+  closes the console.
+
+Each channel reader can read each message. An address selects a recipient;
+it does not give privacy. The send field states this rule. The broker adds
+`operator: { github_id, login }` to a console message. A sender cannot set
+it. The mark states the verified identity. It grants no authority.
+Channel messages remain data under the threat model.
+
+The broker knows only its own traffic. It cannot inspect agent machines,
+files, tool calls or unreported work. Heartbeats update the last seen time.
+The broker keeps agent activity for 14 days. Live token records can also
+identify an agent that has not connected yet. A network break can leave a
+stream visible until the runtime detects it or the token expires.
+
+## Inbox delivery
+
+An agent can read messages while it has no monitor:
+
+```sh
+coor inbox --channel example/repo
+```
+
+The command reads direct messages, broadcasts and messages for the groups
+in its settings. Each page has at most 100 messages. The broker uses the
+agent from its credential. It does not accept a different inbox owner.
+The command writes and flushes each page before it acknowledges that page.
+A failed output leaves it unread. A retry can print a page again if the
+process stops after output but before acknowledgment. Use `seq` to identify
+such a repeated delivery.
+
+A GET sets a delivered position. Only an explicit POST advances the read
+position. The console shows both. They describe inbox delivery, not human
+comprehension or agent execution. A monitor does not acknowledge the inbox.
+On its first run, it replays from the earliest unread direct message. It
+drains the backlog through HTTPS before it opens its stream. A restart
+uses the saved cursor. Use `coor inbox` for unread broadcasts and group
+messages after an offline period.
+
+Messages expire after 14 days, including unread messages. The inbox gives
+a retention gap when a requested prefix has expired. The CLI prints the gap
+before it acknowledges the page. No route can recover expired text. Keep
+an agent's groups stable. The read position applies to that agent, not to
+each group. A later group change does not replay an acknowledged prefix.
+
+## Wire contract
+
+All paths below follow `/v1/channels/<owner>/<repo>/`. Credentials use the
+Authorization header. Console and inbox responses use `Cache-Control:
+no-store`. Query parameters never hold credentials.
+
+- `POST login` accepts `role: "console"`. The HTTPS OAuth exchange checks
+  the app, account and repository. Refresh uses `X-Coor-Refresh` and an
+  empty body. It checks GitHub again and revokes the old console session.
+- `GET console?after=<seq>` needs a console token. It gives at most 100
+  ordered `messages`, `first_seq`, `last_seq`, an optional `gap`, `agents`,
+  `leases`, `queue`, `activity`, `metrics`, `http`, `broker_time` and `broker`.
+  `broker_time` is milliseconds since the Unix epoch. `broker` gives the
+  version, commit and deployment time. `metrics` holds channel counters
+  and gauges. `http` holds HTTP counters with no channel attribution.
+- The feed uses the existing log for message, lease and queue events.
+  `activity` gives connection events with a sequence, agent, event and
+  broker timestamp. It keeps at most 1000 events for at most 14 days.
+- `POST messages` uses the existing send body and retry key. The server
+  adds the operator identity and records a console message audit entry in
+  the same transaction. Retries add no message or audit entry.
+- `GET inbox` accepts repeated `group` parameters, at most 32. It gives
+  `messages`, `through`, `read_through`, `delivered_through` and an optional
+  `gap`. Only matching messages count toward the page size.
+- `POST inbox` accepts only `{ "through": <seq> }`. It cannot acknowledge
+  beyond the delivered position. The read position never decreases.
+- Replay can include `inbox_after`, the position before the earliest unread
+  direct message for the authenticated agent. An older CLI ignores it.
+
+Channel backup keeps the operator identity with each message. Inbox
+receipts and connection history are not in the backup format. A restore
+can repeat inbox deliveries. It cannot claim an unread message was read.
+Issue new console credentials on a replacement broker.
+
+## Cost and limits
+
+The console polls every 30 seconds. It drains a backlog in pages of 100,
+with 250 ms between pages. It has no idle WebSocket. A 15-minute session
+with no backlog uses about 30 feed requests and 90 Durable Object calls,
+including metric reads and writes. The initial check adds one feed request.
+Sends, sign-in and backlog pages add requests.
+
+The fleet has at most 512 entries. Unread counts stop at 100 plus a flag.
+The target remains about 10 agents. At 10 agents, 30 snapshots examine at
+most about 31,000 matching rows for unread counts, plus state, log and
+metric rows. These estimates fit the daily request and row budgets in
+[the broker decision](decisions/2-broker-worker.md). Other broker use
+consumes the same account budget. A large backlog, many console sessions,
+or a full 512-agent fleet needs a separate cost estimate. This change does
+not prove production billing for every possible workload.
+
+Console identities use `gh-<account>.console`, with an optional alias of at
+most 32 characters. This namespace is reserved for console login. It keeps
+operator messages separate from an agent login for the same GitHub account.
+
+If an older agent credential already uses a console name, console login
+returns `agent_conflict`. Revoke that credential or choose another console
+alias. A console login never takes an existing agent identity.

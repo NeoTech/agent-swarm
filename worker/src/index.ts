@@ -16,6 +16,7 @@ import { type Credential, holdsToken } from "./token_rules.js";
 import { tokenRoutes } from "./token_routes.js";
 import { parseReplayQuery, parseSendBody } from "./validate.js";
 
+import { consoleRoute } from "./console_routes.js";
 import { workflowRoute } from "./workflow_routes.js";
 
 export { Channel } from "./channel_object.js";
@@ -43,13 +44,22 @@ async function send(
   stub: DurableObjectStub,
   channel: string,
   credential: Credential,
+  env: Env,
 ): Promise<Response> {
   const text = await readJsonText(request, MAX_REQUEST_BYTES);
   if (!text.ok) return refusalResponse(text.refusal);
   const input = parseSendBody(text.value);
   if (!input.ok) return refusalResponse(input.refusal);
   // Each reader of the channel gets the log, so a token must never be in it.
-  if (holdsToken(input.value.to, input.value.body, input.value.nonce)) return tokenInText();
+  if (
+    holdsToken(input.value.to, input.value.body, input.value.nonce) ||
+    containsAdminSecret(env.COOR_ADMIN_SECRET, input.value.to, input.value.body, input.value.nonce) ||
+    (env.COOR_GITHUB_CLIENT_SECRET &&
+      [input.value.to, input.value.body, input.value.nonce].some((text) =>
+        text.includes(env.COOR_GITHUB_CLIENT_SECRET ?? ""),
+      ))
+  )
+    return tokenInText();
   // The command has no sender: the channel object takes it from the credential.
   return command(stub, "/send", credential, {
     channel,
@@ -162,6 +172,8 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   const caller = await readCredential(request, env, url.hostname, resource === "tokens" || loginConfig);
   if (!caller.ok) return refusalResponse(caller.refusal);
   const credential = caller.value;
+  if ((resource === "console" || resource === "inbox") && parts.length === 3)
+    return consoleRoute(request, url, stub, credential, resource, env);
   if ((resource === "backup" || resource === "recovery") && parts.length === 4)
     return operationsRoute(request, url, stub, channel.display, credential, env.COOR_ADMIN_SECRET, parts.slice(2));
   if (loginConfig) {
@@ -215,7 +227,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     return errorResponse(404, "not_found", "unknown route");
   }
   if (resource === "messages" && request.method === "POST") {
-    return send(request, stub, channel.display, credential);
+    return send(request, stub, channel.display, credential, env);
   }
   if (request.method !== "GET") {
     return errorResponse(405, "method_not_allowed", "this route does not take this method");
@@ -233,7 +245,9 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
     return errorResponse(426, "upgrade_required", "the stream needs a WebSocket upgrade");
   }
-  return stub.fetch(`${OBJECT_ORIGIN}/stream`, { headers: { Upgrade: "websocket", ...authHeader(credential) } });
+  return stub.fetch(`${OBJECT_ORIGIN}/stream`, {
+    headers: { Upgrade: "websocket", ...authHeader(credential), "X-Coor-Channel": channel.display },
+  });
 }
 
 export default {

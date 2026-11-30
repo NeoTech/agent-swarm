@@ -220,3 +220,9 @@ permissions model (roles, channel scope, audit lines) is in
 `docs/permissions.md`. Review security changes against the
 [threat model](docs/decisions/19-threat-model.md). See the other
 [decision records](docs/decisions/).
+
+## Human console
+
+Build with `cargo build -p coor --features console`. Run `coor login --console`,
+then `coor console`. GitHub must report `admin` or `maintain` permission.
+Agents use `coor inbox` for durable unread delivery. See the [console guide](docs/console.md).

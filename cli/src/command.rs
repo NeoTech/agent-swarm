@@ -33,11 +33,13 @@ pub enum Subcommand {
     Queue,
     Backup,
     Recovery,
+    Console,
+    Inbox,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 16] = [
+    pub const ALL: [Subcommand; 18] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -54,6 +56,8 @@ impl Subcommand {
         Subcommand::Queue,
         Subcommand::Backup,
         Subcommand::Recovery,
+        Subcommand::Console,
+        Subcommand::Inbox,
     ];
 
     /// The word on the command line.
@@ -75,12 +79,15 @@ impl Subcommand {
             Subcommand::Queue => "queue",
             Subcommand::Backup => "backup",
             Subcommand::Recovery => "recovery",
+            Subcommand::Console => "console",
+            Subcommand::Inbox => "inbox",
         }
     }
 
     /// The issue that implements the subcommand.
     pub fn issue(self) -> &'static str {
         match self {
+            Subcommand::Console | Subcommand::Inbox => "NeoTech/agent-swarm#101",
             Subcommand::Backup | Subcommand::Recovery => "NeoTech/agent-swarm#20",
             Subcommand::Monitor | Subcommand::Send => "NeoTech/agent-swarm#3",
             Subcommand::Install => "NeoTech/agent-swarm#4",
@@ -101,6 +108,8 @@ impl Subcommand {
     /// One line of help.
     pub fn summary(self) -> &'static str {
         match self {
+            Subcommand::Console => "open the human console (build feature: console)",
+            Subcommand::Inbox => "print unread messages and acknowledge delivery",
             Subcommand::Monitor => {
                 "print one line for each channel message; replay from the cursor"
             }

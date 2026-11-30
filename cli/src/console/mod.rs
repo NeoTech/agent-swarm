@@ -1,0 +1,169 @@
+//! Optional human console using the Ratatui and Crossterm public APIs; broker contract in docs/console.md.
+use crate::{credentials, error::CoorError, http, inbox, send, settings};
+use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use serde_json::Value;
+use std::io::IsTerminal;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::{Duration, Instant};
+mod model;
+mod view;
+use model::{Mode, Model};
+
+enum Request {
+    Send(send::SendOptions),
+    Stop,
+}
+enum Update {
+    Snapshot(Value),
+    Sent(Result<(), CoorError>),
+    Failed(CoorError),
+}
+
+fn worker(
+    settings: settings::Settings,
+    token: credentials::Token,
+    requests: Receiver<Request>,
+    updates: Sender<Update>,
+) {
+    let client = http::Client::new(&settings.endpoint, &settings.channel, &token);
+    let mut after = 0;
+    let mut next = Instant::now();
+    loop {
+        if Instant::now() >= next {
+            match client.get_json(&format!("console?after={after}")) {
+                Ok(snapshot) => {
+                    if let Some(seq) = snapshot["messages"]
+                        .as_array()
+                        .and_then(|m| m.last())
+                        .and_then(|m| m["seq"].as_u64())
+                    {
+                        after = seq;
+                    }
+                    let backlog = snapshot["last_seq"].as_u64().is_some_and(|seq| seq > after);
+                    if updates.send(Update::Snapshot(snapshot)).is_err() {
+                        return;
+                    }
+                    next = Instant::now()
+                        + if backlog {
+                            Duration::from_millis(250)
+                        } else {
+                            Duration::from_secs(30)
+                        };
+                }
+                Err(err) => {
+                    let ended = matches!(
+                        err,
+                        CoorError::Refused {
+                            status: 401 | 403,
+                            ..
+                        }
+                    );
+                    if updates.send(Update::Failed(err)).is_err() || ended {
+                        return;
+                    }
+                    next = Instant::now() + Duration::from_secs(30);
+                }
+            }
+        }
+        match requests.recv_timeout(Duration::from_millis(100)) {
+            Ok(Request::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            Ok(Request::Send(options)) => {
+                let result = send::run(&settings, &token, &options, &mut std::io::sink());
+                if updates.send(Update::Sent(result)).is_err() {
+                    return;
+                }
+                next = Instant::now();
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+}
+
+struct Restore;
+impl Drop for Restore {
+    fn drop(&mut self) {
+        ratatui::restore();
+    }
+}
+fn io_error(_: std::io::Error) -> CoorError {
+    CoorError::Io("console terminal I/O failed".into())
+}
+
+pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), CoorError> {
+    let Some(flags) = inbox::options(args, "console")? else {
+        println!("Usage: coor console [settings]\nSign in first: coor login --console\nOne channel per session. The session expires after 15 minutes.\n");
+        return Ok(());
+    };
+    let settings = settings::load(&flags, env)?;
+    let token = credentials::load_console(&settings.home, &settings.channel)?;
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return Err(CoorError::Usage(
+            "console needs an interactive terminal".into(),
+        ));
+    }
+    // Check access before changing terminal modes.
+    let first = http::Client::new(&settings.endpoint, &settings.channel, &token)
+        .get_json("console?after=0")?;
+    let mut model = Model::new(settings.channel.as_str());
+    model.snapshot(first)?;
+    let mut terminal = ratatui::try_init().map_err(io_error)?;
+    let _restore = Restore;
+    let (requests, receive) = mpsc::channel();
+    let (updates, incoming) = mpsc::channel();
+    // A blocked request cannot block input or terminal cleanup. HTTP has a 30 s deadline.
+    std::thread::spawn(move || worker(settings, token, receive, updates));
+    let result = event_loop(&mut terminal, &mut model, &requests, &incoming);
+    let _ = requests.send(Request::Stop);
+    result
+}
+
+fn event_loop(
+    terminal: &mut ratatui::DefaultTerminal,
+    model: &mut Model,
+    requests: &Sender<Request>,
+    updates: &Receiver<Update>,
+) -> Result<(), CoorError> {
+    loop {
+        for update in updates.try_iter() {
+            match update {
+                Update::Snapshot(snapshot) => model.snapshot(snapshot)?,
+                Update::Sent(result) => model.sent(result),
+                Update::Failed(err) => {
+                    if matches!(
+                        err,
+                        CoorError::Refused {
+                            status: 401 | 403,
+                            ..
+                        }
+                    ) {
+                        return Err(err);
+                    }
+                    model.status = format!("Feed unavailable: {err}. The view is stale.");
+                }
+            }
+        }
+        terminal
+            .draw(|frame| view::draw(frame, model))
+            .map_err(io_error)?;
+        if !event::poll(Duration::from_millis(100)).map_err(io_error)? {
+            continue;
+        }
+        let Event::Key(key) = event::read().map_err(io_error)? else {
+            continue;
+        };
+        if key.kind != KeyEventKind::Press {
+            continue;
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            return Ok(());
+        }
+        if model.mode == Mode::Browse && key.code == KeyCode::Char('q') {
+            return Ok(());
+        }
+        if let Some(options) = model.key(key.code)? {
+            requests
+                .send(Request::Send(options))
+                .map_err(|_| CoorError::Transport("console session ended; sign in again".into()))?;
+        }
+    }
+}
