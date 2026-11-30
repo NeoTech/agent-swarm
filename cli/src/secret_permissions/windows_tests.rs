@@ -56,7 +56,7 @@ fn shared_credentials_are_refused_and_doctor_repairs_them() {
         "--home".into(),
         home.0.to_str().unwrap().into(),
     ];
-    crate::doctor::run(&args, &|_| None).unwrap();
+    crate::doctor::run(&args, &|_| None, &mut Vec::new()).unwrap();
     for path in paths {
         let info = descriptor(&File::open(path).unwrap()).unwrap();
         assert!(info.owner_only().unwrap());
