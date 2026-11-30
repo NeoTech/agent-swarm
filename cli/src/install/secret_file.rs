@@ -31,6 +31,14 @@ pub const PRIVATE_WORDS: &str = "protected owner-only Windows ACL";
 /// Read a secret file. `Ok(None)` means: there is no such file. The file is
 /// refused if other users can read it. No error text holds file content.
 pub fn read_private(path: &Path, _diag: &mut dyn Write) -> Result<Option<String>, CoorError> {
+    read_private_limit(path, _diag, MAX_FILE_BYTES)
+}
+
+pub(crate) fn read_private_limit(
+    path: &Path,
+    _diag: &mut dyn Write,
+    limit: u64,
+) -> Result<Option<String>, CoorError> {
     let cannot = |kind: std::io::ErrorKind| {
         CoorError::Config(format!("cannot read {}: {kind}", path.display()))
     };
@@ -48,12 +56,12 @@ pub fn read_private(path: &Path, _diag: &mut dyn Write) -> Result<Option<String>
     }
     crate::secret_permissions::check(path, &file, &meta)?;
     let mut text = String::new();
-    file.take(MAX_FILE_BYTES + 1)
+    file.take(limit + 1)
         .read_to_string(&mut text)
         .map_err(|err| cannot(err.kind()))?;
-    if text.len() as u64 > MAX_FILE_BYTES {
+    if text.len() as u64 > limit {
         return Err(CoorError::Config(format!(
-            "{} is too large (the limit is {MAX_FILE_BYTES} bytes)",
+            "{} is too large (the limit is {limit} bytes)",
             path.display()
         )));
     }

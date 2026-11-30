@@ -28,6 +28,8 @@ pub enum CoorError {
     },
     /// The connection failed or dropped.
     Transport(String),
+    /// A broker request failed before a complete response.
+    BrokerUnreachable(String),
     /// The broker sent data that the protocol does not permit.
     Protocol(String),
     /// A local file or the output stream failed.
@@ -58,6 +60,10 @@ impl CoorError {
             CoorError::Usage(_) | CoorError::Config(_) => EXIT_USAGE,
             CoorError::NotHolder(_) => EXIT_NOT_HOLDER,
             CoorError::NoWork(_) => EXIT_NO_WORK,
+            CoorError::BrokerUnreachable(_) | CoorError::Unconfirmed { .. } => 6,
+            CoorError::Refused {
+                status: 502..=504, ..
+            } => 6,
             _ => EXIT_FAILURE,
         }
     }
@@ -65,7 +71,9 @@ impl CoorError {
     /// True when a later attempt can succeed (broker down, connection lost).
     pub fn is_transient(&self) -> bool {
         match self {
-            CoorError::Transport(_) | CoorError::Protocol(_) => true,
+            CoorError::Transport(_) | CoorError::BrokerUnreachable(_) | CoorError::Protocol(_) => {
+                true
+            }
             CoorError::Refused { status, .. } => {
                 *status == 429 || (*status >= 500 && *status != 501)
             }
@@ -103,7 +111,9 @@ impl fmt::Display for CoorError {
             } => format!(
                 "the Cloudflare API refused the call: HTTP {status}, code {code}: {message}"
             ),
-            CoorError::Transport(m) => format!("connection failed: {m}"),
+            CoorError::Transport(m) | CoorError::BrokerUnreachable(m) => {
+                format!("connection failed: {m}")
+            }
             CoorError::Protocol(m) => format!("bad broker data: {m}"),
             CoorError::Refused {
                 status,
@@ -169,7 +179,7 @@ mod tests {
             nonce: "retry-key-0001".into(),
             cause: "x".repeat(1000),
         };
-        assert_eq!(err.exit_code(), 1);
+        assert_eq!(err.exit_code(), 6);
         assert!(err.is_transient());
         let line = err.to_string();
         assert!(line.contains("--nonce retry-key-0001"), "{line}");

@@ -12,7 +12,7 @@ use common::Broker;
 use serde_json::json;
 
 #[test]
-fn a_broker_that_is_down_gives_exit_1_and_no_issue_and_a_dry_run_needs_no_broker() {
+fn a_broker_that_is_down_gives_exit_6_and_no_issue_and_a_dry_run_needs_no_broker() {
     let broker = Broker::start();
     let home = broker.agent_home("m5-worker-1");
     let file = issues_file(&home, &fixed_set());
@@ -21,7 +21,7 @@ fn a_broker_that_is_down_gives_exit_1_and_no_issue_and_a_dry_run_needs_no_broker
     let down = coor(&home, &["next", "--issues", &file, "--worker-url", &url]);
     assert_eq!(
         (down.code, down.stdout.as_str()),
-        (Some(1), ""),
+        (Some(6), ""),
         "{}",
         down.stderr
     );

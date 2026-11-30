@@ -30,11 +30,13 @@ pub enum Subcommand {
     Login,
     SelfUpdate,
     Join,
+    Backup,
+    Recovery,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 13] = [
+    pub const ALL: [Subcommand; 15] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -48,6 +50,8 @@ impl Subcommand {
         Subcommand::Login,
         Subcommand::SelfUpdate,
         Subcommand::Join,
+        Subcommand::Backup,
+        Subcommand::Recovery,
     ];
 
     /// The word on the command line.
@@ -66,12 +70,15 @@ impl Subcommand {
             Subcommand::Login => "login",
             Subcommand::SelfUpdate => "self-update",
             Subcommand::Join => "join",
+            Subcommand::Backup => "backup",
+            Subcommand::Recovery => "recovery",
         }
     }
 
     /// The issue that implements the subcommand.
     pub fn issue(self) -> &'static str {
         match self {
+            Subcommand::Backup | Subcommand::Recovery => "NeoTech/agent-swarm#20",
             Subcommand::Monitor | Subcommand::Send => "NeoTech/agent-swarm#3",
             Subcommand::Install => "NeoTech/agent-swarm#4",
             Subcommand::Admin => "NeoTech/agent-swarm#40",
@@ -94,6 +101,8 @@ impl Subcommand {
                 "print one line for each channel message; replay from the cursor"
             }
             Subcommand::Send => "post one message to the channel",
+            Subcommand::Backup => "export or restore a private channel snapshot",
+            Subcommand::Recovery => "begin or end an outage marker (admin)",
             Subcommand::Install => "deploy the broker to your own Cloudflare account",
             Subcommand::Admin => "manage Cloudflare, the Worker and GitHub sign-in",
             Subcommand::Lease => "take, renew, release or list leases",

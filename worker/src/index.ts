@@ -2,6 +2,7 @@
 
 import { type AuthEnv, containsAdminSecret, readCredential } from "./auth.js";
 import { readJsonText } from "./body.js";
+import { operationsRoute } from "./operations.js";
 import { health, publicHealth } from "./health.js";
 import { parseChannel } from "./channel.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
@@ -154,6 +155,8 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   const caller = await readCredential(request, env, url.hostname, resource === "tokens" || loginConfig);
   if (!caller.ok) return refusalResponse(caller.refusal);
   const credential = caller.value;
+  if ((resource === "backup" || resource === "recovery") && parts.length === 4)
+    return operationsRoute(request, url, stub, channel.display, credential, env.COOR_ADMIN_SECRET, parts.slice(2));
   if (loginConfig) {
     if (request.method !== "PUT" && request.method !== "GET")
       return errorResponse(405, "method_not_allowed", "the login config route takes GET and PUT");

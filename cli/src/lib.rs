@@ -1,6 +1,7 @@
 //! coor CLI library: monitor, send, settings and the wire checks; design from NeoTech/agent-swarm#11 (Research 3/7, 4/7) and docs/protocol.md.
 
 pub mod args;
+pub mod backup;
 pub mod channel;
 pub mod claim;
 pub mod claim_signs;
@@ -22,9 +23,11 @@ pub mod message;
 pub mod monitor;
 pub mod next;
 pub mod next_args;
+pub mod outbox;
 pub mod pick;
 pub mod pick_issue;
 pub mod pick_rules;
+pub mod recovery;
 pub mod release;
 mod secret_permissions;
 pub mod send;
