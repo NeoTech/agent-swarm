@@ -18,6 +18,11 @@ export class LoginDesk {
     );
   }
 
+  config(): Response {
+    const policy = this.sql.exec("SELECT enabled FROM login_policy WHERE id = 1").toArray()[0];
+    return Response.json({ login: policy?.["enabled"] === 1 ? "on" : "off" });
+  }
+
   configure(value: unknown): Response {
     const login = record(value)["login"];
     if (Object.keys(record(value)).length !== 1 || (login !== "on" && login !== "off"))

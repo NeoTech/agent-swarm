@@ -31,7 +31,6 @@ import { BUILD_VERSION } from "./version.js";
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : "unknown error";
 }
-
 export class Channel implements DurableObject {
   private readonly audit: AuditLog;
   private readonly log: MessageLog;
@@ -91,7 +90,8 @@ export class Channel implements DurableObject {
       if (this.mirror !== undefined) this.state.waitUntil(this.scheduleAlarm());
       if (url.pathname === "/github/issues" && request.method === "GET" && this.cache !== undefined)
         return this.cache.openIssues();
-      if (url.pathname === "/login/config") return this.login.configure(command);
+      if (url.pathname === "/login/config")
+        return request.method === "GET" ? this.login.config() : this.login.configure(command);
       if (action === "audit" && request.method === "GET") return this.audit.read();
       if (action === "admin") {
         const result = this.state.storage.transactionSync(() => this.gate.desk(url.pathname, command, caller, now));

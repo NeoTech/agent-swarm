@@ -15,6 +15,7 @@ path = "src/main.rs"
 # Each dependency is listed with its licence in docs/decisions/3-cli-monitor-send.md.
 [dependencies]
 getrandom = "0.3"
+rpassword = "7"
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
