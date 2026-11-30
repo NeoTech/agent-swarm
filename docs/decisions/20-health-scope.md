@@ -1,6 +1,6 @@
 # 20. Scope of the broker health check
 
-Status: implemented locally
+Status: proposed - waits for the maintainer (implemented and tested locally)
 
 The public `/health` route checks a fixed Durable Object. It keeps the build
 fields from #23 and reads the sequence number and time from the object.
