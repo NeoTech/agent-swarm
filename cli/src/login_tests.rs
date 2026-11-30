@@ -43,7 +43,7 @@ fn device_flow_polls_at_the_required_interval_and_shows_only_the_user_code() {
     let output = String::from_utf8(output).unwrap();
     assert_eq!(
         output,
-        "Open https://github.com/login/device and enter ABCD-WXYZ.\n"
+        "Open https://github.com/login/device and enter this code:\n\n    ABCD-WXYZ\n\n"
     );
     assert!(!output.contains(&suffix));
 }
