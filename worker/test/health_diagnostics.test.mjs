@@ -57,9 +57,14 @@ test("probe logs exception details and removes generated secrets from diagnostic
   const env = {
     COOR_ADMIN_SECRET: randomBytes(32).toString("hex"),
     COOR_GITHUB_CLIENT_SECRET: randomBytes(20).toString("hex"),
+    // Short and outside the long-run pattern: only the configured-secret pass removes it.
+    COOR_GITHUB_WEBHOOK_SECRET: `w!${randomBytes(6).toString("hex")}`,
+    COOR_GITHUB_PRIVATE_KEY: `-----BEGIN RSA PRIVATE KEY-----\n${randomBytes(96).toString("base64")}\n-----END RSA PRIVATE KEY-----`,
   };
   const token = `coor1.${randomBytes(8).toString("hex")}.${randomBytes(32).toString("base64url")}`;
-  const secrets = [...Object.values(env), token];
+  // A fragment of a key line with "+" and "/" must not leak either.
+  const keyLine = `${randomBytes(30).toString("base64").slice(0, 36)}+/${randomBytes(6).toString("hex")}`;
+  const secrets = [...Object.values(env), token, keyLine];
   for (const failure of ["response", "exception"]) {
     const detail = `storage initialization failed: ${secrets.join(" ")}\nsecond line`;
     const response = await health(request, url, env, () => ({

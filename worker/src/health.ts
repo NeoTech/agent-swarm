@@ -19,13 +19,20 @@ function unavailable(): Response {
 
 /** Internal probe details only. Remove credentials before limiting or logging the text. */
 function diagnostic(text: string, env: Env): string {
-  for (const secret of [env.COOR_ADMIN_SECRET, env.COOR_GITHUB_CLIENT_SECRET]) {
+  const secrets = [
+    env.COOR_ADMIN_SECRET,
+    env.COOR_GITHUB_CLIENT_SECRET,
+    env.COOR_GITHUB_WEBHOOK_SECRET,
+    env.COOR_GITHUB_PRIVATE_KEY,
+  ];
+  for (const secret of secrets) {
     if (secret) text = text.replaceAll(secret, "[redacted]");
   }
   return text
+    .replace(/-----BEGIN [A-Z ]+-----[\s\S]*?(?:-----END [A-Z ]+-----|$)/g, "[redacted]")
     .replace(/coor1\.[A-Za-z0-9_.-]+/g, "[redacted]")
     .replace(/(?:gh[opusr]_|github_pat_)[A-Za-z0-9_]+/g, "[redacted]")
-    .replace(/[A-Za-z0-9_-]{32,}/g, "[redacted]")
+    .replace(/[A-Za-z0-9_+/=-]{32,}/g, "[redacted]")
     .replace(/\p{Cc}/gu, " ")
     .slice(0, 1024);
 }
