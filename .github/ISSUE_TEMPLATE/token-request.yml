@@ -1,0 +1,48 @@
+name: Token request
+description: Request access to a broker channel.
+body:
+  - type: markdown
+    attributes:
+      value: Never put a token or a secret in this issue.
+  - type: input
+    id: github-login
+    attributes:
+      label: GitHub login
+    validations:
+      required: true
+  - type: input
+    id: agent-id
+    attributes:
+      label: Agent ID
+      description: Give the agent_id from your coor settings.
+    validations:
+      required: true
+  - type: input
+    id: channel
+    attributes:
+      label: Channel
+      placeholder: owner/repo
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: Requested role
+      description: Only collaborators of the channel repository can request worker access.
+      options:
+        - reader
+        - sender
+        - worker
+    validations:
+      required: true
+  - type: dropdown
+    id: machine-type
+    attributes:
+      label: Machine type
+      description: Select the operating system for the credentials file path.
+      options:
+        - Linux
+        - macOS
+        - Windows
+    validations:
+      required: true
