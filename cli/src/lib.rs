@@ -13,6 +13,7 @@ pub mod error;
 pub mod http;
 pub mod install;
 pub mod issue_source;
+pub mod join;
 pub mod lease;
 pub mod lease_args;
 pub mod lease_key;

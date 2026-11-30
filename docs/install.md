@@ -10,6 +10,80 @@ Cloudflare REST API. It does not use `wrangler`.
 > [`docs/decisions/4-install.md`](decisions/4-install.md) (section 4.9).
 > Use a test account for the first deploy.
 
+## Connect to an existing broker
+
+A collaborator can install the CLI and connect without a local repository:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/NeoTech/agent-swarm/main/scripts/install.sh | sh
+coor join example/repo
+```
+
+The script runs with POSIX `sh` on Linux and macOS. It installs the CLI to
+`~/.local/bin/coor`. Add `~/.local/bin` to `PATH` if necessary.
+It downloads the latest release and checks its SHA-256 checksum. If `gh`
+is present, its attestation check must also pass. An API or download error
+stops the script. A failed checksum or attestation also stops the script.
+
+If GitHub reports that no release exists, the script builds `main` with
+Cargo. This needs Rust 1.89 or later and git. The build uses a temporary
+checkout with the skill file and the lockfile. It needs no Node.js or
+Cloudflare credential. To select a release or a destination, download the
+script and run `sh install.sh v0.1.0 /path/to/coor`.
+
+The repository owner adds `.coor.toml` to the default branch:
+
+```toml
+worker_url = "https://broker.example.workers.dev"
+```
+
+An optional `channel = "example/shared"` selects a different channel.
+The default channel is the repository argument. The URL must use HTTPS.
+The owner must [enable GitHub sign-in](login.md#enable-login-for-a-channel)
+on that channel. Public repository access alone gives no channel access.
+
+`coor join` reads
+`https://raw.githubusercontent.com/<owner>/<repo>/HEAD/.coor.toml`.
+It sends no credential to this address. Missing, invalid, or inaccessible
+files give an error that names `--worker-url`. For a private repository,
+or to use a different broker, pass the address directly:
+
+```sh
+coor join example/repo --worker-url https://broker.example.workers.dev
+```
+
+This option skips discovery and uses the repository argument as the channel.
+`join` accepts these additional options:
+
+| Option | Function |
+| --- | --- |
+| `--agent <name>` | Requests an agent name suffix, as in `coor login`. |
+| `--role reader\|sender\|worker` | Requests a role limit, as in `coor login`. |
+| `--home <dir>` | Selects the settings folder. The default is `~/.coor`. |
+| `--force` | Replaces different settings and a different installed skill. |
+
+Open the GitHub page that the command shows and enter the user code.
+After approval, `join` writes `worker_url`, `channel`, and the assigned
+`agent_id` to `config.toml`. It keeps an existing matching settings file.
+A different settings file needs `--force`. A settings file without
+`agent_id` also needs `--force`, and join refuses it before sign-in. The channel credential goes
+only into the private credentials file. The command installs the skill in
+`~/.claude/skills/coor`, even when `--home` selects another settings folder.
+It writes no skill into the current repository.
+
+The command then runs the `coor doctor` checks. On success it prints:
+
+```text
+Connected to example/repo as gh-123 (worker). Agents: run coor monitor.
+```
+
+A failed check returns an error. Settings, credentials, or the skill can
+already be saved when a later step fails. Correct the reported problem
+and run `coor join` again. Use the same agent option for an agent suffix.
+On Windows, build the CLI from source and run `coor join example/repo`.
+The user skill goes into `%USERPROFILE%\.claude\skills\coor` when `HOME`
+is not set.
+
 ## Safety rules
 
 - The Cloudflare API token is in one file: `~/.coor/cloudflare.json`.

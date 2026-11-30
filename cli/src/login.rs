@@ -280,6 +280,29 @@ pub fn run(
         .then(|| credentials::load_channel(&settings.home, &settings.channel))
         .transpose()?;
 
+    let identity = sign_in(&settings, options.agent, options.role, previous, output)?;
+    credentials::store_channel(&settings.home, &settings.channel, &identity.token)?;
+    Ok(format!(
+        "Saved the channel credential for {} ({}).\n",
+        identity.agent, identity.role
+    ))
+}
+
+/// The broker-assigned identity and its protected channel credential.
+pub(crate) struct Identity {
+    pub agent: String,
+    pub role: String,
+    pub token: Token,
+}
+
+/// Share the existing device flow with join without parsing its display text.
+pub(crate) fn sign_in(
+    settings: &settings::Settings,
+    alias: Option<String>,
+    role: Option<String>,
+    previous: Option<Token>,
+    output: &mut dyn Write,
+) -> Result<Identity, CoorError> {
     let agent = crate::http::agent();
     let url = settings.endpoint.http_url(&settings.channel, "login");
     let config = response(agent.get(&url).call(), "broker")?;
@@ -296,10 +319,10 @@ pub fn run(
     let github = |path: &str, form: &[(&str, &str)]| github_request(&agent, GITHUB, path, form);
     let github_token = device_flow(github, client_id, output, std::thread::sleep)?;
     let mut payload = json!({});
-    if let Some(alias) = options.agent {
+    if let Some(alias) = alias {
         payload["agent"] = json!(alias);
     }
-    if let Some(role) = options.role {
+    if let Some(role) = role {
         payload["role"] = json!(role);
     }
     let mut exchange = agent
@@ -326,10 +349,11 @@ pub fn run(
         .as_str()
         .filter(|role| matches!(*role, "reader" | "sender" | "worker"))
         .ok_or_else(|| bad_answer("broker"))?;
-    credentials::store_channel(&settings.home, &settings.channel, &token)?;
-    Ok(format!(
-        "Saved the channel credential for {name} ({role}).\n"
-    ))
+    Ok(Identity {
+        agent: name.into(),
+        role: role.into(),
+        token,
+    })
 }
 
 #[cfg(test)]
