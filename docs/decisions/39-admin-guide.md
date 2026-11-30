@@ -1,5 +1,7 @@
 # 39. Broker admin guide
 
+Status: proposed - waits for the maintainer
+
 Use the bootstrap token flow from #40. The deploy token has access to
 one account and can expire on its own. The admin creates only the
 bootstrap token in the dashboard.
