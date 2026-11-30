@@ -1,7 +1,6 @@
 //! Repository broker discovery and onboarding from issue #75; GitHub raw content URLs and the device flow in docs/login.md.
 
 use std::io::Write;
-use std::path::PathBuf;
 
 use serde::Deserialize;
 
@@ -141,7 +140,7 @@ fn discover(
     Ok((worker, target))
 }
 
-/// Connect a collaborator, save settings, install the user skill, and check the broker.
+/// Connect a collaborator, save settings, install the project skill, and check the broker.
 pub fn run(
     words: &[String],
     env: &dyn Fn(&str) -> Option<String>,
@@ -189,13 +188,6 @@ fn onboard(
         },
         env,
     )?;
-    let user = env("HOME")
-        .filter(|s| !s.is_empty())
-        .or_else(|| env("USERPROFILE").filter(|s| !s.is_empty()))
-        .ok_or_else(|| {
-            CoorError::Config("cannot find the user home folder for the agent skill".into())
-        })?;
-    let skill_folder = PathBuf::from(user).join(skill::DEFAULT_FOLDER);
     let settings = settings::Settings {
         home,
         endpoint: Endpoint::parse(&worker)?,
@@ -228,7 +220,7 @@ fn onboard(
         options.force,
     )?;
     crate::credentials::store_channel(&settings.home, &settings.channel, &identity.token)?;
-    skill::install(&skill_folder, options.force)?;
+    skill::install(std::path::Path::new(skill::DEFAULT_FOLDER), options.force)?;
     let args = vec![
         "--home".into(),
         settings.home.to_string_lossy().into_owned(),
