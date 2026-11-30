@@ -39,7 +39,7 @@ export class Channel implements DurableObject {
   private readonly mirror: GitHubMirror | undefined;
   private readonly login: LoginDesk;
   private readonly workflow: WorkflowDesk;
-  private readonly workflowSource: WorkflowGitHub | undefined;
+  private readonly workflowSource: WorkflowGitHub | undefined | null;
 
   constructor(
     private readonly state: DurableObjectState,
@@ -52,7 +52,11 @@ export class Channel implements DurableObject {
     this.ops = new Operations(state.storage, this.log);
     const isChannel = (repo: string): boolean => env.CHANNEL.idFromName(repo).toString() === state.id.toString();
     this.workflowSource =
-      githubRepo(env) !== null && isChannel(githubRepo(env) ?? "") ? workflowGitHub(env) : undefined;
+      env.COOR_GITHUB_REPO || env.COOR_GITHUB_APP_ID || env.COOR_GITHUB_INSTALLATION_ID || env.COOR_GITHUB_PRIVATE_KEY
+        ? githubRepo(env) !== null && isChannel(githubRepo(env) ?? "")
+          ? (workflowGitHub(env) ?? null)
+          : null
+        : undefined;
     ({ cache: this.cache, mirror: this.mirror } = githubParts(state.storage, env, isChannel));
     this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit, undefined, (message) =>
       this.mirror?.change(message),

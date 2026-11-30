@@ -59,6 +59,6 @@ export class WorkflowGitHub {
         fixes,
       });
     }
-    return { pulls, holds };
+    return { mode: "github", pulls, holds };
   }
 }

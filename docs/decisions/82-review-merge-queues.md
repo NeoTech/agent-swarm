@@ -53,9 +53,13 @@ an unnecessary compatibility change.
 
 Status: proposed - waits for the maintainer.
 
+Issue #94 makes the GitHub App optional. Without App settings, trust the
+authenticated agent's PR, head and base. Use manual holds only. Queue list
+shows `mode: "agent"`. The agent checks GitHub before each review or merge.
+With the App configured, queue list shows `mode: "github"`.
 Read GitHub directly through the configured App for enqueue, next, check
-and queue list. Request Pull requests read permission only for the queue
-client. Preserve the claim mirror's existing permissions. Bind the source
+and queue list in that mode. Request Pull requests read permission only for
+the queue client. Preserve the claim mirror's existing permissions. Bind the source
 to its configured repository channel. Do not accept client hold facts,
 priority claims, review states or clocks.
 
