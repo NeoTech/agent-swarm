@@ -131,7 +131,8 @@ coor monitor --channel example/one --channel example/two
 A send first saves its message and retry key in a private local outbox.
 Exit code 6 means the broker is unreachable. Keep the monitor running to
 retry pending sends. Use `coor send --flush` to retry them by hand. A refused
-send stays in the outbox for inspection. Entries older than 13 days need
+send stays in the outbox as a `.refused` file for inspection. Automatic
+retry skips this file and continues with later messages. Entries older than 13 days need
 manual recovery to avoid a duplicate after broker retention.
 
 Admins can run `coor backup watch <private-folder>` for hourly private

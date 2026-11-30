@@ -194,3 +194,177 @@ fn another_process_cannot_flush_a_locked_outbox() {
     assert!(entries(&home).is_empty());
     std::fs::remove_dir_all(home).unwrap();
 }
+
+fn queue_later(path: &Path) -> String {
+    let mut entry: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let old_nonce = entry["nonce"].as_str().unwrap().to_owned();
+    let nonce = coor::message::new_nonce().unwrap();
+    entry["nonce"] = json!(nonce);
+    entry["body"] = json!("later message");
+    entry["created_ms"] = json!(entry["created_ms"].as_u64().unwrap() + 1);
+    let filename = path
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .replace(&old_nonce, &nonce);
+    coor::install::secret_file::write_new_private(
+        &path.with_file_name(filename),
+        &entry.to_string(),
+    )
+    .unwrap();
+    nonce
+}
+
+fn check_later_delivered_once(broker: &Broker, home: &Path, path: &Path, nonce: &str) {
+    let flush = coor(home, &["send", "--flush"]);
+    assert_eq!(flush.code, Some(1), "{}", flush.stderr);
+    assert_eq!(flush.seqs(), vec![2]);
+    assert!(flush.stderr.contains("refused"), "{}", flush.stderr);
+    assert!(entries(home).is_empty());
+    assert!(!path.exists());
+    assert!(path.with_extension("refused").exists());
+    let again = coor(home, &["send", "--flush"]);
+    assert_eq!(again.code, Some(0), "{}", again.stderr);
+    assert!(again.stdout.is_empty());
+    assert_eq!(broker.state.log.lock().unwrap().len(), 2);
+    assert_eq!(
+        broker
+            .state
+            .posts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|post| post["nonce"] == nonce)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_permanent_refusal_does_not_block_later_pending_sends() {
+    let broker = Broker::start();
+    let home = broker.home("worker");
+    let path = pending(&broker, &home);
+    let entry: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    broker
+        .state
+        .refused_nonces
+        .lock()
+        .unwrap()
+        .insert(entry["nonce"].as_str().unwrap().into());
+    let nonce = queue_later(&path);
+    check_later_delivered_once(&broker, &home, &path, &nonce);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_confirmation_mismatch_does_not_block_later_pending_sends() {
+    let broker = Broker::start();
+    let home = broker.home("worker");
+    let path = pending(&broker, &home);
+    let nonce = queue_later(&path);
+    let mut entry: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    entry["body"] = json!("different message for an existing nonce");
+    std::fs::write(&path, entry.to_string()).unwrap();
+    check_later_delivered_once(&broker, &home, &path, &nonce);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_concurrent_send_waits_for_a_brief_outbox_lock() {
+    let broker = Broker::start();
+    let home = broker.home("worker");
+    pending(&broker, &home);
+    let lock_path = std::fs::read_dir(home.join("outbox"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "lock"))
+        .unwrap();
+    let lock = std::fs::File::options()
+        .write(true)
+        .open(lock_path)
+        .unwrap();
+    lock.try_lock().unwrap();
+    let child = common::run::coor_command(&home, &["send", "concurrent message"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    drop(lock);
+    let sent = common::run::finish(child);
+    assert_eq!(sent.code, Some(0), "{}", sent.stderr);
+    assert_eq!(broker.state.log.lock().unwrap().len(), 2);
+    assert!(entries(&home).is_empty());
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn an_immediate_refusal_is_preserved_without_automatic_retry() {
+    let broker = Broker::start();
+    let home = broker.home("worker");
+    let nonce = coor::message::new_nonce().unwrap();
+    broker
+        .state
+        .refused_nonces
+        .lock()
+        .unwrap()
+        .insert(nonce.clone());
+    let sent = coor(&home, &["send", "refused message", "--nonce", &nonce]);
+    assert_eq!(sent.code, Some(1), "{}", sent.stderr);
+    assert!(sent.stderr.contains("refused"));
+    assert!(entries(&home).is_empty());
+    assert_eq!(
+        std::fs::read_dir(home.join("outbox"))
+            .unwrap()
+            .filter(|entry| entry
+                .as_ref()
+                .unwrap()
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "refused"))
+            .count(),
+        1
+    );
+    let flushed = coor(&home, &["send", "--flush"]);
+    assert_eq!(flushed.code, Some(0), "{}", flushed.stderr);
+    let reused = coor(&home, &["send", "refused message", "--nonce", &nonce]);
+    assert_eq!(reused.code, Some(2));
+    assert_eq!(broker.state.posts.lock().unwrap().len(), 1);
+    assert!(broker.state.log.lock().unwrap().is_empty());
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn monitor_checks_progress_past_a_refused_pending_send() {
+    let broker = Broker::start();
+    let home = broker.home("worker");
+    let path = pending(&broker, &home);
+    let entry: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    broker
+        .state
+        .refused_nonces
+        .lock()
+        .unwrap()
+        .insert(entry["nonce"].as_str().unwrap().into());
+    let nonce = queue_later(&path);
+    let first = coor(&home, &["monitor", "--once", "--from", "0", "--all"]);
+    assert_eq!(first.code, Some(0), "{}", first.stderr);
+    assert!(path.with_extension("refused").exists());
+    assert_eq!(entries(&home).len(), 1);
+    let second = coor(&home, &["monitor", "--once", "--from", "0", "--all"]);
+    assert_eq!(second.code, Some(0), "{}", second.stderr);
+    assert!(entries(&home).is_empty());
+    assert_eq!(broker.state.log.lock().unwrap().len(), 2);
+    assert_eq!(
+        broker
+            .state
+            .posts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|post| post["nonce"] == nonce)
+            .count(),
+        1
+    );
+    std::fs::remove_dir_all(home).unwrap();
+}

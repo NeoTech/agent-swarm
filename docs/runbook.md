@@ -173,3 +173,12 @@ report this interval. Keep the old disk and backup for inspection.
 A pending send older than 13 days, or one dated after the local clock,
 requires manual recovery. Inspect the retained log before sending it.
 Do not delete or change its nonce merely to bypass the retry refusal.
+
+A definite broker refusal or a confirmation mismatch moves the pending
+file to a `.refused` extension in the private outbox. The command reports
+the error. Later flushes skip that file and retry other pending messages.
+Keep the file private. Inspect its recipient, body, and nonce against the
+broker log. Resolve the refusal before sending the message again. If the
+log already has the message, do not send it again. If the nonce belongs
+to another message, use a new nonce only after confirming that the intended
+message was not stored. Keep the refused file as a recovery record.

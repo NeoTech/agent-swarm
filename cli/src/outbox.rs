@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const RETRY_MS: u64 = 13 * 24 * 60 * 60 * 1000;
 const MAX_PENDING: usize = 256;
@@ -64,8 +64,23 @@ impl Outbox {
         }
         let lock = File::options().write(true).open(&path).map_err(io_error)?;
         crate::secret_permissions::check(&path, &lock, &lock.metadata().map_err(io_error)?)?;
-        lock.try_lock()
-            .map_err(|_| CoorError::Io("another command uses this outbox; retry later".into()))?;
+        let started = Instant::now();
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock)
+                    if started.elapsed() < Duration::from_secs(2) =>
+                {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    return Err(CoorError::Io(
+                        "another command uses this outbox; retry later".into(),
+                    ));
+                }
+                Err(std::fs::TryLockError::Error(err)) => return Err(io_error(err)),
+            }
+        }
         Ok(Self {
             dir,
             prefix,
@@ -108,6 +123,11 @@ impl Outbox {
     }
 
     pub fn save(&self, to: &str, body: &str, nonce: &str) -> Result<(), CoorError> {
+        if self.path(nonce).with_extension("refused").exists() {
+            return Err(CoorError::Usage(
+                "this nonce has a refused outbox entry; inspect it and the broker log before manual recovery".into(),
+            ));
+        }
         let entries = self.entries()?;
         if let Some(prior) = entries.iter().find(|p| p.nonce == nonce) {
             if prior.to == to && prior.body == body {
@@ -138,6 +158,12 @@ impl Outbox {
         Ok(())
     }
 
+    pub fn refuse(&self, nonce: &str) -> Result<(), CoorError> {
+        std::fs::rename(self.path(nonce), self.path(nonce).with_extension("refused"))
+            .map_err(io_error)?;
+        Ok(())
+    }
+
     pub fn remove(&self, nonce: &str) -> Result<(), CoorError> {
         std::fs::remove_file(self.path(nonce)).map_err(io_error)
     }
@@ -165,14 +191,38 @@ pub(crate) fn flush_limit(
     }
     crate::http::compatible_health(&settings.endpoint)?;
     let client = crate::http::Client::new(&settings.endpoint, &settings.channel, token);
+    let mut refused = None;
     for entry in entries.iter().take(limit) {
         Outbox::check_age(entry, now_ms()?)?;
-        let stored = client.post_message(&entry.to, &entry.body, &entry.nonce)?;
-        confirm(&stored, &entry.to, &entry.body, &entry.nonce)?;
+        let stored = match client.post_message(&entry.to, &entry.body, &entry.nonce) {
+            Ok(stored) => stored,
+            Err(err) if !err.is_transient() => {
+                queue.refuse(&entry.nonce)?;
+                eprintln!(
+                    "coor: outbox entry {} kept as .refused for manual recovery: {err}",
+                    entry.nonce
+                );
+                refused.get_or_insert(err);
+                continue;
+            }
+            Err(err) => return Err(err),
+        };
+        if let Err(err) = confirm(&stored, &entry.to, &entry.body, &entry.nonce) {
+            queue.refuse(&entry.nonce)?;
+            eprintln!(
+                "coor: outbox entry {} kept as .refused for manual recovery: {err}",
+                entry.nonce
+            );
+            refused.get_or_insert(err);
+            continue;
+        }
         queue.remove(&entry.nonce)?;
         writeln!(out, "{stored}").map_err(io_error)?;
     }
-    Ok(())
+    match refused {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
 }
 
 pub(crate) fn confirm(

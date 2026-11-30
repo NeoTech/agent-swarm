@@ -119,18 +119,28 @@ pub fn run(
                     cause: err.to_string(),
                 })
             }
-            Err(err) => return Err(err),
+            Err(err) => {
+                if matches!(err, CoorError::Refused { .. }) && !err.is_transient() {
+                    queue.refuse(&nonce)?;
+                }
+                return Err(err);
+            }
         }
     };
     // A retry key of the caller can be the key of a different message. Then
     // the broker answers with that message and does not store this one.
     let same = |key: &str, sent: &str| stored.get(key).and_then(|v| v.as_str()) == Some(sent);
     if options.nonce.is_some() && !(same("to", &options.to) && same("body", &options.message)) {
-        return Err(CoorError::Usage(
+        let err = CoorError::Usage(
             "the broker has a different message with this --nonce and did not store this one; use the key only for the message that it came from".into(),
-        ));
+        );
+        queue.refuse(&nonce)?;
+        return Err(err);
     }
-    crate::outbox::confirm(&stored, &options.to, &options.message, &nonce)?;
+    if let Err(err) = crate::outbox::confirm(&stored, &options.to, &options.message, &nonce) {
+        queue.refuse(&nonce)?;
+        return Err(err);
+    }
     queue.remove(&nonce)?;
     drop(queue);
     writeln!(out, "{stored}")

@@ -8,6 +8,9 @@ Save each send in a private file in `~/.coor/outbox` before the first
 network call. Keep the recipient, body, nonce, and creation time. Store no
 credential. Use SHA-256 of the endpoint, channel, and credential to select
 the queue. A lock prevents two processes from sending the queue at once.
+Wait up to two seconds for a busy lock, then report a visible error.
+Dropped: immediate refusal during a short concurrent flush and an
+unbounded wait that could hang a command.
 Keep the original nonce after a lost answer or a restart.
 
 Use exit code 6 for a broker transport failure, an unconfirmed send, or HTTP 502
@@ -20,7 +23,12 @@ Stop automatic retry after 13 days. The broker keeps nonce records with
 messages for 14 days. The one-day margin reduces the risk of a duplicate
 at the retention boundary. Also refuse retry when the local clock is
 before the entry time. Keep the file for manual recovery. Do not delete a
-pending entry on an authentication refusal or a protocol error. A new
+pending entry on an authentication refusal or a protocol error. Move a
+definite refusal or a confirmation mismatch to a `.refused` file in the
+same private directory. Report the error and continue the bounded flush.
+Later monitor checks skip the file. Keep transport and incomplete-response
+failures pending with their original nonce. Dropped: stopping all later
+sends at a permanently refused entry. A new
 credential selects a different queue. Keep the old queue for manual
 recovery after credential rotation.
 
