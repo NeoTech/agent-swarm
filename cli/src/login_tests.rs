@@ -17,6 +17,7 @@ fn device_flow_polls_at_the_required_interval_and_shows_only_the_user_code() {
         if call == 0 {
             assert_eq!(path, "login/device/code");
             assert!(form.contains(&("client_id", "public-client")));
+            assert!(form.contains(&("scope", "")));
             Ok(json!({
                 "device_code": device_code, "user_code": "ABCD-WXYZ",
                 "verification_uri": "https://github.com/login/device",
@@ -34,7 +35,7 @@ fn device_flow_polls_at_the_required_interval_and_shows_only_the_user_code() {
     };
     let mut waits = Vec::new();
     let mut output = Vec::new();
-    let found = device_flow(github, "public-client", &mut output, |interval| {
+    let found = device_flow(github, "public-client", "", &mut output, |interval| {
         waits.push(interval.as_secs());
     })
     .unwrap();
@@ -98,32 +99,47 @@ fn mock(body: String, status: u16) -> (String, std::thread::JoinHandle<String>) 
 
 #[test]
 fn device_request_uses_github_path_and_a_length_delimited_form() {
-    let (base, server) = mock(
-        json!({
-            "device_code": "unused", "user_code": "ABCD-WXYZ",
-            "verification_uri": "https://github.com/login/device",
-            "expires_in": 1, "interval": 1
-        })
-        .to_string(),
-        200,
+    for scope in ["", "repo"] {
+        let (base, server) = mock(
+            json!({
+                "device_code": "unused", "user_code": "ABCD-WXYZ",
+                "verification_uri": "https://github.com/login/device",
+                "expires_in": 1, "interval": 1
+            })
+            .to_string(),
+            200,
+        );
+        let agent = crate::http::agent();
+        let mut output = Vec::new();
+        let _ = device_flow(
+            |path, form| github_request(&agent, &base, path, form),
+            "public.client",
+            scope,
+            &mut output,
+            |_| {},
+        );
+        let request = server.join().unwrap();
+        let (head, body) = request.split_once("\r\n\r\n").unwrap();
+        assert!(head.starts_with("POST /login/device/code HTTP/1.1\r\n"));
+        let head = format!("{head}\r\n").to_ascii_lowercase();
+        assert!(head.contains("\r\naccept: application/json\r\n"));
+        assert!(head.contains("\r\ncontent-type: application/x-www-form-urlencoded\r\n"));
+        assert!(head.contains(&format!("\r\ncontent-length: {}\r\n", body.len())));
+        assert!(!head.contains("transfer-encoding"));
+        assert_eq!(body, format!("client_id=public.client&scope={scope}"));
+    }
+}
+
+#[test]
+fn private_scope_requires_an_explicit_login_option() {
+    assert!(!parse(&[]).unwrap().private_repo);
+    assert!(parse(&["--private-repo".into()]).unwrap().private_repo);
+    assert!(
+        parse(&["--refresh".into(), "--private-repo".into()])
+            .unwrap()
+            .private_repo
     );
-    let agent = crate::http::agent();
-    let mut output = Vec::new();
-    let _ = device_flow(
-        |path, form| github_request(&agent, &base, path, form),
-        "public.client",
-        &mut output,
-        |_| {},
-    );
-    let request = server.join().unwrap();
-    let (head, body) = request.split_once("\r\n\r\n").unwrap();
-    assert!(head.starts_with("POST /login/device/code HTTP/1.1\r\n"));
-    let head = format!("{head}\r\n").to_ascii_lowercase();
-    assert!(head.contains("\r\naccept: application/json\r\n"));
-    assert!(head.contains("\r\ncontent-type: application/x-www-form-urlencoded\r\n"));
-    assert!(head.contains(&format!("\r\ncontent-length: {}\r\n", body.len())));
-    assert!(!head.contains("transfer-encoding"));
-    assert_eq!(body, "client_id=public.client&scope=repo");
+    assert!(parse(&["--private-repo".into(), "--private-repo".into()]).is_err());
 }
 
 #[test]

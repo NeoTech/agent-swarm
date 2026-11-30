@@ -137,7 +137,18 @@ Use a GitHub OAuth app to let repository collaborators get their own
 channel tokens. The broker checks explicit repository access. An account
 that can only see a public repository cannot sign in to its channel.
 An account with push access can get the worker role. An account with
-explicit read access can get the sender role.
+read access to a private repository can get the sender role. A public
+repository requires push access, even for a lower role.
+
+The default device request has an empty OAuth scope. The GitHub authorize
+page asks for no repository permission. For a private channel, use
+`coor login --channel example/private-repo --private-repo`. GitHub then
+shows **Full control of private repositories**. This scope lets the broker
+read private repository permissions. It covers all repositories that the
+account can access. It is not limited to the channel. The broker checks
+only the selected repository and does not keep the GitHub token.
+See [private repository sign-in](login.md#private-repositories) for refresh
+and earlier OAuth grants.
 
 ### Create the OAuth app
 

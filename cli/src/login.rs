@@ -13,7 +13,7 @@ use crate::settings::{self, Overrides};
 type Response = ureq::http::Response<ureq::Body>;
 
 const GITHUB: &str = "https://github.com";
-const USAGE: &str = "Usage: coor login --channel <owner/repo> [--agent <name>] [--role reader|sender|worker] [--refresh] [--worker-url <url>] [--home <dir>]\n";
+const USAGE: &str = "Usage: coor login --channel <owner/repo> [--agent <name>] [--role reader|sender|worker] [--refresh] [--private-repo] [--worker-url <url>] [--home <dir>]\n";
 
 #[derive(Default)]
 struct Options {
@@ -21,6 +21,7 @@ struct Options {
     agent: Option<String>,
     role: Option<String>,
     refresh: bool,
+    private_repo: bool,
 }
 
 fn parse(words: &[String]) -> Result<Options, CoorError> {
@@ -33,6 +34,10 @@ fn parse(words: &[String]) -> Result<Options, CoorError> {
             "--home" => &mut options.settings.home,
             "--agent" => &mut options.agent,
             "--role" => &mut options.role,
+            "--private-repo" if !options.private_repo => {
+                options.private_repo = true;
+                continue;
+            }
             "--refresh" if !options.refresh => {
                 options.refresh = true;
                 continue;
@@ -191,13 +196,14 @@ fn poll(value: &Value) -> Result<Poll, CoorError> {
 fn device_flow(
     request: impl Fn(&str, &[(&str, &str)]) -> Result<Value, CoorError>,
     client_id: &str,
+    scope: &str,
     output: &mut dyn Write,
     mut wait: impl FnMut(Duration),
 ) -> Result<Token, CoorError> {
     let started = Instant::now();
     let device = request(
         "login/device/code",
-        &[("client_id", client_id), ("scope", "repo")],
+        &[("client_id", client_id), ("scope", scope)],
     )?;
     let device: Device = serde_json::from_value(device).map_err(|_| bad_answer("GitHub"))?;
     if device.verification_uri != "https://github.com/login/device"
@@ -280,7 +286,14 @@ pub fn run(
         .then(|| credentials::load_channel(&settings.home, &settings.channel))
         .transpose()?;
 
-    let identity = sign_in(&settings, options.agent, options.role, previous, output)?;
+    let identity = sign_in_with_scope(
+        &settings,
+        options.agent,
+        options.role,
+        previous,
+        options.private_repo,
+        output,
+    )?;
     credentials::store_channel(&settings.home, &settings.channel, &identity.token)?;
     Ok(format!(
         "Saved the channel credential for {} ({}).\n",
@@ -303,6 +316,17 @@ pub(crate) fn sign_in(
     previous: Option<Token>,
     output: &mut dyn Write,
 ) -> Result<Identity, CoorError> {
+    sign_in_with_scope(settings, alias, role, previous, false, output)
+}
+
+fn sign_in_with_scope(
+    settings: &settings::Settings,
+    alias: Option<String>,
+    role: Option<String>,
+    previous: Option<Token>,
+    private_repo: bool,
+    output: &mut dyn Write,
+) -> Result<Identity, CoorError> {
     let agent = crate::http::agent();
     let url = settings.endpoint.http_url(&settings.channel, "login");
     let config = response(agent.get(&url).call(), "broker")?;
@@ -317,7 +341,8 @@ pub(crate) fn sign_in(
         })
         .ok_or_else(|| bad_answer("broker"))?;
     let github = |path: &str, form: &[(&str, &str)]| github_request(&agent, GITHUB, path, form);
-    let github_token = device_flow(github, client_id, output, std::thread::sleep)?;
+    let scope = if private_repo { "repo" } else { "" };
+    let github_token = device_flow(github, client_id, scope, output, std::thread::sleep)?;
     let mut payload = json!({});
     if let Some(alias) = alias {
         payload["agent"] = json!(alias);
