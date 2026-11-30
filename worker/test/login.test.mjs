@@ -21,6 +21,10 @@ for (const prefix of ["gho_", "ghu_"]) {
     let calls = 0;
     let push = true;
     let access = true;
+    let privateRepo = false;
+    let repoStatus = 200;
+    let repositoryName = "NEOTECH/CAMCRAFT";
+    let permissions;
     let duringCheck;
     const collect = (stream) => stream.on("data", (chunk) => lines.push(String(chunk)));
     const mf = await startBroker({
@@ -45,10 +49,19 @@ for (const prefix of ["gho_", "ghu_"]) {
           if (body.access_token !== githubToken) return new Response(null, { status: 404 });
           return Response.json({ user: { login: "ExampleUser", id: 123 } });
         }
-        assert.equal(url.pathname, "/user/repos");
+        assert.equal(url.pathname, "/repos/neotech/camcraft");
+        assert.equal(url.search, "");
+        assert.equal(req.method, "GET");
         assert.ok(req.headers.get("Authorization") === `Bearer ${githubToken}`);
         if (duringCheck !== undefined) await duringCheck();
-        return Response.json(access ? [{ full_name: "NEOTECH/CAMCRAFT", permissions: { pull: true, push } }] : []);
+        return Response.json(
+          {
+            full_name: repositoryName,
+            private: privateRepo,
+            permissions: permissions ?? { pull: access, push: access && push },
+          },
+          { status: repoStatus },
+        );
       },
     });
     t.after(() => mf.dispose());
@@ -99,6 +112,10 @@ for (const prefix of ["gho_", "ghu_"]) {
     assert.ok(![githubToken, appSecret, secret, issued.token].some((value) => lines.join("").includes(value)));
 
     push = false;
+    // A public reader has pull=true even without collaborator access.
+    assert.equal((await exchange({})).status, 403);
+    assert.equal((await exchange({}, githubToken, channel, issued.token)).status, 403);
+    privateRepo = true;
     const renewed = await exchange({}, githubToken, channel, issued.token);
     assert.equal(renewed.status, 201);
     const refreshed = await renewed.json();
@@ -117,6 +134,26 @@ for (const prefix of ["gho_", "ghu_"]) {
     assert.equal(newReader.agent, originalReader.agent);
     access = false;
     assert.equal((await exchange({})).status, 403);
+    access = true;
+    for (const status of [403, 404]) {
+      repoStatus = status;
+      assert.equal((await exchange({})).status, 403);
+    }
+    for (const status of [302, 429, 500]) {
+      repoStatus = status;
+      assert.equal((await exchange({})).status, 502);
+    }
+    repoStatus = 200;
+    for (const invalid of [{}, { push: "true", pull: true }, { push: false, pull: "true" }]) {
+      permissions = invalid;
+      assert.equal((await exchange({})).status, 403);
+    }
+    permissions = undefined;
+    for (const name of ["example/other", undefined]) {
+      repositoryName = name;
+      assert.equal((await exchange({})).status, 403);
+    }
+    repositoryName = "NEOTECH/CAMCRAFT";
 
     // Closing the route while GitHub is answering also prevents issuance.
     access = true;

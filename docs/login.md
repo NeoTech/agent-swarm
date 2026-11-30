@@ -9,8 +9,8 @@ coor send --channel example/repo "ready"
 ```
 
 Open the GitHub page that coor shows and enter the user code. GitHub asks
-for the repository scope so that the broker can check access to private
-repositories. After approval, coor saves the channel token in
+for no repository permission by default. The request has an empty OAuth
+scope. After approval, coor saves the channel token in
 `~/.coor/credentials` with file mode 0600 on Unix. It shows the assigned
 agent ID and role. Use that ID as `agent_id` to receive messages addressed
 to it in `coor monitor`.
@@ -18,14 +18,44 @@ to it in `coor monitor`.
 Use `--agent build` for an agent ID with a `.build` suffix. Use
 `--role reader` or `--role sender` to apply a lower role limit. The broker
 gives accounts with push access at most the worker role. Accounts with
-explicit read access can get the sender role. Public visibility alone
-does not give access to the channel.
+read access to a private repository can get the sender role. For a public
+repository, push access is required, even for a lower role. Public
+visibility alone does not give access to the channel.
 
 Before the token expires, run `coor login --channel example/repo --refresh`
 and approve the new GitHub request. Refresh keeps the current agent ID and
 role limit. The broker checks access again. It can reduce the role or
 refuse the request. Coor saves the new token after a successful exchange.
 The previous token stays valid until expiry or revocation.
+
+## Private repositories
+
+For a private channel, request the `repo` scope only for that sign-in:
+
+```bash
+coor login --channel example/private-repo --private-repo
+coor login --channel example/private-repo --private-repo --refresh
+```
+
+GitHub requires this scope to read private repository information with an
+OAuth app token. Its authorize page shows **Full control of private
+repositories**. The scope covers repositories that the account can access;
+it is not limited to the channel. Use this option only for a private
+repository that needs it. Coor does not save this option as a default.
+`coor join` uses the empty scope. For a private repository, use the manual
+setup with `coor login --private-repo`.
+
+The broker uses the GitHub token to check the app and the selected
+repository. It reads `permissions.push` from `GET /repos/<owner>/<repo>`.
+It does not keep the GitHub token. It saves only the new channel credential.
+If a public sign-in still shows repository permissions, check earlier
+access grants for the OAuth app in GitHub settings. An empty scope request
+does not remove an earlier grant.
+
+See [GitHub OAuth scopes][scopes] and [Get a repository][repository].
+
+[scopes]: https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps
+[repository]: https://docs.github.com/en/rest/repos/repos#get-a-repository
 
 ## Enable login for a channel
 

@@ -36,7 +36,7 @@ export async function verifyGitHub(
     "User-Agent": "coor",
     "X-GitHub-Api-Version": "2022-11-28",
   };
-  // Use one deadline for the app check and every repository page.
+  // Use one deadline for the app check and the repository check.
   const options = { redirect: "manual" as const, signal: AbortSignal.timeout(15_000) };
   try {
     const checked = await fetch(`${api}/applications/${clientId}/token`, {
@@ -56,28 +56,24 @@ export async function verifyGitHub(
     const { id, login } = record(record(authorization)["user"]);
     if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !githubLogin(login)) return unavailable();
 
-    // This list includes explicit access only. Public visibility alone does
-    // not give access. Use fixed-host page URLs, never a URL from a Link header.
-    for (let page = 1; page <= 20; page++) {
-      const answer = await fetch(
-        `${api}/user/repos?affiliation=owner,collaborator,organization_member&per_page=100&page=${page}`,
-        { ...options, headers: { ...headers, Authorization: `Bearer ${token}` } },
-      );
-      if (!answer.ok) return unavailable();
-      const repos: unknown = await answer.json();
-      if (!Array.isArray(repos)) return unavailable();
-      for (const candidate of repos as unknown[]) {
-        const { full_name: name, permissions } = record(candidate);
-        if (typeof name !== "string" || name.toLowerCase() !== channel) continue;
-        const access = record(permissions);
-        if (access["push"] === true) return { ok: true, value: { id, login, permission: "push" } };
-        if (access["pull"] === true && access["push"] === false)
-          return { ok: true, value: { id, login, permission: "pull" } };
-        return denied();
-      }
-      if (!/;\s*rel="next"/.test(answer.headers.get("Link") ?? "")) return denied();
-    }
-    return unavailable();
+    // Use the user token so permissions describe this account, not the app.
+    // Never follow a repository rename or transfer to a different channel.
+    const answer = await fetch(`${api}/repos/${channel}`, {
+      ...options,
+      headers: { ...headers, Authorization: `Bearer ${token}` },
+    });
+    if (answer.status === 403 || answer.status === 404) return denied();
+    if (!answer.ok) return unavailable();
+    const repository: unknown = await answer.json();
+    const { full_name: name, permissions, private: privateRepo } = record(repository);
+    if (typeof name !== "string" || name.toLowerCase() !== channel) return denied();
+    const access = record(permissions);
+    if (access["push"] === true) return { ok: true, value: { id, login, permission: "push" } };
+    // Public visibility gives pull=true to everyone. Only a private repository
+    // response proves read access when the account cannot push.
+    if (privateRepo === true && access["pull"] === true && access["push"] === false)
+      return { ok: true, value: { id, login, permission: "pull" } };
+    return denied();
   } catch {
     // Never expose GitHub response content, headers or exception messages.
     return unavailable();
