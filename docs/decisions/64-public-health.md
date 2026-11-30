@@ -1,5 +1,7 @@
 # 64. Public health probe cache and limit
 
+Status: proposed - waits for the maintainer (implemented and tested locally)
+
 Use a 20-second cache in each Worker isolate. Share each probe in
 progress. Store the status and body of both success and failure results.
 This limits object calls during a burst and during an outage. Each
