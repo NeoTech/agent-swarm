@@ -118,10 +118,10 @@ async function next(
   return command(stub, "/lease/next", credential, { channel, next: input.value });
 }
 
-async function route(request: Request, env: Env): Promise<Response> {
+async function route(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/health") {
-    return publicHealth(request, url, env);
+    return publicHealth(request, url, env, ctx);
   }
   if (!url.pathname.startsWith(CHANNEL_PREFIX)) {
     return errorResponse(404, "not_found", "unknown route");
@@ -180,9 +180,9 @@ async function route(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     try {
-      return await route(request, env);
+      return await route(request, env, ctx);
     } catch (error) {
       // The log line has the error name only: an error message could hold
       // request data.

@@ -58,6 +58,12 @@ version 1.
   - The public route checks a fixed probe object. Use the channel route to
     check a work channel. The channel route checks the read permission.
   - A failed object check gives HTTP 503 with code `unavailable`.
+  - Each Worker isolate keeps the public probe result for 20 seconds.
+    Concurrent requests share one probe. The channel route checks the
+    object on each request.
+  - Each Worker isolate accepts up to 30 public checks per client IP
+    in a 20-second window. Additional checks get HTTP 429 with
+    `Retry-After` in seconds.
   - The successful answer has no secret. A client must permit new fields.
     The Worker sets `Cache-Control: no-store` on readiness results.
 
@@ -458,7 +464,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 409 | `lease_limit` | the agent holds as many leases as its token permits |
 | 413 | `too_large` | a limit of section 10 |
 | 426 | `upgrade_required` | `.../stream` without a WebSocket upgrade |
-| 429 | `rate_limited` | too many messages or open streams for this token |
+| 429 | `rate_limited` | too many public health checks, messages, or open streams |
 | 500 | `internal` | the broker could not complete the request |
 | 501 | `not_implemented` | the route exists in the plan but not yet in code |
 | 503 | `unavailable` | the health check could not read the Durable Object |
