@@ -1,6 +1,8 @@
 # Release coor
 
-Build the CLI from source until the maintainer approves binary releases.
+The maintainer approves and merges the release workflow. The maintainer
+pushes release tags and publishes draft releases. Before the first published
+release, build from source.
 
 ```bash
 cargo build --release --locked -p coor
@@ -26,30 +28,70 @@ and the major version after `1.0.0`. Development builds use
 `X.Y.Z-dev.N+commit`. A version tag that agrees with the manifests gives
 the version `X.Y.Z`.
 
-The proposed workflow is in
-[.github/release.yml.example](../.github/release.yml.example). It builds
-the four CLI targets, the Worker archive, and `SHA256SUMS`. It adds
-`LICENSE` and `NOTICE` to the draft release. GitHub attests the build
-provenance of the binaries and the Worker archive. To enable the workflow
-after approval, move the example to `.github/workflows/release.yml`.
+The workflow is in
+[.github/workflows/release.yml](../.github/workflows/release.yml). A tag
+builds five native CLI targets, the Worker archive, and `SHA256SUMS`.
+It includes `LICENSE` and `NOTICE`. GitHub attests each release asset.
+A manifest and tag mismatch stops the release. Each build uses `--locked`.
+
+Use the Actions page to run `workflow_dispatch` before a tag. This dry run
+builds the current ref on each runner. It uploads nothing and creates no
+release. After merge, the maintainer can cut the first release:
+
+```bash
+git tag v0.1.0 <release-commit>
+git push origin v0.1.0
+```
+
+Wait for the workflow to finish. Inspect the draft assets and publish the
+draft. An unpublished draft is not available to the public installers.
 
 ## Install and upgrade
 
-1. Download the CLI for your platform and the Worker archive from the
-   same release. On Linux or macOS, use `chmod +x` on the downloaded
-   CLI file. Verify the SHA-256 digests against `SHA256SUMS`. On
-   Linux, run `sha256sum --check --ignore-missing SHA256SUMS` in the
-   download folder. Check that the command reports both downloaded files
-   as `OK`.
-2. Extract the Worker archive into a new folder. Run the new CLI
-   with `coor install --bundle <folder>`. See the
-   [install guide](install.md) for Cloudflare setup.
-3. For a protocol change, deploy a Worker that serves the old and new
-   protocols for one minor release. Then upgrade the CLIs. The next
-   release can remove the old protocol.
-4. Run `coor doctor` on the upgraded machines. If you must restore the
-   previous Worker, run `coor install --rollback`. Use a CLI that
-   supports the restored protocol.
+Download and inspect the installer before use. On Linux or macOS:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/NeoTech/agent-swarm/main/scripts/install.sh
+bash install.sh                         # latest published release
+bash install.sh v0.1.0                  # named release
+bash install.sh v0.1.0 /tmp/coor         # custom destination
+```
+
+On Windows:
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/NeoTech/agent-swarm/main/scripts/install.ps1 -OutFile install.ps1
+./install.ps1 -Tag v0.1.0
+```
+
+The default destination is `~/.local/bin/coor` on Linux and macOS, or
+`%USERPROFILE%\bin\coor.exe` on Windows. Add its folder to PATH.
+Linux builds use glibc. Alpine Linux needs a source build.
+
+The scripts download the selected binary and `SHA256SUMS` over HTTPS.
+They refuse a missing, duplicate, or incorrect checksum. If `gh` is
+installed, they require `gh attestation verify` for the repository and
+release workflow. A failed check stops installation and preserves the
+old executable. Without `gh`, a note states that only SHA-256 was checked.
+No downloaded binary runs during verification. Use a current `gh` version
+with attestation support and authentication when GitHub requires it.
+
+`coor self-update [--to vX.Y.Z] [--force]` uses the same installer and
+replaces the current executable. It refuses a downgrade without `--force`.
+The standalone scripts permit a selected older release.
+These operations need Bash and curl on Linux or macOS, or PowerShell on
+Windows. They do not read broker credentials.
+
+Run `coor install --release v0.1.0` with the CLI from that release to deploy
+the matching Worker. The archive is checked before extraction. The deploy
+uses the existing Cloudflare settings and credentials. A different Worker
+version requires `--force`. `--bundle` remains available for local builds.
+See the [install guide](install.md) for Cloudflare setup.
+
+For a protocol change, deploy a Worker that serves the old and new
+protocols for one minor release. Then upgrade the CLIs. Run `coor doctor`
+on each machine. Restore the previous Worker with `coor install --rollback`
+if necessary. Use a CLI that supports the restored protocol.
 
 The operations probe from #20 can record `version` and `deployed_at`
 from `/health` to show when the Worker version changes.

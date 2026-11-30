@@ -238,6 +238,10 @@ fn main() -> ExitCode {
                 name,
                 login::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
             ),
+            Subcommand::SelfUpdate => finish(
+                name,
+                coor::release::self_update(&args).map(|()| ExitCode::SUCCESS),
+            ),
             Subcommand::Who => finish(name, who::run(&args, &env).map(|text| show(&text))),
             Subcommand::Doctor => finish(
                 name,

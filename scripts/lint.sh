@@ -139,6 +139,8 @@ if run "worker modules" need_worker_modules; then
   run "markdownlint" worker/node_modules/.bin/markdownlint-cli2 "README.md" "SECURITY.md" "docs/**/*.md"
 fi
 
+run "CLI for release installer tests" cargo build -p coor --locked
+run "release installers" node --test scripts/release.test.mjs
 run "repository protection" node --test scripts/repository-protection.test.mjs
 run "file length" check_file_length
 run "provenance comment" check_provenance
