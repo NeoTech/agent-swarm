@@ -911,6 +911,113 @@ returns the original response. Thus an HTTP counter can miss a response
 in a storage outage. A metrics read fails with HTTP 500 if it cannot read
 the public counters. See the [metric decision](decisions/86-broker-metrics.md).
 
+## 20. Review reservations and merge order
+
+`POST /v1/channels/<owner>/<repo>/queue` takes a JSON command. The identity
+comes from the credential. Unknown fields, queries and client times are
+refused. This route needs the configured repository's GitHub App with
+Issues read access and Pull requests read access. The existing claim mirror
+keeps Issues write access. Requests for another channel cannot read these
+PR facts. The broker refuses queue admission when GitHub is unavailable.
+Each facts read has a 20 second budget. An in-progress HTTP call can add
+at most ten seconds if its installation token also needs renewal. A long
+paginated history can therefore give a clean refusal.
+The broker does not use old facts to permit an action.
+
+Each command has `kind` (`review` or `merge`) and `op`:
+
+| Operation | Other fields | Permission |
+| --- | --- | --- |
+| `enqueue` | `pr`, `head`, `base`; review also needs `host` | worker |
+| `next` | optional `pr`, `head`, `base` (merge base defaults to `main`) | worker |
+| `check`, `release` | `pr`, `head`, `base`, `lease_id` | worker |
+| `cancel` | `pr`, `head`, `base` (waiting or reserved entry only) | worker |
+| `list` | none | reader |
+| `rules` | optional `review_limit`, `host_limit`, `agent_limit`; `reason` | admin |
+| `hold` | `hold` (boolean), `reason` | coordinator |
+| `priority` | `pr`, `head`, `base`, `priority`, `reason` | admin |
+
+The head is a full lowercase 40 digit SHA. A host is an opaque ID of 1 to
+64 ASCII letters, digits, `_` or `-`. Use the same ID for each agent on one
+build host. Do not send a hostname or machine detail. Reasons follow the
+existing one-line reason rule. The queue has at most 10 entries across both
+kinds. Limits are from 1 to 32. Defaults: two reviews per channel, one per host, 32 per
+agent. Only an admin can change these limits.
+With one page per list, an enqueue into a full queue needs at most
+24 GitHub requests, including token renewal. Pagination can add requests;
+the broker refuses if it cannot read all facts within its budget.
+
+A review entry is the logical lease key `review:<pr>`. At most one agent
+can review one PR. Each free slot is reserved for the next eligible agent
+for 60 seconds. The broker stores a directed `review_ready` event before
+it sends it. `next` converts that reservation into a lease. A missed
+reservation goes to the back. Reservations count against capacity. FIFO
+order applies within each priority class. A full host or agent slot does
+not block an eligible agent on a different host. No active lease is
+removed when the limit decreases.
+
+A merge entry has a PR, reviewed head and base branch. `next` selects the
+first permitted entry for that base and takes `merge:<base>` in one broker
+transaction. A different agent can take the entry. At most one agent holds
+that base lease. A retry by the holder returns its same active entry.
+Release that entry after its merge; the next take covers one new entry.
+
+Priority is `normal` or `fix-hold`. An open GitHub issue with exact title
+`main is red` causes an automatic hold. A PR whose body contains `Fixes #N`
+for each open hold issue gets `fix-hold`. Matching ignores letter case.
+The broker reads these facts from GitHub. A client cannot assert them.
+An admin can override priority with a stored reason. A manual hold
+from a coordinator or admin wins over the automatic state. Clearing it
+(`hold: false`) restores automatic holds, including any current hold issue.
+During a manual hold, only an admin override of `fix-hold` permits a merge. During an
+automatic hold, only `fix-hold` permits a merge. A coordinator can set a
+manual hold while a required post-merge run is pending.
+
+`enqueue` returns HTTP 201 for a new entry and 200 for its repeat.
+`next` returns 201 for a new lease and 200 for a repeated take. Other
+successful commands return 200. A queue entry has `id`, `key`, `kind`, `pr`,
+`head`, `base`, `host`, `agent`, `state` and `priority`. State is `waiting`,
+`reserved` or `active`. A reserved entry has `lease_id` and `reserved_until`.
+An active entry has `lease_id`, `taken_at`, `hard_limit` and `expires_at`.
+Queue times are broker Unix milliseconds. Reviews have a 15 minute
+heartbeat expiry and 90 minute hard limit. Merges have a ten minute hard
+limit. The existing HTTP and stream heartbeats renew queue leases. They
+cannot revive an expired lease or pass its hard limit.
+
+The list response has `entries`, `rules` and the effective `hold`. The
+existing lease list also has `queue` with the stored queue state. Legacy
+leases now include ISO `taken_at` and `hard_limit` (null without a hard
+limit). Old channel review locks and new review reservations exclude each
+other. Do not use both review command forms for one review.
+
+The broker records `queue_enqueued`, `review_ready`, `queue_taken`,
+`queue_released`, `queue_cancelled`, `queue_expired`, `reservation_expired`,
+`queue_void`, `queue_rules`, `queue_priority` and `merge_hold` as event names.
+The JSON event body has the PR, head, base and lease generation when
+applicable. It records the actor and any reason. The queue state and its
+events commit together. Events use the existing protocol 1 event envelope.
+
+A changed head, changed base or closed PR makes an entry void at the next
+GitHub check. A current change request also voids a merge entry. The
+broker checks current reviews for each reviewer. It ignores comment-only
+reviews and dismissed change requests. A void entry must be enqueued again
+with its current identity. Release, cancel and manual controls remain
+available when GitHub is down. Expiry and invitations use the object alarm.
+
+HTTP 409 `not_holder` means that the agent does not hold the exact PR,
+head and generation. The CLI exits 4. `stale_head` and `lease_held` also
+exit 4. `queue_wait` exits 5. A full queue gives 413 `queue_full`. A failed
+GitHub read gives 503 `github_unavailable`. A hold gives 409 `merge_hold`.
+A token lease limit gives 409 `lease_limit`. Other failures exit 1.
+
+Run `coor queue review check` immediately before posting a review. Run
+`coor queue merge check` immediately before a merge. Supply the PR, full
+head, base and generation from `next`. Then check GitHub head, reviews,
+checks and repository rules. A queue entry or event is not approval. The
+broker does not approve or merge. It cannot make a GitHub check and a
+later post atomic. Merges that need a human stay with the human. When the
+broker is down, follow the repository's GitHub fallback rules.
+
 ## Recovery and backup operations
 
 These channel routes require the full `admin` role. They refuse a

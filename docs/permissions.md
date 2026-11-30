@@ -27,6 +27,10 @@ has the permissions of the roles before it. The separate role
 | 8. Read the channel audit history | no | no | no | yes | yes | no |
 | 9. Read channel presence (`coor who`) | yes | yes | yes | yes | yes | yes |
 | 10. Read the broker metrics of the channel | no | no | no | no | yes | no |
+| 11. List the review and merge queue (`coor queue ... list`) | yes | yes | yes | yes | yes | no |
+| 12. Enqueue, take, check, release or cancel its own queue entry | no | no | yes | yes | yes | no |
+| 13. Set or clear a manual merge hold | no | no | no | yes, with a reason | yes, with a reason | no |
+| 14. Change queue limits or the priority of an entry | no | no | no | no | yes, with a reason | no |
 
 - A "no" is HTTP 403 with the code `forbidden`. The request changes nothing.
 - Row 6, `worker`: the answer is HTTP 403 with the code `not_holder`.
@@ -38,6 +42,9 @@ has the permissions of the roles before it. The separate role
   (`docs/protocol.md`, section 9).
 - Row 10: the admin secret cannot read metrics (`docs/protocol.md`,
   section 19).
+- Rows 11 to 14: the queue route (`docs/protocol.md`, section 20). A
+  `channel-admin` cannot use it. Row 14 needs the full `admin` role,
+  because a priority override can lift a merge hold.
 
 **The roles of #24 and the roles of the code.** #24 names four roles. The
 original model has five agent roles (decision 6.2). The mapping is:
@@ -71,6 +78,7 @@ The table gives the test names in `worker/test/permissions.test.mjs`.
 | 8 | `worker/test/audit.test.mjs` |
 | 9 | All roles and channel scope in `worker/test/presence.test.mjs` |
 | 10 | `worker/test/metrics.test.mjs` |
+| 11 to 14 | `worker/test/workflow_http.test.mjs` and `worker/test/workflow.test.mjs` |
 
 Other tests of the same rules:
 

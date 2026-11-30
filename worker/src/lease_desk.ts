@@ -42,6 +42,8 @@ function info(lease: LeaseRow, op: LeaseOp, overlap: string[] = []): LeaseInfo {
     lease_id: lease.lease_id,
     modules: lease.modules,
     expires_at: new Date(lease.expires_ms).toISOString(),
+    taken_at: new Date(lease.taken_ms).toISOString(),
+    hard_limit: lease.hard_ms === null ? null : new Date(lease.hard_ms).toISOString(),
     overlap,
   };
   if (lease.pr !== null) result.pr = lease.pr;

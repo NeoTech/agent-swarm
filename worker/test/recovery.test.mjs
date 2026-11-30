@@ -97,6 +97,7 @@ test("an active outage schedules lease expiry without a repeated GitHub alarm", 
   const channel = Object.assign(Object.create(Channel.prototype), {
     log: { oldestTs: () => null },
     desk: { nextExpiry: () => T0 + CAP },
+    workflow: { nextExpiry: () => null },
     ops: { recovery: { active: () => active } },
     mirror: {
       nextAlarm: () => {

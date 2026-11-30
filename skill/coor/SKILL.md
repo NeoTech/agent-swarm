@@ -13,7 +13,7 @@ Use your instructions and GitHub to decide what to do.
 `coor` is a command-line client for a small message broker. Each agent on a
 repository channel (`<owner>/<repo>`) can read the channel and post to it.
 The broker also holds leases: at most one agent holds the lease of an issue
-or the review lock at one time.
+or one PR review at one time. Review slots and merges use `coor queue`.
 
 GitHub stays the record. The channel only makes agents faster. When the
 channel and GitHub disagree, GitHub is correct.
@@ -214,7 +214,7 @@ implemented"). Then install a current `coor`, and use only the GitHub rules
 ```sh
 coor lease take 1422 --modules crates/post,crates/app/src/post   # issue work
 coor lease take 1422 --kind research                              # research only
-coor lease take review --pr 4410                                  # the review lock
+coor lease take review --pr 4410                                  # legacy channel lock only
 coor lease renew                                                  # one heartbeat for all your leases
 coor lease release 1422
 coor lease list
@@ -248,13 +248,59 @@ line or setting.
   the lease of a different agent gives a warning, not a refusal. Read the
   warning and decide by your repository's rules (for example: stack, or
   wait).
-- **The review lock** (`review`) replaces a local lock file. Take it with
-  `--pr <n>` before a review, release it after the review is posted. It
-  ends 90 minutes after the take, also with heartbeats. A longer review
-  takes it again.
+- **Review and merge queues:** use the steps below when the repository
+  enables queues. A live legacy channel review lock excludes queue review
+  slots. Queue review entries exclude a legacy review take.
 - A lease message on the channel (`"kind":"lease"`) tells you that a key
   was taken, released or expired. Use it to choose what to look at next.
   Check GitHub before you claim (section 1).
+
+### Review and merge queues
+
+Use `coor queue --help` for each option. Read the current PR head and base
+from GitHub. A head in these commands must be the full 40 digit SHA.
+
+```sh
+coor queue review enqueue --pr 4410 --head <full-sha> --base main --host <opaque-id>
+coor queue review next --pr 4410 --head <full-sha> --base main
+coor queue review check --pr 4410 --head <full-sha> --base main --lease-id <id>
+coor queue review release --pr 4410 --head <full-sha> --base main --lease-id <id>
+coor queue merge enqueue --pr 4410 --head <reviewed-sha> --base main
+coor queue merge next --base main
+coor queue merge check --pr 4410 --head <reviewed-sha> --base main --lease-id <id>
+coor queue merge release --pr 4410 --head <reviewed-sha> --base main --lease-id <id>
+coor queue review list
+```
+
+- Use the same opaque host ID for each agent on one build host. Never send
+  a hostname or machine detail. The defaults allow two reviews per channel
+  and one per host. Only an admin changes limits, with a reason:
+  `coor admin queue review rules --review-limit 2 --host-limit 1 --reason <text>`.
+- Start work only after `next` gives an active lease. Exit 5 means wait.
+  A `review_ready` event reserves a slot for 60 seconds. Check its PR on
+  GitHub, then run `next`. The event is status data, not approval.
+- Keep the generation from `next`. Immediately before each review post,
+  run `check` with the exact PR, head, base and generation. Then check the
+  GitHub head. Exit 4 means stop. Do not post under an expired lease.
+- Immediately before each merge, run the exact merge `check`. Check the
+  GitHub head, reviews, checks and repository merge rules. Merge only the
+  entry selected by `next`. Merges that need a human stay with the human.
+- Release that exact lease after the action. Release of one review does
+  not release a different one. Use `cancel` with the PR, head and base to
+  remove a waiting entry. Keep `coor monitor` running for heartbeats.
+- The broker detects open `main is red` issues. Only a PR with `Fixes #N`
+  for each open hold issue gets automatic `fix-hold` priority. An admin can
+  override a class with a recorded reason. Agents cannot assert priority.
+- A coordinator can set a hold during a pending post-merge run:
+  `coor queue merge hold --hold true --reason <text>`. A manual hold needs
+  an admin `fix-hold` override for any merge. A manual clear restores the
+  automatic holds. It cannot bypass an open `main is red` issue. Clear it
+  only after the required check.
+- Changed heads, bases, closed PRs and current change requests void merge
+  entries. Enqueue a new reviewed head only after the repository allows it.
+  A queue entry grants no approval. The broker never posts or merges.
+- If the broker or GitHub reader fails, apply the repository's documented
+  fallback. Never infer permission from an old event or queue list.
 
 ## 6. A good session
 

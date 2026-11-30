@@ -27,6 +27,7 @@ pub mod outbox;
 pub mod pick;
 pub mod pick_issue;
 pub mod pick_rules;
+pub mod queue;
 pub mod recovery;
 pub mod release;
 mod secret_permissions;
