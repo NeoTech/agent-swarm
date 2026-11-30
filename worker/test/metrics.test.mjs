@@ -58,11 +58,14 @@ test("metrics counts leases, messages, edge refusals, presence and health", asyn
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     const data = await response.json();
     assert.deepEqual(data.gauges.live_leases, { work: 0, review: 1, research: 0, file: 0 });
-    assert.deepEqual(data.gauges.review_slots, { used: 1, limit: 1 });
+    assert.deepEqual(data.gauges.review_slots, { used: 0, limit: 2 });
     assert.equal(data.gauges.connected_agents, 1);
     assert.equal(data.gauges.open_streams, 1);
-    assert.equal(data.gauges.queues, null);
-    assert.equal(data.gauges.hold, null);
+    assert.deepEqual(data.gauges.queues, {
+      review: { depth: 0, oldest_age_ms: null },
+      merge: { depth: 0, oldest_age_ms: null },
+    });
+    assert.deepEqual(data.gauges.hold, { hold: false, reason: null, source: null });
     for (const [name, count] of Object.entries({
       "lease.take": 2,
       "lease.renew": 1,
@@ -92,6 +95,39 @@ test("channel metrics do not include another channel's traffic", async () => {
     assert.equal(data.counters["messages.refused.auth"], undefined);
     assert.equal(data.http.counters["messages.refused.auth"].total, 1);
     assert.equal((await metric(mf, token, "http://localhost/v1/channels/example/other/metrics")).status, 401);
+  } finally {
+    await mf.dispose();
+  }
+});
+
+test("metrics reads queue rules, slots, depth and hold through both routes", async () => {
+  const { mf, secret } = await startTokenBroker();
+  try {
+    const token = (await issueToken(mf, secret, "admin-agent", "admin")).token;
+    async function queue(input) {
+      const response = await mf.dispatchFetch(`${BASE}/queue`, {
+        method: "POST",
+        headers: { ...headers(token), "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      assert.ok(response.status < 300);
+      return response.json();
+    }
+    await queue({ op: "rules", kind: "review", review_limit: 4, reason: "capacity" });
+    await queue({ op: "enqueue", kind: "review", pr: 1, head: "a".repeat(40), base: "main", host: "host-a" });
+    await queue({ op: "enqueue", kind: "merge", pr: 1, head: "a".repeat(40), base: "main" });
+    await queue({ op: "hold", kind: "merge", hold: true, reason: "check main" });
+    for (const path of [`${BASE}/metrics`, "http://localhost/metrics?channel=NeoTech/Camcraft"]) {
+      const response = await metric(mf, token, path);
+      assert.equal(response.status, 200);
+      const { gauges } = await response.json();
+      assert.deepEqual(gauges.review_slots, { used: 1, limit: 4 });
+      for (const kind of ["review", "merge"]) {
+        assert.equal(gauges.queues[kind].depth, 1);
+        assert.ok(gauges.queues[kind].oldest_age_ms >= 0);
+      }
+      assert.deepEqual(gauges.hold, { hold: true, reason: "check main", source: "manual" });
+    }
   } finally {
     await mf.dispose();
   }

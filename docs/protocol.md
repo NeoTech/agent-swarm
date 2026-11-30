@@ -842,15 +842,22 @@ has no counter history.
 | Gauge | Meaning |
 | --- | --- |
 | `live_leases.<kind>` | Leases with an expiry after the broker time, by `work`, `review`, `research`, and `file`. |
-| `review_slots.used` | Live review leases. |
-| `review_slots.limit` | The current channel limit: one review lock. |
+| `review_slots.used` | Live reserved and active review slots in the queue. The old `review` lease does not count. |
+| `review_slots.limit` | The channel queue rule `review_limit`. The default is 2. |
 | `connected_agents` | Distinct agents with an open stream and a token that has not expired. |
 | `open_streams` | Open streams with a token that has not expired. Several streams can belong to one agent. |
-| `queues` | `null`: review and merge queues are not implemented. Depth and oldest entry age are unavailable. |
-| `hold` | `null`: channel holds and their sources are not implemented. |
+| `queues.<kind>.depth` | Waiting and reserved entries for `review` or `merge`. Active leases do not count. |
+| `queues.<kind>.oldest_age_ms` | Age of the oldest pending entry in broker milliseconds. `null` for an empty queue or an entry without an enqueue time. |
+| `hold.hold` | `true` when the channel has a manual merge hold. Otherwise `false`. |
+| `hold.reason` | The manual hold reason, or `null` when no hold is set. |
+| `hold.source` | `"manual"` when a hold is set, or `null`. |
 
 A lease that has expired does not count in a gauge, even before the alarm
-runs. The expiry counter changes when the broker removes the lease.
+runs. An expired review reservation counts as waiting and does not use a
+slot. A metrics read does not change the queue or add events. New queue
+entries store their enqueue time. Entries from an older deployment have
+no enqueue time, so their age is `null`. A clock rollback gives an age
+of zero. The expiry counter changes when the broker removes the lease.
 
 | Counter | Meaning |
 | --- | --- |
@@ -882,7 +889,8 @@ Each flat key `lease.hold_ms.<kind>` in `histograms` has lifetime `count`, `sum`
 60000, 300000, 900000, 3600000, 5400000, and `+Inf` milliseconds.
 Release uses the release time; expiry uses the expiry time even when the
 alarm is late. Negative durations after a clock rollback become zero.
-Queue wait histograms are unavailable until queues are implemented.
+Queue wait histograms are not available. Queue age gauges do not add
+histogram samples.
 
 Lease and message counters change in the same storage transaction as
 the operation. HTTP counts use a separate internal request after the

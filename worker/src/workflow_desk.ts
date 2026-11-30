@@ -21,6 +21,7 @@ interface Entry {
   override?: "normal" | "fix-hold";
   lease_id?: string;
   reserved_until?: number;
+  enqueued_at?: number;
   taken_at?: number;
   hard_limit?: number;
   expires_at?: number;
@@ -69,6 +70,31 @@ export class WorkflowDesk {
   }
   snapshot(): unknown {
     return this.read();
+  }
+  gauges(now: number) {
+    const state = this.read();
+    const live = state.entries.filter((e) => e.state !== "active" || (e.expires_at ?? 0) > now);
+    const queues = (kind: Entry["kind"]) => {
+      const pending = live.filter((e) => e.kind === kind && e.state !== "active");
+      const times = pending.map((e) => e.enqueued_at);
+      return {
+        depth: pending.length,
+        oldest_age_ms:
+          times.length === 0 || times.some((time) => time === undefined)
+            ? null
+            : Math.max(0, now - Math.min(...(times as number[]))),
+      };
+    };
+    return {
+      review_slots: {
+        used: live.filter((e) => e.kind === "review" && (e.state === "active" || (e.reserved_until ?? 0) > now)).length,
+        limit: state.rules.review_limit,
+      },
+      queues: { review: queues("review"), merge: queues("merge") },
+      hold: state.manual?.hold
+        ? { hold: true, reason: state.manual.reason, source: "manual" }
+        : { hold: false, reason: null, source: null },
+    };
   }
   hasReviews(now: number): boolean {
     return this.read().entries.some(
@@ -203,6 +229,7 @@ export class WorkflowDesk {
       if (s.entries.length >= 10) return fail("queue_full", "the channel queue is full", 413);
       const e: Entry = {
         id: ++s.serial,
+        enqueued_at: now,
         kind: i.kind,
         key: i.kind === "review" ? `review:${i.pr}` : `merge:${i.base}`,
         pr: i.pr ?? 0,
