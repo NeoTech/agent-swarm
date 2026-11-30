@@ -148,9 +148,8 @@ The Rust dependencies are `getrandom`, `rustls`, `serde`, `serde_json`,
 
 ### Broker tokens
 
-- Channel requests need `Authorization: Bearer <token>`. The GitHub
-  webhook uses a delivery signature. Keep tokens out of URLs, queries and
-  messages (`docs/protocol.md`, sections 1 and 18).
+- Channel requests need `Authorization: Bearer <token>`. Keep tokens out
+  of URLs, queries and messages (`docs/protocol.md`, section 1).
 - The signed token is not implemented (#6). Until then, the broker refuses
   each caller with HTTP 401, except in one test mode: if the variable
   `COOR_DEV_AUTH` is `insecure-local`, the token `dev:<agent id>` names the
@@ -166,9 +165,10 @@ The Rust dependencies are `getrandom`, `rustls`, `serde`, `serde_json`,
 
 ### GitHub
 
-The optional GitHub mirror needs an App installed on the configured
-repository. The App's private key and webhook secret are Worker secrets.
-See the [GitHub mirror decision](decisions/8-github-mirror.md).
+GitHub sign-in uses the OAuth device flow. It needs
+`COOR_GITHUB_CLIENT_ID` and `COOR_GITHUB_CLIENT_SECRET`. See the
+[sign-in guide](login.md). The CLI reads issues with `gh`. Agents check
+GitHub and maintain claims themselves.
 
 ## 5. Local files
 

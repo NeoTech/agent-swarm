@@ -19,12 +19,7 @@ function unavailable(): Response {
 
 /** Internal probe details only. Remove credentials before limiting or logging the text. */
 function diagnostic(text: string, env: Env): string {
-  const secrets = [
-    env.COOR_ADMIN_SECRET,
-    env.COOR_GITHUB_CLIENT_SECRET,
-    env.COOR_GITHUB_WEBHOOK_SECRET,
-    env.COOR_GITHUB_PRIVATE_KEY,
-  ];
+  const secrets = [env.COOR_ADMIN_SECRET, env.COOR_GITHUB_CLIENT_SECRET];
   for (const secret of secrets) {
     if (secret) text = text.replaceAll(secret, "[redacted]");
   }

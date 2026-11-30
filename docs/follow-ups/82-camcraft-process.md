@@ -23,7 +23,7 @@ The process must require these controls before agents rely on them.
   manual hold, clear and priority override with a reason.
 - Release the exact lease after the action. Stop after an ownership check
   fails. Do not treat an event or queue entry as approval.
-- Define the GitHub fallback when the broker or its GitHub reader is down.
+- Define the GitHub fallback when the broker or GitHub is down.
   Keep merges that need a human with the human.
 - Update the agent instructions, review skill and merge skill in one
   process PR. Follow the repository rules for the process version.

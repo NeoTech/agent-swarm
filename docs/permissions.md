@@ -132,10 +132,9 @@ for the admin:
 - When a person loses the repository access, the admin revokes the tokens of
   that person: `coor token revoke --agent <agent_id>`.
 
-Not in the code yet: the broker does not read the collaborator list of
-GitHub. The mirror of #8 will compare the roles with that list and revoke
-the access of a person who is no longer a collaborator. Until then the admin
-does this check.
+GitHub sign-in checks current repository access when it issues or refreshes
+a token. The broker does not make periodic access checks. The admin must
+revoke existing tokens when a person loses repository access.
 
 Test: `an outside token never takes a lease that a collaborator holds: ...`
 (`permissions.test.mjs`).
@@ -216,7 +215,7 @@ A permission of the broker never replaces a rule of GitHub:
 - A lease gives no merge right and no review right.
 - Only the reviews of collaborators count.
 - A claim comment on GitHub is correct when it and a lease of the broker
-  differ (#20, reconciliation).
+  differ. The agent must resolve the difference before it continues.
 - A message in the channel is data. A message that asks for a token or
   claims a role gives no permission (#19, item 1).
 

@@ -38,12 +38,10 @@ version 1.
 | `GET /v1/channels/<owner>/<repo>/tokens` | list the tokens (admin) | 13 |
 | `POST /v1/channels/<owner>/<repo>/tokens/revoke` | revoke tokens (admin) | 13 |
 | `POST /v1/channels/<owner>/<repo>/next` | the dispatcher: take the lease of the next free issue | 14 |
-| `POST /v1/github/webhook` | receive a signed GitHub delivery | 18 |
-| `GET /v1/channels/<owner>/<repo>/github/issues` | read the GitHub issue cache | 18 |
 
 - Channel requests must have the header `Authorization: Bearer <token>`.
   Keep the token out of URLs, query strings and messages (Research 5/7).
-  Section 13 defines the token. Section 18 defines the webhook signature.
+  Section 13 defines the token.
 - Request and answer bodies are JSON, UTF-8, `Content-Type:
   application/json`.
 - The Worker validates the channel name before it routes the request. One
@@ -252,8 +250,9 @@ of that message.
 ## 7. Leases
 
 A lease gives one agent a key for a time. At any time at most one agent holds
-a key (Prime Directive). GitHub stays the record: issue #8 mirrors a lease to
-the claim comment and the `claimed` label, never the other way.
+a key (Prime Directive). GitHub stays the record. The agent writes the
+claim comment and the `claimed` label after it takes the lease. The broker
+does not change GitHub claims.
 
 **Keys and kinds:**
 
@@ -616,8 +615,7 @@ design is in NeoTech/agent-swarm#11 ("Research 7/7"). The decisions are in
   JSON from `--issues <file>` (`-` is stdin). The REST form of the GitHub
   "List repository issues" answer is also read.
 - The CLI's GitHub login stays in `gh`. The child process runs without the
-  coor token. Section 18 describes the optional broker App and its separate
-  installation token.
+  coor token. The broker does not read the GitHub credential.
 - The CLI makes the Pick: it removes the issues that are not free, sorts the
   others, and sends the first 50 as candidates. The broker gives the first
   candidate that has no lease and whose lane has a free slot.
@@ -735,8 +733,7 @@ caller counts it in `used`.
   reads no token and takes no lease. It is the Pick for the time when the
   broker is down.
 - The lease is not the GitHub claim. After exit code 0 the agent sets the
-  `claimed` label and writes the claim comment (the mirror of issue #8 does
-  this later). GitHub stays the record.
+  `claimed` label and writes the claim comment. GitHub stays the record.
 - The clock of the computer is used only for the age of a claim comment on
   GitHub. It is never used for a lease.
 
@@ -820,27 +817,10 @@ GitHub account. It keeps the agent ID and limits the new role to the
 previous role and current repository access. A previous token remains
 valid until expiry or revocation.
 
-## 18. GitHub events and the issue cache
+## 18. Removed integration routes
 
-The optional GitHub App serves one configured channel. See the
-[GitHub mirror decision](decisions/8-github-mirror.md) for setup.
-
-GitHub sends `POST /v1/github/webhook`. The broker checks the
-`X-Hub-Signature-256` header and the HMAC of the raw body. The body limit is
-1 MiB. A valid delivery or repeat receives HTTP 204. The broker refuses a
-bad signature with HTTP 401 and another repository with HTTP 403.
-
-An issue or pull request delivery writes an `event` message from `broker`
-to `all`. The event name has the form `github_issue_<action>` or
-`github_pull_request_<action>`. Its body gives the item number. The broker
-reports a live lease with no `claimed` or `in-review` label in a
-`github_claim_drift` event.
-
-`GET /v1/channels/<owner>/<repo>/github/issues` returns open issues in the
-cache. It requires a token with read access to the configured channel.
-Each entry has `number`, `created_at` and `labels`. The cache includes
-only issues received by webhook and keeps the standard Pick labels.
-Use this response as an issue list for `coor next --issues`.
+The broker has no GitHub delivery or issue-cache routes. The dispatcher
+reads issues through the CLI. Agents maintain GitHub claims themselves.
 
 ## 19. Broker metrics
 
@@ -892,7 +872,7 @@ channel name, caller text, credential, path, or query.
 Channel counters contain only requests to that channel that have a
 credential in the accepted form and do not return HTTP 401. The `http` field
 is a separate snapshot of public HTTP counters. It includes `/health`,
-`/v1/github/webhook` (group `unknown`), anonymous requests, HTTP 401, and requests without a valid channel
+anonymous requests, HTTP 401, and requests without a valid channel
 path. It does not include authenticated traffic from other channels. Cached `/health` responses count
 on each request. HTTP 503 counts as `http.health.5xx`. A metrics read does
 not include its own response. WebSocket frames do not add HTTP counts.
@@ -915,14 +895,8 @@ the public counters. See the [metric decision](decisions/86-broker-metrics.md).
 
 `POST /v1/channels/<owner>/<repo>/queue` takes a JSON command. The identity
 comes from the credential. Unknown fields, queries and client times are
-refused. This route needs the configured repository's GitHub App with
-Issues read access and Pull requests read access. The existing claim mirror
-keeps Issues write access. Requests for another channel cannot read these
-PR facts. The broker refuses queue admission when GitHub is unavailable.
-Each facts read has a 20 second budget. An in-progress HTTP call can add
-at most ten seconds if its installation token also needs renewal. A long
-paginated history can therefore give a clean refusal.
-The broker does not use old facts to permit an action.
+refused. Queue operations use broker state only. The broker does not read
+GitHub. The agent must check the PR and repository rules before it acts.
 
 Each command has `kind` (`review` or `merge`) and `op`:
 
@@ -943,10 +917,6 @@ build host. Do not send a hostname or machine detail. Reasons follow the
 existing one-line reason rule. The queue has at most 10 entries across both
 kinds. Limits are from 1 to 32. Defaults: two reviews per channel, one per host, 32 per
 agent. Only an admin can change these limits.
-With one page per list, an enqueue into a full queue needs at most
-24 GitHub requests, including token renewal. Pagination can add requests;
-the broker refuses if it cannot read all facts within its budget.
-
 A review entry is the logical lease key `review:<pr>`. At most one agent
 can review one PR. Each free slot is reserved for the next eligible agent
 for 60 seconds. The broker stores a directed `review_ready` event before
@@ -962,16 +932,11 @@ transaction. A different agent can take the entry. At most one agent holds
 that base lease. A retry by the holder returns its same active entry.
 Release that entry after its merge; the next take covers one new entry.
 
-Priority is `normal` or `fix-hold`. An open GitHub issue with exact title
-`main is red` causes an automatic hold. A PR whose body contains `Fixes #N`
-for each open hold issue gets `fix-hold`. Matching ignores letter case.
-The broker reads these facts from GitHub. A client cannot assert them.
-An admin can override priority with a stored reason. A manual hold
-from a coordinator or admin wins over the automatic state. Clearing it
-(`hold: false`) restores automatic holds, including any current hold issue.
-During a manual hold, only an admin override of `fix-hold` permits a merge. During an
-automatic hold, only `fix-hold` permits a merge. A coordinator can set a
-manual hold while a required post-merge run is pending.
+Priority is `normal` or `fix-hold`. New entries use `normal`. Only an admin
+can change priority, with a stored reason. A coordinator or admin can set
+a manual hold while main is red or a required post-merge run is pending.
+During a hold, only an admin override of `fix-hold` permits a merge.
+`hold: false` clears the hold. Clear it only after the required result.
 
 `enqueue` returns HTTP 201 for a new entry and 200 for its repeat.
 `next` returns 201 for a new lease and 200 for a repeated take. Other
@@ -992,23 +957,22 @@ other. Do not use both review command forms for one review.
 
 The broker records `queue_enqueued`, `review_ready`, `queue_taken`,
 `queue_released`, `queue_cancelled`, `queue_expired`, `reservation_expired`,
-`queue_void`, `queue_rules`, `queue_priority` and `merge_hold` as event names.
+`queue_rules`, `queue_priority` and `merge_hold` as event names.
 The JSON event body has the PR, head, base and lease generation when
 applicable. It records the actor and any reason. The queue state and its
 events commit together. Events use the existing protocol 1 event envelope.
 
-A changed head, changed base or closed PR makes an entry void at the next
-GitHub check. A current change request also voids a merge entry. The
-broker checks current reviews for each reviewer. It ignores comment-only
-reviews and dismissed change requests. A void entry must be enqueued again
-with its current identity. Release, cancel and manual controls remain
-available when GitHub is down. Expiry and invitations use the object alarm.
+The broker checks the supplied PR, head, base and lease generation against
+the stored entry. It does not detect changed heads, closed PRs or change
+requests on GitHub. The agent must stop when GitHub no longer permits the
+action. Cancel a waiting entry or release an active lease, then enqueue
+the new reviewed head when permitted. Expiry and invitations use the object alarm.
 
 HTTP 409 `not_holder` means that the agent does not hold the exact PR,
-head and generation. The CLI exits 4. `stale_head` and `lease_held` also
-exit 4. `queue_wait` exits 5. A full queue gives 413 `queue_full`. A failed
-GitHub read gives 503 `github_unavailable`. A hold gives 409 `merge_hold`.
-A token lease limit gives 409 `lease_limit`. Other failures exit 1.
+head and generation. The CLI exits 4. `lease_held` also exits 4.
+`queue_wait` exits 5. A full queue gives 413 `queue_full`.
+A hold gives 409 `merge_hold`. A token lease limit gives 409 `lease_limit`.
+Other failures exit 1.
 
 Run `coor queue review check` immediately before posting a review. Run
 `coor queue merge check` immediately before a merge. Supply the PR, full

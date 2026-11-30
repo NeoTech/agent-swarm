@@ -5,9 +5,6 @@ import { closeSocket, describe, sendFrame } from "./socket_output.js";
 import { type SocketState, internalLease, internalSend, leaseTimes, socketState } from "./commands.js";
 import { AUTH_HEADER } from "./forward.js";
 import { Gate, actionOf } from "./gate.js";
-import type { GitHubCache } from "./github_cache.js";
-import { type GitHubMirror, githubParts } from "./github_mirror.js";
-import { githubRepo, type GitHubEvent } from "./github_webhook.js";
 import type { Env } from "./index.js";
 import { type DeskAnswer, LeaseDesk } from "./lease_desk.js";
 import { LoginDesk } from "./login_desk.js";
@@ -24,7 +21,6 @@ import { Metrics } from "./metrics.js";
 import { serveHttpMetrics } from "./http_metrics.js";
 
 import { WorkflowDesk } from "./workflow_desk.js";
-import { workflowGitHub, type WorkflowGitHub } from "./workflow_github.js";
 import { scheduleChannelAlarm } from "./channel_alarm.js";
 import { serveQueue, queueTick } from "./workflow_service.js";
 
@@ -35,11 +31,8 @@ export class Channel implements DurableObject {
   private readonly log: MessageLog;
   private readonly desk: LeaseDesk;
   private readonly gate: Gate;
-  private readonly cache: GitHubCache | undefined;
-  private readonly mirror: GitHubMirror | undefined;
   private readonly login: LoginDesk;
   private readonly workflow: WorkflowDesk;
-  private readonly workflowSource: WorkflowGitHub | undefined;
 
   constructor(
     private readonly state: DurableObjectState,
@@ -50,13 +43,7 @@ export class Channel implements DurableObject {
     this.audit = new AuditLog(state.storage);
     this.workflow = new WorkflowDesk(state.storage, this.log);
     this.ops = new Operations(state.storage, this.log);
-    const isChannel = (repo: string): boolean => env.CHANNEL.idFromName(repo).toString() === state.id.toString();
-    this.workflowSource =
-      githubRepo(env) !== null && isChannel(githubRepo(env) ?? "") ? workflowGitHub(env) : undefined;
-    ({ cache: this.cache, mirror: this.mirror } = githubParts(state.storage, env, isChannel));
-    this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit, undefined, (message) =>
-      this.mirror?.change(message),
-    );
+    this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit);
     const tokens = new TokenTable(state.storage);
     this.gate = new Gate(tokens, this.audit);
     this.login = new LoginDesk(state.storage.sql, tokens, this.audit);
@@ -67,15 +54,6 @@ export class Channel implements DurableObject {
     try {
       const telemetry = await serveHttpMetrics(request, this.metrics);
       if (telemetry !== null) return telemetry;
-      if (url.pathname === "/github/webhook" && request.method === "POST" && this.cache !== undefined) {
-        // Only the Worker can call this internal route. It verified and projected the delivery.
-        const input = await request.json<GitHubEvent>();
-        const now = Date.now();
-        const message = this.cache.accept(this.log, input, now);
-        if (message !== null) this.broadcast(message, now);
-        await this.scheduleAlarm();
-        return new Response(null, { status: 204 });
-      }
       const login = await this.login.serve(url.pathname, request, this.state.storage);
       if (login !== undefined) return login;
       if (url.pathname === "/health" && request.method === "GET") {
@@ -91,7 +69,6 @@ export class Channel implements DurableObject {
           request,
           this.state.storage,
           this.workflow,
-          this.workflowSource,
           this.gate,
           (message, now) => this.broadcast(message, now),
           () => this.scheduleAlarm(),
@@ -105,9 +82,6 @@ export class Channel implements DurableObject {
       const admitted = this.gate.admit(request.headers.get(AUTH_HEADER), action, now);
       if (!admitted.ok) return refusalResponse(admitted.refusal);
       const caller = admitted.value;
-      if (this.mirror !== undefined) this.state.waitUntil(this.scheduleAlarm());
-      if (url.pathname === "/github/issues" && request.method === "GET" && this.cache !== undefined)
-        return this.cache.openIssues();
       if (url.pathname === "/login/config")
         return request.method === "GET" ? this.login.config() : this.login.configure(command);
       if (action === "audit" && request.method === "GET") return this.audit.read();
@@ -120,11 +94,10 @@ export class Channel implements DurableObject {
         );
       }
       if (url.pathname.startsWith("/backup/") || url.pathname.startsWith("/recovery/")) {
-        const answer = await this.ops.serve(
+        const answer = this.ops.serve(
           url.pathname,
           command,
           now,
-          this.mirror,
           (m) => this.broadcast(m, Date.now()),
           () => this.gate.admit(request.headers.get(AUTH_HEADER), action, Date.now()).ok,
         );
@@ -343,9 +316,7 @@ export class Channel implements DurableObject {
 
   // Keep an earlier alarm. The handler replaces the alarm that just ran.
   private async scheduleAlarm(notBefore = 0, replace = false): Promise<void> {
-    // During an outage the GitHub mirror waits, as in the alarm handler.
-    const mirror = this.ops.recovery.active() ? undefined : this.mirror;
-    await scheduleChannelAlarm(this.state.storage, this.log, this.desk, this.workflow, mirror, notBefore, replace);
+    await scheduleChannelAlarm(this.state.storage, this.log, this.desk, this.workflow, notBefore, replace);
   }
 
   /** The alarm deletes old messages and expires each lease whose heartbeat stopped. No agent has to ask. */
@@ -364,13 +335,6 @@ export class Channel implements DurableObject {
     } catch (error) {
       failed = true;
       console.error("coor: the lease expiry failed:", describe(error));
-    }
-    try {
-      for (const message of this.ops.recovery.active() ? [] : ((await this.mirror?.run(this.log, now)) ?? []))
-        this.broadcast(message, Date.now());
-    } catch {
-      failed = true;
-      console.error("coor: GitHub alarm failed");
     }
     try {
       for (const message of queueTick(this.state.storage, this.log, this.workflow, now)) this.broadcast(message, now);

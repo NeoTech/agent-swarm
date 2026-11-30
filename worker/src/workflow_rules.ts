@@ -1,4 +1,4 @@
-// Queue request validation for issue #82; GitHub REST pull request fields and the broker protocol.
+// Queue request validation for issue #82; PR identity fields and the broker protocol.
 import { type Result, refuse } from "./protocol.js";
 import { holdsToken, isReason } from "./token_rules.js";
 import { parseObject } from "./validate.js";
@@ -74,15 +74,4 @@ export function parseWorkflow(text: string): Result<WorkflowInput> {
   if (op === "hold" && v["hold"] === undefined) return bad();
   if (op === "priority" && v["priority"] === undefined) return bad();
   return { ok: true, value: v as unknown as WorkflowInput };
-}
-export interface PullFact {
-  head: string;
-  base: string;
-  open: boolean;
-  changes: boolean;
-  fixes: number[];
-}
-export interface WorkflowFacts {
-  pulls: Map<number, PullFact>;
-  holds: number[];
 }

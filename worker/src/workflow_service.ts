@@ -1,11 +1,9 @@
-// Queue service for issue #82; GitHub reads precede a fresh broker authorization check and one SQLite transaction.
+// Queue service for issue #96; broker authorization and Cloudflare SQLite transactions fence each operation.
 import type { Gate } from "./gate.js";
 import { AUTH_HEADER } from "./forward.js";
 import type { MessageLog, LogStorage } from "./log.js";
 import type { WorkflowDesk } from "./workflow_desk.js";
-import type { WorkflowGitHub } from "./workflow_github.js";
-import { parseWorkflow, type WorkflowFacts } from "./workflow_rules.js";
-import { record } from "./github_webhook.js";
+import { parseWorkflow } from "./workflow_rules.js";
 import { BROKER_AGENT, errorResponse, refusalResponse, type Envelope } from "./protocol.js";
 
 export function legacyReviews(storage: LogStorage, now: number): boolean {
@@ -15,12 +13,13 @@ export async function serveQueue(
   request: Request,
   storage: LogStorage,
   workflow: WorkflowDesk,
-  source: WorkflowGitHub | undefined,
   gate: Gate,
   broadcast: (m: Envelope, now: number) => void,
   schedule: () => Promise<void>,
 ): Promise<Response> {
-  const raw = record(await request.json());
+  const value: unknown = await request.json();
+  const raw =
+    typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
   const channel = raw?.["channel"],
     input = parseWorkflow(JSON.stringify(raw?.["input"] ?? null));
   if (typeof channel !== "string" || !input.ok) return errorResponse(400, "bad_request", "invalid queue command");
@@ -34,24 +33,6 @@ export async function serveQueue(
           ? "read"
           : "lease";
   const header = request.headers.get(AUTH_HEADER);
-  const first = gate.admit(header, action, Date.now());
-  if (!first.ok) return refusalResponse(first.refusal);
-  let facts: WorkflowFacts = { pulls: new Map(), holds: [] };
-  // Release, cancellation and manual controls must remain available when GitHub is down.
-  if (["enqueue", "next", "check", "list"].includes(i.op)) {
-    if (source === undefined)
-      return errorResponse(
-        503,
-        "github_unavailable",
-        "queue needs the configured GitHub App with pull request read access",
-      );
-    try {
-      facts = await source.facts([...new Set([...workflow.prs(), ...(i.pr === undefined ? [] : [i.pr])])]);
-    } catch {
-      console.error("coor: queue GitHub read failed");
-      return errorResponse(503, "github_unavailable", "cannot verify queue state on GitHub");
-    }
-  }
   const now = Date.now(),
     admitted = gate.admit(header, action, now);
   if (!admitted.ok) return refusalResponse(admitted.refusal);
@@ -62,7 +43,6 @@ export async function serveQueue(
       i,
       admitted.value,
       now,
-      facts,
       legacy,
       storage.sql
         .exec("SELECT key FROM leases WHERE holder = ? AND expires_ms > ?", admitted.value.agent, now)
@@ -84,7 +64,6 @@ export function queueTick(storage: LogStorage, log: MessageLog, workflow: Workfl
         { op: "list", kind: "review" },
         { agent: BROKER_AGENT, role: "worker", token: null, expires: null, limits: null, actor: BROKER_AGENT },
         now,
-        { pulls: new Map(), holds: [] },
         legacyReviews(storage, now),
       ).messages;
 }
