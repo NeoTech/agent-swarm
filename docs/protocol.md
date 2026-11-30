@@ -778,3 +778,35 @@ presence update have `null` for `connected_at`. Their `last_seen` and
 `stale` are also `null` until their next stream heartbeat. The broker
 uses the existing monitor heartbeat. The presence request leaves the
 message log and lease table unchanged.
+
+## 17. GitHub device login
+
+The broker takes these routes over HTTPS. Login is off for each new channel.
+
+- `PUT /v1/channels/<owner>/<repo>/login/config` takes the JSON body
+  `{"login":"on"}` or `{"login":"off"}`. Use the broker admin secret or a
+  token with the admin or channel-admin role. The answer is the saved value.
+- `GET /v1/channels/<owner>/<repo>/login` returns the public OAuth
+  `client_id` when the Worker has app credentials and the channel has login on.
+- `POST /v1/channels/<owner>/<repo>/login` takes a GitHub OAuth access token
+  in the Bearer header. The JSON object can have an `agent` suffix and a
+  maximum `role` of `reader`, `sender` or `worker`. Omit both fields to use
+  the account's default agent and maximum role.
+
+The broker checks that the token belongs to its configured app. It checks
+the account's explicit access to the exact repository. Push access permits
+at most `worker`. Read access permits at most `sender`. An account without
+explicit access gets HTTP 403. The broker keeps no GitHub token. The
+channel permits 20 checks per minute and returns HTTP 429 with
+`Retry-After` when it reaches this limit.
+
+The agent is `gh-<account-id>`, with `.<suffix>` if the request has a suffix.
+A successful response is HTTP 201 with `Cache-Control: no-store`. It has
+the fields of a token issue response, including a new 30-day token. The
+audit record has the GitHub login, permission, broker role and token ID.
+
+For refresh, send the current coor token in `X-Coor-Refresh` and an empty
+JSON object. The broker requires a live login credential for the same
+GitHub account. It keeps the agent ID and limits the new role to the
+previous role and current repository access. A previous token remains
+valid until expiry or revocation.

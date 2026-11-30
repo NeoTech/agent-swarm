@@ -5,6 +5,7 @@ import { type SocketState, internalLease, internalSend, leaseTimes, socketState 
 import { AUTH_HEADER } from "./forward.js";
 import { CLOSE_TOKEN_ENDED, Gate, actionOf } from "./gate.js";
 import { type DeskAnswer, LeaseDesk } from "./lease_desk.js";
+import { LoginDesk } from "./login_desk.js";
 import { MessageLog } from "./log.js";
 import { presence } from "./presence.js";
 import { parseNextBody } from "./next_rules.js";
@@ -32,6 +33,7 @@ export class Channel implements DurableObject {
   private readonly log: MessageLog;
   private readonly desk: LeaseDesk;
   private readonly gate: Gate;
+  private readonly login: LoginDesk;
 
   constructor(
     private readonly state: DurableObjectState,
@@ -40,7 +42,9 @@ export class Channel implements DurableObject {
     this.log = new MessageLog(state.storage);
     this.audit = new AuditLog(state.storage);
     this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit);
-    this.gate = new Gate(new TokenTable(state.storage), this.audit);
+    const tokens = new TokenTable(state.storage);
+    this.gate = new Gate(tokens, this.audit);
+    this.login = new LoginDesk(state.storage.sql, tokens, this.audit);
   }
 
   /**
@@ -50,6 +54,8 @@ export class Channel implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     try {
+      const login = await this.login.serve(url.pathname, request, this.state.storage);
+      if (login !== undefined) return login;
       if (url.pathname === "/health" && request.method === "GET") {
         const header = request.headers.get(AUTH_HEADER);
         if (header !== null) {
@@ -67,6 +73,7 @@ export class Channel implements DurableObject {
       const admitted = this.gate.admit(request.headers.get(AUTH_HEADER), action, now);
       if (!admitted.ok) return refusalResponse(admitted.refusal);
       const caller = admitted.value;
+      if (url.pathname === "/login/config") return this.login.configure(command);
       if (action === "audit" && request.method === "GET") return this.audit.read();
       if (action === "admin") {
         const result = this.state.storage.transactionSync(() => this.gate.desk(url.pathname, command, caller, now));

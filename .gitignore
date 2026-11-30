@@ -6,4 +6,6 @@
 .DS_Store
 # Secrets never go into the repository.
 credentials
+credentials.lock
+credentials.tmp-*
 .dev.vars

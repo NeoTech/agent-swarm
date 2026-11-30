@@ -25,6 +25,7 @@ export async function startBroker(options = {}) {
       ...(options.devAuth === false ? {} : { COOR_DEV_AUTH: "insecure-local" }),
       ...(options.bindings ?? {}),
     },
+    ...(options.outboundService ? { outboundService: options.outboundService } : {}),
     ...(options.persist ? { durableObjectsPersist: options.persist } : {}),
     // A real port on 127.0.0.1, for a client that is not in this process.
     ...(options.listen ? { host: "127.0.0.1", port: 0 } : {}),
