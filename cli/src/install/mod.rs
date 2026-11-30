@@ -1,6 +1,7 @@
 //! `coor install`: deploy the broker Worker to the Cloudflare account of the user with the Cloudflare REST API, and roll a deploy back; work plan from NeoTech/agent-swarm#4, version rules from NeoTech/agent-swarm#23, secret rules from NeoTech/agent-swarm#19. API reference: https://developers.cloudflare.com/api/resources/workers/.
 
 pub mod admin;
+pub mod admin_login;
 pub mod args;
 pub mod bundle;
 pub mod bundle_version;
@@ -10,6 +11,7 @@ pub mod cf_credentials;
 pub mod clock;
 pub mod cloudflare_admin;
 mod deploy;
+mod login_options;
 pub mod secret_file;
 pub mod version;
 

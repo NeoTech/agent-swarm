@@ -217,7 +217,7 @@ fn device_flow(
     }
     writeln!(
         output,
-        "Open {} and enter {}.",
+        "Open {} and enter this code:\n\n    {}\n",
         device.verification_uri, device.user_code
     )
     .and_then(|()| output.flush())

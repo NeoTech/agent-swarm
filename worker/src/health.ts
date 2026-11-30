@@ -1,6 +1,7 @@
 // Broker readiness for NeoTech/agent-swarm#20 using the Cloudflare Durable Objects namespace and stub fetch APIs.
 
 import { OBJECT_ORIGIN, authHeader } from "./forward.js";
+import { readBounded } from "./body.js";
 import type { Env } from "./index.js";
 import { PROTOCOL_VERSION, errorResponse } from "./protocol.js";
 import type { Credential } from "./token_rules.js";
@@ -14,6 +15,26 @@ function unavailable(): Response {
   const response = errorResponse(503, "unavailable", "the broker could not read the channel");
   response.headers.set("Cache-Control", "no-store");
   return response;
+}
+
+/** Internal probe details only. Remove credentials before limiting or logging the text. */
+function diagnostic(text: string, env: Env): string {
+  const secrets = [
+    env.COOR_ADMIN_SECRET,
+    env.COOR_GITHUB_CLIENT_SECRET,
+    env.COOR_GITHUB_WEBHOOK_SECRET,
+    env.COOR_GITHUB_PRIVATE_KEY,
+  ];
+  for (const secret of secrets) {
+    if (secret) text = text.replaceAll(secret, "[redacted]");
+  }
+  return text
+    .replace(/-----BEGIN [A-Z ]+-----[\s\S]*?(?:-----END [A-Z ]+-----|$)/g, "[redacted]")
+    .replace(/coor1\.[A-Za-z0-9_.-]+/g, "[redacted]")
+    .replace(/(?:gh[opusr]_|github_pat_)[A-Za-z0-9_]+/g, "[redacted]")
+    .replace(/[A-Za-z0-9_+/=-]{32,}/g, "[redacted]")
+    .replace(/\p{Cc}/gu, " ")
+    .slice(0, 1024);
 }
 
 const PROBE_TTL_MS = 20_000;
@@ -101,7 +122,17 @@ async function probe(env: Env, getStub: () => DurableObjectStub, credential?: Cr
     );
     if (credential !== undefined && (answer.status === 401 || answer.status === 403)) return answer;
     if (answer.status !== 200) {
-      console.error("coor: health object returned HTTP", answer.status);
+      // Bound the read as well as the output. A broken object must not fill the log.
+      let detail = "error body unavailable";
+      try {
+        const body = await readBounded(answer, 8192);
+        detail = body.ok
+          ? diagnostic(new TextDecoder().decode(body.value), env)
+          : "error body exceeds limit or is invalid";
+      } catch {
+        // Keep the HTTP status even when the error body cannot be read.
+      }
+      console.error("coor: health object returned HTTP", answer.status, detail);
       return unavailable();
     }
     const data: unknown = await answer.json();
@@ -134,7 +165,10 @@ async function probe(env: Env, getStub: () => DurableObjectStub, credential?: Cr
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
-    console.error("coor: health object request failed:", error instanceof Error ? error.name : "unknown error");
+    console.error(
+      "coor: health object request failed:",
+      diagnostic(error instanceof Error ? `${error.name}: ${error.message}` : "unknown error", env),
+    );
     return unavailable();
   }
 }
