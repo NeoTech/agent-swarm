@@ -220,11 +220,7 @@ export class Channel implements DurableObject {
       ws.send(frame);
     } catch (error) {
       console.warn("coor: a stream reader was closed after a failed send:", describe(error));
-      try {
-        ws.close(1011, "send failed");
-      } catch {
-        // The socket is already closed.
-      }
+      this.closeSocket(ws, "send failed", 1011);
     }
   }
 
@@ -344,21 +340,13 @@ export class Channel implements DurableObject {
   }
 
   webSocketClose(ws: WebSocket, code: number): void {
-    try {
-      // 1005 and 1006 are not legal in a close frame (RFC 6455, section 7.4.1).
-      ws.close(code === 1005 || code === 1006 ? 1000 : code, "closed");
-    } catch {
-      // The socket is already closed.
-    }
+    // 1005 and 1006 are not legal in a close frame (RFC 6455, section 7.4.1).
+    this.closeSocket(ws, "closed", code === 1005 || code === 1006 ? 1000 : code);
   }
 
   webSocketError(ws: WebSocket, error: unknown): void {
     console.warn("coor: a stream reader had an error:", describe(error));
-    try {
-      ws.close(1011, "error");
-    } catch {
-      // The socket is already closed.
-    }
+    this.closeSocket(ws, "error", 1011);
   }
 
   // Keep an earlier alarm. The handler replaces the alarm that just ran.
