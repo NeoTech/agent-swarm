@@ -24,3 +24,7 @@ the coordinator to resolve it. The current broker rule sends leases to
 GitHub through #8. It does not allow broker lease changes from GitHub claims.
 An automatic change from a GitHub claim needs a decision on that rule and
 the mirror from #8.
+
+The [recovery decision](20-recovery.md) adds explicit broker-time outage
+markers and a read-only GitHub comparison. It retains the coordinator
+resolution rule above. It does not change leases from GitHub claims.

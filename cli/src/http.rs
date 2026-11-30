@@ -67,13 +67,14 @@ pub(crate) fn agent() -> ureq::Agent {
 
 /// Check the public health route without sending a credential.
 pub fn health(endpoint: &Endpoint) -> Result<Value, CoorError> {
-    let transport = |_| CoorError::Transport("cannot read the broker health response".into());
+    let transport =
+        |_| CoorError::BrokerUnreachable("cannot read the broker health response".into());
     let mut answer = agent()
         .get(endpoint.health_url())
         .call()
         .map_err(transport)?;
     if answer.status() != 200 {
-        return Err(CoorError::Transport(format!(
+        return Err(CoorError::BrokerUnreachable(format!(
             "broker health returned HTTP {}",
             answer.status().as_u16()
         )));
@@ -120,7 +121,7 @@ impl Client {
     }
 
     fn transport(&self, err: &ureq::Error) -> CoorError {
-        CoorError::Transport(self.token.scrub(&err.to_string()))
+        CoorError::BrokerUnreachable(self.token.scrub(&err.to_string()))
     }
 
     fn finish(

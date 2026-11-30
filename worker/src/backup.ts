@@ -1,0 +1,253 @@
+// Consistent channel snapshots and empty-channel restore from issue #20; Cloudflare Durable Objects SQLite transaction API.
+
+import { parseChannelName } from "./channel.js";
+import type { LogStorage, MessageLog } from "./log.js";
+import { keyFamily, parseTakeBody } from "./lease_rules.js";
+import { MAX_LEASES, RETENTION_MS } from "./protocol.js";
+import { holdsToken } from "./token_rules.js";
+import { isAgentId, isWellFormed, parseSendBody } from "./validate.js";
+
+type Cell = string | number | null;
+type Row = Record<string, Cell>;
+const MESSAGE = ["seq", "ts_ms", "sender", "recipient", "body", "nonce", "kind", "extra"];
+const LEASE = [
+  "key",
+  "kind",
+  "holder",
+  "lease_id",
+  "modules",
+  "pr",
+  "taken_ms",
+  "expires_ms",
+  "hard_ms",
+  "lane",
+  "pick",
+];
+export const MAX_BACKUP_BYTES = 8 * 1024 * 1024;
+
+interface Snapshot {
+  format: 1;
+  channel: string;
+  exported_ms: number;
+  last_seq: number;
+  last_ts: number;
+  purged_through: number;
+  messages: Row[];
+  leases: Row[];
+}
+
+function bad(): never {
+  throw new Error("invalid channel backup");
+}
+function object(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return bad();
+  return value as Record<string, unknown>;
+}
+function whole(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) return bad();
+  return value;
+}
+function text(value: unknown): string {
+  if (typeof value !== "string" || !isWellFormed(value) || holdsToken(value)) return bad();
+  return value;
+}
+function exact(row: Record<string, unknown>, keys: string[]): void {
+  if (Object.keys(row).length !== keys.length || !keys.every((k) => Object.hasOwn(row, k))) bad();
+}
+function rows(value: unknown, fields: string[]): Row[] {
+  if (!Array.isArray(value)) return bad();
+  return value.map((item: unknown) => {
+    const row = object(item);
+    exact(row, fields);
+    for (const value of Object.values(row)) {
+      if (typeof value === "string") text(value);
+      else if (value !== null) whole(value);
+    }
+    return row as Row;
+  });
+}
+
+function validate(value: unknown, channel: string, now: number): Snapshot {
+  const input = object(value);
+  exact(input, ["format", "channel", "exported_ms", "last_seq", "last_ts", "purged_through", "messages", "leases"]);
+  const parsed = parseChannelName(text(input["channel"]));
+  const target = parseChannelName(channel);
+  if (!parsed.ok || !target.ok || parsed.key !== target.key || input["format"] !== 1) return bad();
+  const exported = whole(input["exported_ms"]);
+  if (exported > now + 5 * 60_000) return bad();
+  const last = whole(input["last_seq"]);
+  const lastTs = whole(input["last_ts"]);
+  const purged = whole(input["purged_through"]);
+  if (purged > last || last >= Number.MAX_SAFE_INTEGER - 1 || lastTs > 8.64e15) return bad();
+  const messages = rows(input["messages"], MESSAGE);
+  let previous = purged;
+  let previousTime = 0;
+  const nonces = new Set<string>();
+  for (const row of messages) {
+    const seq = whole(row["seq"]),
+      time = whole(row["ts_ms"]);
+    if (seq !== previous + 1 || seq > last || time < previousTime || time > lastTs) return bad();
+    const sender = text(row["sender"]);
+    if (!isAgentId(sender)) return bad();
+    const nonce = row["nonce"];
+    const send = parseSendBody(
+      JSON.stringify({ to: row["recipient"], body: row["body"], kind: "msg", nonce: nonce ?? "backup-check" }),
+    );
+    if (!send.ok) return bad();
+    if (nonce !== null) {
+      const key = JSON.stringify([sender, nonce]);
+      if (nonces.has(key)) return bad();
+      nonces.add(key);
+    }
+    const kind = row["kind"];
+    if (kind === "msg") {
+      if (row["extra"] !== null || nonce === null) return bad();
+    } else if (kind === "event") {
+      if (!/^[a-z][a-z0-9_]*$/.test(text(row["extra"]))) return bad();
+    } else if (kind === "lease") {
+      const lease = object(JSON.parse(text(row["extra"])) as unknown);
+      if (!["take", "release", "expire"].includes(text(lease["op"])) || !isAgentId(text(lease["holder"]))) return bad();
+      const take = parseTakeBody(
+        JSON.stringify({
+          key: lease["key"],
+          kind: lease["kind"],
+          modules: lease["modules"],
+          ...(lease["pr"] === undefined ? {} : { pr: lease["pr"] }),
+        }),
+      );
+      if (!take.ok) return bad();
+      const fields = ["op", "key", "kind", "holder", "lease_id", "modules", "expires_at", "overlap"];
+      if (lease["pr"] !== undefined) fields.push("pr");
+      if (lease["lane"] !== undefined) fields.push("lane");
+      exact(lease, fields);
+      if (
+        !/^[A-Za-z0-9_-]{1,100}$/.test(text(lease["lease_id"])) ||
+        !Number.isFinite(Date.parse(text(lease["expires_at"])))
+      )
+        return bad();
+      const overlap = lease["overlap"];
+      if (
+        !Array.isArray(overlap) ||
+        overlap.length > MAX_LEASES ||
+        !overlap.every((key: unknown) => keyFamily(text(key)) !== null)
+      )
+        return bad();
+      const modules: unknown = lease["modules"];
+      if (!Array.isArray(modules) || !modules.every((path: unknown) => typeof path === "string" && !holdsToken(path)))
+        return bad();
+      if (lease["lane"] !== undefined && !/^[a-z][a-z0-9-]{0,31}$/.test(text(lease["lane"]))) return bad();
+    } else return bad();
+    previous = seq;
+    previousTime = time;
+  }
+  if (previous !== last) return bad();
+  const leases = rows(input["leases"], LEASE);
+  if (leases.length > MAX_LEASES) return bad();
+  const keys = new Set<string>(),
+    ids = new Set<string>();
+  for (const row of leases) {
+    const key = text(row["key"]),
+      id = text(row["lease_id"]);
+    if (keys.has(key) || ids.has(id) || !/^[a-zA-Z0-9_-]{1,100}$/.test(id) || !isAgentId(text(row["holder"])))
+      return bad();
+    keys.add(key);
+    ids.add(id);
+    const take = parseTakeBody(
+      JSON.stringify({
+        key,
+        kind: row["kind"],
+        modules: JSON.parse(text(row["modules"])) as unknown,
+        ...(row["pr"] === null ? {} : { pr: row["pr"] }),
+      }),
+    );
+    if (!take.ok) return bad();
+    const taken = whole(row["taken_ms"]),
+      expires = whole(row["expires_ms"]);
+    if (taken > exported || expires < taken || expires > exported + 4 * 60 * 60_000 + 15 * 60_000) return bad();
+    if (row["kind"] === "review") {
+      const hard = whole(row["hard_ms"]);
+      if (hard > taken + 90 * 60_000 || expires > hard) return bad();
+    } else if (row["hard_ms"] !== null) return bad();
+    if (row["pick"] !== null && !/^[A-Za-z0-9_-]{8,64}$/.test(text(row["pick"]))) return bad();
+    if (row["lane"] !== null && !/^[a-z][a-z0-9_-]{0,63}$/.test(text(row["lane"]))) return bad();
+  }
+  return {
+    format: 1,
+    channel: parsed.display,
+    exported_ms: exported,
+    last_seq: last,
+    last_ts: lastTs,
+    purged_through: purged,
+    messages,
+    leases,
+  };
+}
+
+export class ChannelBackup {
+  constructor(
+    private readonly storage: LogStorage,
+    private readonly log: MessageLog,
+  ) {}
+
+  export(channel: string, now: number): Snapshot {
+    return this.storage.transactionSync(() => {
+      this.log.purge(now);
+      const num = (key: string): number =>
+        Number(this.storage.sql.exec("SELECT num FROM meta WHERE key = ?", key).toArray()[0]?.["num"] ?? 0);
+      const snapshot: Snapshot = {
+        format: 1,
+        channel: this.log.channelName() ?? channel,
+        exported_ms: now,
+        last_seq: this.log.lastSeq(),
+        last_ts: num("last_ts"),
+        purged_through: num("purged_through"),
+        messages: this.storage.sql.exec(`SELECT ${MESSAGE.join(",")} FROM messages ORDER BY seq`).toArray() as Row[],
+        leases: this.storage.sql.exec(`SELECT ${LEASE.join(",")} FROM leases ORDER BY key`).toArray() as Row[],
+      };
+      if (new TextEncoder().encode(JSON.stringify(snapshot)).length > MAX_BACKUP_BYTES)
+        throw new Error("channel backup exceeds the export limit");
+      return snapshot;
+    });
+  }
+
+  restore(value: unknown, channel: string, now: number): void {
+    const snapshot = validate(value, channel, now);
+    this.storage.transactionSync(() => {
+      const sql = this.storage.sql;
+      if (
+        this.log.lastSeq() !== 0 ||
+        this.log.channelName() !== null ||
+        Number(sql.exec("SELECT COUNT(*) AS n FROM leases").toArray()[0]?.["n"]) !== 0
+      )
+        throw new Error("restore needs an empty channel");
+      for (const row of snapshot.messages) {
+        sql.exec(
+          `INSERT INTO messages (${MESSAGE.join(",")}) VALUES (${MESSAGE.map(() => "?").join(",")})`,
+          ...MESSAGE.map((k) => row[k] ?? null),
+        );
+      }
+      for (const row of snapshot.leases) {
+        sql.exec(
+          `INSERT INTO leases (${LEASE.join(",")}) VALUES (${LEASE.map(() => "?").join(",")})`,
+          ...LEASE.map((k) => row[k] ?? null),
+        );
+      }
+      for (const [key, value] of [
+        ["last_seq", snapshot.last_seq],
+        ["last_ts", snapshot.last_ts],
+        ["purged_through", snapshot.purged_through],
+      ] as const) {
+        sql.exec(
+          "INSERT INTO meta (key, num) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET num = excluded.num",
+          key,
+          value,
+        );
+      }
+      sql.exec("INSERT INTO meta (key, txt) VALUES ('channel', ?)", snapshot.channel);
+      // Restored leases keep their original broker times. Never give a stale lease a new life.
+      this.log.purge(now);
+      if (now - snapshot.exported_ms > RETENTION_MS)
+        console.warn("coor: restored backup is older than message retention");
+    });
+  }
+}

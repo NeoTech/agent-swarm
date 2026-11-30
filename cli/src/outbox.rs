@@ -1,0 +1,194 @@
+//! Durable pending sends from issue #20; Rust std filesystem locks and the protocol nonce retention rule.
+
+use crate::install::secret_file::{read_private, write_new_private};
+use crate::{credentials::Token, error::CoorError, message, settings::Settings};
+use serde::{Deserialize, Serialize};
+use std::fs::File;
+use std::io::Write;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const RETRY_MS: u64 = 13 * 24 * 60 * 60 * 1000;
+const MAX_PENDING: usize = 256;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Pending {
+    pub to: String,
+    pub body: String,
+    pub nonce: String,
+    created_ms: u64,
+}
+
+pub(crate) fn now_ms() -> Result<u64, CoorError> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .map_err(|_| CoorError::Io("the local clock is before the Unix epoch".into()))
+}
+
+pub(crate) struct Outbox {
+    dir: PathBuf,
+    prefix: String,
+    _lock: File,
+}
+
+impl Outbox {
+    pub fn open(settings: &Settings, token: &Token) -> Result<Self, CoorError> {
+        // Length-prefixed values prevent ambiguous combinations. Only the digest is stored.
+        let values = [
+            settings.endpoint.health_url(),
+            settings.channel.key(),
+            token.authorization(),
+        ];
+        let mut context = ring::digest::Context::new(&ring::digest::SHA256);
+        for value in values {
+            context.update(&(value.len() as u64).to_be_bytes());
+            context.update(value.as_bytes());
+        }
+        let prefix: String = context
+            .finish()
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let dir = settings.home.join("outbox");
+        crate::cursor::create_private_dir(&dir)?;
+        let path = dir.join(format!("{prefix}.lock"));
+        if !path.exists() {
+            match write_new_private(&path, "") {
+                Ok(()) => (),
+                Err(_) if path.exists() => (),
+                Err(err) => return Err(err),
+            }
+        }
+        let lock = File::options().write(true).open(&path).map_err(io_error)?;
+        crate::secret_permissions::check(&path, &lock, &lock.metadata().map_err(io_error)?)?;
+        lock.try_lock()
+            .map_err(|_| CoorError::Io("another command uses this outbox; retry later".into()))?;
+        Ok(Self {
+            dir,
+            prefix,
+            _lock: lock,
+        })
+    }
+
+    fn path(&self, nonce: &str) -> PathBuf {
+        self.dir.join(format!("{}-{nonce}.json", self.prefix))
+    }
+
+    pub fn entries(&self) -> Result<Vec<Pending>, CoorError> {
+        let mut pending = Vec::new();
+        for item in std::fs::read_dir(&self.dir).map_err(io_error)? {
+            let item = item.map_err(io_error)?;
+            let name = item.file_name();
+            let name = name.to_string_lossy();
+            if !name.starts_with(&format!("{}-", self.prefix)) || !name.ends_with(".json") {
+                continue;
+            }
+            let text = read_private(&item.path(), &mut std::io::sink())?
+                .ok_or_else(|| CoorError::Io("a pending message disappeared".into()))?;
+            let entry: Pending = serde_json::from_str(&text).map_err(|_| {
+                CoorError::Config("invalid outbox entry; preserve it for manual recovery".into())
+            })?;
+            if !message::is_nonce(&entry.nonce)
+                || !message::is_address(&entry.to)
+                || message::check_body(&entry.body).is_err()
+                || self.path(&entry.nonce) != item.path()
+            {
+                return Err(CoorError::Config("invalid outbox message".into()));
+            }
+            pending.push(entry);
+            if pending.len() > MAX_PENDING {
+                return Err(CoorError::Config("outbox has too many messages".into()));
+            }
+        }
+        pending.sort_by(|a, b| (a.created_ms, &a.nonce).cmp(&(b.created_ms, &b.nonce)));
+        Ok(pending)
+    }
+
+    pub fn save(&self, to: &str, body: &str, nonce: &str) -> Result<(), CoorError> {
+        let entries = self.entries()?;
+        if let Some(prior) = entries.iter().find(|p| p.nonce == nonce) {
+            if prior.to == to && prior.body == body {
+                return Ok(());
+            }
+            return Err(CoorError::Usage(
+                "this nonce belongs to a different pending message".into(),
+            ));
+        }
+        if entries.len() >= MAX_PENDING {
+            return Err(CoorError::Io("outbox is full; flush it first".into()));
+        }
+        let entry = Pending {
+            to: to.into(),
+            body: body.into(),
+            nonce: nonce.into(),
+            created_ms: now_ms()?,
+        };
+        let text = serde_json::to_string(&entry)
+            .map_err(|_| CoorError::Io("cannot encode pending message".into()))?;
+        write_new_private(&self.path(nonce), &text)
+    }
+
+    pub fn check_age(entry: &Pending, now: u64) -> Result<(), CoorError> {
+        if now < entry.created_ms || now - entry.created_ms >= RETRY_MS {
+            return Err(CoorError::Config("pending send is outside the safe retry window; check the log before manual recovery".into()));
+        }
+        Ok(())
+    }
+
+    pub fn remove(&self, nonce: &str) -> Result<(), CoorError> {
+        std::fs::remove_file(self.path(nonce)).map_err(io_error)
+    }
+}
+
+fn io_error(err: std::io::Error) -> CoorError {
+    CoorError::Io(format!("outbox file operation failed: {}", err.kind()))
+}
+
+/// Retry a bounded batch. A refused or uncertain message stays on disk.
+pub fn flush(settings: &Settings, token: &Token, out: &mut dyn Write) -> Result<(), CoorError> {
+    flush_limit(settings, token, out, usize::MAX)
+}
+
+pub(crate) fn flush_limit(
+    settings: &Settings,
+    token: &Token,
+    out: &mut dyn Write,
+    limit: usize,
+) -> Result<(), CoorError> {
+    let queue = Outbox::open(settings, token)?;
+    let entries = queue.entries()?;
+    if entries.is_empty() {
+        return Ok(());
+    }
+    crate::http::compatible_health(&settings.endpoint)?;
+    let client = crate::http::Client::new(&settings.endpoint, &settings.channel, token);
+    for entry in entries.iter().take(limit) {
+        Outbox::check_age(entry, now_ms()?)?;
+        let stored = client.post_message(&entry.to, &entry.body, &entry.nonce)?;
+        confirm(&stored, &entry.to, &entry.body, &entry.nonce)?;
+        queue.remove(&entry.nonce)?;
+        writeln!(out, "{stored}").map_err(io_error)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn confirm(
+    stored: &serde_json::Value,
+    to: &str,
+    body: &str,
+    nonce: &str,
+) -> Result<(), CoorError> {
+    if message::seq_of(stored).is_none()
+        || stored["to"].as_str() != Some(to)
+        || stored["body"].as_str() != Some(body)
+        || stored["nonce"].as_str() != Some(nonce)
+    {
+        return Err(CoorError::Protocol(
+            "the broker did not confirm the pending message; preserve the outbox".into(),
+        ));
+    }
+    Ok(())
+}

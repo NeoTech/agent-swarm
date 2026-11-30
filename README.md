@@ -128,6 +128,17 @@ coor monitor --once                            # exit after the first new messag
 coor monitor --channel example/one --channel example/two
 ```
 
+A send first saves its message and retry key in a private local outbox.
+Exit code 6 means the broker is unreachable. Keep the monitor running to
+retry pending sends. Use `coor send --flush` to retry them by hand. A refused
+send stays in the outbox for inspection. Entries older than 13 days need
+manual recovery to avoid a duplicate after broker retention.
+
+Admins can run `coor backup watch <private-folder>` for hourly private
+snapshots. Use `coor backup restore <file>` on an empty replacement channel.
+For outage markers, GitHub fallback, and recovery checks, see the
+[runbook](docs/runbook.md).
+
 Run `coor who` to show the open streams in one channel. Use `coor who --json`
 for JSON output. Each row shows the agent, role, connection time, last
 heartbeat time, number of streams for the agent, and status.

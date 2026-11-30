@@ -841,3 +841,26 @@ cache. It requires a token with read access to the configured channel.
 Each entry has `number`, `created_at` and `labels`. The cache includes
 only issues received by webhook and keeps the standard Pick labels.
 Use this response as an issue list for `coor next --issues`.
+
+## Recovery and backup operations
+
+These channel routes require the full `admin` role. They refuse a
+`channel-admin`, which has no message-read permission. Use a role token,
+not the bootstrap admin secret. Send the token in the Authorization header.
+All routes refuse query parameters.
+
+| Route after `/v1/channels/<owner>/<repo>/` | Method | Body |
+| --- | --- | --- |
+| `backup/export` | GET | None |
+| `backup/restore` | POST | The complete format 1 snapshot |
+| `recovery/begin` | POST | `{"id":"outage-2026-001"}` |
+| `recovery/end` | POST | The same ID |
+
+A snapshot includes channel, broker export time, last sequence, last
+message time, retention position, message rows, and lease rows. Its size
+limit is 8 MiB. Restore validates every row and refuses a nonempty target.
+An invalid operation returns `operation_refused`. An active outage marker
+refuses lease changes with `outage_active`. The marker uses broker times
+and permits at most four hours of grace. The review hard limit stays.
+See the [recovery decision](decisions/20-recovery.md) and
+[runbook](runbook.md) for the proposed rules and recovery checks.

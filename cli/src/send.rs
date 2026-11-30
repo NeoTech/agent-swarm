@@ -70,10 +70,23 @@ pub fn run(
     out: &mut dyn Write,
 ) -> Result<(), CoorError> {
     check(options)?;
+    if token.scrub(&options.message) != options.message {
+        return Err(CoorError::Usage(
+            "a message must not contain the caller credential".into(),
+        ));
+    }
     let nonce = match &options.nonce {
         Some(nonce) => nonce.clone(),
         None => message::new_nonce().map_err(CoorError::Io)?,
     };
+    let queue = crate::outbox::Outbox::open(settings, token)?;
+    queue.save(&options.to, &options.message, &nonce)?;
+    let entry = queue
+        .entries()?
+        .into_iter()
+        .find(|p| p.nonce == nonce)
+        .ok_or_else(|| CoorError::Io("the pending message is missing".into()))?;
+    crate::outbox::Outbox::check_age(&entry, crate::outbox::now_ms()?)?;
     // True after an attempt whose result is not known: the broker can
     // have the message in its log.
     let mut unknown = false;
@@ -117,9 +130,16 @@ pub fn run(
             "the broker has a different message with this --nonce and did not store this one; use the key only for the message that it came from".into(),
         ));
     }
+    crate::outbox::confirm(&stored, &options.to, &options.message, &nonce)?;
+    queue.remove(&nonce)?;
+    drop(queue);
     writeln!(out, "{stored}")
         .and_then(|()| out.flush())
-        .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))
+        .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))?;
+    if let Err(err) = crate::outbox::flush(settings, token, &mut std::io::sink()) {
+        eprintln!("coor: pending sends remain: {err}");
+    }
+    Ok(())
 }
 
 #[cfg(test)]

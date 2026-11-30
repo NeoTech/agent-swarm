@@ -73,7 +73,7 @@ pub struct Stream {
 }
 
 fn transport(what: &str, err: impl std::fmt::Display) -> CoorError {
-    CoorError::Transport(format!("{what}: {err}"))
+    CoorError::BrokerUnreachable(format!("{what}: {err}"))
 }
 
 fn tls_config() -> Result<Arc<ClientConfig>, CoorError> {
@@ -102,7 +102,7 @@ fn open_tcp(endpoint: &Endpoint, limit: Duration) -> Result<TcpStream, CoorError
     }
     Err(match last {
         Some(err) => transport(&format!("cannot connect to {target}"), err),
-        None => CoorError::Transport(format!("{target} has no address")),
+        None => CoorError::BrokerUnreachable(format!("{target} has no address")),
     })
 }
 
@@ -151,7 +151,7 @@ impl Stream {
             .max_frame_size(Some(MAX_FRAME_BYTES));
         match tungstenite::client::client_with_config(request, conn, Some(config)) {
             Ok((ws, _answer)) => Ok(Stream { ws }),
-            Err(HandshakeError::Interrupted(_)) => Err(CoorError::Transport(
+            Err(HandshakeError::Interrupted(_)) => Err(CoorError::BrokerUnreachable(
                 "the broker did not answer the stream request in time".into(),
             )),
             Err(HandshakeError::Failure(tungstenite::Error::Http(answer))) => {
