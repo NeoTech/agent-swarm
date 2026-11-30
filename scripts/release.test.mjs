@@ -105,7 +105,8 @@ esac
   if (gh)
     writeFileSync(
       join(bin, "gh"),
-      `#!/bin/bash\nexit ${badAttestation ? 1 : 0}\n`,
+      // `gh attestation --help` succeeds (a gh new enough to verify); only the verify step can fail
+      `#!/bin/bash\n[ "$1 \${2:-}" = "attestation --help" ] && exit 0\nexit ${badAttestation ? 1 : 0}\n`,
       { mode: 0o755 },
     );
   return {

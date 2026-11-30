@@ -50,11 +50,14 @@ case "$(basename "$0")" in
     mkdir -p "$target/release"
     cp "$FIXTURE/binary" "$target/release/coor" ;;
   uname) if [ "$1" = -s ]; then printf Linux; else printf x86_64; fi ;;
-  gh) [ "$SCENARIO" != attestation ] ;;
+  gh)
+    if [ "$SCENARIO" = old-gh ] && [ "$1" = attestation ]; then echo 'unknown command "attestation" for "gh"' >&2; exit 1; fi
+    if [ "$1" = attestation ] && [ "\${2:-}" = --help ]; then exit 0; fi
+    [ "$SCENARIO" != attestation ] ;;
 esac
 `;
 
-for (const scenario of ["source", "release", "checksum", "attestation", "api-error", "transport"]) {
+for (const scenario of ["source", "release", "old-gh", "checksum", "attestation", "api-error", "transport"]) {
   test(`installer: ${scenario}`, () => {
     const folder = mkdtempSync(join(tmpdir(), "coor-install-"));
     try {
@@ -70,11 +73,13 @@ for (const scenario of ["source", "release", "checksum", "attestation", "api-err
         env: { ...process.env, HOME: folder, PATH: `${bin}:${process.env.PATH}`, FIXTURE: folder, SCENARIO: scenario },
         encoding: "utf8",
       });
-      const success = scenario === "source" || scenario === "release";
+      const success = scenario === "source" || scenario === "release" || scenario === "old-gh";
       assert.equal(result.status === 0, success, result.stderr);
       assert.equal(existsSync(destination), success);
       assert.equal(existsSync(join(folder, "built")), scenario === "source");
       if (success) assert.equal(readFileSync(destination, "utf8"), binary);
+      // a gh without `gh attestation` (older than 2.49) counts as absent: checksum only, with a note
+      if (scenario === "old-gh") assert.match(result.stderr, /older than 2\.49/);
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
