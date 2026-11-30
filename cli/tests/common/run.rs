@@ -71,15 +71,21 @@ pub fn coor(home: &std::path::Path, args: &[&str]) -> Run {
 
 /// Write the credentials file of a settings folder with a file mode.
 pub fn write_credentials(home: &std::path::Path, text: &str, mode: u32) {
-    let path = home.join("credentials");
-    std::fs::write(&path, text).unwrap();
+    write_secret_fixture(&home.join("credentials"), text, mode);
+}
+
+pub fn write_secret_fixture(path: &std::path::Path, text: &str, _mode: u32) {
+    #[cfg(windows)]
+    if !path.exists() {
+        ::coor::install::secret_file::write_new_private(path, text).unwrap();
+        return;
+    }
+    std::fs::write(path, text).unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(_mode)).unwrap();
     }
-    #[cfg(not(unix))]
-    let _ = mode;
 }
 
 /// Wait until `done` is true. Panics after 10 seconds.

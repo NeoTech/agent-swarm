@@ -1,17 +1,20 @@
 // coor channel Durable Object: one object for each channel holds the message log, the leases and the WebSocket readers (docs/protocol.md, sections 5 and 7 to 9); Cloudflare Durable Objects docs (SQLite storage, WebSocket Hibernation API, alarms), RFC 6455.
 
+import { AuditLog } from "./audit.js";
 import { type SocketState, internalLease, internalSend, leaseTimes, socketState } from "./commands.js";
 import { AUTH_HEADER } from "./forward.js";
 import { CLOSE_TOKEN_ENDED, Gate, actionOf } from "./gate.js";
 import { type DeskAnswer, LeaseDesk } from "./lease_desk.js";
 import { LoginDesk } from "./login_desk.js";
 import { MessageLog } from "./log.js";
+import { presence } from "./presence.js";
 import { parseNextBody } from "./next_rules.js";
 import {
   type Envelope,
   MAX_REPLAY_LIMIT,
   MAX_STREAM_BACKLOG,
   RETENTION_MS,
+  PROTOCOL_VERSION,
   type Refusal,
   errorResponse,
   refusalResponse,
@@ -19,12 +22,14 @@ import {
 import { type Caller, permits } from "./token_rules.js";
 import { TokenTable } from "./token_table.js";
 import { parseClientFrame, parseReplayQuery } from "./validate.js";
+import { BUILD_VERSION } from "./version.js";
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : "unknown error";
 }
 
 export class Channel implements DurableObject {
+  private readonly audit: AuditLog;
   private readonly log: MessageLog;
   private readonly desk: LeaseDesk;
   private readonly gate: Gate;
@@ -35,10 +40,11 @@ export class Channel implements DurableObject {
     env: unknown,
   ) {
     this.log = new MessageLog(state.storage);
-    this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env));
+    this.audit = new AuditLog(state.storage);
+    this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit);
     const tokens = new TokenTable(state.storage);
-    this.gate = new Gate(tokens);
-    this.login = new LoginDesk(state.storage.sql, tokens);
+    this.gate = new Gate(tokens, this.audit);
+    this.login = new LoginDesk(state.storage.sql, tokens, this.audit);
   }
 
   /**
@@ -48,9 +54,15 @@ export class Channel implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     try {
-      if (["/login/status", "/login/admit", "/login/issue"].includes(url.pathname)) {
-        const value: unknown = url.pathname === "/login/issue" ? await request.json() : null;
-        return this.login.handle(url.pathname, value, Date.now());
+      const login = await this.login.serve(url.pathname, request, this.state.storage);
+      if (login !== undefined) return login;
+      if (url.pathname === "/health" && request.method === "GET") {
+        const header = request.headers.get(AUTH_HEADER);
+        if (header !== null) {
+          const admitted = this.gate.admit(header, "read", Date.now());
+          if (!admitted.ok) return refusalResponse(admitted.refusal);
+        }
+        return Response.json({ last_seq: this.log.lastSeq(), broker_time: new Date().toISOString() });
       }
       const action = actionOf(url.pathname);
       if (action === undefined) return errorResponse(404, "not_found", "unknown route");
@@ -62,8 +74,10 @@ export class Channel implements DurableObject {
       if (!admitted.ok) return refusalResponse(admitted.refusal);
       const caller = admitted.value;
       if (url.pathname === "/login/config") return this.login.configure(command);
+      if (action === "audit" && request.method === "GET") return this.audit.read();
       if (action === "admin") {
-        const result = this.gate.desk(url.pathname, command, caller, now);
+        const result = this.state.storage.transactionSync(() => this.gate.desk(url.pathname, command, caller, now));
+        if (result.auditLine !== undefined) console.log(result.auditLine);
         if (result.closeAll || result.closeTokens.length > 0)
           this.closeStreams(result.closeAll ? null : new Set(result.closeTokens), "token revoked");
         return result.response;
@@ -74,13 +88,16 @@ export class Channel implements DurableObject {
       if (url.pathname === "/identity" && request.method === "GET") {
         return Response.json({ role: caller.role }, { headers: { "Cache-Control": "no-store" } });
       }
+      if (url.pathname === "/presence" && request.method === "GET") {
+        return presence(this.state.getWebSockets(), now);
+      }
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
         if (!query.ok) return refusalResponse(query.refusal);
         return Response.json(this.log.replay(query.value.after, query.value.limit, now));
       }
       if (url.pathname === "/stream" && request.method === "GET") {
-        return this.openStream(request, caller);
+        return this.openStream(request, caller, now);
       }
       if (url.pathname.startsWith("/lease/") && request.method === "POST") {
         return await this.lease(url.pathname, command, caller, now);
@@ -120,6 +137,7 @@ export class Channel implements DurableObject {
       answer = this.desk.list(command.channel, now);
     }
     if (answer === null) return errorResponse(500, "internal", "the broker could not complete the request");
+    if (answer.auditLine !== undefined) console.log(answer.auditLine);
     for (const message of answer.messages) this.broadcast(message, now);
     await this.scheduleAlarm();
     return Response.json(answer.body, { status: answer.status });
@@ -202,7 +220,7 @@ export class Channel implements DurableObject {
     this.sendFrame(ws, JSON.stringify({ op: "error", error: { code: refusal.code, message: refusal.message } }));
   }
 
-  private openStream(request: Request, caller: Caller): Response {
+  private openStream(request: Request, caller: Caller, now: number): Response {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return errorResponse(426, "upgrade_required", "the stream needs a WebSocket upgrade");
     }
@@ -218,6 +236,8 @@ export class Channel implements DurableObject {
       role: caller.role,
       token: caller.token,
       expires: caller.expires,
+      connectedAt: now,
+      lastSeen: now,
     };
     this.state.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment(state);
@@ -254,6 +274,8 @@ export class Channel implements DurableObject {
     }
     const subscribed: Record<string, unknown> = {
       op: "subscribed",
+      protocol: PROTOCOL_VERSION,
+      version: BUILD_VERSION,
       after,
       first_seq: head.first_seq,
       last_seq: head.last_seq,
@@ -292,6 +314,7 @@ export class Channel implements DurableObject {
         return;
       }
       if (parsed.value.op === "heartbeat") {
+        ws.serializeAttachment({ ...state, lastSeen: now } satisfies SocketState);
         // `coor monitor` sends the heartbeat with each role. A role that cannot hold a lease renews nothing.
         if (!permits(state.role, "lease")) {
           this.sendFrame(ws, JSON.stringify({ op: "heartbeat", leases: [], now: new Date(now).toISOString() }));

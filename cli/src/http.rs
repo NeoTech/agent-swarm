@@ -9,6 +9,39 @@ use crate::credentials::Token;
 use crate::endpoint::Endpoint;
 use crate::error::CoorError;
 use crate::message::MAX_SEQ;
+use crate::PROTOCOL_VERSION;
+
+pub const PROTOCOL_HEADER: &str = "coor-protocol";
+
+pub fn check_protocol(protocol: &Value) -> Result<(), CoorError> {
+    match protocol.as_u64() {
+        Some(version) if version == u64::from(PROTOCOL_VERSION) => Ok(()),
+        Some(version) => Err(CoorError::Version(format!(
+            "broker protocol {version} differs from CLI protocol {PROTOCOL_VERSION}"
+        ))),
+        None => Err(CoorError::Version(
+            "the broker response has no valid protocol version".into(),
+        )),
+    }
+}
+
+pub fn compatible_health(endpoint: &Endpoint) -> Result<Value, CoorError> {
+    let value = health(endpoint)?;
+    if value["ok"].as_bool() != Some(true) || value["service"].as_str() != Some("coor") {
+        return Err(CoorError::Version(
+            "the health response does not identify a healthy coor broker".into(),
+        ));
+    }
+    let supports_client = value["protocols"].as_array().is_some_and(|versions| {
+        versions
+            .iter()
+            .any(|version| version.as_u64() == Some(u64::from(PROTOCOL_VERSION)))
+    });
+    if !supports_client {
+        check_protocol(&value["protocol"])?;
+    }
+    Ok(value)
+}
 
 /// The largest answer body that the client reads.
 const MAX_ANSWER_BYTES: u64 = 8 * 1024 * 1024;
@@ -112,15 +145,10 @@ impl Client {
 
     /// Post one message. The broker answers with the stored message.
     pub fn post_message(&self, to: &str, body: &str, nonce: &str) -> Result<Value, CoorError> {
-        let url = self.endpoint.http_url(&self.channel, "messages");
-        let payload = json!({"to": to, "kind": "msg", "body": body, "nonce": nonce}).to_string();
-        let answer = self
-            .agent
-            .post(&url)
-            .header("Authorization", self.token.authorization())
-            .header("Content-Type", "application/json")
-            .send(payload.as_str());
-        self.finish(answer)
+        self.post_json(
+            "messages",
+            &json!({"to": to, "kind": "msg", "body": body, "nonce": nonce}),
+        )
     }
 
     /// POST a JSON body to a route of the channel (a lease take, a heartbeat, a token issue or revoke).
@@ -128,6 +156,7 @@ impl Client {
         let answer = self
             .agent
             .post(self.endpoint.http_url(&self.channel, tail))
+            .header(PROTOCOL_HEADER, PROTOCOL_VERSION.to_string())
             .header("Authorization", self.token.authorization())
             .header("Content-Type", "application/json")
             .send(payload.to_string().as_str());
@@ -139,6 +168,7 @@ impl Client {
         let answer = self
             .agent
             .get(self.endpoint.http_url(&self.channel, tail))
+            .header(PROTOCOL_HEADER, PROTOCOL_VERSION.to_string())
             .header("Authorization", self.token.authorization())
             .call();
         self.finish(answer)
@@ -149,6 +179,7 @@ impl Client {
         let answer = self
             .agent
             .delete(self.endpoint.http_url(&self.channel, tail))
+            .header(PROTOCOL_HEADER, PROTOCOL_VERSION.to_string())
             .header("Authorization", self.token.authorization())
             .call();
         self.finish(answer)
@@ -163,6 +194,7 @@ impl Client {
         let answer = self
             .agent
             .get(&url)
+            .header(PROTOCOL_HEADER, PROTOCOL_VERSION.to_string())
             .header("Authorization", self.token.authorization())
             .call();
         parse_page(&self.finish(answer)?)
@@ -209,9 +241,15 @@ pub fn refusal(status: u16, body: &str, token: &Token) -> CoorError {
             .and_then(Value::as_str)
             .map(|text| token.scrub(text))
     };
+    let code = field("code").unwrap_or_else(|| "unknown".into());
+    if status == 400 && code == "unsupported_protocol" {
+        return CoorError::Version(format!(
+            "the broker does not support CLI protocol {PROTOCOL_VERSION}"
+        ));
+    }
     CoorError::Refused {
         status,
-        code: field("code").unwrap_or_else(|| "unknown".into()),
+        code,
         message: field("message").unwrap_or_else(|| "no error text in the answer".into()),
     }
 }

@@ -24,6 +24,7 @@ pub mod next_args;
 pub mod pick;
 pub mod pick_issue;
 pub mod pick_rules;
+mod secret_permissions;
 pub mod send;
 pub mod settings;
 pub mod skill;
@@ -31,6 +32,7 @@ pub mod skill_guard;
 pub mod stream;
 pub mod token;
 pub mod token_args;
+pub mod who;
 
 /// The wire protocol version that this CLI speaks (docs/protocol.md).
 pub const PROTOCOL_VERSION: u32 = 1;

@@ -37,12 +37,22 @@ test("a channel admin can manage tokens in its channel only", async (t) => {
   assert.equal((await listTokens(mf, team.token)).status, 401);
   assert.equal((await replay(mf, "", { ...other, token: outside.token })).status, 200);
 
-  const audit = logs().split("\n").filter((line) => line.startsWith("coor: audit "))
+  const audit = logs()
+    .split("\n")
+    .filter((line) => line.startsWith("coor: audit "))
     .map((line) => JSON.parse(line.slice("coor: audit ".length)));
   const actor = `team-admin (token ${team.token_id})`;
-  assert.ok(audit.some((row) => row.who === actor && row.what === "token_issue" && row.target.includes(worker.token_id)));
-  assert.ok(audit.some((row) => row.who === actor && row.what === "token_revoke" && row.target.includes(worker.token_id)));
-  for (const [what, ids] of [["token_issue", [worker.token_id]], ["token_revoke", [worker.token_id]], ["kill_switch", killed.body.revoked]]) {
+  assert.ok(
+    audit.some((row) => row.who === actor && row.what === "token_issue" && row.target.includes(worker.token_id)),
+  );
+  assert.ok(
+    audit.some((row) => row.who === actor && row.what === "token_revoke" && row.target.includes(worker.token_id)),
+  );
+  for (const [what, ids] of [
+    ["token_issue", [worker.token_id]],
+    ["token_revoke", [worker.token_id]],
+    ["kill_switch", killed.body.revoked],
+  ]) {
     const row = audit.find((row) => row.who === actor && row.what === what);
     assert.equal(row?.channel, "neotech/camcraft");
     assert.deepEqual(row?.token_ids, ids);

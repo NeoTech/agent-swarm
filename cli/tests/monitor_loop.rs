@@ -369,3 +369,28 @@ fn an_error_frame_with_a_final_code_ends_the_monitor() {
     );
     assert_eq!(running.out.text(), "");
 }
+
+#[test]
+fn an_incompatible_subscription_stops_before_delivery() {
+    let broker = Broker::start();
+    let home = broker.home("m5-worker-2");
+    broker
+        .state
+        .raw_frames
+        .lock()
+        .unwrap()
+        .push(json!({"op": "subscribed", "protocol": 2}).to_string());
+    let mut opts = options(1);
+    opts.from = Some(0);
+    broker.push("a1", "all", "do not deliver");
+    let running = start(&home, None, opts);
+    assert!(matches!(
+        running.result().unwrap_err(),
+        CoorError::Version(_)
+    ));
+    assert!(running.out.text().is_empty());
+    assert_eq!(
+        std::fs::read_to_string(home.join("cursor-neotech.camcraft")).unwrap(),
+        "0\n"
+    );
+}

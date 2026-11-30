@@ -28,8 +28,12 @@ scripts/lint.sh                    # formatters, Clippy, ESLint, cargo-deny, mar
 
 `scripts/lint.sh` needs `npm ci` in `worker/` and `cargo install --locked
 cargo-deny` and `cargo install --locked cargo-audit`. The dependency
-[update policy](docs/dependencies.md) gives the audit steps. The lint
+[update policy](docs/dependencies.md) gives the audit steps. See
+[broker performance](docs/performance.md) to run the full local load test. The lint
 decisions are in `docs/decisions/32-linters.md`.
+
+Build a release CLI with `cargo build --release --locked -p coor`. See the
+[release guide](docs/release.md) for release steps and upgrades.
 
 ## Use the CLI
 
@@ -50,8 +54,9 @@ groups = ["worker"]
 ```
 
 Write the token only into `~/.coor/credentials`, as the line `token = "..."`.
-Then run `chmod 600 ~/.coor/credentials`. `coor` refuses a credentials file
-that other users can read.
+On Unix, run `chmod 600 ~/.coor/credentials`. On Windows, use
+`%USERPROFILE%\.coor\credentials` and run `coor doctor --fix-permissions`.
+`coor` checks access before it reads the file.
 
 ```bash
 coor send --to group:worker "main is green"   # exit 0 = the broker stored it
@@ -59,6 +64,10 @@ coor monitor                                   # one JSON line for each message
 coor monitor --once                            # exit after the first new message
 coor monitor --channel example/one --channel example/two
 ```
+
+Run `coor who` to show the open streams in one channel. Use `coor who --json`
+for JSON output. Each row shows the agent, role, connection time, last
+heartbeat time, number of streams for the agent, and status.
 
 Run `coor doctor` to check the settings, credentials, broker, protocol
 and token role. See [doctor exit codes](docs/doctor.md) for use in scripts.
@@ -125,4 +134,6 @@ What `coor` needs (network, platforms, toolchain, accounts, files, limits) is in
 `docs/requirements.md`. The wire format is in `docs/protocol.md`. The
 [data policy](docs/data.md) describes storage and channel deletion. The
 permissions model (roles, channel scope, audit lines) is in
-`docs/permissions.md`. Decisions are in `docs/decisions/`.
+`docs/permissions.md`. Review security changes against the
+[threat model](docs/decisions/19-threat-model.md). See the other
+[decision records](docs/decisions/).

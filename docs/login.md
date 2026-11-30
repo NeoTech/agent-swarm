@@ -37,5 +37,5 @@ The previous token stays valid until expiry or revocation.
    `Content-Type: application/json` and the body `{"login":"on"}`.
    Use `{"login":"off"}` on the same route to stop new exchanges.
 
-See the [login protocol](protocol.md#15-github-device-login) for the routes
+See the [login protocol](protocol.md#17-github-device-login) for the routes
 and limits.

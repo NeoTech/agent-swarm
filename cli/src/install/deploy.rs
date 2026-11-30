@@ -156,7 +156,8 @@ pub fn deploy(
 ) -> Result<(), CoorError> {
     let bundle_dir = Path::new(&args.bundle);
     let modules = bundle::read(bundle_dir)?;
-    bundle_version::check(bundle_dir, CLI_VERSION, args.force, diag)?;
+    let built = bundle_version::check(bundle_dir, CLI_VERSION, args.force, diag)?;
+    let worker_version = built.as_deref().unwrap_or(CLI_VERSION);
     let before = check_before(api, target, args.force)?;
     // The account must have a workers.dev subdomain. This is read before a
     // call changes the account, so a first install is not left half done.
@@ -167,7 +168,7 @@ pub fn deploy(
     let admin = admin_secret(home, &target.script, live, args.force, diag)?;
     let deployed_at = clock::utc_now();
     let metadata = bundle::metadata(&Record {
-        version: CLI_VERSION,
+        version: worker_version,
         deployed_at: &deployed_at,
         previous_version_id: before.active_version_id.as_deref(),
         admin_secret_new: admin.created && live,
@@ -178,7 +179,7 @@ pub fn deploy(
     cf_calls::upload(api, target, &boundary, &form)?;
     cf_calls::put_secret(api, target, admin::ADMIN_SECRET_NAME, &admin.secret)?;
     cf_calls::enable_subdomain(api, target)?;
-    say(out, &format!("deployed: the Worker {} with the version {CLI_VERSION} ({} modules) to the account '{account_name}' at {deployed_at}", target.script, modules.len()))?;
+    say(out, &format!("deployed: the Worker {} with the version {worker_version} ({} modules) to the account '{account_name}' at {deployed_at}", target.script, modules.len()))?;
     match &before.active_version_id {
         Some(id) => say(
             out,

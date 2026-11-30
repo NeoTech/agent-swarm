@@ -1,6 +1,6 @@
 // Channel login policy, attempt limit and token issuance with Durable Object SQLite (Cloudflare storage docs).
 
-import { audit } from "./audit.js";
+import type { AuditLog } from "./audit.js";
 import { parseChannelName } from "./channel.js";
 import { githubLogin, record } from "./github_login.js";
 import { errorResponse, refusalResponse } from "./protocol.js";
@@ -11,6 +11,7 @@ export class LoginDesk {
   constructor(
     private readonly sql: SqlStorage,
     private readonly tokens: TokenTable,
+    private readonly audit: AuditLog,
   ) {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS login_policy (id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL, minute INTEGER NOT NULL, attempts INTEGER NOT NULL)",
@@ -28,7 +29,23 @@ export class LoginDesk {
     return Response.json({ login });
   }
 
-  handle(path: string, value: unknown, now: number): Response {
+  /** Answers a login route of the channel object, or gives `undefined` for a different route. */
+  async serve(path: string, request: Request, storage: DurableObjectStorage): Promise<Response | undefined> {
+    if (!["/login/status", "/login/admit", "/login/issue"].includes(path)) return undefined;
+    const value: unknown = path === "/login/issue" ? await request.json() : null;
+    // The token row and its audit entry commit together. The log line follows the commit.
+    const answer = storage.transactionSync(() => this.handle(path, value, Date.now()));
+    if (answer.auditLine !== undefined) console.log(answer.auditLine);
+    return answer.response;
+  }
+
+  /** Runs in the storage transaction of the caller. The caller logs `auditLine` after the commit. */
+  handle(path: string, value: unknown, now: number): { response: Response; auditLine?: string } {
+    const response = this.answer(path, value, now);
+    return response instanceof Response ? { response } : response;
+  }
+
+  private answer(path: string, value: unknown, now: number): Response | { response: Response; auditLine: string } {
     const policy = this.sql.exec("SELECT enabled, minute, attempts FROM login_policy WHERE id = 1").toArray()[0];
     if (policy?.["enabled"] !== 1) return errorResponse(403, "login_disabled", "GitHub login is off for this channel");
     if (path === "/login/status") return new Response(null, { status: 204 });
@@ -101,7 +118,10 @@ export class LoginDesk {
       return errorResponse(409, "agent_conflict", "this agent name is already in use");
     const issued = this.tokens.issue(id, hash, { agent, role, limits: defaultLimits(role), ttl_days: 30 }, actor, now);
     if (!issued.ok) return refusalResponse(issued.refusal);
-    audit(actor, "token_login", `token ${id} (${role}) for ${agent}`, permission, now, { channel, token_ids: [id] });
-    return Response.json(issued.value, { status: 201 });
+    const auditLine = this.audit.record(actor, "token_login", `token ${id} (${role}) for ${agent}`, permission, now, {
+      channel,
+      token_ids: [id],
+    });
+    return { response: Response.json(issued.value, { status: 201 }), auditLine };
   }
 }

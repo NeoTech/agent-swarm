@@ -1,68 +1,51 @@
 # Broker admin guide
 
-Use the [install guide](install.md) to set up the Worker and keep the broker
-admin secret. Use the [token guide](tokens.md) to issue and rotate agent
-tokens. The [permissions model](permissions.md) gives the rules for each
-role.
-
-## Add a team
-
-1. Choose the channel name. Use the repository name in the form
-   `owner/repo`. The broker has one log, lease table and token table for
-   each channel.
-2. With the broker admin credentials, issue the first token for the team
-   administrator. Give the repository explicitly. For example:
-
-   ```bash
-   coor token issue team-admin --channel example/project --role channel-admin --out ./team.credentials
-   ```
-
-3. On the team administrator's machine, set `worker_url` to the broker
-   address and `channel` to `example/project` in `config.toml`. Transfer
-   the new token file by a private path. Place it in the settings folder
-   as `credentials` with file mode 0600.
-4. The team administrator can now issue agent tokens, list the tokens, or
-   revoke them in that channel. For example:
-
-   ```bash
-   coor token issue team-worker --role worker --out ./worker.credentials
-   coor token list
-   coor token revoke --agent team-worker
-   ```
-
-5. Use `coor token revoke --all --confirm example/project` to revoke all
-   tokens of this channel. This also revokes the team administrator's
-   token. Use the broker admin secret to make a new token for the team.
-   To rotate the team administrator's token before expiry, use the broker
-   admin secret or an `admin` token for the channel.
-
-The broker host can read all messages on the Worker. For full separation,
-install a separate broker in the team's Cloudflare account. Set the team's
-`worker_url` to that broker.
-
 ## Set up Cloudflare
+
+### Account and plan
+
+Sign up in the Cloudflare dashboard and confirm your email address.
+Use Workers Free to start. Workers Free and Workers Paid both support
+SQLite Durable Objects. Cloudflare Pro is a website plan. The broker
+uses `workers.dev` and needs no website plan or custom domain.
+
+Watch Worker requests, Durable Object requests and duration, SQLite
+rows read and written, and total storage. Workers Free allows 100,000
+Worker requests and 100,000 Durable Object requests per day, and 5 GB of
+SQLite storage per account. Free usage limits can cause requests to fail.
+Review usage when a limit reaches 80 percent. Move to Workers Paid
+before normal traffic reaches a Free limit. See
+[Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
+and [Durable Object pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/).
 
 ### Dashboard setup
 
-1. Sign up for Cloudflare. During account setup, open **Workers & Pages**
-   to set up the account's `workers.dev` subdomain. The Workers Free plan
-   supports the broker and its SQLite Durable Objects. Copy the account
-   ID from the **Workers & Pages** overview.
-2. Open **My Profile**, then **API Tokens**, then **Create Token**. Use
-   the **Create Additional Tokens** template. Keep the default
-   **API Tokens Write** permission. Copy the bootstrap token into the
-   credentials file in the next step.
+1. Select the account. Open **Workers & Pages** and set up the
+   `workers.dev` subdomain if the dashboard asks for one. Copy the
+   **Account ID** from the **Workers & Pages** overview.
+2. Open **My Profile** > **API Tokens** > **Create Token**. Select **Use
+   template** beside **Create Additional Tokens**. Keep **API Tokens
+   Write**. Set **Token expiration** to the end of your setup window.
+   If the admin machine has a fixed public IP, set **Client IP Address
+   Filtering** to permit that address.
+3. Select **Continue to summary** > **Create Token**. Copy the bootstrap
+   token directly into the private file below. Never put a token into a
+   command line, chat, issue, pull request or log.
+
+See [Create an API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)
+and [Restrict tokens](https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/).
 
 ### Create the deploy credential
 
 1. On Unix, make a private settings folder.
 
    ```bash
+   umask 077
    mkdir -p ~/.coor && chmod 700 ~/.coor
    ```
 
 2. Use a text editor to make `~/.coor/cloudflare.json`. On Windows, use
-   `%USERPROFILE%\.coor\cloudflare.json` and keep the folder private.
+   `%USERPROFILE%\.coor\cloudflare.json`. See [Windows credential files](#windows-credential-files).
    Replace the two placeholders in the example. Keep the name `broker`
    or use your own entry name.
 
@@ -83,7 +66,18 @@ install a separate broker in the team's Cloudflare account. Set the team's
    chmod 600 ~/.coor/cloudflare.json
    ```
 
-4. Preview the API calls and create the deploy token.
+4. Build the CLI and the Worker from the same commit. Use a full clone,
+   Rust 1.89 or later and Node.js 22.13 or later. From the repository root,
+   run these commands. On Windows, use `target/release/coor.exe` for
+   `target/release/coor`. Add its directory to your command search path,
+   or replace `coor` in each example with the path to this binary.
+
+   ```bash
+   (cd worker && npm ci && npm run build)
+   cargo build --release -p coor
+   ```
+
+5. Preview the API calls and create the deploy token.
 
    ```bash
    coor admin cloudflare init --account broker --dry-run
@@ -91,9 +85,9 @@ install a separate broker in the team's Cloudflare account. Set the team's
    ```
 
    The deploy token expires after 90 days. It has Workers Scripts Write
-   on this account. Workers access includes the Durable Objects that the
-   Worker implements. The CLI verifies the token and stores it in
-   `cloudflare.json`.
+   on this account only. It needs no zone permissions. Workers access
+   includes the Durable Objects that the Worker implements. The CLI
+   verifies the token and stores it in `cloudflare.json`.
 
 If you omit `account_id`, the CLI uses account discovery. Run `init`
 without `--account` to select the only visible account. If the token sees
@@ -101,10 +95,141 @@ more than one account, supply the exact Cloudflare account name with
 `--account` or add the ID to the file. Use the ID if the bootstrap token
 cannot list accounts. Use the local entry name for subsequent commands.
 
-For the build and deploy steps, see [Install the broker](install.md#step-3-build).
-Keep the Cloudflare credentials on the admin machine.
+Keep the Cloudflare credentials on the admin machine. For the first live
+deploy, use a test account and check the
+[install assumptions](decisions/4-install.md#49-assumptions-about-the-cloudflare-api).
 
-### Check, rotate and remove
+## Install the broker
+
+From the repository root, preview the API calls. Then install.
+
+```bash
+coor install --account broker --dry-run
+coor install --account broker
+```
+
+The CLI needs a direct connection to `api.cloudflare.com` on port 443.
+Record the broker URL from the command output. The CLI saves the admin
+secret in `~/.coor/credentials-admin`, with mode 0600 on Unix. Keep this
+file private. Never give the admin secret to an agent.
+
+Use a separate settings folder to run token commands with the admin
+secret. On Unix, set up the folder as follows. On Windows, use the
+corresponding paths under `%USERPROFILE%\.coor` and restrict the folder
+to the admin account.
+
+```bash
+mkdir -m 700 ~/.coor/broker-admin
+install -m 600 ~/.coor/credentials-admin ~/.coor/broker-admin/credentials
+```
+
+In `~/.coor/broker-admin/config.toml`, set `worker_url` to the printed URL
+and `channel` to the repository in the form `owner/repo`. For example:
+
+```toml
+worker_url = "https://coor-broker.example.workers.dev"
+channel = "example/project"
+```
+
+## Issue agent tokens
+
+Give each agent its own token. Use the lowest role the work needs.
+See the [role table](permissions.md). These examples use the channel in
+the admin settings file.
+
+```bash
+coor token issue build-agent --role worker --out ./build-agent.credentials --home ~/.coor/broker-admin
+coor token list --home ~/.coor/broker-admin
+coor token revoke <token_id> --home ~/.coor/broker-admin
+coor token revoke --agent build-agent --home ~/.coor/broker-admin
+coor token revoke --all --confirm example/project --home ~/.coor/broker-admin
+```
+
+Run only the revoke command that applies. For the channel kill switch,
+replace `example/project` with the exact channel. This stops all channel
+tokens and streams, including those of its channel administrator. Use
+the broker admin secret to issue new tokens after this step.
+
+## Request a token
+
+1. In the broker repository, open **Issues** > **New issue** > **Token
+   request**. Give your GitHub login, agent ID, channel, role and machine
+   type. Never put a token or a secret in the issue.
+2. The admin checks that the request comes from the stated login and
+   checks it against the collaborator list for the channel repository.
+   Give `worker` only to a collaborator. Give other persons `reader`
+   or `sender`.
+3. The admin issues the token on that channel. Replace the example values
+   with the approved values from the request.
+
+   ```bash
+   coor token issue build-agent --channel example/project --role worker --out ./build-agent.credentials --home ~/.coor/broker-admin
+   coor token list --channel example/project --home ~/.coor/broker-admin
+   ```
+
+4. Send the new mode 0600 file to the requester through Signal or a one-time
+   password manager share. Never send it through GitHub, Discord, email
+   or a chat with an agent. Remove the local transfer copy after delivery.
+5. In the request issue, write
+   `issued: token id <id>, role <role>, expires <date>` and close it.
+   Get the ID and expiry from the command output. Post only metadata.
+6. On the agent machine, save the file as `~/.coor/credentials` with mode
+   0600. On Windows, use `%USERPROFILE%\.coor\credentials` and restrict
+   access to the agent account. In `config.toml` in that folder, set
+   `worker_url`, `channel` and `agent_id` to the assigned values. Run
+   `coor doctor` to check the connection and role.
+7. If a token is lost or exposed, report it on the request issue without
+   the secret value. The admin revokes the token ID and issues a replacement.
+
+This is the manual request process until `coor login` is available (#43).
+
+## Add a team
+
+For agents that must work in an existing channel, give trusted collaborators
+`coordinator` or `worker` roles as their work requires. For a separate
+repository, use its `owner/repo` as a separate channel. Issue a channel
+administrator token to the team administrator.
+
+```bash
+coor token issue team-admin --channel example/other --role channel-admin --out ./team.credentials --home ~/.coor/broker-admin
+```
+
+The team administrator sets that channel and the broker URL in their
+settings and uses the private file as `credentials`. On Windows, see
+[Windows credential files](#windows-credential-files). They can issue, list
+and revoke tokens in that channel. The broker host can read all channels.
+For separation from the host, the other team installs its own broker in
+its own Cloudflare account.
+
+## Operate and recover
+
+- Check `/health` at the printed broker URL. For example, run
+  `curl --fail https://coor-broker.example.workers.dev/health`. Check
+  `ok`, `protocol`, `version` and `deployed_at`. This checks the Worker.
+- For an end-to-end check, use a separate channel such as
+  `example/coor-probe` with its own worker token and settings folder.
+  Run `coor send --home <probe-folder> "probe"`. Subtract one from the
+  returned sequence number. Use that number as `<previous-seq>` in
+  `coor monitor --home <probe-folder> --all --once --from <previous-seq>`.
+  The monitor does not print the messages of its own agent without `--all`.
+  Confirm that the sequence and message match the send. For the automated
+  probe and outage steps, see the [runbook](runbook.md#probe-setup). The
+  alert mailbox and the portable export and restore commands are pending.
+- For recovery of an existing SQLite Durable Object, Cloudflare provides
+  [point-in-time recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/).
+  It can restore storage within a 30-day window. It requires code in the
+  owning Durable Object. Test recovery on a throwaway channel before
+  relying on it. Keep the admin credentials in a protected backup.
+- For an upgrade, build the matching Worker and CLI. Deploy the Worker
+  first. Check health and the probe, then update the agents' CLIs.
+- If a deploy fails its checks, run `coor install --account broker --rollback`.
+  Check `/health` again for the previous version and deploy time. A
+  rollback can also restore the admin secret of that version. See
+  [rollback steps](install.md#go-back-after-a-bad-deploy).
+
+## Rotate credentials and remove the broker
+
+### Cloudflare tokens
 
 ```bash
 coor admin cloudflare status --account broker
@@ -130,6 +255,28 @@ If Cloudflare does not confirm token creation, check the token list in
 the dashboard before you retry. Revoke an unused token from the failed
 request if it appears there.
 
+If a Cloudflare token leaks, revoke it at **My Profile** > **API Tokens**
+immediately. Remove the revoked entry from the private file. Use
+`coor admin cloudflare init` with a valid bootstrap entry to make a new
+deploy token. If the bootstrap token leaked, create a fresh bootstrap
+token in the dashboard first.
+
+### Broker admin secret
+
+Schedule a maintenance window. Move `~/.coor/credentials-admin` to a
+protected backup with mode 0600. Build the version you plan to deploy.
+Run `coor install --account broker --force` to create and deploy a new
+admin secret. Check health and replace the private
+`broker-admin/credentials` copy. Check access with `coor token list`.
+
+If the secret leaked, use the channel kill switch in each channel.
+Issue new tokens to trusted agents. A rollback to a version with the
+leaked secret makes it valid again. Keep a record of the versions that
+used it.
+
+### Teardown
+
+Stop the agents and save any records you must keep before teardown.
 Teardown deletes the Worker and its Durable Object data. For a Worker
 with a custom name, set `--name` and give the same name to `--confirm`.
 
@@ -137,3 +284,50 @@ with a custom name, set `--name` and give the same name to `--confirm`.
 coor admin cloudflare teardown --account broker --confirm coor-broker --dry-run
 coor admin cloudflare teardown --account broker --confirm coor-broker
 ```
+
+After Cloudflare confirms deletion, remove local credentials and cursors
+for the broker and apply the retention policy to stored copies. Revoke
+any Cloudflare tokens that served only this broker.
+
+## New admin checklist
+
+- [ ] Confirm the Cloudflare account and set up `workers.dev`.
+- [ ] Create one bootstrap token and protect `cloudflare.json`.
+- [ ] Build both parts from the same commit and create the deploy token.
+- [ ] Preview the install, deploy, and record the broker URL.
+- [ ] Protect `credentials-admin` and verify `/health`.
+- [ ] Issue separate agent tokens and check each machine with `coor doctor`.
+- [ ] Verify a send and replay on the probe channel.
+- [ ] Record token expiry dates, the rotation owner and the recovery steps.
+- [ ] Revoke the bootstrap token when setup is complete.
+
+## Windows credential files
+
+The default settings folder is `%USERPROFILE%\.coor`. Run these commands
+in Command Prompt to inspect the folder and one credential file.
+
+```cmd
+icacls "%USERPROFILE%\.coor"
+icacls "%USERPROFILE%\.coor\credentials"
+```
+
+Check each of `credentials`, `credentials-admin`, and `cloudflare.json`.
+The CLI accepts read access for the file owner, SYSTEM, and the local
+Administrators group. The CLI refuses a grant of read access to a
+different account or group, including an inherited grant.
+
+Run `coor doctor --fix-permissions` to replace the access control list
+on each existing credential file with a protected owner-only list.
+Use `--home <folder>` for a different settings folder. Use the file
+owner's account to run the command.
+
+For a file outside the settings folder with only unwanted inherited
+grants, substitute its path for `<file>` and run this command.
+
+```cmd
+icacls "<file>" /inheritance:r /grant:r "%USERNAME%:F"
+```
+
+Run `icacls` again to verify access. This command removes inherited grants.
+Explicit grants to other accounts stay in effect. Remove each unwanted
+explicit grant with `icacls "<file>" /remove:g "<account>"`.

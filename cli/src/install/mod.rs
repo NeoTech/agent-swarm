@@ -108,11 +108,12 @@ fn dry_run(
     )?;
     if !args.rollback {
         let modules = bundle::read(Path::new(&args.bundle))?;
-        bundle_version::check(Path::new(&args.bundle), CLI_VERSION, args.force, diag)?;
+        let built = bundle_version::check(Path::new(&args.bundle), CLI_VERSION, args.force, diag)?;
+        let worker_version = built.as_deref().unwrap_or(CLI_VERSION);
         say(
             out,
             &format!(
-                "would upload {} modules from {} as the Worker {} with the version {CLI_VERSION}",
+                "would upload {} modules from {} as the Worker {} with the version {worker_version}",
                 modules.len(),
                 args.bundle,
                 target.script

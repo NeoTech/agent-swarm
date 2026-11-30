@@ -10,7 +10,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use common::cloudflare_wire::{read_request, Recorded};
-use common::install::{fake_token, find_leak, set_mode, temp_dir};
+#[cfg(unix)]
+use common::install::set_mode;
+use common::install::{fake_token, find_leak, temp_dir};
 use common::run::{coor_command, finish, Run};
 use serde_json::{json, Value};
 
@@ -201,8 +203,7 @@ impl Mock {
 
     fn write(&self, entries: &Value) {
         let path = self.home.join("cloudflare.json");
-        std::fs::write(&path, entries.to_string()).unwrap();
-        set_mode(&path, 0o600);
+        common::run::write_secret_fixture(&path, &entries.to_string(), 0o600);
     }
 
     fn entries(&self) -> Value {

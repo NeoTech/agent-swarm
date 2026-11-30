@@ -14,7 +14,8 @@
     "build": "node scripts/version.mjs && tsc -p tsconfig.json",
     "typecheck": "node scripts/version.mjs && tsc -p tsconfig.json --noEmit",
     "test": "node scripts/version.mjs && tsc -p tsconfig.json && node --test \"test/*.test.mjs\"",
-    "test:e2e": "cargo build --manifest-path ../Cargo.toml -p coor && node -e \"process.env.COOR_E2E='required'; require('node:child_process').execSync('npm test', { stdio: 'inherit', env: process.env })\""
+    "test:e2e": "cargo build --manifest-path ../Cargo.toml -p coor && node -e \"process.env.COOR_E2E='required'; require('node:child_process').execSync('npm test', { stdio: 'inherit', env: process.env })\"",
+    "test:load": "npm run build && node scripts/load.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20260730.1",

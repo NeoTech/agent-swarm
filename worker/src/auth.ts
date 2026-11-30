@@ -19,6 +19,13 @@ export interface AuthEnv {
   COOR_ADMIN_SECRET?: string;
 }
 
+/** Reject a configured admin secret in caller text before it reaches a log. */
+export function containsAdminSecret(secret: string | undefined, ...values: (string | null | undefined)[]): boolean {
+  return (
+    secret !== undefined && secret.length >= MIN_ADMIN_SECRET_LEN && values.some((value) => value?.includes(secret))
+  );
+}
+
 function hex(bytes: Uint8Array): string {
   let out = "";
   for (const byte of bytes) out += byte.toString(16).padStart(2, "0");
