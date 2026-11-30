@@ -191,7 +191,8 @@ export class WorkflowDesk {
         hold: s.manual ?? { hold: facts.holds.length > 0, issues: facts.holds },
       });
     if (i.op === "rules" || i.op === "priority") {
-      if (!permits(c.role, "admin")) return fail("forbidden", "only an admin can change rules or priority", 403);
+      // A channel-admin manages tokens only (docs/permissions.md). It must not lift a merge hold.
+      if (c.role !== "admin") return fail("forbidden", "only an admin can change rules or priority", 403);
       if (i.op === "rules") {
         for (const key of ["review_limit", "host_limit", "agent_limit"] as const)
           if (i[key] !== undefined) s.rules[key] = i[key];

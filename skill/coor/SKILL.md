@@ -235,8 +235,9 @@ coor queue review list
   override a class with a recorded reason. Agents cannot assert priority.
 - A coordinator can set a hold during a pending post-merge run:
   `coor queue merge hold --hold true --reason <text>`. A manual hold needs
-  an admin `fix-hold` override for any merge. A manual clear takes
-  precedence over automatic holds. Clear it only after the required check.
+  an admin `fix-hold` override for any merge. A manual clear restores the
+  automatic holds. It cannot bypass an open `main is red` issue. Clear it
+  only after the required check.
 - Changed heads, bases, closed PRs and current change requests void merge
   entries. Enqueue a new reviewed head only after the repository allows it.
   A queue entry grants no approval. The broker never posts or merges.

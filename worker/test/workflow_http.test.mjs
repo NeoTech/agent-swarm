@@ -208,6 +208,10 @@ test("HTTP merge queue enforces holds, admin priority and one merge for each bas
     reason: "repair release",
   };
   assert.equal((await f.call(priority)).status, 403);
+  // A channel-admin manages tokens only. It cannot lift a hold or change queue limits.
+  assert.equal((await f.call(priority, "team-admin", "channel-admin")).status, 403);
+  const rules = { op: "rules", kind: "review", review_limit: 32, reason: "capacity" };
+  assert.equal((await f.call(rules, "team-admin", "channel-admin")).status, 403);
   assert.equal((await f.call({ op: "next", kind: "merge", base: "main" })).status, 409);
   good(await f.call(priority, "admin", "admin"));
   const chosen = good(await f.call({ op: "next", kind: "merge", base: "main" }, "merger"));

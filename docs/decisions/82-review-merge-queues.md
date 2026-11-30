@@ -89,6 +89,9 @@ cache for merge admission, or make a merge from inside the broker.
 
 ## PR review corrections
 
+Status: proposed - waits for the maintainer. The clear rule below differs
+from the accepted default "the manual setting wins" in issue #82.
+
 Choose a clear that restores automatic holds. A permanent manual clear can
 hide a later failure on main. Drop the permanent bypass.
 
