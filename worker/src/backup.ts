@@ -119,10 +119,16 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
       const fields = ["op", "key", "kind", "holder", "lease_id", "modules", "expires_at", "overlap"];
       if (lease["pr"] !== undefined) fields.push("pr");
       if (lease["lane"] !== undefined) fields.push("lane");
+      // Lease events from #82 also carry the take time and the hard limit.
+      if (lease["taken_at"] !== undefined) fields.push("taken_at");
+      if (lease["hard_limit"] !== undefined) fields.push("hard_limit");
       exact(lease, fields);
+      const time = (field: unknown): boolean => Number.isFinite(Date.parse(text(field)));
       if (
         !/^[A-Za-z0-9_-]{1,100}$/.test(text(lease["lease_id"])) ||
-        !Number.isFinite(Date.parse(text(lease["expires_at"])))
+        !time(lease["expires_at"]) ||
+        (lease["taken_at"] !== undefined && !time(lease["taken_at"])) ||
+        (lease["hard_limit"] !== undefined && lease["hard_limit"] !== null && !time(lease["hard_limit"]))
       )
         return bad();
       const overlap = lease["overlap"];
