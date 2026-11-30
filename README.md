@@ -40,6 +40,10 @@ Build a release CLI with `cargo build --release --locked -p coor`. See the
 For Cloudflare setup, token rotation and teardown, see the
 [admin guide](docs/admin-guide.md).
 
+If a channel admin enables GitHub sign-in, run
+`coor login --channel example/repo` to get a token. See the
+[sign-in guide](docs/login.md) for setup and refresh.
+
 Write `~/.coor/config.toml`:
 
 ```toml

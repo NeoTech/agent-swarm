@@ -49,7 +49,7 @@ impl fmt::Debug for Token {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct CredentialsFile {
     token: Option<String>,
     admin_secret: Option<String>,
@@ -93,6 +93,88 @@ fn read(home: &Path) -> Result<(PathBuf, CredentialsFile), CoorError> {
     // The parser error can quote the file, so it is dropped here.
     let parsed: CredentialsFile = toml::from_str(&text).map_err(|_| invalid(&path, "token"))?;
     Ok((path, parsed))
+}
+
+/// Replace just the credential for this channel. A lock serializes CLI writers.
+pub(crate) fn store_channel(
+    home: &Path,
+    channel: &Channel,
+    token: &Token,
+) -> Result<(), CoorError> {
+    use crate::cursor::create_private_dir;
+    use crate::install::secret_file::replace_private;
+    use std::fmt::Write as _;
+
+    create_private_dir(home)?;
+    let path = home.join(CREDENTIALS_FILE);
+    let failed = |err: std::io::Error| {
+        CoorError::Io(format!(
+            "cannot lock credentials in {}: {}",
+            home.display(),
+            err.kind()
+        ))
+    };
+    let lock = std::fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(home.join("credentials.lock"))
+        .map_err(failed)?;
+    lock.lock().map_err(failed)?;
+    let mut file = match std::fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() => read(home)?.1,
+        Ok(_) => {
+            return Err(CoorError::Config(
+                "credentials must be a regular file".into(),
+            ))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => CredentialsFile::default(),
+        Err(err) => {
+            return Err(CoorError::Io(format!(
+                "cannot inspect credentials: {}",
+                err.kind()
+            )))
+        }
+    };
+    let mut keys = HashSet::new();
+    for (name, value) in &file.tokens {
+        let key = Channel::parse(name)
+            .map_err(|_| invalid(&path, "tokens"))?
+            .key();
+        if !keys.insert(key) || Token::new(value).is_none() {
+            return Err(invalid(&path, "tokens"));
+        }
+    }
+    let key = channel.key();
+    file.tokens
+        .retain(|name, _| !name.eq_ignore_ascii_case(&key));
+    file.tokens.insert(key, token.0.clone());
+
+    // A validated visible ASCII string has the same quoted form in TOML and JSON.
+    let mut text = String::new();
+    let mut append = |key: &str, value: &str| -> Result<(), CoorError> {
+        if Token::new(value).is_none() {
+            return Err(invalid(&path, "token"));
+        }
+        writeln!(text, "{key} = {value:?}")
+            .map_err(|_| CoorError::Io("cannot format credentials".into()))
+    };
+    for (key, value) in [("token", file.token), ("admin_secret", file.admin_secret)] {
+        if let Some(value) = value {
+            append(key, &value)?;
+        }
+    }
+    text.push_str("[tokens]\n");
+    for (key, value) in file.tokens {
+        writeln!(text, "{key:?} = {value:?}")
+            .map_err(|_| CoorError::Io("cannot format credentials".into()))?;
+    }
+    if text.len() as u64 > MAX_FILE_BYTES {
+        return Err(CoorError::Config(
+            "updated credentials file is too large".into(),
+        ));
+    }
+    replace_private(&path, &text)
 }
 
 fn invalid(path: &Path, key: &str) -> CoorError {
@@ -174,6 +256,44 @@ fn agent_token(path: &Path, file: &CredentialsFile, channel: &Channel) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_login_replaces_one_channel_and_keeps_other_credentials_private() {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).unwrap();
+        let suffix: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        let home = std::env::temp_dir().join(format!("coor-login-credentials-{suffix}"));
+        let path = home.join(CREDENTIALS_FILE);
+        let legacy = format!("legacy-{suffix}");
+        let admin = format!("admin-{suffix}");
+        let other = format!("other-{suffix}");
+        let value = format!("login-{suffix}");
+        let prior = format!("token = {legacy:?}\nadmin_secret = {admin:?}\n[tokens]\n\"Test/Other\" = {other:?}\n\"TEST/REPO\" = {legacy:?}\n");
+        crate::install::secret_file::write_new_private(&path, &prior).unwrap();
+
+        let channel = Channel::parse("test/repo").unwrap();
+        let token = Token::new(&value).unwrap();
+        store_channel(&home, &channel, &token).unwrap();
+        assert_eq!(load_channel(&home, &channel).unwrap(), token);
+        assert_eq!(load(&home).unwrap(), Token::new(&legacy).unwrap());
+        assert_eq!(
+            load_admin(&home, &channel).unwrap(),
+            Token::new(&admin).unwrap()
+        );
+        assert_eq!(
+            load_channel(&home, &Channel::parse("test/other").unwrap()).unwrap(),
+            Token::new(&other).unwrap()
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 
     #[test]
     fn token_is_never_shown() {

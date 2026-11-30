@@ -127,7 +127,7 @@ impl Cursor {
     }
 }
 
-fn create_private_dir(dir: &Path) -> Result<(), CoorError> {
+pub(crate) fn create_private_dir(dir: &Path) -> Result<(), CoorError> {
     if dir.is_dir() {
         return Ok(());
     }

@@ -158,6 +158,7 @@ The broker writes one audit line to its log for each of these operations:
 | Forced release | `forced_release` | `lease <key> of <holder>` |
 | Token issue | `token_issue` | `token <token id> (<role>) for <agent>` |
 | Token revoke (one token, or each token of an agent) | `token_revoke` | `token <token id>: <n> revoked`, or `each token of <agent>: <n> revoked` |
+| GitHub login token issue | `token_login` | `token <token id> (<role>) for <agent>` |
 | Kill switch | `kill_switch` | `each token of the channel: <n> revoked` |
 | Role change | a `token_revoke` line and a `token_issue` line | (section 4) |
 

@@ -7,6 +7,7 @@ import {
   type Action,
   type Caller,
   HASH_RE,
+  LOGIN_AGENT,
   TOKEN_ID_RE,
   decodeCredential,
   parseIssueBody,
@@ -32,6 +33,7 @@ const ACTIONS: Record<string, Action> = {
   "/lease/heartbeat": "lease",
   "/lease/list": "read",
   "/audit": "audit",
+  "/login/config": "admin",
   "/tokens/issue": "admin",
   "/tokens/list": "admin",
   "/tokens/revoke": "admin",
@@ -151,6 +153,8 @@ export class Gate {
         return bad();
       const checked = parseIssueBody(JSON.stringify(input));
       if (!checked.ok) return bad();
+      if (LOGIN_AGENT.test(checked.value.agent))
+        return done(errorResponse(400, "bad_request", "this agent name is reserved for GitHub login"));
       if (
         caller.role === "channel-admin" &&
         (checked.value.role === "admin" || checked.value.role === "channel-admin")

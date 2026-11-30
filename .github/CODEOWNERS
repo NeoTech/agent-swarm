@@ -1,0 +1,10 @@
+# Assign security-sensitive paths using GitHub CODEOWNERS syntax.
+# https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+/.github/ @NeoTech
+/worker/src/auth* @NeoTech
+/worker/src/token* @NeoTech
+/cli/src/token* @NeoTech
+/cli/src/credentials.rs @NeoTech
+/docs/protocol.md @NeoTech
+/docs/permissions.md @NeoTech
+/SECURITY.md @NeoTech

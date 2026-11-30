@@ -9,6 +9,7 @@ import { type GitHubMirror, githubParts } from "./github_mirror.js";
 import type { GitHubEvent } from "./github_webhook.js";
 import type { Env } from "./index.js";
 import { type DeskAnswer, LeaseDesk } from "./lease_desk.js";
+import { LoginDesk } from "./login_desk.js";
 import { MessageLog } from "./log.js";
 import { presence } from "./presence.js";
 import { parseNextBody } from "./next_rules.js";
@@ -38,6 +39,7 @@ export class Channel implements DurableObject {
   private readonly gate: Gate;
   private readonly cache: GitHubCache | undefined;
   private readonly mirror: GitHubMirror | undefined;
+  private readonly login: LoginDesk;
 
   constructor(
     private readonly state: DurableObjectState,
@@ -50,7 +52,9 @@ export class Channel implements DurableObject {
     this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit, undefined, (message) =>
       this.mirror?.change(message),
     );
-    this.gate = new Gate(new TokenTable(state.storage), this.audit);
+    const tokens = new TokenTable(state.storage);
+    this.gate = new Gate(tokens, this.audit);
+    this.login = new LoginDesk(state.storage.sql, tokens, this.audit);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -65,6 +69,8 @@ export class Channel implements DurableObject {
         await this.scheduleAlarm();
         return new Response(null, { status: 204 });
       }
+      const login = await this.login.serve(url.pathname, request, this.state.storage);
+      if (login !== undefined) return login;
       if (url.pathname === "/health" && request.method === "GET") {
         const header = request.headers.get(AUTH_HEADER);
         if (header !== null) {
@@ -85,6 +91,7 @@ export class Channel implements DurableObject {
       if (this.mirror !== undefined) this.state.waitUntil(this.scheduleAlarm());
       if (url.pathname === "/github/issues" && request.method === "GET" && this.cache !== undefined)
         return this.cache.openIssues();
+      if (url.pathname === "/login/config") return this.login.configure(command);
       if (action === "audit" && request.method === "GET") return this.audit.read();
       if (action === "admin") {
         const result = this.state.storage.transactionSync(() => this.gate.desk(url.pathname, command, caller, now));
@@ -93,23 +100,17 @@ export class Channel implements DurableObject {
           this.closeStreams(result.closeAll ? null : new Set(result.closeTokens), "token revoked");
         return result.response;
       }
-      if (url.pathname === "/send" && request.method === "POST") {
-        return await this.send(command, caller, now);
-      }
+      if (url.pathname === "/send" && request.method === "POST") return await this.send(command, caller, now);
       if (url.pathname === "/identity" && request.method === "GET") {
         return Response.json({ role: caller.role }, { headers: { "Cache-Control": "no-store" } });
       }
-      if (url.pathname === "/presence" && request.method === "GET") {
-        return presence(this.state.getWebSockets(), now);
-      }
+      if (url.pathname === "/presence" && request.method === "GET") return presence(this.state.getWebSockets(), now);
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
         if (!query.ok) return refusalResponse(query.refusal);
         return Response.json(this.log.replay(query.value.after, query.value.limit, now));
       }
-      if (url.pathname === "/stream" && request.method === "GET") {
-        return this.openStream(request, caller, now);
-      }
+      if (url.pathname === "/stream" && request.method === "GET") return this.openStream(request, caller, now);
       if (url.pathname.startsWith("/lease/") && request.method === "POST") {
         return await this.lease(url.pathname, command, caller, now);
       }

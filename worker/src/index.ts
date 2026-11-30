@@ -7,6 +7,8 @@ import { parseChannel } from "./channel.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { type GitHubEnv, githubRepo, webhook } from "./github_webhook.js";
 import { parseHeartbeatBody, parseKeyPath, parseReleaseQuery, parseTakeBody } from "./lease_rules.js";
+import { type LoginEnv } from "./github_login.js";
+import { loginRoute } from "./login_routes.js";
 import { parseNextBody } from "./next_rules.js";
 import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, errorResponse, refusalResponse } from "./protocol.js";
 import { type Credential, holdsToken } from "./token_rules.js";
@@ -16,7 +18,7 @@ import { parseReplayQuery, parseSendBody } from "./validate.js";
 export { Channel } from "./channel_object.js";
 
 /** COOR_DEV_AUTH and COOR_ADMIN_SECRET are in worker/src/auth.ts. */
-export interface Env extends AuthEnv, GitHubEnv {
+export interface Env extends AuthEnv, GitHubEnv, LoginEnv {
   CHANNEL: DurableObjectNamespace;
   /** The time of the install, set by `coor install` (docs/install.md). It is not a secret. */
   COOR_DEPLOYED_AT?: string;
@@ -146,13 +148,28 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if (holdsToken(channel.display) || containsAdminSecret(env.COOR_ADMIN_SECRET, channel.display, channel.key))
     return errorResponse(400, "bad_channel", "the channel name holds a token");
   const resource = parts[2] ?? "";
-  const caller = await readCredential(request, env, url.hostname, resource === "tokens");
+  const stub = env.CHANNEL.get(env.CHANNEL.idFromName(channel.key));
+  if (resource === "login" && parts.length === 3) return loginRoute(request, url, env, stub, channel.key);
+  const loginConfig = resource === "login" && parts.length === 4 && parts[3] === "config";
+  const caller = await readCredential(request, env, url.hostname, resource === "tokens" || loginConfig);
   if (!caller.ok) return refusalResponse(caller.refusal);
   const credential = caller.value;
-  if (resource === "health" && parts.length === 3) {
-    return health(request, url, env, () => env.CHANNEL.get(env.CHANNEL.idFromName(channel.key)), credential);
+  if (loginConfig) {
+    if (request.method !== "PUT") return errorResponse(405, "method_not_allowed", "the login config route takes PUT");
+    if (url.search !== "") return errorResponse(400, "bad_request", "the login config route takes no query");
+    const text = await readJsonText(request, 1024);
+    if (!text.ok) return refusalResponse(text.refusal);
+    let value: unknown;
+    try {
+      value = JSON.parse(text.value);
+    } catch {
+      return errorResponse(400, "bad_request", "the request body must be JSON");
+    }
+    return command(stub, "/login/config", credential, value);
   }
-  const stub = env.CHANNEL.get(env.CHANNEL.idFromName(channel.key));
+  if (resource === "health" && parts.length === 3) {
+    return health(request, url, env, () => stub, credential);
+  }
   if (resource === "github" && parts.length === 4 && parts[3] === "issues" && channel.key === githubRepo(env)) {
     if (request.method !== "GET") return errorResponse(405, "method_not_allowed", "this route needs GET");
     if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
