@@ -29,11 +29,13 @@ try {
     $expected = $checks[0].Substring(0, 64)
     $download = Join-Path $stage $asset
     if ((Get-FileHash $download -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected) { throw 'Checksum check failed' }
-    if (Get-Command gh -ErrorAction SilentlyContinue) {
+    $ghAttest = $false
+    if (Get-Command gh -ErrorAction SilentlyContinue) { & gh attestation --help *> $null; $ghAttest = ($LASTEXITCODE -eq 0) }
+    if ($ghAttest) {
         & gh attestation verify $download --repo $repository --signer-workflow "$repository/.github/workflows/release.yml"
         if ($LASTEXITCODE -ne 0) { throw 'Attestation check failed' }
     } else {
-        [Console]::Error.WriteLine('Note: gh is absent. Only the SHA-256 checksum was checked.')
+        [Console]::Error.WriteLine('Note: gh is absent or older than 2.49 (no gh attestation). Only the SHA-256 checksum was checked.')
     }
     if ($Kind -eq 'worker') {
         $members = @(& tar -tzf $download)

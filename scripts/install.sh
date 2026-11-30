@@ -66,11 +66,13 @@ else
     actual=$(shasum -a 256 "$stage/$asset")
   fi
   [ "${actual%% *}" = "$expected" ] || { echo 'Checksum check failed.' >&2; exit 1; }
-  if command -v gh >/dev/null 2>&1; then
+  # gh 2.49 added `gh attestation`; an older gh (Ubuntu 24.04 ships 2.46) counts as absent (issue: install fails with
+  # 'unknown command "attestation" for "gh"').
+  if command -v gh >/dev/null 2>&1 && gh attestation --help >/dev/null 2>&1; then
     gh attestation verify "$stage/$asset" --repo "$repository" \
       --signer-workflow "$repository/.github/workflows/release.yml"
   else
-    echo 'Note: gh is absent. Only the SHA-256 checksum was checked.' >&2
+    echo 'Note: gh is absent or older than 2.49 (no gh attestation). Only the SHA-256 checksum was checked.' >&2
   fi
   binary="$stage/$asset"
 fi
