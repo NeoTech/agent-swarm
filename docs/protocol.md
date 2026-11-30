@@ -949,7 +949,8 @@ heartbeat expiry and 90 minute hard limit. Merges have a ten minute hard
 limit. The existing HTTP and stream heartbeats renew queue leases. They
 cannot revive an expired lease or pass its hard limit.
 
-The list response has `entries`, `rules` and the effective `hold`. The
+The list response has `mode`, `entries`, `rules` and the effective `hold`.
+`mode` is always `agent`: the broker does not check GitHub. The
 existing lease list also has `queue` with the stored queue state. Legacy
 leases now include ISO `taken_at` and `hard_limit` (null without a hard
 limit). Old channel review locks and new review reservations exclude each

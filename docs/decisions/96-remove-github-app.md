@@ -37,6 +37,7 @@ priority from PR bodies, and automatic removal after GitHub state changes.
 Do not replace the App with a personal token. Each agent already checks
 GitHub under the repository rules.
 
-Decision 8 is superseded. Decision 82 now records broker-only queues and
+Decisions 8 and 94 are superseded. The queue list keeps the `mode` field
+from decision 94 with the constant value `agent`. Decision 82 now records broker-only queues and
 agent checks. Existing integration rows in an old channel do not grant any
 permission or cause a GitHub request after this change.

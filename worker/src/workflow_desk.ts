@@ -168,6 +168,8 @@ export class WorkflowDesk {
     const mine = s.entries.find((e) => match(e) && e.agent === c.agent);
     if (i.op === "list")
       return ok({
+        // Kept from decision 94: the broker does only agent-mode checks (decision 96).
+        mode: "agent",
         entries: s.entries,
         rules: s.rules,
         hold: s.manual ?? { hold: false },
