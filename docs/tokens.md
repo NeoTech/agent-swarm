@@ -130,3 +130,15 @@ source. Each channel has a separate cursor and reconnect loop.
 `--from` sets the initial position in each selected channel. `--once`
 exits after the first line it prints and saves, across all channels.
 A refused channel stops and reports an error. The other channels continue.
+
+## Windows
+
+The default settings folder is `%USERPROFILE%\.coor`. In Command Prompt,
+run `icacls "%USERPROFILE%\.coor"` to check the folder. Run `icacls`
+with the path to `credentials` to check the file.
+
+`coor token issue --out <file>` creates the file with a protected
+owner-only access control list. If you copy the file to the settings
+folder, run `coor doctor --fix-permissions` there before you use it.
+See [Windows credential files](admin-guide.md#windows-credential-files)
+for the repair steps and the `icacls` command for inherited access.

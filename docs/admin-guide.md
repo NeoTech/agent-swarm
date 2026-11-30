@@ -20,7 +20,8 @@ role.
 3. On the team administrator's machine, set `worker_url` to the broker
    address and `channel` to `example/project` in `config.toml`. Transfer
    the new token file by a private path. Place it in the settings folder
-   as `credentials` with file mode 0600.
+   as `credentials`. On Unix, use file mode 0600. On Windows, see
+   [Windows credential files](#windows-credential-files).
 4. The team administrator can now issue agent tokens, list the tokens, or
    revoke them in that channel. For example:
 
@@ -62,7 +63,7 @@ install a separate broker in the team's Cloudflare account. Set the team's
    ```
 
 2. Use a text editor to make `~/.coor/cloudflare.json`. On Windows, use
-   `%USERPROFILE%\.coor\cloudflare.json` and keep the folder private.
+   `%USERPROFILE%\.coor\cloudflare.json`. See [Windows credential files](#windows-credential-files).
    Replace the two placeholders in the example. Keep the name `broker`
    or use your own entry name.
 
@@ -137,3 +138,34 @@ with a custom name, set `--name` and give the same name to `--confirm`.
 coor admin cloudflare teardown --account broker --confirm coor-broker --dry-run
 coor admin cloudflare teardown --account broker --confirm coor-broker
 ```
+
+## Windows credential files
+
+The default settings folder is `%USERPROFILE%\.coor`. Run these commands
+in Command Prompt to inspect the folder and one credential file.
+
+```cmd
+icacls "%USERPROFILE%\.coor"
+icacls "%USERPROFILE%\.coor\credentials"
+```
+
+Check each of `credentials`, `credentials-admin`, and `cloudflare.json`.
+The CLI accepts read access for the file owner, SYSTEM, and the local
+Administrators group. The CLI refuses a grant of read access to a
+different account or group, including an inherited grant.
+
+Run `coor doctor --fix-permissions` to replace the access control list
+on each existing credential file with a protected owner-only list.
+Use `--home <folder>` for a different settings folder. Use the file
+owner's account to run the command.
+
+For a file outside the settings folder with only unwanted inherited
+grants, substitute its path for `<file>` and run this command.
+
+```cmd
+icacls "<file>" /inheritance:r /grant:r "%USERNAME%:F"
+```
+
+Run `icacls` again to verify access. This command removes inherited grants.
+Explicit grants to other accounts stay in effect. Remove each unwanted
+explicit grant with `icacls "<file>" /remove:g "<account>"`.

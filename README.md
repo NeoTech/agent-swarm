@@ -47,8 +47,9 @@ groups = ["worker"]
 ```
 
 Write the token only into `~/.coor/credentials`, as the line `token = "..."`.
-Then run `chmod 600 ~/.coor/credentials`. `coor` refuses a credentials file
-that other users can read.
+On Unix, run `chmod 600 ~/.coor/credentials`. On Windows, use
+`%USERPROFILE%\.coor\credentials` and run `coor doctor --fix-permissions`.
+`coor` checks access before it reads the file.
 
 ```bash
 coor send --to group:worker "main is green"   # exit 0 = the broker stored it

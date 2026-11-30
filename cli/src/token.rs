@@ -15,14 +15,7 @@ use crate::token_args::{is_token_id, with_reason, RevokeTarget, TokenAction, Tok
 /// path that cannot be written must not cost a token. The file is new (an
 /// existing file is never replaced) and only the owner can read it.
 fn reserve(path: &Path) -> Result<std::fs::File, CoorError> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(path).map_err(|err| {
+    crate::secret_permissions::open_new_private(path).map_err(|err| {
         if err.kind() == std::io::ErrorKind::AlreadyExists {
             CoorError::Usage(format!(
                 "{} exists; --out needs a new file, so that no credentials file is replaced",
