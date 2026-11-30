@@ -1,6 +1,7 @@
 # Device code output
 
-Status: accepted. Implements the output requested in issue #74.
+Status: proposed - waits for the maintainer. Implements the output requested
+in issue #74.
 
 Print the GitHub device code on its own line with four spaces before it.
 Put one blank line before and after the code. Do not add punctuation to
