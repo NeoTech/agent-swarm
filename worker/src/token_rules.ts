@@ -13,7 +13,7 @@ export type Role = (typeof ROLES)[number];
  * `identify` (the identity route) tells the caller its own role, so each role
  * has it, also `channel-admin`.
  */
-export type Action = "identify" | "presence" | "read" | "send" | "lease" | "force_release" | "admin";
+export type Action = "identify" | "presence" | "read" | "send" | "lease" | "force_release" | "audit" | "admin";
 const NEEDS: Record<Action, (typeof AGENT_ROLES)[number]> = {
   identify: "reader",
   presence: "reader",
@@ -21,6 +21,7 @@ const NEEDS: Record<Action, (typeof AGENT_ROLES)[number]> = {
   send: "sender",
   lease: "worker",
   force_release: "coordinator",
+  audit: "coordinator",
   admin: "admin",
 };
 

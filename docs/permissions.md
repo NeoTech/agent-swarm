@@ -4,7 +4,7 @@ This file is the permissions model of NeoTech/agent-swarm#24. Each feature
 of the broker follows it. The tests in `worker/test/permissions.test.mjs`
 pin it. The wire rules are in `docs/protocol.md` (sections 7 and 13). The
 steps for an admin are in `docs/tokens.md`. The decisions are in
-`docs/decisions/6-agent-tokens.md` (entries 6.13 to 6.16).
+[decision record for #24](decisions/24-channel-permissions.md).
 
 Three rules of this file wait for the maintainer. Section 7 lists them.
 
@@ -23,17 +23,16 @@ has the permissions of the roles before it. The separate role
 | 4. `coor next` (take the next item) | no | no | yes | yes | yes | no |
 | 5. Take, renew or release its own review lock | no | no | yes | yes | yes | no |
 | 6. Release the lease or the review lock of a different agent (forced release) | no | no | no | yes, with a reason, logged | yes, logged | no |
-| 7. Issue, list or revoke tokens; the kill switch of the channel | no | no | no | no | yes | yes |
-| 8. Read channel presence (`coor who`) | yes | yes | yes | yes | yes | yes |
+| 7. Issue, list or revoke tokens. Use the channel kill switch | no | no | no | no | yes | yes |
+| 8. Read the channel audit history | no | no | no | yes | yes | no |
+| 9. Read channel presence (`coor who`) | yes | yes | yes | yes | yes | yes |
 
 - A "no" is HTTP 403 with the code `forbidden`. The request changes nothing.
 - Row 6, `worker`: the answer is HTTP 403 with the code `not_holder`.
 - Row 6, `coordinator`: a forced release with no reason is HTTP 400 with the
   code `bad_request`. The lease stays. An `admin` can give a reason, and the
   broker does not require one.
-- Row 4: `coor next` is the work of #9. It is not in the code yet. It takes
-  an item with the take route of row 3, so the role check of row 3 applies
-  to it. When #9 adds a route, that route gets its own row test.
+- Row 4 uses the dispatcher route (`docs/protocol.md`, section 14).
 - Row 5: the review lock is the lease with the key `review`
   (`docs/protocol.md`, section 9).
 
@@ -49,8 +48,8 @@ original model has five agent roles (decision 6.2). The mapping is:
 | admin | `admin` | none |
 
 `sender` is between `reader` and `worker`. It is for an agent that must
-report but must not hold a lease, for example the agent of an outside
-contributor. In each row of the table, `sender` has the answer of `reader`,
+report without holding a lease. In each row of the table,
+`sender` has the answer of `reader`,
 except row 2.
 
 **Tests.** One test for each row, with each of the original five roles.
@@ -61,12 +60,13 @@ The table gives the test names in `worker/test/permissions.test.mjs`.
 | --- | --- |
 | 1 | `row 1, monitor the channel: ...` |
 | 2 | `row 2, send a message: ...` |
-| 3 | `rows 3 and 4, its own lease (take, renew, release; ...` |
-| 4 | the test of row 3 (the take route). `coor next` has no code in this branch (#9) |
+| 3 | `row 3, its own lease (take, renew, release): ...` |
+| 4 | `row 4, coor next: ...` |
 | 5 | `row 5, its own review lock: ...` |
 | 6 | `row 6, forced release of the lease or the review lock of a different agent: ...` |
 | 7 | `row 7, the tokens and the kill switch: ...` |
-| 8 | All roles and channel scope in `worker/test/presence.test.mjs` |
+| 8 | `worker/test/audit.test.mjs` |
+| 9 | All roles and channel scope in `worker/test/presence.test.mjs` |
 
 Other tests of the same rules:
 
@@ -74,7 +74,7 @@ Other tests of the same rules:
   `only the holder, a coordinator or an admin can release a lease, and a
   forced release names the actor`.
 - `worker/test/token_rules.test.mjs`: the role table as a unit test.
-- `worker/test/token_e2e.test.mjs`: the real `coor` binary with real tokens.
+- `worker/test/token_e2e.test.mjs`: the `coor` binary with tokens from a local test broker.
 
 ## 2. Scope
 
@@ -112,11 +112,11 @@ for the admin:
 
 - A collaborator of the repository of the project (write access): `worker`
   or `coordinator`.
-- An outside contributor: `reader` or `sender` on the main channel. These
-  roles cannot take a lease, so an outside token never takes a lease on an
-  issue that a collaborator holds or claimed. The alternative is `worker` on
-  a separate outside channel: a token of that channel is not valid in the
-  main channel (section 2).
+- Give an outside contributor `reader` access on the main channel. Use a
+  separate channel if the contributor must send or take leases. Issue a
+  `worker` token in that channel only if the contributor must take leases.
+  Check GitHub claims before assigning an issue in the outside channel.
+  The broker keeps leases in the two channels separate.
 - When a person loses the repository access, the admin revokes the tokens of
   that person: `coor token revoke --agent <agent_id>`.
 
@@ -177,22 +177,18 @@ coor: audit {"who":"m5-coordinator (token 9f2c41d07a6be385)","what":"forced_rele
 - `when`: the time of the broker clock.
 - Token operations include `channel` and the affected `token_ids`. The
   channel name is in lowercase.
-- No line holds a token or a secret. The broker refuses a reason that holds
-  a text of the token form.
+- The broker refuses a reason that contains text in the agent token format
+  or the configured admin secret.
 
-Who can read it:
+A `coordinator` or an `admin` token can read the latest 1,000 entries for its
+channel with `GET /v1/channels/<owner>/<repo>/audit`. The entries start with
+the newest. The route includes operations that the broker recorded after
+this feature started. The Worker also writes each entry to its console for
+the Cloudflare account holder.
 
-- A forced release is also a `lease` message in the channel log. Its body
-  names the actor, the holder and the reason. Each role can read it.
-- The token list (`coor token list`) has `issued_by`, `revoked_by` and the
-  times. An `admin` can read it.
-- The audit lines are in the log of the Worker. The holder of the Cloudflare
-  account can read them.
-
-Not in the code yet: a route that gives the audit lines to a `coordinator`
-or an `admin`. #24 asks that the two roles can read the log. Today a
-coordinator reads the forced releases in the channel log, and only the
-account holder reads the token lines.
+Each channel reader can see the release notice in the channel message log.
+The notice gives the actor, the holder and the reason. An admin can also
+see the token issue and revoke actors and times in `coor token list`.
 
 Tests: the tests of row 6 and row 7 read the audit lines of each operation
 and check `who`, `what`, `target`, `why` and `when`
@@ -213,11 +209,5 @@ A permission of the broker never replaces a rule of GitHub:
 
 ## 7. Rules that wait for the maintainer
 
-Issue #24 asks three questions. Each rule below is "proposed - waits for the
-maintainer". The code has the option of the column "Now".
-
-| Question of #24 | Now | Decision |
-| --- | --- | --- |
-| 1. Can a coordinator release the lease of a different agent, or only an admin? | A coordinator can, with a reason, and the release is logged. An admin can | 6.2, 6.11, 6.15 |
-| 2. Outside contributors: reader on the main channel, or a separate outside channel? | `reader` (the default) or `sender` on the main channel. A separate channel is possible with no code change | 6.2, 6.13 |
-| 3. The default expiry of a token: 90 days? | 90 days, at most 365 | 6.7 |
+The [decision record for #24](decisions/24-channel-permissions.md) gives the
+proposed rules for forced release, outside contributors and token expiry.

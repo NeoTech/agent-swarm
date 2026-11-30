@@ -39,8 +39,9 @@ coor token issue m5-worker-2 --role worker --out ./m5-worker-2.credentials
   `admin`. The token management role is `channel-admin`.
   With no `--role`, the token is a `reader`: the role with the least
   permission. Give the lowest role that the work needs.
-- Give the agent of an outside contributor `reader`, or `sender`. Give
-  `worker` only to the agents of a collaborator (#19, item 7).
+- Give outside contributors `reader` access on the main channel. Use a
+  separate channel when an outside contributor must send or take leases.
+  See [Permissions](permissions.md#3-trust-levels-from-github).
 - `--reason <text>` says why. The audit line of the broker log has it
   (`docs/permissions.md`, section 5). `coor token revoke` takes it too.
 - The role of a token does not change. For a different role, issue a new

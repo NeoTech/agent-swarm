@@ -210,6 +210,12 @@ fn a_worker_build_of_a_different_version_is_refused_unless_forced() {
     let run = fx.install(&["--force"]);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert!(run.stderr.contains("--force deploys it"), "{}", run.stderr);
+    assert_eq!(
+        fx.cf
+            .with_script(WORKER, |s| s.var("COOR_VERSION"))
+            .as_deref(),
+        Some("0.0.1-dev.1+0000000")
+    );
     // A build folder from before this rule has no version.json.
     std::fs::remove_file(fx.bundle.join("version.json")).unwrap();
     let run = fx.install(&[]);

@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use crate::credentials::Token;
 use crate::cursor::{self, Cursor};
 use crate::error::{one_line, CoorError};
-use crate::http::Client;
+use crate::http::{self, Client};
 use crate::message::{self, Reader, Refusal};
 use crate::settings::Settings;
 use crate::stream::{Incoming, Stream};
@@ -155,6 +155,7 @@ impl Session<'_> {
     /// One connection: subscribe after the cursor, then read until the
     /// connection ends (`Err`) or the message limit is reached (`Ok`).
     fn connect_and_read(&mut self) -> Result<(), CoorError> {
+        http::compatible_health(&self.settings.endpoint)?;
         if self.cursor.get().is_none() {
             // First run for this channel: start at the newest message. The
             // old log is not news for a new reader. `--from 0` gives it.
@@ -217,6 +218,13 @@ impl Session<'_> {
         };
         if let Some(error) = value.get("error") {
             return Err(stream_error(error, self.token));
+        }
+        if value["op"] == "subscribed" {
+            // Older v1 brokers omit the field. Their health check still applies.
+            if let Some(protocol) = value.get("protocol") {
+                http::check_protocol(protocol)?;
+            }
+            return Ok(false);
         }
         let Some(seq) = message::seq_of(&value) else {
             if value.get("seq").is_some() {

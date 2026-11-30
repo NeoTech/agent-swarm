@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BUILD_VERSION } from "../dist/version.js";
 import { openStream, replay, send, startBroker } from "./support/broker.mjs";
 
 let mf;
@@ -90,7 +91,14 @@ test("replay from a sequence after a reconnect gives exactly the missed messages
 
   // WebSocket subscribe from the cursor: the backlog first, then the live messages.
   const second = await openStream(mf, { base, subscribe: cursor });
-  assert.deepEqual(second.frames[0], { op: "subscribed", after: 5, first_seq: 1, last_seq: 12 });
+  assert.deepEqual(second.frames[0], {
+    op: "subscribed",
+    protocol: 1,
+    version: BUILD_VERSION,
+    after: 5,
+    first_seq: 1,
+    last_seq: 12,
+  });
   await send(mf, { body: "live 13" }, { base });
   await second.until(() => second.messages().length === 8, "backlog and live");
   assert.deepEqual(
@@ -218,4 +226,15 @@ test("a subscribe with a backlog over the limit is refused, and replay then subs
   seen.push(...reader.messages().map((m) => m.seq));
   assert.deepEqual(seen, range(1, total));
   reader.close();
+});
+
+test("a request with an incompatible protocol stores no message", async () => {
+  const base = channel("protocol-conflict");
+  const res = await send(mf, { body: "do not store" }, { base, headers: { "Coor-Protocol": "2" } });
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).error.code, "unsupported_protocol");
+  assert.equal((await replay(mf, "", { base })).body.last_seq, 0);
+
+  const accepted = await send(mf, { body: "store this" }, { base, headers: { "Coor-Protocol": "1" } });
+  assert.equal(accepted.status, 201);
 });

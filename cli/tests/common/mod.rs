@@ -42,6 +42,7 @@ pub struct State {
     channel: &'static str,
     other_channels: Mutex<HashMap<&'static str, Arc<State>>>,
     pub health_protocol: AtomicU64,
+    pub health_version: Mutex<&'static str>,
     pub log: Mutex<Vec<Value>>,
     pub nonces: Mutex<HashMap<String, u64>>,
     /// The body of each POST, also of a retry.
@@ -109,6 +110,7 @@ impl Broker {
             token,
             channel,
             health_protocol: AtomicU64::new(1),
+            health_version: Mutex::new(coor::VERSION),
             first_kept: AtomicU64::new(1),
             ..State::default()
         });
@@ -310,6 +312,7 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
             200,
             &json!({
                 "ok": true, "service": "coor", "protocol": state.health_protocol.load(Ordering::SeqCst),
+                "version": *state.health_version.lock().unwrap(),
             }),
         );
     }

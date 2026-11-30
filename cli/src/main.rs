@@ -235,7 +235,10 @@ fn main() -> ExitCode {
         )),
         Ok(Command::Sub { name, args }) => match name {
             Subcommand::Who => finish(name, who::run(&args, &env).map(|text| show(&text))),
-            Subcommand::Doctor => finish(name, doctor::run(&args, &env).map(|text| show(&text))),
+            Subcommand::Doctor => finish(
+                name,
+                doctor::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
+            ),
             Subcommand::Monitor => finish(name, run_monitor(&args)),
             Subcommand::Send => finish(name, run_send(&args)),
             Subcommand::Lease => finish(name, run_lease(&args)),

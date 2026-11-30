@@ -25,7 +25,8 @@ version 1.
 | `GET /health` | readiness of a fixed probe object, with no token | 1 |
 | `GET /v1/channels/<owner>/<repo>/health` | readiness of a channel, with a read token | 1 |
 | `GET /v1/channels/<owner>/<repo>/identity` | role of the caller | 1 |
-| `GET /v1/channels/<owner>/<repo>/presence` | list open streams in the channel | 15 |
+| `GET /v1/channels/<owner>/<repo>/audit` | recent channel audit entries | 15 |
+| `GET /v1/channels/<owner>/<repo>/presence` | list open streams in the channel | 16 |
 | `POST /v1/channels/<owner>/<repo>/messages` | send one message | 4, 6 |
 | `GET /v1/channels/<owner>/<repo>/messages?after=<seq>&limit=<n>` | replay | 5 |
 | `GET /v1/channels/<owner>/<repo>/stream` | WebSocket upgrade | 5 |
@@ -176,7 +177,7 @@ Example:
     without `op` is a message envelope (section 4). A frame with `op` is a
     control frame.
   - The broker answers a good subscribe with
-    `{"op": "subscribed", "after": <seq>, "first_seq": <n>, "last_seq": <n>}`
+    `{"op": "subscribed", "protocol": 1, "version": "<build>", "after": <seq>, "first_seq": <n>, "last_seq": <n>}`
     before the first message. This frame has `gap` as the replay answer has.
   - The broker answers a bad frame with
     `{"op": "error", "error": {"code": "<code>", "message": "<text>"}}`. The
@@ -446,6 +447,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | HTTP | Code | Cause |
 | --- | --- | --- |
 | 400 | `bad_request` | malformed JSON, unknown or broker-only field, bad value, a text with the form of a token, a forced release by a coordinator with no reason |
+| 400 | `unsupported_protocol` | the channel route does not support the `Coor-Protocol` header value |
 | 400 | `bad_channel` | bad channel name |
 | 401 | `unauthorized` | no token, bad token, revoked token, expired token |
 | 403 | `forbidden` | the token role does not permit the request |
@@ -466,11 +468,20 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 
 ## 12. Versioning
 
-- The envelope field `v` and `/health` give the protocol version.
+- The envelope field `v`, `/health`, and the `subscribed` frame give the
+  protocol version. Health and the frame also give the Worker build version.
+- The CLI checks public health before a send or a monitor connection.
+  It stops with exit code 1 if the protocol is incompatible. The monitor
+  also checks the protocol in the subscription answer when present.
+- The CLI sends `Coor-Protocol: 1` on channel requests. The Worker checks
+  the header before it processes the request. A v1 client can omit it.
 - A change that an old reader can ignore (a new optional field, a new event
   name) keeps the version.
 - Each other change increments the version and adds a new path prefix
-  (`/v2/`). The broker serves the old prefix until the CLI releases move.
+  (`/v2/`). Keep the old prefix for one minor release. During that
+  release, keep the old protocol in the public health `protocol` field
+  for legacy CLIs. Advertise both protocol numbers in the optional
+  `protocols` array so newer CLIs can check for their protocol.
 
 ## 13. Tokens, roles and limits
 
@@ -500,9 +511,9 @@ role has the permissions of the roles before it.
 | Role | Permits |
 | --- | --- |
 | `reader` | replay and stream (`coor monitor`) |
-| `sender` | and send. The default for the agent of an outside contributor |
+| `sender` | and send |
 | `worker` | and take, release and heartbeat of leases (sections 7 and 8). `reader` can list the leases |
-| `coordinator` | and the release of a lease that a different agent holds, with a reason |
+| `coordinator` | and read the audit history or release a lease that a different agent holds, with a reason |
 | `admin` | and the token routes of the channel |
 | `channel-admin` | token routes only, in its channel |
 
@@ -721,7 +732,21 @@ caller counts it in `used`.
 - The clock of the computer is used only for the age of a claim comment on
   GitHub. It is never used for a lease.
 
-## 15. Channel presence
+## 15. Channel audit history
+
+Send `GET /v1/channels/<owner>/<repo>/audit` with a `coordinator` or `admin`
+Bearer token for the channel. The route accepts no query parameters. The
+HTTP 200 answer is an object with an `entries` array. It gives at most 1,000
+entries, newest first. The response sets `Cache-Control: no-store`.
+
+An entry contains `who`, `what`, `target`, `why` and `when`. Token
+operations also include `channel` and `token_ids`. See
+[Permissions](permissions.md#5-audit) for the fields and operation names.
+
+An expired, revoked or unknown token gets HTTP 401. A valid token with an
+insufficient role gets HTTP 403.
+
+## 16. Channel presence
 
 Send `GET /v1/channels/<owner>/<repo>/presence` with a Bearer token for
 that channel. Each token role can use this route. A missing token or a

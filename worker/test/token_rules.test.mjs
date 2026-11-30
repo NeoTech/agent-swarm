@@ -23,13 +23,13 @@ test("each role has only its actions", () => {
     reader: ["identify", "read"],
     sender: ["identify", "read", "send"],
     worker: ["identify", "read", "send", "lease"],
-    coordinator: ["identify", "read", "send", "lease", "force_release"],
-    admin: ["identify", "read", "send", "lease", "force_release", "admin"],
+    coordinator: ["identify", "read", "send", "lease", "force_release", "audit"],
+    admin: ["identify", "read", "send", "lease", "force_release", "audit", "admin"],
     "channel-admin": ["identify", "admin"],
   };
   assert.deepEqual(Object.keys(table), [...ROLES]);
   for (const role of ROLES) {
-    for (const action of ["identify", "read", "send", "lease", "force_release", "admin"]) {
+    for (const action of ["identify", "read", "send", "lease", "force_release", "audit", "admin"]) {
       assert.equal(permits(role, action), table[role].includes(action), `${role} ${action}`);
     }
   }
