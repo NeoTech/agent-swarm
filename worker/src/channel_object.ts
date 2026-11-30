@@ -1,5 +1,6 @@
 // coor channel Durable Object: one object for each channel holds the message log, the leases and the WebSocket readers (docs/protocol.md, sections 5 and 7 to 9); Cloudflare Durable Objects docs (SQLite storage, WebSocket Hibernation API, alarms), RFC 6455.
 
+import { AuditLog } from "./audit.js";
 import { type SocketState, internalLease, internalSend, leaseTimes, socketState } from "./commands.js";
 import { AUTH_HEADER } from "./forward.js";
 import { CLOSE_TOKEN_ENDED, Gate, actionOf } from "./gate.js";
@@ -16,6 +17,7 @@ import {
   MAX_REPLAY_LIMIT,
   MAX_STREAM_BACKLOG,
   RETENTION_MS,
+  PROTOCOL_VERSION,
   type Refusal,
   errorResponse,
   refusalResponse,
@@ -23,12 +25,14 @@ import {
 import { type Caller, permits } from "./token_rules.js";
 import { TokenTable } from "./token_table.js";
 import { parseClientFrame, parseReplayQuery } from "./validate.js";
+import { BUILD_VERSION } from "./version.js";
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : "unknown error";
 }
 
 export class Channel implements DurableObject {
+  private readonly audit: AuditLog;
   private readonly log: MessageLog;
   private readonly desk: LeaseDesk;
   private readonly gate: Gate;
@@ -40,16 +44,17 @@ export class Channel implements DurableObject {
     env: Env,
   ) {
     this.log = new MessageLog(state.storage);
+    this.audit = new AuditLog(state.storage);
     const repo = githubRepo(env);
     if (repo !== null && env.CHANNEL.idFromName(repo).toString() === state.id.toString()) {
       this.cache = new GitHubCache(state.storage);
       const app = appOptions(env);
       if (app !== null) this.mirror = new GitHubMirror(state.storage, new GitHubApi(repo, app), repo);
     }
-    this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), undefined, (message) =>
+    this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit, undefined, (message) =>
       this.mirror?.change(message),
     );
-    this.gate = new Gate(new TokenTable(state.storage));
+    this.gate = new Gate(new TokenTable(state.storage), this.audit);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -64,6 +69,14 @@ export class Channel implements DurableObject {
         await this.scheduleAlarm();
         return new Response(null, { status: 204 });
       }
+      if (url.pathname === "/health" && request.method === "GET") {
+        const header = request.headers.get(AUTH_HEADER);
+        if (header !== null) {
+          const admitted = this.gate.admit(header, "read", Date.now());
+          if (!admitted.ok) return refusalResponse(admitted.refusal);
+        }
+        return Response.json({ last_seq: this.log.lastSeq(), broker_time: new Date().toISOString() });
+      }
       const action = actionOf(url.pathname);
       if (action === undefined) return errorResponse(404, "not_found", "unknown route");
       const command: unknown = request.method === "POST" ? await request.json() : null;
@@ -76,8 +89,10 @@ export class Channel implements DurableObject {
       if (this.mirror !== undefined) this.state.waitUntil(this.scheduleAlarm());
       if (url.pathname === "/github/issues" && request.method === "GET" && this.cache !== undefined)
         return this.cache.openIssues();
+      if (action === "audit" && request.method === "GET") return this.audit.read();
       if (action === "admin") {
-        const result = this.gate.desk(url.pathname, command, caller, now);
+        const result = this.state.storage.transactionSync(() => this.gate.desk(url.pathname, command, caller, now));
+        if (result.auditLine !== undefined) console.log(result.auditLine);
         if (result.closeAll || result.closeTokens.length > 0)
           this.closeStreams(result.closeAll ? null : new Set(result.closeTokens), "token revoked");
         return result.response;
@@ -134,6 +149,7 @@ export class Channel implements DurableObject {
       answer = this.desk.list(command.channel, now);
     }
     if (answer === null) return errorResponse(500, "internal", "the broker could not complete the request");
+    if (answer.auditLine !== undefined) console.log(answer.auditLine);
     for (const message of answer.messages) this.broadcast(message, now);
     await this.scheduleAlarm();
     return Response.json(answer.body, { status: answer.status });
@@ -268,6 +284,8 @@ export class Channel implements DurableObject {
     }
     const subscribed: Record<string, unknown> = {
       op: "subscribed",
+      protocol: PROTOCOL_VERSION,
+      version: BUILD_VERSION,
       after,
       first_seq: head.first_seq,
       last_seq: head.last_seq,

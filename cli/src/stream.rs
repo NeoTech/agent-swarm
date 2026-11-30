@@ -139,6 +139,10 @@ impl Stream {
         })?;
         auth.set_sensitive(true);
         request.headers_mut().insert(AUTHORIZATION, auth);
+        let protocol = HeaderValue::from(crate::PROTOCOL_VERSION);
+        request
+            .headers_mut()
+            .insert(http::PROTOCOL_HEADER, protocol);
         if let Ok(agent) = HeaderValue::from_str(&http::user_agent()) {
             request.headers_mut().insert(USER_AGENT, agent);
         }

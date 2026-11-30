@@ -1,7 +1,8 @@
 // coor broker Worker entry: validates each request at the edge, then routes /v1/channels/<owner>/<repo>/... to one Durable Object for each channel; Cloudflare Workers and Durable Objects docs, NeoTech/agent-swarm#11 (Research 2/7).
 
-import { type AuthEnv, readCredential } from "./auth.js";
+import { type AuthEnv, containsAdminSecret, readCredential } from "./auth.js";
 import { readJsonText } from "./body.js";
+import { health, publicHealth } from "./health.js";
 import { parseChannel } from "./channel.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { type GitHubEnv, githubRepo, webhook } from "./github_webhook.js";
@@ -11,7 +12,6 @@ import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, errorResponse, refusalResponse } f
 import { type Credential, holdsToken } from "./token_rules.js";
 import { tokenRoutes } from "./token_routes.js";
 import { parseReplayQuery, parseSendBody } from "./validate.js";
-import { BUILD_COMMIT, BUILD_VERSION } from "./version.js";
 
 export { Channel } from "./channel_object.js";
 
@@ -23,26 +23,6 @@ export interface Env extends AuthEnv, GitHubEnv {
 }
 
 const CHANNEL_PREFIX = "/v1/channels/";
-
-/** The form of `COOR_DEPLOYED_AT`: an RFC 3339 UTC time with seconds. */
-const DEPLOYED_AT_FORM = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
-
-/**
- * The answer of `GET /health` (docs/protocol.md, section 1): the build of the
- * Worker and the time of the install. It has no secret and no binding text
- * other than the checked install time.
- */
-function health(env: Env): Response {
-  const deployedAt = env.COOR_DEPLOYED_AT;
-  return Response.json({
-    ok: true,
-    service: "coor",
-    protocol: PROTOCOL_VERSION,
-    version: BUILD_VERSION,
-    commit: BUILD_COMMIT,
-    deployed_at: typeof deployedAt === "string" && DEPLOYED_AT_FORM.test(deployedAt) ? deployedAt : null,
-  });
-}
 
 /** The one refusal for a client text with the form of a token (decision 6.10). The answer does not repeat the text. */
 function tokenInText(): Response {
@@ -86,6 +66,7 @@ async function leases(
   channel: string,
   credential: Credential,
   rest: string[],
+  adminSecret: string | undefined,
 ): Promise<Response> {
   const method = request.method;
   const wrongMethod = errorResponse(405, "method_not_allowed", "this route does not take this method");
@@ -108,7 +89,11 @@ async function leases(
     const input = parseTakeBody(text.value);
     if (!input.ok) return refusalResponse(input.refusal);
     // The key and the modules go into the `lease` message that each reader gets.
-    if (holdsToken(input.value.key, ...input.value.modules)) return tokenInText();
+    if (
+      holdsToken(input.value.key, ...input.value.modules) ||
+      containsAdminSecret(adminSecret, input.value.key, ...input.value.modules)
+    )
+      return tokenInText();
     return command(stub, "/lease/take", credential, { channel, ...input.value });
   }
   const key = parseKeyPath(rest.slice(1));
@@ -116,7 +101,7 @@ async function leases(
   if (method !== "DELETE") return wrongMethod;
   const reason = parseReleaseQuery(url.searchParams);
   if (!reason.ok) return refusalResponse(reason.refusal);
-  if (holdsToken(key.value)) return tokenInText();
+  if (holdsToken(key.value) || containsAdminSecret(adminSecret, key.value, reason.value)) return tokenInText();
   return command(stub, "/lease/release", credential, { channel, key: key.value, reason: reason.value });
 }
 
@@ -143,10 +128,14 @@ async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/v1/github/webhook") return webhook(request, env);
   if (url.pathname === "/health") {
-    return health(env);
+    return publicHealth(request, url, env);
   }
   if (!url.pathname.startsWith(CHANNEL_PREFIX)) {
     return errorResponse(404, "not_found", "unknown route");
+  }
+  const protocol = request.headers.get("Coor-Protocol");
+  if (protocol !== null && protocol !== String(PROTOCOL_VERSION)) {
+    return errorResponse(400, "unsupported_protocol", "the broker does not support the requested protocol");
   }
   const parts = url.pathname.slice(CHANNEL_PREFIX.length).split("/");
   const channel = parseChannel(parts[0] ?? "", parts[1] ?? "");
@@ -154,28 +143,32 @@ async function route(request: Request, env: Env): Promise<Response> {
     return errorResponse(400, "bad_channel", channel.error);
   }
   // The channel name is in each stored message.
-  if (holdsToken(channel.display)) return errorResponse(400, "bad_channel", "the channel name holds a token");
+  if (holdsToken(channel.display) || containsAdminSecret(env.COOR_ADMIN_SECRET, channel.display, channel.key))
+    return errorResponse(400, "bad_channel", "the channel name holds a token");
   const resource = parts[2] ?? "";
   const caller = await readCredential(request, env, url.hostname, resource === "tokens");
   if (!caller.ok) return refusalResponse(caller.refusal);
   const credential = caller.value;
+  if (resource === "health" && parts.length === 3) {
+    return health(request, url, env, () => env.CHANNEL.get(env.CHANNEL.idFromName(channel.key)), credential);
+  }
   const stub = env.CHANNEL.get(env.CHANNEL.idFromName(channel.key));
   if (resource === "github" && parts.length === 4 && parts[3] === "issues" && channel.key === githubRepo(env)) {
     if (request.method !== "GET") return errorResponse(405, "method_not_allowed", "this route needs GET");
     if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
     return stub.fetch(`${OBJECT_ORIGIN}/github/issues`, { headers: authHeader(credential) });
   }
-  if (resource === "identity" && parts.length === 3) {
+  if ((resource === "identity" || resource === "audit") && parts.length === 3) {
     if (request.method !== "GET")
       return errorResponse(405, "method_not_allowed", "this route does not take this method");
-    if (url.search !== "") return errorResponse(400, "bad_request", "the identity route takes no query parameter");
-    return stub.fetch(`${OBJECT_ORIGIN}/identity`, { headers: authHeader(credential) });
+    if (url.search !== "") return errorResponse(400, "bad_request", `the ${resource} route takes no query parameter`);
+    return stub.fetch(`${OBJECT_ORIGIN}/${resource}`, { headers: authHeader(credential) });
   }
   if (resource === "tokens") {
-    return tokenRoutes(request, url, stub, channel.key, credential, parts.slice(2));
+    return tokenRoutes(request, url, stub, channel.key, credential, parts.slice(2), env.COOR_ADMIN_SECRET);
   }
   if (resource === "leases" || (resource === "heartbeat" && parts.length === 3)) {
-    return leases(request, url, stub, channel.display, credential, parts.slice(2));
+    return leases(request, url, stub, channel.display, credential, parts.slice(2), env.COOR_ADMIN_SECRET);
   }
   if (resource === "next" && parts.length === 3) return next(request, url, stub, channel.display, credential);
   if (parts.length !== 3 || (resource !== "messages" && resource !== "stream")) {

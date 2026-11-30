@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { GitHubMirror } from "../dist/github_mirror.js";
 import { MessageLog } from "../dist/log.js";
+import { AuditLog } from "../dist/audit.js";
 import { LeaseDesk } from "../dist/lease_desk.js";
 import { BASE, release, replay, startBroker, take } from "./support/broker.mjs";
 import { storage } from "./support/sqlite.mjs";
@@ -154,8 +155,13 @@ test("a persisted outbox retries ambiguous writes, preserves claims during outag
     },
   };
   let mirror = new GitHubMirror(db, api, REPO);
-  const desk = new LeaseDesk(db, log, { ttlMs: 8_000_000, reviewLimitMs: 8_000_000 }, undefined, (event) =>
-    mirror.change(event),
+  const desk = new LeaseDesk(
+    db,
+    log,
+    { ttlMs: 8_000_000, reviewLimitMs: 8_000_000 },
+    new AuditLog(db),
+    undefined,
+    (event) => mirror.change(event),
   );
   const result = desk.take(REPO, "agent", { key: "issue:20", kind: "work", modules: [], pr: null }, now);
   assert.equal(result.status, 201);
@@ -205,7 +211,7 @@ test("a failed claim delays only its issue and an ended unstarted lease makes no
     },
   };
   const mirror = new GitHubMirror(db, api, REPO);
-  const desk = new LeaseDesk(db, log, { ttlMs: 60_000, reviewLimitMs: 60_000 }, undefined, (event) =>
+  const desk = new LeaseDesk(db, log, { ttlMs: 60_000, reviewLimitMs: 60_000 }, new AuditLog(db), undefined, (event) =>
     mirror.change(event),
   );
   for (const issue of [21, 22, 23]) {

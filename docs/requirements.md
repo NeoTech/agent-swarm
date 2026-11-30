@@ -74,7 +74,7 @@ it at this commit.
 | --- | --- |
 | macOS arm64 | The CLI is built and tested here by the maintainer's agents. |
 | Linux x86_64, Linux arm64 | The code has no platform-specific part except the file mode check (Unix). Not tested by an agent at this commit. |
-| Windows x86_64 | The code has a Windows branch for the file mode check (below). Not tested by an agent at this commit. |
+| Windows x86_64 | The code has a Windows branch for the access list check (below). The CI runs the tests on `windows-latest`. |
 
 The repository has no CI and no release build at this commit. No binary is
 published. A user builds `coor` from the source (section 3).
@@ -83,12 +83,15 @@ published. A user builds `coor` from the source (section 3).
 
 - Unix (`cfg(unix)`): `coor` reads `~/.coor/credentials` only if no group or
   other bit is set. A mode such as 0644 gives a configuration error with the
-  text `chmod 600`. The check is `mode & 0o077 != 0` (`cli/src/credentials.rs`).
-  `coor` does not set the mode of this file: the user does.
-- Windows (`cfg(not(unix))`): the check does nothing and always passes. The
-  code relies on the access rules of the user profile folder
-  (`%USERPROFILE%\.coor`) and does not read or change any access list.
-  A Windows user must make sure that no other user can read the file.
+  text `chmod 600`. The check is `mode & 0o077 != 0`
+  (`cli/src/secret_permissions.rs`). `coor` does not set the mode of this
+  file: the user does.
+- Windows (`cfg(windows)`): `coor` reads the access list of the open file.
+  It refuses the file if an entry gives read access to a user other than
+  the owner, SYSTEM or the local Administrators. A file that `coor` makes
+  gets a protected owner-only list before the first write.
+  `coor doctor --fix-permissions` sets that list on the credential files of
+  the settings folder (`cli/src/secret_permissions/windows.rs`).
 - The settings folder: on Unix, `coor` makes a new folder with mode 0700 and
   warns on stderr if an existing folder has a group or other bit
   (`cli/src/cursor.rs`). On Windows there is no check.
@@ -176,7 +179,7 @@ All files are under the settings folder. The folder is, in this order:
 | File | Content | Written by | Size | Mode |
 | --- | --- | --- | --- | --- |
 | `config.toml` | `worker_url`, `channel`, `agent_id`, `groups`. Unknown keys are refused. | The user | Not limited by the code | Not checked |
-| `credentials` | One line: `token = "..."` | The user | At most 16 KiB (16384 bytes) | Unix: no group or other bit (0600). Windows: not checked. |
+| `credentials` | One line: `token = "..."` | The user | At most 16 KiB (16384 bytes) | Unix: no group or other bit (0600). Windows: no read entry for other users. |
 | `cursor-<owner>.<repo>` | One decimal number: the last processed sequence number. The name is in lower case. | `coor monitor` | A few bytes | The default of the process (the umask on Unix) |
 | `cursor-<owner>.<repo>.lock` | An empty lock file. One monitor for each channel and folder: a second monitor is refused. | `coor monitor` | 0 bytes | The default of the process |
 | `cursor-<owner>.<repo>.tmp<pid>` | A temporary file of the cursor write. It replaces the cursor file by a rename, and is removed after a failed write. | `coor monitor` | A few bytes | The default of the process |

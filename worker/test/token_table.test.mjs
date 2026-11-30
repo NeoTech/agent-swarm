@@ -9,7 +9,13 @@ import { hashToken, mintToken } from "../dist/auth.js";
 import { prng, storage } from "./support/sqlite.mjs";
 
 const T0 = Date.UTC(2026, 10, 1);
-const input = (agent = "agent-a", role = "worker", extra = {}) => ({ agent, role, ttl_days: 90, limits: defaultLimits(role), ...extra });
+const input = (agent = "agent-a", role = "worker", extra = {}) => ({
+  agent,
+  role,
+  ttl_days: 90,
+  limits: defaultLimits(role),
+  ...extra,
+});
 
 async function issue(table, now, agent, role, extra) {
   const minted = await mintToken();
@@ -36,7 +42,13 @@ test("a good token passes; a wrong hash and an unknown id get the same answer", 
   const table = new TokenTable(storage());
   const t = await issue(table, T0, "agent-a", "sender");
   const good = table.check(t.id, t.hash, T0 + 1);
-  assert.deepEqual(good.value, { id: t.id, agent: "agent-a", role: "sender", expires: T0 + 90 * DAY_MS, limits: defaultLimits("sender") });
+  assert.deepEqual(good.value, {
+    id: t.id,
+    agent: "agent-a",
+    role: "sender",
+    expires: T0 + 90 * DAY_MS,
+    limits: defaultLimits("sender"),
+  });
   const other = await hashToken(`coor1.${t.id}.${randomBytes(32).toString("base64url")}`);
   const wrong = table.check(t.id, other, T0 + 1);
   const unknown = table.check("0000000000000000", t.hash, T0 + 1);
@@ -70,11 +82,21 @@ test("revocation: one token, each token of an agent, each token of the channel",
   assert.deepEqual(table.revoke({ agent: "no-such-agent" }, "x", T0 + 3), []);
   assert.deepEqual([live(a2), live(b1), live(c1)], [false, true, true]);
   assert.deepEqual(table.revoke({ all: true }, "admin secret", T0 + 4).sort(), [b1.id, c1.id].sort());
-  assert.deepEqual([a1, a2, b1, c1].map((t) => live(t)), [false, false, false, false]);
+  assert.deepEqual(
+    [a1, a2, b1, c1].map((t) => live(t)),
+    [false, false, false, false],
+  );
   const listed = table.list(T0 + 5);
-  assert.deepEqual(listed.map((t) => t.state), ["revoked", "revoked", "revoked", "revoked"]);
+  assert.deepEqual(
+    listed.map((t) => t.state),
+    ["revoked", "revoked", "revoked", "revoked"],
+  );
   assert.equal(listed.find((t) => t.token_id === a2.id).revoked_by, "agent-c (token x)");
-  assert.equal(listed.find((t) => t.token_id === a1.id).revoked_at, new Date(T0 + 1).toISOString(), "the first revoke time stays");
+  assert.equal(
+    listed.find((t) => t.token_id === a1.id).revoked_at,
+    new Date(T0 + 1).toISOString(),
+    "the first revoke time stays",
+  );
   // A new token of a revoked agent works: this is the rotation.
   const next = await issue(table, T0 + 6, "agent-a", "worker");
   assert.equal(live(next, T0 + 7), true);
@@ -110,7 +132,9 @@ test("a second token with a known id is refused and the first one stays", async 
 
 test("the message rate is a count in one minute of broker time", async () => {
   const table = new TokenTable(storage());
-  const t = await issue(table, T0, "agent-a", "sender", { limits: { ...defaultLimits("sender"), messages_per_minute: 3 } });
+  const t = await issue(table, T0, "agent-a", "sender", {
+    limits: { ...defaultLimits("sender"), messages_per_minute: 3 },
+  });
   for (let i = 0; i < 3; i++) {
     assert.equal(table.sendWait(t.id, 3, T0 + i), 0, `send ${i}`);
     table.countSend(t.id, T0 + i);
@@ -136,7 +160,10 @@ test("an ended token is deleted after 30 days, a live token is not", async () =>
   table.revoke({ token_id: gone.id }, "x", T0 + 1);
   assert.equal(table.list(T0 + KEEP_ENDED_MS).length, 3);
   const later = table.list(T0 + DAY_MS + KEEP_ENDED_MS + 2);
-  assert.deepEqual(later.map((t) => t.token_id), [kept.id]);
+  assert.deepEqual(
+    later.map((t) => t.token_id),
+    [kept.id],
+  );
   assert.equal(table.check(gone.id, gone.hash, T0 + DAY_MS + KEEP_ENDED_MS + 2).refusal.message, "bad token");
   assert.equal(table.check(short.id, short.hash, T0 + DAY_MS + KEEP_ENDED_MS + 2).ok, false);
 });

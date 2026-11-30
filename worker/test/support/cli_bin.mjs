@@ -14,7 +14,9 @@ if (!found && process.env.COOR_E2E === "required") {
 }
 if (!found) {
   // A skip must not look like a pass: the line is in the output of `npm test`, on stderr.
-  process.stderr.write(`\nWARNING: coor end-to-end tests are SKIPPED: ${missing}. "npm run test:e2e" builds it first.\n\n`);
+  process.stderr.write(
+    `\nWARNING: coor end-to-end tests are SKIPPED: ${missing}. "npm run test:e2e" builds it first.\n\n`,
+  );
 }
 
 /** The `skip` option of each end-to-end test: false, or the reason. */

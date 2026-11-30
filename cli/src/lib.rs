@@ -23,6 +23,7 @@ pub mod next_args;
 pub mod pick;
 pub mod pick_issue;
 pub mod pick_rules;
+mod secret_permissions;
 pub mod send;
 pub mod settings;
 pub mod skill;

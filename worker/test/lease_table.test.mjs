@@ -76,7 +76,10 @@ test("a late alarm cannot give a double lease: each call deletes the expired lea
   assert.deepEqual(late.leases, []);
   assert.equal(leases.release("issue:7", "agent-a", T0 + 16 * MIN).status, "not_holder");
   const live = leases.list(T0 + 16 * MIN).leases;
-  assert.deepEqual(live.map((row) => [row.key, row.holder]), [["issue:7", "agent-b"]]);
+  assert.deepEqual(
+    live.map((row) => [row.key, row.holder]),
+    [["issue:7", "agent-b"]],
+  );
 });
 
 test("only the holder renews: a heartbeat or a take of a different agent does not move the expiry", () => {
@@ -110,7 +113,11 @@ test("the review lock: one holder, one pull request, and a hard limit of 90 minu
   assert.equal(lock.lease.pr, 4410);
   assert.equal(lock.lease.hard_ms, T0 + 90 * MIN);
   assert.equal(leases.take(review("reviewer-2", 4411), T0 + MIN).status, "held", "never two reviews at one time");
-  assert.equal(leases.take(review("reviewer-1", 4411), T0 + MIN).status, "differs", "a different PR needs a release first");
+  assert.equal(
+    leases.take(review("reviewer-1", 4411), T0 + MIN).status,
+    "differs",
+    "a different PR needs a release first",
+  );
   assert.equal(leases.take(review("reviewer-1", 4410), T0 + MIN).status, "renewed");
   let now = T0;
   for (let minute = 5; minute < 90; minute += 5) {
@@ -138,7 +145,11 @@ test("module overlap is a warning between issue leases of different agents, not 
   const taken = leases.take(work("issue:3", "agent-b", ["crates/post/src/engine.rs", "crates/simulator"]), T0);
   assert.equal(taken.status, "taken");
   assert.deepEqual(keys(taken.overlap), ["issue:1"], "crates/simulator does not overlap crates/sim");
-  assert.deepEqual(leases.take(work("issue:4", "agent-a", ["crates"]), T0).overlap.map((row) => row.key), ["issue:3"], "no warning for the caller's own leases");
+  assert.deepEqual(
+    leases.take(work("issue:4", "agent-a", ["crates"]), T0).overlap.map((row) => row.key),
+    ["issue:3"],
+    "no warning for the caller's own leases",
+  );
   assert.deepEqual(leases.take(work("issue:5", "agent-d"), T0).overlap, [], "no modules, no warning");
 });
 
@@ -195,11 +206,19 @@ class Model {
     }
     const hard = request.kind === "review" ? now + REVIEW_LIMIT_MS : null;
     const overlap = [...this.leases.values()]
-      .filter((other) => other.holder !== request.holder && other.key.startsWith("issue:") && request.key.startsWith("issue:"))
+      .filter(
+        (other) =>
+          other.holder !== request.holder && other.key.startsWith("issue:") && request.key.startsWith("issue:"),
+      )
       .filter((other) => request.modules.some((mine) => other.modules.some((theirs) => pathsOverlap(mine, theirs))))
       .map((other) => other.key)
       .sort();
-    this.leases.set(request.key, { ...request, taken: now, hard, expires: Math.min(now + LEASE_TTL_MS, hard ?? Infinity) });
+    this.leases.set(request.key, {
+      ...request,
+      taken: now,
+      hard,
+      expires: Math.min(now + LEASE_TTL_MS, hard ?? Infinity),
+    });
     return { expired, status: "taken", overlap };
   }
   release(key, caller, now) {
@@ -219,8 +238,24 @@ class Model {
 }
 
 const AGENTS = ["agent-a", "agent-b", "agent-c", "agent-d"];
-const KEYS = ["issue:1", "issue:2", "issue:3", "issue:4", "review", "file:CHANGELOG.md", "file:.claude/PROCESS_VERSION"];
-const MODULES = ["crates", "crates/post", "crates/post/src", "crates/postfix", "crates/sim", "docs", "docs/protocol.md"];
+const KEYS = [
+  "issue:1",
+  "issue:2",
+  "issue:3",
+  "issue:4",
+  "review",
+  "file:CHANGELOG.md",
+  "file:.claude/PROCESS_VERSION",
+];
+const MODULES = [
+  "crates",
+  "crates/post",
+  "crates/post/src",
+  "crates/postfix",
+  "crates/sim",
+  "docs",
+  "docs/protocol.md",
+];
 
 function randomTake(random, pick) {
   const key = pick(KEYS);
@@ -293,10 +328,18 @@ test("property: random takes, releases, heartbeats and clock steps obey the mode
         assert.equal(lease.holder, twin.holder, `${where}: the holder of ${lease.key}`);
         assert.equal(lease.expires_ms, twin.expires, `${where}: the expiry of ${lease.key}`);
         assert.ok(lease.expires_ms > now, `${where}: a listed lease is live`);
-        assert.ok(lease.expires_ms <= limit.get(lease.key), `${where}: no lease lives longer than 15 minutes after its last heartbeat`);
-        if (lease.kind === "review") assert.ok(lease.expires_ms <= lease.taken_ms + REVIEW_LIMIT_MS, `${where}: the review limit`);
+        assert.ok(
+          lease.expires_ms <= limit.get(lease.key),
+          `${where}: no lease lives longer than 15 minutes after its last heartbeat`,
+        );
+        if (lease.kind === "review")
+          assert.ok(lease.expires_ms <= lease.taken_ms + REVIEW_LIMIT_MS, `${where}: the review limit`);
       }
-      assert.equal(leases.nextExpiry(), live.leases.length === 0 ? null : Math.min(...live.leases.map((l) => l.expires_ms)), where);
+      assert.equal(
+        leases.nextExpiry(),
+        live.leases.length === 0 ? null : Math.min(...live.leases.map((l) => l.expires_ms)),
+        where,
+      );
     }
   }
 });

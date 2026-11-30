@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use crate::credentials::Token;
 use crate::cursor::{self, Cursor};
 use crate::error::{one_line, CoorError};
-use crate::http::Client;
+use crate::http::{self, Client};
 use crate::message::{self, Reader, Refusal};
 use crate::settings::Settings;
 use crate::stream::{Incoming, Stream};
@@ -121,7 +121,7 @@ pub fn run(
         if session.healthy {
             backoff = options.timings.backoff_min;
         }
-        let wait = with_jitter(backoff);
+        let wait = with_jitter(backoff, options.timings.backoff_max);
         session.note(&format!(
             "{err}; the next attempt is in {:.1} s",
             wait.as_secs_f64()
@@ -133,11 +133,11 @@ pub fn run(
 
 /// Add at most 25 % to a wait, so that many monitors do not connect at the
 /// same moment after a broker restart.
-fn with_jitter(wait: Duration) -> Duration {
+fn with_jitter(wait: Duration, max: Duration) -> Duration {
     let mut byte = [0u8; 1];
     match getrandom::fill(&mut byte) {
-        Ok(()) => wait + wait.mul_f64(f64::from(byte[0]) / 1024.0),
-        Err(_) => wait,
+        Ok(()) => jittered_wait(wait, max, byte[0]),
+        Err(_) => wait.min(max),
     }
 }
 
@@ -155,6 +155,7 @@ impl Session<'_> {
     /// One connection: subscribe after the cursor, then read until the
     /// connection ends (`Err`) or the message limit is reached (`Ok`).
     fn connect_and_read(&mut self) -> Result<(), CoorError> {
+        http::compatible_health(&self.settings.endpoint)?;
         if self.cursor.get().is_none() {
             // First run for this channel: start at the newest message. The
             // old log is not news for a new reader. `--from 0` gives it.
@@ -217,6 +218,13 @@ impl Session<'_> {
         };
         if let Some(error) = value.get("error") {
             return Err(stream_error(error, self.token));
+        }
+        if value["op"] == "subscribed" {
+            // Older v1 brokers omit the field. Their health check still applies.
+            if let Some(protocol) = value.get("protocol") {
+                http::check_protocol(protocol)?;
+            }
+            return Ok(false);
         }
         let Some(seq) = message::seq_of(&value) else {
             if value.get("seq").is_some() {
@@ -333,5 +341,22 @@ fn stream_error(error: &Value, token: &Token) -> CoorError {
         status,
         code,
         message: field("message").unwrap_or_else(|| "no error text".into()),
+    }
+}
+
+fn jittered_wait(wait: Duration, max: Duration, sample: u8) -> Duration {
+    (wait + wait.mul_f64(f64::from(sample) / 1024.0)).min(max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retry_delay_never_exceeds_sixty_seconds_after_jitter() {
+        let cap = Timings::default().backoff_max;
+        assert_eq!(jittered_wait(Duration::from_secs(55), cap, u8::MAX), cap);
+        assert_eq!(jittered_wait(cap, cap, u8::MAX), cap);
+        assert!(jittered_wait(Duration::from_secs(1), cap, u8::MAX) > Duration::from_secs(1));
     }
 }

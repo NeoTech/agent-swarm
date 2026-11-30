@@ -39,7 +39,7 @@ Settings (flag, then environment, then ~/.coor/config.toml):
   --agent-id <id>        COOR_AGENT_ID     agent_id
   --home <folder>        COOR_HOME         the settings folder (default ~/.coor)
 The token is read only from the file 'credentials' in the settings folder
-(file mode 0600). It has the line: token = \"...\"
+(mode 0600 on Unix, private ACL on Windows). It has the line: token = \"...\"
 ";
 
 /// The parsed options of `coor monitor`.

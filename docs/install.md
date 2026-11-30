@@ -188,7 +188,8 @@ version that came back.
 | Message | What to do |
 | --- | --- |
 | `no Cloudflare credentials file` | Do step 2. |
-| `has file mode 0644; other users can read the secret` | Run `chmod 600 ~/.coor/cloudflare.json`. (Not on Windows: the check is not done there.) |
+| The file mode gives other users access | On Unix, run `chmod 600 ~/.coor/cloudflare.json`. |
+| The Windows ACL gives other users access | Run `coor doctor --fix-permissions`. See [Windows credential files](admin-guide.md#windows-credential-files). |
 | `is not valid JSON` | Correct the file. It must be a list of entries. |
 | `has 2 entries; select one with --account <name>` | Add `--account <name>`. |
 | `no index.js` | Do step 3, or give `--bundle <folder>`. |
@@ -209,3 +210,14 @@ code 1, run the command again: it continues with the same admin secret.
 When the install is complete, you can delete `~/.coor/cloudflare.json`. You
 need it again for an update or a rollback. To stop the token, delete it in
 the Cloudflare dashboard (**My Profile**, **API Tokens**).
+
+## Windows
+
+The default settings folder is `%USERPROFILE%\.coor`. In Command Prompt,
+run `icacls "%USERPROFILE%\.coor"` to check the folder. Run `icacls`
+with the path to `cloudflare.json` to check the file.
+
+Run `coor doctor --fix-permissions` after you make `cloudflare.json`.
+The installer creates `credentials-admin` with a protected owner-only
+access control list. See [Windows credential files](admin-guide.md#windows-credential-files)
+for the repair steps and the `icacls` command for inherited access.
