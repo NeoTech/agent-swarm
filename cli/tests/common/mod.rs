@@ -321,6 +321,20 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
         );
     }
     let rest = path.strip_prefix(base.as_str()).unwrap_or("");
+    if rest == "/presence" && method == "GET" {
+        return answer(
+            &mut stream,
+            200,
+            &json!({"streams": [{
+                "agent_id": "test-agent",
+                "role": "reader",
+                "connected_at": "2026-11-30T00:00:00.000Z",
+                "last_seen": "2026-11-30T00:05:00.000Z",
+                "streams": 1,
+                "stale": true
+            }]}),
+        );
+    }
     if rest == "/identity" && method == "GET" {
         return answer(&mut stream, 200, &json!({"role": "worker"}));
     }

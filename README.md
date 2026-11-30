@@ -58,6 +58,10 @@ coor monitor --once                            # exit after the first new messag
 coor monitor --channel example/one --channel example/two
 ```
 
+Run `coor who` to show the open streams in one channel. Use `coor who --json`
+for JSON output. Each row shows the agent, role, connection time, last
+heartbeat time, number of streams for the agent, and status.
+
 Run `coor doctor` to check the settings, credentials, broker, protocol
 and token role. See [doctor exit codes](docs/doctor.md) for use in scripts.
 
