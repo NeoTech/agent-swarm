@@ -13,7 +13,12 @@ export function authHeader(credential: Credential): Record<string, string> {
 }
 
 /** Send a validated command to the channel object. The object finds the caller from the credential. */
-export function command(stub: DurableObjectStub, path: string, credential: Credential, value: unknown): Promise<Response> {
+export function command(
+  stub: DurableObjectStub,
+  path: string,
+  credential: Credential,
+  value: unknown,
+): Promise<Response> {
   return stub.fetch(`${OBJECT_ORIGIN}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeader(credential) },

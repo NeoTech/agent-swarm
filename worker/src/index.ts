@@ -25,10 +25,19 @@ const CHANNEL_PREFIX = "/v1/channels/";
 
 /** The one refusal for a client text with the form of a token (decision 6.10). The answer does not repeat the text. */
 function tokenInText(): Response {
-  return errorResponse(400, "bad_request", "the request holds a token: a token must never be in a message, a lease key, a module or a reason");
+  return errorResponse(
+    400,
+    "bad_request",
+    "the request holds a token: a token must never be in a message, a lease key, a module or a reason",
+  );
 }
 
-async function send(request: Request, stub: DurableObjectStub, channel: string, credential: Credential): Promise<Response> {
+async function send(
+  request: Request,
+  stub: DurableObjectStub,
+  channel: string,
+  credential: Credential,
+): Promise<Response> {
   const text = await readJsonText(request, MAX_REQUEST_BYTES);
   if (!text.ok) return refusalResponse(text.refusal);
   const input = parseSendBody(text.value);
@@ -36,7 +45,12 @@ async function send(request: Request, stub: DurableObjectStub, channel: string, 
   // Each reader of the channel gets the log, so a token must never be in it.
   if (holdsToken(input.value.to, input.value.body, input.value.nonce)) return tokenInText();
   // The command has no sender: the channel object takes it from the credential.
-  return command(stub, "/send", credential, { channel, to: input.value.to, body: input.value.body, nonce: input.value.nonce });
+  return command(stub, "/send", credential, {
+    channel,
+    to: input.value.to,
+    body: input.value.body,
+    nonce: input.value.nonce,
+  });
 }
 
 /**
@@ -44,7 +58,14 @@ async function send(request: Request, stub: DurableObjectStub, channel: string, 
  * `rest` are the path parts after the channel. A command has no agent: the
  * channel object takes the holder from the credential.
  */
-async function leases(request: Request, url: URL, stub: DurableObjectStub, channel: string, credential: Credential, rest: string[]): Promise<Response> {
+async function leases(
+  request: Request,
+  url: URL,
+  stub: DurableObjectStub,
+  channel: string,
+  credential: Credential,
+  rest: string[],
+): Promise<Response> {
   const method = request.method;
   const wrongMethod = errorResponse(405, "method_not_allowed", "this route does not take this method");
   // Only the release has a query: the reason of a forced release.
@@ -79,9 +100,16 @@ async function leases(request: Request, url: URL, stub: DurableObjectStub, chann
 }
 
 /** The dispatcher route of docs/protocol.md (section 14). The candidate list is data from the client: the broker holds no GitHub token. */
-async function next(request: Request, url: URL, stub: DurableObjectStub, channel: string, credential: Credential): Promise<Response> {
+async function next(
+  request: Request,
+  url: URL,
+  stub: DurableObjectStub,
+  channel: string,
+  credential: Credential,
+): Promise<Response> {
   if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
-  if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "this route does not take this method");
+  if (request.method !== "POST")
+    return errorResponse(405, "method_not_allowed", "this route does not take this method");
   const text = await readJsonText(request, MAX_REQUEST_BYTES);
   if (!text.ok) return refusalResponse(text.refusal);
   const input = parseNextBody(text.value);
@@ -113,8 +141,14 @@ async function route(request: Request, env: Env): Promise<Response> {
     return health(request, url, env, () => env.CHANNEL.get(env.CHANNEL.idFromName(channel.key)), credential);
   }
   const stub = env.CHANNEL.get(env.CHANNEL.idFromName(channel.key));
+  if (resource === "identity" && parts.length === 3) {
+    if (request.method !== "GET")
+      return errorResponse(405, "method_not_allowed", "this route does not take this method");
+    if (url.search !== "") return errorResponse(400, "bad_request", "the identity route takes no query parameter");
+    return stub.fetch(`${OBJECT_ORIGIN}/identity`, { headers: authHeader(credential) });
+  }
   if (resource === "tokens") {
-    return tokenRoutes(request, url, stub, credential, parts.slice(2));
+    return tokenRoutes(request, url, stub, channel.key, credential, parts.slice(2));
   }
   if (resource === "leases" || (resource === "heartbeat" && parts.length === 3)) {
     return leases(request, url, stub, channel.display, credential, parts.slice(2));
@@ -132,7 +166,9 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (resource === "messages") {
     const query = parseReplayQuery(url.searchParams);
     if (!query.ok) return refusalResponse(query.refusal);
-    return stub.fetch(`${OBJECT_ORIGIN}/replay?after=${query.value.after}&limit=${query.value.limit}`, { headers: authHeader(credential) });
+    return stub.fetch(`${OBJECT_ORIGIN}/replay?after=${query.value.after}&limit=${query.value.limit}`, {
+      headers: authHeader(credential),
+    });
   }
   if (url.search !== "") {
     return errorResponse(400, "bad_request", "the stream takes no query parameter");

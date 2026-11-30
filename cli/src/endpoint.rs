@@ -117,6 +117,12 @@ impl Endpoint {
         )
     }
 
+    /// The URL of the public broker health route.
+    pub fn health_url(&self) -> String {
+        let scheme = if self.tls { "https" } else { "http" };
+        format!("{scheme}://{}{}/health", self.authority, self.prefix)
+    }
+
     /// The URL of an HTTPS route of the channel, for example `messages`.
     pub fn http_url(&self, channel: &Channel, tail: &str) -> String {
         self.route(if self.tls { "https" } else { "http" }, channel, tail)
@@ -132,7 +138,9 @@ fn is_loopback(host: &str) -> bool {
     if host.eq_ignore_ascii_case("localhost") {
         return true;
     }
-    host.parse::<IpAddr>().map(|ip| ip.is_loopback()).unwrap_or(false)
+    host.parse::<IpAddr>()
+        .map(|ip| ip.is_loopback())
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -169,7 +177,9 @@ mod tests {
         );
         let v6 = Endpoint::parse("http://[::1]:9000").unwrap();
         assert_eq!(v6.host(), "::1");
-        assert!(v6.http_url(&channel(), "messages").starts_with("http://[::1]:9000/v1/"));
+        assert!(v6
+            .http_url(&channel(), "messages")
+            .starts_with("http://[::1]:9000/v1/"));
     }
 
     #[test]
@@ -187,18 +197,31 @@ mod tests {
                 e.http_url(&channel(), "messages"),
                 format!("http://{authority}/v1/channels/NeoTech/Camcraft/messages")
             );
-            assert!(e.stream_url(&channel()).starts_with(&format!("ws://{authority}/")));
+            assert!(e
+                .stream_url(&channel())
+                .starts_with(&format!("ws://{authority}/")));
         }
         // Each permitted plain address is a literal loopback address.
         for url in ["http://127.0.0.1:1", "http://127.9.9.9", "http://[::1]:2"] {
             let e = Endpoint::parse(url).unwrap();
-            assert!(e.host().parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()), "{url}");
+            assert!(
+                e.host().parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()),
+                "{url}"
+            );
         }
-        for url in ["http://localhost.example.com", "http://10.0.0.1", "http://[::2]", "http://0.0.0.0"] {
+        for url in [
+            "http://localhost.example.com",
+            "http://10.0.0.1",
+            "http://[::2]",
+            "http://0.0.0.0",
+        ] {
             assert!(Endpoint::parse(url).is_err(), "{url}");
         }
         // With TLS the certificate proves the host, so the name stays.
-        assert_eq!(Endpoint::parse("https://localhost:8443").unwrap().host(), "localhost");
+        assert_eq!(
+            Endpoint::parse("https://localhost:8443").unwrap().host(),
+            "localhost"
+        );
     }
 
     #[test]

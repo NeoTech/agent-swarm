@@ -1,5 +1,6 @@
 # agent-swarm: `coor`, a coordination broker for coding agents
 
+[![CI](https://github.com/NeoTech/agent-swarm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NeoTech/agent-swarm/actions/workflows/ci.yml)
 [![Licence: Apache-2.0](https://img.shields.io/github/license/NeoTech/agent-swarm)](LICENSE)
 [![Status: pre-release](https://img.shields.io/badge/status-pre--release-orange)](https://github.com/NeoTech/agent-swarm/issues/23)
 [![Rust](https://img.shields.io/badge/CLI-Rust-dea584?logo=rust&logoColor=white)](cli/)
@@ -26,9 +27,14 @@ scripts/lint.sh                    # formatters, Clippy, ESLint, cargo-deny, mar
 ```
 
 `scripts/lint.sh` needs `npm ci` in `worker/` and `cargo install --locked
-cargo-deny`. The decisions are in `docs/decisions/32-linters.md`.
+cargo-deny` and `cargo install --locked cargo-audit`. The dependency
+[update policy](docs/dependencies.md) gives the audit steps. The lint
+decisions are in `docs/decisions/32-linters.md`.
 
 ## Use the CLI
+
+For Cloudflare setup, token rotation and teardown, see the
+[admin guide](docs/admin-guide.md).
 
 Write `~/.coor/config.toml`:
 
@@ -40,14 +46,19 @@ groups = ["worker"]
 ```
 
 Write the token only into `~/.coor/credentials`, as the line `token = "..."`.
-Then run `chmod 600 ~/.coor/credentials`. `coor` refuses a credentials file
-that other users can read.
+On Unix, run `chmod 600 ~/.coor/credentials`. On Windows, use
+`%USERPROFILE%\.coor\credentials` and run `coor doctor --fix-permissions`.
+`coor` checks access before it reads the file.
 
 ```bash
 coor send --to group:worker "main is green"   # exit 0 = the broker stored it
 coor monitor                                   # one JSON line for each message
 coor monitor --once                            # exit after the first new message
+coor monitor --channel example/one --channel example/two
 ```
+
+Run `coor doctor` to check the settings, credentials, broker, protocol
+and token role. See [doctor exit codes](docs/doctor.md) for use in scripts.
 
 Leases (one holder for each key; the broker clock sets the expiry):
 
@@ -66,7 +77,7 @@ leases. If the agent stops, its leases expire with no manual step. A module
 overlap with the lease of a different agent gives a warning line, not a
 refusal.
 
-Tokens (an admin only; `docs/tokens.md` has the steps):
+Tokens (for an admin or a channel admin; `docs/tokens.md` has the steps):
 
 ```bash
 coor token issue m5-worker-2 --role worker --out ./m5-worker-2.credentials   # the token goes only into the new file
@@ -77,7 +88,7 @@ coor token revoke --all --confirm NeoTech/Camcraft                           # t
 ```
 
 Each agent has its own token with a role: `reader`, `sender`, `worker`,
-`coordinator` or `admin`. The broker writes the sender of a message from the
+`coordinator`, `admin` or `channel-admin`. The broker writes the sender of a message from the
 token. A client cannot set it.
 
 The dispatcher (the next free issue by the Pick order, with its lease in one
@@ -96,12 +107,21 @@ the GitHub claim: set the `claimed` label and write the claim comment after
 exit code 0.
 
 `coor monitor` keeps its position in `~/.coor/cursor-<owner>.<repo>`. After a
-restart it continues after the last printed message. A flag (`--worker-url`,
+restart it continues after the last printed message. Each output line has a `channel` field. Each
+channel reconnects and replays on its own. Set
+`channels = ["example/one", "example/two"]` in `config.toml` for monitoring.
+A `--channel` flag or `COOR_CHANNEL` overrides this list. Commands such as
+`coor send` and `coor lease` use one channel. Set `channel`, `COOR_CHANNEL`
+or `--channel` for these commands. See [channel credentials](docs/tokens.md#monitor-several-channels).
+A flag (`--worker-url`,
 `--channel`, `--agent-id`, `--home`) or an environment variable
 (`COOR_WORKER_URL`, `COOR_CHANNEL`, `COOR_AGENT_ID`, `COOR_HOME`) overrides
 each setting. Two agents on one machine use two settings folders.
 
 What `coor` needs (network, platforms, toolchain, accounts, files, limits) is in
 `docs/requirements.md`. The wire format is in `docs/protocol.md`. The
+[data policy](docs/data.md) describes storage and channel deletion. The
 permissions model (roles, channel scope, audit lines) is in
-`docs/permissions.md`. Decisions are in `docs/decisions/`.
+`docs/permissions.md`. Review security changes against the
+[threat model](docs/decisions/19-threat-model.md). See the other
+[decision records](docs/decisions/).

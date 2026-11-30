@@ -34,38 +34,13 @@ fn a_credentials_file_that_others_can_read_is_refused() {
     assert_eq!(fx.install(&[]).code, Some(0));
 }
 
-/// Windows has no file mode bits. The behaviour that exists there: the
-/// check is not done, one stderr note for each run says so, and no message
-/// tells the person to run `chmod`.
-#[cfg(not(unix))]
+#[cfg(windows)]
 #[test]
-fn a_system_without_file_modes_says_that_the_check_is_not_done() {
-    let note = "the file permission check is not done on Windows";
+fn install_reports_protected_windows_access() {
     let fx = Fixture::new();
-    let run = fx.install(&["--dry-run"]);
-    assert_eq!(run.code, Some(0));
-    assert!(run.stderr.contains(note), "{}", run.stderr);
-    assert_eq!(fx.install(&[]).code, Some(0));
-    // The second install reads two secret files, and the note comes one time.
     let run = fx.install(&[]);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    assert_eq!(run.stderr.matches(note).count(), 1, "{}", run.stderr);
-    assert!(
-        run.stdout.contains("no file mode on Windows"),
-        "{}",
-        run.stdout
-    );
-    assert!(!run.stdout.contains("file mode 0600"), "{}", run.stdout);
-    std::fs::remove_file(fx.home.join("cloudflare.json")).unwrap();
-    let run = fx.install(&[]);
-    assert_eq!(run.code, Some(2));
-    assert!(!run.stderr.contains("chmod"), "{}", run.stderr);
-    assert!(
-        run.stderr
-            .contains("keep it private in your user profile folder"),
-        "{}",
-        run.stderr
-    );
+    assert!(run.stdout.contains("protected owner-only Windows ACL"));
 }
 
 #[test]
@@ -79,10 +54,10 @@ fn a_missing_or_bad_credentials_file_gives_a_clear_error_with_no_token() {
         "{}",
         run.stderr
     );
-    // The instruction for a system with file modes. The Windows text is in
-    // `a_system_without_file_modes_says_that_the_check_is_not_done`.
     #[cfg(unix)]
     assert!(run.stderr.contains("chmod 600"), "{}", run.stderr);
+    #[cfg(windows)]
+    assert!(run.stderr.contains("--fix-permissions"));
     let token = &fx.token;
     let cases = [
         (format!("[{{\"name\": \"test\", \"api_token\": \"{token}\""), "is not valid JSON"),
@@ -98,7 +73,6 @@ fn a_missing_or_bad_credentials_file_gives_a_clear_error_with_no_token() {
         let run = fx.install(&[]);
         assert_eq!(run.code, Some(2), "{expected}");
         assert!(run.stderr.contains(expected), "{}", run.stderr);
-        // One error line. Windows adds its `note:` line about file modes.
         assert_eq!(error_lines(&run.stderr).len(), 1, "{}", run.stderr);
         assert_eq!(run.stdout, "");
     }
@@ -192,7 +166,6 @@ fn the_token_goes_to_cloudflare_or_to_a_loopback_address_only() {
     let dead = format!("http://{}/client/v4", common::free_addr());
     let run = fx.coor(&["install", "--bundle", &bundle], Some(&dead));
     assert_eq!(run.code, Some(1));
-    // Windows puts its `note:` line about file modes before the error line.
     let errors = error_lines(&run.stderr);
     assert_eq!(errors.len(), 1, "{}", run.stderr);
     assert!(

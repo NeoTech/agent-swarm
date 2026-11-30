@@ -15,14 +15,7 @@ use crate::token_args::{is_token_id, with_reason, RevokeTarget, TokenAction, Tok
 /// path that cannot be written must not cost a token. The file is new (an
 /// existing file is never replaced) and only the owner can read it.
 fn reserve(path: &Path) -> Result<std::fs::File, CoorError> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(path).map_err(|err| {
+    crate::secret_permissions::open_new_private(path).map_err(|err| {
         if err.kind() == std::io::ErrorKind::AlreadyExists {
             CoorError::Usage(format!(
                 "{} exists; --out needs a new file, so that no credentials file is replaced",
@@ -38,7 +31,9 @@ fn reserve(path: &Path) -> Result<std::fs::File, CoorError> {
 /// section 13). Such a text needs no escape in the credentials file.
 fn is_token_text(text: &str) -> bool {
     (16..=256).contains(&text.len())
-        && text.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
 fn print(out: &mut dyn Write, value: &Value) -> Result<(), CoorError> {
@@ -48,7 +43,13 @@ fn print(out: &mut dyn Write, value: &Value) -> Result<(), CoorError> {
 }
 
 /// The body of the issue request.
-fn issue_payload(agent: &str, role: Option<&str>, reason: Option<&str>, ttl_days: Option<u64>, limits: &[(&'static str, u64)]) -> Value {
+fn issue_payload(
+    agent: &str,
+    role: Option<&str>,
+    reason: Option<&str>,
+    ttl_days: Option<u64>,
+    limits: &[(&'static str, u64)],
+) -> Value {
     let mut payload = with_reason(json!({"agent": agent}), reason);
     // With no role, the broker gives the role with the least permission.
     if let Some(role) = role {
@@ -58,13 +59,21 @@ fn issue_payload(agent: &str, role: Option<&str>, reason: Option<&str>, ttl_days
         payload["ttl_days"] = json!(days);
     }
     if !limits.is_empty() {
-        let map: Map<String, Value> = limits.iter().map(|(key, value)| (key.to_string(), json!(value))).collect();
+        let map: Map<String, Value> = limits
+            .iter()
+            .map(|(key, value)| (key.to_string(), json!(value)))
+            .collect();
         payload["limits"] = Value::Object(map);
     }
     payload
 }
 
-fn issue(client: &Client, payload: &Value, out_path: &Path, out: &mut dyn Write) -> Result<(), CoorError> {
+fn issue(
+    client: &Client,
+    payload: &Value,
+    out_path: &Path,
+    out: &mut dyn Write,
+) -> Result<(), CoorError> {
     let mut file = reserve(out_path)?;
     let drop_file = |err: CoorError| {
         // The file is empty: no token is lost with it.
@@ -77,7 +86,11 @@ fn issue(client: &Client, payload: &Value, out_path: &Path, out: &mut dyn Write)
         .and_then(|object| object.remove("token"))
         .and_then(|value| value.as_str().map(str::to_string))
         .filter(|text| is_token_text(text));
-    let id = answer.get("token_id").and_then(Value::as_str).filter(|id| is_token_id(id)).map(str::to_string);
+    let id = answer
+        .get("token_id")
+        .and_then(Value::as_str)
+        .filter(|id| is_token_id(id))
+        .map(str::to_string);
     let (Some(token), Some(id)) = (token, id) else {
         return Err(drop_file(CoorError::Protocol(
             "the answer has no token; look at 'coor token list' and revoke a token that you do not know".into(),
@@ -110,12 +123,29 @@ fn list(client: &Client, out: &mut dyn Write) -> Result<(), CoorError> {
 
 /// Run `coor token`. `credential` is the admin secret or an admin token.
 /// It goes only into the `Authorization` header.
-pub fn run(settings: &Settings, credential: &Token, args: &TokenArgs, out: &mut dyn Write) -> Result<(), CoorError> {
+pub fn run(
+    settings: &Settings,
+    credential: &Token,
+    args: &TokenArgs,
+    out: &mut dyn Write,
+) -> Result<(), CoorError> {
     let client = Client::new(&settings.endpoint, &settings.channel, credential);
     match &args.action {
         TokenAction::Help => Ok(()),
-        TokenAction::Issue { agent, role, out: path, ttl_days, limits } => {
-            let payload = issue_payload(agent, role.as_deref(), args.reason.as_deref(), *ttl_days, limits);
+        TokenAction::Issue {
+            agent,
+            role,
+            out: path,
+            ttl_days,
+            limits,
+        } => {
+            let payload = issue_payload(
+                agent,
+                role.as_deref(),
+                args.reason.as_deref(),
+                *ttl_days,
+                limits,
+            );
             issue(&client, &payload, Path::new(path), out)
         }
         TokenAction::List => list(&client, out),
@@ -139,7 +169,13 @@ pub fn run(settings: &Settings, credential: &Token, args: &TokenArgs, out: &mut 
                     json!({"all": true})
                 }
             };
-            print(out, &client.post_json("tokens/revoke", &with_reason(payload, args.reason.as_deref()))?)
+            print(
+                out,
+                &client.post_json(
+                    "tokens/revoke",
+                    &with_reason(payload, args.reason.as_deref()),
+                )?,
+            )
         }
     }
 }
@@ -151,7 +187,14 @@ mod tests {
     #[test]
     fn token_text_needs_no_escape() {
         assert!(is_token_text("coor1.0123456789abcdef.AbC_-xyz"));
-        for bad in ["", "short", "has space in the text", "quote\"in-the-text-here", "back\\slash-in-the-text", "new\nline-in-the-text-here"] {
+        for bad in [
+            "",
+            "short",
+            "has space in the text",
+            "quote\"in-the-text-here",
+            "back\\slash-in-the-text",
+            "new\nline-in-the-text-here",
+        ] {
             assert!(!is_token_text(bad), "{bad:?}");
         }
         assert!(!is_token_text(&"a".repeat(257)));

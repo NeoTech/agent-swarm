@@ -47,7 +47,10 @@ pub fn system_now() -> i64 {
         .unwrap_or(i64::MAX)
 }
 
-fn with_retries(options: &NextOptions, call: impl Fn() -> Result<Value, CoorError>) -> Result<Value, CoorError> {
+fn with_retries(
+    options: &NextOptions,
+    call: impl Fn() -> Result<Value, CoorError>,
+) -> Result<Value, CoorError> {
     let mut wait = options.retry_wait;
     let mut attempt = 1;
     loop {
@@ -65,11 +68,18 @@ fn with_retries(options: &NextOptions, call: impl Fn() -> Result<Value, CoorErro
 /// Read the lease list answer of the broker (docs/protocol.md, section 7).
 pub fn lease_views(answer: &Value) -> Result<Vec<LeaseView>, CoorError> {
     let bad = || CoorError::Protocol("the answer has no valid 'leases' list".into());
-    let list = answer.get("leases").and_then(Value::as_array).ok_or_else(bad)?;
+    let list = answer
+        .get("leases")
+        .and_then(Value::as_array)
+        .ok_or_else(bad)?;
     list.iter()
         .map(|lease| {
             let text = |field: &str| lease.get(field).and_then(Value::as_str).map(str::to_string);
-            Ok(LeaseView { key: text("key").ok_or_else(bad)?, kind: text("kind").ok_or_else(bad)?, lane: text("lane") })
+            Ok(LeaseView {
+                key: text("key").ok_or_else(bad)?,
+                kind: text("kind").ok_or_else(bad)?,
+                lane: text("lane"),
+            })
         })
         .collect()
 }
@@ -84,10 +94,20 @@ pub fn request_body(rules: &PickRules, plan: &Plan, page: &[Candidate], nonce: &
         if let Some(limit) = rules.lane(lane).and_then(|l| l.limit) {
             limits.insert(lane, limit);
             // The broker takes a count up to 1000. A larger count fills each lane.
-            used.insert(lane, plan.used.get(lane).copied().unwrap_or(0).min(crate::pick_rules::MAX_LANE_LIMIT));
+            used.insert(
+                lane,
+                plan.used
+                    .get(lane)
+                    .copied()
+                    .unwrap_or(0)
+                    .min(crate::pick_rules::MAX_LANE_LIMIT),
+            );
         }
     }
-    let candidates: Vec<Value> = page.iter().map(|c| json!({"issue": c.issue, "lane": c.lane})).collect();
+    let candidates: Vec<Value> = page
+        .iter()
+        .map(|c| json!({"issue": c.issue, "lane": c.lane}))
+        .collect();
     json!({"candidates": candidates, "limits": limits, "used": used, "nonce": nonce})
 }
 
@@ -110,11 +130,15 @@ fn is_no_candidate(err: &CoorError) -> bool {
 /// an issue that is not in the list of this run.
 fn check_lease(answer: &Value) -> Result<(), CoorError> {
     let key = answer.get("key").and_then(Value::as_str).unwrap_or("");
-    let number = key.strip_prefix("issue:").and_then(crate::lease_key::parse_number);
+    let number = key
+        .strip_prefix("issue:")
+        .and_then(crate::lease_key::parse_number);
     if number.is_some() && answer.get("expires_at").is_some_and(Value::is_string) {
         Ok(())
     } else {
-        Err(CoorError::Protocol("the answer is not the lease object of an issue".into()))
+        Err(CoorError::Protocol(
+            "the answer is not the lease object of an issue".into(),
+        ))
     }
 }
 
@@ -130,14 +154,30 @@ fn load_issues(options: &NextOptions, diag: &mut dyn Write) -> Result<Vec<Issue>
 /// an open pull request or a branch commit of the claimant. They are read
 /// with the GitHub CLI. With `--issues`, no sign is read, and such a claim
 /// is held as live.
-fn load_signs(rules: &PickRules, options: &NextOptions, issues: &[Issue], diag: &mut dyn Write) -> Signs {
-    let Source::Gh { program, repo, timeout } = &options.source else {
+fn load_signs(
+    rules: &PickRules,
+    options: &NextOptions,
+    issues: &[Issue],
+    diag: &mut dyn Write,
+) -> Signs {
+    let Source::Gh {
+        program,
+        repo,
+        timeout,
+    } = &options.source
+    else {
         return Signs::new();
     };
     let old = claim_signs::old_claims(rules, issues, options.now);
     let mut notes = Vec::new();
     let run = |args: Vec<String>| issue_source::run_program(program, &args, *timeout);
-    let signs = claim_signs::gather(&old, repo, crate::claim::cutoff(&rules.claims, options.now), &run, &mut notes);
+    let signs = claim_signs::gather(
+        &old,
+        repo,
+        crate::claim::cutoff(&rules.claims, options.now),
+        &run,
+        &mut notes,
+    );
     for text in &notes {
         note(diag, text);
     }
@@ -146,7 +186,12 @@ fn load_signs(rules: &PickRules, options: &NextOptions, issues: &[Issue], diag: 
 
 /// `coor next --dry-run`: the order of the free issues by the issue list
 /// only. It calls no broker and takes no lease.
-pub fn dry_run(rules: &PickRules, options: &NextOptions, out: &mut dyn Write, diag: &mut dyn Write) -> Result<(), CoorError> {
+pub fn dry_run(
+    rules: &PickRules,
+    options: &NextOptions,
+    out: &mut dyn Write,
+    diag: &mut dyn Write,
+) -> Result<(), CoorError> {
     let issues = load_issues(options, diag)?;
     let signs = load_signs(rules, options, &issues, diag);
     let plan = pick::plan(rules, &issues, &[], &signs, &options.filter, options.now);
@@ -159,9 +204,14 @@ pub fn dry_run(rules: &PickRules, options: &NextOptions, out: &mut dyn Write, di
         .take(MAX_CANDIDATES)
         .map(|c| json!({"issue": c.issue, "lane": c.lane, "priority": c.priority}))
         .collect();
-    print(out, &json!({"dry_run": true, "candidates": shown, "total": plan.candidates.len(), "used": plan.used}))?;
+    print(
+        out,
+        &json!({"dry_run": true, "candidates": shown, "total": plan.candidates.len(), "used": plan.used}),
+    )?;
     if plan.candidates.is_empty() {
-        return Err(CoorError::NoWork("no issue is free by the issue list".into()));
+        return Err(CoorError::NoWork(
+            "no issue is free by the issue list".into(),
+        ));
     }
     Ok(())
 }
@@ -182,7 +232,14 @@ pub fn run(
     let leases = lease_views(&with_retries(options, || client.get_json("leases"))?)?;
     let issues = load_issues(options, diag)?;
     let signs = load_signs(rules, options, &issues, diag);
-    let plan = pick::plan(rules, &issues, &leases, &signs, &options.filter, options.now);
+    let plan = pick::plan(
+        rules,
+        &issues,
+        &leases,
+        &signs,
+        &options.filter,
+        options.now,
+    );
     for text in &plan.notes {
         note(diag, text);
     }
@@ -229,10 +286,22 @@ mod tests {
     fn the_request_has_numbers_lanes_limits_and_the_key_only() {
         let rules = PickRules::builtin().unwrap();
         let page = vec![
-            Candidate { issue: 104, lane: "bug".into(), priority: "P1".into() },
-            Candidate { issue: 203, lane: "enhancement".into(), priority: "P6".into() },
+            Candidate {
+                issue: 104,
+                lane: "bug".into(),
+                priority: "P1".into(),
+            },
+            Candidate {
+                issue: 203,
+                lane: "enhancement".into(),
+                priority: "P6".into(),
+            },
         ];
-        let plan = Plan { candidates: page.clone(), used: BTreeMap::from([("bug".to_string(), 1), ("other".to_string(), 9)]), notes: vec![] };
+        let plan = Plan {
+            candidates: page.clone(),
+            used: BTreeMap::from([("bug".to_string(), 1), ("other".to_string(), 9)]),
+            notes: vec![],
+        };
         let body = request_body(&rules, &plan, &page, "retry-key-0001");
         assert_eq!(
             body,
@@ -244,7 +313,8 @@ mod tests {
             })
         );
         // A lane with no limit in the rules sends no limit.
-        let free = PickRules::parse(&crate::pick_rules::DEFAULT_RULES.replace("limit = 2", "")).unwrap();
+        let free =
+            PickRules::parse(&crate::pick_rules::DEFAULT_RULES.replace("limit = 2", "")).unwrap();
         let body = request_body(&free, &plan, &page, "retry-key-0001");
         assert_eq!((&body["limits"], &body["used"]), (&json!({}), &json!({})));
     }
@@ -256,20 +326,47 @@ mod tests {
             {"key": "review", "kind": "review", "pr": 4, "holder": "b"},
         ], "now": "2026-11-29T10:15:02.120Z"}))
         .unwrap();
-        assert_eq!(views[0], LeaseView { key: "issue:7".into(), kind: "work".into(), lane: Some("bug".into()) });
+        assert_eq!(
+            views[0],
+            LeaseView {
+                key: "issue:7".into(),
+                kind: "work".into(),
+                lane: Some("bug".into())
+            }
+        );
         assert_eq!(views[1].lane, None);
-        for bad in [json!({}), json!({"leases": {}}), json!({"leases": [{"key": "issue:7"}]}), json!({"leases": [7]})] {
-            assert!(matches!(lease_views(&bad), Err(CoorError::Protocol(_))), "{bad}");
+        for bad in [
+            json!({}),
+            json!({"leases": {}}),
+            json!({"leases": [{"key": "issue:7"}]}),
+            json!({"leases": [7]}),
+        ] {
+            assert!(
+                matches!(lease_views(&bad), Err(CoorError::Protocol(_))),
+                "{bad}"
+            );
         }
-        assert!(check_lease(&json!({"key": "issue:7", "expires_at": "2026-11-29T10:30:02.120Z"})).is_ok());
-        for bad in [json!({"key": "review", "expires_at": "x"}), json!({"key": "issue:7"}), json!({"key": "issue:07", "expires_at": "x"}), json!({"lease": null})] {
+        assert!(
+            check_lease(&json!({"key": "issue:7", "expires_at": "2026-11-29T10:30:02.120Z"}))
+                .is_ok()
+        );
+        for bad in [
+            json!({"key": "review", "expires_at": "x"}),
+            json!({"key": "issue:7"}),
+            json!({"key": "issue:07", "expires_at": "x"}),
+            json!({"lease": null}),
+        ] {
             assert!(check_lease(&bad).is_err(), "{bad}");
         }
     }
 
     #[test]
     fn only_the_no_candidate_refusal_moves_to_the_next_page() {
-        let refused = |status: u16, code: &str| CoorError::Refused { status, code: code.into(), message: "m".into() };
+        let refused = |status: u16, code: &str| CoorError::Refused {
+            status,
+            code: code.into(),
+            message: "m".into(),
+        };
         assert!(is_no_candidate(&refused(409, "no_candidate")));
         assert!(!is_no_candidate(&refused(409, "lease_held")));
         assert!(!is_no_candidate(&refused(404, "no_candidate")));

@@ -8,6 +8,7 @@ pub mod cf_api;
 pub mod cf_calls;
 pub mod cf_credentials;
 pub mod clock;
+pub mod cloudflare_admin;
 mod deploy;
 pub mod secret_file;
 pub mod version;

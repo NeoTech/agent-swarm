@@ -27,14 +27,19 @@ test("public health reads a fixed object and channel health reads the authorized
   const publicResponse = await mf.dispatchFetch("http://localhost/health");
   assert.equal(publicResponse.status, 200);
   assert.equal((await publicResponse.json()).last_seq, 0);
-  for (const [path, method, status] of [["/health", "POST", 405], ["/health?channel=x", "GET", 400]]) {
+  for (const [path, method, status] of [
+    ["/health", "POST", 405],
+    ["/health?channel=x", "GET", 400],
+  ]) {
     assert.equal((await mf.dispatchFetch(`http://localhost${path}`, { method })).status, status);
   }
 });
 
 test("public health fails when the object is unreachable or gives a bad answer", async () => {
   for (const fetch of [
-    () => { throw new Error("object unavailable"); },
+    () => {
+      throw new Error("object unavailable");
+    },
     () => Response.json({ error: "storage unavailable" }, { status: 500 }),
     () => Response.json({ last_seq: -1, broker_time: "invalid" }),
   ]) {
@@ -51,7 +56,9 @@ test("channel health refuses a forged internal header and a revoked reader", asy
   t.after(() => mf.dispose());
   const issued = await issueToken(mf, secret, "probe-reader", "reader");
   const scoped = (headers) => mf.dispatchFetch(`${BASE}/health`, { headers });
-  const forged = await scoped({ "x-coor-auth": JSON.stringify({ kind: "dev", agent: "probe-reader", role: "reader" }) });
+  const forged = await scoped({
+    "x-coor-auth": JSON.stringify({ kind: "dev", agent: "probe-reader", role: "reader" }),
+  });
   assert.equal(forged.status, 401);
 
   const headers = { Authorization: `Bearer ${issued.token}` };

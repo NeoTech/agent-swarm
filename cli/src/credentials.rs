@@ -1,11 +1,13 @@
 //! The token and the admin secret from ~/.coor/credentials (file mode 0600); rule from AGENTS.md ("No secret in the log") and NeoTech/agent-swarm#11 (Research 3/7, 5/7).
 
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+use crate::channel::Channel;
 use crate::error::CoorError;
 
 /// The file with the token. It is never printed.
@@ -51,27 +53,8 @@ impl fmt::Debug for Token {
 struct CredentialsFile {
     token: Option<String>,
     admin_secret: Option<String>,
-}
-
-#[cfg(unix)]
-fn check_mode(path: &Path, meta: &std::fs::Metadata) -> Result<(), CoorError> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = meta.permissions().mode() & 0o777;
-    if mode & 0o077 != 0 {
-        return Err(CoorError::Config(format!(
-            "{} has file mode {mode:04o}; other users can read the token. Run: chmod 600 {}",
-            path.display(),
-            path.display()
-        )));
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn check_mode(_path: &Path, _meta: &std::fs::Metadata) -> Result<(), CoorError> {
-    // Windows has no file mode bits. The user profile folder gives the
-    // protection there.
-    Ok(())
+    #[serde(default)]
+    tokens: BTreeMap<String, String>,
 }
 
 /// Read `<home>/credentials`. No error text holds a part of the file content.
@@ -80,8 +63,9 @@ fn read(home: &Path) -> Result<(PathBuf, CredentialsFile), CoorError> {
     let file = std::fs::File::open(&path).map_err(|err| {
         if err.kind() == std::io::ErrorKind::NotFound {
             CoorError::Config(format!(
-                "no credentials file: write the line token = \"...\" to {} and set file mode 0600",
-                path.display()
+                "no credentials file: write the line token = \"...\" to {} and {}",
+                path.display(),
+                crate::install::secret_file::private_hint(&path)
             ))
         } else {
             CoorError::Config(format!("cannot read {}: {err}", path.display()))
@@ -96,11 +80,13 @@ fn read(home: &Path) -> Result<(PathBuf, CredentialsFile), CoorError> {
             path.display()
         )));
     }
-    check_mode(&path, &meta)?;
+    crate::secret_permissions::check(&path, &file, &meta)?;
     let mut text = String::new();
     file.take(MAX_FILE_BYTES + 1)
         .read_to_string(&mut text)
-        .map_err(|err| CoorError::Config(format!("cannot read {}: {}", path.display(), err.kind())))?;
+        .map_err(|err| {
+            CoorError::Config(format!("cannot read {}: {}", path.display(), err.kind()))
+        })?;
     if text.len() as u64 > MAX_FILE_BYTES {
         return Err(invalid(&path, "token"));
     }
@@ -127,20 +113,62 @@ pub fn load(home: &Path) -> Result<Token, CoorError> {
         .ok_or_else(|| invalid(&path, "token"))
 }
 
-/// Read the credential of an admin for `coor token`: the line
-/// `admin_secret = "<value>"` (the admin secret of the broker), or, if the
-/// file has no such line, the token (it must have the role `admin`). The
-/// value is never an option of the command line and never in the environment.
-pub fn load_admin(home: &Path) -> Result<Token, CoorError> {
+/// Read the token for a channel, with the legacy token as a fallback.
+pub fn load_channel(home: &Path, channel: &Channel) -> Result<Token, CoorError> {
     let (path, parsed) = read(home)?;
-    match (&parsed.admin_secret, &parsed.token) {
-        (Some(secret), _) => Token::new(secret).ok_or_else(|| invalid(&path, "admin_secret")),
-        (None, Some(token)) => Token::new(token).ok_or_else(|| invalid(&path, "token")),
-        (None, None) => Err(CoorError::Config(format!(
-            "{} has no admin_secret = \"...\" line and no token = \"...\" line; 'coor token' needs one of them",
+    agent_token(&path, &parsed, channel)
+}
+
+/// Read the broker admin secret or the token for the selected channel.
+pub fn load_admin(home: &Path, channel: &Channel) -> Result<Token, CoorError> {
+    let (path, parsed) = read(home)?;
+    match parsed.admin_secret.as_deref() {
+        Some(secret) => Token::new(secret).ok_or_else(|| invalid(&path, "admin_secret")),
+        None if parsed.token.is_some() || !parsed.tokens.is_empty() => {
+            agent_token(&path, &parsed, channel)
+        }
+        None => Err(CoorError::Config(format!(
+            "{} has no admin_secret or token; 'coor token' needs one of them",
             path.display()
         ))),
     }
+}
+
+fn agent_token(path: &Path, file: &CredentialsFile, channel: &Channel) -> Result<Token, CoorError> {
+    let key = channel.key();
+    let mut seen = HashSet::new();
+    let mut selected = None;
+    for (name, value) in &file.tokens {
+        let name = Channel::parse(name)
+            .map_err(|_| CoorError::Config(format!("invalid channel key in {}", path.display())))?
+            .key();
+        if name == key {
+            selected = Some(value.as_str());
+        }
+        if !seen.insert(name) {
+            return Err(CoorError::Config(format!(
+                "repeated channel key in {}",
+                path.display()
+            )));
+        }
+    }
+    if file.tokens.is_empty() {
+        return file
+            .token
+            .as_deref()
+            .and_then(Token::new)
+            .ok_or_else(|| invalid(path, "token"));
+    }
+    selected
+        .or(file.token.as_deref())
+        .and_then(Token::new)
+        .ok_or_else(|| {
+            CoorError::Config(format!(
+                "{} has no valid token for channel {}",
+                path.display(),
+                channel.as_str()
+            ))
+        })
 }
 
 #[cfg(test)]

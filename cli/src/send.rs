@@ -41,7 +41,11 @@ impl SendOptions {
 
 /// Check the address, the retry key and the body before any network call.
 pub fn check(options: &SendOptions) -> Result<(), CoorError> {
-    if options.nonce.as_deref().is_some_and(|nonce| !message::is_nonce(nonce)) {
+    if options
+        .nonce
+        .as_deref()
+        .is_some_and(|nonce| !message::is_nonce(nonce))
+    {
         return Err(CoorError::Usage(
             "bad --nonce: use 8 to 64 characters of A-Z a-z 0-9 _ -".into(),
         ));

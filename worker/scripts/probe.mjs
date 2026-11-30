@@ -19,9 +19,14 @@ export async function checkHealth(url) {
   });
   if (response.status !== 200) return false;
   const data = await response.json();
-  return data?.ok === true && data.service === "coor"
-    && Number.isSafeInteger(data.last_seq) && data.last_seq >= 0
-    && typeof data.broker_time === "string" && Number.isFinite(Date.parse(data.broker_time));
+  return (
+    data?.ok === true &&
+    data.service === "coor" &&
+    Number.isSafeInteger(data.last_seq) &&
+    data.last_seq >= 0 &&
+    typeof data.broker_time === "string" &&
+    Number.isFinite(Date.parse(data.broker_time))
+  );
 }
 
 export async function checkRoundTrip(bin, home, workerUrl, channel, nonce) {
@@ -30,8 +35,13 @@ export async function checkRoundTrip(bin, home, workerUrl, channel, nonce) {
   const body = "coor probe";
   const send = await runFile(bin, ["send", ...settings, "--nonce", nonce, body], options);
   const stored = JSON.parse(send.stdout);
-  if (!Number.isSafeInteger(stored.seq) || stored.seq < 1 || stored.nonce !== nonce || stored.body !== body) return false;
-  const replay = await runFile(bin, ["monitor", ...settings, "--once", "--all", "--from", String(stored.seq - 1)], options);
+  if (!Number.isSafeInteger(stored.seq) || stored.seq < 1 || stored.nonce !== nonce || stored.body !== body)
+    return false;
+  const replay = await runFile(
+    bin,
+    ["monitor", ...settings, "--once", "--all", "--from", String(stored.seq - 1)],
+    options,
+  );
   const read = JSON.parse(replay.stdout);
   return read.seq === stored.seq && read.nonce === nonce && read.body === body;
 }
@@ -79,8 +89,14 @@ async function run(args) {
     throw new Error("usage");
   }
   const url = new URL(base);
-  if (url.username || url.password || url.search || url.hash || url.pathname !== "/"
-    || (url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "127.0.0.1"))) {
+  if (
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.pathname !== "/" ||
+    (url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "127.0.0.1"))
+  ) {
     throw new Error("usage");
   }
   const poll = makeProbe({

@@ -27,7 +27,10 @@ const requests = [];
 before(async () => {
   if (skip) return;
   home = await mkdtemp(join(tmpdir(), "coor-install-e2e-"));
-  await writeFile(join(home, "cloudflare.json"), JSON.stringify([{ name: "test", account_id: ACCOUNT, api_token: FAKE_TOKEN }]));
+  await writeFile(
+    join(home, "cloudflare.json"),
+    JSON.stringify([{ name: "test", account_id: ACCOUNT, api_token: FAKE_TOKEN }]),
+  );
   await chmod(join(home, "cloudflare.json"), 0o600);
   server = createServer((req, res) => {
     const chunks = [];
@@ -35,7 +38,12 @@ before(async () => {
     req.on("end", () => {
       requests.push({ method: req.method, url: req.url, headers: req.headers, body: Buffer.concat(chunks) });
       const scripts = `/client/v4/accounts/${ACCOUNT}/workers/scripts`;
-      const result = req.url === scripts ? [] : req.url === `/client/v4/accounts/${ACCOUNT}/workers/subdomain` ? { subdomain: "mock-team" } : {};
+      const result =
+        req.url === scripts
+          ? []
+          : req.url === `/client/v4/accounts/${ACCOUNT}/workers/subdomain`
+            ? { subdomain: "mock-team" }
+            : {};
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ success: true, errors: [], messages: [], result }));
     });
@@ -50,7 +58,13 @@ after(async () => {
 /** Run coor with a clean environment. The user folder is the temporary one. Fails after 30 s. */
 function coor(args) {
   return new Promise((resolve, reject) => {
-    const env = { COOR_HOME: home, HOME: home, USERPROFILE: home, PATH: process.env.PATH ?? "", COOR_CF_API_URL: `http://127.0.0.1:${server.address().port}/client/v4` };
+    const env = {
+      COOR_HOME: home,
+      HOME: home,
+      USERPROFILE: home,
+      PATH: process.env.PATH ?? "",
+      COOR_CF_API_URL: `http://127.0.0.1:${server.address().port}/client/v4`,
+    };
     const child = spawn(BIN, args, { env, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
@@ -74,7 +88,11 @@ function parseForm(contentType, body) {
   return pieces.map((piece) => {
     const split = piece.indexOf("\r\n\r\n");
     const head = piece.slice(2, split);
-    return { name: /name="([^"]+)"/.exec(head)[1], type: /Content-Type: (.+)/.exec(head)[1].trim(), text: piece.slice(split + 4, -2) };
+    return {
+      name: /name="([^"]+)"/.exec(head)[1],
+      type: /Content-Type: (.+)/.exec(head)[1].trim(),
+      text: piece.slice(split + 4, -2),
+    };
   });
 }
 
@@ -111,13 +129,21 @@ test("coor install uploads a Worker that runs: health answers and each caller is
   assert.match(run.stdout, /^broker URL: https:\/\/coor-broker\.mock-team\.workers\.dev$/m);
   for (const request of requests) {
     assert.equal(request.headers.authorization, `Bearer ${FAKE_TOKEN}`);
-    assert.ok(!request.url.includes(FAKE_TOKEN) && !request.body.includes(FAKE_TOKEN), `${request.method} ${request.url}`);
+    assert.ok(
+      !request.url.includes(FAKE_TOKEN) && !request.body.includes(FAKE_TOKEN),
+      `${request.method} ${request.url}`,
+    );
   }
   const upload = requests.find((request) => request.method === "PUT" && request.url.endsWith("/scripts/coor-broker"));
   const parts = parseForm(upload.headers["content-type"], upload.body);
   const metadata = JSON.parse(parts[0].text);
   const modules = parts.slice(1);
-  assert.deepEqual(modules.map((part) => part.name).sort(), readdirSync(DIST).filter((name) => name.endsWith(".js")).sort());
+  assert.deepEqual(
+    modules.map((part) => part.name).sort(),
+    readdirSync(DIST)
+      .filter((name) => name.endsWith(".js"))
+      .sort(),
+  );
   assert.equal(modules[0].name, metadata.main_module);
   for (const part of modules) {
     assert.equal(part.type, "application/javascript+module");
@@ -128,7 +154,9 @@ test("coor install uploads a Worker that runs: health answers and each caller is
 
   // Run the upload as Cloudflare does: the modules by name, and the bindings of the metadata.
   const object = metadata.bindings.find((binding) => binding.type === "durable_object_namespace");
-  const vars = Object.fromEntries(metadata.bindings.filter((binding) => binding.type === "plain_text").map((binding) => [binding.name, binding.text]));
+  const vars = Object.fromEntries(
+    metadata.bindings.filter((binding) => binding.type === "plain_text").map((binding) => [binding.name, binding.text]),
+  );
   assert.ok(metadata.migrations.new_sqlite_classes.includes(object.class_name), "the class has SQLite storage");
   assert.equal(vars.COOR_VERSION, built.version, "the install records the rolling version of the build");
   assert.match(vars.COOR_DEPLOYED_AT, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
@@ -146,10 +174,19 @@ test("coor install uploads a Worker that runs: health answers and each caller is
     const { last_seq, broker_time, ...build } = JSON.parse(text);
     assert.equal(last_seq, 0);
     assert.ok(Number.isFinite(Date.parse(broker_time)));
-    assert.deepEqual(build, { ok: true, service: "coor", protocol: 1, version: built.version, commit: built.commit, deployed_at: vars.COOR_DEPLOYED_AT });
+    assert.deepEqual(build, {
+      ok: true,
+      service: "coor",
+      protocol: 1,
+      version: built.version,
+      commit: built.commit,
+      deployed_at: vars.COOR_DEPLOYED_AT,
+    });
     assert.ok(!text.includes(admin), "health shows the admin secret");
     // A deployed broker has no local test identity: the test token is refused.
-    const refused = await mf.dispatchFetch("http://localhost/v1/channels/NeoTech/Camcraft/messages", { headers: { Authorization: "Bearer dev:m5-worker-1" } });
+    const refused = await mf.dispatchFetch("http://localhost/v1/channels/NeoTech/Camcraft/messages", {
+      headers: { Authorization: "Bearer dev:m5-worker-1" },
+    });
     assert.equal(refused.status, 401);
     await refused.arrayBuffer();
   } finally {

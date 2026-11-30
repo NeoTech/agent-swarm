@@ -37,7 +37,11 @@ test("the build writes one rolling version into the module and into dist/version
 test("the version follows the git data of the repository", () => {
   let head;
   try {
-    head = execFileSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    head = execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
   } catch {
     // A source archive has no git data: the version says so.
     assert.equal(built.commit, "unknown");
@@ -52,14 +56,35 @@ test("health gives the version, the commit, the protocol and no install time whe
   const { last_seq, broker_time, ...build } = body;
   assert.equal(last_seq, 0);
   assert.ok(Number.isFinite(Date.parse(broker_time)));
-  assert.deepEqual(build, { ok: true, service: "coor", protocol: 1, version: built.version, commit: built.commit, deployed_at: null });
+  assert.deepEqual(build, {
+    ok: true,
+    service: "coor",
+    protocol: 1,
+    version: built.version,
+    commit: built.commit,
+    deployed_at: null,
+  });
 });
 
 test("health gives the recorded install time and never a secret or a different binding", async () => {
   const fakeSecret = "FAKE-admin-secret-0123456789abcdef0123456789abcdef";
-  const text = await health({ COOR_DEPLOYED_AT: "2026-11-29T12:34:56Z", COOR_ADMIN_SECRET: fakeSecret, COOR_VERSION: "9.9.9", COOR_PREVIOUS_VERSION_ID: "previous-id-0001" });
+  const text = await health({
+    COOR_DEPLOYED_AT: "2026-11-29T12:34:56Z",
+    COOR_ADMIN_SECRET: fakeSecret,
+    COOR_VERSION: "9.9.9",
+    COOR_PREVIOUS_VERSION_ID: "previous-id-0001",
+  });
   const body = JSON.parse(text);
-  assert.deepEqual(Object.keys(body).sort(), ["broker_time", "commit", "deployed_at", "last_seq", "ok", "protocol", "service", "version"]);
+  assert.deepEqual(Object.keys(body).sort(), [
+    "broker_time",
+    "commit",
+    "deployed_at",
+    "last_seq",
+    "ok",
+    "protocol",
+    "service",
+    "version",
+  ]);
   assert.equal(body.deployed_at, "2026-11-29T12:34:56Z");
   assert.equal(body.version, built.version, "the version is the one of the modules, not a binding");
   for (const hidden of [fakeSecret, "previous-id-0001", "insecure-local"]) {

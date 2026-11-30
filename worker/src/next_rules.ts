@@ -38,13 +38,24 @@ function parseCounts(value: unknown, field: string, min: number): Result<Record<
   // A map with no prototype: a lane name such as "constructor" is only a key.
   const counts: Record<string, number> = Object.create(null) as Record<string, number>;
   if (value === undefined) return { ok: true, value: counts };
-  const bad = refuse(400, "bad_request", `the field "${field}" must be an object: lane name to a whole number from ${min} to ${MAX_LANE_COUNT}`);
+  const bad = refuse(
+    400,
+    "bad_request",
+    `the field "${field}" must be an object: lane name to a whole number from ${min} to ${MAX_LANE_COUNT}`,
+  );
   if (!isRecord(value)) return bad;
   const names = Object.keys(value);
   if (names.length > MAX_CANDIDATES) return bad;
   for (const name of names) {
     const count = value[name];
-    if (!isLane(name) || typeof count !== "number" || !Number.isSafeInteger(count) || count < min || count > MAX_LANE_COUNT) return bad;
+    if (
+      !isLane(name) ||
+      typeof count !== "number" ||
+      !Number.isSafeInteger(count) ||
+      count < min ||
+      count > MAX_LANE_COUNT
+    )
+      return bad;
     counts[name] = count;
   }
   return { ok: true, value: counts };
@@ -67,7 +78,8 @@ export function parseNextBody(text: string): Result<NextInput> {
   if (!Array.isArray(list)) {
     return refuse(400, "bad_request", 'the field "candidates" must be a list of {"issue": <N>, "lane": "<name>"}');
   }
-  if (list.length > MAX_CANDIDATES) return refuse(413, "too_large", `a request has at most ${MAX_CANDIDATES} candidates`);
+  if (list.length > MAX_CANDIDATES)
+    return refuse(413, "too_large", `a request has at most ${MAX_CANDIDATES} candidates`);
   const candidates: Candidate[] = [];
   const seen = new Set<number>();
   for (const item of list as unknown[]) {
@@ -75,7 +87,11 @@ export function parseNextBody(text: string): Result<NextInput> {
     const issue = fieldsOk ? item["issue"] : undefined;
     const lane = fieldsOk ? item["lane"] : undefined;
     if (typeof issue !== "number" || !Number.isSafeInteger(issue) || issue < 1 || issue > MAX_ISSUE || !isLane(lane)) {
-      return refuse(400, "bad_request", 'a candidate must be {"issue": <number from 1>, "lane": "<a-z, 0-9 and -, at most 32 characters>"}');
+      return refuse(
+        400,
+        "bad_request",
+        'a candidate must be {"issue": <number from 1>, "lane": "<a-z, 0-9 and -, at most 32 characters>"}',
+      );
     }
     if (seen.has(issue)) return refuse(400, "bad_request", "an issue is in the candidate list two times");
     seen.add(issue);

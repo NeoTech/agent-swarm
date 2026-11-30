@@ -55,7 +55,10 @@ fn version_is_the_rolling_version_of_the_build() {
         .args(["rev-parse", "--verify", "HEAD"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output();
-    if let Ok(head) = head.as_ref().map(|out| String::from_utf8_lossy(&out.stdout)) {
+    if let Ok(head) = head
+        .as_ref()
+        .map(|out| String::from_utf8_lossy(&out.stdout))
+    {
         if head.trim().len() >= 7 {
             assert_eq!(coor::COMMIT, &head.trim()[..7]);
         }
@@ -81,9 +84,16 @@ fn unknown_command_exits_2() {
 #[test]
 fn each_subcommand_is_implemented() {
     // Exit code 3 was "not implemented yet". With `next` (#9) no subcommand is planned.
-    for word in ["monitor", "send", "install", "lease", "token", "next", "skill"] {
+    for word in [
+        "monitor", "send", "install", "admin", "lease", "token", "next", "skill",
+    ] {
         let out = coor(&[word, "--help"]);
-        assert_eq!(out.status.code(), Some(0), "coor {word} --help: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "coor {word} --help: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         assert!(!String::from_utf8_lossy(&out.stderr).contains("not implemented"));
     }
 }
@@ -101,11 +111,19 @@ fn skill_install_writes_the_skill_file_into_the_current_folder() {
             .expect("run coor binary")
     };
     let out = run(&["skill", "install"]);
-    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let written = std::fs::read_to_string(dir.join(".claude/skills/coor/SKILL.md")).unwrap();
     let shown = run(&["skill", "show"]);
     assert_eq!(String::from_utf8_lossy(&shown.stdout), written);
-    assert!(written.starts_with("---\nname: coor\n"), "Claude Code skill front matter");
+    assert!(
+        written.starts_with("---\nname: coor\n"),
+        "Claude Code skill front matter"
+    );
     let again = run(&["skill", "install"]);
     assert!(String::from_utf8_lossy(&again.stdout).contains("up to date"));
     let _ = std::fs::remove_dir_all(&dir);

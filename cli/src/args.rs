@@ -8,12 +8,12 @@ use crate::settings::Overrides;
 pub const MONITOR_USAGE: &str = "\
 Usage: coor monitor [--once] [--all] [--from <seq>] [settings]
 
-Print one line of JSON for each message of the channel. The position is kept
-in the settings folder, so a restart continues after the last printed message.
+Print one line of JSON for each message, with its channel. Repeat --channel
+to monitor multiple channels. Each channel keeps its own position.
 
   --once          exit after the first new message
   --all           print each message, also the ones for other agents
-  --from <seq>    continue after this sequence number (0 = the whole log)
+  --from <seq>    continue after this sequence number in each channel (0 = the whole log)
 ";
 
 /// The usage text of `coor send`.
@@ -39,13 +39,14 @@ Settings (flag, then environment, then ~/.coor/config.toml):
   --agent-id <id>        COOR_AGENT_ID     agent_id
   --home <folder>        COOR_HOME         the settings folder (default ~/.coor)
 The token is read only from the file 'credentials' in the settings folder
-(file mode 0600). It has the line: token = \"...\"
+(mode 0600 on Unix, private ACL on Windows). It has the line: token = \"...\"
 ";
 
 /// The parsed options of `coor monitor`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MonitorArgs {
     pub overrides: Overrides,
+    pub channels: Vec<String>,
     pub once: bool,
     pub all: bool,
     pub from: Option<u64>,
@@ -108,7 +109,11 @@ impl<'a> Words<'a> {
     }
 
     /// The value of an option: after `=`, or the next word.
-    pub(crate) fn value(&mut self, name: &str, inline: Option<String>) -> Result<String, CoorError> {
+    pub(crate) fn value(
+        &mut self,
+        name: &str,
+        inline: Option<String>,
+    ) -> Result<String, CoorError> {
         inline
             .or_else(|| self.items.next())
             .ok_or_else(|| CoorError::Usage(format!("the option --{name} needs a value")))
@@ -118,7 +123,9 @@ impl<'a> Words<'a> {
 pub(crate) fn no_value(name: &str, inline: &Option<String>) -> Result<(), CoorError> {
     match inline {
         None => Ok(()),
-        Some(_) => Err(CoorError::Usage(format!("the option --{name} takes no value"))),
+        Some(_) => Err(CoorError::Usage(format!(
+            "the option --{name} takes no value"
+        ))),
     }
 }
 
@@ -136,6 +143,9 @@ pub(crate) fn settings_option(
         "home" => &mut overrides.home,
         _ => return Ok(false),
     };
+    if name == "channel" && slot.is_some() {
+        return Err(CoorError::Usage("this command takes one --channel".into()));
+    }
     *slot = Some(words.value(name, inline)?);
     Ok(true)
 }
@@ -162,6 +172,7 @@ pub fn parse_monitor(args: &[String]) -> Result<MonitorArgs, CoorError> {
         };
         match name.as_str() {
             "help" => parsed.help = true,
+            "channel" => parsed.channels.push(words.value(&name, inline)?),
             "once" => {
                 no_value(&name, &inline)?;
                 parsed.once = true;
@@ -246,10 +257,17 @@ mod tests {
 
     #[test]
     fn monitor_options() {
-        let args = parse_monitor(&words(&["--once", "--all", "--from", "12", "--channel=a/b"])).unwrap();
+        let args = parse_monitor(&words(&[
+            "--once",
+            "--all",
+            "--from",
+            "12",
+            "--channel=a/b",
+        ]))
+        .unwrap();
         assert!(args.once && args.all);
         assert_eq!(args.from, Some(12));
-        assert_eq!(args.overrides.channel.as_deref(), Some("a/b"));
+        assert_eq!(args.channels, ["a/b"]);
         assert_eq!(parse_monitor(&[]).unwrap(), MonitorArgs::default());
         assert!(parse_monitor(&words(&["--help"])).unwrap().help);
     }
@@ -277,9 +295,21 @@ mod tests {
         assert_eq!(args.nonce, None);
         let args = parse_send(&words(&["--nonce=retry-key_0001", "again"])).unwrap();
         assert_eq!(args.nonce.as_deref(), Some("retry-key_0001"));
-        assert_eq!(parse_send(&words(&["x", "--nonce"])).unwrap_err().exit_code(), 2);
+        assert_eq!(
+            parse_send(&words(&["x", "--nonce"]))
+                .unwrap_err()
+                .exit_code(),
+            2
+        );
         let args = parse_send(&words(&[
-            "--home", "/x", "--worker-url", "https://a.dev", "--agent-id", "me", "--", "--not-an-option",
+            "--home",
+            "/x",
+            "--worker-url",
+            "https://a.dev",
+            "--agent-id",
+            "me",
+            "--",
+            "--not-an-option",
         ]))
         .unwrap();
         assert_eq!(args.message, "--not-an-option");
@@ -292,7 +322,12 @@ mod tests {
     fn send_needs_a_message() {
         assert_eq!(parse_send(&[]).unwrap_err().exit_code(), 2);
         assert_eq!(parse_send(&words(&["--to"])).unwrap_err().exit_code(), 2);
-        assert_eq!(parse_send(&words(&["--bogus", "x"])).unwrap_err().exit_code(), 2);
+        assert_eq!(
+            parse_send(&words(&["--bogus", "x"]))
+                .unwrap_err()
+                .exit_code(),
+            2
+        );
         assert!(parse_send(&words(&["--help"])).unwrap().help);
     }
 }

@@ -66,7 +66,8 @@ async function isAdminSecret(presented: string, secret: string | undefined): Pro
  * secret and never gets a request for a loopback host.
  */
 function devCredential(token: string, env: AuthEnv, hostname: string): Credential | null {
-  if (env.COOR_DEV_AUTH !== DEV_AUTH_MODE || env.COOR_ADMIN_SECRET !== undefined || !LOCAL_HOSTS.has(hostname)) return null;
+  if (env.COOR_DEV_AUTH !== DEV_AUTH_MODE || env.COOR_ADMIN_SECRET !== undefined || !LOCAL_HOSTS.has(hostname))
+    return null;
   if (!token.startsWith(DEV_PREFIX)) return null;
   const parts = token.slice(DEV_PREFIX.length).split(":");
   const agent = parts[0];
@@ -82,7 +83,12 @@ function devCredential(token: string, env: AuthEnv, hostname: string): Credentia
  * secret can use. The token text never goes into an answer or a log line,
  * and only its hash goes to the channel object.
  */
-export async function readCredential(request: Request, env: AuthEnv, hostname: string, tokenRoute: boolean): Promise<Result<Credential>> {
+export async function readCredential(
+  request: Request,
+  env: AuthEnv,
+  hostname: string,
+  tokenRoute: boolean,
+): Promise<Result<Credential>> {
   const header = request.headers.get("Authorization");
   if (header === null || !header.startsWith("Bearer ")) {
     return refuse(401, "unauthorized", "the request has no Bearer token");

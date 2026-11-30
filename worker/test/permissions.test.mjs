@@ -30,7 +30,9 @@ async function tokensOf(base) {
 const result = (answer) => [answer.status, answer.body.error?.code ?? null];
 
 async function streamStatus(token, base) {
-  const res = await mf.dispatchFetch(`${base}/stream`, { headers: { ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }), Upgrade: "websocket" } });
+  const res = await mf.dispatchFetch(`${base}/stream`, {
+    headers: { ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }), Upgrade: "websocket" },
+  });
   res.webSocket?.accept();
   res.webSocket?.close(1000, "done");
   return res.status;
@@ -42,7 +44,11 @@ test("row 1, monitor the channel: each role reads; a caller with no token, or wi
   for (const role of ROLES) {
     assert.equal((await replay(mf, "", { token: tokens[role].token, base })).status, 200, `${role} replay`);
     assert.equal(await streamStatus(tokens[role].token, base), 101, `${role} stream`);
-    assert.equal((await listLeases(mf, undefined, { token: tokens[role].token, base })).status, 200, `${role} lease list`);
+    assert.equal(
+      (await listLeases(mf, undefined, { token: tokens[role].token, base })).status,
+      200,
+      `${role} lease list`,
+    );
   }
   const none = await mf.dispatchFetch(`${base}/messages`);
   assert.deepEqual([none.status, (await none.json()).error.code], [401, "unauthorized"]);
@@ -64,7 +70,11 @@ test("row 2, send a message: a reader is refused; a sender, a worker, a coordina
     else assert.equal(body.from, `agent-${role}`, "the sender is the agent of the token");
   }
   const log = (await replay(mf, "", { token: tokens.reader.token, base })).body.messages;
-  assert.deepEqual(log.map((m) => m.from), ["agent-sender", "agent-worker", "agent-coordinator", "agent-admin"], "a refused send stored nothing");
+  assert.deepEqual(
+    log.map((m) => m.from),
+    ["agent-sender", "agent-worker", "agent-coordinator", "agent-admin"],
+    "a refused send stored nothing",
+  );
 });
 
 test("rows 3 and 4, its own lease (take, renew, release; the take is also the route of `coor next`): a reader and a sender are refused; the other roles do each step", async () => {
@@ -112,25 +122,51 @@ test("row 6, forced release of the lease or the review lock of a different agent
   const base = channel("perm-force");
   const tokens = await tokensOf(base);
   const holder = await issueToken(mf, secret, "m5-worker-1", "worker", {}, { base });
-  const hold = async (lease) => assert.equal((await take(mf, undefined, lease, { token: holder.token, base })).status, 201);
-  const held = async () => (await listLeases(mf, undefined, { token: holder.token, base })).body.leases.map((lease) => [lease.key, lease.holder]);
-  for (const lease of [{ key: "issue:7", kind: "work" }, { key: "review", kind: "review", pr: 34 }]) {
+  const hold = async (lease) =>
+    assert.equal((await take(mf, undefined, lease, { token: holder.token, base })).status, 201);
+  const held = async () =>
+    (await listLeases(mf, undefined, { token: holder.token, base })).body.leases.map((lease) => [
+      lease.key,
+      lease.holder,
+    ]);
+  for (const lease of [
+    { key: "issue:7", kind: "work" },
+    { key: "review", kind: "review", pr: 34 },
+  ]) {
     const key = lease.key;
     await hold(lease);
     for (const role of ["reader", "sender"]) {
-      assert.deepEqual(result(await release(mf, undefined, key, { token: tokens[role].token, base, reason: "a reason" })), [403, "forbidden"], `${role} ${key}`);
+      assert.deepEqual(
+        result(await release(mf, undefined, key, { token: tokens[role].token, base, reason: "a reason" })),
+        [403, "forbidden"],
+        `${role} ${key}`,
+      );
     }
-    assert.deepEqual(result(await release(mf, undefined, key, { token: tokens.worker.token, base, reason: "a reason" })), [403, "not_holder"], `worker ${key}`);
-    assert.deepEqual(result(await release(mf, undefined, key, { token: tokens.coordinator.token, base })), [400, "bad_request"], `coordinator with no reason ${key}`);
+    assert.deepEqual(
+      result(await release(mf, undefined, key, { token: tokens.worker.token, base, reason: "a reason" })),
+      [403, "not_holder"],
+      `worker ${key}`,
+    );
+    assert.deepEqual(
+      result(await release(mf, undefined, key, { token: tokens.coordinator.token, base })),
+      [400, "bad_request"],
+      `coordinator with no reason ${key}`,
+    );
     assert.deepEqual(await held(), [[key, "m5-worker-1"]], "each refused release left the lease");
-    const byCoordinator = await release(mf, undefined, key, { token: tokens.coordinator.token, base, reason: `stale ${key}` });
+    const byCoordinator = await release(mf, undefined, key, {
+      token: tokens.coordinator.token,
+      base,
+      reason: `stale ${key}`,
+    });
     assert.deepEqual([byCoordinator.status, byCoordinator.body.holder], [200, "m5-worker-1"], `coordinator ${key}`);
     await hold(lease);
     const byAdmin = await release(mf, undefined, key, { token: tokens.admin.token, base });
     assert.deepEqual([byAdmin.status, byAdmin.body.holder], [200, "m5-worker-1"], `admin ${key}`);
     assert.deepEqual(await held(), []);
   }
-  const bodies = (await replay(mf, "", { token: holder.token, base })).body.messages.filter((m) => m.lease?.op === "release").map((m) => [m.from, m.body]);
+  const bodies = (await replay(mf, "", { token: holder.token, base })).body.messages
+    .filter((m) => m.lease?.op === "release")
+    .map((m) => [m.from, m.body]);
   assert.deepEqual(bodies, [
     ["agent-coordinator", "agent-coordinator released issue:7 of m5-worker-1 (forced release: stale issue:7)"],
     ["agent-admin", "agent-admin released issue:7 of m5-worker-1 (forced release)"],
@@ -138,9 +174,17 @@ test("row 6, forced release of the lease or the review lock of a different agent
     ["agent-admin", "agent-admin released review of m5-worker-1 (forced release)"],
   ]);
   const lines = broker.console();
-  for (const [role, target, why] of [["coordinator", "lease issue:7 of m5-worker-1", "stale issue:7"], ["admin", "lease review of m5-worker-1", ""]]) {
+  for (const [role, target, why] of [
+    ["coordinator", "lease issue:7 of m5-worker-1", "stale issue:7"],
+    ["admin", "lease review of m5-worker-1", ""],
+  ]) {
     const who = `agent-${role} (token ${tokens[role].token_id})`;
-    assert.ok(lines.includes(`coor: audit {"who":"${who}","what":"forced_release","target":"${target}","why":"${why}","when":"`), `${role} audit line`);
+    assert.ok(
+      lines.includes(
+        `coor: audit {"who":"${who}","what":"forced_release","target":"${target}","why":"${why}","when":"`,
+      ),
+      `${role} audit line`,
+    );
   }
 });
 
@@ -159,14 +203,31 @@ test("row 7, the tokens and the kill switch: only an admin issues, lists and rev
     for (const call of calls) assert.deepEqual([call.status, call.body.error.code], [403, "forbidden"], role);
   }
   const before = (await listTokens(mf, tokens.admin.token, { base })).body.tokens;
-  assert.deepEqual([before.length, before.every((token) => token.state === "live")], [5, true], "the refused calls changed nothing");
-  const issued = await tokenCall(mf, tokens.admin.token, { base, body: { agent: "new-agent", role: "worker", reason: "a new session" } });
+  assert.deepEqual(
+    [before.length, before.every((token) => token.state === "live")],
+    [5, true],
+    "the refused calls changed nothing",
+  );
+  const issued = await tokenCall(mf, tokens.admin.token, {
+    base,
+    body: { agent: "new-agent", role: "worker", reason: "a new session" },
+  });
   assert.deepEqual([issued.status, issued.body.role], [201, "worker"]);
-  const one = await revoke(mf, tokens.admin.token, { token_id: issued.body.token_id, reason: "the session ended" }, { base });
+  const one = await revoke(
+    mf,
+    tokens.admin.token,
+    { token_id: issued.body.token_id, reason: "the session ended" },
+    { base },
+  );
   assert.deepEqual([one.status, one.body.revoked], [200, [issued.body.token_id]]);
   const all = await revoke(mf, tokens.admin.token, { all: true, reason: "a token leaked" }, { base });
   assert.deepEqual([all.status, all.body.revoked.length], [200, 5]);
-  for (const role of ROLES) assert.equal((await replay(mf, "", { token: tokens[role].token, base })).status, 401, `${role} after the kill switch`);
+  for (const role of ROLES)
+    assert.equal(
+      (await replay(mf, "", { token: tokens[role].token, base })).status,
+      401,
+      `${role} after the kill switch`,
+    );
   // The audit lines: who, what, why and when.
   const who = `agent-admin (token ${tokens.admin.token_id})`;
   const lines = broker.console();
@@ -178,9 +239,14 @@ test("row 7, the tokens and the kill switch: only an admin issues, lists and rev
     const start = `coor: audit {"who":"${who}","what":"${what}","target":"${target}","why":"${why}","when":"`;
     const at = lines.indexOf(start);
     assert.ok(at >= 0, what);
-    assert.match(lines.slice(at + start.length, at + start.length + 26), /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"\}$/, `${what}: the time of the broker`);
+    assert.match(
+      lines.slice(at + start.length, at + start.length + 24),
+      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/,
+      `${what}: the time of the broker`,
+    );
   }
-  for (const role of ROLES) assert.ok(!lines.includes(tokens[role].token.split(".")[2]), "no token is in an audit line");
+  for (const role of ROLES)
+    assert.ok(!lines.includes(tokens[role].token.split(".")[2]), "no token is in an audit line");
 });
 
 test("channel scope: a token works only in its channel, for each route and each role", async () => {
@@ -188,7 +254,10 @@ test("channel scope: a token works only in its channel, for each route and each 
   const other = channel("perm-scope-b");
   const tokens = await tokensOf(home);
   const there = await issueToken(mf, secret, "m5-worker-9", "worker", {}, { base: other });
-  assert.equal((await take(mf, undefined, { key: "issue:7", kind: "work" }, { token: there.token, base: other })).status, 201);
+  assert.equal(
+    (await take(mf, undefined, { key: "issue:7", kind: "work" }, { token: there.token, base: other })).status,
+    201,
+  );
   for (const role of ROLES) {
     const token = tokens[role].token;
     const answers = [
@@ -207,22 +276,40 @@ test("channel scope: a token works only in its channel, for each route and each 
   }
   // The other channel has no change: its lease, its token and its empty log.
   const leases = (await listLeases(mf, undefined, { token: there.token, base: other })).body.leases;
-  assert.deepEqual(leases.map((lease) => [lease.key, lease.holder]), [["issue:7", "m5-worker-9"]]);
-  assert.deepEqual((await listTokens(mf, secret, { base: other })).body.tokens.map((token) => [token.agent, token.state]), [["m5-worker-9", "live"]]);
-  assert.deepEqual((await replay(mf, "", { token: there.token, base: other })).body.messages.map((m) => m.from), ["m5-worker-9"]);
+  assert.deepEqual(
+    leases.map((lease) => [lease.key, lease.holder]),
+    [["issue:7", "m5-worker-9"]],
+  );
+  assert.deepEqual(
+    (await listTokens(mf, secret, { base: other })).body.tokens.map((token) => [token.agent, token.state]),
+    [["m5-worker-9", "live"]],
+  );
+  assert.deepEqual(
+    (await replay(mf, "", { token: there.token, base: other })).body.messages.map((m) => m.from),
+    ["m5-worker-9"],
+  );
   // The admin secret is not an agent token: it opens no agent route.
   assert.equal((await replay(mf, "", { token: secret, base: home })).status, 401);
-  assert.equal((await take(mf, undefined, { key: "issue:9", kind: "work" }, { token: secret, base: home })).status, 401);
+  assert.equal(
+    (await take(mf, undefined, { key: "issue:9", kind: "work" }, { token: secret, base: home })).status,
+    401,
+  );
 });
 
 test("least privilege: a token that is issued with no role is a reader", async () => {
   const base = channel("perm-least");
   const res = await tokenCall(mf, secret, { base, body: { agent: "fork-agent" } });
-  assert.deepEqual([res.status, res.body.role, res.body.limits.leases, res.body.limits.messages_per_minute], [201, "reader", 0, 0]);
+  assert.deepEqual(
+    [res.status, res.body.role, res.body.limits.leases, res.body.limits.messages_per_minute],
+    [201, "reader", 0, 0],
+  );
   const token = res.body.token;
   assert.equal((await replay(mf, "", { token, base })).status, 200);
   assert.equal((await send(mf, { body: "x" }, { token, base })).status, 403);
-  assert.deepEqual(result(await take(mf, undefined, { key: "issue:7", kind: "work" }, { token, base })), [403, "forbidden"]);
+  assert.deepEqual(result(await take(mf, undefined, { key: "issue:7", kind: "work" }, { token, base })), [
+    403,
+    "forbidden",
+  ]);
   assert.equal((await listTokens(mf, token, { base })).status, 403);
 });
 
@@ -233,17 +320,38 @@ test("an outside token never takes a lease that a collaborator holds: not as a r
   const reader = await issueToken(mf, secret, "fork-reader", "reader", {}, { base: main });
   const sender = await issueToken(mf, secret, "fork-sender", "sender", {}, { base: main });
   const outsider = await issueToken(mf, secret, "fork-worker", "worker", {}, { base: outside });
-  assert.equal((await take(mf, undefined, { key: "issue:7", kind: "work" }, { token: collaborator.token, base: main })).status, 201);
+  assert.equal(
+    (await take(mf, undefined, { key: "issue:7", kind: "work" }, { token: collaborator.token, base: main })).status,
+    201,
+  );
   for (const token of [reader.token, sender.token]) {
-    assert.deepEqual(result(await take(mf, undefined, { key: "issue:7", kind: "work" }, { token, base: main })), [403, "forbidden"]);
-    assert.deepEqual(result(await take(mf, undefined, { key: "issue:8", kind: "work" }, { token, base: main })), [403, "forbidden"]);
+    assert.deepEqual(result(await take(mf, undefined, { key: "issue:7", kind: "work" }, { token, base: main })), [
+      403,
+      "forbidden",
+    ]);
+    assert.deepEqual(result(await take(mf, undefined, { key: "issue:8", kind: "work" }, { token, base: main })), [
+      403,
+      "forbidden",
+    ]);
     assert.deepEqual(result(await release(mf, undefined, "issue:7", { token, base: main })), [403, "forbidden"]);
   }
   // The worker token of the outside channel is not a token of the main channel.
-  assert.deepEqual(result(await take(mf, undefined, { key: "issue:7", kind: "work" }, { token: outsider.token, base: main })), [401, "unauthorized"]);
-  assert.deepEqual(result(await release(mf, undefined, "issue:7", { token: outsider.token, base: main })), [401, "unauthorized"]);
+  assert.deepEqual(
+    result(await take(mf, undefined, { key: "issue:7", kind: "work" }, { token: outsider.token, base: main })),
+    [401, "unauthorized"],
+  );
+  assert.deepEqual(result(await release(mf, undefined, "issue:7", { token: outsider.token, base: main })), [
+    401,
+    "unauthorized",
+  ]);
   // A lease with the same key in the outside channel is a different lease.
-  assert.equal((await take(mf, undefined, { key: "issue:7", kind: "work" }, { token: outsider.token, base: outside })).status, 201);
+  assert.equal(
+    (await take(mf, undefined, { key: "issue:7", kind: "work" }, { token: outsider.token, base: outside })).status,
+    201,
+  );
   const leases = (await listLeases(mf, undefined, { token: collaborator.token, base: main })).body.leases;
-  assert.deepEqual(leases.map((lease) => [lease.key, lease.holder]), [["issue:7", "m5-worker-1"]]);
+  assert.deepEqual(
+    leases.map((lease) => [lease.key, lease.holder]),
+    [["issue:7", "m5-worker-1"]],
+  );
 });

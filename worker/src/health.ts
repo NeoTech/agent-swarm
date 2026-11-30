@@ -31,30 +31,44 @@ export async function health(
   if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
 
   try {
-    const answer = await getStub().fetch(`${OBJECT_ORIGIN}/health`, credential === undefined ? {} : { headers: authHeader(credential) });
+    const answer = await getStub().fetch(
+      `${OBJECT_ORIGIN}/health`,
+      credential === undefined ? {} : { headers: authHeader(credential) },
+    );
     if (credential !== undefined && (answer.status === 401 || answer.status === 403)) return answer;
     if (answer.status !== 200) {
       console.error("coor: health object returned HTTP", answer.status);
       return unavailable();
     }
     const data: unknown = await answer.json();
-    if (typeof data !== "object" || data === null || !("last_seq" in data) || !("broker_time" in data)
-      || typeof data.last_seq !== "number" || !Number.isSafeInteger(data.last_seq) || data.last_seq < 0
-      || typeof data.broker_time !== "string" || !Number.isFinite(Date.parse(data.broker_time))) {
+    if (
+      typeof data !== "object" ||
+      data === null ||
+      !("last_seq" in data) ||
+      !("broker_time" in data) ||
+      typeof data.last_seq !== "number" ||
+      !Number.isSafeInteger(data.last_seq) ||
+      data.last_seq < 0 ||
+      typeof data.broker_time !== "string" ||
+      !Number.isFinite(Date.parse(data.broker_time))
+    ) {
       console.error("coor: health object returned invalid data");
       return unavailable();
     }
     const deployedAt = env.COOR_DEPLOYED_AT;
-    return Response.json({
-      ok: true,
-      service: "coor",
-      protocol: PROTOCOL_VERSION,
-      version: BUILD_VERSION,
-      commit: BUILD_COMMIT,
-      deployed_at: typeof deployedAt === "string" && UTC_SECONDS.test(deployedAt) ? deployedAt : null,
-      last_seq: data.last_seq,
-      broker_time: new Date(data.broker_time).toISOString(),
-    }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json(
+      {
+        ok: true,
+        service: "coor",
+        protocol: PROTOCOL_VERSION,
+        version: BUILD_VERSION,
+        commit: BUILD_COMMIT,
+        deployed_at: typeof deployedAt === "string" && UTC_SECONDS.test(deployedAt) ? deployedAt : null,
+        last_seq: data.last_seq,
+        broker_time: new Date(data.broker_time).toISOString(),
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch (error) {
     console.error("coor: health object request failed:", error instanceof Error ? error.name : "unknown error");
     return unavailable();

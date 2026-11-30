@@ -6,7 +6,15 @@ import { CLOSE_TOKEN_ENDED, Gate, actionOf } from "./gate.js";
 import { type DeskAnswer, LeaseDesk } from "./lease_desk.js";
 import { MessageLog } from "./log.js";
 import { parseNextBody } from "./next_rules.js";
-import { type Envelope, MAX_REPLAY_LIMIT, MAX_STREAM_BACKLOG, RETENTION_MS, type Refusal, errorResponse, refusalResponse } from "./protocol.js";
+import {
+  type Envelope,
+  MAX_REPLAY_LIMIT,
+  MAX_STREAM_BACKLOG,
+  RETENTION_MS,
+  type Refusal,
+  errorResponse,
+  refusalResponse,
+} from "./protocol.js";
 import { type Caller, permits } from "./token_rules.js";
 import { TokenTable } from "./token_table.js";
 import { parseClientFrame, parseReplayQuery } from "./validate.js";
@@ -55,11 +63,15 @@ export class Channel implements DurableObject {
       const caller = admitted.value;
       if (action === "admin") {
         const result = this.gate.desk(url.pathname, command, caller, now);
-        if (result.closeAll || result.closeTokens.length > 0) this.closeStreams(result.closeAll ? null : new Set(result.closeTokens), "token revoked");
+        if (result.closeAll || result.closeTokens.length > 0)
+          this.closeStreams(result.closeAll ? null : new Set(result.closeTokens), "token revoked");
         return result.response;
       }
       if (url.pathname === "/send" && request.method === "POST") {
         return await this.send(command, caller, now);
+      }
+      if (url.pathname === "/identity" && request.method === "GET") {
+        return Response.json({ role: caller.role }, { headers: { "Cache-Control": "no-store" } });
       }
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
@@ -89,14 +101,17 @@ export class Channel implements DurableObject {
       // The Worker validated the request. A second parse here refuses a command of a different form.
       const input = parseNextBody(JSON.stringify((value as Record<string, unknown>)["next"] ?? null));
       // The holder is the agent of the token. The lease limit of the token applies as for a take.
-      if (input.ok) answer = this.desk.next(command.channel, caller.agent, input.value, now, caller.limits?.leases ?? null);
+      if (input.ok)
+        answer = this.desk.next(command.channel, caller.agent, input.value, now, caller.limits?.leases ?? null);
       else console.error("coor: the Worker sent a bad dispatcher command");
     } else if (path === "/lease/take" && command.take !== null) {
       // The holder is the agent of the token. The token sets how many leases it can hold.
       answer = this.desk.take(command.channel, caller.agent, command.take, now, caller.limits?.leases ?? null);
     } else if (path === "/lease/release" && command.key !== null) {
       // A coordinator must say why it ends the lease of a different agent. An admin can (docs/permissions.md, section 1).
-      const force = permits(caller.role, "force_release") ? { actor: caller.actor, reason: command.reason, needsReason: !permits(caller.role, "admin") } : null;
+      const force = permits(caller.role, "force_release")
+        ? { actor: caller.actor, reason: command.reason, needsReason: !permits(caller.role, "admin") }
+        : null;
       answer = this.desk.release(command.channel, caller.agent, command.key, now, force);
     } else if (path === "/lease/heartbeat") {
       answer = this.desk.heartbeat(command.channel, caller.agent, now);
@@ -190,11 +205,19 @@ export class Channel implements DurableObject {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return errorResponse(426, "upgrade_required", "the stream needs a WebSocket upgrade");
     }
-    const open = this.state.getWebSockets().filter((ws) => caller.token !== null && socketState(ws)?.token === caller.token).length;
+    const open = this.state
+      .getWebSockets()
+      .filter((ws) => caller.token !== null && socketState(ws)?.token === caller.token).length;
     const limited = this.gate.streamRefusal(caller, open);
     if (limited !== null) return refusalResponse(limited);
     const pair = new WebSocketPair();
-    const state: SocketState = { agent: caller.agent, subscribed: false, role: caller.role, token: caller.token, expires: caller.expires };
+    const state: SocketState = {
+      agent: caller.agent,
+      subscribed: false,
+      role: caller.role,
+      token: caller.token,
+      expires: caller.expires,
+    };
     this.state.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment(state);
     return new Response(null, { status: 101, webSocket: pair[0] });

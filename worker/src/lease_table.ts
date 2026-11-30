@@ -145,7 +145,10 @@ export class LeaseTable {
   }
 
   private rows(query: string, ...bindings: (string | number | null)[]): LeaseRow[] {
-    return this.storage.sql.exec(query, ...bindings).toArray().map(toLease);
+    return this.storage.sql
+      .exec(query, ...bindings)
+      .toArray()
+      .map(toLease);
   }
 
   /** The new expiry of a renewed lease: never earlier than the old one, never later than the hard limit. */
@@ -214,9 +217,10 @@ export class LeaseTable {
       const overlap =
         lease.modules.length === 0 || (lease.kind !== "work" && lease.kind !== "research")
           ? []
-          : this.rows("SELECT * FROM leases WHERE holder <> ? AND kind IN ('work', 'research') ORDER BY key", lease.holder).filter(
-              (other) => overlappingModules(lease.modules, other.modules).length > 0,
-            );
+          : this.rows(
+              "SELECT * FROM leases WHERE holder <> ? AND kind IN ('work', 'research') ORDER BY key",
+              lease.holder,
+            ).filter((other) => overlappingModules(lease.modules, other.modules).length > 0);
       this.insert(lease);
       return { expired, status: "taken", lease, overlap };
     });
@@ -268,7 +272,8 @@ export class LeaseTable {
           continue;
         }
         // An own-property read: a lane name such as "constructor" must not find a method of the object.
-        const count = (map: Readonly<Record<string, number>>): number | undefined => (Object.hasOwn(map, candidate.lane) ? map[candidate.lane] : undefined);
+        const count = (map: Readonly<Record<string, number>>): number | undefined =>
+          Object.hasOwn(map, candidate.lane) ? map[candidate.lane] : undefined;
         const limit = count(request.limits);
         const slots = (inLane.get(candidate.lane) ?? 0) + (count(request.used) ?? 0);
         if (limit !== undefined && slots >= limit) {
