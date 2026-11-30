@@ -842,7 +842,76 @@ Each entry has `number`, `created_at` and `labels`. The cache includes
 only issues received by webhook and keeps the standard Pick labels.
 Use this response as an issue list for `coor next --issues`.
 
-## 19. Review reservations and merge order
+## 19. Broker metrics
+
+`GET /v1/channels/<owner>/<repo>/metrics` requires a live `admin` token
+of that channel. Other roles, including `channel-admin`, receive HTTP 403.
+The admin secret cannot read metrics. The short form is
+`GET /metrics?channel=<owner>/<repo>`. Send the token in the
+`Authorization` header. Both routes return JSON with `Cache-Control: no-store`.
+The channel route takes no query parameter. Both routes require GET.
+
+The response has `since` (the start time in Unix milliseconds),
+`hour_start` (the current UTC hour), `gauges`, `counters`, and `histograms`.
+The start time is the first use of metric storage, not the last object wake.
+Each counter has `total` since that time and `hour` for the current UTC
+hour. Completed hour counts are removed. Lifetime totals remain through
+object sleep and Worker deployment. Existing activity before this change
+has no counter history.
+
+| Gauge | Meaning |
+| --- | --- |
+| `live_leases.<kind>` | Leases with an expiry after the broker time, by `work`, `review`, `research`, and `file`. |
+| `review_slots.used` | Live review leases. |
+| `review_slots.limit` | The current channel limit: one review lock. |
+| `connected_agents` | Distinct agents with an open stream and a token that has not expired. |
+| `open_streams` | Open streams with a token that has not expired. Several streams can belong to one agent. |
+| `queues` | `null`: review and merge queues are not implemented. Depth and oldest entry age are unavailable. |
+| `hold` | `null`: channel holds and their sources are not implemented. |
+
+A lease that has expired does not count in a gauge, even before the alarm
+runs. The expiry counter changes when the broker removes the lease.
+
+| Counter | Meaning |
+| --- | --- |
+| `lease.take` | New leases, including dispatcher grants. A repeated dispatcher nonce does not add a take. |
+| `lease.renew` | Leases renewed by a same-holder take or heartbeat. A heartbeat adds one for each lease that it renews. |
+| `lease.release` | Released leases, including forced releases. |
+| `lease.refused` | Take collisions: a different agent already holds the key. |
+| `lease.expired` | Leases removed after expiry without release, including the review time limit. |
+| `messages.accepted` | New client messages in the log. A nonce retry and a broker event do not add a message. |
+| `messages.refused.<status>` | Failed message POST requests, including edge validation. `<status>` is the HTTP status, except 401 and 403 use `auth`. |
+| `http.<route>.<class>` | Completed HTTP responses by route group and status class: `1xx`, `2xx`, `3xx`, `4xx`, or `5xx`. |
+
+Route groups are `health`, `metrics`, `messages`, `stream`, `identity`,
+`presence`, `audit`, `tokens`, `leases`, `heartbeat`, `next`, `login`,
+`github`, and `unknown`. Method errors and invalid child paths use the
+same route group. Unknown routes use `unknown`. Metric names contain no
+channel name, caller text, credential, path, or query.
+
+Channel counters contain only requests to that channel that have a
+credential in the accepted form and do not return HTTP 401. The `http` field
+is a separate snapshot of public HTTP counters. It includes `/health`,
+`/v1/github/webhook` (group `unknown`), anonymous requests, HTTP 401, and requests without a valid channel
+path. It does not include authenticated traffic from other channels. Cached `/health` responses count
+on each request. HTTP 503 counts as `http.health.5xx`. A metrics read does
+not include its own response. WebSocket frames do not add HTTP counts.
+
+Each flat key `lease.hold_ms.<kind>` in `histograms` has lifetime `count`, `sum`
+(milliseconds), and cumulative `buckets` with upper bounds of 1000,
+60000, 300000, 900000, 3600000, 5400000, and `+Inf` milliseconds.
+Release uses the release time; expiry uses the expiry time even when the
+alarm is late. Negative durations after a clock rollback become zero.
+Queue wait histograms are unavailable until queues are implemented.
+
+Lease and message counters change in the same storage transaction as
+the operation. HTTP counts use a separate internal request after the
+response is ready. If this write fails, the broker logs a diagnostic and
+returns the original response. Thus an HTTP counter can miss a response
+in a storage outage. A metrics read fails with HTTP 500 if it cannot read
+the public counters. See the [metric decision](decisions/86-broker-metrics.md).
+
+## 20. Review reservations and merge order
 
 `POST /v1/channels/<owner>/<repo>/queue` takes a JSON command. The identity
 comes from the credential. Unknown fields, queries and client times are

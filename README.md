@@ -168,7 +168,7 @@ refusal.
 Use `coor queue` for review slots and merge order. It binds each review to
 one PR and full head. It permits one merge lease for each base branch.
 The defaults allow two reviews per channel and one per host. A main hold
-permits only fix entries. See [queue operations](docs/protocol.md#19-review-reservations-and-merge-order)
+permits only fix entries. See [queue operations](docs/protocol.md#20-review-reservations-and-merge-order)
 and [agent steps](skill/coor/SKILL.md#review-and-merge-queues). The queue
 needs the configured GitHub App with Pull requests read permission.
 

@@ -19,7 +19,9 @@ import { type Envelope, type Refusal, errorResponse, refusalResponse } from "./p
 import { type Caller, permits } from "./token_rules.js";
 import { TokenTable } from "./token_table.js";
 import { parseClientFrame, parseReplayQuery } from "./validate.js";
-import { subscribe } from "./channel_stream.js";
+import { subscribe } from "./stream_replay.js";
+import { Metrics } from "./metrics.js";
+import { serveHttpMetrics } from "./http_metrics.js";
 
 import { WorkflowDesk } from "./workflow_desk.js";
 import { workflowGitHub, type WorkflowGitHub } from "./workflow_github.js";
@@ -27,6 +29,7 @@ import { scheduleChannelAlarm } from "./channel_alarm.js";
 import { serveQueue, queueTick } from "./workflow_service.js";
 
 export class Channel implements DurableObject {
+  private readonly metrics: Metrics;
   private readonly ops: Operations;
   private readonly audit: AuditLog;
   private readonly log: MessageLog;
@@ -42,6 +45,7 @@ export class Channel implements DurableObject {
     private readonly state: DurableObjectState,
     env: Env,
   ) {
+    this.metrics = new Metrics(state.storage);
     this.log = new MessageLog(state.storage);
     this.audit = new AuditLog(state.storage);
     this.workflow = new WorkflowDesk(state.storage, this.log);
@@ -61,6 +65,8 @@ export class Channel implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     try {
+      const telemetry = await serveHttpMetrics(request, this.metrics);
+      if (telemetry !== null) return telemetry;
       if (url.pathname === "/github/webhook" && request.method === "POST" && this.cache !== undefined) {
         // Only the Worker can call this internal route. It verified and projected the delivery.
         const input = await request.json<GitHubEvent>();
@@ -105,6 +111,14 @@ export class Channel implements DurableObject {
       if (url.pathname === "/login/config")
         return request.method === "GET" ? this.login.config() : this.login.configure(command);
       if (action === "audit" && request.method === "GET") return this.audit.read();
+      if (action === "metrics" && request.method === "GET") {
+        const streams = (await presence(this.state.getWebSockets(), now).json<{ streams: { agent_id: string }[] }>())
+          .streams;
+        return Response.json(
+          { ...this.metrics.snapshot(now), gauges: this.metrics.gauges(streams, now) },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
       if (url.pathname.startsWith("/backup/") || url.pathname.startsWith("/recovery/")) {
         const answer = await this.ops.serve(
           url.pathname,
@@ -310,14 +324,7 @@ export class Channel implements DurableObject {
         await this.scheduleAlarm();
         return;
       }
-      subscribe(
-        this.log,
-        ws,
-        state,
-        parsed.value.after,
-        (socket, frame) => sendFrame(socket, frame),
-        (socket, refusal) => this.sendRefusal(socket, refusal),
-      );
+      subscribe(this.log, ws, state, parsed.value.after, sendFrame, this.sendRefusal.bind(this));
     } catch (error) {
       console.error("coor: a stream frame failed:", describe(error));
       this.sendRefusal(ws, { status: 500, code: "internal", message: "the broker could not complete the request" });

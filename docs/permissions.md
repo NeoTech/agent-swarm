@@ -26,6 +26,7 @@ has the permissions of the roles before it. The separate role
 | 7. Issue, list or revoke tokens. Use the channel kill switch | no | no | no | no | yes | yes |
 | 8. Read the channel audit history | no | no | no | yes | yes | no |
 | 9. Read channel presence (`coor who`) | yes | yes | yes | yes | yes | yes |
+| 10. Read the broker metrics of the channel | no | no | no | no | yes | no |
 
 - A "no" is HTTP 403 with the code `forbidden`. The request changes nothing.
 - Row 6, `worker`: the answer is HTTP 403 with the code `not_holder`.
@@ -35,6 +36,8 @@ has the permissions of the roles before it. The separate role
 - Row 4 uses the dispatcher route (`docs/protocol.md`, section 14).
 - Row 5: the review lock is the lease with the key `review`
   (`docs/protocol.md`, section 9).
+- Row 10: the admin secret cannot read metrics (`docs/protocol.md`,
+  section 19).
 
 **The roles of #24 and the roles of the code.** #24 names four roles. The
 original model has five agent roles (decision 6.2). The mapping is:
@@ -67,6 +70,7 @@ The table gives the test names in `worker/test/permissions.test.mjs`.
 | 7 | `row 7, the tokens and the kill switch: ...` |
 | 8 | `worker/test/audit.test.mjs` |
 | 9 | All roles and channel scope in `worker/test/presence.test.mjs` |
+| 10 | `worker/test/metrics.test.mjs` |
 
 Other tests of the same rules:
 

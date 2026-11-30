@@ -1,8 +1,9 @@
-// WebSocket replay and subscription checks from RFC 6455 and the broker cursor protocol in docs/protocol.md.
+// WebSocket backlog delivery from docs/protocol.md and RFC 6455; Cloudflare WebSocket Hibernation API.
 import type { SocketState } from "./commands.js";
 import type { MessageLog } from "./log.js";
 import { MAX_STREAM_BACKLOG, MAX_REPLAY_LIMIT, PROTOCOL_VERSION, type Refusal } from "./protocol.js";
 import { BUILD_VERSION } from "./version.js";
+
 export function subscribe(
   log: MessageLog,
   ws: WebSocket,
