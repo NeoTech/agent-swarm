@@ -1,6 +1,6 @@
 // coor broker Worker entry: validates each request at the edge, then routes /v1/channels/<owner>/<repo>/... to one Durable Object for each channel; Cloudflare Workers and Durable Objects docs, NeoTech/agent-swarm#11 (Research 2/7).
 
-import { type AuthEnv, readCredential } from "./auth.js";
+import { type AuthEnv, containsAdminSecret, readCredential } from "./auth.js";
 import { readJsonText } from "./body.js";
 import { health, publicHealth } from "./health.js";
 import { parseChannel } from "./channel.js";
@@ -65,6 +65,7 @@ async function leases(
   channel: string,
   credential: Credential,
   rest: string[],
+  adminSecret: string | undefined,
 ): Promise<Response> {
   const method = request.method;
   const wrongMethod = errorResponse(405, "method_not_allowed", "this route does not take this method");
@@ -87,7 +88,11 @@ async function leases(
     const input = parseTakeBody(text.value);
     if (!input.ok) return refusalResponse(input.refusal);
     // The key and the modules go into the `lease` message that each reader gets.
-    if (holdsToken(input.value.key, ...input.value.modules)) return tokenInText();
+    if (
+      holdsToken(input.value.key, ...input.value.modules) ||
+      containsAdminSecret(adminSecret, input.value.key, ...input.value.modules)
+    )
+      return tokenInText();
     return command(stub, "/lease/take", credential, { channel, ...input.value });
   }
   const key = parseKeyPath(rest.slice(1));
@@ -95,7 +100,7 @@ async function leases(
   if (method !== "DELETE") return wrongMethod;
   const reason = parseReleaseQuery(url.searchParams);
   if (!reason.ok) return refusalResponse(reason.refusal);
-  if (holdsToken(key.value)) return tokenInText();
+  if (holdsToken(key.value) || containsAdminSecret(adminSecret, key.value, reason.value)) return tokenInText();
   return command(stub, "/lease/release", credential, { channel, key: key.value, reason: reason.value });
 }
 
@@ -132,7 +137,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     return errorResponse(400, "bad_channel", channel.error);
   }
   // The channel name is in each stored message.
-  if (holdsToken(channel.display)) return errorResponse(400, "bad_channel", "the channel name holds a token");
+  if (holdsToken(channel.display) || containsAdminSecret(env.COOR_ADMIN_SECRET, channel.display, channel.key))
+    return errorResponse(400, "bad_channel", "the channel name holds a token");
   const resource = parts[2] ?? "";
   const caller = await readCredential(request, env, url.hostname, resource === "tokens");
   if (!caller.ok) return refusalResponse(caller.refusal);
@@ -141,17 +147,17 @@ async function route(request: Request, env: Env): Promise<Response> {
     return health(request, url, env, () => env.CHANNEL.get(env.CHANNEL.idFromName(channel.key)), credential);
   }
   const stub = env.CHANNEL.get(env.CHANNEL.idFromName(channel.key));
-  if (resource === "identity" && parts.length === 3) {
+  if ((resource === "identity" || resource === "audit") && parts.length === 3) {
     if (request.method !== "GET")
       return errorResponse(405, "method_not_allowed", "this route does not take this method");
-    if (url.search !== "") return errorResponse(400, "bad_request", "the identity route takes no query parameter");
-    return stub.fetch(`${OBJECT_ORIGIN}/identity`, { headers: authHeader(credential) });
+    if (url.search !== "") return errorResponse(400, "bad_request", `the ${resource} route takes no query parameter`);
+    return stub.fetch(`${OBJECT_ORIGIN}/${resource}`, { headers: authHeader(credential) });
   }
   if (resource === "tokens") {
-    return tokenRoutes(request, url, stub, channel.key, credential, parts.slice(2));
+    return tokenRoutes(request, url, stub, channel.key, credential, parts.slice(2), env.COOR_ADMIN_SECRET);
   }
   if (resource === "leases" || (resource === "heartbeat" && parts.length === 3)) {
-    return leases(request, url, stub, channel.display, credential, parts.slice(2));
+    return leases(request, url, stub, channel.display, credential, parts.slice(2), env.COOR_ADMIN_SECRET);
   }
   if (resource === "next" && parts.length === 3) return next(request, url, stub, channel.display, credential);
   if (parts.length !== 3 || (resource !== "messages" && resource !== "stream")) {

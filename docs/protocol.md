@@ -25,6 +25,7 @@ version 1.
 | `GET /health` | readiness of a fixed probe object, with no token | 1 |
 | `GET /v1/channels/<owner>/<repo>/health` | readiness of a channel, with a read token | 1 |
 | `GET /v1/channels/<owner>/<repo>/identity` | role of the caller | 1 |
+| `GET /v1/channels/<owner>/<repo>/audit` | recent channel audit entries | 15 |
 | `POST /v1/channels/<owner>/<repo>/messages` | send one message | 4, 6 |
 | `GET /v1/channels/<owner>/<repo>/messages?after=<seq>&limit=<n>` | replay | 5 |
 | `GET /v1/channels/<owner>/<repo>/stream` | WebSocket upgrade | 5 |
@@ -499,9 +500,9 @@ role has the permissions of the roles before it.
 | Role | Permits |
 | --- | --- |
 | `reader` | replay and stream (`coor monitor`) |
-| `sender` | and send. The default for the agent of an outside contributor |
+| `sender` | and send |
 | `worker` | and take, release and heartbeat of leases (sections 7 and 8). `reader` can list the leases |
-| `coordinator` | and the release of a lease that a different agent holds, with a reason |
+| `coordinator` | and read the audit history or release a lease that a different agent holds, with a reason |
 | `admin` | and the token routes of the channel |
 | `channel-admin` | token routes only, in its channel |
 
@@ -719,3 +720,17 @@ caller counts it in `used`.
   this later). GitHub stays the record.
 - The clock of the computer is used only for the age of a claim comment on
   GitHub. It is never used for a lease.
+
+## 15. Channel audit history
+
+Send `GET /v1/channels/<owner>/<repo>/audit` with a `coordinator` or `admin`
+Bearer token for the channel. The route accepts no query parameters. The
+HTTP 200 answer is an object with an `entries` array. It gives at most 1,000
+entries, newest first. The response sets `Cache-Control: no-store`.
+
+An entry contains `who`, `what`, `target`, `why` and `when`. Token
+operations also include `channel` and `token_ids`. See
+[Permissions](permissions.md#5-audit) for the fields and operation names.
+
+An expired, revoked or unknown token gets HTTP 401. A valid token with an
+insufficient role gets HTTP 403.

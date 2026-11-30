@@ -1,6 +1,6 @@
 // The token routes at the edge: issue, list and revoke for an admin (docs/protocol.md, section 13); NeoTech/agent-swarm#6. The channel object checks the admin role and keeps the table.
 
-import { mintToken } from "./auth.js";
+import { containsAdminSecret, mintToken } from "./auth.js";
 import { readJsonText } from "./body.js";
 import { command } from "./forward.js";
 import { MAX_REQUEST_BYTES, errorResponse, refusalResponse } from "./protocol.js";
@@ -21,7 +21,9 @@ export async function tokenRoutes(
   channel: string,
   credential: Credential,
   rest: string[],
+  adminSecret: string | undefined,
 ): Promise<Response> {
+  const secretInText = () => errorResponse(400, "bad_request", "a request field holds a secret");
   const wrongMethod = errorResponse(405, "method_not_allowed", "this route does not take this method");
   if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
   if (rest.length === 2 && rest[1] === "revoke") {
@@ -30,6 +32,8 @@ export async function tokenRoutes(
     if (!text.ok) return refusalResponse(text.refusal);
     const target = parseRevokeBody(text.value);
     if (!target.ok) return refusalResponse(target.refusal);
+    if (containsAdminSecret(adminSecret, target.value.reason, "agent" in target.value ? target.value.agent : null))
+      return secretInText();
     return command(stub, "/tokens/revoke", credential, { channel, target: target.value });
   }
   if (rest.length !== 1) return errorResponse(404, "not_found", "unknown route");
@@ -39,6 +43,7 @@ export async function tokenRoutes(
   if (!text.ok) return refusalResponse(text.refusal);
   const input = parseIssueBody(text.value);
   if (!input.ok) return refusalResponse(input.refusal);
+  if (containsAdminSecret(adminSecret, input.value.reason, input.value.agent)) return secretInText();
   const minted = await mintToken();
   const answer = await command(stub, "/tokens/issue", credential, {
     channel,
