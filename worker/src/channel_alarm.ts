@@ -10,6 +10,7 @@ export async function scheduleChannelAlarm(
   queue: WorkflowDesk,
   notBefore: number,
   replace: boolean,
+  consoleExpiry: number | null = null,
 ): Promise<void> {
   try {
     const oldest = log.oldestTs(),
@@ -18,6 +19,7 @@ export async function scheduleChannelAlarm(
       oldest === null ? null : oldest + RETENTION_MS + 1,
       expiry === null ? null : expiry + 1,
       queue.nextExpiry(),
+      consoleExpiry,
     ].filter((time): time is number => time !== null);
     if (times.length === 0) return;
     const wanted = Math.max(Math.min(...times), notBefore),

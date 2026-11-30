@@ -25,11 +25,13 @@ const ACTIONS: Record<string, Action> = {
   "/backup/restore": "recover",
   "/recovery/begin": "recover",
   "/recovery/end": "recover",
+  "/console": "console",
+  "/inbox": "read",
   "/send": "send",
   "/replay": "read",
   "/identity": "identify",
   "/presence": "presence",
-  "/stream": "read",
+  "/stream": "stream",
   "/lease/take": "lease",
   "/lease/next": "lease",
   "/lease/release": "lease",
@@ -81,6 +83,7 @@ export class Gate {
       if (action !== "admin") return refuse(403, "forbidden", "the admin secret can use the token routes only");
       caller = { agent: "", role: "admin", token: null, expires: null, limits: null, actor: "admin secret" };
     } else if (credential.kind === "dev") {
+      if (credential.role === "console") return refuse(403, "forbidden", "console requires GitHub login");
       caller = {
         agent: credential.agent,
         role: credential.role,

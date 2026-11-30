@@ -166,9 +166,12 @@ impl Session<'_> {
         http::compatible_health(&self.settings.endpoint)?;
         if self.cursor.get().is_none() {
             // First run for this channel: start at the newest message. The
-            // old log is not news for a new reader. `--from 0` gives it.
+            // broker supplies an earlier position for an unread direct message.
             let page = self.client.replay(0, 1)?;
-            self.cursor.set(page.last_seq)?;
+            self.cursor.set(page.inbox_after.unwrap_or(page.last_seq))?;
+            if page.inbox_after.is_some() && self.fill_gap(page.last_seq + 1)? {
+                return Ok(());
+            }
         }
         let mut stream = Stream::connect(
             &self.settings.endpoint,

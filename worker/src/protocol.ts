@@ -71,6 +71,7 @@ export interface Envelope {
   to: string;
   kind: MessageKind;
   body: string;
+  operator?: { github_id: number; login: string };
   nonce?: string;
   lease?: LeaseInfo;
   event?: string;

@@ -27,6 +27,7 @@ export interface AppendInput {
   body: string;
   nonce: string | null;
   /** Only the broker writes a `lease` or an `event` message. The default is `msg`. */
+  operator?: { github_id: number; login: string };
   kind?: MessageKind;
   /** The lease object of a `lease` message. */
   lease?: LeaseInfo;
@@ -114,6 +115,8 @@ export class MessageLog {
     if (typeof nonce === "string") message.nonce = nonce;
     // The broker wrote `extra` itself: the lease object as JSON, or the event name.
     if (kind === "lease") message.lease = JSON.parse(stringOf(row, "extra")) as LeaseInfo;
+    if (kind === "msg" && typeof row["extra"] === "string")
+      message.operator = JSON.parse(row["extra"]) as NonNullable<Envelope["operator"]>;
     if (kind === "event") message.event = stringOf(row, "extra");
     return message;
   }
@@ -179,7 +182,7 @@ export class MessageLog {
       // A broker clock that goes back must not put a new message before an old one.
       const ts = Math.max(now, this.metaNum("last_ts"));
       const kind = input.kind ?? "msg";
-      let extra: string | null = null;
+      let extra: string | null = input.operator === undefined ? null : JSON.stringify(input.operator);
       if (kind === "lease") {
         if (input.lease === undefined) throw new Error("log storage: a lease message has no lease object");
         extra = JSON.stringify(input.lease);
@@ -215,6 +218,7 @@ export class MessageLog {
         kind,
         body: input.body,
       };
+      if (input.operator !== undefined) message.operator = input.operator;
       if (input.nonce !== null) message.nonce = input.nonce;
       if (kind === "lease" && input.lease !== undefined) message.lease = input.lease;
       if (kind === "event" && input.event !== undefined) message.event = input.event;

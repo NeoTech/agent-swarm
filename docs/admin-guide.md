@@ -435,3 +435,10 @@ icacls "<file>" /inheritance:r /grant:r "%USERNAME%:F"
 Run `icacls` again to verify access. This command removes inherited grants.
 Explicit grants to other accounts stay in effect. Remove each unwanted
 explicit grant with `icacls "<file>" /remove:g "<account>"`.
+
+## Human console
+
+Enable GitHub sign-in for the channel. The operator runs `coor login --console`
+and `coor console` with the optional console build. A session lasts 15 minutes.
+Only repository admins and maintainers can get one. Use the token revoke
+commands to end a session early. See the [console guide](console.md).

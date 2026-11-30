@@ -1013,3 +1013,11 @@ refuses lease changes with `outage_active`. The marker uses broker times
 and permits at most four hours of grace. The review hard limit stays.
 See the [recovery decision](decisions/20-recovery.md) and
 [runbook](runbook.md) for the proposed rules and recovery checks.
+
+## 21. Console and inbox
+
+The console role, admin feed, operator message field and durable inbox use
+the [console wire contract](console.md#wire-contract). Existing v1 readers
+ignore the optional `operator` and `inbox_after` fields. The broker sets the
+operator identity. A client cannot supply it. Inbox acknowledgment follows
+output and never advances beyond the delivered position.

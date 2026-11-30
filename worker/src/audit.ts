@@ -5,7 +5,14 @@ import type { LogStorage } from "./log.js";
 const MAX_AUDIT_ENTRIES = 1000;
 
 /** The operations that get an audit line. A role change is a `token_revoke` and a `token_issue`. */
-export type AuditWhat = "forced_release" | "token_issue" | "token_revoke" | "kill_switch" | "token_login";
+export type AuditWhat =
+  | "console_login"
+  | "console_message"
+  | "forced_release"
+  | "token_issue"
+  | "token_revoke"
+  | "kill_switch"
+  | "token_login";
 
 /** The start of each audit line. A log search for this text finds each of them. */
 export const AUDIT_PREFIX = "coor: audit ";

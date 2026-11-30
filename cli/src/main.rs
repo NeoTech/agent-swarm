@@ -270,6 +270,19 @@ fn main() -> ExitCode {
                 name,
                 doctor::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
             ),
+            Subcommand::Inbox => finish(
+                name,
+                coor::inbox::run(&args, &env, &mut std::io::stdout()).map(|()| ExitCode::SUCCESS),
+            ),
+            Subcommand::Console => {
+                #[cfg(feature = "console")]
+                let result = coor::console::run(&args, &env).map(|()| ExitCode::SUCCESS);
+                #[cfg(not(feature = "console"))]
+                let result = Err(CoorError::Usage(
+                    "build with --features console to use coor console".into(),
+                ));
+                finish(name, result)
+            }
             Subcommand::Monitor => finish(name, run_monitor(&args)),
             Subcommand::Send => finish(name, run_send(&args)),
             Subcommand::Lease => finish(name, run_lease(&args)),

@@ -30,6 +30,9 @@ pub fn page(state: &State, query: &str) -> Value {
         .cloned()
         .collect();
     let mut page = json!({"messages": messages, "first_seq": first_kept, "last_seq": log.len()});
+    if let Some(after) = *state.inbox_after.lock().unwrap() {
+        page["inbox_after"] = json!(after);
+    }
     if after + 1 < first_kept {
         page["gap"] = json!({"from": after + 1, "to": first_kept - 1});
     }

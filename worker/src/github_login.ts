@@ -10,7 +10,7 @@ export interface LoginEnv {
 export interface GitHubIdentity {
   id: number;
   login: string;
-  permission: "push" | "pull";
+  permission: "admin" | "maintain" | "push" | "pull";
 }
 
 export function githubLogin(value: unknown): value is string {
@@ -68,6 +68,8 @@ export async function verifyGitHub(
     const { full_name: name, permissions, private: privateRepo } = record(repository);
     if (typeof name !== "string" || name.toLowerCase() !== channel) return denied();
     const access = record(permissions);
+    if (access["admin"] === true) return { ok: true, value: { id, login, permission: "admin" } };
+    if (access["maintain"] === true) return { ok: true, value: { id, login, permission: "maintain" } };
     if (access["push"] === true) return { ok: true, value: { id, login, permission: "push" } };
     // Public visibility gives pull=true to everyone. Only a private repository
     // response proves read access when the account cannot push.

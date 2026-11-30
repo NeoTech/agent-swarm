@@ -30,7 +30,13 @@ impl Stream {
         message::is_agent_id(&self.agent_id)
             && matches!(
                 self.role.as_str(),
-                "reader" | "sender" | "worker" | "coordinator" | "admin" | "channel-admin"
+                "reader"
+                    | "sender"
+                    | "worker"
+                    | "coordinator"
+                    | "admin"
+                    | "channel-admin"
+                    | "console"
             )
             && self.streams > 0
             && [&self.connected_at, &self.last_seen]

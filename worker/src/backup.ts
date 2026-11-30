@@ -1,5 +1,6 @@
 // Consistent channel snapshots and empty-channel restore from issue #20; Cloudflare Durable Objects SQLite transaction API.
 
+import { githubLogin } from "./github_login.js";
 import { parseChannelName } from "./channel.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import { keyFamily, parseTakeBody } from "./lease_rules.js";
@@ -101,7 +102,12 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
     }
     const kind = row["kind"];
     if (kind === "msg") {
-      if (row["extra"] !== null || nonce === null) return bad();
+      if (nonce === null) return bad();
+      if (row["extra"] !== null) {
+        const operator = object(JSON.parse(text(row["extra"])) as unknown);
+        exact(operator, ["github_id", "login"]);
+        if (whole(operator["github_id"]) === 0 || !githubLogin(operator["login"])) return bad();
+      }
     } else if (kind === "event") {
       if (!/^[a-z][a-z0-9_]*$/.test(text(row["extra"]))) return bad();
     } else if (kind === "lease") {

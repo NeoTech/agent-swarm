@@ -156,3 +156,28 @@ fn a_settings_folder_that_other_users_can_open_gives_one_diagnostic() {
     );
     assert_eq!(run.stderr.lines().count(), 1);
 }
+
+#[test]
+fn first_monitor_replays_an_unread_direct_message_before_the_head() {
+    let broker = Broker::start();
+    broker.push("sender", "all", "old broadcast");
+    broker.push("operator", "offline-worker", "pending direct message");
+    broker.push("sender", "all", "newer broadcast");
+    *broker.state.inbox_after.lock().unwrap() = Some(1);
+    let home = broker.home("offline-worker");
+    let result = coor(&home, &["monitor", "--once"]);
+    assert_eq!(result.code, Some(0), "{}", result.stderr);
+    assert_eq!(result.seqs(), [2]);
+    assert!(result.stdout.contains("pending direct message"));
+    assert!(broker
+        .state
+        .request_lines
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|request| {
+            request.starts_with("GET /v1/channels/NeoTech/Camcraft/messages?after=1&")
+        }));
+    assert_eq!(std::fs::read_to_string(home.join(CURSOR)).unwrap(), "2\n");
+    std::fs::remove_dir_all(home).unwrap();
+}

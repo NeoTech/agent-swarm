@@ -1,0 +1,74 @@
+// Durable message acceptance and console audit per Cloudflare SQLite output gates; docs/protocol.md and docs/console.md.
+import type { LogStorage, MessageLog } from "./log.js";
+import type { Gate } from "./gate.js";
+import type { ConsoleDesk } from "./console_desk.js";
+import type { AuditLog } from "./audit.js";
+import type { Caller } from "./token_rules.js";
+import { internalSend } from "./commands.js";
+import { type Envelope, errorResponse, refusalResponse } from "./protocol.js";
+
+export function sendChannel(
+  command: unknown,
+  caller: Caller,
+  now: number,
+  storage: LogStorage,
+  log: MessageLog,
+  gate: Gate,
+  desk: ConsoleDesk,
+  audit: AuditLog,
+  broadcast: (message: Envelope, now: number) => void,
+): Response {
+  const input = internalSend(command);
+  if (input === null) {
+    console.error("coor: the Worker sent a bad send command");
+    return errorResponse(500, "internal", "the broker could not complete the request");
+  }
+  const limited = gate.sendRefusal(caller, new TextEncoder().encode(input.body).length, now);
+  if (limited !== null) {
+    const response = refusalResponse(limited.refusal);
+    if (limited.retryAfter !== undefined) response.headers.set("Retry-After", String(limited.retryAfter));
+    return response;
+  }
+  // The write is synchronous and the runtime holds the answer and the
+  // WebSocket frames until the write is durable (output gate). Thus the
+  // message is in the log before the sender or a reader sees its seq.
+  // The sender is the agent of the token, never a value of the client.
+  const operator = desk.operator(caller);
+  if (
+    operator !== undefined &&
+    input.to === "all" &&
+    storage.sql.exec("SELECT seq FROM messages WHERE sender = ? AND nonce = ?", caller.agent, input.nonce).toArray()
+      .length === 0
+  ) {
+    const wait = desk.broadcastWait(now);
+    if (wait > 0) {
+      const response = errorResponse(
+        429,
+        "rate_limited",
+        "console permits six fleet broadcasts per channel per minute",
+      );
+      response.headers.set("Retry-After", String(wait));
+      return response;
+    }
+  }
+  const result = storage.transactionSync(() => {
+    const stored = log.append({ ...input, from: caller.agent, ...(operator === undefined ? {} : { operator }) }, now);
+    if (stored.created && operator !== undefined) {
+      if (input.to === "all") desk.countBroadcast(now);
+      audit.record(
+        `github:${operator.login}`,
+        "console_message",
+        `message ${stored.message.seq} to ${stored.message.to}`,
+        "operator message",
+        now,
+      );
+    }
+    return stored;
+  });
+  desk.seen(caller.agent, caller.role, now);
+  if (result.created) {
+    gate.sent(caller, now);
+    broadcast(result.message, now);
+  }
+  return Response.json(result.message, { status: result.created ? 201 : 200 });
+}

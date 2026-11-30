@@ -95,6 +95,8 @@ pub struct ReplayPage {
     pub messages: Vec<Value>,
     /// The newest sequence number of the channel. 0 for an empty log.
     pub last_seq: u64,
+    /// Earliest unread direct message, if the broker supports inboxes.
+    pub inbox_after: Option<u64>,
     /// The first and last sequence numbers that the broker deleted, if the
     /// request asked for them.
     pub gap: Option<(u64, u64)>,
@@ -239,6 +241,10 @@ pub fn parse_page(value: &Value) -> Result<ReplayPage, CoorError> {
     Ok(ReplayPage {
         messages,
         last_seq,
+        inbox_after: value
+            .get("inbox_after")
+            .and_then(Value::as_u64)
+            .filter(|seq| *seq <= last_seq),
         gap,
     })
 }
