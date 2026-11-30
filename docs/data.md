@@ -9,7 +9,7 @@ controls CLI display. A reader can still replay the channel log.
 | Messages | Sender and recipient IDs, sequence, time, body, retry key and event details. The log removes messages after 14 days. An alarm, send or replay can remove old rows. The broker keeps sequence metadata for the life of the channel. |
 | Leases | Key, holder, modules, PR and expiry data. A lease normally expires 15 minutes after its last renewal. Release or expiry removes the lease row. Its event follows the 14-day message rule. |
 | Tokens | Token hash and metadata, including agent, role, limits, expiry and revocation. Token issue and list remove rows more than 30 days after expiry or revocation. |
-| Audit lines | Actor, action, target, reason and time for forced release, token issue and token revocation. The Worker emits these lines to its console. Cloudflare Workers Logs retains them for 3 days on Free or 7 days on Paid when enabled. Exports follow the destination's retention policy. |
+| Audit lines | Actor, action, target, reason and time for forced release, token issue and token revocation. The channel keeps the latest 1,000 entries and deletes older entries as new entries arrive. The Worker also emits these lines to its console. Cloudflare Workers Logs retains them for 3 days on Free or 7 days on Paid when enabled. Exports follow the destination's retention policy. |
 
 Never put secrets or personal data in a message. This includes passwords,
 tokens, admin secrets, API keys, names, email addresses, local paths and

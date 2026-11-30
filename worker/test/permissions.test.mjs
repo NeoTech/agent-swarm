@@ -2,7 +2,7 @@
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { heartbeat, listLeases, release, replay, send, take } from "./support/broker.mjs";
+import { heartbeat, listLeases, next, release, replay, send, take } from "./support/broker.mjs";
 import { issueToken, listTokens, revoke, startTokenBroker, tokenCall } from "./support/tokens.mjs";
 
 const ROLES = ["reader", "sender", "worker", "coordinator", "admin"];
@@ -77,7 +77,7 @@ test("row 2, send a message: a reader is refused; a sender, a worker, a coordina
   );
 });
 
-test("rows 3 and 4, its own lease (take, renew, release; the take is also the route of `coor next`): a reader and a sender are refused; the other roles do each step", async () => {
+test("row 3, its own lease (take, renew, release): a reader and a sender are refused; the other roles do each step", async () => {
   const base = channel("perm-lease");
   const tokens = await tokensOf(base);
   let issue = 0;
@@ -97,6 +97,22 @@ test("rows 3 and 4, its own lease (take, renew, release; the take is also the ro
     }
   }
   assert.deepEqual((await listLeases(mf, undefined, { token: tokens.reader.token, base })).body.leases, []);
+});
+
+test("row 4, coor next: only a worker, a coordinator or an admin can take the next issue", async () => {
+  const base = channel("perm-next");
+  const tokens = await tokensOf(base);
+  const request = { candidates: [1, 2, 3].map((issue) => ({ issue, lane: "bug" })) };
+  let issue = 0;
+  for (const role of ROLES) {
+    const answer = await next(mf, undefined, request, { token: tokens[role].token, base });
+    if (role === "reader" || role === "sender") assert.deepEqual(result(answer), [403, "forbidden"], role);
+    else
+      assert.deepEqual(
+        [answer.status, answer.body.key, answer.body.holder],
+        [201, `issue:${++issue}`, `agent-${role}`],
+      );
+  }
 });
 
 test("row 5, its own review lock: a reader and a sender are refused; the other roles take, renew and release it", async () => {
@@ -267,12 +283,13 @@ test("channel scope: a token works only in its channel, for each route and each 
       (await listLeases(mf, undefined, { token, base: other })).status,
       (await take(mf, undefined, { key: "issue:8", kind: "work" }, { token, base: other })).status,
       (await heartbeat(mf, undefined, { token, base: other })).status,
+      (await next(mf, undefined, { candidates: [{ issue: 8, lane: "bug" }] }, { token, base: other })).status,
       (await release(mf, undefined, "issue:7", { token, base: other, reason: "a reason" })).status,
       (await listTokens(mf, token, { base: other })).status,
       (await tokenCall(mf, token, { base: other, body: { agent: "new-agent", role: "reader" } })).status,
       (await revoke(mf, token, { all: true }, { base: other })).status,
     ];
-    assert.deepEqual(answers, Array(10).fill(401), role);
+    assert.deepEqual(answers, Array(11).fill(401), role);
   }
   // The other channel has no change: its lease, its token and its empty log.
   const leases = (await listLeases(mf, undefined, { token: there.token, base: other })).body.leases;
@@ -333,6 +350,10 @@ test("an outside token never takes a lease that a collaborator holds: not as a r
       403,
       "forbidden",
     ]);
+    assert.deepEqual(
+      result(await next(mf, undefined, { candidates: [{ issue: 8, lane: "bug" }] }, { token, base: main })),
+      [403, "forbidden"],
+    );
     assert.deepEqual(result(await release(mf, undefined, "issue:7", { token, base: main })), [403, "forbidden"]);
   }
   // The worker token of the outside channel is not a token of the main channel.

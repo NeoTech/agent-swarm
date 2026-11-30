@@ -2,7 +2,7 @@
 
 import type { LogStorage, MessageLog } from "./log.js";
 import { type TakeInput } from "./lease_rules.js";
-import { audit } from "./audit.js";
+import type { AuditLog } from "./audit.js";
 import { type LeaseRow, LeaseTable, type LeaseTimes } from "./lease_table.js";
 import type { NextInput } from "./next_rules.js";
 import {
@@ -20,6 +20,7 @@ export interface DeskAnswer {
   status: number;
   body: unknown;
   messages: Envelope[];
+  auditLine?: string;
 }
 
 const LEASE_ID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
@@ -64,6 +65,7 @@ export class LeaseDesk {
     private readonly storage: LogStorage,
     private readonly log: MessageLog,
     times: LeaseTimes,
+    private readonly audit: AuditLog,
     newId: () => string = randomLeaseId,
   ) {
     this.table = new LeaseTable(storage, times, newId);
@@ -87,11 +89,7 @@ export class LeaseDesk {
    * changes. If a runtime refuses a nested call, those tests fail: then keep
    * this outer transaction and make the inner calls plain functions.
    */
-  private call(
-    channel: string | null,
-    now: number,
-    work: (write: Writer) => { status: number; body: unknown },
-  ): DeskAnswer {
+  private call(channel: string | null, now: number, work: (write: Writer) => Omit<DeskAnswer, "messages">): DeskAnswer {
     return this.storage.transactionSync(() => {
       const messages: Envelope[] = [];
       const write: Writer = (from, to, body, extra) => {
@@ -258,7 +256,15 @@ export class LeaseDesk {
       const forced = outcome.lease.holder !== caller;
       const why = force?.reason ?? null;
       // A forced release is in the channel log and in the broker log with the actor and the reason (NeoTech/agent-swarm#19, item 3; docs/permissions.md, section 5).
-      if (forced) audit(force?.actor ?? caller, "forced_release", `lease ${key} of ${outcome.lease.holder}`, why, now);
+      const auditLine = forced
+        ? this.audit.record(
+            force?.actor ?? caller,
+            "forced_release",
+            `lease ${key} of ${outcome.lease.holder}`,
+            why,
+            now,
+          )
+        : undefined;
       const how = why === null ? "(forced release)" : `(forced release: ${why})`;
       write(
         caller,
@@ -266,7 +272,7 @@ export class LeaseDesk {
         forced ? `${caller} released ${key} of ${outcome.lease.holder} ${how}` : `${caller} released ${key}`,
         { kind: "lease", lease: released },
       );
-      return { status: 200, body: released };
+      return { status: 200, body: released, auditLine };
     });
   }
 

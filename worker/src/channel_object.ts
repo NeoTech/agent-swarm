@@ -1,5 +1,6 @@
 // coor channel Durable Object: one object for each channel holds the message log, the leases and the WebSocket readers (docs/protocol.md, sections 5 and 7 to 9); Cloudflare Durable Objects docs (SQLite storage, WebSocket Hibernation API, alarms), RFC 6455.
 
+import { AuditLog } from "./audit.js";
 import { type SocketState, internalLease, internalSend, leaseTimes, socketState } from "./commands.js";
 import { AUTH_HEADER } from "./forward.js";
 import { CLOSE_TOKEN_ENDED, Gate, actionOf } from "./gate.js";
@@ -26,6 +27,7 @@ function describe(error: unknown): string {
 }
 
 export class Channel implements DurableObject {
+  private readonly audit: AuditLog;
   private readonly log: MessageLog;
   private readonly desk: LeaseDesk;
   private readonly gate: Gate;
@@ -35,8 +37,9 @@ export class Channel implements DurableObject {
     env: unknown,
   ) {
     this.log = new MessageLog(state.storage);
-    this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env));
-    this.gate = new Gate(new TokenTable(state.storage));
+    this.audit = new AuditLog(state.storage);
+    this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit);
+    this.gate = new Gate(new TokenTable(state.storage), this.audit);
   }
 
   /**
@@ -63,8 +66,10 @@ export class Channel implements DurableObject {
       const admitted = this.gate.admit(request.headers.get(AUTH_HEADER), action, now);
       if (!admitted.ok) return refusalResponse(admitted.refusal);
       const caller = admitted.value;
+      if (action === "audit" && request.method === "GET") return this.audit.read();
       if (action === "admin") {
-        const result = this.gate.desk(url.pathname, command, caller, now);
+        const result = this.state.storage.transactionSync(() => this.gate.desk(url.pathname, command, caller, now));
+        if (result.auditLine !== undefined) console.log(result.auditLine);
         if (result.closeAll || result.closeTokens.length > 0)
           this.closeStreams(result.closeAll ? null : new Set(result.closeTokens), "token revoked");
         return result.response;
@@ -121,6 +126,7 @@ export class Channel implements DurableObject {
       answer = this.desk.list(command.channel, now);
     }
     if (answer === null) return errorResponse(500, "internal", "the broker could not complete the request");
+    if (answer.auditLine !== undefined) console.log(answer.auditLine);
     for (const message of answer.messages) this.broadcast(message, now);
     await this.scheduleAlarm();
     return Response.json(answer.body, { status: answer.status });

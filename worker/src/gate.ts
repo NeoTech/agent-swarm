@@ -1,7 +1,7 @@
 // Admission in the channel object: makes the caller from the credential of the Worker, checks the role and the token limits, and serves the token routes (docs/protocol.md, section 13); NeoTech/agent-swarm#6, NeoTech/agent-swarm#19 (items 2 to 4).
 
 import { parseChannelName } from "./channel.js";
-import { audit } from "./audit.js";
+import type { AuditLog } from "./audit.js";
 import { type Refusal, type Result, errorResponse, refusalResponse, refuse } from "./protocol.js";
 import {
   type Action,
@@ -29,6 +29,7 @@ const ACTIONS: Record<string, Action> = {
   "/lease/release": "lease",
   "/lease/heartbeat": "lease",
   "/lease/list": "read",
+  "/audit": "audit",
   "/tokens/issue": "admin",
   "/tokens/list": "admin",
   "/tokens/revoke": "admin",
@@ -43,6 +44,7 @@ export interface DeskResult {
   response: Response;
   closeTokens: string[];
   closeAll: boolean;
+  auditLine?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -50,7 +52,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export class Gate {
-  constructor(private readonly tokens: TokenTable) {}
+  constructor(
+    private readonly tokens: TokenTable,
+    private readonly audit: AuditLog,
+  ) {}
 
   /**
    * Find the caller and check that its role permits the action. The token
@@ -153,7 +158,7 @@ export class Gate {
       const issued = this.tokens.issue(id, hash, checked.value, caller.actor, now);
       if (!issued.ok) return done(refusalResponse(issued.refusal));
       // The line has the token id and no secret.
-      audit(
+      const auditLine = this.audit.record(
         caller.actor,
         "token_issue",
         `token ${id} (${issued.value.role}) for ${issued.value.agent}`,
@@ -161,7 +166,7 @@ export class Gate {
         now,
         { channel: channel.key, token_ids: [id] },
       );
-      return done(Response.json(issued.value, { status: 201 }));
+      return { ...done(Response.json(issued.value, { status: 201 })), auditLine };
     }
     const target = parseRevokeBody(JSON.stringify(command["target"]));
     if (!target.ok) return bad();
@@ -174,7 +179,7 @@ export class Gate {
         : "agent" in target.value
           ? `each token of ${target.value.agent}`
           : `token ${target.value.token_id}`;
-    audit(
+    const auditLine = this.audit.record(
       caller.actor,
       all ? "kill_switch" : "token_revoke",
       `${what}: ${ids.length} revoked`,
@@ -182,6 +187,6 @@ export class Gate {
       now,
       { channel: channel.key, token_ids: ids },
     );
-    return done(Response.json({ revoked: ids }), ids, all);
+    return { ...done(Response.json({ revoked: ids }), ids, all), auditLine };
   }
 }
