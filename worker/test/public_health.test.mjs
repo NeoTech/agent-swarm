@@ -8,11 +8,16 @@ test("public health shares one probe per period and limits each IP", async (t) =
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
   let calls = 0;
   let fail = false;
+  const observations = [];
   const env = {
     CHANNEL: {
-      idFromName: () => "probe",
-      get: () => ({
-        fetch: () => {
+      idFromName: (name) => name,
+      get: (name) => ({
+        fetch: async (_url, options) => {
+          if (name !== "_probe") {
+            observations.push(JSON.parse(options.body));
+            return new Response(null, { status: 204 });
+          }
           calls++;
           return fail
             ? new Response(null, { status: 500 })
@@ -60,4 +65,7 @@ test("public health shares one probe per period and limits each IP", async (t) =
   fail = false;
   assert.equal((await get("192.0.2.1")).status, 200);
   assert.equal(calls, 3);
+  assert.equal(observations.filter((entry) => entry.route === "health" && entry.status === 503).length, 3);
+  assert.equal(observations.filter((entry) => entry.status === 429).length, 1);
+  assert.equal(observations.length, 37);
 });

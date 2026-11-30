@@ -8,6 +8,7 @@ import {
   PROTOCOL_VERSION,
   RETENTION_MS,
 } from "./protocol.js";
+import { Metrics } from "./metrics.js";
 import { holdsToken } from "./token_rules.js";
 
 type SqlValue = string | number | null;
@@ -65,7 +66,9 @@ function stringOf(row: Record<string, unknown>, key: string): string {
 }
 
 export class MessageLog {
+  private readonly metrics: Metrics;
   constructor(private readonly storage: LogStorage) {
+    this.metrics = new Metrics(storage);
     const sql = storage.sql;
     sql.exec(
       "CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY, ts_ms INTEGER NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, body TEXT NOT NULL, nonce TEXT, kind TEXT NOT NULL DEFAULT 'msg', extra TEXT)",
@@ -215,6 +218,7 @@ export class MessageLog {
       if (input.nonce !== null) message.nonce = input.nonce;
       if (kind === "lease" && input.lease !== undefined) message.lease = input.lease;
       if (kind === "event" && input.event !== undefined) message.event = input.event;
+      if (kind === "msg") this.metrics.count("messages.accepted", now);
       return { message, created: true };
     });
   }

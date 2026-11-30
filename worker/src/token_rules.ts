@@ -14,7 +14,7 @@ export type Role = (typeof ROLES)[number];
  * has it, also `channel-admin`.
  */
 export type Action =
-  "identify" | "presence" | "read" | "send" | "lease" | "force_release" | "audit" | "admin" | "recover";
+  "metrics" | "identify" | "presence" | "read" | "send" | "lease" | "force_release" | "audit" | "admin" | "recover";
 const NEEDS: Record<Action, (typeof AGENT_ROLES)[number]> = {
   identify: "reader",
   presence: "reader",
@@ -24,6 +24,7 @@ const NEEDS: Record<Action, (typeof AGENT_ROLES)[number]> = {
   force_release: "coordinator",
   audit: "coordinator",
   admin: "admin",
+  metrics: "admin",
   recover: "admin",
 };
 

@@ -1,5 +1,6 @@
 // Lease table on SQLite: at most one holder for each key, expiry from the broker clock only, the 90-minute review limit (docs/protocol.md, sections 7 to 9); Cloudflare Durable Objects SQLite storage API docs.
 
+import { Metrics } from "./metrics.js";
 import type { LogStorage } from "./log.js";
 import { overlappingModules } from "./lease_rules.js";
 import { LEASE_KINDS, type LeaseKind, MAX_LEASES } from "./protocol.js";
@@ -132,11 +133,13 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
  * late alarm cannot make an expired lease count as live.
  */
 export class LeaseTable {
+  private readonly metrics: Metrics;
   constructor(
     private readonly storage: LogStorage,
     private readonly times: LeaseTimes,
     private readonly newId: () => string,
   ) {
+    this.metrics = new Metrics(storage);
     storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS leases (key TEXT PRIMARY KEY, kind TEXT NOT NULL, holder TEXT NOT NULL, lease_id TEXT NOT NULL, modules TEXT NOT NULL, pr INTEGER, taken_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, hard_ms INTEGER, lane TEXT, pick TEXT)",
     );
@@ -162,6 +165,10 @@ export class LeaseTable {
     return this.storage.transactionSync(() => {
       const expired = this.rows("SELECT * FROM leases WHERE expires_ms <= ? ORDER BY expires_ms, key", now);
       if (expired.length > 0) this.storage.sql.exec("DELETE FROM leases WHERE expires_ms <= ?", now);
+      for (const lease of expired) {
+        this.metrics.count("lease.expired", now);
+        this.metrics.hold(lease.kind, lease.expires_ms - lease.taken_ms, now);
+      }
       return expired;
     });
   }
@@ -187,7 +194,10 @@ export class LeaseTable {
       const expired = this.expire(now);
       const held = this.rows("SELECT * FROM leases WHERE key = ?", request.key)[0];
       if (held !== undefined) {
-        if (held.holder !== request.holder) return { expired, status: "held", lease: held };
+        if (held.holder !== request.holder) {
+          this.metrics.count("lease.refused", now);
+          return { expired, status: "held", lease: held };
+        }
         // An empty module list on a second take means "no change".
         const sameModules = request.modules.length === 0 || sameList(request.modules, held.modules);
         if (held.kind !== request.kind || held.pr !== request.pr || !sameModules) {
@@ -195,6 +205,7 @@ export class LeaseTable {
         }
         const lease = { ...held, expires_ms: this.renewed(held, now) };
         sql.exec("UPDATE leases SET expires_ms = ? WHERE key = ?", lease.expires_ms, lease.key);
+        this.metrics.count("lease.renew", now);
         return { expired, status: "renewed", lease };
       }
       const count = sql.exec("SELECT COUNT(*) AS n FROM leases").toArray()[0];
@@ -222,6 +233,7 @@ export class LeaseTable {
               lease.holder,
             ).filter((other) => overlappingModules(lease.modules, other.modules).length > 0);
       this.insert(lease);
+      this.metrics.count("lease.take", now);
       return { expired, status: "taken", lease, overlap };
     });
   }
@@ -295,6 +307,7 @@ export class LeaseTable {
           pick: request.nonce,
         };
         this.insert(lease);
+        this.metrics.count("lease.take", now);
         return { expired, status: "taken", lease };
       }
       return { expired, status: "none", leased, laneFull };
@@ -312,6 +325,8 @@ export class LeaseTable {
       // The lease stays: a coordinator must say why it ends the lease of a different agent.
       if (lease.holder !== caller && force === "needs_reason") return { expired, status: "needs_reason", lease };
       this.storage.sql.exec("DELETE FROM leases WHERE key = ? AND holder = ?", key, lease.holder);
+      this.metrics.count("lease.release", now);
+      this.metrics.hold(lease.kind, now - lease.taken_ms, now);
       return { expired, status: "released", lease };
     });
   }
@@ -327,6 +342,7 @@ export class LeaseTable {
         }
         return { ...lease, expires_ms };
       });
+      if (leases.length > 0) this.metrics.count("lease.renew", now, leases.length);
       return { expired, leases };
     });
   }
