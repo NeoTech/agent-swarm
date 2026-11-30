@@ -7,7 +7,7 @@ use std::time::Duration;
 use crate::error::CoorError;
 use crate::install::version;
 
-pub const USAGE: &str = "Usage: coor self-update [--to <vX.Y.Z>] [--force]\n\nInstall the latest release, or the selected tag, over this executable.\nRefuse a downgrade unless --force is set. Requires bash and curl on Unix,\nor PowerShell on Windows. If gh is present, require its attestation check.\n";
+pub const USAGE: &str = "Usage: coor self-update [--to <vX.Y.Z>] [--force]\n\nInstall the latest release, or the selected tag, over this executable.\nRefuse a downgrade unless --force is set. Requires sh and curl on Unix,\nor PowerShell on Windows. If gh is present, require its attestation check.\n";
 
 pub fn check_tag(tag: &str) -> Result<(), CoorError> {
     let valid = tag.strip_prefix('v').is_some_and(|text| {
@@ -104,7 +104,7 @@ pub fn install_asset(tag: &str, destination: &Path, worker: bool) -> Result<(), 
     };
     std::fs::write(&script, text)
         .map_err(|_| CoorError::Io("cannot write the release installer".into()))?;
-    let mut command = Command::new(if windows { "powershell.exe" } else { "bash" });
+    let mut command = Command::new(if windows { "powershell.exe" } else { "sh" });
     if windows {
         command.args([
             "-NoProfile",

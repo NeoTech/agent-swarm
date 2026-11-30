@@ -30,6 +30,8 @@ function fixture({
   mkdirSync(bin);
   for (const tool of [
     "bash",
+    "sh",
+    "grep",
     "uname",
     "sed",
     "mktemp",
@@ -90,7 +92,9 @@ for ((i=1; i<=$#; i++)); do
 done
 url="\${!#}"
 case "$url" in
-  */latest) printf '{"tag_name":"v0.1.0"}\\n' ;;
+  */latest)
+    printf '{"tag_name":"v0.1.0"}\\n' > "$out"
+    printf 200 ;;
   */SHA256SUMS) cp "$FIXTURE/checksums" "$out" ;;
   */${asset}) cp "$FIXTURE/payload" "$out" ;;
   *) exit 99 ;;
@@ -110,7 +114,7 @@ esac
     payload,
     run(tag = "v0.1.0") {
       return spawnSync(
-        "/bin/bash",
+        "/bin/sh",
         [installer, tag, join(root, "installed"), worker ? "worker" : "cli"],
         {
           env: { PATH: bin, HOME: join(root, "home"), FIXTURE: root },

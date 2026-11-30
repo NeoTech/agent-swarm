@@ -50,11 +50,11 @@ draft. An unpublished draft is not available to the public installers.
 
 Download and inspect the installer before use. On Linux or macOS:
 
-```bash
+```sh
 curl -fsSLO https://raw.githubusercontent.com/NeoTech/agent-swarm/main/scripts/install.sh
-bash install.sh                         # latest published release
-bash install.sh v0.1.0                  # named release
-bash install.sh v0.1.0 /tmp/coor         # custom destination
+sh install.sh                           # latest published release
+sh install.sh v0.1.0                    # named release
+sh install.sh v0.1.0 /tmp/coor           # custom destination
 ```
 
 On Windows:
@@ -79,7 +79,7 @@ with attestation support and authentication when GitHub requires it.
 `coor self-update [--to vX.Y.Z] [--force]` uses the same installer and
 replaces the current executable. It refuses a downgrade without `--force`.
 The standalone scripts permit a selected older release.
-These operations need Bash and curl on Linux or macOS, or PowerShell on
+These operations need sh and curl on Linux or macOS, or PowerShell on
 Windows. They do not read broker credentials.
 
 Run `coor install --release v0.1.0` with the CLI from that release to deploy

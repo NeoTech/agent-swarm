@@ -16,8 +16,8 @@ use coor::send::SendOptions;
 use coor::skill::{Installed, SkillAction};
 use coor::token_args::{self, TokenAction};
 use coor::{
-    args, credentials, doctor, install, lease, login, monitor, next, next_args, send, settings,
-    skill, token, who,
+    args, credentials, doctor, install, join, lease, login, monitor, next, next_args, send,
+    settings, skill, token, who,
 };
 
 mod multi_monitor;
@@ -234,6 +234,10 @@ fn main() -> ExitCode {
             coor::PROTOCOL_VERSION
         )),
         Ok(Command::Sub { name, args }) => match name {
+            Subcommand::Join => finish(
+                name,
+                join::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
+            ),
             Subcommand::Login => finish(
                 name,
                 login::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),

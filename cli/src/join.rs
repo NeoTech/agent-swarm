@@ -1,0 +1,249 @@
+//! Repository broker discovery and onboarding from issue #75; GitHub raw content URLs and the device flow in docs/login.md.
+
+use std::io::Write;
+use std::path::PathBuf;
+
+use serde::Deserialize;
+
+use crate::channel::Channel;
+use crate::endpoint::Endpoint;
+use crate::error::CoorError;
+use crate::{doctor, login, settings, skill};
+
+mod config;
+#[cfg(test)]
+mod tests;
+
+const USAGE: &str = "Usage: coor join <owner/repo> [--worker-url <https-url>] [--agent <name>] [--role reader|sender|worker] [--home <dir>] [--force]\n";
+
+#[derive(Default)]
+struct Options {
+    repo: String,
+    worker: Option<String>,
+    agent: Option<String>,
+    role: Option<String>,
+    home: Option<String>,
+    force: bool,
+}
+
+fn parse(words: &[String]) -> Result<Options, CoorError> {
+    let mut options = Options::default();
+    let mut words = crate::args::Words::new(words);
+    while let Some(word) = words.next() {
+        let crate::args::Word::Option(name, inline) = word else {
+            if let crate::args::Word::Plain(repo) = word {
+                if !options.repo.is_empty() {
+                    return Err(CoorError::Usage(USAGE.trim().into()));
+                }
+                options.repo = repo;
+            }
+            continue;
+        };
+        let slot = match name.as_str() {
+            "worker-url" => &mut options.worker,
+            "agent" => &mut options.agent,
+            "role" => &mut options.role,
+            "home" => &mut options.home,
+            "force" => {
+                crate::args::no_value(&name, &inline)?;
+                options.force = true;
+                continue;
+            }
+            _ => return Err(crate::args::unknown("join", &name)),
+        };
+        if slot.is_some() {
+            return Err(CoorError::Usage("a join option was given twice".into()));
+        }
+        *slot = Some(words.value(&name, inline)?);
+    }
+    channel(&options.repo)?;
+    if options.agent.as_deref().is_some_and(|name| {
+        name.len() > 44 || name == "broker" || !crate::message::is_agent_id(name)
+    }) {
+        return Err(CoorError::Usage(
+            "use an agent name of at most 44 characters".into(),
+        ));
+    }
+    if options
+        .role
+        .as_deref()
+        .is_some_and(|role| !matches!(role, "reader" | "sender" | "worker"))
+    {
+        return Err(CoorError::Usage(
+            "the join role must be reader, sender or worker".into(),
+        ));
+    }
+    Ok(options)
+}
+
+fn channel(name: &str) -> Result<Channel, CoorError> {
+    Channel::parse(name)
+        .map_err(|_| CoorError::Config("use a repository name of the form owner/repo".into()))
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Discovery {
+    worker_url: Option<String>,
+    channel: Option<String>,
+}
+
+fn fetch(url: &str) -> Result<Option<String>, CoorError> {
+    let failed =
+        |_| CoorError::Transport("cannot read .coor.toml; use --worker-url <https-url>".into());
+    let mut answer = crate::http::agent().get(url).call().map_err(failed)?;
+    match answer.status().as_u16() {
+        404 => Ok(None),
+        200 => answer
+            .body_mut()
+            .with_config()
+            .limit(16_384)
+            .read_to_string()
+            .map(Some)
+            .map_err(failed),
+        _ => Err(CoorError::Transport(
+            "repository discovery failed; use --worker-url <https-url>".into(),
+        )),
+    }
+}
+
+fn discover(
+    options: &Options,
+    get: impl FnOnce(&str) -> Result<Option<String>, CoorError>,
+) -> Result<(String, Channel), CoorError> {
+    // An explicit address avoids GitHub discovery, including for private repositories.
+    let file = if options.worker.is_some() {
+        Discovery::default()
+    } else {
+        let url = format!(
+            "https://raw.githubusercontent.com/{}/HEAD/.coor.toml",
+            options.repo
+        );
+        match get(&url)? {
+            None => Discovery::default(),
+            Some(text) => toml::from_str(&text).map_err(|_| {
+                CoorError::Config(
+                    "invalid repository .coor.toml; use --worker-url <https-url>".into(),
+                )
+            })?,
+        }
+    };
+    let worker = options.worker.clone().or(file.worker_url).ok_or_else(|| {
+        CoorError::Config("no broker in .coor.toml; use --worker-url <https-url>".into())
+    })?;
+    let endpoint = Endpoint::parse(&worker)?;
+    if !endpoint.tls() {
+        return Err(CoorError::Config(
+            "join requires an HTTPS broker; use --worker-url <https-url>".into(),
+        ));
+    }
+    let target = channel(file.channel.as_deref().unwrap_or(&options.repo))?;
+    Ok((worker, target))
+}
+
+/// Connect a collaborator, save settings, install the user skill, and check the broker.
+pub fn run(
+    words: &[String],
+    env: &dyn Fn(&str) -> Option<String>,
+    diag: &mut dyn Write,
+) -> Result<String, CoorError> {
+    if words == ["--help"] || words == ["-h"] {
+        return Ok(USAGE.into());
+    }
+    let options = parse(words)?;
+    let (worker, target) = discover(&options, fetch)?;
+    onboard(
+        options,
+        worker,
+        target,
+        env,
+        diag,
+        login::sign_in,
+        |args, env, diag| doctor::run(args, env, diag).map(|_| ()),
+    )
+}
+
+fn onboard(
+    options: Options,
+    worker: String,
+    target: Channel,
+    env: &dyn Fn(&str) -> Option<String>,
+    diag: &mut dyn Write,
+    sign_in: impl FnOnce(
+        &settings::Settings,
+        Option<String>,
+        Option<String>,
+        Option<crate::credentials::Token>,
+        &mut dyn Write,
+    ) -> Result<login::Identity, CoorError>,
+    check: impl FnOnce(
+        &[String],
+        &dyn Fn(&str) -> Option<String>,
+        &mut dyn Write,
+    ) -> Result<(), CoorError>,
+) -> Result<String, CoorError> {
+    let home = settings::home_dir(
+        &settings::Overrides {
+            home: options.home,
+            ..Default::default()
+        },
+        env,
+    )?;
+    let user = env("HOME")
+        .filter(|s| !s.is_empty())
+        .or_else(|| env("USERPROFILE").filter(|s| !s.is_empty()))
+        .ok_or_else(|| {
+            CoorError::Config("cannot find the user home folder for the agent skill".into())
+        })?;
+    let skill_folder = PathBuf::from(user).join(skill::DEFAULT_FOLDER);
+    let settings = settings::Settings {
+        home,
+        endpoint: Endpoint::parse(&worker)?,
+        channel: target,
+        agent_id: None,
+        groups: vec![],
+    };
+    let previous = config::read(&settings.home)?;
+    config::check(
+        previous.as_deref(),
+        &worker,
+        settings.channel.as_str(),
+        None,
+        options.force,
+    )?;
+    let identity = sign_in(&settings, options.agent, options.role, None, diag)?;
+    config::check(
+        previous.as_deref(),
+        &worker,
+        settings.channel.as_str(),
+        Some(&identity.agent),
+        options.force,
+    )?;
+    config::save(
+        &settings.home,
+        previous.as_deref(),
+        &worker,
+        settings.channel.as_str(),
+        &identity.agent,
+        options.force,
+    )?;
+    crate::credentials::store_channel(&settings.home, &settings.channel, &identity.token)?;
+    skill::install(&skill_folder, options.force)?;
+    let args = vec![
+        "--home".into(),
+        settings.home.to_string_lossy().into_owned(),
+        "--worker-url".into(),
+        worker,
+        "--channel".into(),
+        settings.channel.as_str().into(),
+        "--agent-id".into(),
+        identity.agent.clone(),
+    ];
+    check(&args, env, diag)?;
+    Ok(format!(
+        "Connected to {} as {} ({}). Agents: run coor monitor.\n",
+        settings.channel.as_str(),
+        identity.agent,
+        identity.role
+    ))
+}
