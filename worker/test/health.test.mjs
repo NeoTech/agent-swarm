@@ -24,9 +24,13 @@ test("public health reads a fixed object and channel health reads the authorized
   assert.ok(Date.parse(scoped.broker_time) >= before);
   assert.ok(Date.parse(scoped.broker_time) <= Date.now());
 
-  const publicResponse = await mf.dispatchFetch("http://localhost/health");
-  assert.equal(publicResponse.status, 200);
-  assert.equal((await publicResponse.json()).last_seq, 0);
+  const publicResponses = await Promise.all(
+    Array.from({ length: 8 }, () => mf.dispatchFetch("http://localhost/health")),
+  );
+  for (const publicResponse of publicResponses) {
+    assert.equal(publicResponse.status, 200);
+    assert.equal((await publicResponse.json()).last_seq, 0);
+  }
   for (const [path, method, status] of [
     ["/health", "POST", 405],
     ["/health?channel=x", "GET", 400],
@@ -35,7 +39,8 @@ test("public health reads a fixed object and channel health reads the authorized
   }
 });
 
-test("public health fails when the object is unreachable or gives a bad answer", async () => {
+test("public health fails when the object is unreachable or gives a bad answer", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 0 });
   for (const fetch of [
     () => {
       throw new Error("object unavailable");
@@ -43,6 +48,7 @@ test("public health fails when the object is unreachable or gives a bad answer",
     () => Response.json({ error: "storage unavailable" }, { status: 500 }),
     () => Response.json({ last_seq: -1, broker_time: "invalid" }),
   ]) {
+    t.mock.timers.tick(20_000);
     const env = { CHANNEL: { idFromName: () => "id", get: () => ({ fetch }) } };
     const response = await worker.fetch(new Request("https://broker.test/health"), env);
     assert.equal(response.status, 503);
