@@ -147,7 +147,7 @@ export class WorkflowDesk {
         delete e.lease_id;
         event("reservation_expired", e);
       }
-      if (fact !== undefined)
+      if (fact !== undefined || facts.mode === "agent")
         e.priority =
           e.override ??
           (fact !== undefined && facts.holds.length > 0 && facts.holds.every((n) => fact.fixes.includes(n))
@@ -186,6 +186,7 @@ export class WorkflowDesk {
     const mine = s.entries.find((e) => match(e) && e.agent === c.agent);
     if (i.op === "list")
       return ok({
+        mode: facts.mode,
         entries: s.entries,
         rules: s.rules,
         hold: s.manual ?? { hold: facts.holds.length > 0, issues: facts.holds },
@@ -217,7 +218,10 @@ export class WorkflowDesk {
     if (i.op === "enqueue") {
       if (mine !== undefined) return ok(mine);
       const fact = i.pr === undefined ? undefined : facts.pulls.get(i.pr);
-      if (!fact || !fact.open || fact.head !== i.head || fact.base !== i.base || (i.kind === "merge" && fact.changes))
+      if (
+        facts.mode === "github" &&
+        (!fact || !fact.open || fact.head !== i.head || fact.base !== i.base || (i.kind === "merge" && fact.changes))
+      )
         return fail("stale_head", "GitHub does not permit this PR and head");
       if (s.entries.length >= 10) return fail("queue_full", "the channel queue is full", 413);
       const e: Entry = {
@@ -230,7 +234,7 @@ export class WorkflowDesk {
         host: i.host ?? "",
         agent: c.agent,
         state: "waiting",
-        priority: facts.holds.length > 0 && facts.holds.every((n) => fact.fixes.includes(n)) ? "fix-hold" : "normal",
+        priority: facts.holds.length > 0 && facts.holds.every((n) => fact?.fixes.includes(n)) ? "fix-hold" : "normal",
       };
       // One merge entry for each PR. Retrying cannot create two merges.
       if (i.kind === "merge" && s.entries.some((other) => other.kind === "merge" && other.pr === e.pr))
@@ -251,7 +255,7 @@ export class WorkflowDesk {
       // A merge entry can be taken by a different agent than its submitter.
       if (!mine || mine.state !== "active" || mine.lease_id !== i.lease_id)
         return fail("not_holder", "you do not hold this PR, head and lease");
-      if (i.op === "check" && !facts.pulls.has(mine.pr))
+      if (i.op === "check" && facts.mode === "github" && !facts.pulls.has(mine.pr))
         return fail("github_unavailable", "GitHub state is not available", 503);
       if (i.op === "check" && mine.kind === "merge" && !this.allowed(s, mine, facts))
         return fail("merge_hold", "the channel has a merge hold");
@@ -272,7 +276,8 @@ export class WorkflowDesk {
         (i.kind === "merge" ? e.base === (i.base ?? "main") : i.base === undefined || e.base === i.base),
     );
     if (active) {
-      if (!facts.pulls.has(active.pr)) return fail("github_unavailable", "GitHub state is not available", 503);
+      if (facts.mode === "github" && !facts.pulls.has(active.pr))
+        return fail("github_unavailable", "GitHub state is not available", 503);
       if (active.kind === "merge" && !this.allowed(s, active, facts))
         return fail("merge_hold", "the channel has a merge hold");
       return ok(active);
@@ -299,7 +304,8 @@ export class WorkflowDesk {
     if (!e) return fail("queue_wait", "no queue entry is ready for you");
     if (i.kind === "merge" && ((i.pr !== undefined && i.pr !== e.pr) || (i.head !== undefined && i.head !== e.head)))
       return fail("not_holder", "the requested PR and head are not the next merge entry");
-    if (!facts.pulls.has(e.pr)) return fail("github_unavailable", "GitHub state is not available", 503);
+    if (facts.mode === "github" && !facts.pulls.has(e.pr))
+      return fail("github_unavailable", "GitHub state is not available", 503);
     const held = s.entries.filter((e) => e.state === "active" && e.agent === c.agent).length + legacyHeld;
     if (c.limits !== null && held >= c.limits.leases) return fail("lease_limit", "the token lease limit is full");
     e.agent = c.agent;

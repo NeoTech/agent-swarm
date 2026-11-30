@@ -240,6 +240,7 @@ test("fresh GitHub head and review changes void merge entries; outages refuse gr
   f.reviews.set(3, [{ user: { id: 7 }, state: "CHANGES_REQUESTED" }]);
   assert.equal((await f.next(3, "agent-a", "merge")).status, 409);
   const listed = good(await f.call({ op: "list", kind: "merge" }));
+  assert.equal(listed.mode, "github");
   assert.ok(!listed.entries.some((entry) => entry.pr === 2 || entry.pr === 3));
 });
 

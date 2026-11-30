@@ -83,6 +83,7 @@ export interface PullFact {
   fixes: number[];
 }
 export interface WorkflowFacts {
+  mode: "agent" | "github";
   pulls: Map<number, PullFact>;
   holds: number[];
 }

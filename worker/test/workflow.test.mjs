@@ -18,7 +18,7 @@ function fixture() {
   const store = storage();
   const log = new MessageLog(store);
   const desk = new WorkflowDesk(store, log);
-  const facts = { pulls: new Map(), holds: [] };
+  const facts = { mode: "github", pulls: new Map(), holds: [] };
   let now = T0;
   function run(input, agent = "agent-a", role = "worker") {
     return desk.run(CHANNEL, input, caller(agent, role), now, facts);

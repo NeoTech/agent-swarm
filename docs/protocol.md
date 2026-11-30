@@ -915,10 +915,14 @@ the public counters. See the [metric decision](decisions/86-broker-metrics.md).
 
 `POST /v1/channels/<owner>/<repo>/queue` takes a JSON command. The identity
 comes from the credential. Unknown fields, queries and client times are
-refused. This route needs the configured repository's GitHub App with
-Issues read access and Pull requests read access. The existing claim mirror
-keeps Issues write access. Requests for another channel cannot read these
-PR facts. The broker refuses queue admission when GitHub is unavailable.
+refused. The GitHub App is optional. Without GitHub App settings, the broker
+trusts the authenticated agent's PR, head and base. It does not read GitHub.
+Holds are manual only. The agent must check GitHub before each review or merge.
+With the App configured, the broker also checks GitHub. The App needs Issues
+read access and Pull requests read access. The existing claim mirror keeps
+Issues write access. Requests for another channel cannot read these PR facts.
+Incomplete App settings refuse admission. A failed GitHub read does not switch
+to agent mode. The broker refuses queue admission when GitHub is unavailable.
 Each facts read has a 20 second budget. An in-progress HTTP call can add
 at most ten seconds if its installation token also needs renewal. A long
 paginated history can therefore give a clean refusal.
@@ -962,7 +966,7 @@ transaction. A different agent can take the entry. At most one agent holds
 that base lease. A retry by the holder returns its same active entry.
 Release that entry after its merge; the next take covers one new entry.
 
-Priority is `normal` or `fix-hold`. An open GitHub issue with exact title
+Priority is `normal` or `fix-hold`. With the optional App, an open GitHub issue with exact title
 `main is red` causes an automatic hold. A PR whose body contains `Fixes #N`
 for each open hold issue gets `fix-hold`. Matching ignores letter case.
 The broker reads these facts from GitHub. A client cannot assert them.
@@ -984,7 +988,8 @@ heartbeat expiry and 90 minute hard limit. Merges have a ten minute hard
 limit. The existing HTTP and stream heartbeats renew queue leases. They
 cannot revive an expired lease or pass its hard limit.
 
-The list response has `entries`, `rules` and the effective `hold`. The
+The list response has `entries`, `rules`, the effective `hold` and `mode`.
+Mode is `agent` without the App and `github` with its extra checks. The
 existing lease list also has `queue` with the stored queue state. Legacy
 leases now include ISO `taken_at` and `hard_limit` (null without a hard
 limit). Old channel review locks and new review reservations exclude each
@@ -997,7 +1002,7 @@ The JSON event body has the PR, head, base and lease generation when
 applicable. It records the actor and any reason. The queue state and its
 events commit together. Events use the existing protocol 1 event envelope.
 
-A changed head, changed base or closed PR makes an entry void at the next
+With the optional App, a changed head, changed base or closed PR makes an entry void at the next
 GitHub check. A current change request also voids a merge entry. The
 broker checks current reviews for each reviewer. It ignores comment-only
 reviews and dismissed change requests. A void entry must be enqueued again

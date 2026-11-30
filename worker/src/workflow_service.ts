@@ -15,7 +15,7 @@ export async function serveQueue(
   request: Request,
   storage: LogStorage,
   workflow: WorkflowDesk,
-  source: WorkflowGitHub | undefined,
+  source: WorkflowGitHub | undefined | null,
   gate: Gate,
   broadcast: (m: Envelope, now: number) => void,
   schedule: () => Promise<void>,
@@ -36,15 +36,11 @@ export async function serveQueue(
   const header = request.headers.get(AUTH_HEADER);
   const first = gate.admit(header, action, Date.now());
   if (!first.ok) return refusalResponse(first.refusal);
-  let facts: WorkflowFacts = { pulls: new Map(), holds: [] };
+  let facts: WorkflowFacts = { mode: source === undefined ? "agent" : "github", pulls: new Map(), holds: [] };
   // Release, cancellation and manual controls must remain available when GitHub is down.
-  if (["enqueue", "next", "check", "list"].includes(i.op)) {
-    if (source === undefined)
-      return errorResponse(
-        503,
-        "github_unavailable",
-        "queue needs the configured GitHub App with pull request read access",
-      );
+  if (source !== undefined && ["enqueue", "next", "check", "list"].includes(i.op)) {
+    if (source === null)
+      return errorResponse(503, "github_unavailable", "queue GitHub checks are unavailable for this channel");
     try {
       facts = await source.facts([...new Set([...workflow.prs(), ...(i.pr === undefined ? [] : [i.pr])])]);
     } catch {
@@ -84,7 +80,7 @@ export function queueTick(storage: LogStorage, log: MessageLog, workflow: Workfl
         { op: "list", kind: "review" },
         { agent: BROKER_AGENT, role: "worker", token: null, expires: null, limits: null, actor: BROKER_AGENT },
         now,
-        { pulls: new Map(), holds: [] },
+        { mode: "github", pulls: new Map(), holds: [] },
         legacyReviews(storage, now),
       ).messages;
 }
