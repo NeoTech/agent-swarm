@@ -20,7 +20,7 @@ pub fn user_agent() -> String {
     format!("coor/{}", env!("CARGO_PKG_VERSION"))
 }
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(CALL_TIMEOUT))
         .max_redirects(0)

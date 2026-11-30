@@ -103,6 +103,13 @@ export function isTokenAgent(value: unknown): value is string {
   return typeof value === "string" && isAgentId(value) && !RESERVED_AGENTS.has(value);
 }
 
+/** The GitHub account namespace and the optional name within it (issue #43). */
+export const LOGIN_AGENT = /^gh-[1-9]\d*(?:\.|$)/;
+
+export function isLoginAlias(value: unknown): value is string {
+  return isTokenAgent(value) && value.length <= 44 && !/gho_[a-z0-9_]{20,}/i.test(value);
+}
+
 /** Who the Worker found at the edge. The channel object makes the caller from it. */
 export type Credential =
   { kind: "token"; id: string; hash: string } | { kind: "dev"; agent: string; role: Role } | { kind: "secret" };

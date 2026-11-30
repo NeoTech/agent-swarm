@@ -1,7 +1,7 @@
 // Audit lines of the broker log: who did what, why and when, for each forced release, token issue, token revoke and kill switch (docs/permissions.md, section 5); NeoTech/agent-swarm#24, NeoTech/agent-swarm#19 (item 3). The line is one JSON object after a fixed prefix, as the structured logs of Cloudflare Workers read it.
 
 /** The operations that get an audit line. A role change is a `token_revoke` and a `token_issue`. */
-export type AuditWhat = "forced_release" | "token_issue" | "token_revoke" | "kill_switch";
+export type AuditWhat = "forced_release" | "token_issue" | "token_revoke" | "kill_switch" | "token_login";
 
 /** The start of each audit line. A log search for this text finds each of them. */
 export const AUDIT_PREFIX = "coor: audit ";

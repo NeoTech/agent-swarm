@@ -16,6 +16,7 @@ pub mod issue_source;
 pub mod lease;
 pub mod lease_args;
 pub mod lease_key;
+pub mod login;
 pub mod message;
 pub mod monitor;
 pub mod next;

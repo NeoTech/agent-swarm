@@ -177,10 +177,10 @@ pub fn write_new_private(path: &Path, text: &str) -> Result<(), CoorError> {
 }
 
 /// Replace a secret file with a fully written private file in the same folder.
-pub(super) fn replace_private(path: &Path, text: &str) -> Result<(), CoorError> {
+pub(crate) fn replace_private(path: &Path, text: &str) -> Result<(), CoorError> {
     if text.len() as u64 > MAX_FILE_BYTES {
         return Err(CoorError::Config(
-            "updated Cloudflare credentials file is too large".into(),
+            "updated credentials file is too large".into(),
         ));
     }
     let mut random = [0u8; 8];
@@ -189,7 +189,7 @@ pub(super) fn replace_private(path: &Path, text: &str) -> Result<(), CoorError> 
     let temp = path.with_extension(format!("tmp-{:016x}", u64::from_ne_bytes(random)));
     let failed = |err: std::io::Error| {
         CoorError::Io(format!(
-            "cannot replace the Cloudflare credentials file: {}",
+            "cannot replace the credentials file: {}",
             err.kind()
         ))
     };

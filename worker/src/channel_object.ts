@@ -4,6 +4,7 @@ import { type SocketState, internalLease, internalSend, leaseTimes, socketState 
 import { AUTH_HEADER } from "./forward.js";
 import { CLOSE_TOKEN_ENDED, Gate, actionOf } from "./gate.js";
 import { type DeskAnswer, LeaseDesk } from "./lease_desk.js";
+import { LoginDesk } from "./login_desk.js";
 import { MessageLog } from "./log.js";
 import { parseNextBody } from "./next_rules.js";
 import {
@@ -27,6 +28,7 @@ export class Channel implements DurableObject {
   private readonly log: MessageLog;
   private readonly desk: LeaseDesk;
   private readonly gate: Gate;
+  private readonly login: LoginDesk;
 
   constructor(
     private readonly state: DurableObjectState,
@@ -34,7 +36,9 @@ export class Channel implements DurableObject {
   ) {
     this.log = new MessageLog(state.storage);
     this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env));
-    this.gate = new Gate(new TokenTable(state.storage));
+    const tokens = new TokenTable(state.storage);
+    this.gate = new Gate(tokens);
+    this.login = new LoginDesk(state.storage.sql, tokens);
   }
 
   /**
@@ -44,6 +48,10 @@ export class Channel implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     try {
+      if (["/login/status", "/login/admit", "/login/issue"].includes(url.pathname)) {
+        const value: unknown = url.pathname === "/login/issue" ? await request.json() : null;
+        return this.login.handle(url.pathname, value, Date.now());
+      }
       const action = actionOf(url.pathname);
       if (action === undefined) return errorResponse(404, "not_found", "unknown route");
       const command: unknown = request.method === "POST" ? await request.json() : null;
@@ -53,6 +61,7 @@ export class Channel implements DurableObject {
       const admitted = this.gate.admit(request.headers.get(AUTH_HEADER), action, now);
       if (!admitted.ok) return refusalResponse(admitted.refusal);
       const caller = admitted.value;
+      if (url.pathname === "/login/config") return this.login.configure(command);
       if (action === "admin") {
         const result = this.gate.desk(url.pathname, command, caller, now);
         if (result.closeAll || result.closeTokens.length > 0)

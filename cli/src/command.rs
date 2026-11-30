@@ -10,7 +10,7 @@ pub enum Command {
     /// `coor --version` or `coor version`.
     Version,
     /// A subcommand with its arguments. `main` runs each subcommand: monitor, send,
-    /// lease, install, admin, skill, token, next and doctor.
+    /// lease, install, admin, skill, token, next, doctor and login.
     Sub { name: Subcommand, args: Vec<String> },
 }
 
@@ -26,11 +26,12 @@ pub enum Subcommand {
     Next,
     Skill,
     Doctor,
+    Login,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 9] = [
+    pub const ALL: [Subcommand; 10] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -40,6 +41,7 @@ impl Subcommand {
         Subcommand::Next,
         Subcommand::Skill,
         Subcommand::Doctor,
+        Subcommand::Login,
     ];
 
     /// The word on the command line.
@@ -54,6 +56,7 @@ impl Subcommand {
             Subcommand::Next => "next",
             Subcommand::Skill => "skill",
             Subcommand::Doctor => "doctor",
+            Subcommand::Login => "login",
         }
     }
 
@@ -65,6 +68,7 @@ impl Subcommand {
             Subcommand::Admin => "NeoTech/agent-swarm#40",
             Subcommand::Skill => "NeoTech/agent-swarm#5",
             Subcommand::Doctor => "NeoTech/agent-swarm#28",
+            Subcommand::Login => "NeoTech/agent-swarm#43",
             Subcommand::Token => "NeoTech/agent-swarm#6",
             Subcommand::Lease => "NeoTech/agent-swarm#7",
             Subcommand::Next => "NeoTech/agent-swarm#9",
@@ -85,6 +89,7 @@ impl Subcommand {
             Subcommand::Next => "take the lease of the next free issue by the Pick order",
             Subcommand::Skill => "install the agent skill file",
             Subcommand::Doctor => "check settings, broker protocol and token role",
+            Subcommand::Login => "get a channel credential through GitHub",
         }
     }
 
