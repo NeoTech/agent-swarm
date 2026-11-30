@@ -1,5 +1,10 @@
 # 94: optional GitHub checks for queues
 
+**Status**: superseded by [decision 96](96-remove-github-app.md).
+
+Issue #96 removed the GitHub App. The queue always uses agent mode. The
+list response keeps `mode: "agent"`. The following text is historical.
+
 ## Queue mode
 
 Use the optional App as issue #94 requests. Without App settings, accept

@@ -27,7 +27,6 @@ const ACTIONS: Record<string, Action> = {
   "/recovery/end": "recover",
   "/send": "send",
   "/replay": "read",
-  "/github/issues": "read",
   "/identity": "identify",
   "/presence": "presence",
   "/stream": "read",

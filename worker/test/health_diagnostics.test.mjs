@@ -56,10 +56,7 @@ test("probe logs exception details and removes generated secrets from diagnostic
   const log = t.mock.method(console, "error", () => {});
   const env = {
     COOR_ADMIN_SECRET: randomBytes(32).toString("hex"),
-    COOR_GITHUB_CLIENT_SECRET: randomBytes(20).toString("hex"),
-    // Short and outside the long-run pattern: only the configured-secret pass removes it.
-    COOR_GITHUB_WEBHOOK_SECRET: `w!${randomBytes(6).toString("hex")}`,
-    COOR_GITHUB_PRIVATE_KEY: `-----BEGIN RSA PRIVATE KEY-----\n${randomBytes(96).toString("base64")}\n-----END RSA PRIVATE KEY-----`,
+    COOR_GITHUB_CLIENT_SECRET: `s!${randomBytes(6).toString("hex")}`,
   };
   const token = `coor1.${randomBytes(8).toString("hex")}.${randomBytes(32).toString("base64url")}`;
   // A fragment of a key line with "+" and "/" must not leak either.

@@ -127,13 +127,10 @@ coor recovery end outage-2026-001 --home /private/admin-settings
 
 The broker sets the times. Grace is at most four hours. It does not extend
 the review lock hard limit. Lease changes stop while the marker is active.
-After the end operation, check drift events and the GitHub claims. The
-comparison reads GitHub and reports differences. It does not change a
-GitHub claim. Resolve a difference before new work starts.
-
-If the configured GitHub App cannot be read, the end operation fails and
-the marker stays active. Repair App access and retry. If no App is
-configured, the broker posts a manual-check event. Check GitHub by hand.
+The end operation stores a `github_recovery_unavailable` event for a
+manual check. Compare the broker leases with GitHub claims before new
+work starts. Resolve each difference under the repository rules. The
+broker does not read or change GitHub claims.
 An unplanned outage without a prior marker gets no automatic grace. Never
 use a client clock to restore an expired lease. Take a new lease only after
 you check the GitHub claim.
@@ -164,8 +161,8 @@ coor backup restore /private/coor-backups/manual.json --home /private/replacemen
 ```
 
 Restore refuses a used channel. It preserves sequences, nonce records,
-and lease times. It excludes tokens and App configuration. Issue new
-credentials and configure the App separately. Check GitHub claims before
+and lease times. It excludes tokens and sign-in configuration. Issue new
+credentials and configure sign-in separately. Check GitHub claims before
 work starts. Confirm replay, the next sequence number, duplicate retry,
 and the lease list. A snapshot can lose messages accepted after its export;
 report this interval. Keep the old disk and backup for inspection.

@@ -1,11 +1,11 @@
-// Durable review reservations and merge leases for issue #82; Cloudflare SQLite transactions and GitHub REST pull request identity.
+// Durable review reservations and merge leases for issue #82; Cloudflare SQLite transactions and broker lease identity.
 import type { LogStorage, MessageLog } from "./log.js";
 import type { DeskAnswer } from "./lease_desk.js";
 import { randomLeaseId } from "./lease_desk.js";
 import type { Caller } from "./token_rules.js";
 import { permits } from "./token_rules.js";
 import { BROKER_AGENT, type Envelope } from "./protocol.js";
-import type { WorkflowFacts, WorkflowInput } from "./workflow_rules.js";
+import type { WorkflowInput } from "./workflow_rules.js";
 
 interface Entry {
   id: number;
@@ -52,12 +52,10 @@ export class WorkflowDesk {
   private read(): State {
     const row = this.storage.sql.exec("SELECT body FROM workflow_state WHERE id = 1").toArray()[0];
     const state = row === undefined ? empty() : (JSON.parse(String(row["body"])) as State);
-    // Older brokers stored a permanent clear. Restore automatic holds on read.
+    // Normalize old automatic priorities. Only an explicit admin override sets priority.
+    for (const entry of state.entries) entry.priority = entry.override ?? "normal";
     if (state.manual?.hold === false) state.manual = null;
     return state;
-  }
-  prs(): number[] {
-    return [...new Set(this.read().entries.map((e) => e.pr))];
   }
   nextExpiry(): number | null {
     const entries = this.read().entries;
@@ -82,7 +80,6 @@ export class WorkflowDesk {
     input: WorkflowInput,
     caller: Caller,
     now: number,
-    facts: WorkflowFacts,
     legacyReview = false,
     legacyHeld = 0,
   ): DeskAnswer {
@@ -115,8 +112,8 @@ export class WorkflowDesk {
           ).message,
         );
       };
-      this.refresh(state, now, facts, event);
-      const result = this.command(state, input, caller, now, facts, event, legacyHeld);
+      this.refresh(state, now, event);
+      const result = this.command(state, input, caller, now, event, legacyHeld);
       this.reserve(state, now, event, legacyReview);
       this.storage.sql.exec(
         "INSERT INTO workflow_state VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body",
@@ -125,16 +122,8 @@ export class WorkflowDesk {
       return { ...result, messages };
     });
   }
-  private refresh(s: State, now: number, facts: WorkflowFacts, event: Event): void {
+  private refresh(s: State, now: number, event: Event): void {
     s.entries = s.entries.filter((e) => {
-      const fact = facts.pulls.get(e.pr);
-      if (
-        fact !== undefined &&
-        (!fact.open || fact.head !== e.head || fact.base !== e.base || (e.kind === "merge" && fact.changes))
-      ) {
-        event("queue_void", e);
-        return false;
-      }
       if ((e.expires_at ?? Infinity) <= now) {
         event("queue_expired", e);
         return false;
@@ -147,12 +136,6 @@ export class WorkflowDesk {
         delete e.lease_id;
         event("reservation_expired", e);
       }
-      if (fact !== undefined || facts.mode === "agent")
-        e.priority =
-          e.override ??
-          (fact !== undefined && facts.holds.length > 0 && facts.holds.every((n) => fact.fixes.includes(n))
-            ? "fix-hold"
-            : "normal");
       return true;
     });
     s.entries.sort((a, b) => Number(b.priority === "fix-hold") - Number(a.priority === "fix-hold") || a.id - b.id);
@@ -177,7 +160,6 @@ export class WorkflowDesk {
     i: WorkflowInput,
     c: Caller,
     now: number,
-    facts: WorkflowFacts,
     event: Event,
     legacyHeld: number,
   ): Omit<DeskAnswer, "messages"> {
@@ -186,10 +168,11 @@ export class WorkflowDesk {
     const mine = s.entries.find((e) => match(e) && e.agent === c.agent);
     if (i.op === "list")
       return ok({
-        mode: facts.mode,
+        // Kept from decision 94: the broker does only agent-mode checks (decision 96).
+        mode: "agent",
         entries: s.entries,
         rules: s.rules,
-        hold: s.manual ?? { hold: facts.holds.length > 0, issues: facts.holds },
+        hold: s.manual ?? { hold: false },
       });
     if (i.op === "rules" || i.op === "priority") {
       // A channel-admin manages tokens only (docs/permissions.md). It must not lift a merge hold.
@@ -217,12 +200,6 @@ export class WorkflowDesk {
     }
     if (i.op === "enqueue") {
       if (mine !== undefined) return ok(mine);
-      const fact = i.pr === undefined ? undefined : facts.pulls.get(i.pr);
-      if (
-        facts.mode === "github" &&
-        (!fact || !fact.open || fact.head !== i.head || fact.base !== i.base || (i.kind === "merge" && fact.changes))
-      )
-        return fail("stale_head", "GitHub does not permit this PR and head");
       if (s.entries.length >= 10) return fail("queue_full", "the channel queue is full", 413);
       const e: Entry = {
         id: ++s.serial,
@@ -234,7 +211,7 @@ export class WorkflowDesk {
         host: i.host ?? "",
         agent: c.agent,
         state: "waiting",
-        priority: facts.holds.length > 0 && facts.holds.every((n) => fact?.fixes.includes(n)) ? "fix-hold" : "normal",
+        priority: "normal",
       };
       // One merge entry for each PR. Retrying cannot create two merges.
       if (i.kind === "merge" && s.entries.some((other) => other.kind === "merge" && other.pr === e.pr))
@@ -255,9 +232,7 @@ export class WorkflowDesk {
       // A merge entry can be taken by a different agent than its submitter.
       if (!mine || mine.state !== "active" || mine.lease_id !== i.lease_id)
         return fail("not_holder", "you do not hold this PR, head and lease");
-      if (i.op === "check" && facts.mode === "github" && !facts.pulls.has(mine.pr))
-        return fail("github_unavailable", "GitHub state is not available", 503);
-      if (i.op === "check" && mine.kind === "merge" && !this.allowed(s, mine, facts))
+      if (i.op === "check" && mine.kind === "merge" && !this.allowed(s, mine))
         return fail("merge_hold", "the channel has a merge hold");
       if (i.op === "release") {
         s.entries = s.entries.filter((e) => e !== mine);
@@ -276,9 +251,7 @@ export class WorkflowDesk {
         (i.kind === "merge" ? e.base === (i.base ?? "main") : i.base === undefined || e.base === i.base),
     );
     if (active) {
-      if (facts.mode === "github" && !facts.pulls.has(active.pr))
-        return fail("github_unavailable", "GitHub state is not available", 503);
-      if (active.kind === "merge" && !this.allowed(s, active, facts))
+      if (active.kind === "merge" && !this.allowed(s, active))
         return fail("merge_hold", "the channel has a merge hold");
       return ok(active);
     }
@@ -297,15 +270,13 @@ export class WorkflowDesk {
       const base = i.base ?? "main";
       if (s.entries.some((e) => e.kind === "merge" && e.base === base && e.state === "active"))
         return fail("lease_held", "the merge lease of this base is held");
-      e = s.entries.find((e) => e.kind === "merge" && e.base === base && this.allowed(s, e, facts));
+      e = s.entries.find((e) => e.kind === "merge" && e.base === base && this.allowed(s, e));
       if (!e && s.entries.some((entry) => entry.kind === "merge" && entry.base === base))
         return fail("merge_hold", "the channel has a merge hold");
     }
     if (!e) return fail("queue_wait", "no queue entry is ready for you");
     if (i.kind === "merge" && ((i.pr !== undefined && i.pr !== e.pr) || (i.head !== undefined && i.head !== e.head)))
       return fail("not_holder", "the requested PR and head are not the next merge entry");
-    if (facts.mode === "github" && !facts.pulls.has(e.pr))
-      return fail("github_unavailable", "GitHub state is not available", 503);
     const held = s.entries.filter((e) => e.state === "active" && e.agent === c.agent).length + legacyHeld;
     if (c.limits !== null && held >= c.limits.leases) return fail("lease_limit", "the token lease limit is full");
     e.agent = c.agent;
@@ -318,9 +289,8 @@ export class WorkflowDesk {
     event("queue_taken", e);
     return ok(e, 201);
   }
-  private allowed(s: State, e: Entry, facts: WorkflowFacts): boolean {
-    const hold = s.manual?.hold ?? facts.holds.length > 0;
-    return !hold || (s.manual?.hold ? e.override === "fix-hold" : e.priority === "fix-hold");
+  private allowed(s: State, e: Entry): boolean {
+    return !s.manual?.hold || e.override === "fix-hold";
   }
   heartbeat(agent: string, now: number): void {
     this.storage.transactionSync(() => {

@@ -199,7 +199,7 @@ coor admin login status example/project --home ~/.coor/broker-admin
 ```
 
 The output is `login: on` or `login: off`. A new channel starts with login
-off. Status reads the saved channel policy. It does not test GitHub app
+off. Status reads the saved channel policy. It does not test OAuth
 settings or repository access.
 
 Test with a separate collaborator settings folder. Set `worker_url` in
@@ -304,8 +304,6 @@ settings and uses the private file as `credentials`. On Windows, see
 and revoke tokens in that channel. The broker host can read all channels.
 For separation from the host, the other team installs its own broker in
 its own Cloudflare account.
-
-For GitHub App setup, see the [GitHub mirror decision](decisions/8-github-mirror.md).
 
 ## Operate and recover
 

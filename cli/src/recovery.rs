@@ -8,7 +8,7 @@ use crate::{
     settings::{self, Overrides},
 };
 
-const USAGE: &str = "Usage: coor recovery <begin|end> <id> [settings]\n\nUse an admin credential. The broker sets the time.\nBegin before a known outage. End after recovery to check GitHub claims.\nUse the same id for retries. Grace is at most four hours.\n";
+const USAGE: &str = "Usage: coor recovery <begin|end> <id> [settings]\n\nUse an admin credential. The broker sets the time.\nBegin before a known outage. End after recovery to require manual claim checks.\nUse the same id for retries. Grace is at most four hours.\n";
 
 pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<String, CoorError> {
     let mut flags = Overrides::default();

@@ -4,7 +4,6 @@ import { readJsonText } from "./body.js";
 import { containsAdminSecret } from "./auth.js";
 import { ChannelBackup, MAX_BACKUP_BYTES } from "./backup.js";
 import { command } from "./forward.js";
-import type { GitHubMirror } from "./github_mirror.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import { BROKER_AGENT, type Envelope, errorResponse, refusalResponse } from "./protocol.js";
 import { Recovery } from "./recovery.js";
@@ -51,14 +50,13 @@ export class Operations {
     this.backup = new ChannelBackup(storage, log);
   }
 
-  async serve(
+  serve(
     path: string,
     command: unknown,
     now: number,
-    mirror: GitHubMirror | undefined,
     publish: (message: Envelope) => void,
     admitted: () => boolean = () => true,
-  ): Promise<Response> {
+  ): Response {
     if (typeof command !== "object" || command === null) return errorResponse(400, "bad_request", "invalid operation");
     const input = command as Record<string, unknown>;
     if (typeof input["channel"] !== "string") return errorResponse(400, "bad_request", "missing channel");
@@ -88,36 +86,25 @@ export class Operations {
         const status = this.recovery.status(id);
         if (status === null) throw new Error("unknown outage marker");
         if (status === "ended") return Response.json({ ok: true, active: this.recovery.active() });
-        // Read GitHub before any queued mirror write. A failure leaves the marker active.
-        if (mirror !== undefined)
-          for (const message of await mirror.recover(
-            this.log,
-            now,
-            () => admitted() && this.recovery.status(id) === "active",
-          ))
-            publish(message);
         if (!admitted() || this.recovery.status(id) !== "active") throw new Error("recovery caller or marker changed");
         const manual = this.storage.transactionSync(() => {
           this.recovery.end(id, Date.now());
-          if (mirror === undefined) {
-            const message = this.log.append(
-              {
-                channel,
-                from: BROKER_AGENT,
-                to: "all",
-                kind: "event",
-                event: "github_recovery_unavailable",
-                body: "GitHub recovery is not configured; check the GitHub claims before work starts",
-                nonce: null,
-              },
-              now,
-            ).message;
-            console.warn("coor: GitHub recovery is not configured");
-            return message;
-          }
-          return null;
+          const message = this.log.append(
+            {
+              channel,
+              from: BROKER_AGENT,
+              to: "all",
+              kind: "event",
+              event: "github_recovery_unavailable",
+              body: "Check the GitHub claims before work starts; reconciliation is manual",
+              nonce: null,
+            },
+            now,
+          ).message;
+          console.warn("coor: check GitHub claims before work starts");
+          return message;
         });
-        if (manual !== null) publish(manual);
+        publish(manual);
       } else return errorResponse(404, "not_found", "unknown operation");
       return Response.json({ ok: true, active: this.recovery.active() });
     } catch {
@@ -125,7 +112,7 @@ export class Operations {
       return errorResponse(
         409,
         "operation_refused",
-        "check the backup, the empty target, the outage marker and GitHub availability",
+        "check the backup, the empty target, the outage marker and caller authorization",
       );
     }
   }

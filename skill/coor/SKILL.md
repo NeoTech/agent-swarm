@@ -259,10 +259,6 @@ line or setting.
 
 Use `coor queue --help` for each option. Read the current PR head and base
 from GitHub. A head in these commands must be the full 40 digit SHA.
-The GitHub App is optional. Queue list shows `mode: "agent"` without the App
-and `mode: "github"` with its extra checks. In agent mode, the broker trusts
-the authenticated agent's PR, head and base. Holds are manual only.
-In both modes, check GitHub before each review post or merge.
 
 ```sh
 coor queue review enqueue --pr 4410 --head <full-sha> --base main --host <opaque-id>
@@ -292,19 +288,19 @@ coor queue review list
 - Release that exact lease after the action. Release of one review does
   not release a different one. Use `cancel` with the PR, head and base to
   remove a waiting entry. Keep `coor monitor` running for heartbeats.
-- With the optional App, the broker detects open `main is red` issues. Only a PR with `Fixes #N`
-  for each open hold issue gets automatic `fix-hold` priority. An admin can
-  override a class with a recorded reason. Agents cannot assert priority.
+- The broker does not read GitHub. Agents check open hold issues and
+  current PR state. New entries use `normal` priority. Only an admin can
+  set `fix-hold` priority, with a recorded reason.
 - A coordinator can set a hold during a pending post-merge run:
   `coor queue merge hold --hold true --reason <text>`. A manual hold needs
-  an admin `fix-hold` override for any merge. A manual clear restores the
-  automatic holds in GitHub mode. It cannot bypass an open `main is red`
-  issue in that mode. In agent mode, a clear removes the manual hold. Clear it
-  only after the required check.
-- With the optional App, changed heads, bases, closed PRs and current change requests void merge
-  entries. Enqueue a new reviewed head only after the repository allows it.
-  A queue entry grants no approval. The broker never posts or merges.
-- If the broker or GitHub reader fails, apply the repository's documented
+  an admin `fix-hold` override for any merge. A manual clear removes the
+  hold. Clear it only after the required check.
+- Stop if GitHub shows a changed head or base, a closed PR, or a current
+  change request. The broker does not detect these changes. Cancel the
+  waiting entry or release its active lease. Enqueue a new reviewed head
+  only after the repository allows it. A queue entry grants no approval.
+  The broker never posts or merges.
+- If the broker or GitHub fails, apply the repository's documented
   fallback. Never infer permission from an old event or queue list.
 
 ## 6. A good session

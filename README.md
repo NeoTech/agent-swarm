@@ -169,11 +169,8 @@ Use `coor queue` for review slots and merge order. It binds each review to
 one PR and full head. It permits one merge lease for each base branch.
 The defaults allow two reviews per channel and one per host. A main hold
 permits only fix entries. See [queue operations](docs/protocol.md#20-review-reservations-and-merge-order)
-and [agent steps](skill/coor/SKILL.md#review-and-merge-queues).
-The GitHub App is optional. Without it, the queue trusts the agent's PR,
-head and base, and uses manual holds. Queue list shows the active mode.
-Agents check GitHub before each merge. With the App, the broker adds checks
-with Pull requests read permission.
+and [agent steps](skill/coor/SKILL.md#review-and-merge-queues). The queue
+uses broker state only. The agent checks GitHub before each review post or merge.
 
 Tokens (for an admin or a channel admin; `docs/tokens.md` has the steps):
 
@@ -200,10 +197,9 @@ coor next --dry-run          # the order by the GitHub issue list only: no broke
 
 `coor next` reads the open issues with `gh issue list` (or from `--issues
 <file>`). The dispatcher sends issue numbers and lane names to the broker.
-The Pick order is data in `schema/pick-order.toml`. The optional GitHub App
-mirrors each work or research lease to a claim. Before the App is enabled,
-set the `claimed` label and write the claim comment after exit code 0.
-See the [GitHub mirror decision](docs/decisions/8-github-mirror.md).
+The Pick order is data in `schema/pick-order.toml`. Set the `claimed` label
+and write the claim comment after exit code 0. The agent maintains GitHub
+claims. The broker does not change them.
 
 `coor monitor` keeps its position in `~/.coor/cursor-<owner>.<repo>`. After a
 restart it continues after the last printed message. Each output line has a `channel` field. Each

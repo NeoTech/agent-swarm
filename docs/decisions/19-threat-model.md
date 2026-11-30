@@ -71,25 +71,22 @@ Require written approval for a cleartext exception on a home LAN.
 A LAN address alone gives no confidentiality. Track any future LAN
 implementation and its tests in a separate issue before the trial.
 
-## 6. GitHub mirror and webhooks
+## 6. GitHub checks
 
-Use the repository-scoped GitHub App in [#8][mirror]. Give the App
-Issues read and write access for claims and labels. For any interim
-`gh` mirror, use a fine-grained token with access to the required
-repositories and Issues write permission only. Keep merges, issue
-closure, and pushes outside the mirror. Verify the webhook signature
-before use and ignore repeated delivery IDs. Check collaborator
-permissions before a comment can have an effect. These controls limit
-the effect of a leaked credential or a forged delivery. The maintainer
-owns App setup and the secrets.
+The broker does not read or write GitHub claims. Agents check claims,
+current PR heads, reviews, checks and repository rules before they act.
+A queue lease gives no GitHub permission. Keep GitHub OAuth credentials
+in Worker secrets. Sign-in checks repository access before it issues a
+token. Revoke existing broker tokens when a person loses access. See the
+[removal decision](96-remove-github-app.md).
 
 ## 7. Outside agents and forks
 
 Use the `reader` role for an outside contributor on the main channel.
 Use a separate channel when an outside contributor needs to send.
 An outside contributor's token must not affect a collaborator's lease
-or work. The channel admin checks membership until the mirror can do
-this check. See [#24][permissions-issue] and [#8][mirror]. The read-only
+or work. The channel admin checks membership and revokes tokens when
+access ends. See [#24][permissions-issue]. The read-only
 default gives outside agents fewer permissions than the sender role
 suggested in the initial research.
 
@@ -133,7 +130,6 @@ and [#10][process].
 [leases]: https://github.com/NeoTech/agent-swarm/issues/7
 [permissions-issue]: https://github.com/NeoTech/agent-swarm/issues/24
 [load]: https://github.com/NeoTech/agent-swarm/issues/27
-[mirror]: https://github.com/NeoTech/agent-swarm/issues/8
 [data]: ../data.md
 [hygiene]: https://github.com/NeoTech/agent-swarm/issues/28
 [ci]: https://github.com/NeoTech/agent-swarm/issues/25

@@ -1,4 +1,4 @@
-// Review and merge queue rules of NeoTech/agent-swarm#82, tested on local SQLite with a broker clock and verified GitHub projections.
+// Review and merge queue rules of NeoTech/agent-swarm#82, tested on local SQLite with a broker clock and no GitHub facts.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -18,16 +18,11 @@ function fixture() {
   const store = storage();
   const log = new MessageLog(store);
   const desk = new WorkflowDesk(store, log);
-  const facts = { mode: "github", pulls: new Map(), holds: [] };
   let now = T0;
   function run(input, agent = "agent-a", role = "worker") {
-    return desk.run(CHANNEL, input, caller(agent, role), now, facts);
-  }
-  function pull(pr, extra = {}) {
-    facts.pulls.set(pr, { head: HEAD, base: "main", open: true, changes: false, fixes: [], ...extra });
+    return desk.run(CHANNEL, input, caller(agent, role), now);
   }
   function enqueue(pr, agent = "agent-a", kind = "review", extra = {}) {
-    if (!facts.pulls.has(pr)) pull(pr);
     return run({ op: "enqueue", kind, pr, head: HEAD, base: "main", host: agent, ...extra }, agent);
   }
   function next(pr, agent = "agent-a", kind = "review") {
@@ -41,7 +36,7 @@ function fixture() {
   function identity(entry, op = "check") {
     return { op, kind: entry.kind, pr: entry.pr, head: entry.head, base: entry.base, lease_id: entry.lease_id };
   }
-  return { store, log, desk, facts, run, pull, enqueue, next, entries, identity, at: (value) => (now = value) };
+  return { store, log, desk, run, enqueue, next, entries, identity, at: (value) => (now = value) };
 }
 
 function good(answer) {
@@ -151,16 +146,6 @@ test("an expired review cannot pass the final ownership check", () => {
   refused(f.run(f.identity(lease)));
 });
 
-test("a changed head, closed PR or change request makes the queue entry void", () => {
-  for (const change of [{ head: OTHER_HEAD }, { open: false }, { changes: true }]) {
-    const f = fixture();
-    good(f.enqueue(1, "agent-a", "merge"));
-    f.pull(1, change);
-    refused(f.next(1, "agent-a", "merge"));
-    assert.ok(!f.entries().some((entry) => entry.pr === 1 && entry.state === "active"));
-  }
-});
-
 test("only one agent can hold the merge lease of one base", () => {
   const f = fixture();
   good(f.enqueue(1, "agent-a", "merge"));
@@ -185,29 +170,20 @@ test("a merge holder gets only the first entry in queue order", () => {
   refused(f.run(f.identity(next), "agent-a"));
 });
 
-test("during an automatic hold only a PR that fixes every hold issue can merge", () => {
+test("an admin priority moves a waiting review before a normal review", () => {
   const f = fixture();
-  f.facts.holds = [40, 41];
-  f.pull(1);
-  f.pull(2, { fixes: [40] });
-  f.pull(3, { fixes: [40, 41] });
-  good(f.enqueue(1, "agent-a", "merge"));
-  good(f.enqueue(2, "agent-b", "merge"));
-  refused(f.run({ op: "next", kind: "merge", base: "main" }));
-  good(f.enqueue(3, "agent-c", "merge"));
-  const chosen = good(f.run({ op: "next", kind: "merge", base: "main" }, "agent-d"));
-  assert.equal(chosen.pr, 3);
-});
-
-test("a verified fix-hold PR goes before a normal review in the wait queue", () => {
-  const f = fixture();
-  f.facts.holds = [40];
   good(f.run({ op: "rules", kind: "review", review_limit: 1 }, "admin", "admin"));
   good(f.enqueue(1));
   const active = good(f.next(1));
   good(f.enqueue(2, "agent-b"));
-  f.pull(3, { fixes: [40] });
   good(f.enqueue(3, "agent-c"));
+  good(
+    f.run(
+      { op: "priority", kind: "review", pr: 3, head: HEAD, base: "main", priority: "fix-hold", reason: "repair main" },
+      "admin",
+      "admin",
+    ),
+  );
   good(f.run(f.identity(active, "release")));
   assert.equal(f.entries().find((entry) => entry.pr === 3).state, "reserved");
   refused(f.next(2, "agent-b"));
@@ -241,40 +217,39 @@ test("workers cannot set limits, holds or priority, and overrides need a reason"
   good(f.run({ op: "next", kind: "merge", base: "main" }));
 });
 
-test("a manual clear restores current and future automatic holds", () => {
+test("manual holds block both grants and checks until cleared", () => {
   const f = fixture();
   good(f.enqueue(1, "agent-a", "merge"));
+  const active = good(f.next(1, "agent-a", "merge"));
   const hold = (value) =>
     f.run({ op: "hold", kind: "merge", hold: value, reason: "post-merge checks" }, "coordinator", "coordinator");
   good(hold(true));
-  refused(f.run({ op: "next", kind: "merge", base: "main" }));
+  refused(f.run(f.identity(active)));
+  refused(f.next(1, "agent-a", "merge"));
+  assert.deepEqual(good(f.run({ op: "list", kind: "merge" })).hold, { hold: true, reason: "post-merge checks" });
   good(hold(false));
-  assert.equal(f.desk.snapshot().manual, null);
-  f.facts.holds = [40];
-  assert.equal(f.run({ op: "next", kind: "merge", base: "main" }).body.error.code, "merge_hold");
-  good(hold(true));
-  good(hold(false));
-  assert.equal(f.run({ op: "next", kind: "merge", base: "main" }).body.error.code, "merge_hold");
-  const listed = good(f.run({ op: "list", kind: "merge" }));
-  assert.deepEqual(listed.hold, { hold: true, issues: [40] });
-  f.facts.holds = [];
-  assert.equal(good(f.run({ op: "next", kind: "merge", base: "main" })).pr, 1);
+  good(f.run(f.identity(active)));
+  assert.deepEqual(good(f.run({ op: "list", kind: "merge" })).hold, { hold: false });
 });
 
-test("an older stored manual clear cannot disable automatic holds", () => {
+test("old automatic priority is removed but explicit admin priority survives", () => {
   const f = fixture();
   good(f.enqueue(1, "agent-a", "merge"));
+  good(f.enqueue(2, "agent-b", "merge"));
   const state = f.desk.snapshot();
-  state.manual = { hold: false, reason: "old clear" };
+  state.entries[0].priority = "fix-hold";
+  state.entries[1].priority = "fix-hold";
+  state.entries[1].override = "fix-hold";
   f.store.sql.exec("UPDATE workflow_state SET body = ? WHERE id = 1", JSON.stringify(state));
-  f.facts.holds = [40];
-  assert.equal(f.run({ op: "next", kind: "merge", base: "main" }).body.error.code, "merge_hold");
-  assert.equal(f.desk.snapshot().manual, null);
+  good(f.run({ op: "hold", kind: "merge", hold: true, reason: "repair main" }, "coordinator", "coordinator"));
+  const entries = f.entries();
+  assert.equal(entries.find((e) => e.pr === 1).priority, "normal");
+  assert.equal(entries.find((e) => e.pr === 2).priority, "fix-hold");
+  assert.equal(good(f.run({ op: "next", kind: "merge", base: "main" })).pr, 2);
 });
 
 test("a failed event write rolls back the reservation and queue entry", () => {
   const f = fixture();
-  f.pull(1);
   f.store.failOn = "INSERT INTO messages";
   assert.throws(() => f.enqueue(1));
   assert.equal(f.log.lastSeq(), 0);
@@ -288,7 +263,7 @@ test("queue entries survive recreation of the service", () => {
   good(f.enqueue(1));
   const before = f.entries();
   const restarted = new WorkflowDesk(f.store, new MessageLog(f.store));
-  const after = restarted.run(CHANNEL, { op: "list", kind: "review" }, caller("agent-a"), T0, f.facts);
+  const after = restarted.run(CHANNEL, { op: "list", kind: "review" }, caller("agent-a"), T0);
   assert.equal(after.status, 200);
   assert.deepEqual(after.body.entries, before);
 });

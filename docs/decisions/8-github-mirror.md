@@ -1,6 +1,9 @@
 # 8. GitHub lease mirror and webhooks
 
-**Status**: proposed - waits for the maintainer.
+**Status**: superseded by [decision 96](96-remove-github-app.md).
+
+The maintainer removed this integration in issue #96 on 2026-11-30.
+The following text is historical. Do not use its setup instructions.
 
 ## GitHub App
 

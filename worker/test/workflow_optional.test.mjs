@@ -1,4 +1,4 @@
-// Optional GitHub queue checks for issue #94; local workerd follows the broker queue protocol.
+// Queues without GitHub checks for issues #94 and #96; local workerd follows the broker queue protocol.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BASE, auth, startBroker } from "./support/broker.mjs";
@@ -79,37 +79,21 @@ test("without GitHub, manual holds block merges until a coordinator clears them"
   assert.equal(f.requests(), 0);
 });
 
-test("incomplete App settings do not select agent mode", async (t) => {
-  const mf = await startBroker({ bindings: { COOR_GITHUB_REPO: "NeoTech/Camcraft" } });
+test("leftover App settings are inert and make no GitHub request", async (t) => {
+  let requests = 0;
+  const mf = await startBroker({
+    bindings: { COOR_GITHUB_REPO: "example/repo" },
+    outboundService() {
+      requests++;
+      return new Response(null, { status: 503 });
+    },
+  });
   t.after(() => mf.dispose());
   const response = await mf.dispatchFetch(`${BASE}/queue`, {
     method: "POST",
     headers: { ...auth("agent-a:worker"), "Content-Type": "application/json" },
     body: JSON.stringify({ op: "enqueue", kind: "merge", pr: 1, head: HEAD, base: "main" }),
   });
-  assert.equal(response.status, 503);
-  assert.equal((await response.json()).error.code, "github_unavailable");
-});
-
-test("removing GitHub checks clears automatic priority but keeps admin overrides", async () => {
-  const { storage } = await import("./support/sqlite.mjs");
-  const { MessageLog } = await import("../dist/log.js");
-  const { WorkflowDesk } = await import("../dist/workflow_desk.js");
-  const store = storage();
-  const desk = new WorkflowDesk(store, new MessageLog(store));
-  const caller = { agent: "agent-a", role: "admin", actor: "agent-a", limits: null };
-  const facts = {
-    mode: "github",
-    pulls: new Map([1, 2].map((pr) => [pr, { head: HEAD, base: "main", open: true, changes: false, fixes: [40] }])),
-    holds: [40],
-  };
-  const run = (input) => desk.run("example/repo", input, caller, Date.now(), facts);
-  for (const pr of [1, 2]) good(run({ op: "enqueue", kind: "merge", pr, head: HEAD, base: "main" }));
-  good(run({ op: "priority", kind: "merge", pr: 2, head: HEAD, base: "main", priority: "fix-hold", reason: "repair" }));
-  facts.mode = "agent";
-  facts.pulls.clear();
-  facts.holds = [];
-  const listed = good(run({ op: "list", kind: "merge" }));
-  assert.equal(listed.entries.find((entry) => entry.pr === 1).priority, "normal");
-  assert.equal(listed.entries.find((entry) => entry.pr === 2).priority, "fix-hold");
+  assert.equal(response.status, 201);
+  assert.equal(requests, 0);
 });

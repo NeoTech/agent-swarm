@@ -2,16 +2,17 @@
 
 The maintainer accepted the recommended defaults in issue #82 on
 2026-11-30. This decision replaces decision 7.6 for the queue commands.
+Issue #96 removes the GitHub App and automatic queue facts. The rules
+below include that change. See [decision 96](96-remove-github-app.md).
 
 ## Accepted defaults
 
 - Allow two live review slots in each channel and one in each host.
   Only an admin changes the limits. The optional agent limit is 32.
-- Use `normal` and `fix-hold` priority. Read open hold issues and PR bodies
-  from GitHub. A PR that says `Fixes #N` for each open hold issue gets
-  `fix-hold`. An admin can override the class with a recorded reason.
-- An open issue with the exact title `main is red` sets an automatic hold.
-  A manual hold or clear from a coordinator or admin takes precedence.
+- Use `normal` and `fix-hold` priority. New entries use `normal`. Only an
+  admin can change priority, with a recorded reason.
+- A coordinator or admin sets and clears holds by command. The broker
+  does not detect hold issues on GitHub. Agents check them before a merge.
 - Any worker can take the next permitted merge entry. Each take covers one
   PR and one head, for at most ten minutes. The broker never merges.
 
@@ -49,62 +50,41 @@ Dropped: a second Durable Object for each queue, an in-memory queue, and a
 change to the protocol 1 lease kind enum. Each would add a failure mode or
 an unnecessary compatibility change.
 
-## GitHub checks and limits
+## Agent checks and limits
+
+The broker uses its stored queue state. It does not read GitHub. It checks
+the PR, full head, base and lease generation supplied by the caller against
+the stored entry. A moved head, changed base, closed PR or current change
+request on GitHub does not remove a queue entry automatically. The agent
+must stop, cancel a waiting entry or release an active lease, and enqueue
+the current reviewed head only when the repository permits it.
+
+Use a queue limit of 10 entries across both kinds and admin limits from
+1 to 32. The caller supplies an opaque host ID. Agents on the same build
+host must use the same ID. This is a capacity declaration, not a verified
+machine identity. Do not send hostnames or machine details. Count queue
+leases and existing leases against the caller's token limit.
+
+Immediately before a review post or merge, the agent must check its exact
+lease and then check GitHub. It must verify head, reviews, checks,
+repository rules and any human approval. A queue entry or event grants no
+approval. The broker does not set labels, approve, merge or alter repository
+rules. A coordinator can set a manual hold for a pending post-merge run.
+Clear it only after the required result. During a hold, only an admin
+`fix-hold` override permits a merge.
+
+Dropped: the App client, automatic facts reads, automatic main holds,
+automatic fix classification, and automatic removal of stale entries.
+These controls require an integration that the maintainer removed in #96.
+Keep agent GitHub checks because a broker lease cannot approve an action.
+
+## Queue bound
 
 Status: proposed - waits for the maintainer.
 
-Issue #94 makes the GitHub App optional. Without App settings, trust the
-authenticated agent's PR, head and base. Use manual holds only. Queue list
-shows `mode: "agent"`. The agent checks GitHub before each review or merge.
-With the App configured, queue list shows `mode: "github"`.
-Read GitHub directly through the configured App for enqueue, next, check
-and queue list in that mode. Request Pull requests read permission only for
-the queue client. Preserve the claim mirror's existing permissions. Bind the source
-to its configured repository channel. Do not accept client hold facts,
-priority claims, review states or clocks.
-
-Read all pages of open issues and reviews. Limit each facts read to
-20 seconds, with at most ten more seconds for its current operation if
-the installation token needs renewal.
-A long paginated history can get a clean refusal. Do not fall back to old
-facts. Use the last non-comment review of each reviewer to detect a change request. A moved head, changed base,
-closed PR or current change request makes a merge entry void. A moved head,
-changed base or closed PR also makes a review entry void. Refuse admission
-and checks when GitHub cannot be read. Release, cancellation and manual
-controls remain available. Recheck the token after each set of GitHub reads.
-
-Use a queue limit of 10 entries across both kinds and admin limits from
-1 to 32. The caller supplies an opaque host ID. Agents on the same build host must use the same
-ID. This is a capacity declaration, not a verified machine identity. Do not
-send hostnames or machine details. Count queue leases and existing leases
-against the caller's token limit.
-
-A GitHub read and a merge cannot be atomic. Immediately before a review post
-or merge, the agent must check its exact lease and then check GitHub. It
-must verify head, reviews, checks, repository rules and any human approval.
-A queue entry or event grants no approval. The broker does not set labels,
-approve, merge or alter repository rules. A coordinator can set a manual
-hold for a pending post-merge run. Clear it only after the required result.
-A clear restores automatic holds; it cannot bypass an open `main is red` issue. Treat an older stored manual
-clear as automatic state when the broker reads it.
-
-Dropped: trust a client-supplied `fix-hold`, trust a possibly old webhook
-cache for merge admission, or make a merge from inside the broker.
-
-## PR review corrections
-
-Status: proposed - waits for the maintainer. The clear rule below differs
-from the accepted default "the manual setting wins" in issue #82.
-
-Choose a clear that restores automatic holds. A permanent manual clear can
-hide a later failure on main. Drop the permanent bypass.
-
-Choose a queue limit of 10 entries. An enqueue into a full queue reads at
-most 11 distinct PRs. With one issue page, one review page per PR and token
-renewal, this uses at most 24 GitHub requests. This leaves room for more
-pages. Keep the read deadline and visible refusal for long histories.
-Drop the 100 entry limit because queue-wide reads can stop a small broker.
-Keep full fresh facts so a stale entry cannot hold a queue position.
+Keep the existing 10 entry queue limit. The limit bounds stored state and
+queue processing. Drop the earlier 100 entry limit. The request budget
+for GitHub reads no longer applies because the broker makes no such reads.
 
 ## Process follow-up
 
