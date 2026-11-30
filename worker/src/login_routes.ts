@@ -51,7 +51,7 @@ export async function loginRoute(
     if (allowed.status !== 204) return allowed;
     return Response.json({ client_id: clientId }, { headers: noStore });
   }
-  const bearer = /^Bearer (gho_[A-Za-z0-9_]{1,4092})$/i.exec(request.headers.get("Authorization") ?? "")?.[1];
+  const bearer = /^Bearer (gh[ou]_[A-Za-z0-9_]{1,4092})$/i.exec(request.headers.get("Authorization") ?? "")?.[1];
   if (bearer === undefined) return errorResponse(401, "github_token", "a GitHub OAuth token is required");
   const text = await readJsonText(request, 1024);
   if (!text.ok) return refusalResponse(text.refusal);

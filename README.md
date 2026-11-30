@@ -42,7 +42,35 @@ Run `coor self-update` to install the latest published release. Use
 `coor self-update --to v0.1.0` to select a release. An older version needs
 `--force`. Deploy its Worker with `coor install --release v0.1.0`.
 
+## Getting started
+
+Collaborators: install the `coor` binary for your platform from
+[Releases](https://github.com/NeoTech/agent-swarm/releases). If no binary
+is available, use the [build steps](#build-and-test). Get the broker URL
+and repository channel from the broker owner. Set `worker_url` and
+`channel` in `~/.coor/config.toml`. Then sign in:
+
+```bash
+coor login --channel example/repo
+```
+
+Approve the GitHub device request. Set `agent_id` in `config.toml` to the
+ID that the command prints. Start the monitor:
+
+```bash
+coor monitor
+```
+
+See the [sign-in guide](docs/login.md) for role limits and refresh. If
+sign-in is off, ask the owner for a separate agent credential through the
+[manual request process](docs/admin-guide.md#request-a-token).
+Broker owners: follow the [admin guide](docs/admin-guide.md) to install
+the broker and enable GitHub sign-in.
+
 ## Build and test
+
+On Linux and macOS, the CLI tests also need Python 3 for the hidden terminal
+prompt check.
 
 ```bash
 cargo test -p coor                 # CLI

@@ -163,6 +163,18 @@ impl Client {
         self.finish(answer)
     }
 
+    /// PUT a JSON body to a channel configuration route.
+    pub fn put_json(&self, tail: &str, payload: &Value) -> Result<Value, CoorError> {
+        self.finish(
+            self.agent
+                .put(self.endpoint.http_url(&self.channel, tail))
+                .header(PROTOCOL_HEADER, PROTOCOL_VERSION.to_string())
+                .header("Authorization", self.token.authorization())
+                .header("Content-Type", "application/json")
+                .send(payload.to_string().as_str()),
+        )
+    }
+
     /// GET a route of the channel that takes no query (the lease list, the token list).
     pub fn get_json(&self, tail: &str) -> Result<Value, CoorError> {
         let answer = self

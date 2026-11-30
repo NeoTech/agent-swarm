@@ -29,13 +29,10 @@ The previous token stays valid until expiry or revocation.
 
 ## Enable login for a channel
 
-1. Set up a GitHub OAuth app and enable its device flow.
-2. Set `COOR_GITHUB_CLIENT_ID` on the Worker and add
-   `COOR_GITHUB_CLIENT_SECRET` as a Worker secret.
-3. As a broker admin or channel admin, send
-   `PUT /v1/channels/<owner>/<repo>/login/config` with
-   `Content-Type: application/json` and the body `{"login":"on"}`.
-   Use `{"login":"off"}` on the same route to stop new exchanges.
+Broker owners: follow [GitHub sign-in in the admin guide](admin-guide.md#github-sign-in)
+to create the OAuth app, store its settings, enable a channel, rotate the
+secret or turn login off. Use `coor admin login status <owner/repo>` with
+your admin settings folder to read the channel policy.
 
 See the [login protocol](protocol.md#17-github-device-login) for the routes
 and limits.

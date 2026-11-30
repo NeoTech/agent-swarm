@@ -1,6 +1,7 @@
 // Unit tests of the token rules (worker/src/token_rules.ts): the role table, the token form, the credential of the Worker and the input of the token routes. Each test token is random.
 
 import { test } from "node:test";
+import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import {
   DEFAULT_ROLE,
@@ -11,6 +12,7 @@ import {
   defaultLimits,
   holdsToken,
   isReason,
+  isLoginAlias,
   parseIssueBody,
   parseRevokeBody,
   permits,
@@ -218,4 +220,12 @@ test("the channel object accepts only a credential of a known form", () => {
   ]) {
     assert.equal(decodeCredential(bad), null, String(bad));
   }
+});
+
+test("login aliases reject both GitHub user token forms", () => {
+  for (const prefix of ["gho_", "ghu_"]) {
+    const token = `${prefix}${randomBytes(12).toString("hex")}`;
+    assert.ok(!isLoginAlias(token));
+  }
+  assert.ok(isLoginAlias("worker-one"));
 });

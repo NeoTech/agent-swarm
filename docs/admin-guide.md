@@ -131,6 +131,99 @@ worker_url = "https://coor-broker.example.workers.dev"
 channel = "example/project"
 ```
 
+## GitHub sign-in
+
+Use a GitHub OAuth app to let repository collaborators get their own
+channel tokens. The broker checks explicit repository access. An account
+that can only see a public repository cannot sign in to its channel.
+An account with push access can get the worker role. An account with
+explicit read access can get the sender role.
+
+### Create the OAuth app
+
+1. In GitHub, open **Settings** > **Developer settings** > **OAuth Apps** >
+   **New OAuth App**.
+2. Set **Application name** to a public name, such as `Coordination broker`.
+   Set **Homepage URL** to the HTTPS broker URL from the install command.
+3. Set **Authorization callback URL** to the same broker URL. The form
+   requires this field. The device flow does not use this URL.
+4. Select **Enable Device Flow**. Keep **Expire user access tokens** on.
+   If GitHub does not show the expiry setting, use the settings available
+   for your account. Register the application.
+5. Copy the **Client ID**. Generate a client secret. Keep both values
+   private and ready for the terminal prompts below. Do not put them in
+   shell commands, files, issues or logs.
+
+See [Create an OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)
+and [OAuth app authorization](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps).
+The device flow does not need a client secret in the CLI. The broker
+needs it to check with GitHub that the access token belongs to this app.
+It does not accept a token from a different app.
+
+### Store the app settings and enable a channel
+
+Run setup from an interactive terminal on the admin machine. It uses the
+deploy token in `~/.coor/cloudflare.json`. Use the local account entry name.
+For a custom Worker name, add `--name <worker>`.
+
+```bash
+coor admin login setup --account broker
+```
+
+Enter the Client ID and client secret at the hidden prompts. Input does
+not appear on the terminal. The command stores `COOR_GITHUB_CLIENT_ID`
+and `COOR_GITHUB_CLIENT_SECRET` as Worker secrets through the Cloudflare
+API. It prints only the setting names and results. It does not save the
+input on disk. If the second upload fails, the first can remain saved.
+Run setup again with both values to complete it.
+
+Enable login for each required repository. These commands use the
+`credentials` file and broker URL in the admin settings folder from
+[Install the broker](#install-the-broker). They do not use the deploy token.
+A channel administrator can also use their own settings folder.
+
+```bash
+coor admin login on example/project --home ~/.coor/broker-admin
+coor admin login status example/project --home ~/.coor/broker-admin
+```
+
+The output is `login: on` or `login: off`. A new channel starts with login
+off. Status reads the saved channel policy. It does not test GitHub app
+settings or repository access.
+
+Test with a separate collaborator settings folder. Set `worker_url` in
+its `config.toml` to the broker URL. Use the collaborator's GitHub account.
+
+```bash
+coor login --channel example/project --home <collaborator-folder>
+```
+
+Approve the device request. Set `channel` and the printed `agent_id` in
+the collaborator's `config.toml`. Run `coor monitor` with that folder.
+See the [user sign-in steps](login.md).
+
+### Rotate the app secret or disable sign-in
+
+Generate a new secret for the same app in GitHub. Then run this command
+and enter only the new secret at the hidden prompt.
+
+```bash
+coor admin login setup --account broker --rotate-secret
+```
+
+The command replaces only `COOR_GITHUB_CLIENT_SECRET`. It keeps the Client
+ID and channel policy. Test sign-in before you remove the old secret in
+GitHub. If the old secret leaked, remove it at once.
+
+To stop new sign-ins and refresh exchanges for a channel, run:
+
+```bash
+coor admin login off example/project --home ~/.coor/broker-admin
+```
+
+Existing channel tokens remain valid until expiry or revocation. Use the
+[token commands](#issue-agent-tokens) to revoke them when necessary.
+
 ## Issue agent tokens
 
 Give each agent its own token. Use the lowest role the work needs.
@@ -181,7 +274,7 @@ the broker admin secret to issue new tokens after this step.
 7. If a token is lost or exposed, report it on the request issue without
    the secret value. The admin revokes the token ID and issues a replacement.
 
-This is the manual request process until `coor login` is available (#43).
+Use this manual process when GitHub sign-in is off.
 
 ## Add a team
 
