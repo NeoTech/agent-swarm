@@ -89,7 +89,7 @@ export class Channel implements DurableObject {
         const streams = (await presence(this.state.getWebSockets(), now).json<{ streams: { agent_id: string }[] }>())
           .streams;
         return Response.json(
-          { ...this.metrics.snapshot(now), gauges: this.metrics.gauges(streams, now) },
+          { ...this.metrics.snapshot(now), gauges: this.metrics.gauges(streams, now, this.workflow) },
           { headers: { "Cache-Control": "no-store" } },
         );
       }

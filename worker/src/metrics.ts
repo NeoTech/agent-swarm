@@ -1,4 +1,5 @@
 // Durable counters and histograms for docs/protocol.md; Cloudflare Durable Objects SQLite storage API.
+import type { WorkflowDesk } from "./workflow_desk.js";
 import type { LogStorage } from "./log.js";
 import { LEASE_KINDS } from "./protocol.js";
 
@@ -78,7 +79,7 @@ export class Metrics {
     return { since, hour_start: new Date(hour * HOUR).toISOString(), counters, histograms };
   }
 
-  gauges(sockets: { agent_id: string }[], now: number): unknown {
+  gauges(sockets: { agent_id: string }[], now: number, workflow: WorkflowDesk): unknown {
     const live: Record<string, number> = Object.fromEntries(LEASE_KINDS.map((kind) => [kind, 0]));
     for (const row of this.storage.sql
       .exec("SELECT kind, COUNT(*) AS n FROM leases WHERE expires_ms > ? GROUP BY kind", now)
@@ -86,9 +87,7 @@ export class Metrics {
       live[String(row["kind"])] = Number(row["n"]);
     return {
       live_leases: live,
-      review_slots: { used: live["review"], limit: 1 },
-      queues: null,
-      hold: null,
+      ...workflow.gauges(now),
       connected_agents: new Set(sockets.map((socket) => socket.agent_id)).size,
       open_streams: sockets.length,
     };

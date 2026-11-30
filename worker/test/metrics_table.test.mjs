@@ -1,6 +1,7 @@
 // Durable metric tests from docs/protocol.md with an in-memory SQLite database and a test clock.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { WorkflowDesk } from "../dist/workflow_desk.js";
 import { Metrics } from "../dist/metrics.js";
 import { LeaseTable } from "../dist/lease_table.js";
 import { LeaseDesk } from "../dist/lease_desk.js";
@@ -22,7 +23,7 @@ function setup() {
   const metrics = new Metrics(store);
   let id = 0;
   const leases = new LeaseTable(store, TIMES, () => `id-${++id}`);
-  return { store, metrics, leases };
+  return { store, metrics, leases, workflow: new WorkflowDesk(store, new MessageLog(store)) };
 }
 
 test("lifetime counters survive a new instance and current UTC hour counts reset", () => {
@@ -126,7 +127,7 @@ test("clock rollback cannot make a negative hold duration", () => {
 });
 
 test("gauges count each live kind, distinct agents and streams at the broker time", () => {
-  const { metrics, leases } = setup();
+  const { metrics, leases, workflow } = setup();
   for (const [key, kind] of [
     ["issue:86", "work"],
     ["review", "review"],
@@ -134,12 +135,16 @@ test("gauges count each live kind, distinct agents and streams at the broker tim
     ["file:a", "file"],
   ])
     leases.take(work(key, kind), T0);
-  const gauges = metrics.gauges([{ agent_id: "agent-a" }, { agent_id: "agent-a" }, { agent_id: "agent-b" }], T0);
+  const gauges = metrics.gauges(
+    [{ agent_id: "agent-a" }, { agent_id: "agent-a" }, { agent_id: "agent-b" }],
+    T0,
+    workflow,
+  );
   assert.deepEqual(gauges.live_leases, { work: 1, review: 1, research: 1, file: 1 });
-  assert.deepEqual(gauges.review_slots, { used: 1, limit: 1 });
+  assert.deepEqual(gauges.review_slots, { used: 0, limit: 2 });
   assert.equal(gauges.connected_agents, 2);
   assert.equal(gauges.open_streams, 3);
-  const expired = metrics.gauges([], T0 + 1000);
+  const expired = metrics.gauges([], T0 + 1000, workflow);
   assert.deepEqual(expired.live_leases, { work: 0, review: 0, research: 0, file: 0 });
   assert.equal(expired.review_slots.used, 0);
   assert.equal(expired.connected_agents, 0);
