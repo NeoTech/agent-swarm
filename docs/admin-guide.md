@@ -210,7 +210,8 @@ its own Cloudflare account.
   `example/coor-probe` with its own worker token and settings folder.
   Run `coor send --home <probe-folder> "probe"`. Subtract one from the
   returned sequence number. Use that number as `<previous-seq>` in
-  `coor monitor --home <probe-folder> --once --from <previous-seq>`.
+  `coor monitor --home <probe-folder> --all --once --from <previous-seq>`.
+  The monitor does not print the messages of its own agent without `--all`.
   Confirm that the sequence and message match the send. For the automated
   probe and outage steps, see the [runbook](runbook.md#probe-setup). The
   alert mailbox and the portable export and restore commands are pending.
