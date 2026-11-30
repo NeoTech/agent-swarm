@@ -28,7 +28,8 @@ scripts/lint.sh                    # formatters, Clippy, ESLint, cargo-deny, mar
 
 `scripts/lint.sh` needs `npm ci` in `worker/` and `cargo install --locked
 cargo-deny` and `cargo install --locked cargo-audit`. The dependency
-[update policy](docs/dependencies.md) gives the audit steps. The lint
+[update policy](docs/dependencies.md) gives the audit steps. See
+[broker performance](docs/performance.md) to run the full local load test. The lint
 decisions are in `docs/decisions/32-linters.md`.
 
 Build a release CLI with `cargo build --release --locked -p coor`. See the
@@ -49,8 +50,9 @@ groups = ["worker"]
 ```
 
 Write the token only into `~/.coor/credentials`, as the line `token = "..."`.
-Then run `chmod 600 ~/.coor/credentials`. `coor` refuses a credentials file
-that other users can read.
+On Unix, run `chmod 600 ~/.coor/credentials`. On Windows, use
+`%USERPROFILE%\.coor\credentials` and run `coor doctor --fix-permissions`.
+`coor` checks access before it reads the file.
 
 ```bash
 coor send --to group:worker "main is green"   # exit 0 = the broker stored it
@@ -124,4 +126,6 @@ What `coor` needs (network, platforms, toolchain, accounts, files, limits) is in
 `docs/requirements.md`. The wire format is in `docs/protocol.md`. The
 [data policy](docs/data.md) describes storage and channel deletion. The
 permissions model (roles, channel scope, audit lines) is in
-`docs/permissions.md`. Decisions are in `docs/decisions/`.
+`docs/permissions.md`. Review security changes against the
+[threat model](docs/decisions/19-threat-model.md). See the other
+[decision records](docs/decisions/).

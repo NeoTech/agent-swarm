@@ -6,6 +6,17 @@ use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAG
 use crate::error::CoorError;
 use crate::{credentials, http, settings, PROTOCOL_VERSION, VERSION};
 
+#[cfg(windows)]
+pub(crate) const SECRET_FILES: [&str; 3] = [
+    credentials::CREDENTIALS_FILE,
+    crate::install::admin::ADMIN_FILE,
+    crate::install::cf_credentials::CLOUDFLARE_FILE,
+];
+
+#[cfg(windows)]
+const REPAIR_USAGE: &str =
+    "\n  --fix-permissions  Set owner-only access on the settings folder's credential files.\n";
+
 const USAGE: &str = "Usage: coor doctor [settings]\n\nCheck settings, credentials, broker reachability, protocol and token role.\n";
 
 /// Check local settings before contacting the broker. Return stable output on success.
@@ -16,6 +27,8 @@ pub fn run(
 ) -> Result<String, CoorError> {
     let mut flags = settings::Overrides::default();
     let mut help = false;
+    #[cfg(windows)]
+    let mut repair = false;
     let mut words = Words::new(args);
     while let Some(word) = words.next() {
         let Word::Option(name, inline) = word else {
@@ -23,15 +36,33 @@ pub fn run(
                 "coor doctor takes no positional argument".into(),
             ));
         };
-        if name == "help" {
-            no_value(&name, &inline)?;
-            help = true;
-        } else if !settings_option(&mut flags, &mut words, &name, inline)? {
-            return Err(unknown("doctor", &name));
+        match name.as_str() {
+            "help" => {
+                no_value(&name, &inline)?;
+                help = true;
+            }
+            #[cfg(windows)]
+            "fix-permissions" => {
+                no_value(&name, &inline)?;
+                repair = true;
+            }
+            _ => {
+                if !settings_option(&mut flags, &mut words, &name, inline)? {
+                    return Err(unknown("doctor", &name));
+                }
+            }
         }
     }
     if help {
-        return Ok(format!("{USAGE}\n{SETTINGS_USAGE}"));
+        let usage = format!("{USAGE}\n{SETTINGS_USAGE}");
+        #[cfg(windows)]
+        let usage = usage + REPAIR_USAGE;
+        return Ok(usage);
+    }
+    #[cfg(windows)]
+    if repair {
+        let home = settings::home_dir(&flags, env)?;
+        return repair_permissions(&home);
     }
 
     let settings = settings::load(&flags, env)?;
@@ -65,4 +96,22 @@ pub fn run(
     Ok(format!(
         "settings=ok\ncredentials=ok\nbroker=ok\nprotocol={PROTOCOL_VERSION}\nrole={role}\n"
     ))
+}
+
+#[cfg(windows)]
+fn repair_permissions(home: &std::path::Path) -> Result<String, CoorError> {
+    let mut count = 0;
+    for name in SECRET_FILES {
+        let path = home.join(name);
+        match crate::secret_permissions::repair(&path) {
+            Ok(repaired) => count += usize::from(repaired),
+            Err(err) => {
+                return Err(CoorError::Config(format!(
+                    "cannot set an owner-only Windows ACL on {}: {err} ({count} credential files repaired)",
+                    path.display()
+                )))
+            }
+        }
+    }
+    Ok(format!("Credential files repaired: {count}\n"))
 }

@@ -3,7 +3,7 @@
 Run `coor doctor` with the same settings as `coor send`. The command
 checks the settings, then reads the credentials file. On Unix it checks
 that the file mode gives no access to group or other users. On Windows,
-protect the settings folder with its access control list.
+it checks the file access control list.
 
 The command checks the public health route and compares its protocol
 number with the local protocol number. It then asks the channel for the
@@ -33,3 +33,12 @@ the role check. Update the broker if that occurs.
 
 If the broker build version differs from the CLI version, `coor doctor`
 writes a warning to stderr. The protocol check still determines compatibility.
+
+## Repair access on Windows
+
+Run `coor doctor --fix-permissions` to give only the file owner access
+to the existing `credentials`, `credentials-admin`, and
+`cloudflare.json` files. The command disables inheritance on these
+files, skips missing files, and prints the number of files it repaired.
+It uses the selected settings folder and makes no broker request.
+See [Windows credential files](admin-guide.md#windows-credential-files).

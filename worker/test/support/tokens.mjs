@@ -55,4 +55,5 @@ export async function issueToken(mf, bearer, agent, role, extra = {}, options = 
 }
 
 export const listTokens = (mf, bearer, options = {}) => tokenCall(mf, bearer, { method: "GET", ...options });
-export const revoke = (mf, bearer, target, options = {}) => tokenCall(mf, bearer, { path: "/revoke", body: target, ...options });
+export const revoke = (mf, bearer, target, options = {}) =>
+  tokenCall(mf, bearer, { path: "/revoke", body: target, ...options });
