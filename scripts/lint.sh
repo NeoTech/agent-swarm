@@ -136,9 +136,10 @@ run "npm audit" bash -c 'cd worker && npm audit'
 if run "worker modules" need_worker_modules; then
   run_format "prettier --check" in_worker prettier --check src
   run "eslint" in_worker eslint .
-  run "markdownlint" worker/node_modules/.bin/markdownlint-cli2 "README.md" "docs/**/*.md"
+  run "markdownlint" worker/node_modules/.bin/markdownlint-cli2 "README.md" "SECURITY.md" "docs/**/*.md"
 fi
 
+run "repository protection" node --test scripts/repository-protection.test.mjs
 run "file length" check_file_length
 run "provenance comment" check_provenance
 
