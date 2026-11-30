@@ -265,7 +265,7 @@ pub fn run(
             Err(err) if is_no_candidate(&err) => continue,
             // No clear answer: the broker can have given a lease. The retry key finds it.
             Err(err) if err.is_transient() => {
-                return Err(CoorError::Transport(format!(
+                return Err(CoorError::BrokerUnreachable(format!(
                     "no answer from the broker, and it can hold a lease for you: run the command again with --nonce {nonce}, or see 'coor lease list'; cause: {err}"
                 )));
             }

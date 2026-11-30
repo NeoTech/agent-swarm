@@ -56,6 +56,17 @@ The maintainer reviews later. The work does not interrupt him.
 - Subagents do testing and review. Never give one agent both a code change
   and the verification of it.
 
+## Contributor Trust
+
+Contributors are trusted to make their own decisions and to merge their work
+on their own. A contributor is a person with write access to this repository,
+and the agents that work for that person.
+
+- A contributor does not wait for the maintainer to take a decision or to
+  merge. Record each decision as the Autonomous Work Law says.
+- A contributor can merge their own pull request. The other rules of the Pull
+  Request Law and the Prime Directive stay.
+
 ## Issue Law
 
 Work is tracked as GitHub issues of this repository, read and written with
@@ -96,9 +107,9 @@ Work is tracked as GitHub issues of this repository, read and written with
 
 ## Pull Request Law
 
-- Done on a branch means pushed with a PR, never merged by its author.
-  Open it as a draft: `gh pr create --draft --base main --head
-  issue/N-<slug>`. The body says what changed, the tests that pin it, what
+- Done on a branch means pushed with a PR. Its author can merge it
+  ([Contributor Trust](#contributor-trust)). Open it as a draft:
+  `gh pr create --draft --base main --head issue/N-<slug>`. The body says what changed, the tests that pin it, what
   was not exercised and ends with `Fixes #N` (`Refs #N` for part work).
 - A reviewer that did not write the change reviews each PR. Merges are merge
   commits only (`gh pr merge M --merge --delete-branch`). Never squash or

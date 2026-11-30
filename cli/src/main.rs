@@ -74,11 +74,17 @@ fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
     }
     let mut options = SendOptions::new(parsed.to.as_deref().unwrap_or("all"), &parsed.message);
     options.nonce = parsed.nonce;
-    send::check(&options)?;
+    if !parsed.flush {
+        send::check(&options)?;
+    }
     let settings = settings::load(&parsed.overrides, &env)?;
     let token = credentials::load_channel(&settings.home, &settings.channel)?;
     let mut out = std::io::stdout().lock();
-    send::run(&settings, &token, &options, &mut out)?;
+    if parsed.flush {
+        coor::outbox::flush(&settings, &token, &mut out)?;
+    } else {
+        send::run(&settings, &token, &options, &mut out)?;
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -251,6 +257,13 @@ fn main() -> ExitCode {
             ),
             Subcommand::Queue => {
                 finish(name, coor::queue::run(&args, &env).map(|text| show(&text)))
+            }
+            Subcommand::Recovery => finish(
+                name,
+                coor::recovery::run(&args, &env).map(|text| show(&text)),
+            ),
+            Subcommand::Backup => {
+                finish(name, coor::backup::run(&args, &env).map(|text| show(&text)))
             }
             Subcommand::Who => finish(name, who::run(&args, &env).map(|text| show(&text))),
             Subcommand::Doctor => finish(

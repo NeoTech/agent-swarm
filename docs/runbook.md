@@ -16,9 +16,10 @@ from `coor monitor`.
    and the project's 4 h and 48 h rules before starting new work. Continue
    work with a valid GitHub claim. Check the `in-review` label before review
    and resolve conflicts with the coordinator.
-3. Keep the monitor running for replay. For an unconfirmed send, keep the
-   reported nonce and retry the same recipient and body with that nonce
-   after recovery. Preserve urgent decisions on the issue.
+3. Keep the monitor running for replay and pending sends. `coor send` saves
+   a send before its network call. Exit code 6 means the broker is
+   unreachable. After recovery, use `coor send --flush` to retry the queue
+   with the original nonces. Preserve urgent decisions on the issue.
 
 Confirm recovery with a new message and its replay on a test channel. Check
 the monitor for a replay gap. Treat a reported gap as missing history.
@@ -48,7 +49,7 @@ failed sends, and storage quota errors in the Cloudflare dashboard.
    making a recovery copy.
 
 Check the channel health route, replay from a recent cursor, and confirm a
-fresh message. An export and restore command is pending.
+fresh message. Use the private backup procedure below if storage is lost.
 
 ## Mass token refusal
 
@@ -111,6 +112,73 @@ The signal is a difference in holder, state, or issue number between
    holder of the valid GitHub claim continues.
 
 Compare the lease and claim again. Check the review label and the review
-lock if the difference affects a review. Automatic outage reconciliation
-depends on #8 and the rule in
-[the decision record](decisions/20-health-scope.md).
+lock if the difference affects a review. The proposed grace and comparison
+rules are in [the recovery decision](decisions/20-recovery.md).
+
+## Outage markers
+
+For a known outage, the maintainer uses an admin credential in a separate
+settings folder. Begin before the outage. Use the same ID on a retry:
+
+```sh
+coor recovery begin outage-2026-001 --home /private/admin-settings
+coor recovery end outage-2026-001 --home /private/admin-settings
+```
+
+The broker sets the times. Grace is at most four hours. It does not extend
+the review lock hard limit. Lease changes stop while the marker is active.
+After the end operation, check drift events and the GitHub claims. The
+comparison reads GitHub and reports differences. It does not change a
+GitHub claim. Resolve a difference before new work starts.
+
+If the configured GitHub App cannot be read, the end operation fails and
+the marker stays active. Repair App access and retry. If no App is
+configured, the broker posts a manual-check event. Check GitHub by hand.
+An unplanned outage without a prior marker gets no automatic grace. Never
+use a client clock to restore an expired lease. Take a new lease only after
+you check the GitHub claim.
+
+## Private export and restore
+
+The maintainer runs this command under a service manager on a separate
+host. Use an admin credential, a private settings folder, and a private
+backup disk:
+
+```sh
+coor backup watch /private/coor-backups --home /private/admin-settings
+```
+
+It writes a new snapshot now and each hour. Monitor the process and the
+last successful export. A failed export stops with a diagnostic. Configure
+the service manager to restart it. Set a disk retention policy. Each file
+must stay private. The export refuses snapshots larger than 8 MiB and
+active outage markers. Alert on these refusals.
+
+For a local or replacement broker, use the same channel name. Configure a
+new admin credential on the replacement. Stop the source broker before
+agents can use the replacement. Then run:
+
+```sh
+coor backup export /private/coor-backups/manual.json --home /private/admin-settings
+coor backup restore /private/coor-backups/manual.json --home /private/replacement-settings
+```
+
+Restore refuses a used channel. It preserves sequences, nonce records,
+and lease times. It excludes tokens and App configuration. Issue new
+credentials and configure the App separately. Check GitHub claims before
+work starts. Confirm replay, the next sequence number, duplicate retry,
+and the lease list. A snapshot can lose messages accepted after its export;
+report this interval. Keep the old disk and backup for inspection.
+
+A pending send older than 13 days, or one dated after the local clock,
+requires manual recovery. Inspect the retained log before sending it.
+Do not delete or change its nonce merely to bypass the retry refusal.
+
+A definite broker refusal or a confirmation mismatch moves the pending
+file to a `.refused` extension in the private outbox. The command reports
+the error. Later flushes skip that file and retry other pending messages.
+Keep the file private. Inspect its recipient, body, and nonce against the
+broker log. Resolve the refusal before sending the message again. If the
+log already has the message, do not send it again. If the nonce belongs
+to another message, use a new nonce only after confirming that the intended
+message was not stored. Keep the refused file as a recovery record.

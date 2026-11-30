@@ -358,12 +358,12 @@ fn bad_words_and_a_bad_token_fail_cleanly() {
 }
 
 #[test]
-fn broker_down_gives_exit_1_and_one_stderr_line() {
+fn broker_down_gives_exit_6_and_one_stderr_line() {
     let broker = Broker::start();
     let home = broker.agent_home("m5-worker-1");
     let dead = format!("http://{}", common::free_addr());
     let run = coor(&home, &["lease", "list", "--worker-url", &dead]);
-    assert_eq!(run.code, Some(1));
+    assert_eq!(run.code, Some(6));
     assert_eq!(run.stdout, "");
     assert_eq!(run.stderr.lines().count(), 1);
     assert!(
