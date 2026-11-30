@@ -201,6 +201,8 @@ and revoke tokens in that channel. The broker host can read all channels.
 For separation from the host, the other team installs its own broker in
 its own Cloudflare account.
 
+For GitHub App setup, see the [GitHub mirror decision](decisions/8-github-mirror.md).
+
 ## Operate and recover
 
 - Check `/health` at the printed broker URL. For example, run

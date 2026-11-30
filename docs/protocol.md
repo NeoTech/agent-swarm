@@ -38,10 +38,12 @@ version 1.
 | `GET /v1/channels/<owner>/<repo>/tokens` | list the tokens (admin) | 13 |
 | `POST /v1/channels/<owner>/<repo>/tokens/revoke` | revoke tokens (admin) | 13 |
 | `POST /v1/channels/<owner>/<repo>/next` | the dispatcher: take the lease of the next free issue | 14 |
+| `POST /v1/github/webhook` | receive a signed GitHub delivery | 18 |
+| `GET /v1/channels/<owner>/<repo>/github/issues` | read the GitHub issue cache | 18 |
 
-- Each request, except `/health`, must have the header
-  `Authorization: Bearer <token>`. A token is never in a URL, a query string
-  or a message (Research 5/7). Section 13 defines the token.
+- Channel requests must have the header `Authorization: Bearer <token>`.
+  Keep the token out of URLs, query strings and messages (Research 5/7).
+  Section 13 defines the token. Section 18 defines the webhook signature.
 - Request and answer bodies are JSON, UTF-8, `Content-Type:
   application/json`.
 - The Worker validates the channel name before it routes the request. One
@@ -613,9 +615,9 @@ design is in NeoTech/agent-swarm#11 ("Research 7/7"). The decisions are in
   number,labels,createdAt,comments` as a child process, or it reads the same
   JSON from `--issues <file>` (`-` is stdin). The REST form of the GitHub
   "List repository issues" answer is also read.
-- The broker has no GitHub token and makes no GitHub call. The GitHub login
-  stays in `gh`. The coor token is not in the arguments or the environment
-  of the child.
+- The CLI's GitHub login stays in `gh`. The child process runs without the
+  coor token. Section 18 describes the optional broker App and its separate
+  installation token.
 - The CLI makes the Pick: it removes the issues that are not free, sorts the
   others, and sends the first 50 as candidates. The broker gives the first
   candidate that has no lease and whose lane has a free slot.
@@ -810,3 +812,25 @@ JSON object. The broker requires a live login credential for the same
 GitHub account. It keeps the agent ID and limits the new role to the
 previous role and current repository access. A previous token remains
 valid until expiry or revocation.
+
+## 18. GitHub events and the issue cache
+
+The optional GitHub App serves one configured channel. See the
+[GitHub mirror decision](decisions/8-github-mirror.md) for setup.
+
+GitHub sends `POST /v1/github/webhook`. The broker checks the
+`X-Hub-Signature-256` header and the HMAC of the raw body. The body limit is
+1 MiB. A valid delivery or repeat receives HTTP 204. The broker refuses a
+bad signature with HTTP 401 and another repository with HTTP 403.
+
+An issue or pull request delivery writes an `event` message from `broker`
+to `all`. The event name has the form `github_issue_<action>` or
+`github_pull_request_<action>`. Its body gives the item number. The broker
+reports a live lease with no `claimed` or `in-review` label in a
+`github_claim_drift` event.
+
+`GET /v1/channels/<owner>/<repo>/github/issues` returns open issues in the
+cache. It requires a token with read access to the configured channel.
+Each entry has `number`, `created_at` and `labels`. The cache includes
+only issues received by webhook and keeps the standard Pick labels.
+Use this response as an issue list for `coor next --issues`.

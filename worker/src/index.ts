@@ -5,6 +5,7 @@ import { readJsonText } from "./body.js";
 import { health, publicHealth } from "./health.js";
 import { parseChannel } from "./channel.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
+import { type GitHubEnv, githubRepo, webhook } from "./github_webhook.js";
 import { parseHeartbeatBody, parseKeyPath, parseReleaseQuery, parseTakeBody } from "./lease_rules.js";
 import { type LoginEnv } from "./github_login.js";
 import { loginRoute } from "./login_routes.js";
@@ -17,7 +18,7 @@ import { parseReplayQuery, parseSendBody } from "./validate.js";
 export { Channel } from "./channel_object.js";
 
 /** COOR_DEV_AUTH and COOR_ADMIN_SECRET are in worker/src/auth.ts. */
-export interface Env extends AuthEnv, LoginEnv {
+export interface Env extends AuthEnv, GitHubEnv, LoginEnv {
   CHANNEL: DurableObjectNamespace;
   /** The time of the install, set by `coor install` (docs/install.md). It is not a secret. */
   COOR_DEPLOYED_AT?: string;
@@ -106,7 +107,7 @@ async function leases(
   return command(stub, "/lease/release", credential, { channel, key: key.value, reason: reason.value });
 }
 
-/** The dispatcher route of docs/protocol.md (section 14). The candidate list is data from the client: the broker holds no GitHub token. */
+/** The dispatcher route of docs/protocol.md (section 14). The candidate list is data from the client. */
 async function next(
   request: Request,
   url: URL,
@@ -127,6 +128,7 @@ async function next(
 
 async function route(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
+  if (url.pathname === "/v1/github/webhook") return webhook(request, env);
   if (url.pathname === "/health") {
     return publicHealth(request, url, env, ctx);
   }
@@ -167,6 +169,11 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   }
   if (resource === "health" && parts.length === 3) {
     return health(request, url, env, () => stub, credential);
+  }
+  if (resource === "github" && parts.length === 4 && parts[3] === "issues" && channel.key === githubRepo(env)) {
+    if (request.method !== "GET") return errorResponse(405, "method_not_allowed", "this route needs GET");
+    if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
+    return stub.fetch(`${OBJECT_ORIGIN}/github/issues`, { headers: authHeader(credential) });
   }
   if ((resource === "identity" || resource === "presence" || resource === "audit") && parts.length === 3) {
     if (request.method !== "GET")

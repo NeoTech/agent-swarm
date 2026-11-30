@@ -147,9 +147,9 @@ The Rust dependencies are `getrandom`, `rustls`, `serde`, `serde_json`,
 
 ### Broker tokens
 
-- Each request except `GET /health` needs `Authorization: Bearer <token>`.
-  A token is never in a URL, a query or a message (`docs/protocol.md`,
-  section 1).
+- Channel requests need `Authorization: Bearer <token>`. The GitHub
+  webhook uses a delivery signature. Keep tokens out of URLs, queries and
+  messages (`docs/protocol.md`, sections 1 and 18).
 - The signed token is not implemented (#6). Until then, the broker refuses
   each caller with HTTP 401, except in one test mode: if the variable
   `COOR_DEV_AUTH` is `insecure-local`, the token `dev:<agent id>` names the
@@ -165,8 +165,9 @@ The Rust dependencies are `getrandom`, `rustls`, `serde`, `serde_json`,
 
 ### GitHub
 
-The GitHub mirror (leases to claims and labels) and its token scope are not
-implemented (#8). The code has no GitHub call and needs no GitHub token.
+The optional GitHub mirror needs an App installed on the configured
+repository. The App's private key and webhook secret are Worker secrets.
+See the [GitHub mirror decision](decisions/8-github-mirror.md).
 
 ## 5. Local files
 

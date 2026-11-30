@@ -113,10 +113,11 @@ coor next --dry-run          # the order by the GitHub issue list only: no broke
 ```
 
 `coor next` reads the open issues with `gh issue list` (or from `--issues
-<file>`). The broker gets issue numbers and lane names only, and no GitHub
-token. The Pick order is data in `schema/pick-order.toml`. The lease is not
-the GitHub claim: set the `claimed` label and write the claim comment after
-exit code 0.
+<file>`). The dispatcher sends issue numbers and lane names to the broker.
+The Pick order is data in `schema/pick-order.toml`. The optional GitHub App
+mirrors each work or research lease to a claim. Before the App is enabled,
+set the `claimed` label and write the claim comment after exit code 0.
+See the [GitHub mirror decision](docs/decisions/8-github-mirror.md).
 
 `coor monitor` keeps its position in `~/.coor/cursor-<owner>.<repo>`. After a
 restart it continues after the last printed message. Each output line has a `channel` field. Each

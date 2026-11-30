@@ -4,6 +4,10 @@ import { AuditLog } from "./audit.js";
 import { type SocketState, internalLease, internalSend, leaseTimes, socketState } from "./commands.js";
 import { AUTH_HEADER } from "./forward.js";
 import { CLOSE_TOKEN_ENDED, Gate, actionOf } from "./gate.js";
+import type { GitHubCache } from "./github_cache.js";
+import { type GitHubMirror, githubParts } from "./github_mirror.js";
+import type { GitHubEvent } from "./github_webhook.js";
+import type { Env } from "./index.js";
 import { type DeskAnswer, LeaseDesk } from "./lease_desk.js";
 import { LoginDesk } from "./login_desk.js";
 import { MessageLog } from "./log.js";
@@ -33,27 +37,38 @@ export class Channel implements DurableObject {
   private readonly log: MessageLog;
   private readonly desk: LeaseDesk;
   private readonly gate: Gate;
+  private readonly cache: GitHubCache | undefined;
+  private readonly mirror: GitHubMirror | undefined;
   private readonly login: LoginDesk;
 
   constructor(
     private readonly state: DurableObjectState,
-    env: unknown,
+    env: Env,
   ) {
     this.log = new MessageLog(state.storage);
     this.audit = new AuditLog(state.storage);
-    this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit);
+    const isChannel = (repo: string): boolean => env.CHANNEL.idFromName(repo).toString() === state.id.toString();
+    ({ cache: this.cache, mirror: this.mirror } = githubParts(state.storage, env, isChannel));
+    this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit, undefined, (message) =>
+      this.mirror?.change(message),
+    );
     const tokens = new TokenTable(state.storage);
     this.gate = new Gate(tokens, this.audit);
     this.login = new LoginDesk(state.storage.sql, tokens, this.audit);
   }
 
-  /**
-   * The Worker is the only caller. It validated the channel, the form of the
-   * token and the input. The object finds the caller and checks the role.
-   */
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     try {
+      if (url.pathname === "/github/webhook" && request.method === "POST" && this.cache !== undefined) {
+        // Only the Worker can call this internal route. It verified and projected the delivery.
+        const input = await request.json<GitHubEvent>();
+        const now = Date.now();
+        const message = this.cache.accept(this.log, input, now);
+        if (message !== null) this.broadcast(message, now);
+        await this.scheduleAlarm();
+        return new Response(null, { status: 204 });
+      }
       const login = await this.login.serve(url.pathname, request, this.state.storage);
       if (login !== undefined) return login;
       if (url.pathname === "/health" && request.method === "GET") {
@@ -73,6 +88,9 @@ export class Channel implements DurableObject {
       const admitted = this.gate.admit(request.headers.get(AUTH_HEADER), action, now);
       if (!admitted.ok) return refusalResponse(admitted.refusal);
       const caller = admitted.value;
+      if (this.mirror !== undefined) this.state.waitUntil(this.scheduleAlarm());
+      if (url.pathname === "/github/issues" && request.method === "GET" && this.cache !== undefined)
+        return this.cache.openIssues();
       if (url.pathname === "/login/config") return this.login.configure(command);
       if (action === "audit" && request.method === "GET") return this.audit.read();
       if (action === "admin") {
@@ -82,28 +100,22 @@ export class Channel implements DurableObject {
           this.closeStreams(result.closeAll ? null : new Set(result.closeTokens), "token revoked");
         return result.response;
       }
-      if (url.pathname === "/send" && request.method === "POST") {
-        return await this.send(command, caller, now);
-      }
+      if (url.pathname === "/send" && request.method === "POST") return await this.send(command, caller, now);
       if (url.pathname === "/identity" && request.method === "GET") {
         return Response.json({ role: caller.role }, { headers: { "Cache-Control": "no-store" } });
       }
-      if (url.pathname === "/presence" && request.method === "GET") {
-        return presence(this.state.getWebSockets(), now);
-      }
+      if (url.pathname === "/presence" && request.method === "GET") return presence(this.state.getWebSockets(), now);
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
         if (!query.ok) return refusalResponse(query.refusal);
         return Response.json(this.log.replay(query.value.after, query.value.limit, now));
       }
-      if (url.pathname === "/stream" && request.method === "GET") {
-        return this.openStream(request, caller, now);
-      }
+      if (url.pathname === "/stream" && request.method === "GET") return this.openStream(request, caller, now);
       if (url.pathname.startsWith("/lease/") && request.method === "POST") {
         return await this.lease(url.pathname, command, caller, now);
       }
     } catch (error) {
-      console.error("coor: channel request failed:", describe(error));
+      console.error("coor: channel request failed:", error instanceof Error ? error.name : "unknown error");
       return errorResponse(500, "internal", "the broker could not complete the request");
     }
     return errorResponse(404, "not_found", "unknown route");
@@ -208,11 +220,7 @@ export class Channel implements DurableObject {
       ws.send(frame);
     } catch (error) {
       console.warn("coor: a stream reader was closed after a failed send:", describe(error));
-      try {
-        ws.close(1011, "send failed");
-      } catch {
-        // The socket is already closed.
-      }
+      this.closeSocket(ws, "send failed", 1011);
     }
   }
 
@@ -335,38 +343,25 @@ export class Channel implements DurableObject {
   }
 
   webSocketClose(ws: WebSocket, code: number): void {
-    try {
-      // 1005 and 1006 are not legal in a close frame (RFC 6455, section 7.4.1).
-      ws.close(code === 1005 || code === 1006 ? 1000 : code, "closed");
-    } catch {
-      // The socket is already closed.
-    }
+    // 1005 and 1006 are not legal in a close frame (RFC 6455, section 7.4.1).
+    this.closeSocket(ws, "closed", code === 1005 || code === 1006 ? 1000 : code);
   }
 
   webSocketError(ws: WebSocket, error: unknown): void {
     console.warn("coor: a stream reader had an error:", describe(error));
-    try {
-      ws.close(1011, "error");
-    } catch {
-      // The socket is already closed.
-    }
+    this.closeSocket(ws, "error", 1011);
   }
 
-  /**
-   * Set the one alarm of the object to the earliest work: the retention of the
-   * oldest message or the expiry of a lease. An alarm that is already earlier
-   * stays. The alarm handler sets `replace`: it must always set the next
-   * alarm, also if the runtime still reports the alarm that runs now. A
-   * failure here does not lose a stored message or a lease: each request also
-   * deletes expired leases and old messages.
-   */
+  // Keep an earlier alarm. The handler replaces the alarm that just ran.
   private async scheduleAlarm(notBefore = 0, replace = false): Promise<void> {
     try {
       const oldest = this.log.oldestTs();
       const expiry = this.desk.nextExpiry();
-      const times = [oldest === null ? null : oldest + RETENTION_MS + 1, expiry === null ? null : expiry + 1].filter(
-        (time): time is number => time !== null,
-      );
+      const times = [
+        oldest === null ? null : oldest + RETENTION_MS + 1,
+        expiry === null ? null : expiry + 1,
+        this.mirror?.nextAlarm(Date.now()) ?? null,
+      ].filter((time): time is number => time !== null);
       if (times.length === 0) return;
       const wanted = Math.max(Math.min(...times), notBefore);
       const current = await this.state.storage.getAlarm();
@@ -392,6 +387,12 @@ export class Channel implements DurableObject {
     } catch (error) {
       failed = true;
       console.error("coor: the lease expiry failed:", describe(error));
+    }
+    try {
+      for (const message of (await this.mirror?.run(this.log, now)) ?? []) this.broadcast(message, Date.now());
+    } catch {
+      failed = true;
+      console.error("coor: GitHub alarm failed");
     }
     // After a failure the next try is not immediate, so a fault cannot make a busy loop.
     await this.scheduleAlarm(failed ? now + 1000 : 0, true);
