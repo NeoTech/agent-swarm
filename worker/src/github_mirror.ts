@@ -1,7 +1,8 @@
 // Lease claim outbox and drift checks using the GitHub REST API for issues, labels and issue comments.
 
-import { GitHubApi, GitHubHttpError } from "./github_api.js";
-import { positiveInt, record } from "./github_webhook.js";
+import { GitHubApi, GitHubHttpError, appOptions } from "./github_api.js";
+import { GitHubCache } from "./github_cache.js";
+import { type GitHubEnv, githubRepo, positiveInt, record } from "./github_webhook.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import { BROKER_AGENT, type Envelope } from "./protocol.js";
 
@@ -29,6 +30,20 @@ function claim(row: Record<string, unknown>): Claim {
 function claimText(item: Claim): string {
   const when = new Date(item.taken).toISOString();
   return `claimed: ${item.holder} · ${when} · branch pending · plan: work on issue #${item.issue}\n\n<!-- coor lease ${item.id} -->`;
+}
+
+export interface GitHubParts {
+  cache: GitHubCache | undefined;
+  mirror: GitHubMirror | undefined;
+}
+
+/** The issue cache and the claim mirror exist only in the channel of the configured repository. */
+export function githubParts(storage: LogStorage, env: GitHubEnv, isChannel: (repo: string) => boolean): GitHubParts {
+  const repo = githubRepo(env);
+  if (repo === null || !isChannel(repo)) return { cache: undefined, mirror: undefined };
+  const app = appOptions(env);
+  const mirror = app === null ? undefined : new GitHubMirror(storage, new GitHubApi(repo, app), repo);
+  return { cache: new GitHubCache(storage), mirror };
 }
 
 export class GitHubMirror {

@@ -124,11 +124,11 @@ async function next(
   return command(stub, "/lease/next", credential, { channel, next: input.value });
 }
 
-async function route(request: Request, env: Env): Promise<Response> {
+async function route(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/v1/github/webhook") return webhook(request, env);
   if (url.pathname === "/health") {
-    return publicHealth(request, url, env);
+    return publicHealth(request, url, env, ctx);
   }
   if (!url.pathname.startsWith(CHANNEL_PREFIX)) {
     return errorResponse(404, "not_found", "unknown route");
@@ -158,7 +158,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
     return stub.fetch(`${OBJECT_ORIGIN}/github/issues`, { headers: authHeader(credential) });
   }
-  if ((resource === "identity" || resource === "audit") && parts.length === 3) {
+  if ((resource === "identity" || resource === "presence" || resource === "audit") && parts.length === 3) {
     if (request.method !== "GET")
       return errorResponse(405, "method_not_allowed", "this route does not take this method");
     if (url.search !== "") return errorResponse(400, "bad_request", `the ${resource} route takes no query parameter`);
@@ -197,9 +197,9 @@ async function route(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     try {
-      return await route(request, env);
+      return await route(request, env, ctx);
     } catch (error) {
       // The log line has the error name only: an error message could hold
       // request data.

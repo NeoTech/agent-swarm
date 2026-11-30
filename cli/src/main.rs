@@ -17,7 +17,7 @@ use coor::skill::{Installed, SkillAction};
 use coor::token_args::{self, TokenAction};
 use coor::{
     args, credentials, doctor, install, lease, monitor, next, next_args, send, settings, skill,
-    token,
+    token, who,
 };
 
 mod multi_monitor;
@@ -234,6 +234,7 @@ fn main() -> ExitCode {
             coor::PROTOCOL_VERSION
         )),
         Ok(Command::Sub { name, args }) => match name {
+            Subcommand::Who => finish(name, who::run(&args, &env).map(|text| show(&text))),
             Subcommand::Doctor => finish(
                 name,
                 doctor::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),

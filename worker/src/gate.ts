@@ -24,6 +24,7 @@ const ACTIONS: Record<string, Action> = {
   "/replay": "read",
   "/github/issues": "read",
   "/identity": "identify",
+  "/presence": "presence",
   "/stream": "read",
   "/lease/take": "lease",
   "/lease/next": "lease",

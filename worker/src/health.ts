@@ -16,8 +16,71 @@ function unavailable(): Response {
   return response;
 }
 
-export function publicHealth(request: Request, url: URL, env: Env): Promise<Response> {
-  return health(request, url, env, () => env.CHANNEL.get(env.CHANNEL.idFromName(PUBLIC_HEALTH_OBJECT)));
+const PROBE_TTL_MS = 20_000;
+const IP_LIMIT = 30;
+const MAX_IPS = 4096;
+const attempts = new Map<string, number>();
+let windowEnd = 0;
+
+type ProbeResult = { status: number; body: string };
+let cached: { result: ProbeResult; expiresAt: number } | undefined;
+let pending: Promise<ProbeResult> | undefined;
+
+function validateHealth(request: Request, url: URL): Response | undefined {
+  if (request.method !== "GET") return errorResponse(405, "method_not_allowed", "this route needs GET");
+  if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
+}
+
+function limitPublicHealth(request: Request, now: number): Response | undefined {
+  if (now >= windowEnd) {
+    attempts.clear();
+    windowEnd = now + PROBE_TTL_MS;
+  }
+  const header = request.headers.get("CF-Connecting-IP") ?? "";
+  const ip = /^[0-9a-f:.]{1,45}$/i.test(header) ? header : "";
+  const count = attempts.get(ip);
+  if (count === IP_LIMIT || (count === undefined && attempts.size >= MAX_IPS)) {
+    const response = errorResponse(429, "rate_limited", "too many public health requests");
+    response.headers.set("Retry-After", String(Math.ceil((windowEnd - now) / 1000)));
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  }
+  attempts.set(ip, (count ?? 0) + 1);
+}
+
+async function refreshPublicHealth(env: Env): Promise<ProbeResult> {
+  try {
+    const response = await probe(env, () => env.CHANNEL.get(env.CHANNEL.idFromName(PUBLIC_HEALTH_OBJECT)));
+    // Share only data between requests, as required by the Workers I/O model.
+    const result = { status: response.status, body: await response.text() };
+    cached = { result, expiresAt: Date.now() + PROBE_TTL_MS };
+    return result;
+  } finally {
+    pending = undefined;
+  }
+}
+
+export async function publicHealth(request: Request, url: URL, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  const invalid = validateHealth(request, url);
+  if (invalid !== undefined) return invalid;
+  const now = Date.now();
+  const limited = limitPublicHealth(request, now);
+  if (limited !== undefined) return limited;
+
+  let result: ProbeResult;
+  if (cached !== undefined && now < cached.expiresAt) {
+    result = cached.result;
+  } else {
+    if (pending === undefined) {
+      pending = refreshPublicHealth(env);
+      ctx?.waitUntil(pending);
+    }
+    result = await pending;
+  }
+  return new Response(result.body, {
+    status: result.status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+  });
 }
 
 export async function health(
@@ -27,9 +90,10 @@ export async function health(
   getStub: () => DurableObjectStub,
   credential?: Credential,
 ): Promise<Response> {
-  if (request.method !== "GET") return errorResponse(405, "method_not_allowed", "this route needs GET");
-  if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
+  return validateHealth(request, url) ?? probe(env, getStub, credential);
+}
 
+async function probe(env: Env, getStub: () => DurableObjectStub, credential?: Credential): Promise<Response> {
   try {
     const answer = await getStub().fetch(
       `${OBJECT_ORIGIN}/health`,

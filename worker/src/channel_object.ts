@@ -4,13 +4,13 @@ import { AuditLog } from "./audit.js";
 import { type SocketState, internalLease, internalSend, leaseTimes, socketState } from "./commands.js";
 import { AUTH_HEADER } from "./forward.js";
 import { CLOSE_TOKEN_ENDED, Gate, actionOf } from "./gate.js";
-import { GitHubApi, appOptions } from "./github_api.js";
-import { GitHubCache } from "./github_cache.js";
-import { GitHubMirror } from "./github_mirror.js";
-import { type GitHubEvent, githubRepo } from "./github_webhook.js";
+import type { GitHubCache } from "./github_cache.js";
+import { type GitHubMirror, githubParts } from "./github_mirror.js";
+import type { GitHubEvent } from "./github_webhook.js";
 import type { Env } from "./index.js";
 import { type DeskAnswer, LeaseDesk } from "./lease_desk.js";
 import { MessageLog } from "./log.js";
+import { presence } from "./presence.js";
 import { parseNextBody } from "./next_rules.js";
 import {
   type Envelope,
@@ -36,8 +36,8 @@ export class Channel implements DurableObject {
   private readonly log: MessageLog;
   private readonly desk: LeaseDesk;
   private readonly gate: Gate;
-  private readonly cache?: GitHubCache;
-  private readonly mirror?: GitHubMirror;
+  private readonly cache: GitHubCache | undefined;
+  private readonly mirror: GitHubMirror | undefined;
 
   constructor(
     private readonly state: DurableObjectState,
@@ -45,12 +45,8 @@ export class Channel implements DurableObject {
   ) {
     this.log = new MessageLog(state.storage);
     this.audit = new AuditLog(state.storage);
-    const repo = githubRepo(env);
-    if (repo !== null && env.CHANNEL.idFromName(repo).toString() === state.id.toString()) {
-      this.cache = new GitHubCache(state.storage);
-      const app = appOptions(env);
-      if (app !== null) this.mirror = new GitHubMirror(state.storage, new GitHubApi(repo, app), repo);
-    }
+    const isChannel = (repo: string): boolean => env.CHANNEL.idFromName(repo).toString() === state.id.toString();
+    ({ cache: this.cache, mirror: this.mirror } = githubParts(state.storage, env, isChannel));
     this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit, undefined, (message) =>
       this.mirror?.change(message),
     );
@@ -103,13 +99,16 @@ export class Channel implements DurableObject {
       if (url.pathname === "/identity" && request.method === "GET") {
         return Response.json({ role: caller.role }, { headers: { "Cache-Control": "no-store" } });
       }
+      if (url.pathname === "/presence" && request.method === "GET") {
+        return presence(this.state.getWebSockets(), now);
+      }
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
         if (!query.ok) return refusalResponse(query.refusal);
         return Response.json(this.log.replay(query.value.after, query.value.limit, now));
       }
       if (url.pathname === "/stream" && request.method === "GET") {
-        return this.openStream(request, caller);
+        return this.openStream(request, caller, now);
       }
       if (url.pathname.startsWith("/lease/") && request.method === "POST") {
         return await this.lease(url.pathname, command, caller, now);
@@ -228,7 +227,7 @@ export class Channel implements DurableObject {
     this.sendFrame(ws, JSON.stringify({ op: "error", error: { code: refusal.code, message: refusal.message } }));
   }
 
-  private openStream(request: Request, caller: Caller): Response {
+  private openStream(request: Request, caller: Caller, now: number): Response {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return errorResponse(426, "upgrade_required", "the stream needs a WebSocket upgrade");
     }
@@ -244,6 +243,8 @@ export class Channel implements DurableObject {
       role: caller.role,
       token: caller.token,
       expires: caller.expires,
+      connectedAt: now,
+      lastSeen: now,
     };
     this.state.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment(state);
@@ -320,6 +321,7 @@ export class Channel implements DurableObject {
         return;
       }
       if (parsed.value.op === "heartbeat") {
+        ws.serializeAttachment({ ...state, lastSeen: now } satisfies SocketState);
         // `coor monitor` sends the heartbeat with each role. A role that cannot hold a lease renews nothing.
         if (!permits(state.role, "lease")) {
           this.sendFrame(ws, JSON.stringify({ op: "heartbeat", leases: [], now: new Date(now).toISOString() }));

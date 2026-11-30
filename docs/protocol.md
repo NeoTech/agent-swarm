@@ -26,6 +26,7 @@ version 1.
 | `GET /v1/channels/<owner>/<repo>/health` | readiness of a channel, with a read token | 1 |
 | `GET /v1/channels/<owner>/<repo>/identity` | role of the caller | 1 |
 | `GET /v1/channels/<owner>/<repo>/audit` | recent channel audit entries | 15 |
+| `GET /v1/channels/<owner>/<repo>/presence` | list open streams in the channel | 16 |
 | `POST /v1/channels/<owner>/<repo>/messages` | send one message | 4, 6 |
 | `GET /v1/channels/<owner>/<repo>/messages?after=<seq>&limit=<n>` | replay | 5 |
 | `GET /v1/channels/<owner>/<repo>/stream` | WebSocket upgrade | 5 |
@@ -61,6 +62,12 @@ version 1.
   - The public route checks a fixed probe object. Use the channel route to
     check a work channel. The channel route checks the read permission.
   - A failed object check gives HTTP 503 with code `unavailable`.
+  - Each Worker isolate keeps the public probe result for 20 seconds.
+    Concurrent requests share one probe. The channel route checks the
+    object on each request.
+  - Each Worker isolate accepts up to 30 public checks per client IP
+    in a 20-second window. Additional checks get HTTP 429 with
+    `Retry-After` in seconds.
   - The successful answer has no secret. A client must permit new fields.
     The Worker sets `Cache-Control: no-store` on readiness results.
 
@@ -462,7 +469,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 409 | `lease_limit` | the agent holds as many leases as its token permits |
 | 413 | `too_large` | a limit of section 10 |
 | 426 | `upgrade_required` | `.../stream` without a WebSocket upgrade |
-| 429 | `rate_limited` | too many messages or open streams for this token |
+| 429 | `rate_limited` | too many public health checks, messages, or open streams |
 | 500 | `internal` | the broker could not complete the request |
 | 501 | `not_implemented` | the route exists in the plan but not yet in code |
 | 503 | `unavailable` | the health check could not read the Durable Object |
@@ -747,7 +754,34 @@ operations also include `channel` and `token_ids`. See
 An expired, revoked or unknown token gets HTTP 401. A valid token with an
 insufficient role gets HTTP 403.
 
-## 16. GitHub events and the issue cache
+## 16. Channel presence
+
+Send `GET /v1/channels/<owner>/<repo>/presence` with a Bearer token for
+that channel. Each token role can use this route. A missing token or a
+token from a different channel gets HTTP 401. The response has
+`Cache-Control: no-store`.
+
+The response is a JSON object with a `streams` array. The array has one
+entry for each open WebSocket, including a socket that has yet to
+subscribe. Closed sockets and sockets with expired or revoked tokens
+are absent. The array is empty when there are no open streams.
+
+| Field | Value |
+| --- | --- |
+| `agent_id` | The agent ID from the stream credential |
+| `role` | The role from the stream credential |
+| `connected_at` | The broker time when the stream opened, in UTC |
+| `last_seen` | The broker time of the last stream heartbeat, or the connection time before the first heartbeat, in UTC |
+| `streams` | The number of open streams for that agent ID in this channel |
+| `stale` | `true` when 10 minutes or more have passed since `last_seen`, otherwise `false` |
+
+Times use the form `2026-11-30T00:05:00.000Z`. Streams open before the
+presence update have `null` for `connected_at`. Their `last_seen` and
+`stale` are also `null` until their next stream heartbeat. The broker
+uses the existing monitor heartbeat. The presence request leaves the
+message log and lease table unchanged.
+
+## 17. GitHub events and the issue cache
 
 The optional GitHub App serves one configured channel. See the
 [GitHub mirror decision](decisions/8-github-mirror.md) for setup.
