@@ -148,6 +148,14 @@ impl Session<'_> {
         let _ = self.diag.flush();
     }
 
+    fn flush_outbox(&mut self) {
+        if let Err(err) =
+            crate::outbox::flush_limit(self.settings, self.token, &mut std::io::sink(), 1)
+        {
+            self.note(&format!("pending sends remain: {err}"));
+        }
+    }
+
     fn position(&self) -> u64 {
         self.cursor.get().unwrap_or(0)
     }
@@ -169,6 +177,7 @@ impl Session<'_> {
             self.timings.connect,
         )?;
         stream.send_json(&json!({"op": "subscribe", "after": self.position()}))?;
+        self.flush_outbox();
         let idle_limit = self.timings.heartbeat * 2 + self.timings.connect;
         let mut last_seen = Instant::now();
         let mut next_heartbeat = Instant::now() + self.timings.heartbeat;
@@ -177,10 +186,11 @@ impl Session<'_> {
             if now >= next_heartbeat {
                 stream.send_json(&json!({"op": "heartbeat"}))?;
                 stream.ping()?;
+                self.flush_outbox();
                 next_heartbeat = now + self.timings.heartbeat;
             }
             if now.duration_since(last_seen) > idle_limit {
-                return Err(CoorError::Transport(
+                return Err(CoorError::BrokerUnreachable(
                     "the broker did not answer two heartbeats".into(),
                 ));
             }
@@ -194,7 +204,9 @@ impl Session<'_> {
                     last_seen = Instant::now();
                 }
                 Incoming::Closed => {
-                    return Err(CoorError::Transport("the broker closed the stream".into()))
+                    return Err(CoorError::BrokerUnreachable(
+                        "the broker closed the stream".into(),
+                    ))
                 }
                 Incoming::Text(text) => {
                     self.healthy = true;

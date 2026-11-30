@@ -1,5 +1,6 @@
 // Lease claim outbox and drift checks using the GitHub REST API for issues, labels and issue comments.
 
+import { reconcileRecovery } from "./reconcile.js";
 import { GitHubApi, GitHubHttpError, appOptions } from "./github_api.js";
 import { GitHubCache } from "./github_cache.js";
 import { type GitHubEnv, githubRepo, positiveInt, record } from "./github_webhook.js";
@@ -85,6 +86,14 @@ export class GitHubMirror {
     }
   }
 
+  private paused(): boolean {
+    // Unit tests can construct the mirror without the operations module.
+    const table = this.storage.sql
+      .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'outages'")
+      .toArray();
+    return table.length > 0 && this.storage.sql.exec("SELECT id FROM outages WHERE ended IS NULL").toArray().length > 0;
+  }
+
   // Wait for earlier work on the same issue. A failure on one issue does not hold the others.
   private firstPending(): Record<string, unknown>[] {
     return this.storage.sql
@@ -127,6 +136,7 @@ export class GitHubMirror {
   }
 
   private async publish(item: Claim): Promise<void> {
+    if (this.paused()) return;
     const path = `/${item.issue}`;
     const response = await this.api.issue(path);
     if (!response.ok) {
@@ -142,14 +152,14 @@ export class GitHubMirror {
     const inReview = labels.some((label) => record(label)?.["name"] === "in-review");
     if (inReview || (claimed && current["label_intent"] !== 1)) return;
     const comment = current["started"] === 1 ? await this.findComment(item) : null;
-    if (this.state(item.id)?.["active"] !== 1) return;
+    if (this.paused() || this.state(item.id)?.["active"] !== 1) return;
     if (comment === null) {
       this.storage.sql.exec("UPDATE github_claims SET started = 1 WHERE id = ?", item.id);
       const posted = await this.api.issue(`${path}/comments`, "POST", { body: claimText(item) });
       await posted.body?.cancel();
       if (!posted.ok) return;
     }
-    if (!claimed && this.state(item.id)?.["active"] === 1) {
+    if (!this.paused() && !claimed && this.state(item.id)?.["active"] === 1) {
       this.storage.sql.exec("UPDATE github_claims SET label_intent = 1 WHERE id = ?", item.id);
       const added = await this.api.issue(`${path}/labels`, "POST", { labels: ["claimed"] });
       await added.body?.cancel();
@@ -158,9 +168,10 @@ export class GitHubMirror {
 
   private async remove(item: Claim, row: Record<string, unknown>): Promise<void> {
     if (row["started"] !== 1) return;
+    if (this.paused()) return;
     const path = `/${item.issue}`;
     const comment = await this.findComment(item);
-    if (comment === null) return;
+    if (comment === null || this.paused()) return;
     // Require the App's claim comment as a marker of ownership. If a maintainer
     // removed that marker, preserve the label and let GitHub keep its state.
     if (row["label_intent"] === 1) {
@@ -174,7 +185,7 @@ export class GitHubMirror {
 
   private async drain(now: number): Promise<void> {
     for (const row of this.firstPending()) {
-      if (Number(row["next_try"]) > now) break;
+      if (this.paused() || Number(row["next_try"]) > now) break;
       const item = claim(row);
       try {
         if (row["active"] === 1) {
@@ -241,6 +252,10 @@ export class GitHubMirror {
     });
     this.driftAt = nextCheck;
     return messages;
+  }
+
+  recover(log: MessageLog, now: number, admitted: () => boolean = () => true): Promise<Envelope[]> {
+    return reconcileRecovery(this.storage, this.api, this.repo, log, now, admitted);
   }
 
   async run(log: MessageLog, now: number): Promise<Envelope[]> {

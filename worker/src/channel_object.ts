@@ -1,9 +1,10 @@
 // coor channel Durable Object: one object for each channel holds the message log, the leases and the WebSocket readers (docs/protocol.md, sections 5 and 7 to 9); Cloudflare Durable Objects docs (SQLite storage, WebSocket Hibernation API, alarms), RFC 6455.
 
 import { AuditLog } from "./audit.js";
+import { closeSocket, describe, sendFrame } from "./socket_output.js";
 import { type SocketState, internalLease, internalSend, leaseTimes, socketState } from "./commands.js";
 import { AUTH_HEADER } from "./forward.js";
-import { CLOSE_TOKEN_ENDED, Gate, actionOf } from "./gate.js";
+import { Gate, actionOf } from "./gate.js";
 import type { GitHubCache } from "./github_cache.js";
 import { type GitHubMirror, githubParts } from "./github_mirror.js";
 import type { GitHubEvent } from "./github_webhook.js";
@@ -11,6 +12,7 @@ import type { Env } from "./index.js";
 import { type DeskAnswer, LeaseDesk } from "./lease_desk.js";
 import { LoginDesk } from "./login_desk.js";
 import { MessageLog } from "./log.js";
+import { Operations } from "./operations.js";
 import { presence } from "./presence.js";
 import { parseNextBody } from "./next_rules.js";
 import { type Envelope, RETENTION_MS, type Refusal, errorResponse, refusalResponse } from "./protocol.js";
@@ -21,11 +23,9 @@ import { subscribe } from "./stream_replay.js";
 import { Metrics } from "./metrics.js";
 import { serveHttpMetrics } from "./http_metrics.js";
 
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : "unknown error";
-}
 export class Channel implements DurableObject {
   private readonly metrics: Metrics;
+  private readonly ops: Operations;
   private readonly audit: AuditLog;
   private readonly log: MessageLog;
   private readonly desk: LeaseDesk;
@@ -41,6 +41,7 @@ export class Channel implements DurableObject {
     this.metrics = new Metrics(state.storage);
     this.log = new MessageLog(state.storage);
     this.audit = new AuditLog(state.storage);
+    this.ops = new Operations(state.storage, this.log);
     const isChannel = (repo: string): boolean => env.CHANNEL.idFromName(repo).toString() === state.id.toString();
     ({ cache: this.cache, mirror: this.mirror } = githubParts(state.storage, env, isChannel));
     this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit, undefined, (message) =>
@@ -98,6 +99,20 @@ export class Channel implements DurableObject {
           { headers: { "Cache-Control": "no-store" } },
         );
       }
+      if (url.pathname.startsWith("/backup/") || url.pathname.startsWith("/recovery/")) {
+        const answer = await this.ops.serve(
+          url.pathname,
+          command,
+          now,
+          this.mirror,
+          (m) => this.broadcast(m, Date.now()),
+          () => this.gate.admit(request.headers.get(AUTH_HEADER), action, Date.now()).ok,
+        );
+        await this.scheduleAlarm();
+        return answer;
+      }
+      if (this.ops.recovery.active() && (action === "lease" || action === "force_release"))
+        return errorResponse(503, "outage_active", "use the GitHub claim rules until recovery ends");
       if (action === "admin") {
         const result = this.state.storage.transactionSync(() => this.gate.desk(url.pathname, command, caller, now));
         if (result.auditLine !== undefined) console.log(result.auditLine);
@@ -191,23 +206,15 @@ export class Channel implements DurableObject {
       const state = socketState(ws);
       if (state === null) {
         // A stream with no good state (from an older broker version) must not stay open and silent: the reader connects again and replays from its cursor.
-        this.closeSocket(ws, "no reader state", 1011);
+        closeSocket(ws, "no reader state", 1011);
         continue;
       }
       if (!state.subscribed) continue;
       if (state.expires !== null && now >= state.expires) {
-        this.closeSocket(ws, "token expired");
+        closeSocket(ws, "token expired");
         continue;
       }
-      this.sendFrame(ws, frame);
-    }
-  }
-
-  private closeSocket(ws: WebSocket, reason: string, code = CLOSE_TOKEN_ENDED): void {
-    try {
-      ws.close(code, reason);
-    } catch {
-      // The socket is already closed.
+      sendFrame(ws, frame);
     }
   }
 
@@ -215,22 +222,12 @@ export class Channel implements DurableObject {
   private closeStreams(tokens: Set<string> | null, reason: string): void {
     for (const ws of this.state.getWebSockets()) {
       const token = socketState(ws)?.token ?? null;
-      if (tokens === null || (token !== null && tokens.has(token))) this.closeSocket(ws, reason);
-    }
-  }
-
-  /** Send one frame. A reader that cannot take it is closed: it replays from its cursor after the reconnect. */
-  private sendFrame(ws: WebSocket, frame: string): void {
-    try {
-      ws.send(frame);
-    } catch (error) {
-      console.warn("coor: a stream reader was closed after a failed send:", describe(error));
-      this.closeSocket(ws, "send failed", 1011);
+      if (tokens === null || (token !== null && tokens.has(token))) closeSocket(ws, reason);
     }
   }
 
   private sendRefusal(ws: WebSocket, refusal: Refusal): void {
-    this.sendFrame(ws, JSON.stringify({ op: "error", error: { code: refusal.code, message: refusal.message } }));
+    sendFrame(ws, JSON.stringify({ op: "error", error: { code: refusal.code, message: refusal.message } }));
   }
 
   private openStream(request: Request, caller: Caller, now: number): Response {
@@ -266,7 +263,7 @@ export class Channel implements DurableObject {
       }
       const now = Date.now();
       if (state.expires !== null && now >= state.expires) {
-        this.closeSocket(ws, "token expired");
+        closeSocket(ws, "token expired");
         return;
       }
       const parsed = parseClientFrame(frame);
@@ -277,18 +274,18 @@ export class Channel implements DurableObject {
       if (parsed.value.op === "heartbeat") {
         ws.serializeAttachment({ ...state, lastSeen: now } satisfies SocketState);
         // `coor monitor` sends the heartbeat with each role. A role that cannot hold a lease renews nothing.
-        if (!permits(state.role, "lease")) {
-          this.sendFrame(ws, JSON.stringify({ op: "heartbeat", leases: [], now: new Date(now).toISOString() }));
+        if (!permits(state.role, "lease") || this.ops.recovery.active()) {
+          sendFrame(ws, JSON.stringify({ op: "heartbeat", leases: [], now: new Date(now).toISOString() }));
           return;
         }
         // One heartbeat renews each lease of this agent. Nothing goes into the log, except an expiry that the call finds.
         const answer = this.desk.heartbeat(null, state.agent, now);
         for (const message of answer.messages) this.broadcast(message, now);
-        this.sendFrame(ws, JSON.stringify({ op: "heartbeat", ...(answer.body as object) }));
+        sendFrame(ws, JSON.stringify({ op: "heartbeat", ...(answer.body as object) }));
         await this.scheduleAlarm();
         return;
       }
-      subscribe(this.log, ws, state, parsed.value.after, this.sendFrame.bind(this), this.sendRefusal.bind(this));
+      subscribe(this.log, ws, state, parsed.value.after, sendFrame, this.sendRefusal.bind(this));
     } catch (error) {
       console.error("coor: a stream frame failed:", describe(error));
       this.sendRefusal(ws, { status: 500, code: "internal", message: "the broker could not complete the request" });
@@ -297,12 +294,12 @@ export class Channel implements DurableObject {
 
   webSocketClose(ws: WebSocket, code: number): void {
     // 1005 and 1006 are not legal in a close frame (RFC 6455, section 7.4.1).
-    this.closeSocket(ws, "closed", code === 1005 || code === 1006 ? 1000 : code);
+    closeSocket(ws, "closed", code === 1005 || code === 1006 ? 1000 : code);
   }
 
   webSocketError(ws: WebSocket, error: unknown): void {
     console.warn("coor: a stream reader had an error:", describe(error));
-    this.closeSocket(ws, "error", 1011);
+    closeSocket(ws, "error", 1011);
   }
 
   // Keep an earlier alarm. The handler replaces the alarm that just ran.
@@ -313,7 +310,7 @@ export class Channel implements DurableObject {
       const times = [
         oldest === null ? null : oldest + RETENTION_MS + 1,
         expiry === null ? null : expiry + 1,
-        this.mirror?.nextAlarm(Date.now()) ?? null,
+        this.ops.recovery.active() ? null : (this.mirror?.nextAlarm(Date.now()) ?? null),
       ].filter((time): time is number => time !== null);
       if (times.length === 0) return;
       const wanted = Math.max(Math.min(...times), notBefore);
@@ -342,7 +339,8 @@ export class Channel implements DurableObject {
       console.error("coor: the lease expiry failed:", describe(error));
     }
     try {
-      for (const message of (await this.mirror?.run(this.log, now)) ?? []) this.broadcast(message, Date.now());
+      for (const message of this.ops.recovery.active() ? [] : ((await this.mirror?.run(this.log, now)) ?? []))
+        this.broadcast(message, Date.now());
     } catch {
       failed = true;
       console.error("coor: GitHub alarm failed");

@@ -325,13 +325,13 @@ fn a_lost_answer_is_tried_again_with_the_same_key_and_gives_one_lease() {
     let posts = broker.state.posts.lock().unwrap().clone();
     assert_eq!(posts.len(), 2);
     assert_eq!(posts[0]["nonce"], posts[1]["nonce"]);
-    // Each attempt lost: exit code 1, no lease on stdout, and the retry key on stderr.
+    // Each attempt lost: exit code 6, no lease on stdout, and the retry key on stderr.
     broker
         .state
         .drop_posts
         .store(3, std::sync::atomic::Ordering::SeqCst);
     let lost = coor(&home, &["next", "--issues", &file, "--rules", &rules]);
-    assert_eq!((lost.code, lost.stdout.as_str()), (Some(1), ""));
+    assert_eq!((lost.code, lost.stdout.as_str()), (Some(6), ""));
     assert_eq!(lost.stderr.lines().count(), 1);
     let key = lost
         .stderr

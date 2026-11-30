@@ -26,7 +26,8 @@ Post one message. Exit code 0 means that the broker stored it.
   --nonce <key>   the retry key: 8 to 64 characters of A-Z a-z 0-9 _ -
                   (default: a new random key)
 
-After exit code 1 the broker can have the message. The stderr line then shows
+--flush retries pending sends from the local outbox. Exit code 6 means the
+broker is unreachable. Pending sends keep their retry key. The stderr line shows
 the retry key. Run the same command again with '--nonce <key>': the broker
 stores the message one time.
 ";
@@ -60,6 +61,7 @@ pub struct SendArgs {
     pub to: Option<String>,
     pub nonce: Option<String>,
     pub message: String,
+    pub flush: bool,
     pub help: bool,
 }
 
@@ -216,6 +218,10 @@ pub fn parse_send(args: &[String]) -> Result<SendArgs, CoorError> {
             "help" => parsed.help = true,
             "to" => parsed.to = Some(words.value(&name, inline)?),
             "nonce" => parsed.nonce = Some(words.value(&name, inline)?),
+            "flush" => {
+                no_value(&name, &inline)?;
+                parsed.flush = true;
+            }
             _ => {
                 if !settings_option(&mut parsed.overrides, &mut words, &name, inline)? {
                     return Err(unknown("send", &name));
@@ -224,7 +230,13 @@ pub fn parse_send(args: &[String]) -> Result<SendArgs, CoorError> {
         }
     }
     parsed.message = text.join(" ");
-    if parsed.message.is_empty() && !parsed.help {
+    if parsed.flush && (!parsed.message.is_empty() || parsed.to.is_some() || parsed.nonce.is_some())
+    {
+        return Err(CoorError::Usage(
+            "--flush takes no message, --to or --nonce".into(),
+        ));
+    }
+    if parsed.message.is_empty() && !parsed.help && !parsed.flush {
         return Err(CoorError::Usage(
             "coor send needs a message; run 'coor send --help'".into(),
         ));

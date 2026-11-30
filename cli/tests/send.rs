@@ -81,12 +81,12 @@ fn a_lost_answer_is_sent_again_with_the_same_retry_key_and_stored_one_time() {
 }
 
 #[test]
-fn broker_down_gives_exit_1_and_one_stderr_line() {
+fn broker_down_gives_exit_6_and_one_stderr_line() {
     let broker = Broker::start();
     let home = broker.home("m5-worker-2");
     let url = format!("http://{}", free_addr());
     let run = coor(&home, &["send", "--worker-url", &url, "hello"]);
-    assert_eq!(run.code, Some(1));
+    assert_eq!(run.code, Some(6));
     assert_eq!(run.stdout, "");
     assert!(run
         .stderr
@@ -262,7 +262,7 @@ fn a_failed_send_shows_its_retry_key_and_a_second_run_with_it_makes_no_duplicate
         .store(3, std::sync::atomic::Ordering::SeqCst);
     let home = broker.home("m5-worker-2");
     let failed = coor(&home, &["send", "--to", "group:worker", "only one time"]);
-    assert_eq!(failed.code, Some(1));
+    assert_eq!(failed.code, Some(6));
     assert_eq!(failed.stdout, "");
     assert!(one_line(&failed.stderr), "{}", failed.stderr);
     assert!(

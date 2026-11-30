@@ -21,6 +21,10 @@ export const CLOSE_TOKEN_ENDED = 4401;
 
 /** The action of each internal path of the channel object. */
 const ACTIONS: Record<string, Action> = {
+  "/backup/export": "recover",
+  "/backup/restore": "recover",
+  "/recovery/begin": "recover",
+  "/recovery/end": "recover",
   "/send": "send",
   "/replay": "read",
   "/github/issues": "read",

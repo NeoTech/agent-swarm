@@ -7,6 +7,7 @@ pub mod install;
 pub mod leases;
 pub mod next;
 pub mod next_fixtures;
+mod post;
 mod replay;
 pub mod run;
 mod stream;
@@ -47,6 +48,7 @@ pub struct State {
     pub nonces: Mutex<HashMap<String, u64>>,
     /// The body of each POST, also of a retry.
     pub posts: Mutex<Vec<Value>>,
+    pub refused_nonces: Mutex<HashSet<String>>,
     /// The request line of each request.
     pub request_lines: Mutex<Vec<String>>,
     /// The `after` of each subscribe.
@@ -357,37 +359,7 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
         return answer(&mut stream, 404, &error_body("not_found", "unknown route"));
     }
     match method {
-        "POST" => {
-            let Ok(value) = serde_json::from_slice::<Value>(&body) else {
-                return answer(
-                    &mut stream,
-                    400,
-                    &error_body("bad_request", "malformed JSON"),
-                );
-            };
-            state.posts.lock().unwrap().push(value.clone());
-            let nonce = value["nonce"].as_str().unwrap_or("").to_string();
-            let known = state.nonces.lock().unwrap().get(&nonce).copied();
-            let (status, seq) = match known {
-                Some(seq) => (200, seq),
-                None => {
-                    let mut stored = value.clone();
-                    stored["from"] = json!("sender-from-token");
-                    let seq = store(state, stored);
-                    state.nonces.lock().unwrap().insert(nonce, seq);
-                    (201, seq)
-                }
-            };
-            let dropped = state.drop_posts.load(Ordering::SeqCst) > 0;
-            if dropped {
-                state.drop_posts.fetch_sub(1, Ordering::SeqCst);
-            }
-            if dropped {
-                return; // stored, but the sender gets no answer
-            }
-            let stored = state.log.lock().unwrap()[seq as usize - 1].clone();
-            answer(&mut stream, status, &stored);
-        }
+        "POST" => post::handle(&mut stream, state, &body),
         "GET" => answer(&mut stream, 200, &replay::page(state, query)),
         _ => answer(&mut stream, 404, &error_body("not_found", "unknown route")),
     }
