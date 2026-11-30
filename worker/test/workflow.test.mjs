@@ -241,13 +241,35 @@ test("workers cannot set limits, holds or priority, and overrides need a reason"
   good(f.run({ op: "next", kind: "merge", base: "main" }));
 });
 
-test("a manual clear takes precedence over an automatic hold", () => {
+test("a manual clear restores current and future automatic holds", () => {
   const f = fixture();
-  f.facts.holds = [40];
   good(f.enqueue(1, "agent-a", "merge"));
+  const hold = (value) =>
+    f.run({ op: "hold", kind: "merge", hold: value, reason: "post-merge checks" }, "coordinator", "coordinator");
+  good(hold(true));
   refused(f.run({ op: "next", kind: "merge", base: "main" }));
-  good(f.run({ op: "hold", kind: "merge", hold: false, reason: "checks passed" }, "coordinator", "coordinator"));
+  good(hold(false));
+  assert.equal(f.desk.snapshot().manual, null);
+  f.facts.holds = [40];
+  assert.equal(f.run({ op: "next", kind: "merge", base: "main" }).body.error.code, "merge_hold");
+  good(hold(true));
+  good(hold(false));
+  assert.equal(f.run({ op: "next", kind: "merge", base: "main" }).body.error.code, "merge_hold");
+  const listed = good(f.run({ op: "list", kind: "merge" }));
+  assert.deepEqual(listed.hold, { hold: true, issues: [40] });
+  f.facts.holds = [];
   assert.equal(good(f.run({ op: "next", kind: "merge", base: "main" })).pr, 1);
+});
+
+test("an older stored manual clear cannot disable automatic holds", () => {
+  const f = fixture();
+  good(f.enqueue(1, "agent-a", "merge"));
+  const state = f.desk.snapshot();
+  state.manual = { hold: false, reason: "old clear" };
+  f.store.sql.exec("UPDATE workflow_state SET body = ? WHERE id = 1", JSON.stringify(state));
+  f.facts.holds = [40];
+  assert.equal(f.run({ op: "next", kind: "merge", base: "main" }).body.error.code, "merge_hold");
+  assert.equal(f.desk.snapshot().manual, null);
 });
 
 test("a failed event write rolls back the reservation and queue entry", () => {

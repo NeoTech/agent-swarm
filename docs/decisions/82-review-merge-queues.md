@@ -62,15 +62,15 @@ priority claims, review states or clocks.
 Read all pages of open issues and reviews. Limit each facts read to
 20 seconds, with at most ten more seconds for its current operation if
 the installation token needs renewal.
-A large queue can get a clean refusal. Do not fall back to old facts. Use the last non-comment review
-of each reviewer to detect a change request. A moved head, changed base,
+A long paginated history can get a clean refusal. Do not fall back to old
+facts. Use the last non-comment review of each reviewer to detect a change request. A moved head, changed base,
 closed PR or current change request makes a merge entry void. A moved head,
 changed base or closed PR also makes a review entry void. Refuse admission
 and checks when GitHub cannot be read. Release, cancellation and manual
 controls remain available. Recheck the token after each set of GitHub reads.
 
-Use a queue limit of 100 entries and admin limits from 1 to 32. The caller
-supplies an opaque host ID. Agents on the same build host must use the same
+Use a queue limit of 10 entries across both kinds and admin limits from
+1 to 32. The caller supplies an opaque host ID. Agents on the same build host must use the same
 ID. This is a capacity declaration, not a verified machine identity. Do not
 send hostnames or machine details. Count queue leases and existing leases
 against the caller's token limit.
@@ -81,9 +81,23 @@ must verify head, reviews, checks, repository rules and any human approval.
 A queue entry or event grants no approval. The broker does not set labels,
 approve, merge or alter repository rules. A coordinator can set a manual
 hold for a pending post-merge run. Clear it only after the required result.
+A clear restores automatic holds; it cannot bypass an open `main is red` issue. Treat an older stored manual
+clear as automatic state when the broker reads it.
 
 Dropped: trust a client-supplied `fix-hold`, trust a possibly old webhook
 cache for merge admission, or make a merge from inside the broker.
+
+## PR review corrections
+
+Choose a clear that restores automatic holds. A permanent manual clear can
+hide a later failure on main. Drop the permanent bypass.
+
+Choose a queue limit of 10 entries. An enqueue into a full queue reads at
+most 11 distinct PRs. With one issue page, one review page per PR and token
+renewal, this uses at most 24 GitHub requests. This leaves room for more
+pages. Keep the read deadline and visible refusal for long histories.
+Drop the 100 entry limit because queue-wide reads can stop a small broker.
+Keep full fresh facts so a stale entry cannot hold a queue position.
 
 ## Process follow-up
 

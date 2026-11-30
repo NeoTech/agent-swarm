@@ -851,7 +851,8 @@ Issues read access and Pull requests read access. The existing claim mirror
 keeps Issues write access. Requests for another channel cannot read these
 PR facts. The broker refuses queue admission when GitHub is unavailable.
 Each facts read has a 20 second budget. An in-progress HTTP call can add
-at most ten seconds if its installation token also needs renewal. A large queue can therefore give a clean refusal.
+at most ten seconds if its installation token also needs renewal. A long
+paginated history can therefore give a clean refusal.
 The broker does not use old facts to permit an action.
 
 Each command has `kind` (`review` or `merge`) and `op`:
@@ -870,9 +871,12 @@ Each command has `kind` (`review` or `merge`) and `op`:
 The head is a full lowercase 40 digit SHA. A host is an opaque ID of 1 to
 64 ASCII letters, digits, `_` or `-`. Use the same ID for each agent on one
 build host. Do not send a hostname or machine detail. Reasons follow the
-existing one-line reason rule. The queue has at most 100 entries. Limits
-are from 1 to 32. Defaults: two reviews per channel, one per host, 32 per
+existing one-line reason rule. The queue has at most 10 entries across both
+kinds. Limits are from 1 to 32. Defaults: two reviews per channel, one per host, 32 per
 agent. Only an admin can change these limits.
+With one page per list, an enqueue into a full queue needs at most
+24 GitHub requests, including token renewal. Pagination can add requests;
+the broker refuses if it cannot read all facts within its budget.
 
 A review entry is the logical lease key `review:<pr>`. At most one agent
 can review one PR. Each free slot is reserved for the next eligible agent
@@ -893,9 +897,10 @@ Priority is `normal` or `fix-hold`. An open GitHub issue with exact title
 `main is red` causes an automatic hold. A PR whose body contains `Fixes #N`
 for each open hold issue gets `fix-hold`. Matching ignores letter case.
 The broker reads these facts from GitHub. A client cannot assert them.
-An admin can override priority with a stored reason. A manual hold or clear
-from a coordinator or admin wins over the automatic state. During a manual
-hold, only an admin override of `fix-hold` permits a merge. During an
+An admin can override priority with a stored reason. A manual hold
+from a coordinator or admin wins over the automatic state. Clearing it
+(`hold: false`) restores automatic holds, including any current hold issue.
+During a manual hold, only an admin override of `fix-hold` permits a merge. During an
 automatic hold, only `fix-hold` permits a merge. A coordinator can set a
 manual hold while a required post-merge run is pending.
 

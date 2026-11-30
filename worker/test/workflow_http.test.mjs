@@ -317,3 +317,20 @@ test("an expired GitHub read budget stops before key parsing or network access",
     for await (const item of api.items("?state=open", false, 0)) assert.fail(`unexpected item ${typeof item}`);
   }, /budget/);
 });
+
+test("a full queue stays below the request budget and can free capacity", async (t) => {
+  const f = await fixture(t);
+  for (let pr = 1; pr <= 11; pr++) f.pull(pr);
+  for (let pr = 1; pr <= 10; pr++) good(await f.enqueue(pr));
+  const start = f.requests.length;
+  const full = await f.enqueue(11);
+  assert.equal(full.status, 413);
+  assert.equal(full.body.error.code, "queue_full");
+  assert.ok(f.requests.length - start <= 24, "one issue page, eleven PRs and eleven review pages fit");
+  const listed = good(await f.call({ op: "list", kind: "review" }));
+  assert.equal(listed.entries.length, 10);
+  good(await f.call({ op: "cancel", kind: "review", pr: 10, head: HEAD, base: "main" }));
+  good(await f.enqueue(11));
+  const lease = good(await f.next(1));
+  good(await f.call(f.identity(lease)));
+});

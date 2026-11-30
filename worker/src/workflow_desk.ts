@@ -51,7 +51,10 @@ export class WorkflowDesk {
   }
   private read(): State {
     const row = this.storage.sql.exec("SELECT body FROM workflow_state WHERE id = 1").toArray()[0];
-    return row === undefined ? empty() : (JSON.parse(String(row["body"])) as State);
+    const state = row === undefined ? empty() : (JSON.parse(String(row["body"])) as State);
+    // Older brokers stored a permanent clear. Restore automatic holds on read.
+    if (state.manual?.hold === false) state.manual = null;
+    return state;
   }
   prs(): number[] {
     return [...new Set(this.read().entries.map((e) => e.pr))];
@@ -206,7 +209,7 @@ export class WorkflowDesk {
     if (i.op === "hold") {
       if (!permits(c.role, "force_release"))
         return fail("forbidden", "only a coordinator or admin can set a hold", 403);
-      s.manual = { hold: i.hold ?? true, reason: i.reason ?? "" };
+      s.manual = i.hold === false ? null : { hold: true, reason: i.reason ?? "" };
       event("merge_hold", undefined, i.reason);
       return ok(s.manual);
     }
@@ -215,7 +218,7 @@ export class WorkflowDesk {
       const fact = i.pr === undefined ? undefined : facts.pulls.get(i.pr);
       if (!fact || !fact.open || fact.head !== i.head || fact.base !== i.base || (i.kind === "merge" && fact.changes))
         return fail("stale_head", "GitHub does not permit this PR and head");
-      if (s.entries.length >= 100) return fail("queue_full", "the channel queue is full", 413);
+      if (s.entries.length >= 10) return fail("queue_full", "the channel queue is full", 413);
       const e: Entry = {
         id: ++s.serial,
         kind: i.kind,
@@ -289,6 +292,8 @@ export class WorkflowDesk {
       if (s.entries.some((e) => e.kind === "merge" && e.base === base && e.state === "active"))
         return fail("lease_held", "the merge lease of this base is held");
       e = s.entries.find((e) => e.kind === "merge" && e.base === base && this.allowed(s, e, facts));
+      if (!e && s.entries.some((entry) => entry.kind === "merge" && entry.base === base))
+        return fail("merge_hold", "the channel has a merge hold");
     }
     if (!e) return fail("queue_wait", "no queue entry is ready for you");
     if (i.kind === "merge" && ((i.pr !== undefined && i.pr !== e.pr) || (i.head !== undefined && i.head !== e.head)))
