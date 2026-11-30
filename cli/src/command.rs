@@ -28,12 +28,13 @@ pub enum Subcommand {
     Doctor,
     Who,
     Login,
+    SelfUpdate,
     Join,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 12] = [
+    pub const ALL: [Subcommand; 13] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -45,6 +46,7 @@ impl Subcommand {
         Subcommand::Doctor,
         Subcommand::Who,
         Subcommand::Login,
+        Subcommand::SelfUpdate,
         Subcommand::Join,
     ];
 
@@ -62,6 +64,7 @@ impl Subcommand {
             Subcommand::Doctor => "doctor",
             Subcommand::Who => "who",
             Subcommand::Login => "login",
+            Subcommand::SelfUpdate => "self-update",
             Subcommand::Join => "join",
         }
     }
@@ -76,6 +79,7 @@ impl Subcommand {
             Subcommand::Doctor => "NeoTech/agent-swarm#28",
             Subcommand::Who => "NeoTech/agent-swarm#63",
             Subcommand::Login => "NeoTech/agent-swarm#43",
+            Subcommand::SelfUpdate => "NeoTech/agent-swarm#71",
             Subcommand::Join => "NeoTech/agent-swarm#75",
             Subcommand::Token => "NeoTech/agent-swarm#6",
             Subcommand::Lease => "NeoTech/agent-swarm#7",
@@ -99,6 +103,7 @@ impl Subcommand {
             Subcommand::Doctor => "check settings, broker protocol and token role",
             Subcommand::Who => "list the open streams of the channel",
             Subcommand::Login => "get a channel credential through GitHub",
+            Subcommand::SelfUpdate => "install a checked release of this CLI",
             Subcommand::Join => "connect to a repository broker and install the agent skill",
         }
     }

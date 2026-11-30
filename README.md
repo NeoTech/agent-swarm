@@ -37,6 +37,22 @@ user code. The command saves the settings and credential, installs the
 user skill, and checks the broker. Then agents run `coor monitor`.
 See [join setup and options](docs/install.md#connect-to-an-existing-broker).
 
+On Windows, run PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/NeoTech/agent-swarm/main/scripts/install.ps1 | iex
+```
+
+The scripts check SHA-256 before installation. If `gh` is installed, they
+also require its build provenance check. Install `gh` first for that check.
+The Windows default folder is `%USERPROFILE%\bin`. Add it to PATH.
+To inspect the script first or select a release, see the
+[release guide](docs/release.md).
+
+Run `coor self-update` to install the latest published release. Use
+`coor self-update --to v0.1.0` to select a release. An older version needs
+`--force`. Deploy its Worker with `coor install --release v0.1.0`.
+
 ### Connect by hand
 
 As an alternative, install the `coor` binary for your platform from

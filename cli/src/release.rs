@@ -1,0 +1,196 @@
+//! Release selection and checked installation using the GitHub Releases API and gh attestations (docs.github.com).
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use crate::error::CoorError;
+use crate::install::version;
+
+pub const USAGE: &str = "Usage: coor self-update [--to <vX.Y.Z>] [--force]\n\nInstall the latest release, or the selected tag, over this executable.\nRefuse a downgrade unless --force is set. Requires sh and curl on Unix,\nor PowerShell on Windows. If gh is present, require its attestation check.\n";
+
+pub fn check_tag(tag: &str) -> Result<(), CoorError> {
+    let valid = tag.strip_prefix('v').is_some_and(|text| {
+        let parts: Vec<_> = text.split('.').collect();
+        parts.len() == 3
+            && parts.iter().all(|p| {
+                !p.is_empty()
+                    && p.len() <= 9
+                    && (p.len() == 1 || !p.starts_with('0'))
+                    && p.bytes().all(|b| b.is_ascii_digit())
+            })
+    });
+    if valid {
+        Ok(())
+    } else {
+        Err(CoorError::Usage("release tag must be vX.Y.Z".into()))
+    }
+}
+
+pub fn check_upgrade(current: &str, tag: &str, force: bool) -> Result<(), CoorError> {
+    check_tag(tag)?;
+    match version::is_newer(current, &tag[1..]) {
+        Some(true) if !force => Err(CoorError::Usage(
+            "refuse a downgrade; use --force to install an older release".into(),
+        )),
+        Some(_) => Ok(()),
+        None => Err(CoorError::Config("cannot compare release versions".into())),
+    }
+}
+
+fn latest() -> Result<String, CoorError> {
+    let failure = |_| CoorError::Transport("cannot read the latest GitHub release".into());
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(60)))
+        .user_agent("coor-release-installer")
+        .build()
+        .into();
+    let text = agent
+        .get("https://api.github.com/repos/NeoTech/agent-swarm/releases/latest")
+        .call()
+        .map_err(failure)?
+        .body_mut()
+        .with_config()
+        .limit(1024 * 1024)
+        .read_to_string()
+        .map_err(failure)?;
+    let data: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|_| CoorError::Protocol("invalid GitHub release response".into()))?;
+    let tag = data["tag_name"]
+        .as_str()
+        .ok_or_else(|| CoorError::Protocol("release has no tag".into()))?;
+    check_tag(tag)?;
+    Ok(tag.into())
+}
+
+/// A unique staging directory. It never reads the settings folder.
+pub struct TempDir {
+    pub path: PathBuf,
+}
+
+impl TempDir {
+    pub fn new() -> Result<Self, CoorError> {
+        let mut random = [0_u8; 16];
+        getrandom::fill(&mut random)
+            .map_err(|_| CoorError::Io("cannot make a staging directory name".into()))?;
+        let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let path = std::env::temp_dir().join(format!("coor-release-{suffix}"));
+        std::fs::create_dir(&path)
+            .map_err(|_| CoorError::Io("cannot create a staging directory".into()))?;
+        Ok(Self { path })
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        if std::fs::remove_dir_all(&self.path).is_err() {
+            eprintln!("coor release: cannot remove the staging directory");
+        }
+    }
+}
+
+/// Run the same checked installer as a first installation. Never execute the asset.
+pub fn install_asset(tag: &str, destination: &Path, worker: bool) -> Result<(), CoorError> {
+    check_tag(tag)?;
+    let stage = TempDir::new()?;
+    let windows = std::env::consts::OS == "windows";
+    let script = stage
+        .path
+        .join(if windows { "install.ps1" } else { "install.sh" });
+    let text = if windows {
+        include_str!("../../scripts/install.ps1")
+    } else {
+        include_str!("../../scripts/install.sh")
+    };
+    std::fs::write(&script, text)
+        .map_err(|_| CoorError::Io("cannot write the release installer".into()))?;
+    let mut command = Command::new(if windows { "powershell.exe" } else { "sh" });
+    if windows {
+        command.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+        ]);
+    }
+    let status = command
+        .arg(&script)
+        .arg(tag)
+        .arg(destination)
+        .arg(if worker { "worker" } else { "cli" })
+        .status()
+        .map_err(|_| CoorError::Io("cannot start the release installer".into()))?;
+    if !status.success() {
+        return Err(CoorError::Io(
+            "release installation failed; see diagnostics".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn self_update(words: &[String]) -> Result<(), CoorError> {
+    let mut tag = None;
+    let mut force = false;
+    let mut args = words.iter();
+    while let Some(word) = args.next() {
+        match word.as_str() {
+            "--help" | "-h" if words.len() == 1 => {
+                use std::io::Write;
+                return std::io::stdout()
+                    .write_all(USAGE.as_bytes())
+                    .map_err(|_| CoorError::Io("cannot write help".into()));
+            }
+            "--force" if !force => force = true,
+            "--to" if tag.is_none() => {
+                let value = args
+                    .next()
+                    .ok_or_else(|| CoorError::Usage("--to needs a tag".into()))?;
+                check_tag(value)?;
+                tag = Some(value.clone());
+            }
+            _ => return Err(CoorError::Usage(USAGE.into())),
+        }
+    }
+    let tag = match tag {
+        Some(tag) => tag,
+        None => latest()?,
+    };
+    check_upgrade(crate::VERSION, &tag, force)?;
+    let executable =
+        std::env::current_exe().map_err(|_| CoorError::Io("cannot find this executable".into()))?;
+    install_asset(&tag, &executable, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tags_are_strict_and_safe_in_urls() {
+        for tag in ["v0.1.0", "v12.34.56"] {
+            assert!(check_tag(tag).is_ok());
+        }
+        for tag in [
+            "0.1.0",
+            "v01.2.3",
+            "v1.2.3-rc.1",
+            "v1.2.3/../x",
+            "v1.2.3\n",
+            "v1.2.3+meta",
+            "v1.2",
+        ] {
+            assert!(check_tag(tag).is_err());
+        }
+    }
+
+    #[test]
+    fn downgrade_requires_force() {
+        assert!(check_upgrade("0.2.0", "v0.1.0", false).is_err());
+        assert!(check_upgrade("0.2.0", "v0.1.0", true).is_ok());
+        assert!(check_upgrade("0.1.0-dev.9+abc1234", "v0.1.0", false).is_ok());
+        assert!(check_upgrade("0.1.0", "v0.1.0", false).is_ok());
+        assert!(check_upgrade("0.1.0", "v0.2.0", false).is_ok());
+        assert!(check_upgrade("unknown", "v0.2.0", true).is_err());
+    }
+}

@@ -10,7 +10,7 @@ pub const DEFAULT_BUNDLE_DIR: &str = "worker/dist";
 
 /// The usage text of `coor install`.
 pub const INSTALL_USAGE: &str = "\
-Usage: coor install [--account <name>] [--name <worker>] [--bundle <folder>]
+Usage: coor install [--account <name>] [--name <worker>] [--bundle <folder> | --release <tag>]
                     [--dry-run] [--force] [--rollback] [--home <folder>]
 
 Deploy the broker to your own Cloudflare account with the Cloudflare REST API.
@@ -20,6 +20,7 @@ Deploy the broker to your own Cloudflare account with the Cloudflare REST API.
   --name <worker>    the name of the Worker (default: coor-broker)
   --bundle <folder>  the folder with the built Worker (default: worker/dist;
                      build it with 'npm ci && npm run build' in worker/)
+  --release <tag>    download and verify the Worker archive of a release
   --dry-run          print the API calls (method and path) and make no call
   --force            deploy over a newer version, over a Worker that coor did
                      not install, with a Worker build of a different version,
@@ -42,6 +43,7 @@ pub struct InstallArgs {
     pub account: Option<String>,
     pub name: String,
     pub bundle: String,
+    pub release: Option<String>,
     pub dry_run: bool,
     pub force: bool,
     pub rollback: bool,
@@ -55,6 +57,7 @@ impl Default for InstallArgs {
             account: None,
             name: DEFAULT_WORKER_NAME.to_string(),
             bundle: DEFAULT_BUNDLE_DIR.to_string(),
+            release: None,
             dry_run: false,
             force: false,
             rollback: false,
@@ -104,6 +107,11 @@ pub fn parse_install(words: &[String]) -> Result<InstallArgs, CoorError> {
             "rollback" => parsed.rollback = flag(&name, &inline)?,
             "home" => parsed.home = Some(words.value(&name, inline)?),
             "account" => parsed.account = Some(words.value(&name, inline)?),
+            "release" => {
+                let tag = words.value(&name, inline)?;
+                crate::release::check_tag(&tag)?;
+                parsed.release = Some(tag);
+            }
             "bundle" => parsed.bundle = words.value(&name, inline)?,
             "name" => {
                 let value = words.value(&name, inline)?;
@@ -126,6 +134,11 @@ pub fn parse_install(words: &[String]) -> Result<InstallArgs, CoorError> {
                 ));
             }
         }
+    }
+    if parsed.release.is_some() && (parsed.rollback || parsed.bundle != DEFAULT_BUNDLE_DIR) {
+        return Err(CoorError::Usage(
+            "--release cannot be used with --bundle or --rollback".into(),
+        ));
     }
     if parsed.rollback && parsed.force {
         return Err(CoorError::Usage(
@@ -188,6 +201,21 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("cloudflare.json"));
+    }
+
+    #[test]
+    fn release_selection_is_checked() {
+        assert_eq!(
+            parse(&["--release", "v0.1.0"]).unwrap().release.as_deref(),
+            Some("v0.1.0")
+        );
+        for words in [
+            vec!["--release", "latest"],
+            vec!["--release", "v0.1.0", "--bundle", "out"],
+            vec!["--release", "v0.1.0", "--rollback"],
+        ] {
+            assert!(parse(&words).is_err());
+        }
     }
 
     #[test]

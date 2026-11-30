@@ -136,6 +136,15 @@ pub fn run(
     out: &mut dyn Write,
     diag: &mut dyn Write,
 ) -> Result<(), CoorError> {
+    let downloaded;
+    let mut selected = args.clone();
+    if let Some(tag) = &args.release {
+        downloaded = crate::release::TempDir::new()?;
+        let bundle = downloaded.path.join("bundle");
+        crate::release::install_asset(tag, &bundle, true)?;
+        selected.bundle = bundle.to_string_lossy().into_owned();
+    }
+    let args = &selected;
     let overrides = Overrides {
         home: args.home.clone(),
         ..Overrides::default()
