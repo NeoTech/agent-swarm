@@ -16,13 +16,16 @@ export interface SocketState {
   token: string | null;
   /** The broker time when that token expires, or null. */
   expires: number | null;
+  // Null for a stream that opened before presence was available.
+  connectedAt: number | null;
+  lastSeen: number | null;
 }
 
 export function socketState(ws: WebSocket): SocketState | null {
   const value: unknown = ws.deserializeAttachment();
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
-  const { agent, subscribed, role, token, expires } = record;
+  const { agent, subscribed, role, token, expires, connectedAt, lastSeen } = record;
   if (typeof agent !== "string" || typeof subscribed !== "boolean" || !isRole(role)) return null;
   return {
     agent,
@@ -30,6 +33,8 @@ export function socketState(ws: WebSocket): SocketState | null {
     role,
     token: typeof token === "string" ? token : null,
     expires: typeof expires === "number" ? expires : null,
+    connectedAt: typeof connectedAt === "number" ? connectedAt : null,
+    lastSeen: typeof lastSeen === "number" ? lastSeen : null,
   };
 }
 

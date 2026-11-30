@@ -151,7 +151,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     return health(request, url, env, () => env.CHANNEL.get(env.CHANNEL.idFromName(channel.key)), credential);
   }
   const stub = env.CHANNEL.get(env.CHANNEL.idFromName(channel.key));
-  if ((resource === "identity" || resource === "audit") && parts.length === 3) {
+  if ((resource === "identity" || resource === "presence" || resource === "audit") && parts.length === 3) {
     if (request.method !== "GET")
       return errorResponse(405, "method_not_allowed", "this route does not take this method");
     if (url.search !== "") return errorResponse(400, "bad_request", `the ${resource} route takes no query parameter`);

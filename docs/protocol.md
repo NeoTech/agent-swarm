@@ -26,6 +26,7 @@ version 1.
 | `GET /v1/channels/<owner>/<repo>/health` | readiness of a channel, with a read token | 1 |
 | `GET /v1/channels/<owner>/<repo>/identity` | role of the caller | 1 |
 | `GET /v1/channels/<owner>/<repo>/audit` | recent channel audit entries | 15 |
+| `GET /v1/channels/<owner>/<repo>/presence` | list open streams in the channel | 16 |
 | `POST /v1/channels/<owner>/<repo>/messages` | send one message | 4, 6 |
 | `GET /v1/channels/<owner>/<repo>/messages?after=<seq>&limit=<n>` | replay | 5 |
 | `GET /v1/channels/<owner>/<repo>/stream` | WebSocket upgrade | 5 |
@@ -744,3 +745,30 @@ operations also include `channel` and `token_ids`. See
 
 An expired, revoked or unknown token gets HTTP 401. A valid token with an
 insufficient role gets HTTP 403.
+
+## 16. Channel presence
+
+Send `GET /v1/channels/<owner>/<repo>/presence` with a Bearer token for
+that channel. Each token role can use this route. A missing token or a
+token from a different channel gets HTTP 401. The response has
+`Cache-Control: no-store`.
+
+The response is a JSON object with a `streams` array. The array has one
+entry for each open WebSocket, including a socket that has yet to
+subscribe. Closed sockets and sockets with expired or revoked tokens
+are absent. The array is empty when there are no open streams.
+
+| Field | Value |
+| --- | --- |
+| `agent_id` | The agent ID from the stream credential |
+| `role` | The role from the stream credential |
+| `connected_at` | The broker time when the stream opened, in UTC |
+| `last_seen` | The broker time of the last stream heartbeat, or the connection time before the first heartbeat, in UTC |
+| `streams` | The number of open streams for that agent ID in this channel |
+| `stale` | `true` when 10 minutes or more have passed since `last_seen`, otherwise `false` |
+
+Times use the form `2026-11-30T00:05:00.000Z`. Streams open before the
+presence update have `null` for `connected_at`. Their `last_seen` and
+`stale` are also `null` until their next stream heartbeat. The broker
+uses the existing monitor heartbeat. The presence request leaves the
+message log and lease table unchanged.

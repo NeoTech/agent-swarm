@@ -13,7 +13,7 @@ Three rules of this file wait for the maintainer. Section 7 lists them.
 A token has one role. The roles are in one line, from the least permission
 to the most: `reader`, `sender`, `worker`, `coordinator`, `admin`. Each role
 has the permissions of the roles before it. The separate role
-`channel-admin` uses the token routes only.
+`channel-admin` can manage tokens and read its role and channel presence.
 
 | Operation | reader | sender | worker | coordinator | admin | channel-admin |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -25,6 +25,7 @@ has the permissions of the roles before it. The separate role
 | 6. Release the lease or the review lock of a different agent (forced release) | no | no | no | yes, with a reason, logged | yes, logged | no |
 | 7. Issue, list or revoke tokens. Use the channel kill switch | no | no | no | no | yes | yes |
 | 8. Read the channel audit history | no | no | no | yes | yes | no |
+| 9. Read channel presence (`coor who`) | yes | yes | yes | yes | yes | yes |
 
 - A "no" is HTTP 403 with the code `forbidden`. The request changes nothing.
 - Row 6, `worker`: the answer is HTTP 403 with the code `not_holder`.
@@ -65,6 +66,7 @@ The table gives the test names in `worker/test/permissions.test.mjs`.
 | 6 | `row 6, forced release of the lease or the review lock of a different agent: ...` |
 | 7 | `row 7, the tokens and the kill switch: ...` |
 | 8 | `worker/test/audit.test.mjs` |
+| 9 | All roles and channel scope in `worker/test/presence.test.mjs` |
 
 Other tests of the same rules:
 

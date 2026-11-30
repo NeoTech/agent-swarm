@@ -23,6 +23,7 @@ const ACTIONS: Record<string, Action> = {
   "/send": "send",
   "/replay": "read",
   "/identity": "identify",
+  "/presence": "presence",
   "/stream": "read",
   "/lease/take": "lease",
   "/lease/next": "lease",
