@@ -18,6 +18,25 @@ dispatcher. `coor` is the working name; the maintainer decides the final name
 
 Start with `AGENTS.md`. The design is in issue #11 (research comments 1/7 to 7/7).
 
+## Connect to a team
+
+On Linux or macOS, install the CLI and join the repository channel:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/NeoTech/agent-swarm/main/scripts/install.sh | sh
+coor join example/repo
+```
+
+The script installs to `~/.local/bin/coor`. Add `~/.local/bin` to `PATH`
+if necessary. When no release exists, the script builds from source.
+This needs Rust 1.89 or later and git.
+
+The repository owner adds `.coor.toml` with the broker URL and enables
+GitHub sign-in. Open the GitHub page that `coor join` shows and enter the
+user code. The command saves the settings and credential, installs the
+user skill, and checks the broker. Then agents run `coor monitor`.
+See [join setup and options](docs/install.md#connect-to-an-existing-broker).
+
 ## Build and test
 
 ```bash

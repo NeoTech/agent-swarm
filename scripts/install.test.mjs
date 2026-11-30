@@ -1,0 +1,82 @@
+// Mock installer checks for issue #75; GitHub Releases and Cargo commands run only as local stubs.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+
+const installer = resolve("scripts/install.sh");
+const binary = "mock-cli-content\n";
+const checksum = createHash("sha256").update(binary).digest("hex");
+const stub = `#!/bin/sh
+set -eu
+case "$(basename "$0")" in
+  curl)
+    out=; status=no
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --output) out=$2; shift ;;
+        --write-out) status=yes; shift ;;
+        https://*) url=$1 ;;
+      esac
+      shift
+    done
+    case "$url" in
+      */releases/latest)
+        [ "$SCENARIO" != transport ] || exit 7
+        printf '{"tag_name":"v0.1.0"}' > "$out"
+        if [ "$SCENARIO" = source ]; then printf 404
+        elif [ "$SCENARIO" = api-error ]; then printf 500
+        else printf 200; fi ;;
+      */SHA256SUMS)
+        if [ "$SCENARIO" = checksum ]; then printf '%064d  coor-v0.1.0-x86_64-unknown-linux-gnu\\n' 0 > "$out"
+        else cp "$FIXTURE/checksum" "$out"; fi ;;
+      */coor-*) cp "$FIXTURE/binary" "$out" ;;
+      *) exit 8 ;;
+    esac ;;
+  git)
+    [ "$SCENARIO" = source ] || exit 9
+    for last do :; done
+    mkdir -p "$last/skill/coor"
+    printf 'source' > "$last/Cargo.toml" ;;
+  cargo)
+    printf 'build' > "$FIXTURE/built"
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = --target-dir ]; then target=$2; shift; fi
+      shift
+    done
+    mkdir -p "$target/release"
+    cp "$FIXTURE/binary" "$target/release/coor" ;;
+  uname) if [ "$1" = -s ]; then printf Linux; else printf x86_64; fi ;;
+  gh) [ "$SCENARIO" != attestation ] ;;
+esac
+`;
+
+for (const scenario of ["source", "release", "checksum", "attestation", "api-error", "transport"]) {
+  test(`installer: ${scenario}`, () => {
+    const folder = mkdtempSync(join(tmpdir(), "coor-install-"));
+    try {
+      const bin = join(folder, "bin");
+      mkdirSync(bin);
+      for (const tool of ["curl", "git", "cargo", "uname", "gh"]) {
+        writeFileSync(join(bin, tool), stub, { mode: 0o755 });
+      }
+      writeFileSync(join(folder, "binary"), binary);
+      writeFileSync(join(folder, "checksum"), `${checksum}  coor-v0.1.0-x86_64-unknown-linux-gnu\n`);
+      const destination = join(folder, "destination", "coor");
+      const result = spawnSync("sh", [installer, "latest", destination], {
+        env: { ...process.env, HOME: folder, PATH: `${bin}:${process.env.PATH}`, FIXTURE: folder, SCENARIO: scenario },
+        encoding: "utf8",
+      });
+      const success = scenario === "source" || scenario === "release";
+      assert.equal(result.status === 0, success, result.stderr);
+      assert.equal(existsSync(destination), success);
+      assert.equal(existsSync(join(folder, "built")), scenario === "source");
+      if (success) assert.equal(readFileSync(destination, "utf8"), binary);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+}
