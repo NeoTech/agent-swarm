@@ -1,7 +1,8 @@
 # 96: remove the GitHub App integration
 
-Status: accepted. The maintainer directed this change in issue #96 on
-2026-11-30.
+Status: accepted for the removal. The maintainer directed this change in
+issue #96 on 2026-11-30. The upgrade reset of old priorities and the
+recovery reminder event are proposed - wait for the maintainer.
 
 ## Choice
 
