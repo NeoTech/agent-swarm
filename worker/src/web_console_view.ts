@@ -53,6 +53,30 @@ function agedLease(lease) {
   node.append(liveLeaseLink(lease), text('span', ' · ' + age.text));
   return node;
 }
+function leaseExpiry(expires) {
+  const remaining = new Date(expires).getTime() - new Date(brokerTime).getTime();
+  if (expires === undefined || !Number.isFinite(remaining)) return {text: 'expiry unknown', tone: ''};
+  return {text: remaining <= 0 ? 'expired' : 'expires in ' + Math.ceil(remaining / 60000) + ' min',
+    tone: remaining < 120000 ? 'lease-age-red' : remaining < 300000 ? 'lease-age-yellow' : ''};
+}
+function recipients() {
+  const select = el('to');
+  if (!select || select.disabled) return;
+  const previous = select.value;
+  select.replaceChildren();
+  const add = (value, label) => { const option = text('option', label); option.value = value; select.append(option); };
+  add('', 'Select a recipient'); add('all', 'all (fleet)');
+  const groups = new Set(agents.flatMap(agent => agent.groups || []));
+  for (const message of messages) {
+    if (typeof message.to === 'string' && /^group:[a-z][a-z0-9-]{0,31}$/.test(message.to)) groups.add(message.to.slice(6));
+  }
+  for (const group of [...groups].sort()) add('group:' + group, 'group:' + group);
+  for (const agent of agents) add(agent.agent_id, display(agent.agent_id));
+  select.value = [...select.children].some(option => option.value === previous) ? previous : '';
+}
+function count(id, label, shown, total) {
+  el(id).textContent = label + ' (' + shown + (shown === total ? '' : ' of ' + total) + ')';
+}
 function messageBody(value) {
   const node = document.createElement('span');
   let offset = 0;
@@ -112,6 +136,8 @@ function render() {
     const result = typeof av === 'number' ? av - bv : av.localeCompare(bv);
     return direction * result || a.agent_id.localeCompare(b.agent_id);
   });
+  recipients();
+  count('fleet-heading', 'Fleet', filtered.length, agents.length);
   el('fleet').replaceChildren();
   for (const agent of filtered) {
     const row = document.createElement('tr');
@@ -129,20 +155,27 @@ function render() {
   }
   const expandedLeases = new Set(Array.from(el('leases').children).filter(node => node.open).map(node => node.dataset.key));
   el('leases').replaceChildren();
-  for (const lease of leases.filter(lease => matches(lease, query))) {
+  const filteredLeases = leases.filter(lease => matches(lease, query));
+  count('leases-heading', 'Leases', filteredLeases.length, leases.length);
+  for (const lease of filteredLeases) {
     const age = leaseAge(lease.taken_ms, brokerTime);
     const card = document.createElement('details'); card.className = age.tone ? 'card ' + age.tone : 'card';
     card.dataset.key = lease.key; card.open = expandedLeases.has(lease.key);
     const summary = document.createElement('summary');
     card.title = holder(lease);
     summary.append(liveLeaseLink(lease), text('span', ' · ' + display(holder(lease)) + ' · held ' + age.text));
+    const expiry = leaseExpiry(lease.expires_ms);
+    const expiryNode = text('span', ' · ' + expiry.text); expiryNode.className = expiry.tone;
+    summary.append(expiryNode);
     card.append(summary, text('p', 'Agent ID: ' + holder(lease)));
     if (lease.expires_ms !== undefined) card.append(text('span', ' · expires '), time(lease.expires_ms));
     el('leases').append(card);
   }
   const expanded = new Set(Array.from(el('messages').children).filter(node => node.open).map(node => node.dataset.seq));
   el('messages').replaceChildren();
-  for (const message of messages.filter(message => matches([message, display(message.from), display(message.to)], query))) {
+  const filteredMessages = messages.filter(message => matches([message, display(message.from), display(message.to)], query));
+  count('messages-heading', 'Recent messages', filteredMessages.length, messages.length);
+  for (const message of filteredMessages) {
     const card = document.createElement('details'); card.className = 'card';
     card.dataset.seq = String(message.seq); card.open = expanded.has(String(message.seq));
     const summary = document.createElement('summary');

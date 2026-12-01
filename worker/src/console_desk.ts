@@ -222,6 +222,7 @@ export class ConsoleDesk {
         }
         return {
           agent_id: agent,
+          groups: receipt.groups,
           ...this.aliases.fields(agent),
           role: row["role"],
           last_seen: new Date(Number(row["seen"])).toISOString(),

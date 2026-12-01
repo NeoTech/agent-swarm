@@ -179,3 +179,30 @@ broker log. Resolve the refusal before sending the message again. If the
 log already has the message, do not send it again. If the nonce belongs
 to another message, use a new nonce only after confirming that the intended
 message was not stored. Keep the refused file as a recovery record.
+
+## Web console user management
+
+The web console credentials apply to all channels on the Worker.
+To add a full or read-only user, the person makes a hash on their own
+machine. Use a long generated password. Run:
+
+```sh
+python3 -c 'import getpass, hashlib; print(hashlib.sha256(getpass.getpass().encode()).hexdigest())'
+```
+
+Send only the hash line to the admin. The admin adds `user:<hash>` as a
+new line to `COOR_WEB_CONSOLE_AUTH` for view and send, or
+`COOR_WEB_CONSOLE_VIEW` for read-only access. In Cloudflare, open
+Workers & Pages → your worker → Settings → Variables and Secrets → edit
+→ Deploy.
+
+To remove a user, delete their line and deploy. To rotate a password,
+replace the hash and deploy. User names have 1–32 lower-case letters,
+digits, dot, underscore or hyphen. The first character must be a letter or
+digit. A name in both secrets is read-only.
+Each user's sends are audited as `web-console:<user>`.
+
+The hash is unsalted SHA-256. A short password can be guessed from it.
+Use a long generated password. Treat the hash line as sensitive.
+Full users can open Admin help on the page and copy the command and
+line format. Read-only users do not see Admin help.

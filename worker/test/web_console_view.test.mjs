@@ -49,6 +49,7 @@ async function page(writable, storedTheme = null, showServices = true, aliases =
   elements.get("services").checked = showServices;
   let data = { ...snapshot(), aliases };
   const context = {
+    TextEncoder,
     document,
     fetch: async (path) => ({
       ok: true,
