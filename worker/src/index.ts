@@ -1,5 +1,6 @@
 // coor broker Worker entry: validates each request at the edge, then routes /v1/channels/<owner>/<repo>/... to one Durable Object for each channel; Cloudflare Workers and Durable Objects docs, NeoTech/agent-swarm#11 (Research 2/7).
 
+import { aliasRoute } from "./alias_routes.js";
 import { type AuthEnv, containsAdminSecret, readCredential } from "./auth.js";
 import { readJsonText } from "./body.js";
 import { httpMetricsStub, metricsAlias, recordHttp } from "./http_metrics.js";
@@ -187,7 +188,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     return errorResponse(403, "forbidden", "web console scope refuses this request");
   const caller =
     web === null
-      ? await readCredential(request, env, url.hostname, resource === "tokens" || loginConfig)
+      ? await readCredential(request, env, url.hostname, resource === "tokens" || resource === "aliases" || loginConfig)
       : { ok: true as const, value: web };
   if (!caller.ok) return refusalResponse(caller.refusal);
   const credential = caller.value;
@@ -213,6 +214,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     }
     return command(stub, "/login/config", credential, value);
   }
+  if (resource === "aliases" && parts.length === 3) return aliasRoute(request, stub, credential, env);
   if (resource === "health" && parts.length === 3) {
     return health(request, url, env, () => stub, credential);
   }

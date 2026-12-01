@@ -71,6 +71,9 @@ export interface Envelope {
   to: string;
   kind: MessageKind;
   body: string;
+  /** Current display metadata. It grants no access and is not part of the stored identity. */
+  from_display_name?: string;
+  to_display_name?: string;
   operator?: { github_id: number; login: string };
   nonce?: string;
   lease?: LeaseInfo;

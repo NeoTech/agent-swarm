@@ -18,6 +18,8 @@ struct Presence {
 #[derive(Deserialize, Serialize)]
 struct Stream {
     agent_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    display_name: Option<String>,
     role: String,
     connected_at: Option<String>,
     last_seen: Option<String>,
@@ -26,8 +28,16 @@ struct Stream {
 }
 
 impl Stream {
+    fn label(&self) -> String {
+        self.display_name
+            .as_ref()
+            .map(|name| format!("{name} [{}]", self.agent_id))
+            .unwrap_or_else(|| self.agent_id.clone())
+    }
     fn valid(&self) -> bool {
-        message::is_agent_id(&self.agent_id)
+        self.display_name.as_ref().is_none_or(|name| {
+            !name.is_empty() && name.len() <= 512 && !name.chars().any(char::is_control)
+        }) && message::is_agent_id(&self.agent_id)
             && matches!(
                 self.role.as_str(),
                 "reader"
@@ -102,7 +112,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
 fn table(streams: &[Stream]) -> Result<String, CoorError> {
     let width = streams
         .iter()
-        .map(|stream| stream.agent_id.len())
+        .map(|stream| stream.label().chars().count())
         .fold("AGENT".len(), usize::max);
     let mut text = format!(
         "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {}\n",
@@ -117,7 +127,7 @@ fn table(streams: &[Stream]) -> Result<String, CoorError> {
         writeln!(
             text,
             "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {status}",
-            stream.agent_id,
+            stream.label(),
             stream.role,
             stream.connected_at.as_deref().unwrap_or("-"),
             stream.last_seen.as_deref().unwrap_or("-"),

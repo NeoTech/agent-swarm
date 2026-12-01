@@ -1028,3 +1028,39 @@ the [console wire contract](console.md#wire-contract). Existing v1 readers
 ignore the optional `operator` and `inbox_after` fields. The broker sets the
 operator identity. A client cannot supply it. Inbox acknowledgment follows
 output and never advances beyond the delivered position.
+
+## 22. Agent display names
+
+An alias is a display name in one channel. It does not change an agent ID,
+a token role, a message address or a lease holder. Use the real ID for each
+operation.
+
+`GET /v1/channels/<owner>/<repo>/aliases` returns
+`{"aliases":[{"agent_id":"gh-123","name":"Pilot"}]}`. Only an `admin`, a
+`channel-admin` or the admin secret can use this route.
+
+`POST` to the same route sets an alias. The body is
+`{"agent_id":"gh-123","name":"Pilot"}`. Set `name` to `null` to remove it.
+The request has exactly these two fields. A name has 1 to 80 UTF-16 code
+units. It has no leading or trailing space, control character, invalid
+Unicode or known token form. The broker also refuses configured secrets.
+Each channel permits 512 aliases. The broker stores the alias and its audit
+entry in one transaction. Audit entries use `alias_set` and `alias_remove`.
+The target is the real agent ID. The `why` field holds the new display name
+for a set operation.
+
+An exact alias has priority. Otherwise, an alias for the part before the
+first dot covers a session. For example, `gh-123.session-1` displays as
+`Pilot (session-1)` when `gh-123` has the alias `Pilot`.
+
+Presence rows and console agent rows include optional `display_name`.
+Console snapshots also include the `aliases` list. Replay, inbox, WebSocket
+backlog and live message feeds include optional `from_display_name` and
+`to_display_name`. The broker resolves these fields when it serves the
+message. It does not change the stored message or its sequence number.
+Clients must keep `from` and `to` for routing. Feed consumers can use the
+optional fields for display and fall back to the real ID.
+
+The web fleet and `coor console` hide `reader` and `admin` agents by default.
+The web console has a Show services control. Press `s` in `coor console` to
+show or hide services. This filter does not restrict channel access.

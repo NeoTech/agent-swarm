@@ -1,4 +1,5 @@
 // WebSocket backlog delivery from docs/protocol.md and RFC 6455; Cloudflare WebSocket Hibernation API.
+import type { Aliases } from "./aliases.js";
 import type { SocketState } from "./commands.js";
 import type { MessageLog } from "./log.js";
 import { MAX_STREAM_BACKLOG, MAX_REPLAY_LIMIT, PROTOCOL_VERSION, type Refusal } from "./protocol.js";
@@ -11,6 +12,7 @@ export function subscribe(
   after: number,
   sendFrame: (ws: WebSocket, frame: string) => void,
   sendRefusal: (ws: WebSocket, refusal: Refusal) => void,
+  aliases?: Aliases,
 ): void {
   // A second backlog on a live socket would repeat frames for this reader.
   if (state.subscribed) {
@@ -55,7 +57,7 @@ export function subscribe(
   for (;;) {
     const page = log.replay(cursor, MAX_REPLAY_LIMIT, now).messages;
     for (const message of page) {
-      sendFrame(ws, JSON.stringify(message));
+      sendFrame(ws, JSON.stringify(aliases?.message(message) ?? message));
       cursor = message.seq;
     }
     if (page.length < MAX_REPLAY_LIMIT) break;
