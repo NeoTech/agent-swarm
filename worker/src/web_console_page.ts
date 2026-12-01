@@ -5,6 +5,7 @@ import { webConsoleGithub } from "./web_console_github.js";
 import { webConsoleHelp, webConsoleHelpScript } from "./web_console_help.js";
 import { webConsoleLeases } from "./web_console_leases.js";
 import { webConsoleMobile } from "./web_console_mobile.js";
+import { webConsoleProfiles } from "./web_console_profiles.js";
 import { webConsoleSend, webConsoleSendPanel } from "./web_console_send.js";
 import { webConsoleVersions } from "./web_console_versions.js";
 import { webConsoleView } from "./web_console_view.js";
@@ -47,7 +48,17 @@ ${writable ? webConsoleHelp : ""}
 <a id="reset-view" href="#">Reset view</a>
 </div></details>
 <details><summary>Role help</summary>${consoleHelp.map((line) => `<p>${line}</p>`).join("")}</details>
-<h2 id="fleet-heading">Fleet (0)</h2><label class="mobile-sort">Sort by <select id="mobile-sort">${[
+<h2 id="fleet-heading">Fleet (0)</h2>
+${writable ? '<div id="owner-filters" class="filters" aria-label="Filter by owner"></div>' : ""}
+<section id="agent-help-panel" class="card" hidden aria-label="Agent help">
+<p>${writable ? "Use the CLI for these steps." : "An admin does these steps with the CLI."} Web logins cannot change tokens or names.</p>
+<p>Change a display name with alias set. Use alias remove to remove the name. Hover over a name to see the agent ID.</p>
+<p>Remove an agent: revoke its token (admin). It leaves the list after its last activity ages out. Ask the owner first for another person's agent.</p>
+<p>Last seen: the last authenticated action of the agent (lease, message, stream).</p>
+<div id="agent-help-commands"></div>
+<a href="https://github.com/NeoTech/agent-swarm/blob/main/docs/operator-runbook.md" target="_blank" rel="noopener noreferrer">Operator runbook</a>
+</section>
+${writable ? '<section id="agent-card" class="card" aria-label="Agent profile" hidden></section>' : ""}<label class="mobile-sort">Sort by <select id="mobile-sort">${[
     ["agent", "Agent"],
     ["role", "Role"],
     ["last_seen", "Last seen"],
@@ -61,15 +72,17 @@ ${writable ? webConsoleHelp : ""}
     )
     .join(
       "",
-    )}</select></label><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button></th><th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th><th>Version</th></tr></thead><tbody id="fleet"></tbody></table></div>
+    )}</select></label><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? "<th>Owner</th>" : ""}<th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th><th>Version</th></tr></thead><tbody id="fleet"></tbody></table></div>
 <h2 id="leases-heading">Leases (0)</h2><div id="leases"></div>
 <h2 id="messages-heading">Recent messages (0)</h2><div id="messages"></div>
 ${writable ? webConsoleSendPanel : "<p>Read-only access.</p>"}
 <script>
 'use strict';
+const fullDetails = ${writable};
 ${webConsoleGithub}
 ${webConsoleVersions}
 ${webConsoleView}
+${webConsoleProfiles}
 ${webConsoleCommands}
 ${writable ? webConsoleHelpScript : ""}
 let base = '', after = 0, pending = null, busy = false;
@@ -86,7 +99,7 @@ async function refresh() {
     latestRelease = snapshot.broker?.latest_release || snapshot.broker?.version || null;
     agents = snapshot.agents; leases = snapshot.leases; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
     messages = messages.concat(snapshot.messages).slice(-1000);
-    render();
+    render(); refreshProfile();
     if (snapshot.messages.length) after = snapshot.messages.at(-1).seq;
     el('updated').textContent = new Date().toISOString();
     el('status').textContent = snapshot.gap ? 'Updated. Some older messages expired.' : 'Updated.';
@@ -101,7 +114,8 @@ function openChannel() {
   if (!channel) {
     el('status').textContent = 'Use owner/repo for the channel.'; return;
   }
-  repository = channel.join('/'); agents = []; leases = []; aliases = []; brokerTime = null; latestRelease = null;
+  repository = channel.join('/'); agents = []; leases = []; aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
+  hideProfile();
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
   render(); el('updated').textContent = 'Never';
   try { localStorage.setItem('coor.console.channel', name); } catch { /* Storage can be disabled. */ }

@@ -25,6 +25,7 @@ A channel-admin manages agent tokens in its own channel.
                     of a different agent) or admin (and the tokens of the
                     channel), or channel-admin (token routes only). Give the
                     lowest role that the work needs.
+  --owner <login>   profile owner (GitHub login); issue only
   --reason <text>   why you issue or revoke; the audit line of the broker
                     log has it
   --ttl-days <n>    the token expires after n days (default 90, at most 365)
@@ -64,6 +65,7 @@ pub enum TokenAction {
         agent: String,
         /// `None`: the broker gives the role with the least permission, `reader`.
         role: Option<String>,
+        owner: Option<String>,
         out: String,
         ttl_days: Option<u64>,
         /// The limits that the admin set: the wire name and the value.
@@ -121,6 +123,7 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
     let mut plain: Vec<String> = Vec::new();
     let (mut role, mut out, mut agent, mut confirm, mut reason) = (None, None, None, None, None);
     let mut ttl_days: Option<u64> = None;
+    let mut owner = None;
     let mut limits: Vec<(&'static str, u64)> = Vec::new();
     let (mut all, mut help) = (false, false);
     let mut reader = Words::new(words);
@@ -141,6 +144,13 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
         };
         match name.as_str() {
             "help" => help = true,
+            "owner" => {
+                let value = reader.value(&name, inline)?;
+                if !crate::profile::valid_owner(&value) {
+                    return Err(usage("invalid owner login"));
+                }
+                owner = Some(value);
+            }
             "role" => role = Some(reader.value(&name, inline)?),
             "out" => out = Some(reader.value(&name, inline)?),
             "agent" => agent = Some(reader.value(&name, inline)?),
@@ -184,7 +194,11 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
             one_line(&verb).chars().take(40).collect::<String>()
         )));
     }
-    let issue_only = role.is_some() || out.is_some() || ttl_days.is_some() || !limits.is_empty();
+    let issue_only = owner.is_some()
+        || role.is_some()
+        || out.is_some()
+        || ttl_days.is_some()
+        || !limits.is_empty();
     let revoke_only = agent.is_some() || all || confirm.is_some();
     let no_reason = verb != "issue" && verb != "revoke" && reason.is_some();
     if (verb != "issue" && issue_only) || (verb != "revoke" && revoke_only) || no_reason {
@@ -217,6 +231,7 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
             done(TokenAction::Issue {
                 agent,
                 role,
+                owner,
                 out,
                 ttl_days,
                 limits,

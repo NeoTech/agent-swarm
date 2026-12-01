@@ -45,6 +45,7 @@ test("three leases use separate four-part rows with bounded chips and full hover
         assert.match(row.children[3].textContent, /⏳/);
       }
     }
-    assert.equal(ui.el("fleet").children[0].children[3].children.length, 3);
+    // The full login adds an Owner column, and the Version cell follows the lease cell.
+    assert.equal(ui.el("fleet").children[0].children.at(-2).children.length, 3);
   }
 });

@@ -23,6 +23,7 @@ fn issue_options() {
         TokenAction::Issue {
             agent: "m5-worker-2".into(),
             role: Some("worker".into()),
+            owner: None,
             out: "/x/cred".into(),
             ttl_days: None,
             limits: vec![]
@@ -43,6 +44,7 @@ fn issue_options() {
         TokenAction::Issue {
             agent: "fork-agent".into(),
             role: None,
+            owner: None,
             out: "f".into(),
             ttl_days: None,
             limits: vec![]

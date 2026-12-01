@@ -1,4 +1,5 @@
 // Console snapshots and inbox receipts from Cloudflare Durable Objects SQLite docs; protocol in docs/console.md.
+import { Profiles } from "./profiles.js";
 import { ClientVersions } from "./client_versions.js";
 import { Aliases } from "./aliases.js";
 import type { LogStorage, MessageLog } from "./log.js";
@@ -9,10 +10,14 @@ import { RETENTION_MS, errorResponse } from "./protocol.js";
 import { record } from "./github_login.js";
 import { socketState } from "./commands.js";
 const isGroupName = (value: string): boolean => /^[a-z][a-z0-9-]{0,31}$/.test(value);
+/** The activity event of a lease route; a heartbeat updates Last seen only (docs/console.md). */
+export const leaseEvent = (path: string): string | undefined =>
+  path === "/lease/heartbeat" ? undefined : path.slice(1);
 
 export class ConsoleDesk {
   readonly versions: ClientVersions;
   private readonly aliases: Aliases;
+  private profiles?: Profiles;
   constructor(
     private readonly storage: LogStorage,
     private readonly log: MessageLog,
@@ -177,7 +182,14 @@ export class ConsoleDesk {
     });
   }
 
-  response(after: number, sockets: WebSocket[], now: number, metrics: Metrics, workflow: WorkflowDesk): Response {
+  response(
+    after: number,
+    sockets: WebSocket[],
+    now: number,
+    metrics: Metrics,
+    workflow: WorkflowDesk,
+    fullDetails = true,
+  ): Response {
     const streams = sockets.flatMap((ws) => {
       const s = socketState(ws);
       return ws.readyState === WebSocket.OPEN && s !== null && (s.expires === null || s.expires > now)
@@ -186,7 +198,7 @@ export class ConsoleDesk {
     });
     return Response.json(
       {
-        ...this.snapshot(after, sockets, now),
+        ...this.snapshot(after, sockets, now, fullDetails),
         queue: workflow.snapshot(),
         metrics: { ...metrics.snapshot(now), gauges: metrics.gauges(streams, now, workflow) },
       },
@@ -194,8 +206,9 @@ export class ConsoleDesk {
     );
   }
 
-  snapshot(after: number, sockets: WebSocket[], now: number): object {
+  snapshot(after: number, sockets: WebSocket[], now: number, fullDetails = true): object {
     const sql = this.storage.sql;
+    const profiles = fullDetails ? (this.profiles ??= new Profiles(this.storage)) : null;
     this.log.purge(now);
     this.purge(now);
     const open = sockets
@@ -227,7 +240,11 @@ export class ConsoleDesk {
           );
           if (unread > 100) break;
         }
+        // Profile groups (#119) are private labels; `groups` holds the inbox groups that delivery uses (#120).
+        const { groups: profileGroups, ...profile } = (profiles?.detail(agent, now) ?? {}) as Record<string, unknown>;
         return {
+          ...profile,
+          ...(profiles ? { profile_groups: profileGroups } : {}),
           agent_id: agent,
           client_version: this.versions.get(agent),
           groups: receipt.groups,

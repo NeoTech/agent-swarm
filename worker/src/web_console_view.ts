@@ -3,7 +3,7 @@ export const webConsoleView = String.raw`
 const el = id => document.getElementById(id);
 const LEASE_YELLOW_MS = 2 * 60 * 60 * 1000;
 const LEASE_RED_MS = 4 * 60 * 60 * 1000;
-let agents = [], leases = [], messages = [], aliases = [], repository = '', role = 'all', sort = 'agent', direction = 1, brokerTime = null;
+let agents = [], leases = [], messages = [], aliases = [], repository = '', role = 'all', sort = 'agent', direction = 1, brokerTime = null, selectedOwner = '';
 const roles = ['all', 'worker', 'reader', 'admin', 'console', 'sender', 'coordinator', 'channel-admin'];
 const services = ['reader', 'admin'];
 const sorts = ['agent', 'role', 'last_seen', 'leases'];
@@ -132,26 +132,30 @@ function render() {
   const query = el('search').value.trim().toLowerCase(), agentQuery = el('agent-filter').value.trim().toLowerCase();
   const shown = agent => role === 'all' ? el('services').checked || !services.includes(agent.role) : agent.role === role;
   const named = agent => (agent.agent_id + '\n' + display(agent.agent_id)).toLowerCase().includes(agentQuery);
-  const filtered = agents.filter(agent => shown(agent) && (!outdated || versionState(agent.client_version).old) && named(agent) && matches([agent, display(agent.agent_id), held(agent)], query));
+  const filtered = agents.filter(agent => (!selectedOwner || agent.owner === selectedOwner) && shown(agent) && (!outdated || versionState(agent.client_version).old) && named(agent) && matches([agent, display(agent.agent_id), held(agent)], query));
   const sortValue = agent => sort === 'leases' ? held(agent).length : sort === 'last_seen' ? Date.parse(agent.last_seen) || 0 : sort === 'role' ? agent.role : display(agent.agent_id);
   filtered.sort((a, b) => {
     const av = sortValue(a), bv = sortValue(b);
     const result = typeof av === 'number' ? av - bv : av.localeCompare(bv);
     return direction * result || a.agent_id.localeCompare(b.agent_id);
   });
+  renderOwners();
   recipients();
   count('fleet-heading', 'Fleet', filtered.length, agents.length);
   el('fleet').replaceChildren();
   for (const agent of filtered) {
     const row = document.createElement('tr');
     row.title = agent.agent_id;
-    row.onclick = () => { el('status').textContent = display(agent.agent_id) + ' | Agent ID: ' + agent.agent_id + ' | Role: ' + agent.role; };
-    row.append(text('td', display(agent.agent_id)), text('td', agent.role));
+    row.onclick = () => { el('status').textContent = display(agent.agent_id) + ' | Agent ID: ' + agent.agent_id + ' | Role: ' + agent.role; profileCard(agent); };
+    if (fullDetails) { row.onmouseenter = () => profileCard(agent); row.onfocus = () => profileCard(agent); }
+    row.append(text('td', display(agent.agent_id)));
+    if (fullDetails) row.append(text('td', agent.owner || 'Unknown'));
+    row.append(text('td', agent.role));
     const seen = document.createElement('td'); seen.append(time(agent.last_seen)); row.append(seen);
     const cell = document.createElement('td');
     for (const lease of held(agent)) cell.append(agedLease(lease));
     row.append(cell, versionCell(agent));
-    ['Agent', 'Role', 'Last seen', 'Live leases', 'Version'].forEach((label, index) => row.children[index].setAttribute('data-label', label));
+    (fullDetails ? ['Agent', 'Owner', 'Role', 'Last seen', 'Live leases', 'Version'] : ['Agent', 'Role', 'Last seen', 'Live leases', 'Version']).forEach((label, index) => row.children[index].setAttribute('data-label', label));
     row.tabIndex = 0;
     row.onkeydown = event => { if (event.target === row && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); row.onclick(); } };
     el('fleet').append(row);
@@ -220,7 +224,7 @@ for (const value of roles) el('role-' + value).onclick = () => { role = value; u
 el('outdated').onclick = () => { outdated = !outdated; update(); };
 el('search').oninput = update; el('agent-filter').oninput = update; el('services').onchange = update;
 el('clear-search').onclick = () => { el('search').value = ''; update(); el('search').focus(); };
-el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; outdated = false; update(); };
+el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; outdated = false; selectedOwner = ''; update(); };
 function applyTheme(value) {
   const theme = ['light', 'dark'].includes(value) ? value : 'auto';
   el('theme').value = theme;
@@ -236,7 +240,8 @@ el('reset-view').onclick = event => {
   if (busy || pending) { el('status').textContent = 'Wait for the request or retry the pending message before reset.'; return; }
   try { for (const key of ['coor.console.view', 'coor.console.channel', 'theme']) localStorage.removeItem(key); } catch { /* Reset the current view even without storage. */ }
   applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
-  role = 'all'; outdated = false; latestRelease = null; sort = 'agent'; direction = 1;
+  role = 'all'; outdated = false; latestRelease = null; sort = 'agent'; direction = 1; selectedOwner = '';
+  hideProfile();
   base = ''; after = 0; repository = ''; agents = []; leases = []; aliases = []; messages = []; brokerTime = null;
   el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; el('updated').textContent = 'Never';
   el('status').textContent = 'Select a channel.'; render();

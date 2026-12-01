@@ -233,3 +233,91 @@ test("malformed repository keys stay text and Clear resets all filters", async (
   assert.equal(view.el("role-all").getAttribute("aria-pressed"), "true");
   assert.equal(view.el("fleet").children.length, 3);
 });
+
+test("full login has owner chips and safe profile cards; viewers have CLI help only", async () => {
+  const view = await page(true);
+  const data = snapshot();
+  Object.assign(data.agents[0], {
+    owner: "ExampleUser",
+    contact: "<img src=x onerror=alert(1)>",
+    purpose: "Build checks",
+    profile_groups: ["fleet"],
+    tokens: [
+      {
+        token_id: "public-id",
+        role: "worker",
+        issued_at: "2026-11-30T12:00:00Z",
+        issued_by: "admin",
+        expires_at: "2026-12-30T12:00:00Z",
+        state: "live",
+      },
+    ],
+    live_leases: [{ key: "issue:119", age_ms: 120000 }],
+    events: [{ event: "message", ts: Date.parse("2026-11-30T12:00:00Z") }],
+  });
+  view.setData(data);
+  await runInNewContext("refresh()", view.context);
+  const chips = view.el("owner-filters").children;
+  chips.find((chip) => chip.textContent === "ExampleUser").onclick();
+  assert.deepEqual(agents(view), ["z-worker"]);
+  const row = view.el("fleet").children[0];
+  assert.equal(row.children[1].textContent, "ExampleUser");
+  row.onclick();
+  const card = view.el("agent-card");
+  for (const text of [
+    "ExampleUser",
+    "Build checks",
+    "profile groups: fleet",
+    "public-id",
+    "issued_at",
+    "issued_by",
+    "expires_at",
+    "Last activity",
+    "age 2 min",
+    "message",
+    "<img src=x onerror=alert(1)>",
+  ])
+    assert.ok(card.textContent.includes(text), text);
+  assert.ok(!descendants(card).some((node) => node.tagName === "IMG"));
+  assert.equal(card.hidden, false);
+  // The 5 s poll keeps an open card and shows the fresh profile data.
+  data.agents[0].purpose = "Release checks";
+  view.setData(data);
+  await runInNewContext("refresh()", view.context);
+  assert.equal(card.hidden, false);
+  assert.ok(card.textContent.includes("Release checks"));
+  data.agents.splice(0, 1);
+  view.setData(data);
+  await runInNewContext("refresh()", view.context);
+  assert.equal(card.hidden, true);
+  data.agents.unshift({ agent_id: "z-worker", role: "worker" });
+  view.setData(data);
+  await runInNewContext("refresh()", view.context);
+  assert.equal(card.hidden, true);
+  view.el("clear-filters").onclick();
+  assert.equal(view.el("fleet").children.length, 3);
+  for (const writable of [false, true]) {
+    const ui = await page(writable);
+    ui.el("agent-help-panel").hidden = true;
+    ui.el("agent-help").onclick();
+    assert.equal(ui.el("agent-help-panel").hidden, false);
+    assert.equal(ui.el("agent-help").getAttribute("aria-expanded"), "true");
+    const commands = ui.el("agent-help-commands").children;
+    assert.equal(commands.length, 3);
+    const copied = [];
+    ui.context.navigator = { clipboard: { writeText: async (text) => copied.push(text) } };
+    for (const command of commands) {
+      command.children.at(-1).onclick();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(copied.at(-1), command.children[0].textContent);
+    }
+    assert.match(ui.html, /Operator runbook/);
+    // The agent help panel links the daily operator runbook (#114), not the outage runbook.
+    assert.match(ui.html, /docs\/operator-runbook\.md" target="_blank" rel="noopener noreferrer">Operator runbook</);
+    assert.match(ui.html, /Ask the owner first/);
+    if (!writable) {
+      assert.match(ui.html, /An admin does these steps/);
+      assert.doesNotMatch(ui.html, /id="agent-card"|id="owner-filters"/);
+    }
+  }
+});

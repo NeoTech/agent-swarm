@@ -1126,3 +1126,11 @@ optional fields for display and fall back to the real ID.
 The web fleet and `coor console` hide `reader` and `admin` agents by default.
 The web console has a Show services control. Press `s` in `coor console` to
 show or hide services. This filter does not restrict channel access.
+
+## 22. Agent profiles
+
+Profile metadata and its CLI commands are in the
+[console profile contract](console.md#profile-wire-contract). The full web
+console response includes the profile details. The viewer response omits
+them at the broker boundary. Profile groups do not change message delivery
+or permissions. Profile changes use `profile_set` audit records.

@@ -90,7 +90,7 @@ export function sendChannel(
     }
     return stored;
   });
-  desk.seen(caller.agent, caller.role, now);
+  desk.seen(caller.agent, caller.role, now, result.created ? "message" : undefined);
   if (result.created) {
     gate.sent(caller, now);
     broadcast(result.message, now);
