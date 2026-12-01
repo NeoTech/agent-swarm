@@ -69,7 +69,15 @@ test("presence counts open streams by agent and follows heartbeats, closes and r
     ["agent-two", "sender", 1],
   ]);
   for (const row of before) {
-    assert.deepEqual(Object.keys(row).sort(), ["agent_id", "connected_at", "last_seen", "role", "stale", "streams"]);
+    assert.deepEqual(Object.keys(row).sort(), [
+      "agent_id",
+      "client_version",
+      "connected_at",
+      "last_seen",
+      "role",
+      "stale",
+      "streams",
+    ]);
     assert.equal(row.connected_at, new Date(row.connected_at).toISOString());
     assert.equal(row.stale, false);
   }
