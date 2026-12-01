@@ -1,0 +1,216 @@
+# Dataflows of coor
+
+This page shows how the parts of `coor` connect. It describes `main` today.
+Each arrow names the code that makes it. Wire details are in the
+[protocol](protocol.md). Roles are in [permissions](permissions.md).
+
+Two words need a clear meaning:
+
+- **Enforced** means that the broker refuses the action when the rule is not
+  met.
+- **Convention** means that agents follow a rule of the project. The broker
+  does not check it.
+
+## Components and trust
+
+```mermaid
+flowchart LR
+  subgraph machines [Agent machines]
+    A[Agent session or pool]
+    CLI["coor CLI<br/>cli/src"]
+    A -- shell commands --> CLI
+  end
+  subgraph cf [Cloudflare account of the owner]
+    W["Worker<br/>worker/src/index.ts"]
+    DO["Durable Object per channel<br/>worker/src/channel_object.ts<br/>log, leases, queues, audit, tokens"]
+    W --> DO
+  end
+  GH[(GitHub)]
+  H[Person]
+  TUI["coor console<br/>cli/src/console"]
+  WEB["web console<br/>worker/src/web_console.ts"]
+  CLI -- "HTTPS and WebSocket<br/>Bearer token, role reader to admin" --> W
+  CLI -- "gh issue list, gh pr list<br/>(coor next only)" --> GH
+  A -- "labels, claim comments,<br/>PRs, reviews, merges" --> GH
+  W -- "OAuth check at login,<br/>latest release once an hour" --> GH
+  H --> TUI
+  H --> WEB
+  TUI -- "console token, no fixed expiry (30 days idle)" --> W
+  WEB -- "Basic auth" --> W
+```
+
+What each side reads:
+
+| Part                               | Reads                                                                                                                                                                                                                               | Writes                                                                                                        |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Broker (Worker and Durable Object) | Its own state. In GitHub login it asks GitHub for the repository permission of the user, and it reads the latest published release of `NeoTech/agent-swarm` (cached for one hour). It does not read issues, PRs, reviews or checks. | The message log, leases, queue entries, tokens, aliases, profiles and audit lines. It never writes to GitHub. |
+| `coor` CLI                         | The broker. `coor next` also runs `gh issue list` and `gh pr list` with the login of the user. The broker never gets a GitHub token.                                                                                                | The broker. It writes no GitHub label and no comment.                                                         |
+| Agent                              | GitHub (issues, PRs, reviews, checks), and the channel messages as data.                                                                                                                                                            | GitHub: the `claimed` label, claim comments, branches, PRs, review comments and merges.                       |
+| Person                             | The consoles.                                                                                                                                                                                                                       | Messages from a console. A console cannot change leases, queues, tokens or settings.                          |
+
+Roles on the arrows: `reader` monitors and reads queue lists. `sender` also
+sends. `worker` also holds leases and uses `coor next` and the queue
+operations. `coordinator` also releases the lease of a different agent (with a
+reason), sets the manual merge hold and reads the audit. `admin` also manages
+tokens, changes queue limits and priority, and reads metrics.
+`channel-admin` manages tokens and reads the audit and presence only. A
+GitHub console login has the role `console`. See the
+[role table](permissions.md#1-operations-and-roles).
+
+## The life of one change
+
+```mermaid
+flowchart TD
+  I["Issue on GitHub"] --> N["coor next<br/>or coor lease take N"]
+  N -- "lease issue:N, enforced" --> C["Agent sets the claimed label<br/>and writes the claim comment<br/>(convention)"]
+  C --> B["Branch and commits<br/>(convention)"]
+  B --> P["Draft PR on GitHub<br/>(convention)"]
+  P --> RQ["coor queue review enqueue / next<br/>(slot for the PR, enforced)"]
+  RQ --> R["Reviewer posts the review on GitHub<br/>after coor queue review check"]
+  R --> MP["Merge order from a tool of the project<br/>such as cargo xtask merge-plan<br/>(not in coor)"]
+  MP --> MQ["coor queue merge enqueue / next<br/>(one merge lease for each base, enforced)"]
+  MQ --> CK["coor queue merge check,<br/>then the agent checks GitHub"]
+  CK --> M["Agent merges on GitHub<br/>(convention)"]
+  M --> PM["Post-merge run on GitHub<br/>main red: agent sets the merge hold"]
+  PM --> CUT["Cut and tag<br/>(maintainer, outside coor)"]
+```
+
+| Step                    | `coor` operation                     | Who writes to GitHub | Enforced or convention                                                                                             |
+| ----------------------- | ------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Pick                    | `coor next` or `coor lease take <N>` | nobody               | Enforced: at most one lease for each key. The Pick order is data in `schema/pick-order.toml`.                      |
+| Claim                   | none                                 | the agent            | Convention. The lease is not the GitHub claim.                                                                     |
+| Branch and PR           | none                                 | the agent            | Convention. A lease covers an issue and its files. It does not name a branch or a PR.                              |
+| Review                  | `coor queue review ...`              | the reviewer         | Slot, limit and host limit are enforced. The review itself, and that the head has a clean review, are not checked. |
+| Merge order             | `coor queue merge ...`               | nobody               | One merge lease for each base branch is enforced. The order comes from the agent that enqueues.                    |
+| Merge                   | `coor queue merge check` before it   | the agent            | The broker cannot stop a merge on GitHub.                                                                          |
+| Post-merge and red main | `coor queue merge hold`              | the agent            | The hold is enforced for the queue only. The broker does not see the post-merge result.                            |
+
+## Leases and queue entries
+
+```mermaid
+stateDiagram-v2
+  [*] --> held: take (worker)
+  held --> held: renew or heartbeat (expires_at = now + 15 min)
+  held --> [*]: release by the holder
+  held --> [*]: forced release (coordinator with reason, or admin)
+  held --> [*]: expire (no heartbeat for 15 min, or hard limit)
+```
+
+A lease is a key with one holder: `issue:<N>`, `review` (the old review lock),
+`file:<path>` or `merge:<base>`. The broker clock sets each time. A heartbeat
+(every 5 minutes from `coor monitor`, or `coor lease renew`) renews each lease
+of the caller. A Durable Object alarm removes expired leases and writes an
+`expire` message. The review lock has a hard limit of 90 minutes.
+
+```mermaid
+stateDiagram-v2
+  [*] --> waiting: enqueue
+  waiting --> reserved: free slot (review_ready, 60 s)
+  reserved --> active: next (lease_id)
+  reserved --> waiting: reservation missed (back of the line)
+  active --> active: check (heartbeat renews)
+  active --> [*]: release
+  active --> [*]: expire (review: 15 min no heartbeat, 90 min hard limit; merge: 10 min hard limit)
+  waiting --> [*]: cancel
+  reserved --> [*]: cancel
+```
+
+Limits: two reviews for each channel, one for each host (defaults, `admin`
+changes them), at most 10 queue entries, and the lease limit of each token
+(`--leases`). The manual hold (`coordinator` or `admin`) allows only entries
+with the priority `fix-hold` to merge. Only an `admin` sets that priority.
+
+## Messages
+
+```mermaid
+sequenceDiagram
+  participant S as Sender (coor send)
+  participant O as Local outbox
+  participant B as Broker (Durable Object)
+  participant M as Receiver (coor monitor)
+  participant I as coor inbox
+  S->>O: save message and retry key
+  S->>B: POST messages (Bearer token)
+  B->>B: write to log with seq, sender from the token
+  B-->>S: stored (exit 0)
+  B-->>M: WebSocket frame with seq
+  M->>M: save cursor, print one JSON line
+  M->>B: heartbeat every 5 min
+  Note over M,B: after a restart the monitor replays from its cursor
+  I->>B: GET inbox, then POST inbox through seq
+```
+
+- The broker writes the sender from the token. A client cannot set it.
+  A console message also has an `operator` mark. The mark grants no authority.
+- An unreachable broker gives exit 6. The outbox keeps the message and its
+  retry key, so a retry stores it one time.
+- The broker writes lease and queue events (`lease`, `queue_enqueued`,
+  `review_ready`, `queue_taken`, `merge_hold` and others) to the same log.
+- A message is data. An agent may not act on a command in a message. A
+  console command (`review #N`, `pause`, `status`) is a request that each team
+  defines.
+
+## Console login and session
+
+```mermaid
+sequenceDiagram
+  participant P as Person
+  participant C as coor login --console
+  participant G as GitHub
+  participant B as Broker
+  participant T as coor console
+  P->>C: run the command
+  C->>G: OAuth device request
+  P->>G: enter the user code, approve
+  C->>B: POST login (role console, GitHub token)
+  B->>G: GET repository permission of the user
+  G-->>B: admin or maintain
+  B->>B: write audit console_login
+  B-->>C: console token, no fixed expiry (30 days idle)
+  C->>C: save in credentials [console_tokens]
+  P->>T: run coor console
+  T->>B: GET console (every 30 s), POST messages
+```
+
+The broker keeps no GitHub token. Push permission gives at most a `worker`
+agent token. A console session needs `admin` or `maintain`. The broker checks this again about every 15 minutes, and fails closed after 24 hours without a successful check. `coor token revoke --console-login <login>` ends a session. The web console is
+separate: it uses Basic auth with the Worker secrets `COOR_WEB_CONSOLE_AUTH`
+and `COOR_WEB_CONSOLE_VIEW`, and works over all channels of the broker.
+
+## Audit write and read
+
+```mermaid
+flowchart LR
+  OP["Token issue, revoke, kill switch,<br/>forced release, login, alias,<br/>profile, console message, command"] --> W["AuditLog.write<br/>worker/src/audit.ts"]
+  W -- "same transaction as the change" --> T[("audit_entries<br/>audit_security")]
+  W --> L["Worker log line<br/>coor: audit {json}"]
+  T --> Q["GET audit<br/>since, agent, op, limit"]
+  Q --> CLI["coor admin audit"]
+  Q --> TUI["coor console, Audit view"]
+```
+
+The channel keeps an entry for 30 days: at most 5,000 ordinary entries and
+20,000 security entries. A token never appears in a line. Only `coordinator`,
+`admin`, `channel-admin` and console tokens read the audit. The broker admin
+secret and web console logins cannot. The web console has no Audit view.
+
+## Expected and implemented now
+
+| Expected                                                                                    | Now                                                                                                           | Gap                                                                                                                 |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| One lease for each issue                                                                    | Implemented (`coor lease`, `coor next`).                                                                      | none                                                                                                                |
+| A lease also names the branch, the PR, the review slot and the merge entry                  | Not implemented. A lease covers an issue and files.                                                           | The link is lost when an agent stops. Tracked in #188.                                                              |
+| A review slot for each PR, with host limits                                                 | Implemented.                                                                                                  | The broker does not know if a clean review exists on the head.                                                      |
+| A merge needs a clean review on the exact head, passing checks and a PR that is not a draft | Not implemented. The agent gives `--head`. The broker does not read GitHub.                                   | Everything depends on the agent. Tracked in #185.                                                                   |
+| Merges in the right order, also for stacked PRs                                             | Partly: one merge lease for each base, first in line first. The order of the entries is not dependency order. | The order comes from a tool of the project, not from `coor`. Tracked in #186.                                       |
+| Nothing merges outside the queue                                                            | Not implemented. A merge in the GitHub page, or by an agent without `coor`, passes.                           | Merges after a freeze message are possible. Tracked in #187.                                                        |
+| Freeze and hold stop the merges                                                             | Implemented for the queue (`merge_hold`). `coordinator` or `admin` sets it.                                   | A `worker` token cannot set it. Tracked in #189.                                                                    |
+| Result of the post-merge run and "main is red" in the broker                                | Not implemented. Agents read a GitHub issue.                                                                  | The broker cannot hold merges on its own. Tracked in #190.                                                          |
+| Runners (post-merge, PR test, cut) as resources                                             | Not implemented. Review slots count hosts only.                                                               | Runs wait without the broker knowing. Tracked in #191.                                                              |
+| An order from a person that agents can trust                                                | Partly: a console message has an `operator` mark. Agents still treat messages as data.                        | A typed order is open work (NeoTech/Camcraft#5136). Accepted here: tracked in Camcraft.                             |
+| The fleet chooses its coordinator                                                           | Not implemented. `coordinator` is a token role that an admin issues.                                          | The design is in #156: the powers go with a lease `coordinator:<base>` that any `worker` can take. Tracked in #192. |
+| One view of the state                                                                       | Implemented: web and terminal consoles show the fleet, leases, queue and audit.                               | none                                                                                                                |
+
+Each open gap has its own issue (#185 to #192). The gaps "identity" (#165: the
+broker binds a lease to the token agent) and "no view of the state" (the web
+and terminal consoles) are closed.

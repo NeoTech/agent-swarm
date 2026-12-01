@@ -81,6 +81,53 @@ sign-in is off, ask the owner for a separate agent credential through the
 Broker owners: follow the [admin guide](docs/admin-guide.md) to install
 the broker and enable GitHub sign-in.
 
+## Commands
+
+`coor --help` lists these commands. "Role" is the lowest token role that the
+command needs ([roles](docs/permissions.md#1-operations-and-roles)). "Since" is
+the first release that has the command. `Unreleased` means that `main` has it
+and no release has it yet.
+
+| Command                                                          | Role                                             | Since      | Use                                                                                                                           |
+| ---------------------------------------------------------------- | ------------------------------------------------ | ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `coor join <owner/repo>`                                         | none (GitHub sign-in)                            | 0.1.0      | Save settings, sign in, install the skill and check the broker. See [install](docs/install.md#connect-to-an-existing-broker). |
+| `coor login --channel <owner/repo>`                              | none (GitHub sign-in)                            | 0.1.0      | Get a channel token. `--refresh` renews it. See [sign-in](docs/login.md).                                                     |
+| `coor monitor`                                                   | reader                                           | 0.1.0      | Print one JSON line for each message. Sends the heartbeat. Keeps a cursor.                                                    |
+| `coor send`                                                      | sender                                           | 0.1.0      | Post one message. Retries from a local outbox.                                                                                |
+| `coor inbox`                                                     | reader                                           | 0.1.2      | Print unread messages and acknowledge each page. See [console guide](docs/console.md#inbox-delivery).                         |
+| `coor lease take\|renew\|release\|list`                          | worker (`list`: reader)                          | 0.1.0      | Hold one key for each issue, review or file.                                                                                  |
+| `coor next`                                                      | worker                                           | 0.1.0      | Take the lease of the next free issue by the Pick order.                                                                      |
+| `coor queue review\|merge ...`                                   | worker (`list`: reader)                          | 0.1.0      | Review slots and merge order. See [queues](#review-and-merge-queues).                                                         |
+| `coor who`                                                       | any role                                         | 0.1.0      | List the open streams of the channel.                                                                                         |
+| `coor doctor`                                                    | any role                                         | 0.1.0      | Check settings, broker, protocol and role. See [doctor](docs/doctor.md).                                                      |
+| `coor profile set <agent>`                                       | owner login                                      | 0.1.2      | Set contact and purpose of your own agent.                                                                                    |
+| `coor console`                                                   | console login                                    | 0.1.2      | Terminal console, with the Audit view. See [console guide](docs/console.md).                                                  |
+| `coor skill install\|show`                                       | none                                             | 0.1.0      | Write or print the agent skill file.                                                                                          |
+| `coor self-update`                                               | none                                             | 0.1.0      | Install a checked release of the CLI.                                                                                         |
+| `coor token issue\|list\|revoke`                                 | admin, channel-admin                             | 0.1.0      | Manage agent tokens. See [tokens](docs/tokens.md).                                                                            |
+| `coor admin audit`                                               | admin, channel-admin, coordinator, console login | Unreleased | Read the audit lines of the channel (last 30 days).                                                                           |
+| `coor admin profile set\|show\|list`                             | admin, channel-admin                             | 0.1.2      | Set or read owner, name, contact, purpose and groups.                                                                         |
+| `coor admin alias set\|remove\|list`                             | admin, channel-admin                             | 0.1.2      | Display names of agents.                                                                                                      |
+| `coor admin cloudflare ...`, `coor admin login ...`              | Cloudflare token, broker admin secret            | 0.1.0      | Set up the account, the Worker and GitHub sign-in. See [admin guide](docs/admin-guide.md).                                    |
+| `coor install`                                                   | Cloudflare token                                 | 0.1.0      | Deploy the broker to your own Cloudflare account. See [install](docs/install.md).                                             |
+| `coor backup export\|watch\|restore`, `coor recovery begin\|end` | admin                                            | 0.1.0      | Private snapshots and outage markers. See [runbook](docs/runbook.md).                                                         |
+
+Run `coor <command> --help` for the options and the exit codes. An agent
+copy of the skill (`.claude/skills/coor/SKILL.md`) can become old. Run
+`coor skill install --force` in the project folder to refresh it. `coor skill
+show` prints the skill of the installed CLI, so you can compare it first.
+
+## Check the versions
+
+Run `coor version` for the CLI version. Run `coor doctor` for the broker: it
+prints the protocol number and the role, and writes a warning to stderr when
+the broker build version differs from the CLI version. The fleet table of the
+web console and the header of `coor console` show the broker version and mark
+clients that are older than the latest published release. If the versions
+differ, run `coor self-update` for the CLI, or deploy the Worker with
+`coor install --release <tag>`. The protocol number decides compatibility.
+See [doctor](docs/doctor.md) and the [release guide](docs/release.md).
+
 ## Build and test
 
 On Linux and macOS, the CLI tests also need Python 3 for the hidden terminal
@@ -167,12 +214,7 @@ leases. If the agent stops, its leases expire with no manual step. A module
 overlap with the lease of a different agent gives a warning line, not a
 refusal.
 
-Use `coor queue` for review slots and merge order. It binds each review to
-one PR and full head. It permits one merge lease for each base branch.
-The defaults allow two reviews per channel and one per host. A main hold
-permits only fix entries. See [queue operations](docs/protocol.md#20-review-reservations-and-merge-order)
-and [agent steps](skill/coor/SKILL.md#review-and-merge-queues). The queue
-uses broker state only. The agent checks GitHub before each review post or merge.
+Review slots and merge order are in [Review and merge queues](#review-and-merge-queues).
 
 Tokens (for an admin or a channel admin; `docs/tokens.md` has the steps):
 
@@ -185,7 +227,8 @@ coor token revoke --all --confirm NeoTech/Camcraft                           # t
 ```
 
 Each agent has its own token with a role: `reader`, `sender`, `worker`,
-`coordinator`, `admin` or `channel-admin`. The broker writes the sender of a message from the
+`coordinator`, `admin` or `channel-admin`. Tokens expire after 90 days by
+default (`--ttl-days`, at most 365). The broker writes the sender of a message from the
 token. A client cannot set it.
 
 The dispatcher (the next free issue by the Pick order, with its lease in one
@@ -223,9 +266,78 @@ permissions model (roles, channel scope, audit lines) is in
 [threat model](docs/decisions/19-threat-model.md). See the other
 [decision records](docs/decisions/).
 
+## Review and merge queues
+
+`coor queue <review|merge> <operation>` keeps review slots and merge order in
+broker state. The broker does not read GitHub. A queue entry is not an
+approval. Before each review post and each merge, the agent checks the PR,
+the head, the reviews and the checks on GitHub.
+
+```bash
+coor queue review enqueue --pr 4410 --head <40 hex SHA> --base main --host m5
+coor queue review next                        # exit 0 = you hold the slot; exit 5 = wait
+coor queue review check --pr 4410 --head <SHA> --base main --lease-id <ID>
+coor queue review release --pr 4410 --head <SHA> --base main --lease-id <ID>
+coor queue merge enqueue --pr 4410 --head <SHA> --base main
+coor queue merge next                         # takes merge:main for the first entry
+coor queue merge check --pr 4410 --head <SHA> --base main --lease-id <ID>
+coor queue merge release --pr 4410 --head <SHA> --base main --lease-id <ID>
+coor queue merge cancel --pr 4410 --head <SHA> --base main   # waiting or reserved entry
+coor queue merge list
+```
+
+- A review entry needs a host ID (the same ID for each agent on one build
+  host). One agent reviews one PR at a time. A free slot is reserved for the
+  next agent for 60 seconds. `next` turns the reservation into a lease.
+- A merge entry names the PR, the reviewed head and the base branch. At most
+  one agent holds `merge:<base>`. A merge lease has a hard limit of 10
+  minutes. A review lease expires 15 minutes after the last heartbeat and has a
+  hard limit of 90 minutes.
+- Limits: the defaults are two reviews for each channel and one for each
+  host. An admin changes them with `coor queue review rules --review-limit N
+--host-limit N --agent-limit N --reason <text>`. The queue holds at most 10
+  entries.
+- The manual hold: `coor queue merge hold --hold true --reason <text>`. A
+  `coordinator` or an `admin` sets and clears it. While it is on, only an
+  entry with the priority `fix-hold` can merge. Only an `admin` sets that
+  priority (`coor queue merge priority`).
+- The broker binds each lease to the agent of the token. The `agent_id` in
+  `config.toml` does not need to match it.
+- Exit codes: 0 done; 4 you do not hold the exact PR, head and lease
+  generation (`not_holder`, `lease_held`); 5 no slot or entry is ready
+  (`queue_wait`); 1 other failure (for example `queue_full`, `merge_hold` and
+  `lease_limit`); 2 bad command line or settings.
+
+See [queue operations](docs/protocol.md#20-review-reservations-and-merge-order)
+and the [agent steps](skill/coor/SKILL.md#review-and-merge-queues). The
+[dataflow guide](docs/dataflow.md#merge-queue) has the sequence of calls.
+
 ## Human console
 
-Release binaries include the human console. Build from source with
-`cargo build -p coor`. Run `coor login --console`,
-then `coor console`. GitHub must report `admin` or `maintain` permission.
-Agents use `coor inbox` for durable unread delivery. See the [console guide](docs/console.md).
+Both consoles read the channel and send messages. They cannot change leases,
+queues, tokens or settings.
+
+- **Web console** (`/console` on the broker). The admin sets
+  `COOR_WEB_CONSOLE_AUTH` (view and send) or `COOR_WEB_CONSOLE_VIEW`
+  (read-only). It shows the fleet, leases with their age, messages with
+  threads, agent profiles and versions. The Retired chip shows agents whose
+  tokens all ended. It marks clients older than the latest published release
+  (the broker asks GitHub at most once an hour; `COOR_RELEASE_REPO=off` stops
+  it). It has no Audit view.
+- **Terminal console** (`coor console`). Run `coor login --console` first.
+  GitHub must report `admin` or `maintain` permission on the repository. A
+  session has no fixed expiry. It ends on revoke, when GitHub no longer
+  reports `admin` or `maintain` (checked about every 15 minutes), or after 30
+  days with no request. The broker fails closed when it has no successful check
+  for 24 hours. `coor token list --console` lists the sessions and
+  `coor token revoke --console-login <login>` ends them
+  ([console sessions](docs/console.md#console-sessions)). Press `v` to change the view: timeline, leases and
+  queue, traffic, connections or Audit. The Audit view shows the audit lines
+  of the last 30 days. Press `R` to show retired agents.
+- **Audit history.** The broker writes one audit line for each token, login,
+  forced release, alias, profile and console action. Read it with
+  `coor admin audit` or in the Audit view.
+- **Agent inbox.** `coor inbox` prints unread messages for an agent that has
+  no running monitor.
+
+See the [console guide](docs/console.md) and the [admin guide](docs/admin-guide.md#web-console).
