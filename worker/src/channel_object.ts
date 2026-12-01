@@ -1,5 +1,6 @@
 // coor channel Durable Object: one object for each channel holds the message log, the leases and the WebSocket readers (docs/protocol.md, sections 5 and 7 to 9); Cloudflare Durable Objects docs (SQLite storage, WebSocket Hibernation API, alarms), RFC 6455.
 
+import { Aliases } from "./aliases.js";
 import { serveDirectory } from "./channel_directory.js";
 import { sendChannel } from "./channel_send.js";
 import { ConsoleDesk } from "./console_desk.js";
@@ -28,6 +29,7 @@ import { scheduleChannelAlarm } from "./channel_alarm.js";
 import { serveQueue, queueTick } from "./workflow_service.js";
 
 export class Channel implements DurableObject {
+  private readonly aliases: Aliases;
   private readonly console: ConsoleDesk;
   private readonly metrics: Metrics;
   private readonly ops: Operations;
@@ -42,6 +44,7 @@ export class Channel implements DurableObject {
     private readonly state: DurableObjectState,
     env: Env,
   ) {
+    this.aliases = new Aliases(state.storage);
     this.metrics = new Metrics(state.storage);
     this.log = new MessageLog(state.storage);
     this.audit = new AuditLog(state.storage);
@@ -131,6 +134,8 @@ export class Channel implements DurableObject {
       }
       if (this.ops.recovery.active() && (action === "lease" || action === "force_release"))
         return errorResponse(503, "outage_active", "use the GitHub claim rules until recovery ends");
+      if (url.pathname === "/aliases")
+        return this.aliases.serve(request.method, command, caller.actor, now, this.audit);
       if (action === "admin") {
         const result = this.state.storage.transactionSync(() => this.gate.desk(url.pathname, command, caller, now));
         if (result.auditLine !== undefined) console.log(result.auditLine);
@@ -156,12 +161,15 @@ export class Channel implements DurableObject {
       if (url.pathname === "/identity" && request.method === "GET") {
         return Response.json({ role: caller.role }, { headers: { "Cache-Control": "no-store" } });
       }
-      if (url.pathname === "/presence" && request.method === "GET") return presence(this.state.getWebSockets(), now);
+      if (url.pathname === "/presence" && request.method === "GET")
+        return presence(this.state.getWebSockets(), now, this.aliases);
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
         if (!query.ok) return refusalResponse(query.refusal);
+        const replay = this.log.replay(query.value.after, query.value.limit, now);
         return Response.json({
-          ...this.log.replay(query.value.after, query.value.limit, now),
+          ...replay,
+          messages: replay.messages.map((m) => this.aliases.message(m)),
           inbox_after: this.console.pendingAfter(caller.agent, now),
         });
       }
@@ -233,7 +241,7 @@ export class Channel implements DurableObject {
   }
 
   private broadcast(message: Envelope, now: number): void {
-    const frame = JSON.stringify(message);
+    const frame = JSON.stringify(this.aliases.message(message));
     for (const ws of this.state.getWebSockets()) {
       const state = socketState(ws);
       if (state === null) {
@@ -320,7 +328,7 @@ export class Channel implements DurableObject {
         await this.scheduleAlarm();
         return;
       }
-      subscribe(this.log, ws, state, parsed.value.after, sendFrame, this.sendRefusal.bind(this));
+      subscribe(this.log, ws, state, parsed.value.after, sendFrame, this.sendRefusal.bind(this), this.aliases);
     } catch (error) {
       console.error("coor: a stream frame failed:", describe(error));
       this.sendRefusal(ws, { status: 500, code: "internal", message: "the broker could not complete the request" });

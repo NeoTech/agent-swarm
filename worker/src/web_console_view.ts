@@ -1,8 +1,17 @@
-// Web console rendering with WHATWG DOM APIs; repository links and filters from issue #109.
+// Web console rendering with WHATWG DOM APIs; repository links and filters from issue #109, display names and service filter from issue #111.
 export const webConsoleView = String.raw`
 const el = id => document.getElementById(id);
-let agents = [], leases = [], messages = [], repository = '', role = 'all', sort = 'agent', direction = 1;
+let agents = [], leases = [], messages = [], aliases = [], repository = '', role = 'all', sort = 'agent', direction = 1;
 const roles = ['all', 'worker', 'reader', 'admin', 'console', 'sender', 'coordinator', 'channel-admin'];
+const services = ['reader', 'admin'];
+function display(agent) {
+  if (typeof agent !== 'string') return String(agent);
+  const exact = aliases.find(alias => alias.agent_id === agent);
+  if (exact) return exact.name;
+  const dot = agent.indexOf('.');
+  const base = dot < 0 ? null : aliases.find(alias => alias.agent_id === agent.slice(0, dot));
+  return base ? base.name + ' (' + agent.slice(dot + 1) + ')' : agent;
+}
 const text = (tag, value) => { const node = document.createElement(tag); node.textContent = value; return node; };
 function repoParts(value) {
   const parts = value.split('/');
@@ -52,8 +61,10 @@ const held = agent => leases.filter(lease => holder(lease) === agent.agent_id);
 const matches = (value, query) => JSON.stringify(value).toLowerCase().includes(query);
 function render() {
   const query = el('search').value.trim().toLowerCase(), agentQuery = el('agent-filter').value.trim().toLowerCase();
-  const filtered = agents.filter(agent => (role === 'all' || agent.role === role) && agent.agent_id.toLowerCase().includes(agentQuery) && matches([agent, held(agent)], query));
-  const sortValue = agent => sort === 'leases' ? held(agent).length : sort === 'last_seen' ? Date.parse(agent.last_seen) || 0 : sort === 'role' ? agent.role : agent.agent_id;
+  const shown = agent => role === 'all' ? el('services').checked || !services.includes(agent.role) : agent.role === role;
+  const named = agent => (agent.agent_id + '\n' + display(agent.agent_id)).toLowerCase().includes(agentQuery);
+  const filtered = agents.filter(agent => shown(agent) && named(agent) && matches([agent, display(agent.agent_id), held(agent)], query));
+  const sortValue = agent => sort === 'leases' ? held(agent).length : sort === 'last_seen' ? Date.parse(agent.last_seen) || 0 : sort === 'role' ? agent.role : display(agent.agent_id);
   filtered.sort((a, b) => {
     const av = sortValue(a), bv = sortValue(b);
     const result = typeof av === 'number' ? av - bv : av.localeCompare(bv);
@@ -62,7 +73,9 @@ function render() {
   el('fleet').replaceChildren();
   for (const agent of filtered) {
     const row = document.createElement('tr');
-    row.append(text('td', agent.agent_id), text('td', agent.role));
+    row.title = agent.agent_id;
+    row.onclick = () => { el('status').textContent = display(agent.agent_id) + ' | Agent ID: ' + agent.agent_id + ' | Role: ' + agent.role; };
+    row.append(text('td', display(agent.agent_id)), text('td', agent.role));
     const seen = document.createElement('td'); seen.append(time(agent.last_seen)); row.append(seen);
     const cell = document.createElement('td');
     for (const lease of held(agent)) { if (cell.childNodes.length) cell.append(text('span', ', ')); cell.append(leaseLink(lease.key)); }
@@ -71,14 +84,16 @@ function render() {
   el('leases').replaceChildren();
   for (const lease of leases.filter(lease => matches(lease, query))) {
     const card = document.createElement('div'); card.className = 'card';
-    card.append(leaseLink(lease.key), text('span', ' · ' + holder(lease)));
+    card.title = holder(lease);
+    card.append(leaseLink(lease.key), text('span', ' · ' + display(holder(lease))));
     if (lease.expires_ms !== undefined) card.append(text('span', ' · expires '), time(lease.expires_ms));
     el('leases').append(card);
   }
   el('messages').replaceChildren();
-  for (const message of messages.filter(message => matches(message, query))) {
+  for (const message of messages.filter(message => matches([message, display(message.from), display(message.to)], query))) {
     const card = document.createElement('div'); card.className = 'card';
-    const meta = text('div', '#' + message.seq + ' · ' + message.from + ' → ' + message.to + ' · ');
+    const meta = text('div', '#' + message.seq + ' · ' + display(message.from) + ' → ' + display(message.to) + ' · ');
+    meta.title = message.from + ' → ' + message.to;
     meta.className = 'muted'; meta.append(time(message.ts));
     const body = document.createElement('div'); body.className = 'message-body'; body.append(messageBody(message.body));
     card.append(meta, body); el('messages').append(card);
@@ -92,7 +107,7 @@ for (const key of ['agent', 'role', 'last_seen', 'leases']) el('sort-' + key).on
   direction = sort === key ? -direction : 1; sort = key; render();
 };
 for (const value of roles) el('role-' + value).onclick = () => { role = value; render(); };
-el('search').oninput = render; el('agent-filter').oninput = render;
+el('search').oninput = render; el('agent-filter').oninput = render; el('services').onchange = render;
 el('clear-search').onclick = () => { el('search').value = ''; render(); el('search').focus(); };
 el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; render(); };
 function applyTheme(value) {

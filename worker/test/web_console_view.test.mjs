@@ -28,7 +28,7 @@ const snapshot = () => ({
   last_seq: 1,
   broker_time: "2026-11-30T12:06:00Z",
 });
-async function page(writable, storedTheme = null) {
+async function page(writable, storedTheme = null, showServices = true, aliases = []) {
   const html = webConsolePage(writable);
   const elements = new Map([...html.matchAll(/id="([^"]+)"/g)].map((match) => [match[1], new Element()]));
   const root = new Element("html");
@@ -46,7 +46,8 @@ async function page(writable, storedTheme = null) {
   for (const [id, node] of elements) {
     if (id.startsWith("role-")) node.dataset.role = id.slice(5) === "all" ? "" : id.slice(5);
   }
-  let data = snapshot();
+  elements.get("services").checked = showServices;
+  let data = { ...snapshot(), aliases };
   const context = {
     document,
     fetch: async (path) => ({
@@ -183,6 +184,31 @@ test("theme selection is stored and minute timer updates relative times", async 
   };
   view.timers.find((timer) => timer.delay === 60000).callback();
   assert.equal(descendants(view.el("fleet")).find((node) => node.tagName === "TIME").textContent, "7 min ago");
+});
+
+test("fleet hides service roles by default and shows names, hover IDs and agent inspection", async () => {
+  const view = await page(false, null, false, [{ agent_id: "z-worker", name: "Pilot <script>" }]);
+  assert.deepEqual(agents(view), ["Pilot <script>"]);
+  const row = view.el("fleet").children[0];
+  assert.equal(row.title, "z-worker");
+  row.onclick();
+  assert.match(view.el("status").textContent, /Agent ID: z-worker/);
+  assert.match(view.el("messages").textContent, /Pilot <script> → all/);
+  assert.match(view.el("leases").textContent, /issue:109 · Pilot <script>/);
+  view.el("agent-filter").value = "pilot";
+  view.el("agent-filter").oninput();
+  assert.deepEqual(agents(view), ["Pilot <script>"]);
+  view.el("agent-filter").value = "";
+  view.el("agent-filter").oninput();
+  view.el("role-reader").onclick();
+  assert.deepEqual(agents(view), ["a-reader"]);
+  view.el("role-all").onclick();
+  view.el("services").checked = true;
+  view.el("services").onchange();
+  assert.deepEqual(agents(view), ["a-reader", "m-admin", "Pilot <script>"]);
+  view.el("services").checked = false;
+  view.el("services").onchange();
+  assert.deepEqual(agents(view), ["Pilot <script>"]);
 });
 
 test("malformed repository keys stay text and Clear resets all filters", async () => {

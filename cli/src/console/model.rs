@@ -19,6 +19,7 @@ pub(super) struct Model {
     pub messages: VecDeque<Value>,
     pub selected: usize,
     pub filter_agent: bool,
+    pub show_services: bool,
     pub kind: usize,
     pub panel: usize,
     pub search: String,
@@ -37,6 +38,7 @@ impl Model {
             messages: VecDeque::new(),
             selected: 0,
             filter_agent: false,
+            show_services: false,
             kind: 0,
             panel: 0,
             search: String::new(),
@@ -48,17 +50,38 @@ impl Model {
             nonce: None,
         }
     }
-    pub fn agents(&self) -> &[Value] {
+    pub fn agents(&self) -> Vec<&Value> {
         self.data["agents"]
             .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
+            .into_iter()
+            .flatten()
+            .filter(|agent| {
+                self.show_services || !matches!(agent["role"].as_str(), Some("reader" | "admin"))
+            })
+            .collect()
     }
     pub fn agent(&self) -> &str {
         self.agents()
             .get(self.selected)
             .and_then(|a| a["agent_id"].as_str())
             .unwrap_or("")
+    }
+    pub fn display(&self, agent: &str) -> String {
+        let aliases = self.data["aliases"].as_array();
+        let lookup = |id: &str| {
+            aliases
+                .and_then(|rows| rows.iter().find(|row| row["agent_id"] == id))
+                .and_then(|row| row["name"].as_str())
+        };
+        if let Some(name) = lookup(agent) {
+            return name.to_owned();
+        }
+        if let Some((base, suffix)) = agent.split_once('.') {
+            if let Some(name) = lookup(base) {
+                return format!("{name} ({suffix})");
+            }
+        }
+        agent.to_owned()
     }
     pub fn snapshot(&mut self, data: Value) -> Result<(), CoorError> {
         let invalid = || CoorError::Protocol("invalid console snapshot".into());
@@ -211,6 +234,10 @@ impl Model {
                 }
             }
             Mode::Browse => match key {
+                KeyCode::Char('s') => {
+                    self.show_services = !self.show_services;
+                    self.selected = 0;
+                }
                 KeyCode::Char('v') => {
                     self.panel = (self.panel + 1) % 4;
                     self.scroll = 0;
@@ -254,6 +281,22 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn services_are_hidden_until_enabled_and_aliases_keep_agent_ids() {
+        let mut m = Model::new("example/repo");
+        m.snapshot(serde_json::json!({"agents":[
+            {"agent_id":"reader","role":"reader"}, {"agent_id":"gh-123.session","role":"worker"},
+            {"agent_id":"admin","role":"admin"}, {"agent_id":"owner","role":"channel-admin"}
+        ],"aliases":[{"agent_id":"gh-123","name":"Pilot"}],"last_seq":0,"messages":[]}))
+            .unwrap();
+        assert_eq!(m.agents().len(), 2);
+        assert_eq!(m.agent(), "gh-123.session");
+        assert_eq!(m.display(m.agent()), "Pilot (session)");
+        m.key(KeyCode::Char('s')).unwrap();
+        assert_eq!(m.agents().len(), 4);
+        m.key(KeyCode::Char('s')).unwrap();
+        assert_eq!(m.agents().len(), 2);
+    }
     #[test]
     fn broadcast_needs_confirmation_and_retry_keeps_nonce_and_body() {
         let mut m = Model::new("example/repo");

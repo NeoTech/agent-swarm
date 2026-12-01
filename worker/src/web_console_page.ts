@@ -26,6 +26,7 @@ table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{text-align:
 <label>Agent <input id="agent-filter" type="search" placeholder="Filter fleet agents"></label>
 <span>Fleet role</span>${["all", "worker", "reader", "admin", "console", "sender", "coordinator", "channel-admin"].map((role) => `<button class="chip" id="role-${role}" aria-pressed="${role === "all"}">${role}</button>`).join("")}
 <button class="chip" id="clear-filters">Clear</button>
+<label><input type="checkbox" id="services"> Show services</label>
 </div>
 <h2>Fleet</h2><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button></th><th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th></tr></thead><tbody id="fleet"></tbody></table></div>
 <h2>Leases</h2><div id="leases"></div>
@@ -45,7 +46,7 @@ async function refresh() {
   busy = true;
   try {
     const snapshot = await call('/console?after=' + after);
-    agents = snapshot.agents; leases = snapshot.leases;
+    agents = snapshot.agents; leases = snapshot.leases; aliases = snapshot.aliases || [];
     messages = messages.concat(snapshot.messages).slice(-1000);
     render();
     if (snapshot.messages.length) after = snapshot.messages.at(-1).seq;
@@ -62,7 +63,7 @@ function openChannel() {
   if (!channel) {
     el('status').textContent = 'Use owner/repo for the channel.'; return;
   }
-  repository = channel.join('/'); agents = []; leases = [];
+  repository = channel.join('/'); agents = []; leases = []; aliases = [];
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
   render(); el('updated').textContent = 'Never';
   try { localStorage.setItem('coor.console.channel', name); } catch { /* Storage can be disabled. */ }

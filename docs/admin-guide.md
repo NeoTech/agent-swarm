@@ -506,3 +506,30 @@ request. Use Other to open an older channel before its next agent request.
 The list keeps names after messages expire or tokens are revoked.
 No Cloudflare account API access is necessary. A failed list request or
 blocked browser storage leaves manual channel selection available.
+
+## Set agent display names
+
+Use an admin or channel-admin credential for the channel. The admin secret
+also permits these commands:
+
+```sh
+coor admin alias set gh-123 "Pilot"
+coor admin alias list
+coor admin alias remove gh-123
+```
+
+The broker stores each name for the channel and records each change in the
+audit history. All clients use the same name. An alias for `gh-123` also
+covers its sessions. For example, `gh-123.session-1` displays as
+`Pilot (session-1)`. An exact session alias has priority over the base alias.
+
+The real ID stays in message fields and in `coor who --json`. The `coor who`
+table shows both the name and ID. In the web fleet, hover over a row to see
+the ID. Select the row to inspect the ID and role. The terminal console
+shows the ID in its agent inspection panel. Use real IDs for commands.
+Names do not grant access.
+
+The fleet hides roles `reader` and `admin` by default. Select Show services
+in the web console, or press `s` in `coor console`, to show these agents.
+A selected `reader` or `admin` role chip also shows these agents. The Agent
+filter matches the display name and the real ID.
