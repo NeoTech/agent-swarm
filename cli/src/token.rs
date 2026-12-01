@@ -135,17 +135,21 @@ pub fn run(
         TokenAction::Issue {
             agent,
             role,
+            owner,
             out: path,
             ttl_days,
             limits,
         } => {
-            let payload = issue_payload(
+            let mut payload = issue_payload(
                 agent,
                 role.as_deref(),
                 args.reason.as_deref(),
                 *ttl_days,
                 limits,
             );
+            if let Some(owner) = owner {
+                payload["owner"] = json!(owner);
+            }
             issue(&client, &payload, Path::new(path), out)
         }
         TokenAction::List => list(&client, out),

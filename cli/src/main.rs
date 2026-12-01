@@ -288,6 +288,11 @@ fn main() -> ExitCode {
             Subcommand::Lease => finish(name, run_lease(&args)),
             Subcommand::Next => finish(name, run_next(&args)),
             Subcommand::Install => finish(name, run_install(&args)),
+            Subcommand::Profile => finish(
+                name,
+                coor::profile::run(&args, &env, &mut std::io::stdout().lock(), false)
+                    .map(|()| ExitCode::SUCCESS),
+            ),
             Subcommand::Admin => finish(name, run_admin(&args)),
             Subcommand::Skill => finish(name, run_skill(&args)),
             Subcommand::Token => finish(name, run_token(&args)),

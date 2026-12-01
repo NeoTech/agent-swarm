@@ -43,7 +43,7 @@ export async function tokenRoutes(
   if (!text.ok) return refusalResponse(text.refusal);
   const input = parseIssueBody(text.value);
   if (!input.ok) return refusalResponse(input.refusal);
-  if (containsAdminSecret(adminSecret, input.value.reason, input.value.agent)) return secretInText();
+  if (containsAdminSecret(adminSecret, input.value.reason, input.value.agent, input.value.owner)) return secretInText();
   const minted = await mintToken();
   const answer = await command(stub, "/tokens/issue", credential, {
     channel,

@@ -553,3 +553,7 @@ The fleet hides roles `reader` and `admin` by default. Select Show services
 in the web console, or press `s` in `coor console`, to show these agents.
 A selected `reader` or `admin` role chip also shows these agents. The Agent
 filter matches the display name and the real ID.
+
+See [agent profiles](console.md#agent-profiles-in-the-web-console) to set an
+owner, contact, purpose or profile groups. The full web login shows these
+fields. The viewer login receives only the basic fleet fields.

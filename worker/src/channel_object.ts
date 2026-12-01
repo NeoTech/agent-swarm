@@ -1,9 +1,10 @@
 // coor channel Durable Object: one object for each channel holds the message log, the leases and the WebSocket readers (docs/protocol.md, sections 5 and 7 to 9); Cloudflare Durable Objects docs (SQLite storage, WebSocket Hibernation API, alarms), RFC 6455.
 
+import { ChannelAdmin } from "./channel_admin.js";
 import { Aliases } from "./aliases.js";
 import { serveDirectory } from "./channel_directory.js";
 import { sendChannel } from "./channel_send.js";
-import { ConsoleDesk } from "./console_desk.js";
+import { ConsoleDesk, leaseEvent } from "./console_desk.js";
 import { AuditLog } from "./audit.js";
 import { closeSocket, describe, sendFrame } from "./socket_output.js";
 import { type SocketState, internalLease, leaseTimes, socketState } from "./commands.js";
@@ -23,12 +24,12 @@ import { parseClientFrame, parseReplayQuery } from "./validate.js";
 import { subscribe } from "./stream_replay.js";
 import { Metrics } from "./metrics.js";
 import { serveHttpMetrics } from "./http_metrics.js";
-
 import { WorkflowDesk } from "./workflow_desk.js";
 import { scheduleChannelAlarm } from "./channel_alarm.js";
 import { serveQueue, queueTick } from "./workflow_service.js";
 
 export class Channel implements DurableObject {
+  private readonly admin: ChannelAdmin;
   private readonly aliases: Aliases;
   private readonly console: ConsoleDesk;
   private readonly metrics: Metrics;
@@ -57,7 +58,8 @@ export class Channel implements DurableObject {
       if (caller.role !== "console" && this.console.versions.seen(caller.agent, version))
         this.console.seen(caller.agent, caller.role, now);
     });
-    this.login = new LoginDesk(state.storage.sql, tokens, this.audit);
+    this.admin = new ChannelAdmin(state.storage, this.gate, this.audit, this.aliases);
+    this.login = new LoginDesk(state.storage.sql, tokens, this.audit, this.admin.profiles);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -89,8 +91,7 @@ export class Channel implements DurableObject {
       const action = actionOf(url.pathname);
       if (action === undefined) return errorResponse(404, "not_found", "unknown route");
       const command: unknown = request.method === "POST" ? await request.json() : null;
-      // No await from here to the work: a revocation cannot go between the
-      // check of the token and the work.
+      // No await from here to the work: a revocation cannot go between the check of the token and the work.
       const now = Date.now();
       const admitted = this.gate.admit(request.headers.get(AUTH_HEADER), action, now);
       if (!admitted.ok) return refusalResponse(admitted.refusal);
@@ -111,7 +112,14 @@ export class Channel implements DurableObject {
       if (url.pathname === "/console" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
         if (!query.ok) return refusalResponse(query.refusal);
-        return this.console.response(query.value.after, this.state.getWebSockets(), now, this.metrics, this.workflow);
+        return this.console.response(
+          query.value.after,
+          this.state.getWebSockets(),
+          now,
+          this.metrics,
+          this.workflow,
+          caller.fullDetails !== false,
+        );
       }
       if (url.pathname === "/login/config")
         return request.method === "GET" ? this.login.config() : this.login.configure(command);
@@ -137,14 +145,12 @@ export class Channel implements DurableObject {
       }
       if (this.ops.recovery.active() && (action === "lease" || action === "force_release"))
         return errorResponse(503, "outage_active", "use the GitHub claim rules until recovery ends");
-      if (url.pathname === "/aliases")
-        return this.aliases.serve(request.method, command, caller.actor, now, this.audit);
-      if (action === "admin") {
-        const result = this.state.storage.transactionSync(() => this.gate.desk(url.pathname, command, caller, now));
-        if (result.auditLine !== undefined) console.log(result.auditLine);
-        if (result.closeAll || result.closeTokens.length > 0)
-          this.closeStreams(result.closeAll ? null : new Set(result.closeTokens), "token revoked");
-        return result.response;
+      const admin = this.admin.serve(request, command, caller, now);
+      if (admin !== null) {
+        if (admin.auditLine !== undefined) console.log(admin.auditLine);
+        if (admin.closeAll || admin.closeTokens.length > 0)
+          this.closeStreams(admin.closeAll ? null : new Set(admin.closeTokens), "token revoked");
+        return admin.response;
       }
       if (url.pathname === "/send" && request.method === "POST") {
         const response = sendChannel(
@@ -161,9 +167,8 @@ export class Channel implements DurableObject {
         await this.scheduleAlarm();
         return response;
       }
-      if (url.pathname === "/identity" && request.method === "GET") {
+      if (url.pathname === "/identity" && request.method === "GET")
         return Response.json({ role: caller.role }, { headers: { "Cache-Control": "no-store" } });
-      }
       if (url.pathname === "/presence" && request.method === "GET")
         return presence(this.state.getWebSockets(), now, this.aliases, this.console.versions);
       if (url.pathname === "/replay" && request.method === "GET") {
@@ -182,7 +187,9 @@ export class Channel implements DurableObject {
         return response;
       }
       if (url.pathname.startsWith("/lease/") && request.method === "POST") {
-        return await this.lease(url.pathname, command, caller, now);
+        const response = await this.lease(url.pathname, command, caller, now);
+        if (response.ok) this.console.seen(caller.agent, caller.role, now, leaseEvent(url.pathname));
+        return response;
       }
     } catch (error) {
       console.error("coor: channel request failed:", error instanceof Error ? error.name : "unknown error");

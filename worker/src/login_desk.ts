@@ -1,5 +1,6 @@
 // Channel login policy, attempt limit and token issuance with Durable Object SQLite (Cloudflare storage docs).
 
+import type { Profiles } from "./profiles.js";
 import type { AuditLog } from "./audit.js";
 import { parseChannelName } from "./channel.js";
 import { githubLogin, record } from "./github_login.js";
@@ -12,6 +13,7 @@ export class LoginDesk {
     private readonly sql: SqlStorage,
     private readonly tokens: TokenTable,
     private readonly audit: AuditLog,
+    private readonly profiles?: Profiles,
   ) {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS login_policy (id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL, minute INTEGER NOT NULL, attempts INTEGER NOT NULL)",
@@ -155,6 +157,8 @@ export class LoginDesk {
         .length
     )
       return errorResponse(409, "agent_conflict", "this agent name is already in use");
+    if (role !== "console" && this.profiles && !this.profiles.available(agent))
+      return errorResponse(409, "profile_limit", "the channel has too many profiles");
     const issued = this.tokens.issue(
       id,
       hash,
@@ -163,6 +167,10 @@ export class LoginDesk {
       now,
     );
     if (!issued.ok) return refusalResponse(issued.refusal);
+    const profileLine =
+      role !== "console" && this.profiles?.login(id, agent, account, login)
+        ? this.audit.record(actor, "profile_set", agent, "owner", now)
+        : undefined;
     if (role === "console") {
       this.sql.exec(
         "DELETE FROM console_sessions WHERE token_id NOT IN (SELECT id FROM tokens WHERE expires_ms > ? AND revoked_ms IS NULL)",
@@ -181,6 +189,9 @@ export class LoginDesk {
         token_ids: [id],
       },
     );
-    return { response: Response.json(issued.value, { status: 201 }), auditLine };
+    return {
+      response: Response.json(issued.value, { status: 201 }),
+      auditLine: profileLine === undefined ? auditLine : `${auditLine}\n${profileLine}`,
+    };
   }
 }
