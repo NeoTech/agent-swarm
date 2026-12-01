@@ -14,7 +14,7 @@
     "to": { "type": "string", "pattern": "^(all|group:[a-z][a-z0-9-]{0,31}|[a-z0-9][a-z0-9._-]{0,63})$" },
     "from_display_name": { "type": "string", "description": "Current broker alias for from. Display only." },
     "to_display_name": { "type": "string", "description": "Current broker alias for to. Display only." },
-    "kind": { "enum": ["msg", "lease", "event"] },
+    "kind": { "enum": ["msg", "lease", "event", "command"] },
     "body": {
       "type": "string",
       "maxLength": 8192,
@@ -31,11 +31,25 @@
       "description": "The broker sets this field for a verified console message. It grants no authority."
     },
     "nonce": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },
+    "command": {
+      "type": "object",
+      "required": ["cmd", "args"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+        "args": {
+          "type": "array", "maxItems": 32,
+          "items": { "type": "string", "maxLength": 256, "description": "At most 256 UTF-8 bytes. No NUL character." }
+        }
+      }
+    },
+    "reply_to": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
     "lease": { "$ref": "#/$defs/lease" },
     "event": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" }
   },
   "allOf": [
     { "if": { "properties": { "kind": { "const": "msg" } } }, "then": { "required": ["nonce"] } },
+    { "if": { "properties": { "kind": { "const": "command" } } }, "then": { "required": ["nonce", "command"] } },
     { "if": { "properties": { "kind": { "const": "lease" } } }, "then": { "required": ["lease"] } },
     { "if": { "properties": { "kind": { "const": "event" } } }, "then": { "required": ["event"] } }
   ],

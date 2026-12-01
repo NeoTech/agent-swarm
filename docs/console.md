@@ -257,3 +257,19 @@ issue can set it with `--owner`. The first upgrade sets the owner of the
 current fleet to `mkinney`, as requested in #119. This migration runs once.
 New agents have no default owner. Profiles remain until channel deletion;
 private backups do not include them. Recreate profiles after a restore.
+
+## Web console commands
+
+A full web console user can select Command beside Message in the send
+panel. Select a template and replace its placeholders. The templates are
+`review #42`, `pause worker-one`, `resume worker-one` and `status`.
+Pause permits running work to finish before the agent stops taking new
+work. Resume permits new work. Status asks for a one-line answer.
+The broker does not run commands. Each team defines its fleet behavior.
+See [operator commands](protocol.md#operator-commands-and-answers).
+
+An answer sets `reply_to` to the command sequence number. Recent messages
+shows the command and its loaded answers in one thread. Expand a thread
+to see its answers and raw JSON. Read-only logins cannot send commands.
+GitHub console sessions cannot send commands. Admin and coordinator agent
+tokens can use the normal message endpoint to send structured commands.
