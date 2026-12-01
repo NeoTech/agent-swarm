@@ -1,7 +1,7 @@
-// Web console rendering with WHATWG DOM and Web Storage APIs; links and filters from issue #109, display names from issue #111, lease ages and saved views from issue #115.
+// Web console rendering with WHATWG DOM and Web Storage APIs; links and filters from issue #109, display names from issue #111, lease ages and saved views from issue #115, ended-token filter from issue #150.
 export const webConsoleView = String.raw`
 const el = id => document.getElementById(id);
-let agents = [], leases = [], messages = [], aliases = [], repository = '', role = 'all', sort = 'agent', direction = 1, brokerTime = null, selectedOwner = '';
+let agents = [], leases = [], messages = [], aliases = [], repository = '', role = 'all', sort = 'agent', direction = 1, brokerTime = null, selectedOwner = '', retired = false;
 const roles = ['all', 'worker', 'reader', 'admin', 'console', 'sender', 'coordinator', 'channel-admin'];
 const services = ['reader', 'admin'];
 const sorts = ['agent', 'role', 'last_seen', 'leases'];
@@ -148,8 +148,10 @@ function localTime(value) {
 const holder = lease => lease.holder ?? lease.agent;
 const held = agent => leases.filter(lease => holder(lease) === agent.agent_id);
 const matches = (value, query) => JSON.stringify(value).toLowerCase().includes(query);
+// Issue #150: an agent whose tokens are all revoked or expired is hidden until Retired is selected.
+const listed = agent => retired || agent.token_state !== 'ended';
 function saveView() {
-  const view = {search: el('search').value, agent: el('agent-filter').value, role, services: el('services').checked, outdated, sort, direction: direction === 1 ? 'asc' : 'desc'};
+  const view = {search: el('search').value, agent: el('agent-filter').value, role, services: el('services').checked, outdated, retired, sort, direction: direction === 1 ? 'asc' : 'desc'};
   try { localStorage.setItem('coor.console.view', JSON.stringify(view)); } catch { /* The current view still works. */ }
 }
 function loadView() {
@@ -161,6 +163,7 @@ function loadView() {
     if (roles.includes(saved.role)) role = saved.role;
     if (typeof saved.services === 'boolean') el('services').checked = saved.services;
     if (typeof saved.outdated === 'boolean') outdated = saved.outdated;
+    if (typeof saved.retired === 'boolean') retired = saved.retired;
     if (sorts.includes(saved.sort)) sort = saved.sort;
     if (['asc', 'desc'].includes(saved.direction)) direction = saved.direction === 'asc' ? 1 : -1;
   } catch { /* Invalid or disabled storage leaves the default view. */ }
@@ -171,7 +174,8 @@ function render() {
   const query = el('search').value.trim().toLowerCase(), agentQuery = el('agent-filter').value.trim().toLowerCase();
   const shown = agent => role === 'all' ? el('services').checked || !services.includes(agent.role) : agent.role === role;
   const named = agent => (agent.agent_id + '\n' + display(agent.agent_id)).toLowerCase().includes(agentQuery);
-  const filtered = agents.filter(agent => (!selectedOwner || agent.owner === selectedOwner) && shown(agent) && (!outdated || versionState(agent.client_version).old) && named(agent) && matches([agent, display(agent.agent_id), held(agent)], query));
+  const fleet = agents.filter(listed);
+  const filtered = fleet.filter(agent => (!selectedOwner || agent.owner === selectedOwner) && shown(agent) && (!outdated || versionState(agent.client_version).old) && named(agent) && matches([agent, display(agent.agent_id), held(agent)], query));
   const sortValue = agent => sort === 'leases' ? held(agent).length : sort === 'last_seen' ? Date.parse(agent.last_seen) || 0 : sort === 'role' ? agent.role : display(agent.agent_id);
   filtered.sort((a, b) => {
     const av = sortValue(a), bv = sortValue(b);
@@ -180,7 +184,7 @@ function render() {
   });
   renderOwners();
   recipients();
-  count('fleet-heading', 'Fleet', filtered.length, agents.length);
+  count('fleet-heading', 'Fleet', filtered.length, fleet.length);
   const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, timeLabel(agent.last_seen), agent.client_version, held(agent).map(leaseShown)])];
   const drawFleet = sectionChanged('fleet', fleetKey);
   if (drawFleet) el('fleet').replaceChildren();
@@ -257,6 +261,7 @@ function render() {
     el('sort-' + key).parentElement.setAttribute('aria-sort', sort === key ? direction === 1 ? 'ascending' : 'descending' : 'none');
   }
   el('outdated').setAttribute('aria-pressed', String(outdated));
+  el('retired').setAttribute('aria-pressed', String(retired));
   for (const value of roles) el('role-' + value).setAttribute('aria-pressed', String(role === value));
 }
 const update = () => { saveView(); render(); };
@@ -270,10 +275,11 @@ for (const key of sorts) el('sort-' + key).onclick = () => {
 };
 for (const value of roles) el('role-' + value).onclick = () => { role = value; update(); };
 el('outdated').onclick = () => { outdated = !outdated; update(); };
+el('retired').onclick = () => { retired = !retired; update(); };
 el('search').oninput = update; el('agent-filter').oninput = update; el('services').onchange = update;
 el('clear-search').onclick = () => { el('search').value = ''; update(); el('search').focus(); };
 el('clear-agent').onclick = () => { el('agent-filter').value = ''; update(); el('agent-filter').focus(); };
-el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; outdated = false; selectedOwner = ''; el('services').checked = false; update(); };
+el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; outdated = false; retired = false; selectedOwner = ''; el('services').checked = false; update(); };
 function applyTheme(value) {
   const theme = ['light', 'dark'].includes(value) ? value : 'auto';
   el('theme').value = theme;
@@ -289,7 +295,7 @@ el('reset-view').onclick = event => {
   if (busy || pending) { el('status').textContent = 'Wait for the request or retry the pending message before reset.'; return; }
   try { for (const key of ['coor.console.view', 'coor.console.channel', 'coor.console.sections', 'theme']) localStorage.removeItem(key); } catch { /* Reset the current view even without storage. */ }
   resetSections(); applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
-  role = 'all'; outdated = false; latestRelease = null; sort = 'agent'; direction = 1; selectedOwner = '';
+  role = 'all'; outdated = false; retired = false; latestRelease = null; sort = 'agent'; direction = 1; selectedOwner = '';
   hideProfile();
   base = ''; after = 0; repository = ''; agents = []; leases = []; aliases = []; messages = []; brokerTime = null;
   el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; updatedAt = null; updateClock();

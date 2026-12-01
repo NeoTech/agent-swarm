@@ -52,6 +52,7 @@ ${webConsoleInboxPanel}
 <span>Fleet role</span><div class="role-chips" role="group" aria-label="Fleet role">${["all", "worker", "reader", "admin", "console", "sender", "coordinator", "channel-admin"].map((role) => `<button class="chip" id="role-${role}" aria-pressed="${role === "all"}">${role}</button>`).join("")}
 </div><button class="chip" id="clear-filters">Clear filters</button>
 <button class="chip" id="outdated" aria-pressed="false">Outdated</button>
+<button class="chip" id="retired" aria-pressed="false" title="Show agents whose tokens are all revoked or expired">Retired</button>
 <label><input type="checkbox" id="services"> Show services</label>
 
 </div></details>

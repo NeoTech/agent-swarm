@@ -82,6 +82,8 @@ impl Model {
             .as_array()
             .into_iter()
             .flatten()
+            // Issue #150: an agent whose tokens are all revoked or expired is not in the fleet.
+            .filter(|agent| agent["token_state"] != "ended")
             .filter(|agent| {
                 (if self.role == 0 {
                     self.show_services

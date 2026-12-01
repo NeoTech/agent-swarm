@@ -326,3 +326,38 @@ test("full login has owner chips and safe profile cards; viewers have CLI help o
     }
   }
 });
+
+// Issue #150: an agent whose tokens are all revoked or expired is hidden and not counted until Retired is selected.
+test("retired agents are hidden by default and the Retired chip shows them", async () => {
+  const view = await page(false);
+  const data = snapshot();
+  data.agents[0].token_state = "live";
+  data.agents[1].token_state = "none";
+  data.agents.push(
+    { agent_id: "fleet-dude", role: "worker", token_state: "ended", last_seen: "2026-11-20T12:00:00Z" },
+    { agent_id: "gh-1.console", role: "worker", token_state: "ended", last_seen: "2026-11-30T11:00:00Z" },
+  );
+  view.setData(data);
+  await runInNewContext("refresh()", view.context);
+  assert.deepEqual(agents(view), ["a-reader", "m-admin", "z-worker"]);
+  assert.equal(view.el("fleet-heading").textContent, "Fleet (3)");
+  assert.equal(view.el("jump-fleet").textContent, "Fleet (3)");
+  assert.equal(view.el("retired").getAttribute("aria-pressed"), "false");
+  view.el("role-worker").onclick();
+  assert.equal(view.el("fleet-heading").textContent, "Fleet (1 of 3)");
+  view.el("retired").onclick();
+  assert.equal(view.el("retired").getAttribute("aria-pressed"), "true");
+  assert.deepEqual(agents(view), ["fleet-dude", "gh-1.console", "z-worker"]);
+  assert.equal(view.el("fleet-heading").textContent, "Fleet (3 of 5)");
+  assert.equal(JSON.parse(view.saved.get("coor.console.view")).retired, true);
+  const reloaded = await page(false);
+  reloaded.saved.set("coor.console.view", view.saved.get("coor.console.view"));
+  reloaded.setData(data);
+  await runInNewContext("loadView(); refresh()", reloaded.context);
+  assert.deepEqual(agents(reloaded), ["fleet-dude", "gh-1.console", "z-worker"]);
+  view.el("clear-filters").onclick();
+  assert.equal(view.el("retired").getAttribute("aria-pressed"), "false");
+  // Clear also hides services; the ended agents leave the total again.
+  assert.deepEqual(agents(view), ["z-worker"]);
+  assert.equal(view.el("fleet-heading").textContent, "Fleet (1 of 3)");
+});

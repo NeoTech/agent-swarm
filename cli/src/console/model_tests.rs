@@ -17,6 +17,22 @@ fn services_are_hidden_until_enabled_and_aliases_keep_agent_ids() {
     assert_eq!(m.agents().len(), 2);
 }
 #[test]
+fn agents_with_ended_tokens_are_hidden() {
+    let mut m = Model::new("example/repo");
+    m.snapshot(serde_json::json!({"agents":[
+            {"agent_id":"live","role":"worker","token_state":"live"},
+            {"agent_id":"fleet-dude","role":"worker","token_state":"ended"},
+            {"agent_id":"broker","role":"worker","token_state":"none"}
+        ],"last_seq":0,"messages":[]}))
+        .unwrap();
+    let ids: Vec<_> = m
+        .agents()
+        .iter()
+        .map(|a| a["agent_id"].as_str().unwrap_or(""))
+        .collect();
+    assert_eq!(ids, ["live", "broker"]);
+}
+#[test]
 fn broadcast_needs_confirmation_and_retry_keeps_nonce_and_body() {
     let mut m = Model::new("example/repo");
     m.target = "all".into();
