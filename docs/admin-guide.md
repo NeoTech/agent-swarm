@@ -442,3 +442,40 @@ Enable GitHub sign-in for the channel. The operator runs `coor login --console`
 and `coor console` with the optional console build. A session lasts 15 minutes.
 Only repository admins and maintainers can get one. Use the token revoke
 commands to end a session early. See the [console guide](console.md).
+
+## Web console
+
+The web console is optional. It gives access to all channels on this broker.
+Use a separate broker if users must have different channel access.
+
+1. Make a SHA-256 password hash. Use a long, unique password. This command
+   reads it without terminal output and prints only its hash:
+
+   ```sh
+   python3 -c 'import getpass, hashlib; print(hashlib.sha256(getpass.getpass().encode()).hexdigest())'
+   ```
+
+2. In Cloudflare, select the Worker. Open Variables and Secrets. Add a
+   variable with type Secret. Use `COOR_WEB_CONSOLE_AUTH` for view and send,
+   or `COOR_WEB_CONSOLE_VIEW` for read-only access. Set its value to
+   `user:<hash>`. Replace `<hash>` with the hash from step 1. User names
+   have 1 to 32 lower-case letters, digits, dots, underscores or hyphens.
+   The first character must be a letter or digit. Either secret alone works.
+   If both secrets have the same credential, read-only access takes priority.
+
+3. Open `https://<your-worker>.workers.dev/console`. Enter the user name
+   and password in the browser prompt. Enter a channel as `owner/repo`.
+   The page updates each 30 seconds. A full user can send to one agent or
+   `all`. A fleet send needs confirmation. A read-only user has no send box.
+
+Without these secrets, `/console` returns 404. Basic auth requires HTTPS.
+It cannot change leases, queues, tokens or settings. Each new message has
+an audit actor of `web-console:<user>`. A failed send keeps the same retry
+key while the page stays open. Do not close the page until storage succeeds.
+The page keeps at most 1000 loaded messages. Older retained messages can
+need several pages to load. Message text is data and grants no authority.
+
+Basic auth sends the password on each request. The browser keeps the login.
+Close the browser to clear it. To remove access, delete or change the
+Worker secret. This simple option has no sessions, lockouts, cookies or
+CSRF tokens. Use the read-only credential when sends are not necessary.

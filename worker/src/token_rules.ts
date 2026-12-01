@@ -121,7 +121,9 @@ export function isReason(value: unknown): value is string {
 const BAD_REASON = `the field "reason" must be one line of 1 to ${MAX_REASON_CHARS} characters with no token`;
 
 export function isTokenAgent(value: unknown): value is string {
-  return typeof value === "string" && isAgentId(value) && !RESERVED_AGENTS.has(value);
+  return (
+    typeof value === "string" && isAgentId(value) && !value.startsWith("web-console.") && !RESERVED_AGENTS.has(value)
+  );
 }
 
 /** The GitHub account namespace and the optional name within it (issue #43). */
@@ -133,7 +135,10 @@ export function isLoginAlias(value: unknown): value is string {
 
 /** Who the Worker found at the edge. The channel object makes the caller from it. */
 export type Credential =
-  { kind: "token"; id: string; hash: string } | { kind: "dev"; agent: string; role: Role } | { kind: "secret" };
+  | { kind: "web"; user: string; writable: boolean }
+  | { kind: "token"; id: string; hash: string }
+  | { kind: "dev"; agent: string; role: Role }
+  | { kind: "secret" };
 
 /** Read the credential that the Worker sent to the channel object. Returns null for a bad value. */
 export function decodeCredential(text: string | null): Credential | null {
@@ -147,6 +152,13 @@ export function decodeCredential(text: string | null): Credential | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
   const { kind, id, hash, agent, role } = record;
+  if (
+    kind === "web" &&
+    typeof record["user"] === "string" &&
+    /^[a-z0-9][a-z0-9._-]{0,31}$/.test(record["user"]) &&
+    typeof record["writable"] === "boolean"
+  )
+    return { kind, user: record["user"], writable: record["writable"] };
   if (kind === "secret") return { kind };
   if (kind === "dev" && isTokenAgent(agent) && isRole(role)) return { kind, agent, role };
   if (

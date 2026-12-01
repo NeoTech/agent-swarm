@@ -35,7 +35,7 @@ export function sendChannel(
   // The sender is the agent of the token, never a value of the client.
   const operator = desk.operator(caller);
   if (
-    operator !== undefined &&
+    caller.role === "console" &&
     input.to === "all" &&
     storage.sql.exec("SELECT seq FROM messages WHERE sender = ? AND nonce = ?", caller.agent, input.nonce).toArray()
       .length === 0
@@ -53,10 +53,10 @@ export function sendChannel(
   }
   const result = storage.transactionSync(() => {
     const stored = log.append({ ...input, from: caller.agent, ...(operator === undefined ? {} : { operator }) }, now);
-    if (stored.created && operator !== undefined) {
+    if (stored.created && caller.role === "console") {
       if (input.to === "all") desk.countBroadcast(now);
       audit.record(
-        `github:${operator.login}`,
+        operator === undefined ? caller.actor : `github:${operator.login}`,
         "console_message",
         `message ${stored.message.seq} to ${stored.message.to}`,
         "operator message",

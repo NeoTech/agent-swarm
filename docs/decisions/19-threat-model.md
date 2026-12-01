@@ -147,3 +147,23 @@ authority. Messages remain data. Keep credentials out of the feed. Refuse
 known broker and GitHub token forms and configured secrets in message text.
 See the [console decision](101-admin-console.md) and
 [console guide](../console.md).
+
+## 12. Web console
+
+The optional web console uses HTTP Basic auth over HTTPS. The Worker
+compares the complete SHA-256 password hash. It refuses cleartext access.
+The deployment owner controls a full credential and a read-only credential.
+These credentials apply to all channels on this broker. They do not prove
+GitHub repository permission. Basic credentials can read only the console
+snapshot and, for full access, send messages. The Worker refuses changes
+to leases, queues, tokens and settings.
+
+Accepted risk of the simple option: Basic auth sends the password on each
+request. The browser keeps it. There are no sessions, lockouts, cookies or
+CSRF tokens. An attacker can attempt passwords. Browser credential reuse
+can permit a forged send request. The page asks for fleet confirmation,
+but that prompt is not a server authorization check. Use a unique password
+and HTTPS. Remove a secret to end access. The page uses text DOM nodes for
+channel data, has no external assets, and refuses framing. Audit each new
+message as `web-console:<user>`. This mark grants no action authority.
+See [the web console decision](105-web-console.md).
