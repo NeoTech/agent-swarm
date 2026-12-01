@@ -2,6 +2,7 @@
 
 import { hashToken, mintToken } from "./auth.js";
 import { readJsonText } from "./body.js";
+import { seal, sealKey } from "./console_seal.js";
 import { OBJECT_ORIGIN } from "./forward.js";
 import { type LoginEnv, record, verifyGitHub } from "./github_login.js";
 import { type Result, errorResponse, refusalResponse, refuse } from "./protocol.js";
@@ -72,12 +73,15 @@ export async function loginRoute(
   if (!verified.ok) return refusalResponse(verified.refusal);
   const { id: account, login, permission } = verified.value;
   const { id, hash, token } = await mintToken();
+  // A console session keeps its GitHub grant sealed with a key from the new token, for the permission check (#154).
+  const sealed =
+    input.value.role === "console" || previous !== null ? await seal(bearer, await sealKey(token), id) : undefined;
   const refresh =
     previous !== null && previousId !== undefined ? { id: previousId, hash: await hashToken(previous) } : undefined;
   const answer = await stub.fetch(`${OBJECT_ORIGIN}/login/issue`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ channel, account, ...input.value, login, permission, id, hash, refresh }),
+    body: JSON.stringify({ channel, account, ...input.value, login, permission, id, hash, refresh, sealed }),
   });
   if (answer.status !== 201) return answer;
   const stored: unknown = await answer.json();

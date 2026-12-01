@@ -8,9 +8,10 @@ use crate::settings::Overrides;
 /// The usage text of `coor token`.
 pub const TOKEN_USAGE: &str = "\
 Usage: coor token issue <agent_id> --out <file> [--role <role>] [limits] [settings]
-       coor token list [settings]
+       coor token list [--console] [settings]
        coor token revoke <token_id> [settings]
        coor token revoke --agent <agent_id> [settings]
+       coor token revoke --console-login <github_login> [settings]
        coor token revoke --all --confirm <owner/repo> [settings]
        (issue and revoke also take --reason <text>)
 
@@ -34,9 +35,13 @@ A channel-admin manages agent tokens in its own channel.
   --streams <n>     limit: open streams (monitors) at one time
   --leases <n>      limit: leases held at one time
   list              one line of JSON for each token: id, agent, role and state
+  --console         list only console sessions: GitHub login, created, last
+                    used and last permission check
   revoke            the broker refuses the token at once and closes its
                     streams. With --agent: each token of that agent. With
-                    --all: each token of the channel (the kill switch).
+                    --console-login: each console session of that GitHub
+                    login. With --all: each token of the channel (the kill
+                    switch).
 ";
 
 /// The roles of docs/protocol.md (section 13).
@@ -54,6 +59,8 @@ pub const ROLES: [&str; 6] = [
 pub enum RevokeTarget {
     Token(String),
     Agent(String),
+    /// Each console session of one GitHub login (#154).
+    ConsoleLogin(String),
     /// Each token of the channel.
     All,
 }
@@ -72,6 +79,8 @@ pub enum TokenAction {
         limits: Vec<(&'static str, u64)>,
     },
     List,
+    /// Only the console sessions (#154).
+    ListConsole,
     Revoke(RevokeTarget),
     Help,
 }
@@ -125,7 +134,8 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
     let mut ttl_days: Option<u64> = None;
     let mut owner = None;
     let mut limits: Vec<(&'static str, u64)> = Vec::new();
-    let (mut all, mut help) = (false, false);
+    let (mut all, mut help, mut console) = (false, false, false);
+    let mut console_login = None;
     let mut reader = Words::new(words);
     while let Some(word) = reader.next() {
         let (name, inline) = match word {
@@ -160,6 +170,17 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
             "all" => {
                 args::no_value(&name, &inline)?;
                 all = true;
+            }
+            "console" => {
+                args::no_value(&name, &inline)?;
+                console = true;
+            }
+            "console-login" => {
+                let value = reader.value(&name, inline)?;
+                if !crate::profile::valid_owner(&value) {
+                    return Err(usage("bad --console-login: use a GitHub login"));
+                }
+                console_login = Some(value);
             }
             other => {
                 if let Some(limit) = limit_name(other) {
@@ -199,9 +220,13 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
         || out.is_some()
         || ttl_days.is_some()
         || !limits.is_empty();
-    let revoke_only = agent.is_some() || all || confirm.is_some();
+    let revoke_only = agent.is_some() || all || confirm.is_some() || console_login.is_some();
     let no_reason = verb != "issue" && verb != "revoke" && reason.is_some();
-    if (verb != "issue" && issue_only) || (verb != "revoke" && revoke_only) || no_reason {
+    if (verb != "issue" && issue_only)
+        || (verb != "revoke" && revoke_only)
+        || (verb != "list" && console)
+        || no_reason
+    {
         return Err(usage(format!(
             "an option does not go with 'coor token {}'; run 'coor token --help'",
             one_line(&verb).chars().take(40).collect::<String>()
@@ -237,20 +262,22 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
                 limits,
             })
         }
+        "list" if subject.is_none() && console => done(TokenAction::ListConsole),
         "list" if subject.is_none() => done(TokenAction::List),
         "list" => Err(usage("coor token list takes no argument")),
         "revoke" => {
-            let target = match (subject, agent, all) {
-                (Some(id), None, false) if is_token_id(&id) => RevokeTarget::Token(id),
-                (Some(_), None, false) => {
+            let target = match (subject, agent, all, console_login) {
+                (None, None, false, Some(login)) => RevokeTarget::ConsoleLogin(login),
+                (Some(id), None, false, None) if is_token_id(&id) => RevokeTarget::Token(id),
+                (Some(_), None, false, None) => {
                     return Err(usage(
                         "bad token id: use the 16 characters that 'coor token list' shows; for an agent id use --agent",
                     ))
                 }
-                (None, Some(agent), false) if message::is_agent_id(&agent) => RevokeTarget::Agent(agent),
-                (None, Some(_), false) => return Err(bad_agent()),
-                (None, None, true) => RevokeTarget::All,
-                _ => return Err(usage("coor token revoke needs exactly one of: <token_id>, --agent <agent_id>, --all")),
+                (None, Some(agent), false, None) if message::is_agent_id(&agent) => RevokeTarget::Agent(agent),
+                (None, Some(_), false, None) => return Err(bad_agent()),
+                (None, None, true, None) => RevokeTarget::All,
+                _ => return Err(usage("coor token revoke needs exactly one of: <token_id>, --agent <agent_id>, --console-login <github_login>, --all")),
             };
             if (target == RevokeTarget::All) != confirm.is_some() {
                 return Err(usage(

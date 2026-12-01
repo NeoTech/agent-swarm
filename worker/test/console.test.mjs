@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { Response } from "miniflare";
 import { BASE, openStream, replay, send, startBroker } from "./support/broker.mjs";
-import { issueToken, newAdminSecret, revoke, tokenCall } from "./support/tokens.mjs";
+import { issueToken, listTokens, newAdminSecret, revoke, tokenCall } from "./support/tokens.mjs";
 
 const channel = BASE.replace("http:", "https:");
 const random = () => randomBytes(32).toString("hex");
@@ -85,7 +85,8 @@ async function consoleLogin(login) {
   assert.equal(answer.headers.get("Cache-Control"), "no-store");
   const session = await answer.json();
   assert.equal(session.role, "console");
-  assert.equal(Date.parse(session.expires_at) - Date.parse(session.issued_at), 15 * 60_000);
+  // No fixed 15-minute life (#154): the token row shows the 30-day idle limit.
+  assert.equal(Date.parse(session.expires_at) - Date.parse(session.issued_at), 30 * 86_400_000);
   return session;
 }
 
@@ -334,4 +335,30 @@ test("GitHub console sessions cannot send operator commands", async (t) => {
   assert.equal(response.status, 403);
   const feed = await (await call("console?after=0", session.token)).json();
   assert.equal(feed.messages.length, 0);
+});
+
+test("an admin lists console sessions and revokes each session of one GitHub login (#154)", async (t) => {
+  const { mf, secret, call, login, lines, githubToken } = await setup(t);
+  const first = await consoleLogin(login);
+  const second = await (await login({ role: "console", agent: "laptop" })).json();
+  assert.equal((await call("console?after=0", first.token)).status, 200);
+  const listed = (await listTokens(mf, secret)).body.tokens.filter((token) => token.console !== undefined);
+  assert.equal(listed.length, 2);
+  for (const token of listed) {
+    assert.equal(token.console.login, "ExampleUser");
+    assert.equal(token.console.github_id, 123);
+    assert.equal(token.console.idle_limit_days, 30);
+    assert.ok(Date.parse(token.console.created_at) > 0 && Date.parse(token.console.last_used_at) > 0);
+  }
+  const answer = await revoke(mf, secret, { console_login: "exampleuser", reason: "rotation test" });
+  assert.equal(answer.status, 200);
+  assert.deepEqual(answer.body.revoked.sort(), [first.token_id, second.token_id].sort());
+  for (const session of [first, second]) {
+    const ended = await call("console?after=0", session.token);
+    assert.equal(ended.status, 401);
+    assert.equal((await ended.json()).error.message, "session ended: revoked by admin secret: rotation test");
+  }
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const text = lines.join("");
+  for (const value of [first.token, second.token, githubToken]) assert.ok(!text.includes(value), "no token in a log");
 });

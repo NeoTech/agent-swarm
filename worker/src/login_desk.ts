@@ -7,6 +7,8 @@ import { githubLogin, record } from "./github_login.js";
 import { errorResponse, refusalResponse } from "./protocol.js";
 import { HASH_RE, LOGIN_AGENT, TOKEN_ID_RE, defaultLimits, isLoginAlias, isTokenAgent } from "./token_rules.js";
 import type { TokenTable } from "./token_table.js";
+import { CONSOLE_IDLE_DAYS, type ConsoleSessions } from "./console_sessions.js";
+import { isSeal } from "./console_seal.js";
 
 export class LoginDesk {
   constructor(
@@ -14,6 +16,7 @@ export class LoginDesk {
     private readonly tokens: TokenTable,
     private readonly audit: AuditLog,
     private readonly profiles?: Profiles,
+    private readonly sessions?: ConsoleSessions,
   ) {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS login_policy (id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL, minute INTEGER NOT NULL, attempts INTEGER NOT NULL)",
@@ -70,7 +73,18 @@ export class LoginDesk {
       this.sql.exec("UPDATE login_policy SET minute = ?, attempts = ? WHERE id = 1", minute, attempts + 1);
       return new Response(null, { status: 204 });
     }
-    const { channel, account, agent: alias, role: requestedRole, login, permission, id, hash, refresh } = record(value);
+    const {
+      channel,
+      account,
+      agent: alias,
+      role: requestedRole,
+      login,
+      permission,
+      id,
+      hash,
+      refresh,
+      sealed,
+    } = record(value);
     const bad = () => errorResponse(500, "internal", "the broker could not complete the login");
     if (
       path !== "/login/issue" ||
@@ -90,7 +104,8 @@ export class LoginDesk {
       typeof id !== "string" ||
       !TOKEN_ID_RE.test(id) ||
       typeof hash !== "string" ||
-      !HASH_RE.test(hash)
+      !HASH_RE.test(hash) ||
+      (sealed !== undefined && !isSeal(sealed))
     )
       return bad();
 
@@ -159,24 +174,21 @@ export class LoginDesk {
       return errorResponse(409, "agent_conflict", "this agent name is already in use");
     if (role !== "console" && this.profiles && !this.profiles.available(agent))
       return errorResponse(409, "profile_limit", "the channel has too many profiles");
-    const issued = this.tokens.issue(
-      id,
-      hash,
-      { agent, role, limits: defaultLimits(role), ttl_days: role === "console" ? 15 / 1440 : 30 },
-      actor,
-      now,
-    );
+    // A console session with a sealed GitHub grant has no fixed life: it ends on revoke, on a lost
+    // permission, or after 30 days with no request (#154). Without a seal it keeps the old 15 minutes.
+    const lasting = role === "console" && sealed !== undefined && this.sessions !== undefined;
+    const ttl_days = role !== "console" ? 30 : lasting ? CONSOLE_IDLE_DAYS : 15 / 1440;
+    const issued = this.tokens.issue(id, hash, { agent, role, limits: defaultLimits(role), ttl_days }, actor, now);
     if (!issued.ok) return refusalResponse(issued.refusal);
     const profileLine =
       role !== "console" && this.profiles?.login(id, agent, account, login)
         ? this.audit.record(actor, "profile_set", agent, "owner", now)
         : undefined;
     if (role === "console") {
-      this.sql.exec(
-        "DELETE FROM console_sessions WHERE token_id NOT IN (SELECT id FROM tokens WHERE expires_ms > ? AND revoked_ms IS NULL)",
-        now,
-      );
+      // Keep the row of an ended session while its token row is kept, so that the console can say why it ended.
+      this.sql.exec("DELETE FROM console_sessions WHERE token_id NOT IN (SELECT id FROM tokens)");
       this.sql.exec("INSERT INTO console_sessions VALUES (?, ?, ?)", id, account, login);
+      if (lasting && typeof sealed === "string") this.sessions?.start(id, channel, sealed, now);
     }
     const auditLine = this.audit.record(
       actor,

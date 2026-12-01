@@ -245,8 +245,10 @@ proposed rules for forced release, outside contributors and token expiry.
 ## Console sessions
 
 The Worker issues the separate `console` role only after GitHub OAuth proves
-`admin` or `maintain` permission for the channel repository. The session lasts
-15 minutes. Each refresh checks the permission again. It can read the feed,
+`admin` or `maintain` permission for the channel repository. The session has
+no fixed expiry. The broker checks the permission again about every 15 minutes
+while the session makes requests. A loss ends the session. A session with no
+request for 30 days ends. It can read the feed,
 messages, metrics, audit and presence, and send an operator message. It cannot
 change tokens, leases, queues or settings. Manual token issue cannot give this
 role. See the [console guide](console.md) for revocation and inbox marks.

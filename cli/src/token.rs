@@ -109,14 +109,16 @@ fn issue(
     print(out, &answer)
 }
 
-fn list(client: &Client, out: &mut dyn Write) -> Result<(), CoorError> {
+fn list(client: &Client, console_only: bool, out: &mut dyn Write) -> Result<(), CoorError> {
     let answer = client.get_json("tokens")?;
     let tokens = answer
         .get("tokens")
         .and_then(Value::as_array)
         .ok_or_else(|| CoorError::Protocol("the answer has no 'tokens' list".into()))?;
     for token in tokens {
-        print(out, token)?;
+        if !console_only || token.get("role").and_then(Value::as_str) == Some("console") {
+            print(out, token)?;
+        }
     }
     Ok(())
 }
@@ -152,11 +154,13 @@ pub fn run(
             }
             issue(&client, &payload, Path::new(path), out)
         }
-        TokenAction::List => list(&client, out),
+        TokenAction::List => list(&client, false, out),
+        TokenAction::ListConsole => list(&client, true, out),
         TokenAction::Revoke(target) => {
             let payload = match target {
                 RevokeTarget::Token(id) => json!({"token_id": id}),
                 RevokeTarget::Agent(agent) => json!({"agent": agent}),
+                RevokeTarget::ConsoleLogin(login) => json!({"console_login": login}),
                 RevokeTarget::All => {
                     // The kill switch ends each agent of the channel. The
                     // admin must write the channel name a second time.

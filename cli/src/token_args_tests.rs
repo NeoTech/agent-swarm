@@ -166,3 +166,53 @@ fn bad_words_are_usage_errors() {
         assert_eq!(err.exit_code(), 2, "{bad:?}");
     }
 }
+
+#[test]
+fn console_sessions_list_and_revoke_by_github_login() {
+    assert_eq!(
+        parse(&["list", "--console"]).unwrap().action,
+        TokenAction::ListConsole
+    );
+    let revoke = parse(&[
+        "revoke",
+        "--console-login",
+        "ExampleUser",
+        "--reason",
+        "laptop lost",
+    ])
+    .unwrap();
+    assert_eq!(
+        revoke.action,
+        TokenAction::Revoke(RevokeTarget::ConsoleLogin("ExampleUser".into()))
+    );
+    assert_eq!(revoke.reason.as_deref(), Some("laptop lost"));
+    for bad in [
+        vec!["revoke", "--console"],
+        vec!["issue", "a", "--out", "f", "--console"],
+        vec!["list", "--console-login", "ExampleUser"],
+        vec!["revoke", "--console-login", "bad login"],
+        vec![
+            "revoke",
+            "--console-login",
+            "ExampleUser",
+            "--all",
+            "--confirm",
+            "a/b",
+        ],
+        vec![
+            "revoke",
+            "--console-login",
+            "ExampleUser",
+            "--agent",
+            "worker-one",
+        ],
+        vec![
+            "revoke",
+            "0123456789abcdef",
+            "--console-login",
+            "ExampleUser",
+        ],
+    ] {
+        assert!(parse(&bad).is_err(), "{bad:?}");
+    }
+}
