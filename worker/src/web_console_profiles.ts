@@ -13,7 +13,7 @@ function renderOwners() {
 let profileAgent = null;
 function hideProfile() {
   if (!fullDetails) return;
-  profileAgent = null; el('agent-card').hidden = true; el('agent-card').replaceChildren();
+  profileAgent = null; drawn.delete('profile'); el('agent-card').hidden = true; el('agent-card').replaceChildren();
 }
 // A poll keeps an open card and shows the fresh snapshot; a gone agent closes it.
 function refreshProfile() {
@@ -24,7 +24,10 @@ function refreshProfile() {
 function profileCard(agent) {
   if (!fullDetails) return;
   profileAgent = agent.agent_id;
-  const card = el('agent-card'); card.hidden = false; card.replaceChildren();
+  const card = el('agent-card'); card.hidden = false;
+  // Issue #149: an open card with the same text is not drawn again.
+  if (!sectionChanged('profile', [repository, agent, display(agent.agent_id), timeLabel(agent.last_seen), (agent.events || []).map(event => timeLabel(event.ts))])) return;
+  card.replaceChildren();
   card.append(text('h3', display(agent.agent_id)), text('p', 'Agent ID: ' + agent.agent_id));
   for (const [key, label] of [['owner', 'owner'], ['contact', 'contact'], ['purpose', 'purpose'], ['profile_groups', 'profile groups'], ['role', 'role']])
     card.append(text('p', label + ': ' + (Array.isArray(agent[key]) ? agent[key].join(', ') : agent[key] || 'Unknown')));

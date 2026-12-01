@@ -116,7 +116,7 @@ async function refresh() {
     latestRelease = snapshot.broker?.latest_release || snapshot.broker?.version || null;
     agents = snapshot.agents; leases = snapshot.leases; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
     messages = messages.concat(snapshot.messages).slice(-1000);
-    render(); refreshProfile();
+    keepScroll(() => { render(); refreshProfile(); });
     if (snapshot.messages.length) after = snapshot.messages.at(-1).seq;
     updatedAt = Date.now(); updateClock();
     el('status').textContent = snapshot.gap ? 'Some older messages expired.' : '';
