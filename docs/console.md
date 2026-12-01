@@ -194,3 +194,17 @@ shows the command and its loaded answers in one thread. Expand a thread
 to see its answers and raw JSON. Read-only logins cannot send commands.
 GitHub console sessions cannot send commands. Admin and coordinator agent
 tokens can use the normal message endpoint to send structured commands.
+
+## Agent versions
+
+The web Fleet table shows Version for each agent. Mobile cards show the
+same value. The broker reads `User-Agent: coor/<semver>` after admission.
+A client without this header shows `unknown`. A dev build shows `dev`
+in grey.
+
+An older patch version shows an amber update indicator. An older major
+or minor version shows a red indicator. The target is the deployed
+bundle version, or the valid `COOR_LATEST_RELEASE` Worker variable.
+Select Outdated to show only agents that need an update. Run
+`coor self-update` on the machine that runs an outdated client.
+The indicator does not change protocol permissions.

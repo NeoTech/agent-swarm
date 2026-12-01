@@ -1,4 +1,5 @@
 // Console HTTP boundary per RFC 9110 and Cloudflare Durable Objects docs; docs/console.md.
+import { clientVersion } from "./client_versions.js";
 import { readJsonText } from "./body.js";
 import { authHeader, OBJECT_ORIGIN } from "./forward.js";
 import { errorResponse, refusalResponse } from "./protocol.js";
@@ -46,6 +47,7 @@ export async function consoleRoute(
       http: await http.json(),
       broker: {
         version: BUILD_VERSION,
+        latest_release: clientVersion(env.COOR_LATEST_RELEASE) ?? BUILD_VERSION,
         commit: BUILD_COMMIT,
         deployed_at: deployed !== undefined && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(deployed) ? deployed : null,
       },
