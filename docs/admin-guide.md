@@ -1,5 +1,8 @@
 # Broker admin guide
 
+For daily deployment, release, secret and access tasks, use the
+[operator runbook](operator-runbook.md).
+
 ## Set up Cloudflare
 
 ### Account and plan

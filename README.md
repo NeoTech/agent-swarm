@@ -82,7 +82,8 @@ the broker and enable GitHub sign-in.
 ## Build and test
 
 On Linux and macOS, the CLI tests also need Python 3 for the hidden terminal
-prompt check.
+prompt check. Worker operator command tests also need curl, Python 3.11 or
+later, and the CLI built with `cargo build -p coor`.
 
 ```bash
 cargo test -p coor                 # CLI
@@ -101,8 +102,9 @@ Build a release CLI with `cargo build --release --locked -p coor`. See the
 
 ## Use the CLI
 
-For Cloudflare setup, token rotation and teardown, see the
-[admin guide](docs/admin-guide.md).
+For daily deployment, secrets, tokens and health checks, use the
+[operator runbook](docs/operator-runbook.md). For Cloudflare setup, token
+rotation and teardown, see the [admin guide](docs/admin-guide.md).
 
 If a channel admin enables GitHub sign-in, run
 `coor login --channel example/repo` to get a token. See the
