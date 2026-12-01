@@ -92,11 +92,11 @@ export function parseTakeBody(text: string): Result<TakeInput> {
   }
   const kind = LEASE_KINDS.find((known) => known === input["kind"]);
   if (kind === undefined) {
-    return refuse(400, "bad_request", 'the field "kind" must be "work", "research", "review" or "file"');
+    return refuse(400, "bad_request", 'the field "kind" must be "work", "research", "review", "fixup" or "file"');
   }
   const fits =
     family === "issue"
-      ? kind === "work" || kind === "research"
+      ? kind === "work" || kind === "research" || kind === "review" || kind === "fixup"
       : family === "review"
         ? kind === "review"
         : kind === "file";
@@ -104,7 +104,7 @@ export function parseTakeBody(text: string): Result<TakeInput> {
     return refuse(
       400,
       "bad_request",
-      "the kind does not fit the key: issue:<N> is work or research, review is review, file:<path> is file",
+      "the kind does not fit the key: issue:<N> is work, research, review or fixup, review is review, file:<path> is file",
     );
   }
   const modules = parseModules(input["modules"]);

@@ -176,7 +176,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
     const taken = whole(row["taken_ms"]),
       expires = whole(row["expires_ms"]);
     if (taken > exported || expires < taken || expires > exported + 4 * 60 * 60_000 + 15 * 60_000) return bad();
-    if (row["kind"] === "review") {
+    if (key === "review") {
       const hard = whole(row["hard_ms"]);
       if (hard > taken + 90 * 60_000 || expires > hard) return bad();
     } else if (row["hard_ms"] !== null) return bad();

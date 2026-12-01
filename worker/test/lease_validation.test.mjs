@@ -21,7 +21,7 @@ test("bad lease input is refused at the edge and stores nothing", async () => {
     [() => post('{"key":"issue:7"}'), 400, "bad_request"],
     [() => post('{"key":"issue:7","kind":"work","holder":"m5-worker-9"}'), 400, "bad_request"],
     [() => post('{"key":"issue:7","kind":"work","expires_at":"2099-01-01T00:00:00.000Z"}'), 400, "bad_request"],
-    [() => post('{"key":"issue:7","kind":"review"}'), 400, "bad_request"],
+    [() => post('{"key":"issue:7","kind":"file"}'), 400, "bad_request"],
     [() => post('{"key":"issue:7","kind":"work"}', {}), 400, "bad_request"],
     [() => post(new Uint8Array([0x7b, 0xff, 0x7d])), 400, "bad_request"],
     [

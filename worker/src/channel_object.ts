@@ -198,7 +198,7 @@ export class Channel implements DurableObject {
       else console.error("coor: the Worker sent a bad dispatcher command");
     } else if (path === "/lease/take" && command.take !== null) {
       // The holder is the agent of the token. The token sets how many leases it can hold.
-      if (command.take.kind === "review" && this.workflow.hasReviews(now))
+      if (command.take.key === "review" && this.workflow.hasReviews(now))
         return errorResponse(409, "lease_held", "review queue entries exist: use coor queue");
       answer = this.desk.take(
         command.channel,
