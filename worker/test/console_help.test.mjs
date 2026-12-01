@@ -11,3 +11,18 @@ test("both web console access levels include the shared generic role help", () =
     for (const role of roles) assert.ok(html.includes(role), `missing shared help: ${role}`);
   }
 });
+
+test("owner help button opens the owner help panel on the writable console only (#151)", () => {
+  const roles = JSON.parse(readFileSync(new URL("../src/console_help.json", import.meta.url), "utf8"));
+  assert.equal(roles.filter((line) => line.startsWith("Owner:")).length, 4);
+  const html = webConsolePage(true);
+  assert.match(
+    html,
+    /<th>Owner <button id="owner-help" aria-label="Owner help" aria-controls="owner-help-panel" aria-expanded="false">ⓘ<\/button><\/th>/,
+  );
+  assert.match(html, /<section id="owner-help-panel"[^>]*hidden/);
+  assert.match(html, /<code>coor admin profile set AGENT --owner LOGIN<\/code>/);
+  assert.match(html, /<code>coor admin profile show AGENT<\/code>/);
+  assert.match(html, /el\('owner-help'\)\.onclick/);
+  assert.doesNotMatch(webConsolePage(false), /owner-help/);
+});

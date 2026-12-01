@@ -1,4 +1,5 @@
 // Web console user instructions from issue #114; copy uses the W3C Clipboard API.
+import consoleHelp from "./console_help_data.js";
 const hashCommand =
   "python3 -c 'import getpass, hashlib; print(hashlib.sha256(getpass.getpass().encode()).hexdigest())'";
 
@@ -22,7 +23,17 @@ Use a long generated password. Treat the hash line as sensitive. Keep a copy in 
 <p><a href="https://github.com/NeoTech/agent-swarm/blob/main/docs/operator-runbook.md#web-console-users" target="_blank" rel="noopener noreferrer">Operator runbook: web console users</a></p>
 <p id="copy-status" role="status"></p></section></details>`;
 
+// Owner column help (#151): the "Owner:" lines of console_help.json, shown by the ⓘ button of the heading.
+export const ownerHelpPanel = `<section id="owner-help-panel" class="card" hidden aria-label="Owner help">${consoleHelp
+  .filter((line) => line.startsWith("Owner:"))
+  .map((line) => `<p>${line.replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`)
+  .join("")}</section>`;
+
 export const webConsoleHelpScript = `
+el('owner-help').onclick = () => {
+  const panel = el('owner-help-panel'); panel.hidden = !panel.hidden;
+  el('owner-help').setAttribute('aria-expanded', String(!panel.hidden));
+};
 async function copyHelp(value) {
   try {
     await navigator.clipboard.writeText(value);

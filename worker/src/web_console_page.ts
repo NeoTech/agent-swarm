@@ -6,7 +6,7 @@ import consoleHelp from "./console_help_data.js";
 import { webConsoleCommands } from "./web_console_commands.js";
 import { webConsoleInbox, webConsoleInboxPanel } from "./web_console_inbox.js";
 import { webConsoleGithub } from "./web_console_github.js";
-import { webConsoleHelp, webConsoleHelpScript } from "./web_console_help.js";
+import { webConsoleHelp, webConsoleHelpScript, ownerHelpPanel } from "./web_console_help.js";
 import { webConsoleLeases } from "./web_console_leases.js";
 import { webConsoleMobile } from "./web_console_mobile.js";
 import { webConsoleProfiles } from "./web_console_profiles.js";
@@ -66,6 +66,7 @@ ${writable ? '<div id="owner-filters" class="filters" aria-label="Filter by owne
 <div id="agent-help-commands"></div>
 <a href="https://github.com/NeoTech/agent-swarm/blob/main/docs/operator-runbook.md" target="_blank" rel="noopener noreferrer">Operator runbook</a>
 </section>
+${writable ? ownerHelpPanel : ""}
 ${writable ? '<section id="agent-card" class="card" aria-label="Agent profile" hidden></section>' : ""}<label class="mobile-sort">Sort by <select id="mobile-sort">${[
     ["agent", "Agent"],
     ["role", "Role"],
@@ -80,7 +81,7 @@ ${writable ? '<section id="agent-card" class="card" aria-label="Agent profile" h
     )
     .join(
       "",
-    )}</select></label><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? "<th>Owner</th>" : ""}<th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th><th>Version</th></tr></thead><tbody id="fleet"></tbody></table></div>
+    )}</select></label><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? '<th>Owner <button id="owner-help" aria-label="Owner help" aria-controls="owner-help-panel" aria-expanded="false">ⓘ</button></th>' : ""}<th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th><th>Version</th></tr></thead><tbody id="fleet"></tbody></table></div>
 </details><details id="section-leases" class="console-section" open><summary><h2 id="leases-heading">Leases (0)</h2></summary><div id="leases"></div></details>
 <details id="section-messages" class="console-section"><summary><h2 id="messages-heading">Recent messages (0)</h2></summary><div id="messages"></div></details>
 ${writable ? webConsoleSendPanel + webConsoleHelp : "<p>Read-only access.</p>"}
