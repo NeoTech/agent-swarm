@@ -33,6 +33,8 @@ export interface Env extends AuthEnv, LoginEnv, WebConsoleEnv {
   /** The time of the install, set by `coor install` (docs/install.md). It is not a secret. */
   COOR_DEPLOYED_AT?: string;
   COOR_LATEST_RELEASE?: string;
+  /** The repository of the release lookup, `<owner>/<repo>` or `off` (issue #159). */
+  COOR_RELEASE_REPO?: string;
 }
 
 const CHANNEL_PREFIX = "/v1/channels/";
@@ -205,7 +207,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if ((resource === "profiles" || resource === "profile") && parts.length === 3)
     return profileRoute(request, stub, credential, env, resource === "profile");
   if ((resource === "console" || resource === "inbox") && parts.length === 3)
-    return consoleRoute(request, url, stub, credential, resource, env);
+    return consoleRoute(request, url, stub, credential, resource, env, ctx);
   if ((resource === "backup" || resource === "recovery") && parts.length === 4)
     return operationsRoute(request, url, stub, channel.display, credential, env.COOR_ADMIN_SECRET, parts.slice(2));
   if (loginConfig) {

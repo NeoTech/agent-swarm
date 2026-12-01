@@ -307,8 +307,14 @@ A client without this header shows `unknown`. A dev build shows `dev`
 in grey.
 
 An older patch version shows an amber update indicator. An older major
-or minor version shows a red indicator. The target is the deployed
-bundle version, or the valid `COOR_LATEST_RELEASE` Worker variable.
+or minor version shows a red indicator. The target is the valid
+`COOR_LATEST_RELEASE` Worker variable when it is set. If not, the target
+is the newest published GitHub release of `NeoTech/agent-swarm` (not a
+draft, not a prerelease). The broker asks GitHub at most one time each
+hour and keeps the last good answer when GitHub does not answer. Set
+`COOR_RELEASE_REPO` to `<owner>/<repo>` to ask a fork, or to `off` to
+stop the lookup. Until the first answer arrives, the target is the
+deployed bundle version. A dev bundle version gives no update marks.
 Select Outdated to show only agents that need an update. Run
 `coor self-update` on the machine that runs an outdated client.
 The indicator does not change protocol permissions.

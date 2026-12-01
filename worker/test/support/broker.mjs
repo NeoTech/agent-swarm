@@ -25,7 +25,14 @@ export async function startBroker(options = {}) {
       ...(options.devAuth === false ? {} : { COOR_DEV_AUTH: "insecure-local" }),
       ...(options.bindings ?? {}),
     },
-    ...(options.outboundService ? { outboundService: options.outboundService } : {}),
+    // No test uses the network. The release lookup of issue #159 goes to
+    // `options.releases`, else it gets HTTP 503; other calls go to
+    // `options.outboundService`, else they get HTTP 503 too.
+    outboundService: (request) => {
+      if (new URL(request.url).pathname.endsWith("/releases/latest"))
+        return options.releases ? options.releases(request) : new Response(null, { status: 503 });
+      return options.outboundService ? options.outboundService(request) : new Response(null, { status: 503 });
+    },
     ...(options.persist ? { durableObjectsPersist: options.persist } : {}),
     // A real port on 127.0.0.1, for a client that is not in this process.
     ...(options.listen ? { host: "127.0.0.1", port: 0 } : {}),
