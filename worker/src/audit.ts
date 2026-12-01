@@ -1,4 +1,4 @@
-// Audit lines of the broker log: who did what, why and when, for each forced release, token issue, token revoke and kill switch (docs/permissions.md, section 5); NeoTech/agent-swarm#24, NeoTech/agent-swarm#19 (item 3), NeoTech/agent-swarm#155 (channel history, retention and filters). The line is one JSON object after a fixed prefix, as the structured logs of Cloudflare Workers read it.
+// Audit lines of the broker log: who did what, why and when, for each forced release, token issue, token revoke and kill switch (docs/permissions.md, section 5); NeoTech/agent-swarm#24, NeoTech/agent-swarm#19 (item 3), NeoTech/agent-swarm#155 (channel history, retention and filters), NeoTech/agent-swarm#164 (answer limit). The line is one JSON object after a fixed prefix, as the structured logs of Cloudflare Workers read it.
 
 import type { LogStorage } from "./log.js";
 import { type Result, refusalResponse, refuse } from "./protocol.js";
@@ -11,6 +11,12 @@ export const MAX_AUDIT_ENTRIES = 5000;
 export const MAX_SECURITY_ENTRIES = 20000;
 /** The channel keeps an entry this long. A read never shows an older entry. */
 export const AUDIT_RETENTION_MS = 30 * DAY_MS;
+/** The most entries in one answer of the audit route; a `limit` can ask for fewer (NeoTech/agent-swarm#164). */
+export const MAX_AUDIT_LIMIT = 5000;
+/** The entries in one answer when the query has no `limit`. */
+export const DEFAULT_AUDIT_LIMIT = 1000;
+/** The most bytes of entries in one answer. The CLI reads at most 8 MiB, so the answer stays below it. */
+export const MAX_AUDIT_ANSWER_BYTES = 4 * 1024 * 1024;
 /** Each write deletes expired entries among this many of the oldest entries. */
 const PRUNE_BATCH = 64;
 
@@ -62,10 +68,13 @@ export interface AuditFilter {
   agent?: string;
   /** Entries of this operation. */
   op?: AuditWhat;
+  /** The most entries in the answer, 1 to MAX_AUDIT_LIMIT. Without it, DEFAULT_AUDIT_LIMIT. */
+  limit?: number;
 }
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?Z)?$/;
 const DURATION = /^([1-9]\d{0,4})([mhd])$/;
+const LIMIT = /^[1-9]\d{0,3}$/;
 const UNIT_MS: Record<string, number> = { m: 60 * 1000, h: 60 * 60 * 1000, d: DAY_MS };
 
 /** The time of a UTC text, or NaN. A date that does not exist (2026-02-31, 24:00) is NaN. */
@@ -75,7 +84,7 @@ function utcTime(value: string): number {
 }
 
 /**
- * Read `since`, `agent` and `op` of an audit query. Any other parameter, or a repeated one, is refused.
+ * Read `since`, `agent`, `op` and `limit` of an audit query. Any other parameter, or a repeated one, is refused.
  * An age counts back from `now`. A time before the retention time becomes the retention time.
  */
 export function parseAuditQuery(params: URLSearchParams, now: number): Result<AuditFilter> {
@@ -97,8 +106,12 @@ export function parseAuditQuery(params: URLSearchParams, now: number): Result<Au
       if (!(AUDIT_OPERATIONS as readonly string[]).includes(value))
         return refuse(400, "bad_request", `op must be one of: ${AUDIT_OPERATIONS.join(", ")}`);
       filter.op = value as AuditWhat;
+    } else if (key === "limit") {
+      if (!LIMIT.test(value) || Number(value) > MAX_AUDIT_LIMIT)
+        return refuse(400, "bad_request", `limit must be a number from 1 to ${MAX_AUDIT_LIMIT}`);
+      filter.limit = Number(value);
     } else {
-      return refuse(400, "bad_request", "the audit route takes only since, agent and op");
+      return refuse(400, "bad_request", "the audit route takes only since, agent, op and limit");
     }
   }
   return { ok: true, value: filter };
@@ -111,9 +124,12 @@ export function auditQueryText(filter: AuditFilter): string {
   if (filter.since !== undefined) params.set("since", new Date(filter.since).toISOString());
   if (filter.agent !== undefined) params.set("agent", filter.agent);
   if (filter.op !== undefined) params.set("op", filter.op);
+  if (filter.limit !== undefined) params.set("limit", String(filter.limit));
   const text = params.toString();
   return text === "" ? "" : `?${text}`;
 }
+
+const utf8 = new TextEncoder();
 
 /** True if the actor or the target of the entry names `agent`, as a whole word. */
 function namesAgent(entry: Record<string, unknown>, agent: string): boolean {
@@ -192,14 +208,27 @@ export class AuditLog {
     return entries.sort((a, b) => (when(a) < when(b) ? 1 : when(a) > when(b) ? -1 : 0));
   }
 
-  /** The answer of the audit route: the filtered entries, or the refusal of a bad query. */
+  /**
+   * The answer of the audit route: the newest filtered entries, or the refusal of a bad query.
+   * The answer has at most `limit` entries and MAX_AUDIT_ANSWER_BYTES of entries. `more` is true when it leaves out a match.
+   */
   serve(params: URLSearchParams, now: number, tokenIdsOf: (agent: string) => string[]): Response {
     const filter = parseAuditQuery(params, now);
     if (!filter.ok) return refusalResponse(filter.refusal);
     const agent = filter.value.agent;
     const tokenIds = agent === undefined ? undefined : new Set(tokenIdsOf(agent));
+    const matches = this.entries(filter.value, now, tokenIds);
+    const limit = filter.value.limit ?? DEFAULT_AUDIT_LIMIT;
+    const entries: Record<string, unknown>[] = [];
+    let bytes = 0;
+    for (const entry of matches) {
+      if (entries.length >= limit) break;
+      bytes += utf8.encode(JSON.stringify(entry)).length + 1;
+      if (bytes > MAX_AUDIT_ANSWER_BYTES) break;
+      entries.push(entry);
+    }
     return Response.json(
-      { entries: this.entries(filter.value, now, tokenIds) },
+      { entries, more: entries.length < matches.length },
       { headers: { "Cache-Control": "no-store" } },
     );
   }

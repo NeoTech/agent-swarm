@@ -242,6 +242,13 @@ pub fn load_channel(home: &Path, channel: &Channel) -> Result<Token, CoorError> 
     agent_token(&path, &parsed, channel)
 }
 
+/// True when the credentials file has the broker admin secret and no agent token (NeoTech/agent-swarm#164).
+pub fn has_only_admin_secret(home: &Path) -> bool {
+    read(home).is_ok_and(|(_, parsed)| {
+        parsed.admin_secret.is_some() && parsed.token.is_none() && parsed.tokens.is_empty()
+    })
+}
+
 /// Read the broker admin secret or the token for the selected channel.
 pub fn load_admin(home: &Path, channel: &Channel) -> Result<Token, CoorError> {
     let (path, parsed) = read(home)?;
