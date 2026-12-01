@@ -23,6 +23,17 @@ export function sendChannel(
     console.error("coor: the Worker sent a bad send command");
     return errorResponse(500, "internal", "the broker could not complete the request");
   }
+  if (input.kind === "ack" && caller.role !== "console")
+    return errorResponse(403, "forbidden", "only a person in the console can acknowledge a message");
+  const retry =
+    storage.sql.exec("SELECT seq FROM messages WHERE sender = ? AND nonce = ?", caller.agent, input.nonce).toArray()
+      .length > 0;
+  if (input.reply_to !== undefined && !retry) {
+    const target = log.replay(input.reply_to - 1, 1, now).messages[0];
+    if (!target || target.seq !== input.reply_to || target.kind !== "msg")
+      return errorResponse(400, "bad_request", "reply_to must name a kept message");
+  }
+  if (caller.role === "console" && input.kind !== "ack") input.human = true;
   const limited = gate.sendRefusal(caller, new TextEncoder().encode(input.body).length, now);
   if (limited !== null) {
     const response = refusalResponse(limited.refusal);

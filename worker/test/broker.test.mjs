@@ -335,7 +335,7 @@ test("the JSON Schema keeps the rules of docs/protocol.md", async () => {
   assert.match(schema.properties.body.description, /bytes of UTF-8/);
   // Each kind requires its own field: nonce for msg, lease and event.
   const required = Object.fromEntries(schema.allOf.map((rule) => [rule.if.properties.kind.const, rule.then.required]));
-  assert.deepEqual(required, { msg: ["nonce"], lease: ["lease"], event: ["event"] });
+  assert.deepEqual(required, { msg: ["nonce"], lease: ["lease"], event: ["event"], ack: ["reply_to", "nonce"] });
   assert.ok(!schema.required.includes("nonce"), "a broker message has no nonce");
 });
 

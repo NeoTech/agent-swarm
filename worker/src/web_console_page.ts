@@ -1,4 +1,5 @@
 // Static web console using Fetch and DOM APIs from the WHATWG standards; no external assets or build step.
+import { webConsoleInbox, webConsoleInboxPanel } from "./web_console_inbox.js";
 import { webConsoleGithub } from "./web_console_github.js";
 import { webConsoleHelp, webConsoleHelpScript } from "./web_console_help.js";
 import { webConsoleLeases } from "./web_console_leases.js";
@@ -24,6 +25,7 @@ ${webConsoleLeases}
 ${webConsoleMobile}
 </style>
 <h1>coor console</h1>
+${webConsoleInboxPanel}
 ${writable ? webConsoleHelp : ""}
 <header class="console-header">
 <label>Theme <select id="theme"><option value="light">Light</option><option value="auto" selected>Auto</option><option value="dark">Dark</option></select></label>
@@ -62,7 +64,10 @@ ${writable ? webConsoleSendPanel : "<p>Read-only access.</p>"}
 <script>
 'use strict';
 ${webConsoleGithub}
+const inboxWritable = ${writable};
+${webConsoleInbox}
 ${webConsoleView}
+setupInbox();
 ${writable ? webConsoleHelpScript : ""}
 let base = '', after = 0, pending = null, busy = false;
 async function call(path, options = {}) {
@@ -75,6 +80,7 @@ async function refresh() {
   busy = true;
   try {
     const snapshot = await call('/console?after=' + after);
+    viewer = snapshot.viewer || '';
     agents = snapshot.agents; leases = snapshot.leases; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
     messages = messages.concat(snapshot.messages).slice(-1000);
     render();

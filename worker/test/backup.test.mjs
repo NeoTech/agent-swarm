@@ -185,3 +185,33 @@ test("backup restore preserves a web console sender and retry key", () => {
   assert.deepEqual(target.log.replay(0, 100, T0 + 20).messages, [original]);
   assert.equal(target.log.append(input, T0 + 30).created, false);
 });
+
+test("person metadata and explicit ack survive backup restore and nonce retries", () => {
+  const source = setup();
+  const message = source.log.append(
+    { channel: CHANNEL, from: "agent", to: "all", body: "Check the build", nonce: "person-retry", human: true },
+    T0,
+  ).message;
+  const ack = source.log.append(
+    {
+      channel: CHANNEL,
+      from: "web-console:operator",
+      to: "agent",
+      kind: "ack",
+      body: "",
+      nonce: "receipt-retry",
+      reply_to: message.seq,
+    },
+    T0 + 1,
+  ).message;
+  const target = setup();
+  target.backup.restore(source.backup.export(CHANNEL, T0 + 2), CHANNEL, T0 + 3);
+  assert.deepEqual(target.log.replay(0, 100, T0 + 3).messages, [message, ack]);
+  assert.deepEqual(
+    target.log.append(
+      { channel: CHANNEL, from: ack.from, to: ack.to, body: "", nonce: ack.nonce, kind: "ack", reply_to: message.seq },
+      T0 + 4,
+    ),
+    { message: ack, created: false },
+  );
+});

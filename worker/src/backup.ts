@@ -101,13 +101,32 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
       nonces.add(key);
     }
     const kind = row["kind"];
-    if (kind === "msg") {
+    if (kind === "msg" || kind === "ack") {
       if (nonce === null) return bad();
       if (row["extra"] !== null) {
-        const operator = object(JSON.parse(text(row["extra"])) as unknown);
-        exact(operator, ["github_id", "login"]);
-        if (whole(operator["github_id"]) === 0 || !githubLogin(operator["login"])) return bad();
-      }
+        const meta = object(JSON.parse(text(row["extra"])) as unknown);
+        if (kind === "ack" && meta["reply_to"] === undefined) return bad();
+        const operator = meta["github_id"] === undefined ? meta["operator"] : meta;
+        if (operator !== undefined) {
+          const person = object(operator);
+          exact(person, ["github_id", "login"]);
+          if (whole(person["github_id"]) === 0 || !githubLogin(person["login"])) return bad();
+        }
+        if (meta["github_id"] === undefined) {
+          if (Object.keys(meta).some((key) => !["operator", "human", "reply_to"].includes(key))) return bad();
+          const checked = parseSendBody(
+            JSON.stringify({
+              to: row["recipient"],
+              body: row["body"],
+              nonce,
+              kind,
+              ...(meta["human"] === undefined ? {} : { human: meta["human"] }),
+              ...(meta["reply_to"] === undefined ? {} : { reply_to: meta["reply_to"] }),
+            }),
+          );
+          if (!checked.ok) return bad();
+        }
+      } else if (kind === "ack") return bad();
     } else if (kind === "event") {
       if (!/^[a-z][a-z0-9_]*$/.test(text(row["extra"]))) return bad();
     } else if (kind === "lease") {

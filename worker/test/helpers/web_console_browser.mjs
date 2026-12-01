@@ -13,6 +13,7 @@ export async function browser({
   writable = false,
   snapshot,
   clipboard,
+  notification,
 } = {}) {
   if (saved) storage.set("coor.console.channel", saved);
   if (savedView !== undefined)
@@ -35,6 +36,7 @@ export async function browser({
   const root = node("html");
   const context = {
     navigator: { clipboard },
+    Notification: notification,
     AbortSignal,
     TextEncoder,
     document: {

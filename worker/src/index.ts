@@ -67,9 +67,7 @@ async function send(
   // The command has no sender: the channel object takes it from the credential.
   return command(stub, "/send", credential, {
     channel,
-    to: input.value.to,
-    body: input.value.body,
-    nonce: input.value.nonce,
+    ...input.value,
   });
 }
 

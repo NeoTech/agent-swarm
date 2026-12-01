@@ -1,0 +1,171 @@
+// Person inbox browser behavior from WHATWG APIs and issue #131; isolated DOM and generated requests only.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { browser, descendants } from "./helpers/web_console_browser.mjs";
+
+const person = (seq, extra = {}) => ({
+  seq,
+  kind: "msg",
+  from: "web-console:sender",
+  to: "all",
+  body: "Check the build",
+  ts: new Date().toISOString(),
+  ...extra,
+});
+async function setup({ writable = true, storage = new Map(), messages = [person(1)], post, notification } = {}) {
+  const sent = [];
+  const b = await browser({
+    channels: ["example/repo"],
+    writable,
+    storage,
+    notification,
+    snapshot: async (path, options) => {
+      if (options?.method === "POST") {
+        const body = JSON.parse(options.body);
+        sent.push(body);
+        if (post) await post(body);
+        messages.push({ ...body, seq: 100 + sent.length, from: "web-console:operator", ts: new Date().toISOString() });
+        return { ok: true, json: async () => messages.at(-1) };
+      }
+      const after = Number(new URL(path, "https://localhost").searchParams.get("after"));
+      return {
+        ok: true,
+        json: async () => ({
+          viewer: "web-console:operator",
+          agents: [],
+          leases: [],
+          messages: messages.filter((m) => m.seq > after),
+          last_seq: messages.at(-1)?.seq || 0,
+        }),
+      };
+    },
+  });
+  return { ...b, sent };
+}
+
+test("person messages raise bell, title and persistent toasts; chatter and other recipients do not", async () => {
+  const b = await setup({
+    messages: [
+      person(1),
+      person(2, { from: "agent", human: true }),
+      person(3, { from: "agent" }),
+      person(4, { kind: "lease" }),
+      person(5, { to: "other" }),
+      person(6, { from: "web-console:operator" }),
+    ],
+  });
+  assert.equal(b.el("bell").textContent, "🔔 2");
+  assert.equal(b.context.document.title, "(2) coor console");
+  assert.equal(b.el("toasts").children.length, 2);
+  assert.equal(b.sent.length, 0);
+  b.el("bell").onclick();
+  assert.equal(b.el("inbox").hidden, true); // Fake DOM does not parse the initial hidden attribute.
+  b.el("toasts").children[0].onclick();
+  assert.equal(b.el("bell").textContent, "🔔 1");
+  assert.equal(b.sent.length, 0);
+  const reopened = await setup({
+    storage: b.storage,
+    messages: [person(1), person(2, { from: "agent", human: true })],
+  });
+  assert.equal(reopened.el("bell").textContent, "🔔 1");
+});
+
+test("Seen sends one ack with reply_to; all readers see receipt; viewer has no send button", async () => {
+  const b = await setup();
+  const seen = descendants(b.el("inbox-messages"), "button").find((node) => node.textContent === "Seen ✓");
+  seen.onclick();
+  seen.onclick();
+  await b.settle();
+  assert.equal(b.sent.length, 1);
+  assert.equal(b.sent[0].kind, "ack");
+  assert.equal(b.sent[0].reply_to, 1);
+  assert.equal(b.sent[0].to, "web-console:sender");
+  assert.match(b.el("messages").textContent, /seen by web-console:operator/);
+  assert.equal(b.el("bell").textContent, "🔔 0");
+  const viewer = await setup({ writable: false });
+  assert.equal(viewer.el("bell").textContent, "🔔 1");
+  assert.ok(!descendants(viewer.el("inbox-messages"), "button").some((node) => node.textContent === "Seen ✓"));
+});
+
+test("only sender sees muted not-seen status after thirty minutes", async () => {
+  const b = await setup({
+    messages: [
+      person(1, { from: "web-console:operator", ts: new Date(Date.now() - 31 * 60000).toISOString() }),
+      person(2),
+    ],
+  });
+  assert.equal(b.el("messages").textContent.match(/not seen yet/g)?.length, 1);
+});
+
+test("Seen blocks channel changes in flight and retry keeps the original nonce", async () => {
+  let release;
+  let attempts = 0;
+  const b = await setup({
+    post: async () => {
+      if (++attempts === 1) {
+        await new Promise((resolve) => {
+          release = resolve;
+        });
+        throw new Error("local mock refusal");
+      }
+    },
+  });
+  const seen = descendants(b.el("inbox-messages"), "button").find((node) => node.textContent === "Seen ✓");
+  seen.onclick();
+  b.el("channel").value = "";
+  b.el("other").value = "example/other";
+  b.el("load").onclick();
+  assert.ok(!b.requests.some((request) => request.path.includes("/example/other/")));
+  release();
+  await b.settle();
+  seen.onclick();
+  await b.settle();
+  assert.equal(b.sent.length, 2);
+  assert.equal(b.sent[0].nonce, b.sent[1].nonce);
+  assert.equal(b.sent[0].reply_to, b.sent[1].reply_to);
+  assert.equal(b.el("bell").textContent, "🔔 0");
+});
+
+test("reply draft survives refresh and sends a threaded text message", async () => {
+  const b = await setup();
+  const input = descendants(b.el("inbox-messages"), "input")[0];
+  input.value = "Build checked";
+  input.oninput();
+  b.intervals.find((item) => item.ms === 5000).fn();
+  await b.settle();
+  assert.equal(descendants(b.el("inbox-messages"), "input")[0].value, "Build checked");
+  descendants(b.el("inbox-messages"), "button")
+    .find((node) => node.textContent === "Reply")
+    .onclick();
+  await b.settle();
+  assert.equal(b.sent[0].kind, "msg");
+  assert.equal(b.sent[0].reply_to, 1);
+  assert.equal(b.sent[0].body, "Build checked");
+});
+
+test("browser notifications remain off until the permission button is pressed", async () => {
+  let requested = 0;
+  const notices = [];
+  class Notification {
+    static permission = "granted";
+    static async requestPermission() {
+      requested++;
+      return "granted";
+    }
+    constructor(title, options) {
+      notices.push({ title, options });
+    }
+  }
+  const messages = [person(1)];
+  const b = await setup({ notification: Notification, messages });
+  assert.equal(requested, 0);
+  assert.equal(notices.length, 0);
+  b.el("notifications").onclick();
+  await b.settle();
+  assert.equal(requested, 1);
+  messages.push(person(2));
+  b.intervals.find((item) => item.ms === 5000).fn();
+  await b.settle();
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].title, "coor console");
+});

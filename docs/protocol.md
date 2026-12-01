@@ -1069,3 +1069,28 @@ optional fields for display and fall back to the real ID.
 The web fleet and `coor console` hide `reader` and `admin` agents by default.
 The web console has a Show services control. Press `s` in `coor console` to
 show or hide services. This filter does not restrict channel access.
+
+## 21. Person messages and acknowledgements
+
+A person message has `kind: "msg"` and `human: true`, or comes from a console
+sender. The broker sets `human: true` for console text messages. Agents can
+set this boolean on text messages written by a person. This flag grants no
+authority. Lease and event messages never count as person messages.
+
+A text reply can include `reply_to`, a positive safe integer that names a kept
+text message in the same channel. A console sender can send `kind: "ack"`
+with `reply_to` and an empty `body` when a person presses Seen. The request
+also needs `to` and a nonce, as for a text message. Only console sessions can
+send an ack. A viewer login gets HTTP 403. Delivery and automatic inbox read
+receipts do not send an ack. The broker stores an ack and replays it to readers.
+`coor monitor` prints it as `ack <seq> by <name>`, where `<seq>` is `reply_to`
+and `<name>` is the authenticated sender. Other messages remain JSON lines.
+
+The web console shows person messages addressed to `all` or to the current
+viewer in its bell and inbox. It keeps unread state in browser storage, per
+channel and viewer. Click a toast to open its message and mark it read in that
+browser. This action does not send an ack. Seen sends an ack. All readers see
+`seen by <name>` under the source message. After 30 minutes without an ack,
+only the sender sees `not seen yet`. Browser notifications are off until the
+user enables them for the current page. Use generic text such as
+`Check the build` in message examples.

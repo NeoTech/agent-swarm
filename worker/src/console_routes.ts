@@ -42,6 +42,7 @@ export async function consoleRoute(
   return Response.json(
     {
       ...(snapshot as Record<string, unknown>),
+      viewer: credential.kind === "web" ? `web-console:${credential.user}` : "",
       http: await http.json(),
       broker: {
         version: BUILD_VERSION,

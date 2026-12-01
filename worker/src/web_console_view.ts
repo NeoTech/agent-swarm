@@ -127,6 +127,7 @@ function loadView() {
   } catch { /* Invalid or disabled storage leaves the default view. */ }
 }
 function render() {
+  if (typeof renderInbox === 'function') renderInbox();
   void loadLeaseMetadata();
   const query = el('search').value.trim().toLowerCase(), agentQuery = el('agent-filter').value.trim().toLowerCase();
   const shown = agent => role === 'all' ? el('services').checked || !services.includes(agent.role) : agent.role === role;
@@ -188,7 +189,8 @@ function render() {
       body.append(text('span', (verbs[message.lease.op] || String(message.lease.op)) + ' '), leaseLink(message.lease.key, typeof message.channel === 'string' ? message.channel : repository));
     } else body.append(messageBody(String(message.body ?? '')));
     summary.append(meta, body);
-    card.append(summary, text('pre', JSON.stringify(message, null, 2))); el('messages').append(card);
+    const receipt = text('p', typeof receiptText === 'function' ? receiptText(message) : ''); receipt.className = 'muted';
+    card.append(summary, receipt, text('pre', JSON.stringify(message, null, 2))); el('messages').append(card);
   }
   el('mobile-sort').value = sort + ':' + (direction === 1 ? 'asc' : 'desc');
   for (const key of sorts) {

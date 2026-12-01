@@ -181,3 +181,19 @@ fn first_monitor_replays_an_unread_direct_message_before_the_head() {
     assert_eq!(std::fs::read_to_string(home.join(CURSOR)).unwrap(), "2\n");
     std::fs::remove_dir_all(home).unwrap();
 }
+
+#[test]
+fn acknowledgement_prints_one_human_readable_line_and_advances_the_cursor() {
+    let broker = Broker::start();
+    let home = broker.home("worker-one");
+    broker.push("sender-one", "all", "Please inspect the build.");
+    broker.push_raw(serde_json::json!({
+        "v": 1, "ts": "2026-12-01T10:00:00Z", "channel": "NeoTech/Camcraft",
+        "from": "web-console:operator", "to": "worker-one", "kind": "ack", "body": "", "reply_to": 1
+    }));
+    let run = coor(&home, &["monitor", "--once", "--from", "1"]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(run.stdout, "ack 1 by web-console:operator\n");
+    assert_eq!(std::fs::read_to_string(home.join(CURSOR)).unwrap(), "2\n");
+    assert!(!run.stdout.contains(broker.token()));
+}

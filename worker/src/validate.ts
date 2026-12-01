@@ -16,13 +16,16 @@ const SEQ_RE = /^(0|[1-9][0-9]{0,15})$/;
 
 /** The fields that only the broker sets. A client value for one of them is refused. */
 const BROKER_FIELDS = new Set(["v", "seq", "ts", "channel", "from", "lease", "event", "operator"]);
-const CLIENT_FIELDS = new Set(["to", "kind", "body", "nonce"]);
+const CLIENT_FIELDS = new Set(["to", "kind", "body", "nonce", "human", "reply_to"]);
 
 /** A validated send request of a client. */
 export interface SendInput {
   to: string;
   body: string;
   nonce: string;
+  kind?: "msg" | "ack";
+  human?: boolean;
+  reply_to?: number;
 }
 
 export interface ReplayQuery {
@@ -93,11 +96,11 @@ export function parseSendBody(text: string): Result<SendInput> {
     }
   }
   const kind = input["kind"] ?? "msg";
-  if (kind !== "msg") {
-    return refuse(400, "bad_request", 'a client can send only kind "msg"');
+  if (kind !== "msg" && kind !== "ack") {
+    return refuse(400, "bad_request", 'a client can send only kind "msg" or "ack"');
   }
   const to = input["to"] ?? "all";
-  if (typeof to !== "string" || !TO_RE.test(to)) {
+  if (typeof to !== "string" || (!TO_RE.test(to) && !/^web-console:[a-z0-9][a-z0-9._-]{0,31}$/.test(to))) {
     return refuse(400, "bad_request", 'the field "to" must be "all", "group:<name>" or an agent id');
   }
   const body = input["body"];
@@ -122,7 +125,25 @@ export function parseSendBody(text: string): Result<SendInput> {
   if (typeof nonce !== "string" || !NONCE_RE.test(nonce)) {
     return refuse(400, "bad_request", 'the field "nonce" is required: 8 to 64 characters of A-Z a-z 0-9 _ -');
   }
-  return { ok: true, value: { to, body, nonce } };
+  const reply = input["reply_to"];
+  if (
+    (reply !== undefined && (typeof reply !== "number" || !Number.isSafeInteger(reply) || reply < 1)) ||
+    (kind === "ack" && reply === undefined)
+  )
+    return refuse(400, "bad_request", "reply_to must be a positive safe integer; ack requires it");
+  if (input["human"] !== undefined && (typeof input["human"] !== "boolean" || kind !== "msg"))
+    return refuse(400, "bad_request", "human must be a boolean on a msg");
+  return {
+    ok: true,
+    value: {
+      to,
+      body,
+      nonce,
+      ...(kind === "ack" ? { kind } : {}),
+      ...(reply === undefined ? {} : { reply_to: reply }),
+      ...(input["human"] === undefined ? {} : { human: input["human"] }),
+    },
+  };
 }
 
 function parseSeq(text: string): number | null {
