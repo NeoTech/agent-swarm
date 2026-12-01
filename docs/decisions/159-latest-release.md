@@ -36,6 +36,23 @@ a dev version, and a dev target gives no update marks. Thus an agent on
 - The console code does not change: it already prefers
   `latest_release` to `version`.
 
+## Risks (follow-up of #168)
+
+- Rate limit. Cloudflare outbound addresses are shared, so other Workers
+  can use up the unauthenticated GitHub limit (60 requests an hour)
+  first. GitHub then answers 403 or 429. The broker keeps the last good
+  value, logs the HTTP status and tries again after five minutes. A
+  broker with no good value yet shows the bundle version, so a dev
+  broker can give no update marks for a while. This is accepted.
+- Later options, not built: an optional read-only token in a Worker
+  secret, or the last good value in Durable Object storage.
+- A bad `COOR_RELEASE_REPO` uses the default repository and logs one line
+  for each new bad value. The names `.` and `..` are refused.
+- The 1 MB limit counts bytes. The broker checks `Content-Length` first
+  and stops reading at the limit.
+- A synchronous throw of `fetch` cannot stop later refreshes: the
+  in-flight mark is cleared only when it is still the same promise.
+
 ## Dropped
 
 - A lookup on each snapshot. The console polls every five seconds, and
