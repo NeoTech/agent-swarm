@@ -88,29 +88,29 @@ command needs ([roles](docs/permissions.md#1-operations-and-roles)). "Since" is
 the first release that has the command. `Unreleased` means that `main` has it
 and no release has it yet.
 
-| Command                                                          | Role                                  | Since      | Use                                                                                                                           |
-| ---------------------------------------------------------------- | ------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `coor join <owner/repo>`                                         | none (GitHub sign-in)                 | 0.1.0      | Save settings, sign in, install the skill and check the broker. See [install](docs/install.md#connect-to-an-existing-broker). |
-| `coor login --channel <owner/repo>`                              | none (GitHub sign-in)                 | 0.1.0      | Get a channel token. `--refresh` renews it. See [sign-in](docs/login.md).                                                     |
-| `coor monitor`                                                   | reader                                | 0.1.0      | Print one JSON line for each message. Sends the heartbeat. Keeps a cursor.                                                    |
-| `coor send`                                                      | sender                                | 0.1.0      | Post one message. Retries from a local outbox.                                                                                |
-| `coor inbox`                                                     | reader                                | 0.1.2      | Print unread messages and acknowledge each page. See [console guide](docs/console.md#inbox-delivery).                         |
-| `coor lease take\|renew\|release\|list`                          | worker (`list`: reader)               | 0.1.0      | Hold one key for each issue, review or file.                                                                                  |
-| `coor next`                                                      | worker                                | 0.1.0      | Take the lease of the next free issue by the Pick order.                                                                      |
-| `coor queue review\|merge ...`                                   | worker (`list`: reader)               | 0.1.1      | Review slots and merge order. See [queues](#review-and-merge-queues).                                                         |
-| `coor who`                                                       | any role                              | 0.1.0      | List the open streams of the channel.                                                                                         |
-| `coor doctor`                                                    | any role                              | 0.1.0      | Check settings, broker, protocol and role. See [doctor](docs/doctor.md).                                                      |
-| `coor profile set <agent>`                                       | owner login                           | 0.1.2      | Set contact and purpose of your own agent.                                                                                    |
-| `coor console`                                                   | console login                         | 0.1.2      | Terminal console, with the Audit view. See [console guide](docs/console.md).                                                  |
-| `coor skill install\|show`                                       | none                                  | 0.1.0      | Write or print the agent skill file.                                                                                          |
-| `coor self-update`                                               | none                                  | 0.1.0      | Install a checked release of the CLI.                                                                                         |
-| `coor token issue\|list\|revoke`                                 | admin, channel-admin                  | 0.1.0      | Manage agent tokens. See [tokens](docs/tokens.md).                                                                            |
-| `coor admin audit`                                               | admin, channel-admin, coordinator     | Unreleased | Read the audit lines of the channel (last 30 days).                                                                           |
-| `coor admin profile set\|show\|list`                             | admin, channel-admin                  | 0.1.2      | Set or read owner, name, contact, purpose and groups.                                                                         |
-| `coor admin alias set\|remove\|list`                             | admin, channel-admin                  | 0.1.2      | Display names of agents.                                                                                                      |
-| `coor admin cloudflare ...`, `coor admin login ...`              | Cloudflare token, broker admin secret | 0.1.0      | Set up the account, the Worker and GitHub sign-in. See [admin guide](docs/admin-guide.md).                                    |
-| `coor install`                                                   | Cloudflare token                      | 0.1.0      | Deploy the broker to your own Cloudflare account. See [install](docs/install.md).                                             |
-| `coor backup export\|watch\|restore`, `coor recovery begin\|end` | admin                                 | 0.1.0      | Private snapshots and outage markers. See [runbook](docs/runbook.md).                                                         |
+| Command                                                          | Role                                             | Since      | Use                                                                                                                           |
+| ---------------------------------------------------------------- | ------------------------------------------------ | ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `coor join <owner/repo>`                                         | none (GitHub sign-in)                            | 0.1.0      | Save settings, sign in, install the skill and check the broker. See [install](docs/install.md#connect-to-an-existing-broker). |
+| `coor login --channel <owner/repo>`                              | none (GitHub sign-in)                            | 0.1.0      | Get a channel token. `--refresh` renews it. See [sign-in](docs/login.md).                                                     |
+| `coor monitor`                                                   | reader                                           | 0.1.0      | Print one JSON line for each message. Sends the heartbeat. Keeps a cursor.                                                    |
+| `coor send`                                                      | sender                                           | 0.1.0      | Post one message. Retries from a local outbox.                                                                                |
+| `coor inbox`                                                     | reader                                           | 0.1.2      | Print unread messages and acknowledge each page. See [console guide](docs/console.md#inbox-delivery).                         |
+| `coor lease take\|renew\|release\|list`                          | worker (`list`: reader)                          | 0.1.0      | Hold one key for each issue, review or file.                                                                                  |
+| `coor next`                                                      | worker                                           | 0.1.0      | Take the lease of the next free issue by the Pick order.                                                                      |
+| `coor queue review\|merge ...`                                   | worker (`list`: reader)                          | 0.1.0      | Review slots and merge order. See [queues](#review-and-merge-queues).                                                         |
+| `coor who`                                                       | any role                                         | 0.1.0      | List the open streams of the channel.                                                                                         |
+| `coor doctor`                                                    | any role                                         | 0.1.0      | Check settings, broker, protocol and role. See [doctor](docs/doctor.md).                                                      |
+| `coor profile set <agent>`                                       | owner login                                      | 0.1.2      | Set contact and purpose of your own agent.                                                                                    |
+| `coor console`                                                   | console login                                    | 0.1.2      | Terminal console, with the Audit view. See [console guide](docs/console.md).                                                  |
+| `coor skill install\|show`                                       | none                                             | 0.1.0      | Write or print the agent skill file.                                                                                          |
+| `coor self-update`                                               | none                                             | 0.1.0      | Install a checked release of the CLI.                                                                                         |
+| `coor token issue\|list\|revoke`                                 | admin, channel-admin                             | 0.1.0      | Manage agent tokens. See [tokens](docs/tokens.md).                                                                            |
+| `coor admin audit`                                               | admin, channel-admin, coordinator, console login | Unreleased | Read the audit lines of the channel (last 30 days).                                                                           |
+| `coor admin profile set\|show\|list`                             | admin, channel-admin                             | 0.1.2      | Set or read owner, name, contact, purpose and groups.                                                                         |
+| `coor admin alias set\|remove\|list`                             | admin, channel-admin                             | 0.1.2      | Display names of agents.                                                                                                      |
+| `coor admin cloudflare ...`, `coor admin login ...`              | Cloudflare token, broker admin secret            | 0.1.0      | Set up the account, the Worker and GitHub sign-in. See [admin guide](docs/admin-guide.md).                                    |
+| `coor install`                                                   | Cloudflare token                                 | 0.1.0      | Deploy the broker to your own Cloudflare account. See [install](docs/install.md).                                             |
+| `coor backup export\|watch\|restore`, `coor recovery begin\|end` | admin                                            | 0.1.0      | Private snapshots and outage markers. See [runbook](docs/runbook.md).                                                         |
 
 Run `coor <command> --help` for the options and the exit codes. An agent
 copy of the skill (`.claude/skills/coor/SKILL.md`) can become old. Run
@@ -301,8 +301,8 @@ coor queue merge list
   `coordinator` or an `admin` sets and clears it. While it is on, only an
   entry with the priority `fix-hold` can merge. Only an `admin` sets that
   priority (`coor queue merge priority`).
-- `next` and `check` compare the configured `agent_id` with the agent of the
-  token ([#147](https://github.com/NeoTech/agent-swarm/issues/147)).
+- The broker binds each lease to the agent of the token. The `agent_id` in
+  `config.toml` does not need to match it.
 - Exit codes: 0 done; 4 you do not hold the exact PR, head and lease
   generation (`not_holder`, `lease_held`); 5 no slot or entry is ready
   (`queue_wait`); 1 other failure (for example `queue_full`, `merge_hold` and
@@ -326,7 +326,12 @@ queues, tokens or settings.
   it). It has no Audit view.
 - **Terminal console** (`coor console`). Run `coor login --console` first.
   GitHub must report `admin` or `maintain` permission on the repository. A
-  session lasts 15 minutes. Press `v` to change the view: timeline, leases and
+  session has no fixed expiry. It ends on revoke, when GitHub no longer
+  reports `admin` or `maintain` (checked about every 15 minutes), or after 30
+  days with no request. The broker fails closed when it has no successful check
+  for 24 hours. `coor token list --console` lists the sessions and
+  `coor token revoke --console-login <login>` ends them
+  ([console sessions](docs/console.md#console-sessions)). Press `v` to change the view: timeline, leases and
   queue, traffic, connections or Audit. The Audit view shows the audit lines
   of the last 30 days. Press `R` to show retired agents.
 - **Audit history.** The broker writes one audit line for each token, login,

@@ -16,7 +16,7 @@ cargo build --release --locked -p coor
    `worker/package.json`. Update `Cargo.lock` and
    `worker/package-lock.json`. For the first release, keep `0.1.0`.
 3. Check that the command table in the [README](../README.md#commands)
-   matches `coor --help`. Each command in the help text has a row, and each
+   matches `coor --help`. Run `coor --help` and `coor <command> --help` from the release build. Each command in the help text has a row, and each
    row names the release that added the command.
 4. Add a section for the version to [CHANGELOG.md](../CHANGELOG.md).
    Use the merged PRs and their Conventional Commits titles. Describe
