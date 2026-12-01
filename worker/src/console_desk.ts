@@ -233,9 +233,13 @@ export class ConsoleDesk {
           );
           if (unread > 100) break;
         }
+        // Profile groups (#119) are private labels; `groups` holds the inbox groups that delivery uses (#120).
+        const { groups: profileGroups, ...profile } = (profiles?.detail(agent, now) ?? {}) as Record<string, unknown>;
         return {
-          ...(profiles?.detail(agent, now) ?? {}),
+          ...profile,
+          ...(profiles ? { profile_groups: profileGroups } : {}),
           agent_id: agent,
+          groups: receipt.groups,
           ...this.aliases.fields(agent),
           role: row["role"],
           last_seen: new Date(Number(row["seen"])).toISOString(),

@@ -49,6 +49,7 @@ async function page(writable, storedTheme = null, showServices = true, aliases =
   elements.get("services").checked = showServices;
   let data = { ...snapshot(), aliases };
   const context = {
+    TextEncoder,
     document,
     fetch: async (path) => ({
       ok: true,
@@ -240,7 +241,7 @@ test("full login has owner chips and safe profile cards; viewers have CLI help o
     owner: "ExampleUser",
     contact: "<img src=x onerror=alert(1)>",
     purpose: "Build checks",
-    groups: ["fleet"],
+    profile_groups: ["fleet"],
     tokens: [
       {
         token_id: "public-id",
@@ -266,7 +267,7 @@ test("full login has owner chips and safe profile cards; viewers have CLI help o
   for (const text of [
     "ExampleUser",
     "Build checks",
-    "fleet",
+    "profile groups: fleet",
     "public-id",
     "issued_at",
     "issued_by",

@@ -203,6 +203,7 @@ test("console messages have a broker operator mark and unread messages survive a
   assert.equal(snapshot.status, 200);
   assert.equal(snapshot.headers.get("Cache-Control"), "no-store");
   const fleet = await snapshot.json();
+  assert.deepEqual(fleet.agents.find((entry) => entry.agent_id === "offline-worker")?.groups, ["worker"]);
   assert.ok(fleet.messages.some((message) => message.seq === sent[0].seq));
   for (const key of ["first_seq", "last_seq", "agents", "leases", "queue", "metrics", "broker"]) {
     assert.ok(Object.hasOwn(fleet, key), `console response needs ${key}`);

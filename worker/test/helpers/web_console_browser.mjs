@@ -34,6 +34,7 @@ export async function browser({
   const root = node("html");
   const context = {
     AbortSignal,
+    TextEncoder,
     document: {
       getElementById: el,
       createElement: node,

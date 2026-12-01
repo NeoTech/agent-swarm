@@ -2,6 +2,7 @@
 import { webConsoleGithub } from "./web_console_github.js";
 import { webConsoleMobile } from "./web_console_mobile.js";
 import { webConsoleProfiles } from "./web_console_profiles.js";
+import { webConsoleSend, webConsoleSendPanel } from "./web_console_send.js";
 import { webConsoleView } from "./web_console_view.js";
 
 export function webConsolePage(writable: boolean): string {
@@ -38,7 +39,7 @@ ${webConsoleMobile}
 <label><input type="checkbox" id="services"> Show services</label>
 <a id="reset-view" href="#">Reset view</a>
 </div></details>
-<h2>Fleet</h2>
+<h2 id="fleet-heading">Fleet (0)</h2>
 ${writable ? '<div id="owner-filters" class="filters" aria-label="Filter by owner"></div>' : ""}
 <section id="agent-help-panel" class="card" hidden aria-label="Agent help">
 <p>${writable ? "Use the CLI for these steps." : "An admin does these steps with the CLI."} Web logins cannot change tokens or names.</p>
@@ -63,9 +64,9 @@ ${writable ? '<section id="agent-card" class="card" aria-label="Agent profile" h
     .join(
       "",
     )}</select></label><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? "<th>Owner</th>" : ""}<th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th></tr></thead><tbody id="fleet"></tbody></table></div>
-<h2>Leases</h2><div id="leases"></div>
-<h2>Recent messages</h2><div id="messages"></div>
-${writable ? `<section id="send"><h2>Send a message</h2><p>Each channel reader can read each message. An address does not give privacy.</p><label>To <input id="to" value="all" required></label><label>Message <textarea id="body" maxlength="16384" required></textarea></label><button id="submit">Send</button></section>` : "<p>Read-only access.</p>"}
+<h2 id="leases-heading">Leases (0)</h2><div id="leases"></div>
+<h2 id="messages-heading">Recent messages (0)</h2><div id="messages"></div>
+${writable ? webConsoleSendPanel : "<p>Read-only access.</p>"}
 <script>
 'use strict';
 const fullDetails = ${writable};
@@ -133,27 +134,7 @@ async function loadChannels() {
     if (saved) openChannel();
   } finally { el('load').disabled = false; }
 }
-${
-  writable
-    ? `el('submit').onclick = () => { void (async () => {
-  if (!base || busy) return;
-  if (!pending) {
-    const to = el('to').value.trim(), body = el('body').value;
-    if (!to || !body) return;
-    if (to === 'all' && !confirm('Send this message to the whole fleet?')) return;
-    pending = {to, body, nonce: crypto.randomUUID()};
-    el('to').disabled = true; el('body').disabled = true;
-  }
-  busy = true; el('submit').disabled = true;
-  try {
-    await call('/messages', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(pending)});
-    pending = null; el('body').value = ''; el('to').disabled = false; el('body').disabled = false;
-    el('status').textContent = 'Message stored.';
-  } catch (error) { el('status').textContent = error.message + '. Press Send to retry the same message.'; }
-  finally { busy = false; el('submit').disabled = false; }
-})(); };`
-    : ""
-}
+${writable ? webConsoleSend : ""}
 el('load').disabled = true;
 void loadChannels();
 setInterval(() => { void refresh(); }, 5000);

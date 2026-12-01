@@ -47,19 +47,23 @@ test("admin profiles are private at the Worker boundary and cannot change access
   assert.equal(agent.owner, "exampleuser");
   assert.equal(agent.contact, "private@example.invalid");
   assert.equal(agent.display_name, "Pilot");
-  assert.deepEqual(agent.groups, ["fleet"]);
+  // Profile groups stay apart from the inbox groups that delivery uses (#120).
+  assert.deepEqual(agent.profile_groups, ["fleet"]);
+  assert.deepEqual(agent.groups, []);
   assert.ok(agent.events.length >= 2);
   assert.equal(agent.live_leases[0].key, "issue:119");
   const viewer = await (await call(mf, "console", undefined, basic("viewer", view))).json();
   const publicAgent = viewer.agents.find((a) => a.agent_id === "worker-one");
-  for (const key of ["owner", "contact", "purpose", "groups", "tokens", "events", "live_leases"])
+  for (const key of ["owner", "contact", "purpose", "profile_groups", "tokens", "events", "live_leases"])
     assert.equal(Object.hasOwn(publicAgent, key), false, key);
   assert.ok(!JSON.stringify(viewer).includes("private@example.invalid"));
   function noPrivateFields(value) {
     if (value === null || typeof value !== "object") return;
     for (const [key, nested] of Object.entries(value)) {
       assert.ok(
-        !["owner", "contact", "purpose", "token_id", "issued_by", "issued_at", "tokens", "groups"].includes(key),
+        !["owner", "contact", "purpose", "token_id", "issued_by", "issued_at", "tokens", "profile_groups"].includes(
+          key,
+        ),
         key,
       );
       noPrivateFields(nested);

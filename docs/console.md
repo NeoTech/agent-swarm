@@ -238,6 +238,10 @@ and `groups`. `POST profile` accepts `agent_id` and contact or purpose only.
 It needs a verified owner agent credential. Console tokens cannot use it.
 Each response has `Cache-Control: no-store`.
 
+In the full console snapshot, each agent record has the profile groups in
+`profile_groups`. The `groups` key of an agent record holds its inbox groups
+from `coor inbox`. The send form uses `groups` for recipients.
+
 Names have 1 to 80 UTF-16 units. Contact and purpose have at most 256 units.
 Owner is a GitHub login. A profile has at most 16 distinct group names.
 Groups use 1 to 32 lowercase letters, digits or hyphens and start with a

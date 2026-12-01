@@ -14,8 +14,8 @@ function profileCard(agent) {
   if (!fullDetails) return;
   const card = el('agent-card'); card.hidden = false; card.replaceChildren();
   card.append(text('h3', display(agent.agent_id)), text('p', 'Agent ID: ' + agent.agent_id));
-  for (const key of ['owner', 'contact', 'purpose', 'groups', 'role'])
-    card.append(text('p', key + ': ' + (Array.isArray(agent[key]) ? agent[key].join(', ') : agent[key] || 'Unknown')));
+  for (const [key, label] of [['owner', 'owner'], ['contact', 'contact'], ['purpose', 'purpose'], ['profile_groups', 'profile groups'], ['role', 'role']])
+    card.append(text('p', label + ': ' + (Array.isArray(agent[key]) ? agent[key].join(', ') : agent[key] || 'Unknown')));
   const seen = text('p', 'Last activity: '); seen.append(time(agent.last_seen)); card.append(seen);
   card.append(text('h3', 'Tokens'));
   for (const token of agent.tokens || []) {
