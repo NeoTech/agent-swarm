@@ -24,7 +24,7 @@ enum Update {
     Health(Value),
     HealthFailed(CoorError),
     Sent(Result<(), CoorError>),
-    Audit(Result<Vec<audit::Row>, CoorError>),
+    Audit(Result<audit::Page, CoorError>),
     Failed(CoorError),
 }
 

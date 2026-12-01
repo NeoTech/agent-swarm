@@ -269,7 +269,8 @@ fn parity_parts_have_screen_snapshots_at_both_widths_and_palettes() {
                     who: "two".into(),
                     target: "token 0123456789abcdef: 1 revoked".into(),
                     why: "rotation".into(),
-                }]));
+                }]
+                .into()));
             }
             _ => {}
         }

@@ -27,6 +27,18 @@ pub(super) struct Row {
     pub why: String,
 }
 
+/// One answer of the audit route: its rows and the `more` flag of the broker.
+#[derive(Debug, Default)]
+pub(super) struct Page {
+    pub rows: Vec<Row>,
+    pub more: bool,
+}
+impl From<Vec<Row>> for Page {
+    fn from(rows: Vec<Row>) -> Self {
+        Self { rows, more: false }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Audit {
     pub rows: Vec<Row>,
@@ -35,6 +47,8 @@ pub(super) struct Audit {
     pub since: usize,
     /// A message instead of rows: unavailable, loading or a failure.
     pub note: Option<String>,
+    /// The broker left out matching lines (`more: true`).
+    pub more: bool,
     unavailable: bool,
     dirty: bool,
     in_flight: bool,
@@ -54,18 +68,23 @@ impl Audit {
         SINCE.get(self.since).copied().unwrap_or("all")
     }
     /// The answer of one request. 401, 403 and 404 stop the view: this login cannot read audit lines.
-    pub fn loaded(&mut self, result: Result<Vec<Row>, CoorError>) {
+    pub fn loaded(&mut self, result: Result<Page, CoorError>) {
         self.in_flight = false;
         match result {
-            Ok(rows) => {
-                self.note = rows.is_empty().then(|| "No audit line matches.".into());
-                self.rows = rows;
+            Ok(page) => {
+                self.note = page
+                    .rows
+                    .is_empty()
+                    .then(|| "No audit line matches.".into());
+                self.rows = page.rows;
+                self.more = page.more;
             }
             Err(CoorError::Refused {
                 status: 401 | 403 | 404,
                 ..
             }) => {
                 self.unavailable = true;
+                self.more = false;
                 self.rows.clear();
                 self.note = Some(UNAVAILABLE.into());
             }
@@ -99,10 +118,11 @@ fn route(op: &str, since: &str, agent: Option<&str>) -> String {
 }
 
 /// The rows of one answer. Each field is one line and has no copy of the console token.
-pub(super) fn rows(answer: &Value, token: &Token) -> Result<Vec<Row>, CoorError> {
+/// The scrub comes before the truncation of `one_line`: a token across the cut leaves no part.
+pub(super) fn rows(answer: &Value, token: &Token) -> Result<Page, CoorError> {
     let invalid = || CoorError::Protocol("invalid audit answer".into());
-    let text = |entry: &Value, key: &str| token.scrub(&one_line(entry[key].as_str().unwrap_or("")));
-    answer["entries"]
+    let text = |entry: &Value, key: &str| one_line(&token.scrub(entry[key].as_str().unwrap_or("")));
+    let rows = answer["entries"]
         .as_array()
         .ok_or_else(invalid)?
         .iter()
@@ -118,7 +138,11 @@ pub(super) fn rows(answer: &Value, token: &Token) -> Result<Vec<Row>, CoorError>
                 why: text(entry, "why"),
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Page {
+        rows,
+        more: answer["more"].as_bool() == Some(true),
+    })
 }
 
 impl Model {
@@ -211,6 +235,12 @@ impl Model {
             .iter()
             .map(|note| Line::from(safe(note)))
             .collect();
+        if audit.more && !audit.unavailable {
+            lines.push(Line::from(format!(
+                "More lines match than the {} loaded. Select a filter to see older lines.",
+                audit.rows.len()
+            )));
+        }
         if !audit.unavailable {
             lines.extend(rows.iter().map(|row| {
                 Line::from(safe(&format!(

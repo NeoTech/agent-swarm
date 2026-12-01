@@ -217,7 +217,8 @@ fn line(entry: &Value, json: bool, token: &Token) -> Result<String, CoorError> {
     } else {
         ["when", "what", "who", "target", "why"]
             .iter()
-            .map(|key| one_line(entry[*key].as_str().unwrap_or("")).replace('\t', " "))
+            // Scrub before `one_line` cuts the text: a token across the cut leaves no part.
+            .map(|key| one_line(&token.scrub(entry[*key].as_str().unwrap_or(""))))
             .collect::<Vec<_>>()
             .join("\t")
     };

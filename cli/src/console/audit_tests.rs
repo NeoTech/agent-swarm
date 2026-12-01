@@ -30,7 +30,7 @@ fn filters_go_into_the_route() {
     let mut model = model();
     let start = Instant::now();
     assert_eq!(model.audit_due(start).as_deref(), Some("audit"));
-    model.audit.loaded(Ok(vec![]));
+    model.audit.loaded(Ok(vec![].into()));
     assert!(model.audit_key(KeyCode::Char('f')));
     assert!(model.audit_key(KeyCode::Char('t')));
     model.filter_agent = true;
@@ -74,7 +74,7 @@ fn requests_follow_the_poll_cadence_and_never_overlap() {
     model.panel = PANEL;
     assert!(model.audit_due(start).is_some());
     assert_eq!(model.audit_due(start + POLL), None, "one request at a time");
-    model.audit.loaded(Ok(vec![row("token_issue")]));
+    model.audit.loaded(Ok(vec![row("token_issue")].into()));
     assert_eq!(model.audit_due(start + Duration::from_secs(5)), None);
     // Fast filter keys give one request after the gap, with the last filter.
     for _ in 0..5 {
@@ -83,14 +83,14 @@ fn requests_follow_the_poll_cadence_and_never_overlap() {
     assert_eq!(model.audit_due(start + GAP / 2), None);
     let route = model.audit_due(start + GAP).unwrap();
     assert!(route.ends_with("op=console_message"), "{route}");
-    model.audit.loaded(Ok(vec![]));
+    model.audit.loaded(Ok(vec![].into()));
     assert_eq!(model.audit_due(start + GAP * 2), None);
     assert!(model.audit_due(start + GAP + POLL).is_some());
-    model.audit.loaded(Ok(vec![]));
+    model.audit.loaded(Ok(vec![].into()));
     // `u` reloads on demand, still after the gap.
     model.audit_key(KeyCode::Char('u'));
     assert!(model.audit_due(start + GAP * 2 + POLL).is_some());
-    model.audit.loaded(Ok(vec![]));
+    model.audit.loaded(Ok(vec![].into()));
     // A new entry into the view loads again.
     model.panel = 0;
     assert_eq!(model.audit_due(start + GAP * 4 + POLL), None);
@@ -119,7 +119,7 @@ fn a_refused_login_shows_one_note_and_stops_the_requests() {
     let mut model = model();
     let start = Instant::now();
     model.audit_due(start);
-    model.audit.loaded(Ok(vec![row("command")]));
+    model.audit.loaded(Ok(vec![row("command")].into()));
     model.audit_due(start + POLL);
     model
         .audit
@@ -138,17 +138,47 @@ fn rows_are_one_line_without_the_console_token() {
          "target": "token 0123456789abcdef", "why": "seen coor1.0123456789abcdef.secret-part\tin\na log"},
         {"what": "command"}
     ]});
-    let rows = rows(&answer, &token).unwrap();
-    assert_eq!(rows[0].why, "seen <token> in a log");
-    assert_eq!(rows[1].who, "");
+    let page = rows(&answer, &token).unwrap();
+    assert_eq!(page.rows[0].why, "seen <token> in a log");
+    assert_eq!(page.rows[1].who, "");
+    assert!(!page.more);
     assert!(super::rows(&json!({"entries": ["text"]}), &token).is_err());
     assert!(super::rows(&json!({}), &token).is_err());
     let mut model = model();
-    model.audit.loaded(Ok(rows));
+    model.audit.loaded(Ok(page));
     let (title, lines) = model.audit_lines();
     assert!(title.starts_with("Audit (2)"), "{title}");
     let text: String = lines.iter().map(|line| line.to_string()).collect();
     assert!(!text.contains("secret-part"));
     model.search = "REVOKE".into();
+    assert_eq!(model.audit_lines().1.len(), 1);
+}
+
+#[test]
+fn a_token_across_the_300_character_cut_leaves_no_part() {
+    let token = Token::new("coor1.0123456789abcdef.secret-part").unwrap();
+    // The token starts at character 290; `one_line` keeps 300 characters.
+    let long = format!("{}coor1.0123456789abcdef.secret-part", "x".repeat(290));
+    let answer = json!({"entries": [{"who": long, "target": long, "why": long}]});
+    let page = rows(&answer, &token).unwrap();
+    let row = &page.rows[0];
+    for text in [&row.who, &row.target, &row.why] {
+        assert!(!text.contains("coor1."), "{text}");
+        assert!(text.contains("<token>"), "{text}");
+    }
+}
+
+#[test]
+fn more_lines_on_the_broker_show_a_note() {
+    let token = Token::new("coor1.0123456789abcdef.secret-part").unwrap();
+    let answer = json!({"entries": [{"what": "command"}], "more": true});
+    let mut model = model();
+    model.audit.loaded(rows(&answer, &token));
+    let (_, lines) = model.audit_lines();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0]
+        .to_string()
+        .starts_with("More lines match than the 1 loaded"));
+    model.audit.loaded(Ok(vec![row("command")].into()));
     assert_eq!(model.audit_lines().1.len(), 1);
 }
