@@ -48,6 +48,7 @@ pub(super) struct Model {
     pub target_index: usize,
     pub template: usize,
     pub nonce: Option<String>,
+    pub audit: super::audit::Audit,
 }
 impl Model {
     pub fn new(channel: &str) -> Self {
@@ -75,6 +76,7 @@ impl Model {
             target_index: 0,
             template: 0,
             nonce: None,
+            audit: super::audit::Audit::default(),
         }
     }
     pub fn agents(&self) -> Vec<&Value> {
@@ -221,6 +223,9 @@ impl Model {
         }
     }
     pub fn key(&mut self, key: KeyCode) -> Result<Option<SendOptions>, CoorError> {
+        if self.mode == Mode::Browse && self.audit_key(key) {
+            return Ok(None);
+        }
         match self.mode {
             Mode::Confirm => {
                 if key == KeyCode::Char('y') {
@@ -329,7 +334,7 @@ impl Model {
                     self.selected = 0;
                 }
                 KeyCode::Char('v') => {
-                    self.panel = (self.panel + 1) % 4;
+                    self.panel = (self.panel + 1) % (super::audit::PANEL + 1);
                     self.scroll = 0;
                 }
                 KeyCode::Up => self.selected = self.selected.saturating_sub(1),

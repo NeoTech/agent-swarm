@@ -241,8 +241,10 @@ fn help_and_newer_broker_guidance_render_in_each_terminal() {
 }
 
 #[test]
-fn six_parity_parts_have_screen_snapshots_at_both_widths_and_palettes() {
-    for part in ["fleet", "messages", "filters", "send", "help", "version"] {
+fn parity_parts_have_screen_snapshots_at_both_widths_and_palettes() {
+    for part in [
+        "fleet", "messages", "filters", "send", "help", "version", "audit",
+    ] {
         let mut model = fixture();
         model.help = false;
         model.expanded = false;
@@ -259,6 +261,16 @@ fn six_parity_parts_have_screen_snapshots_at_both_widths_and_palettes() {
             }
             "help" => model.help = true,
             "version" => model.health = json!({"version":"999.0.0","commit":"feed123"}),
+            "audit" => {
+                model.panel = super::audit::PANEL;
+                model.audit.loaded(Ok(vec![super::audit::Row {
+                    when: "2027-01-01T23:55:00Z".into(),
+                    what: "token_revoke".into(),
+                    who: "two".into(),
+                    target: "token 0123456789abcdef: 1 revoked".into(),
+                    why: "rotation".into(),
+                }]));
+            }
             _ => {}
         }
         for width in [100, 160] {
