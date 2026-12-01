@@ -9,3 +9,6 @@ credentials
 credentials.lock
 credentials.tmp-*
 .dev.vars
+
+# Shared console help is embedded at each Worker build.
+/worker/src/console_help_data.ts
