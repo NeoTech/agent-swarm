@@ -6,7 +6,7 @@ import type { LogStorage, MessageLog } from "./log.js";
 import { keyFamily, parseTakeBody } from "./lease_rules.js";
 import { MAX_LEASES, RETENTION_MS } from "./protocol.js";
 import { holdsToken } from "./token_rules.js";
-import { isAgentId, isWellFormed, parseSendBody } from "./validate.js";
+import { isAgentId, isSenderId, isWellFormed, parseSendBody } from "./validate.js";
 
 type Cell = string | number | null;
 type Row = Record<string, Cell>;
@@ -89,7 +89,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
       time = whole(row["ts_ms"]);
     if (seq !== previous + 1 || seq > last || time < previousTime || time > lastTs) return bad();
     const sender = text(row["sender"]);
-    if (!isAgentId(sender)) return bad();
+    if (!isSenderId(sender)) return bad();
     const nonce = row["nonce"];
     const send = parseSendBody(
       JSON.stringify({ to: row["recipient"], body: row["body"], kind: "msg", nonce: nonce ?? "backup-check" }),

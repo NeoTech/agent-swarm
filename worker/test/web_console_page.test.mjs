@@ -1,73 +1,7 @@
 // Browser behavior from WHATWG DOM/Fetch and Web Storage APIs, exercised with an isolated script context.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
-import { webConsolePage } from "../dist/web_console_page.js";
-import { Element } from "./support/fake_dom.mjs";
-
-async function browser({
-  channels = [],
-  saved = "",
-  storageFails = false,
-  listFails = false,
-  writable = false,
-  snapshot,
-} = {}) {
-  const elements = new Map();
-  const node = (tag) => new Element(tag);
-  const el = (id) => {
-    if (!elements.has(id)) elements.set(id, node());
-    return elements.get(id);
-  };
-  const requests = [],
-    intervals = [],
-    timeouts = [],
-    stored = [];
-  let sequence = 0;
-  const context = {
-    document: { getElementById: el, createElement: node, documentElement: new Element("html") },
-    localStorage: {
-      getItem() {
-        if (storageFails) throw new Error("Storage disabled");
-        return saved;
-      },
-      setItem(key, value) {
-        if (storageFails) throw new Error("Storage disabled");
-        stored.push([key, value]);
-      },
-    },
-    fetch: async (path, options) => {
-      requests.push({ path, options });
-      if (path === "/console/channels")
-        return { ok: !listFails, status: listFails ? 503 : 200, json: async () => ({ channels }) };
-      if (snapshot) return snapshot(path, options);
-      sequence++;
-      return {
-        ok: true,
-        json: async () => ({
-          agents: [],
-          leases: [],
-          messages: [{ seq: sequence, body: path }],
-          last_seq: sequence,
-          gap: true,
-        }),
-      };
-    },
-    setInterval(fn, ms) {
-      intervals.push({ fn, ms });
-    },
-    setTimeout(fn, ms) {
-      timeouts.push({ fn, ms });
-    },
-    crypto: { randomUUID: () => "test-browser-nonce" },
-    confirm: () => true,
-  };
-  const html = webConsolePage(writable);
-  runInNewContext(html.match(/<script>([\s\S]*)<\/script>/)[1], context);
-  const settle = () => new Promise((resolve) => setImmediate(resolve));
-  await settle();
-  return { el, requests, intervals, timeouts, stored, settle, html };
-}
+import { browser } from "./helpers/web_console_browser.mjs";
 
 test("both logins load the same selector and open a single known channel", async () => {
   for (const writable of [false, true]) {

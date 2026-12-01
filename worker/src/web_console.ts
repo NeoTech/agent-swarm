@@ -40,21 +40,27 @@ export async function webCredential(request: Request, env: WebConsoleEnv): Promi
   }
   const hash = await hashToken(password);
   let full = false,
-    view = false;
+    view = false,
+    viewUser = false;
   for (const [secret, writable] of [
     [env.COOR_WEB_CONSOLE_AUTH, true],
     [env.COOR_WEB_CONSOLE_VIEW, false],
   ] as const) {
-    const parts = secret?.split(":") ?? [];
-    const validHash = parts.length === 2 && /^[0-9a-f]{64}$/.test(parts[1] ?? "");
-    const match = sameHash(hash, validHash ? (parts[1] ?? "") : "0".repeat(64));
-    if (password.length > 0 && WEB_USER.test(user) && parts[0] === user && validHash && match) {
-      if (writable) full = true;
-      else view = true;
+    for (const line of secret?.split(/\r?\n/) ?? []) {
+      const parts = line.split(":");
+      const validHash = parts.length === 2 && /^[0-9a-f]{64}$/.test(parts[1] ?? "");
+      const match = sameHash(hash, validHash ? (parts[1] ?? "") : "0".repeat(64));
+      if (WEB_USER.test(user) && parts[0] === user && validHash) {
+        if (!writable) viewUser = true;
+        if (password.length > 0 && match) {
+          if (writable) full = true;
+          else view = true;
+        }
+      }
     }
   }
-  // Read-only wins if both secrets describe the same credentials.
-  if (full || view) return { kind: "web", user, writable: full && !view };
+  // Read-only wins by user name, even when the two passwords differ.
+  if (full || view) return { kind: "web", user, writable: full && !viewUser };
   const response = errorResponse(401, "unauthorized", "web console login required");
   response.headers.set("WWW-Authenticate", 'Basic realm="coor console", charset="UTF-8"');
   response.headers.set("Cache-Control", "no-store");
@@ -79,7 +85,9 @@ export async function webPage(request: Request, env: WebConsoleEnv): Promise<Res
 
 /** Keep configured credentials and the current Basic password out of message fields. */
 export function containsWebSecret(request: Request, env: WebConsoleEnv, ...values: string[]): boolean {
-  const secrets = [env.COOR_WEB_CONSOLE_AUTH, env.COOR_WEB_CONSOLE_VIEW];
+  const secrets = [env.COOR_WEB_CONSOLE_AUTH, env.COOR_WEB_CONSOLE_VIEW].flatMap((secret) =>
+    secret ? [secret, ...secret.split(/\r?\n/)] : [],
+  );
   const header = request.headers.get("Authorization") ?? "";
   if (/^Basic /i.test(header)) {
     try {

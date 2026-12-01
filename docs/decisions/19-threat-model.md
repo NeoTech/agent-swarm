@@ -152,7 +152,7 @@ See the [console decision](101-admin-console.md) and
 
 The optional web console uses HTTP Basic auth over HTTPS. The Worker
 compares the complete SHA-256 password hash. It refuses cleartext access.
-The deployment owner controls a full credential and a read-only credential.
+The deployment owner controls full credentials and read-only credentials.
 These credentials apply to all channels on this broker. They do not prove
 GitHub repository permission. Basic credentials can read only the console
 snapshot and, for full access, send messages. The Worker refuses changes

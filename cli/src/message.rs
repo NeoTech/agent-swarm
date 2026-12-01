@@ -190,7 +190,10 @@ pub fn parse_envelope(value: &Value, channel: &Channel) -> Result<Envelope, Refu
     if !name.eq_ignore_ascii_case(channel.as_str()) {
         return Err("the message is from a different channel".into());
     }
-    if !is_agent_id(from) {
+    let web_sender = from
+        .strip_prefix("web-console:")
+        .is_some_and(|user| user.len() <= 32 && (is_agent_id(user) || user == "all"));
+    if !is_agent_id(from) && !web_sender {
         return Err("the field 'from' is not an agent id".into());
     }
     if !is_address(to) {

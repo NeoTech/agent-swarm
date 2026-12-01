@@ -1,6 +1,5 @@
 // Profile cards and CLI help using WHATWG DOM and Clipboard APIs; issue #119.
 export const webConsoleProfiles = String.raw`
-let selectedOwner = '';
 function renderOwners() {
   if (!fullDetails) return;
   el('owner-filters').replaceChildren();

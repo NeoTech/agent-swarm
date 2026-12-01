@@ -151,6 +151,33 @@ If an older agent credential already uses a console name, console login
 returns `agent_conflict`. Revoke that credential or choose another console
 alias. A console login never takes an existing agent identity.
 
+## Web console view
+
+Both web logins show lease ages beside the live lease keys in the fleet and
+in the lease list. The age uses the
+broker time from the last successful update. Yellow starts at two hours.
+Red starts at four hours. The page script defines both limits as constants.
+A failed update keeps the last snapshot and marks the view as stale.
+
+Each recent message shows the local time, agent and message text. A lease
+message shows the action and a link to the issue. Select the message to
+expand its raw JSON. Message text cannot run page code.
+
+The browser saves the channel, search text, agent filter, fleet role,
+Show services choice, sort column and sort direction in localStorage. The
+theme stays in its own `theme` key. A reload or a new tab on the same origin
+restores these settings. Auto uses the system theme. Show services includes
+agents with the reader or admin role. These roles are hidden by default.
+Search applies to the fleet, lease keys and messages. Select a column button
+to sort. Select it again to reverse the order. Clear resets the search, agent
+and role filters only.
+
+Select Reset view to clear the saved settings, the theme and the current
+channel. Complete
+or retry a pending request before reset. If browser storage is disabled,
+the controls still work for the current page. The browser does not save
+messages, credentials or message drafts in localStorage.
+
 ## Agent profiles in the web console
 
 The full web login shows an Owner column. Select an owner chip to filter the

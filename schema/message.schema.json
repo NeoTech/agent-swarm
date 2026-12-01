@@ -10,7 +10,7 @@
     "seq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
     "ts": { "type": "string", "format": "date-time" },
     "channel": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/(?!\\.{1,2}$)[A-Za-z0-9._-]{1,100}$" },
-    "from": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$" },
+    "from": { "type": "string", "pattern": "^([a-z0-9][a-z0-9._-]{0,63}|web-console:[a-z0-9][a-z0-9._-]{0,31})$" },
     "to": { "type": "string", "pattern": "^(all|group:[a-z][a-z0-9-]{0,31}|[a-z0-9][a-z0-9._-]{0,63})$" },
     "from_display_name": { "type": "string", "description": "Current broker alias for from. Display only." },
     "to_display_name": { "type": "string", "description": "Current broker alias for to. Display only." },

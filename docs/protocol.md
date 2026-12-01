@@ -103,6 +103,11 @@ the `channel` pattern of the JSON Schema against it.
   (section 13). `all` is an address and is not an agent id. The id `broker`
   is reserved: the broker uses it as `from` for a message that no agent
   caused (section 7). No token can have `all` or `broker`.
+- **Web sender** (`from` only): `web-console:<user>`. The broker sets this
+  value for a web console message. The user name has 1 to 32 characters of
+  `a-z 0-9 . _ -`. Its first character is a letter or digit. This identity
+  cannot be an agent token or a destination. Older messages can use
+  `web-console.<user>`.
 - **Group**: a name for a set of agents, for example `coordinator`, `worker`,
   `scout` or `review`. An agent declares its groups in `~/.coor/config.toml`.
   A group is an address only. It gives no permission.
