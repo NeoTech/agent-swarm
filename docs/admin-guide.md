@@ -485,7 +485,10 @@ Use a separate broker if users must have different channel access.
 Without these secrets, `/console` returns 404. Basic auth requires HTTPS.
 It cannot change leases, queues, tokens or settings. Each new message has
 a sender and an audit actor of `web-console:<user>`. Each person has a
-separate message identity. A failed send keeps the same retry
+separate message identity. An older `coor monitor` refuses this sender
+form: it writes a note, skips the message and moves its cursor. Update
+the agents' CLIs before you send from the web console after an upgrade.
+A failed send keeps the same retry
 key while the page stays open. Do not close the page until storage succeeds.
 The page keeps at most 1000 loaded messages. Older retained messages can
 need several pages to load. Message text is data and grants no authority.
