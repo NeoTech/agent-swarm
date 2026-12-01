@@ -1,4 +1,5 @@
 // Console snapshots and inbox receipts from Cloudflare Durable Objects SQLite docs; protocol in docs/console.md.
+import { Profiles } from "./profiles.js";
 import { Aliases } from "./aliases.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import type { Metrics } from "./metrics.js";
@@ -11,6 +12,7 @@ const isGroupName = (value: string): boolean => /^[a-z][a-z0-9-]{0,31}$/.test(va
 
 export class ConsoleDesk {
   private readonly aliases: Aliases;
+  private profiles?: Profiles;
   constructor(
     private readonly storage: LogStorage,
     private readonly log: MessageLog,
@@ -170,7 +172,14 @@ export class ConsoleDesk {
     });
   }
 
-  response(after: number, sockets: WebSocket[], now: number, metrics: Metrics, workflow: WorkflowDesk): Response {
+  response(
+    after: number,
+    sockets: WebSocket[],
+    now: number,
+    metrics: Metrics,
+    workflow: WorkflowDesk,
+    fullDetails = true,
+  ): Response {
     const streams = sockets.flatMap((ws) => {
       const s = socketState(ws);
       return ws.readyState === WebSocket.OPEN && s !== null && (s.expires === null || s.expires > now)
@@ -179,7 +188,7 @@ export class ConsoleDesk {
     });
     return Response.json(
       {
-        ...this.snapshot(after, sockets, now),
+        ...this.snapshot(after, sockets, now, fullDetails),
         queue: workflow.snapshot(),
         metrics: { ...metrics.snapshot(now), gauges: metrics.gauges(streams, now, workflow) },
       },
@@ -187,8 +196,9 @@ export class ConsoleDesk {
     );
   }
 
-  snapshot(after: number, sockets: WebSocket[], now: number): object {
+  snapshot(after: number, sockets: WebSocket[], now: number, fullDetails = true): object {
     const sql = this.storage.sql;
+    const profiles = fullDetails ? (this.profiles ??= new Profiles(this.storage)) : null;
     this.log.purge(now);
     this.purge(now);
     const open = sockets
@@ -221,6 +231,7 @@ export class ConsoleDesk {
           if (unread > 100) break;
         }
         return {
+          ...(profiles?.detail(agent, now) ?? {}),
           agent_id: agent,
           ...this.aliases.fields(agent),
           role: row["role"],

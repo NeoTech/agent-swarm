@@ -1,5 +1,6 @@
 // coor channel Durable Object: one object for each channel holds the message log, the leases and the WebSocket readers (docs/protocol.md, sections 5 and 7 to 9); Cloudflare Durable Objects docs (SQLite storage, WebSocket Hibernation API, alarms), RFC 6455.
 
+import { ChannelAdmin } from "./channel_admin.js";
 import { Aliases } from "./aliases.js";
 import { serveDirectory } from "./channel_directory.js";
 import { sendChannel } from "./channel_send.js";
@@ -29,6 +30,7 @@ import { scheduleChannelAlarm } from "./channel_alarm.js";
 import { serveQueue, queueTick } from "./workflow_service.js";
 
 export class Channel implements DurableObject {
+  private readonly admin: ChannelAdmin;
   private readonly aliases: Aliases;
   private readonly console: ConsoleDesk;
   private readonly metrics: Metrics;
@@ -53,8 +55,9 @@ export class Channel implements DurableObject {
     this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit);
     const tokens = new TokenTable(state.storage);
     this.gate = new Gate(tokens, this.audit);
-    this.login = new LoginDesk(state.storage.sql, tokens, this.audit);
     this.console = new ConsoleDesk(state.storage, this.log);
+    this.admin = new ChannelAdmin(state.storage, this.gate, this.audit, this.aliases);
+    this.login = new LoginDesk(state.storage.sql, tokens, this.audit, this.admin.profiles);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -108,7 +111,14 @@ export class Channel implements DurableObject {
       if (url.pathname === "/console" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
         if (!query.ok) return refusalResponse(query.refusal);
-        return this.console.response(query.value.after, this.state.getWebSockets(), now, this.metrics, this.workflow);
+        return this.console.response(
+          query.value.after,
+          this.state.getWebSockets(),
+          now,
+          this.metrics,
+          this.workflow,
+          caller.fullDetails !== false,
+        );
       }
       if (url.pathname === "/login/config")
         return request.method === "GET" ? this.login.config() : this.login.configure(command);
@@ -134,14 +144,12 @@ export class Channel implements DurableObject {
       }
       if (this.ops.recovery.active() && (action === "lease" || action === "force_release"))
         return errorResponse(503, "outage_active", "use the GitHub claim rules until recovery ends");
-      if (url.pathname === "/aliases")
-        return this.aliases.serve(request.method, command, caller.actor, now, this.audit);
-      if (action === "admin") {
-        const result = this.state.storage.transactionSync(() => this.gate.desk(url.pathname, command, caller, now));
-        if (result.auditLine !== undefined) console.log(result.auditLine);
-        if (result.closeAll || result.closeTokens.length > 0)
-          this.closeStreams(result.closeAll ? null : new Set(result.closeTokens), "token revoked");
-        return result.response;
+      const admin = this.admin.serve(request, command, caller, now);
+      if (admin !== null) {
+        if (admin.auditLine !== undefined) console.log(admin.auditLine);
+        if (admin.closeAll || admin.closeTokens.length > 0)
+          this.closeStreams(admin.closeAll ? null : new Set(admin.closeTokens), "token revoked");
+        return admin.response;
       }
       if (url.pathname === "/send" && request.method === "POST") {
         const response = sendChannel(
@@ -179,7 +187,9 @@ export class Channel implements DurableObject {
         return response;
       }
       if (url.pathname.startsWith("/lease/") && request.method === "POST") {
-        return await this.lease(url.pathname, command, caller, now);
+        const response = await this.lease(url.pathname, command, caller, now);
+        if (response.ok) this.console.seen(caller.agent, caller.role, now, url.pathname.slice(1));
+        return response;
       }
     } catch (error) {
       console.error("coor: channel request failed:", error instanceof Error ? error.name : "unknown error");

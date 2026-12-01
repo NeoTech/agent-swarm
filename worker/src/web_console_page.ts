@@ -1,4 +1,5 @@
 // Static web console using Fetch and DOM APIs from the WHATWG standards; no external assets or build step.
+import { webConsoleProfiles } from "./web_console_profiles.js";
 import { webConsoleView } from "./web_console_view.js";
 
 export function webConsolePage(writable: boolean): string {
@@ -28,13 +29,25 @@ table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{text-align:
 <button class="chip" id="clear-filters">Clear</button>
 <label><input type="checkbox" id="services"> Show services</label>
 </div>
-<h2>Fleet</h2><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button></th><th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th></tr></thead><tbody id="fleet"></tbody></table></div>
+<h2>Fleet</h2>
+${writable ? '<div id="owner-filters" class="filters" aria-label="Filter by owner"></div>' : ""}
+<section id="agent-help-panel" class="card" hidden aria-label="Agent help">
+<p>${writable ? "Use the CLI for these steps." : "An admin does these steps with the CLI."} Web logins cannot change tokens or names.</p>
+<p>Change a display name with alias set. Use alias remove to remove the name. Hover over a name to see the agent ID.</p>
+<p>Remove an agent: revoke its token (admin). It leaves the list after its last activity ages out. Ask the owner first for another person's agent.</p>
+<p>Last seen: the last authenticated action of the agent (lease, message, stream).</p>
+<div id="agent-help-commands"></div>
+<a href="https://github.com/NeoTech/agent-swarm/blob/main/docs/runbook.md" target="_blank" rel="noopener">Operator runbook</a>
+</section>
+${writable ? '<section id="agent-card" class="card" aria-label="Agent profile" hidden></section>' : ""}<div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? "<th>Owner</th>" : ""}<th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th></tr></thead><tbody id="fleet"></tbody></table></div>
 <h2>Leases</h2><div id="leases"></div>
 <h2>Recent messages</h2><div id="messages"></div>
 ${writable ? `<section id="send"><h2>Send a message</h2><p>Each channel reader can read each message. An address does not give privacy.</p><label>To <input id="to" value="all" required></label><label>Message <textarea id="body" maxlength="16384" required></textarea></label><button id="submit">Send</button></section>` : "<p>Read-only access.</p>"}
 <script>
 'use strict';
+const fullDetails = ${writable};
 ${webConsoleView}
+${webConsoleProfiles}
 let base = '', after = 0, pending = null, busy = false;
 async function call(path, options = {}) {
   const response = await fetch(base + path, {credentials: 'same-origin', cache: 'no-store', ...options});
@@ -46,6 +59,7 @@ async function refresh() {
   busy = true;
   try {
     const snapshot = await call('/console?after=' + after);
+    if (fullDetails) { el('agent-card').hidden = true; el('agent-card').replaceChildren(); }
     agents = snapshot.agents; leases = snapshot.leases; aliases = snapshot.aliases || [];
     messages = messages.concat(snapshot.messages).slice(-1000);
     render();
@@ -63,7 +77,8 @@ function openChannel() {
   if (!channel) {
     el('status').textContent = 'Use owner/repo for the channel.'; return;
   }
-  repository = channel.join('/'); agents = []; leases = []; aliases = [];
+  repository = channel.join('/'); agents = []; leases = []; aliases = []; selectedOwner = '';
+  if (fullDetails) { el('agent-card').hidden = true; el('agent-card').replaceChildren(); }
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
   render(); el('updated').textContent = 'Never';
   try { localStorage.setItem('coor.console.channel', name); } catch { /* Storage can be disabled. */ }

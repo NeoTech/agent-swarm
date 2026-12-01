@@ -63,19 +63,23 @@ function render() {
   const query = el('search').value.trim().toLowerCase(), agentQuery = el('agent-filter').value.trim().toLowerCase();
   const shown = agent => role === 'all' ? el('services').checked || !services.includes(agent.role) : agent.role === role;
   const named = agent => (agent.agent_id + '\n' + display(agent.agent_id)).toLowerCase().includes(agentQuery);
-  const filtered = agents.filter(agent => shown(agent) && named(agent) && matches([agent, display(agent.agent_id), held(agent)], query));
+  const filtered = agents.filter(agent => (!selectedOwner || agent.owner === selectedOwner) && shown(agent) && named(agent) && matches([agent, display(agent.agent_id), held(agent)], query));
   const sortValue = agent => sort === 'leases' ? held(agent).length : sort === 'last_seen' ? Date.parse(agent.last_seen) || 0 : sort === 'role' ? agent.role : display(agent.agent_id);
   filtered.sort((a, b) => {
     const av = sortValue(a), bv = sortValue(b);
     const result = typeof av === 'number' ? av - bv : av.localeCompare(bv);
     return direction * result || a.agent_id.localeCompare(b.agent_id);
   });
+  renderOwners();
   el('fleet').replaceChildren();
   for (const agent of filtered) {
     const row = document.createElement('tr');
     row.title = agent.agent_id;
-    row.onclick = () => { el('status').textContent = display(agent.agent_id) + ' | Agent ID: ' + agent.agent_id + ' | Role: ' + agent.role; };
-    row.append(text('td', display(agent.agent_id)), text('td', agent.role));
+    row.onclick = () => { el('status').textContent = display(agent.agent_id) + ' | Agent ID: ' + agent.agent_id + ' | Role: ' + agent.role; profileCard(agent); };
+    if (fullDetails) { row.onmouseenter = () => profileCard(agent); row.tabIndex = 0; row.onfocus = () => profileCard(agent); row.onkeydown = event => { if (event.key === 'Enter') row.onclick(); }; }
+    row.append(text('td', display(agent.agent_id)));
+    if (fullDetails) row.append(text('td', agent.owner || 'Unknown'));
+    row.append(text('td', agent.role));
     const seen = document.createElement('td'); seen.append(time(agent.last_seen)); row.append(seen);
     const cell = document.createElement('td');
     for (const lease of held(agent)) { if (cell.childNodes.length) cell.append(text('span', ', ')); cell.append(leaseLink(lease.key)); }
@@ -109,7 +113,7 @@ for (const key of ['agent', 'role', 'last_seen', 'leases']) el('sort-' + key).on
 for (const value of roles) el('role-' + value).onclick = () => { role = value; render(); };
 el('search').oninput = render; el('agent-filter').oninput = render; el('services').onchange = render;
 el('clear-search').onclick = () => { el('search').value = ''; render(); el('search').focus(); };
-el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; render(); };
+el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; selectedOwner = ''; render(); };
 function applyTheme(value) {
   const theme = ['light', 'dark'].includes(value) ? value : 'auto';
   el('theme').value = theme;

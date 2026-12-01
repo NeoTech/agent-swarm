@@ -150,3 +150,78 @@ operator messages separate from an agent login for the same GitHub account.
 If an older agent credential already uses a console name, console login
 returns `agent_conflict`. Revoke that credential or choose another console
 alias. A console login never takes an existing agent identity.
+
+## Agent profiles in the web console
+
+The full web login shows an Owner column. Select an owner chip to filter the
+fleet. Hover over, focus, or select an agent row to open its profile card.
+The card shows owner, contact, purpose, profile groups, last activity, token
+IDs and token state. It also shows each token's role, issuer, issue time and
+expiry time, live leases with age, and the last ten retained activity events.
+Activity events are message sends, lease actions, and stream connections
+and disconnections. Heartbeats update Last seen without adding an event.
+A token ID is public metadata. The broker never returns a token secret in
+a profile.
+
+The viewer login receives the basic fleet fields. The Worker omits owner,
+contact, purpose, profile groups, tokens, events and detailed leases from
+its agent records. Basic live leases remain visible in the fleet. Both web
+logins have an Agent help button beside the column heading. Its panel gives
+CLI commands with copy buttons and a link to the operator runbook. The viewer
+panel states that an admin does these steps. Web logins cannot change names,
+profiles or tokens.
+
+Admins use these commands:
+
+```sh
+coor admin profile set worker-one --name Pilot --owner ExampleUser
+coor admin profile set worker-one --contact contact@example.invalid --purpose "Build checks"
+coor admin profile set worker-one --group build --group test
+coor admin profile show worker-one
+coor admin profile list
+coor token issue worker-two --owner ExampleUser --role worker --out ./worker-two.credentials
+```
+
+Repeated `--group` values replace the profile group list. Use `--group=` to
+clear it. An empty contact or purpose clears that field. Profile groups do
+not change inbox groups, message delivery, leases or token permissions.
+Display names use the existing alias table and its session-name fallback.
+An admin can change an owner. A later GitHub login preserves that change.
+
+An owner signs in through `coor login`, then sets contact or purpose:
+
+```sh
+coor profile set worker-one --contact contact@example.invalid --purpose "Build checks"
+```
+
+The broker checks the caller's verified GitHub login against the profile
+owner. An admin-issued agent token alone does not prove a GitHub identity.
+Credentials from before this change need a new login or refresh for owner
+edits. Owners cannot set names, owners or groups. Profile data grants no
+broker role or repository permission. Contact and purpose changes return
+only the agent ID to the owner.
+
+### Profile wire contract
+
+All paths follow `/v1/channels/<owner>/<repo>/`. `GET profiles` returns a
+`profiles` array. Use `GET profiles?agent_id=<agent>` for one agent. These
+routes need an admin, channel-admin or broker admin secret. `POST profiles`
+accepts `agent_id` and one or more of `name`, `owner`, `contact`, `purpose`
+and `groups`. `POST profile` accepts `agent_id` and contact or purpose only.
+It needs a verified owner agent credential. Console tokens cannot use it.
+Each response has `Cache-Control: no-store`.
+
+Names have 1 to 80 UTF-16 units. Contact and purpose have at most 256 units.
+Owner is a GitHub login. A profile has at most 16 distinct group names.
+Groups use 1 to 32 lowercase letters, digits or hyphens and start with a
+letter. The broker refuses unknown fields, control characters, secrets and
+oversized input. Each channel permits 512 profiles. Issue, login and edit
+paths enforce this limit before they create a profile or token.
+
+Profile changes and their audit records commit together. Audit entries use
+`profile_set` and list the changed field names. They omit contact and purpose
+values. New GitHub agent logins initialize the owner automatically. Token
+issue can set it with `--owner`. The first upgrade sets the owner of the
+current fleet to `mkinney`, as requested in #119. This migration runs once.
+New agents have no default owner. Profiles remain until channel deletion;
+private backups do not include them. Recreate profiles after a restore.

@@ -1,0 +1,55 @@
+// Profile cards and CLI help using WHATWG DOM and Clipboard APIs; issue #119.
+export const webConsoleProfiles = String.raw`
+let selectedOwner = '';
+function renderOwners() {
+  if (!fullDetails) return;
+  el('owner-filters').replaceChildren();
+  for (const owner of ['', ...new Set(agents.map(agent => agent.owner).filter(Boolean))].sort()) {
+    const chip = text('button', owner || 'All owners'); chip.className = 'chip';
+    chip.setAttribute('aria-pressed', String(owner === selectedOwner));
+    chip.onclick = () => { selectedOwner = owner; render(); };
+    el('owner-filters').append(chip);
+  }
+}
+function profileCard(agent) {
+  if (!fullDetails) return;
+  const card = el('agent-card'); card.hidden = false; card.replaceChildren();
+  card.append(text('h3', display(agent.agent_id)), text('p', 'Agent ID: ' + agent.agent_id));
+  for (const key of ['owner', 'contact', 'purpose', 'groups', 'role'])
+    card.append(text('p', key + ': ' + (Array.isArray(agent[key]) ? agent[key].join(', ') : agent[key] || 'Unknown')));
+  const seen = text('p', 'Last activity: '); seen.append(time(agent.last_seen)); card.append(seen);
+  card.append(text('h3', 'Tokens'));
+  for (const token of agent.tokens || []) {
+    const item = document.createElement('div'); item.className = 'card';
+    for (const key of ['token_id', 'role', 'state', 'issued_at', 'issued_by', 'expires_at'])
+      item.append(text('p', key + ': ' + (token[key] || 'Unknown')));
+    card.append(item);
+  }
+  card.append(text('h3', 'Live leases'));
+  for (const lease of agent.live_leases || []) {
+    const item = text('p', ''); item.append(leaseLink(lease.key), text('span', ' · age ' + Math.floor(lease.age_ms / 60000) + ' min')); card.append(item);
+  }
+  card.append(text('h3', 'Last 10 events'));
+  for (const event of agent.events || []) {
+    const item = text('p', event.event + ' · '); item.append(time(event.ts)); card.append(item);
+  }
+  const close = text('button', 'Close profile'); close.onclick = () => { card.hidden = true; }; card.append(close);
+}
+el('agent-help').onclick = () => {
+  const panel = el('agent-help-panel'); panel.hidden = !panel.hidden;
+  el('agent-help').setAttribute('aria-expanded', String(!panel.hidden));
+};
+for (const command of [
+  'coor admin alias set <agent-id> <name>',
+  'coor admin alias remove <agent-id>',
+  'coor token revoke --agent <agent-id> --reason "<why>"',
+]) {
+  const row = document.createElement('p'), code = text('code', command), copy = text('button', 'Copy');
+  copy.setAttribute('aria-label', 'Copy ' + command);
+  copy.onclick = () => { void (async () => {
+    try { await navigator.clipboard.writeText(command); copy.textContent = 'Copied'; }
+    catch { el('status').textContent = 'Copy failed. Select the command and copy it.'; }
+  })(); };
+  row.append(code, text('span', ' '), copy); el('agent-help-commands').append(row);
+}
+`;

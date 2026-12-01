@@ -37,6 +37,8 @@ const ACTIONS: Record<string, Action> = {
   "/lease/release": "lease",
   "/lease/heartbeat": "lease",
   "/lease/list": "read",
+  "/profiles": "admin",
+  "/profile": "profile",
   "/aliases": "admin",
   "/audit": "audit",
   "/metrics": "metrics",
@@ -89,6 +91,7 @@ export class Gate {
         expires: null,
         limits: null,
         actor: `web-console:${credential.user}`,
+        fullDetails: credential.writable,
       };
     } else if (credential.kind === "secret") {
       // The admin secret is not an agent: it can use the token routes only.

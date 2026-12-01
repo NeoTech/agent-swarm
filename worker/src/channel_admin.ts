@@ -1,0 +1,66 @@
+// Channel metadata and token administration using Cloudflare SQLite transactions; issue #119 and docs/permissions.md.
+import type { Aliases } from "./aliases.js";
+import type { AuditLog } from "./audit.js";
+import { type DeskResult, Gate, actionOf } from "./gate.js";
+import type { LogStorage } from "./log.js";
+import { Profiles } from "./profiles.js";
+import { type Caller, parseIssueBody } from "./token_rules.js";
+import { record } from "./github_login.js";
+import { errorResponse } from "./protocol.js";
+
+export class ChannelAdmin {
+  readonly profiles: Profiles;
+  constructor(
+    private readonly storage: LogStorage,
+    private readonly gate: Gate,
+    private readonly audit: AuditLog,
+    private readonly aliases: Aliases,
+  ) {
+    this.profiles = new Profiles(storage);
+  }
+  serve(request: Request, value: unknown, caller: Caller, now: number): DeskResult | null {
+    const url = new URL(request.url),
+      path = url.pathname;
+    if (path === "/profiles" || path === "/profile")
+      return {
+        response: this.profiles.serve(
+          request.method,
+          value,
+          url.searchParams.get("agent_id"),
+          caller,
+          path === "/profile",
+          now,
+          this.audit,
+        ),
+        closeTokens: [],
+        closeAll: false,
+      };
+    if (path === "/aliases")
+      return {
+        response: this.aliases.serve(request.method, value, caller.actor, now, this.audit),
+        closeTokens: [],
+        closeAll: false,
+      };
+    if (actionOf(path) !== "admin") return null;
+    return this.storage.transactionSync(() => {
+      if (path === "/tokens/issue") {
+        const input = parseIssueBody(JSON.stringify(record(value)["input"]));
+        if (input.ok && input.value.owner !== undefined && !this.profiles.available(input.value.agent))
+          return {
+            response: errorResponse(409, "profile_limit", "the channel has too many profiles"),
+            closeTokens: [],
+            closeAll: false,
+          };
+      }
+      const result = this.gate.desk(path, value, caller, now);
+      if (path === "/tokens/issue" && result.response.status === 201) {
+        const input = (value as { input: { agent: string; owner?: string } }).input;
+        if (input.owner !== undefined && this.profiles.assign(input.agent, input.owner)) {
+          const profileLine = this.audit.record(caller.actor, "profile_set", input.agent, "owner", now);
+          result.auditLine = result.auditLine === undefined ? profileLine : `${result.auditLine}\n${profileLine}`;
+        }
+      }
+      return result;
+    });
+  }
+}

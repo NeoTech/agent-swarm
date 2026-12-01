@@ -1,5 +1,6 @@
 // Token form, roles, limits and the input rules of the token routes by docs/protocol.md (section 13); design from NeoTech/agent-swarm#6 and NeoTech/agent-swarm#19 (items 2 to 4), Bearer scheme per RFC 6750.
 
+import { githubLogin } from "./github_login.js";
 import { MAX_BODY_BYTES, type Result, refuse } from "./protocol.js";
 import { isAgentId, isWellFormed } from "./validate.js";
 
@@ -18,6 +19,7 @@ export type Action =
   | "console"
   | "metrics"
   | "identify"
+  | "profile"
   | "presence"
   | "read"
   | "send"
@@ -30,6 +32,7 @@ const NEEDS: Record<Action, (typeof AGENT_ROLES)[number]> = {
   stream: "reader",
   console: "admin",
   identify: "reader",
+  profile: "reader",
   presence: "reader",
   read: "reader",
   send: "sender",
@@ -186,10 +189,12 @@ export interface Caller {
   limits: Limits | null;
   /** The name in the token table and in a log line: who issued or revoked. */
   actor: string;
+  fullDetails?: boolean;
 }
 
 export interface IssueInput {
   agent: string;
+  owner?: string;
   role: Role;
   ttl_days: number;
   limits: Limits;
@@ -223,13 +228,22 @@ export function parseIssueBody(text: string): Result<IssueInput> {
   if (!object.ok) return object;
   const input = object.value;
   for (const key of Object.keys(input)) {
-    if (key !== "agent" && key !== "role" && key !== "ttl_days" && key !== "limits" && key !== "reason") {
+    if (
+      key !== "agent" &&
+      key !== "role" &&
+      key !== "ttl_days" &&
+      key !== "limits" &&
+      key !== "reason" &&
+      key !== "owner"
+    ) {
       return refuse(400, "bad_request", "the request has an unknown field");
     }
   }
   const agent = input["agent"];
   // Least privilege: a token with no named role is a reader.
   const role = input["role"] === undefined ? DEFAULT_ROLE : input["role"];
+  const owner = input["owner"];
+  if (owner !== undefined && !githubLogin(owner)) return refuse(400, "bad_request", "invalid owner login");
   const reason = input["reason"];
   if (reason !== undefined && !isReason(reason)) return refuse(400, "bad_request", BAD_REASON);
   if (!isTokenAgent(agent)) {
@@ -260,7 +274,17 @@ export function parseIssueBody(text: string): Result<IssueInput> {
     }
     limits[name] = value;
   }
-  return { ok: true, value: { agent, role, ttl_days: ttl, limits, ...(reason === undefined ? {} : { reason }) } };
+  return {
+    ok: true,
+    value: {
+      agent,
+      role,
+      ttl_days: ttl,
+      limits,
+      ...(owner === undefined ? {} : { owner: owner.toLowerCase() }),
+      ...(reason === undefined ? {} : { reason }),
+    },
+  };
 }
 
 /** Validate the JSON text of `POST .../tokens/revoke`: exactly one of `token_id`, `agent` and `all`, and an optional `reason`. It never throws. */

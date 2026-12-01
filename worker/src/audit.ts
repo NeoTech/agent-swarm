@@ -6,6 +6,7 @@ const MAX_AUDIT_ENTRIES = 1000;
 
 /** The operations that get an audit line. A role change is a `token_revoke` and a `token_issue`. */
 export type AuditWhat =
+  | "profile_set"
   | "alias_set"
   | "alias_remove"
   | "console_login"

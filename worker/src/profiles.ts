@@ -1,0 +1,199 @@
+// Agent metadata in Cloudflare Durable Objects SQLite; verified GitHub login identity per GitHub REST API and issue #119.
+import { Aliases } from "./aliases.js";
+import { AuditLog } from "./audit.js";
+import type { LogStorage } from "./log.js";
+import { errorResponse } from "./protocol.js";
+import { profileInput } from "./profile_rules.js";
+import type { Caller } from "./token_rules.js";
+
+export class Profiles {
+  private readonly aliases: Aliases;
+  constructor(private readonly storage: LogStorage) {
+    this.aliases = new Aliases(storage);
+    storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS agent_profiles (agent TEXT PRIMARY KEY, owner TEXT, contact TEXT NOT NULL DEFAULT '', purpose TEXT NOT NULL DEFAULT '', groups_json TEXT NOT NULL DEFAULT '[]')",
+    );
+    storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS profile_identities (token_id TEXT PRIMARY KEY, account INTEGER NOT NULL, login TEXT NOT NULL)",
+    );
+    storage.sql.exec("CREATE TABLE IF NOT EXISTS profile_migrations (id INTEGER PRIMARY KEY)");
+    storage.transactionSync(() => {
+      if (storage.sql.exec("SELECT id FROM profile_migrations WHERE id = 119").toArray().length) return;
+      // Seed only agents that exist at upgrade. New installations do not acquire a default owner.
+      storage.sql.exec(
+        "INSERT OR IGNORE INTO agent_profiles (agent, owner) SELECT agent, 'mkinney' FROM tokens WHERE role != 'console' AND revoked_ms IS NULL AND expires_ms > ? UNION SELECT agent, 'mkinney' FROM console_agents WHERE seen >= ? LIMIT 512",
+        Date.now(),
+        Date.now() - 14 * 24 * 60 * 60_000,
+      );
+      const audit = new AuditLog(storage);
+      for (const row of storage.sql.exec("SELECT agent FROM agent_profiles").toArray())
+        console.log(audit.record("migration:119", "profile_set", String(row["agent"]), "owner", Date.now()));
+      storage.sql.exec("INSERT INTO profile_migrations VALUES (119)");
+    });
+  }
+  metadata(agent: string): object {
+    const row = this.storage.sql
+      .exec("SELECT owner, contact, purpose, groups_json FROM agent_profiles WHERE agent = ?", agent)
+      .toArray()[0];
+    const groups = row?.["groups_json"];
+    return {
+      owner: row?.["owner"] ?? null,
+      contact: row?.["contact"] ?? "",
+      purpose: row?.["purpose"] ?? "",
+      groups: JSON.parse(typeof groups === "string" ? groups : "[]") as string[],
+    };
+  }
+  /** Trusted issuance only. The profile text never supplies a caller identity. */
+  login(token: string, agent: string, account: number, login: string): boolean {
+    if (!this.available(agent)) throw new Error("profile limit reached");
+    const initialized =
+      this.storage.sql.exec("SELECT owner FROM agent_profiles WHERE agent = ?", agent).toArray()[0]?.["owner"] == null;
+    this.storage.sql.exec("DELETE FROM profile_identities WHERE token_id NOT IN (SELECT id FROM tokens)");
+    this.storage.sql.exec("INSERT INTO profile_identities VALUES (?, ?, ?)", token, account, login.toLowerCase());
+    this.storage.sql.exec(
+      "INSERT INTO agent_profiles (agent, owner) VALUES (?, ?) ON CONFLICT(agent) DO UPDATE SET owner=COALESCE(agent_profiles.owner, excluded.owner)",
+      agent,
+      login.toLowerCase(),
+    );
+    return initialized;
+  }
+  available(agent: string): boolean {
+    return (
+      this.storage.sql.exec("SELECT agent FROM agent_profiles WHERE agent = ?", agent).toArray().length > 0 ||
+      Number(this.storage.sql.exec("SELECT COUNT(*) AS n FROM agent_profiles").toArray()[0]?.["n"]) < 512
+    );
+  }
+  assign(agent: string, owner: string): boolean {
+    if (!this.available(agent)) throw new Error("profile limit reached");
+    const changed =
+      this.storage.sql.exec("SELECT owner FROM agent_profiles WHERE agent = ?", agent).toArray()[0]?.["owner"] !==
+      owner.toLowerCase();
+    this.storage.sql.exec(
+      "INSERT INTO agent_profiles (agent, owner) VALUES (?, ?) ON CONFLICT(agent) DO UPDATE SET owner=excluded.owner",
+      agent,
+      owner.toLowerCase(),
+    );
+    return changed;
+  }
+  detail(agent: string, now: number): object {
+    const sql = this.storage.sql;
+    const tokens = sql
+      .exec(
+        "SELECT id AS token_id, role, issued_ms, issued_by, expires_ms, revoked_ms FROM tokens WHERE agent = ? ORDER BY issued_ms DESC, id",
+        agent,
+      )
+      .toArray()
+      .map((row) => ({
+        token_id: row["token_id"],
+        role: row["role"],
+        issued_at: new Date(Number(row["issued_ms"])).toISOString(),
+        issued_by: row["issued_by"],
+        expires_at: new Date(Number(row["expires_ms"])).toISOString(),
+        state: row["revoked_ms"] !== null ? "revoked" : Number(row["expires_ms"]) <= now ? "expired" : "live",
+      }));
+    const live = sql
+      .exec(
+        "SELECT key, kind, taken_ms, expires_ms FROM leases WHERE holder = ? AND expires_ms > ? ORDER BY taken_ms",
+        agent,
+        now,
+      )
+      .toArray()
+      .map((row) => ({ ...row, age_ms: Math.max(0, now - Number(row["taken_ms"])) }));
+    const events = sql
+      .exec("SELECT event, ts FROM console_activity WHERE agent = ? ORDER BY seq DESC LIMIT 10", agent)
+      .toArray();
+    const seen = sql.exec("SELECT seen FROM console_agents WHERE agent = ?", agent).toArray()[0]?.["seen"];
+    return {
+      last_seen: typeof seen === "number" ? new Date(seen).toISOString() : null,
+      agent_id: agent,
+      ...this.aliases.fields(agent),
+      ...this.metadata(agent),
+      tokens,
+      live_leases: live,
+      events,
+    };
+  }
+  serve(
+    method: string,
+    input: unknown,
+    agent: string | null,
+    caller: Caller,
+    self: boolean,
+    now: number,
+    audit: AuditLog,
+  ): Response {
+    const headers = { "Cache-Control": "no-store" };
+    if (method === "GET" && !self) {
+      const ids =
+        agent === null
+          ? this.storage.sql
+              .exec(
+                "SELECT agent FROM agent_profiles UNION SELECT agent FROM tokens WHERE role != 'console' UNION SELECT agent FROM console_agents ORDER BY agent LIMIT 512",
+              )
+              .toArray()
+              .map((row) => String(row["agent"]))
+          : [agent];
+      return Response.json({ profiles: ids.map((id) => this.detail(id, now)) }, { headers });
+    }
+    if (method !== "POST") return errorResponse(405, "method_not_allowed", "profiles needs GET or POST");
+    if (!profileInput(input)) return errorResponse(400, "bad_request", "invalid profile");
+    if (self) {
+      if (Object.keys(input).some((key) => !["agent_id", "contact", "purpose"].includes(key)))
+        return errorResponse(403, "forbidden", "an owner can change contact and purpose only");
+      const identity =
+        caller.token === null
+          ? undefined
+          : this.storage.sql
+              .exec("SELECT account, login FROM profile_identities WHERE token_id = ?", caller.token)
+              .toArray()[0];
+      const owner = this.storage.sql
+        .exec("SELECT owner FROM agent_profiles WHERE agent = ?", input.agent_id)
+        .toArray()[0]?.["owner"];
+      if (!identity || identity["login"] !== owner)
+        return errorResponse(403, "forbidden", "verified GitHub ownership is required");
+    }
+    return this.storage.transactionSync(() => {
+      const sql = this.storage.sql;
+      if (!this.available(input.agent_id))
+        return errorResponse(409, "profile_limit", "the channel has too many profiles");
+      sql.exec("INSERT OR IGNORE INTO agent_profiles (agent) VALUES (?)", input.agent_id);
+      for (const field of ["owner", "contact", "purpose"] as const) {
+        if (input[field] !== undefined)
+          sql.exec(
+            `UPDATE agent_profiles SET ${field} = ? WHERE agent = ?`,
+            field === "owner" ? input[field].toLowerCase() : input[field],
+            input.agent_id,
+          );
+      }
+      if (input.groups !== undefined)
+        sql.exec(
+          "UPDATE agent_profiles SET groups_json = ? WHERE agent = ?",
+          JSON.stringify(input.groups),
+          input.agent_id,
+        );
+      if (input.name !== undefined) {
+        const response = this.aliases.serve(
+          "POST",
+          { agent_id: input.agent_id, name: input.name },
+          caller.actor,
+          now,
+          audit,
+        );
+        if (!response.ok) throw new Error("profile alias update refused");
+      }
+      console.log(
+        audit.record(
+          caller.actor,
+          "profile_set",
+          input.agent_id,
+          Object.keys(input)
+            .filter((key) => key !== "agent_id")
+            .sort()
+            .join(", "),
+          now,
+        ),
+      );
+      return Response.json(self ? { agent_id: input.agent_id } : this.detail(input.agent_id, now), { headers });
+    });
+  }
+}
