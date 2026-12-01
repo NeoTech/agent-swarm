@@ -10,10 +10,23 @@ function renderOwners() {
     el('owner-filters').append(chip);
   }
 }
-let profileAgent = null;
+let profileAgent = null, profileClose = null;
 function hideProfile() {
   if (!fullDetails) return;
-  profileAgent = null; drawn.delete('profile'); el('agent-card').hidden = true; el('agent-card').replaceChildren();
+  profileAgent = null; profileClose = null; drawn.delete('profile'); el('agent-card').hidden = true; el('agent-card').replaceChildren();
+}
+// Issue #158: a row opens the card and the focus moves to Close; a poll redraw does not move the focus.
+function openProfile(agent) {
+  profileCard(agent);
+  profileClose?.focus();
+}
+// Issue #158: Escape closes an open card and puts the focus back on the fleet row of its agent.
+function closeProfileByKey(event) {
+  if (!fullDetails || profileAgent === null) return;
+  event.preventDefault();
+  const id = profileAgent;
+  hideProfile();
+  Array.from(el('fleet').children).find(row => row.dataset.anchor === id)?.focus();
 }
 // A poll keeps an open card and shows the fresh snapshot; a gone agent closes it.
 function refreshProfile() {
@@ -28,7 +41,7 @@ function profileCard(agent) {
   // Issue #149: an open card with the same text is not drawn again.
   if (!sectionChanged('profile', [repository, agent, display(agent.agent_id), timeLabel(agent.last_seen), (agent.events || []).map(event => timeLabel(event.ts))])) return;
   card.replaceChildren();
-  const close = text('button', 'Close profile'); close.onclick = hideProfile; card.append(close);
+  const close = text('button', 'Close profile'); close.onclick = hideProfile; card.append(close); profileClose = close;
   card.append(text('h3', display(agent.agent_id)), text('p', 'Agent ID: ' + agent.agent_id));
   for (const [key, label] of [['owner', 'owner'], ['contact', 'contact'], ['purpose', 'purpose'], ['profile_groups', 'profile groups'], ['role', 'role']])
     card.append(text('p', label + ': ' + (Array.isArray(agent[key]) ? agent[key].join(', ') : agent[key] || 'Unknown')));
