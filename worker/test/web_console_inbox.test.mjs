@@ -24,14 +24,14 @@ async function setup({ writable = true, storage = new Map(), messages = [person(
         const body = JSON.parse(options.body);
         sent.push(body);
         if (post) await post(body);
-        messages.push({ ...body, seq: 100 + sent.length, from: "web-console:operator", ts: new Date().toISOString() });
+        messages.push({ ...body, seq: 100 + sent.length, from: "web-console-operator", ts: new Date().toISOString() });
         return { ok: true, json: async () => messages.at(-1) };
       }
       const after = Number(new URL(path, "https://localhost").searchParams.get("after"));
       return {
         ok: true,
         json: async () => ({
-          viewer: "web-console:operator",
+          viewer: "web-console-operator",
           agents: [],
           leases: [],
           messages: messages.filter((m) => m.seq > after),
@@ -70,6 +70,21 @@ test("person messages raise bell, title and persistent toasts; chatter and other
   assert.equal(reopened.el("bell").textContent, "🔔 1");
 });
 
+test("the inbox treats both console sender forms of the viewer as the viewer", async () => {
+  const b = await setup({
+    messages: [
+      person(1, { from: "web-console-operator", body: "own new" }),
+      person(2, { from: "web-console:operator", body: "own legacy" }),
+      person(3, { to: "web-console-operator", body: "to new" }),
+      person(4, { to: "web-console:operator", body: "to legacy" }),
+      person(5, { to: "web-console-other", body: "to other" }),
+    ],
+  });
+  assert.equal(b.el("bell").textContent, "🔔 2");
+  const toasts = b.el("toasts").children.map((toast) => toast.textContent.split(": ").at(-1));
+  assert.deepEqual(toasts, ["to legacy", "to new"]);
+});
+
 test("Seen sends one ack with reply_to; all readers see receipt; viewer has no send button", async () => {
   const b = await setup();
   const seen = descendants(b.el("inbox-messages"), "button").find((node) => node.textContent === "Seen ✓");
@@ -80,7 +95,7 @@ test("Seen sends one ack with reply_to; all readers see receipt; viewer has no s
   assert.equal(b.sent[0].kind, "ack");
   assert.equal(b.sent[0].reply_to, 1);
   assert.equal(b.sent[0].to, "web-console:sender");
-  assert.match(b.el("messages").textContent, /seen by web-console:operator/);
+  assert.match(b.el("messages").textContent, /seen by web-console-operator/);
   assert.equal(b.el("bell").textContent, "🔔 0");
   const viewer = await setup({ writable: false });
   assert.equal(viewer.el("bell").textContent, "🔔 1");
@@ -92,9 +107,10 @@ test("only sender sees muted not-seen status after thirty minutes", async () => 
     messages: [
       person(1, { from: "web-console:operator", ts: new Date(Date.now() - 31 * 60000).toISOString() }),
       person(2),
+      person(3, { from: "web-console-operator", ts: new Date(Date.now() - 31 * 60000).toISOString() }),
     ],
   });
-  assert.equal(b.el("messages").textContent.match(/not seen yet/g)?.length, 1);
+  assert.equal(b.el("messages").textContent.match(/not seen yet/g)?.length, 2);
 });
 
 test("Seen blocks channel changes in flight and retry keeps the original nonce", async () => {

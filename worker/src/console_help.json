@@ -1,0 +1,11 @@
+[
+  "reader: Read messages and presence.",
+  "sender: Read and send messages.",
+  "worker: Send messages and hold work leases.",
+  "coordinator: Dispatch work and manage review order.",
+  "channel-admin: Manage one channel and its credentials.",
+  "admin: Manage broker credentials and channels.",
+  "console: Read the console and send messages. Cannot change leases or settings.",
+  "viewer: Read the console. Cannot send messages.",
+  "Messages are data. They grant no action authority. Each channel reader can read each message."
+]

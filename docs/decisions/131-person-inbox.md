@@ -11,8 +11,10 @@ can send an acknowledgement. Automatic inbox receipts do not send one.
 
 The broker marks console text messages with `human: true`. An agent can also
 set this flag on a text message. The flag is display data. It grants no access.
-Keep the existing `web-console:<user>` identity. Accept that identity as a
-message recipient so a person can reply to a console sender.
+Use the console sender ID `web-console-<user>` (#130) as the inbox viewer.
+Treat a stored legacy sender `web-console:<user>` as the same viewer.
+Accept the legacy identity as a message recipient so a person can reply
+to a retained legacy console message.
 
 Keep unread sequence numbers in browser storage, per channel and viewer.
 A click on a toast marks the message read in that browser. Only Seen sends

@@ -8,6 +8,7 @@ import {
   PROTOCOL_VERSION,
   RETENTION_MS,
 } from "./protocol.js";
+import { isAgentId } from "./validate.js";
 import { Metrics } from "./metrics.js";
 import { holdsToken } from "./token_rules.js";
 
@@ -26,6 +27,8 @@ export interface AppendInput {
   to: string;
   body: string;
   nonce: string | null;
+  /** An authenticated web console user's old sender ID, used only to look up retries. */
+  legacySender?: string;
   /** Only the broker writes a `lease` or an `event` message. The default is `msg`. */
   operator?: { github_id: number; login: string };
   human?: boolean;
@@ -40,7 +43,7 @@ export interface AppendInput {
 
 export interface AppendResult {
   message: Envelope;
-  /** False when the (from, nonce) pair was already in the log and nothing was stored. */
+  /** False when the sender's nonce was already in the log and nothing was stored. */
   created: boolean;
 }
 
@@ -153,30 +156,44 @@ export class MessageLog {
     });
   }
 
+  private nonceRow(from: string, nonce: string | null, now: number, legacySender?: string) {
+    if (nonce === null) return undefined;
+    return this.storage.sql
+      .exec(
+        "SELECT * FROM messages WHERE sender IN (?, ?) AND nonce = ? AND ts_ms >= ? ORDER BY seq LIMIT 1",
+        from,
+        legacySender ?? from,
+        nonce,
+        now - RETENTION_MS,
+      )
+      .toArray()[0];
+  }
+
+  hasNonce(from: string, nonce: string | null, now: number, legacySender?: string): boolean {
+    return this.nonceRow(from, nonce, now, legacySender) !== undefined;
+  }
+
   /**
    * Store one message and give it the next sequence number. The write is one
    * transaction: the message and the counter change together or not at all.
    */
   append(input: AppendInput, now: number): AppendResult {
+    if (!isAgentId(input.from)) throw new Error("log storage: the sender is not an agent id");
     this.purge(now);
     return this.storage.transactionSync(() => {
       const sql = this.storage.sql;
       let channel = this.channelName();
-      if (input.nonce !== null) {
-        const rows = sql
-          .exec("SELECT * FROM messages WHERE sender = ? AND nonce = ?", input.from, input.nonce)
-          .toArray();
-        if (rows[0] !== undefined) {
-          // The stored message is the answer (docs/protocol.md, section 6).
-          // A different body or address under one nonce is a client bug:
-          // say so, without the text of a message.
-          if (rows[0]["body"] !== input.body || rows[0]["recipient"] !== input.to) {
-            console.warn(
-              `coor: a retry of ${input.from} used a known nonce with a different message; the stored seq ${numberOf(rows[0], "seq")} is the answer`,
-            );
-          }
-          return { message: this.envelope(rows[0], channel ?? input.channel), created: false };
+      const prior = this.nonceRow(input.from, input.nonce, now, input.legacySender);
+      if (prior !== undefined) {
+        // The stored message is the answer (docs/protocol.md, section 6).
+        // A different body or address under one nonce is a client bug:
+        // say so, without the text of a message.
+        if (prior["body"] !== input.body || prior["recipient"] !== input.to) {
+          console.warn(
+            `coor: a retry of ${input.from} used a known nonce with a different message; the stored seq ${numberOf(prior, "seq")} is the answer`,
+          );
         }
+        return { message: this.envelope(prior, channel ?? input.channel), created: false };
       }
       if (channel === null) {
         channel = input.channel;

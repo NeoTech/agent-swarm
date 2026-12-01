@@ -12,6 +12,8 @@ let inboxScope = '', readMessages = new Set(), announced = new Set(), dismissed 
 const receiptRequests = new Map(), replyDrafts = new Map();
 let notificationsEnabled = false;
 const personMessage = message => message.kind === 'msg' && (message.human === true || message.operator || /^web-console[:.-]/.test(message.from));
+// A stored message can still have the legacy colon sender of the same console user (#130).
+const isViewer = id => viewer !== '' && (id === viewer || id === viewer.replace(/^web-console-/, 'web-console:'));
 function inboxKey() { return 'coor.console.unread.' + repository + '.' + viewer; }
 function saveRead() {
   try { localStorage.setItem(inboxKey(), JSON.stringify([...readMessages].slice(-2000))); } catch { /* The current session still works. */ }
@@ -37,7 +39,7 @@ function showMessage(message, scope = inboxScope) {
 function receiptText(message) {
   const acks = messages.filter(item => item.kind === 'ack' && item.reply_to === message.seq);
   if (acks.length) return acks.map(item => 'seen by ' + display(item.from) + ' · ' + new Date(item.ts).toLocaleString()).join('\n');
-  return message.from === viewer && personMessage(message) && Date.now() - Date.parse(message.ts) >= 30 * 60000 ? 'not seen yet' : '';
+  return isViewer(message.from) && personMessage(message) && Date.now() - Date.parse(message.ts) >= 30 * 60000 ? 'not seen yet' : '';
 }
 async function inboxSend(message, kind, body, button) {
   if (busy) return;
@@ -69,7 +71,7 @@ function renderInbox() {
       if (Array.isArray(saved)) readMessages = new Set(saved.filter(Number.isSafeInteger));
     } catch { /* Invalid storage leaves all messages unread. */ }
   }
-  const inbox = messages.filter(message => personMessage(message) && message.from !== viewer && (message.to === 'all' || (viewer && message.to === viewer))).slice().reverse();
+  const inbox = messages.filter(message => personMessage(message) && !isViewer(message.from) && (message.to === 'all' || isViewer(message.to))).slice().reverse();
   const unread = inbox.filter(message => !readMessages.has(message.seq));
   el('bell').textContent = '🔔 ' + unread.length;
   document.title = (unread.length ? '(' + unread.length + ') ' : '') + 'coor console';
@@ -94,7 +96,7 @@ function renderInbox() {
     const receipts = text('p', receiptText(message)); receipts.className = 'muted'; card.append(receipts);
     if (inboxWritable) {
       const seen = text('button', 'Seen ✓');
-      seen.disabled = messages.some(item => item.kind === 'ack' && item.reply_to === message.seq && item.from === viewer) || receiptRequests.get(base + ':' + message.seq + ':ack')?.done === true;
+      seen.disabled = messages.some(item => item.kind === 'ack' && item.reply_to === message.seq && isViewer(item.from)) || receiptRequests.get(base + ':' + message.seq + ':ack')?.done === true;
       seen.onclick = () => { void inboxSend(message, 'ack', '', seen); };
       const replyKey = base + ':' + message.seq + ':msg';
       const reply = document.createElement('input'); reply.maxLength = 1000; reply.setAttribute('aria-label', 'Reply to message ' + message.seq);

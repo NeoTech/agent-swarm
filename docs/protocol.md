@@ -103,11 +103,13 @@ the `channel` pattern of the JSON Schema against it.
   (section 13). `all` is an address and is not an agent id. The id `broker`
   is reserved: the broker uses it as `from` for a message that no agent
   caused (section 7). No token can have `all` or `broker`.
-- **Web sender** (`from` only): `web-console:<user>`. The broker sets this
+- **Web sender**: `web-console-<user>`. The broker sets this
   value for a web console message. The user name has 1 to 32 characters of
   `a-z 0-9 . _ -`. Its first character is a letter or digit. This identity
-  cannot be an agent token or a destination. Older messages can use
-  `web-console.<user>`.
+  cannot be an agent token. The audit name stays `web-console:<user>`.
+  Readers and backup restore also accept older messages with
+  `web-console:<user>` or `web-console.<user>`. New messages must use
+  a valid agent id.
 - **Group**: a name for a set of agents, for example `coordinator`, `worker`,
   `scout` or `review`. An agent declares its groups in `~/.coor/config.toml`.
   A group is an address only. It gives no permission.
@@ -1143,7 +1145,9 @@ receipts do not send an ack. The broker stores an ack and replays it to readers.
 and `<name>` is the authenticated sender. Other messages remain JSON lines.
 
 The web console shows person messages addressed to `all` or to the current
-viewer in its bell and inbox. It keeps unread state in browser storage, per
+viewer in its bell and inbox. The viewer is the console sender ID
+`web-console-<user>`. The page also treats the legacy form
+`web-console:<user>` as the viewer. It keeps unread state in browser storage, per
 channel and viewer. Click a toast to open its message and mark it read in that
 browser. This action does not send an ack. Seen sends an ack. All readers see
 `seen by <name>` under the source message. After 30 minutes without an ack,
