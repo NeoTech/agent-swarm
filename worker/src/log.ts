@@ -29,8 +29,9 @@ export interface AppendInput {
   /** Only the broker writes a `lease` or an `event` message. The default is `msg`. */
   operator?: { github_id: number; login: string };
   human?: boolean;
-  reply_to?: number;
   kind?: MessageKind;
+  command?: Envelope["command"];
+  reply_to?: number;
   /** The lease object of a `lease` message. */
   lease?: LeaseInfo;
   /** The event name of an `event` message. */
@@ -117,13 +118,12 @@ export class MessageLog {
     if (typeof nonce === "string") message.nonce = nonce;
     // The broker wrote `extra` itself: the lease object as JSON, or the event name.
     if (kind === "lease") message.lease = JSON.parse(stringOf(row, "extra")) as LeaseInfo;
-    if ((kind === "msg" || kind === "ack") && typeof row["extra"] === "string") {
-      const meta = JSON.parse(row["extra"]) as Pick<Envelope, "operator" | "human" | "reply_to"> & {
+    if ((kind === "msg" || kind === "command" || kind === "ack") && typeof row["extra"] === "string") {
+      const details = JSON.parse(row["extra"]) as Pick<Envelope, "operator" | "command" | "human" | "reply_to"> & {
         github_id?: number;
-        login?: string;
       };
-      if (meta.github_id !== undefined) message.operator = meta as NonNullable<Envelope["operator"]>;
-      else Object.assign(message, meta);
+      if (details.github_id !== undefined) message.operator = details as NonNullable<Envelope["operator"]>;
+      else Object.assign(message, details);
     }
     if (kind === "event") message.event = stringOf(row, "extra");
     return message;
@@ -190,10 +190,15 @@ export class MessageLog {
       // A broker clock that goes back must not put a new message before an old one.
       const ts = Math.max(now, this.metaNum("last_ts"));
       const kind = input.kind ?? "msg";
-      let extra: string | null =
-        input.operator === undefined && input.human === undefined && input.reply_to === undefined
-          ? null
-          : JSON.stringify({ operator: input.operator, human: input.human, reply_to: input.reply_to });
+      let extra: string | null = input.operator === undefined ? null : JSON.stringify(input.operator);
+      if (kind === "command" || input.human !== undefined || input.reply_to !== undefined) {
+        extra = JSON.stringify({
+          ...(input.operator ? { operator: input.operator } : {}),
+          ...(input.command ? { command: input.command } : {}),
+          ...(input.human !== undefined ? { human: input.human } : {}),
+          ...(input.reply_to !== undefined ? { reply_to: input.reply_to } : {}),
+        });
+      }
       if (kind === "lease") {
         if (input.lease === undefined) throw new Error("log storage: a lease message has no lease object");
         extra = JSON.stringify(input.lease);
@@ -235,7 +240,9 @@ export class MessageLog {
       if (input.nonce !== null) message.nonce = input.nonce;
       if (kind === "lease" && input.lease !== undefined) message.lease = input.lease;
       if (kind === "event" && input.event !== undefined) message.event = input.event;
-      if (kind === "msg") this.metrics.count("messages.accepted", now);
+      if (input.command !== undefined) message.command = input.command;
+      if (input.reply_to !== undefined) message.reply_to = input.reply_to;
+      if (kind === "msg" || kind === "command") this.metrics.count("messages.accepted", now);
       return { message, created: true };
     });
   }

@@ -177,7 +177,7 @@ pub fn parse_envelope(value: &Value, channel: &Channel) -> Result<Envelope, Refu
         None => return Err("the field 'v' is not a whole number".into()),
     }
     let kind = text_field(value, "kind")?;
-    if !matches!(kind, "msg" | "lease" | "event" | "ack") {
+    if !matches!(kind, "msg" | "lease" | "event" | "command" | "ack") {
         return Err(Refusal::Unsupported(
             "it has a 'kind' that this coor does not know".into(),
         ));

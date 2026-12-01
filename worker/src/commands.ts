@@ -40,27 +40,12 @@ export function socketState(ws: WebSocket): SocketState | null {
 }
 
 /** Read the send command that the Worker made after its validation. It has no sender: the caller of the token is the sender. */
-export function internalSend(
-  value: unknown,
-): ({ channel: string; nonce: string | null } & Omit<SendInput, "nonce">) | null {
+export function internalSend(value: unknown): (SendInput & { channel: string }) | null {
   if (typeof value !== "object" || value === null) return null;
-  const record = value as Record<string, unknown>;
-  const { channel, to, body, nonce } = record;
-  if (typeof channel !== "string" || typeof to !== "string" || typeof body !== "string") {
-    return null;
-  }
-  if (nonce !== null && typeof nonce !== "string") return null;
-  const checked = parseSendBody(
-    JSON.stringify({
-      to,
-      body,
-      nonce: nonce ?? "internal-send",
-      ...Object.fromEntries(
-        ["kind", "human", "reply_to"].filter((key) => record[key] !== undefined).map((key) => [key, record[key]]),
-      ),
-    }),
-  );
-  return checked.ok ? { channel, ...checked.value, nonce } : null;
+  const { channel, ...fields } = value as Record<string, unknown>;
+  if (typeof channel !== "string") return null;
+  const checked = parseSendBody(JSON.stringify(fields));
+  return checked.ok ? { channel, ...checked.value } : null;
 }
 
 /** Read a lease command that the Worker made after its validation. It has no agent: the caller of the token is the agent. */

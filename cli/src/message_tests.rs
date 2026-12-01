@@ -367,3 +367,23 @@ fn acknowledgements_require_a_valid_target_sequence() {
         Err(Refusal::Malformed(_))
     ));
 }
+
+#[test]
+fn monitor_preserves_commands_and_reply_threads() {
+    let mut command = good();
+    command["kind"] = json!("command");
+    command["body"] = json!("review #42");
+    command["command"] = json!({"cmd":"review","args":["42"]});
+    let envelope = parse_envelope(&command, &channel()).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&envelope.line).unwrap(),
+        command
+    );
+    let mut reply = good();
+    reply["reply_to"] = json!(42);
+    let envelope = parse_envelope(&reply, &channel()).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&envelope.line).unwrap(),
+        reply
+    );
+}

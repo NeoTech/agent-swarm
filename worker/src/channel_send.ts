@@ -23,6 +23,13 @@ export function sendChannel(
     console.error("coor: the Worker sent a bad send command");
     return errorResponse(500, "internal", "the broker could not complete the request");
   }
+  if (
+    input.kind === "command" &&
+    caller.role !== "admin" &&
+    caller.role !== "coordinator" &&
+    !(caller.role === "console" && caller.agent.startsWith("web-console:"))
+  )
+    return errorResponse(403, "forbidden", "this role cannot send commands");
   if (input.kind === "ack" && caller.role !== "console")
     return errorResponse(403, "forbidden", "only a person in the console can acknowledge a message");
   const retry =
@@ -30,10 +37,10 @@ export function sendChannel(
       .length > 0;
   if (input.reply_to !== undefined && !retry) {
     const target = log.replay(input.reply_to - 1, 1, now).messages[0];
-    if (!target || target.seq !== input.reply_to || target.kind !== "msg")
+    if (!target || target.seq !== input.reply_to || (target.kind !== "msg" && target.kind !== "command"))
       return errorResponse(400, "bad_request", "reply_to must name a kept message");
   }
-  if (caller.role === "console" && input.kind !== "ack") input.human = true;
+  if (caller.role === "console" && input.kind === undefined) input.human = true;
   const limited = gate.sendRefusal(caller, new TextEncoder().encode(input.body).length, now);
   if (limited !== null) {
     const response = refusalResponse(limited.refusal);
@@ -64,6 +71,14 @@ export function sendChannel(
   }
   const result = storage.transactionSync(() => {
     const stored = log.append({ ...input, from: caller.agent, ...(operator === undefined ? {} : { operator }) }, now);
+    if (stored.created && input.kind === "command")
+      audit.record(
+        caller.agent,
+        "command",
+        `message ${stored.message.seq} to ${stored.message.to}`,
+        "operator command",
+        now,
+      );
     if (stored.created && caller.role === "console") {
       if (input.to === "all") desk.countBroadcast(now);
       audit.record(

@@ -101,32 +101,31 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
       nonces.add(key);
     }
     const kind = row["kind"];
-    if (kind === "msg" || kind === "ack") {
+    if (kind === "msg" || kind === "command" || kind === "ack") {
       if (nonce === null) return bad();
-      if (row["extra"] !== null) {
-        const meta = object(JSON.parse(text(row["extra"])) as unknown);
-        if (kind === "ack" && meta["reply_to"] === undefined) return bad();
-        const operator = meta["github_id"] === undefined ? meta["operator"] : meta;
-        if (operator !== undefined) {
-          const person = object(operator);
-          exact(person, ["github_id", "login"]);
-          if (whole(person["github_id"]) === 0 || !githubLogin(person["login"])) return bad();
-        }
-        if (meta["github_id"] === undefined) {
-          if (Object.keys(meta).some((key) => !["operator", "human", "reply_to"].includes(key))) return bad();
-          const checked = parseSendBody(
-            JSON.stringify({
-              to: row["recipient"],
-              body: row["body"],
-              nonce,
-              kind,
-              ...(meta["human"] === undefined ? {} : { human: meta["human"] }),
-              ...(meta["reply_to"] === undefined ? {} : { reply_to: meta["reply_to"] }),
-            }),
-          );
-          if (!checked.ok) return bad();
-        }
-      } else if (kind === "ack") return bad();
+      const details = row["extra"] === null ? {} : object(JSON.parse(text(row["extra"])) as unknown);
+      const legacy = Object.hasOwn(details, "github_id");
+      if (kind === "ack" && (legacy || details["reply_to"] === undefined)) return bad();
+      const operator = legacy ? details : details["operator"];
+      if (operator !== undefined) {
+        const checked = object(operator);
+        exact(checked, ["github_id", "login"]);
+        if (whole(checked["github_id"]) === 0 || !githubLogin(checked["login"])) return bad();
+      }
+      if (!legacy && Object.keys(details).some((key) => !["operator", "command", "human", "reply_to"].includes(key)))
+        return bad();
+      const checked = parseSendBody(
+        JSON.stringify({
+          to: row["recipient"],
+          body: row["body"],
+          nonce,
+          kind,
+          ...(!legacy && details["command"] !== undefined ? { command: details["command"] } : {}),
+          ...(!legacy && details["human"] !== undefined ? { human: details["human"] } : {}),
+          ...(!legacy && details["reply_to"] !== undefined ? { reply_to: details["reply_to"] } : {}),
+        }),
+      );
+      if (!checked.ok) return bad();
     } else if (kind === "event") {
       if (!/^[a-z][a-z0-9_]*$/.test(text(row["extra"]))) return bad();
     } else if (kind === "lease") {

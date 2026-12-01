@@ -1,4 +1,5 @@
 // Static web console using Fetch and DOM APIs from the WHATWG standards; no external assets or build step.
+import { webConsoleCommands } from "./web_console_commands.js";
 import { webConsoleInbox, webConsoleInboxPanel } from "./web_console_inbox.js";
 import { webConsoleGithub } from "./web_console_github.js";
 import { webConsoleHelp, webConsoleHelpScript } from "./web_console_help.js";
@@ -67,6 +68,7 @@ ${webConsoleGithub}
 const inboxWritable = ${writable};
 ${webConsoleInbox}
 ${webConsoleView}
+${webConsoleCommands}
 setupInbox();
 ${writable ? webConsoleHelpScript : ""}
 let base = '', after = 0, pending = null, busy = false;

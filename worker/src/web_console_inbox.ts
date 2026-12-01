@@ -20,8 +20,19 @@ function showMessage(message, scope = inboxScope) {
   if (scope !== inboxScope) { el('status').textContent = 'This notification is from a different channel. Open its channel to read it.'; return; }
   readMessages.add(message.seq); dismissed.add(message.seq); saveRead();
   el('search').value = ''; render();
-  const card = Array.from(el('messages').children).find(node => node.dataset.seq === String(message.seq));
-  if (card) { card.open = true; card.scrollIntoView?.({block: 'center'}); }
+  // A reply card is nested in its thread card: open each card on the path.
+  const path = parent => {
+    for (const node of Array.from(parent.children || [])) {
+      if (typeof node === 'string') continue;
+      if (node.dataset?.seq === String(message.seq)) return [node];
+      const inner = path(node);
+      if (inner.length) return [node, ...inner];
+    }
+    return [];
+  };
+  const cards = path(el('messages'));
+  for (const node of cards) if (node.tagName === 'DETAILS') node.open = true;
+  cards.at(-1)?.scrollIntoView?.({block: 'center'});
 }
 function receiptText(message) {
   const acks = messages.filter(item => item.kind === 'ack' && item.reply_to === message.seq);

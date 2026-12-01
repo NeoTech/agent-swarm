@@ -53,22 +53,21 @@ async function send(
   if (!text.ok) return refusalResponse(text.refusal);
   const input = parseSendBody(text.value);
   if (!input.ok) return refusalResponse(input.refusal);
-  // Each reader of the channel gets the log, so a token must never be in it.
+  // Check each field before storage, including command names and arguments.
+  const texts = [
+    input.value.to,
+    input.value.body,
+    input.value.nonce,
+    ...(input.value.command ? [input.value.command.cmd, ...input.value.command.args] : []),
+  ];
   if (
-    containsWebSecret(request, env, input.value.to, input.value.body, input.value.nonce) ||
-    holdsToken(input.value.to, input.value.body, input.value.nonce) ||
-    containsAdminSecret(env.COOR_ADMIN_SECRET, input.value.to, input.value.body, input.value.nonce) ||
-    (env.COOR_GITHUB_CLIENT_SECRET &&
-      [input.value.to, input.value.body, input.value.nonce].some((text) =>
-        text.includes(env.COOR_GITHUB_CLIENT_SECRET ?? ""),
-      ))
+    containsWebSecret(request, env, ...texts) ||
+    holdsToken(...texts) ||
+    containsAdminSecret(env.COOR_ADMIN_SECRET, ...texts) ||
+    (env.COOR_GITHUB_CLIENT_SECRET && texts.some((text) => text.includes(env.COOR_GITHUB_CLIENT_SECRET ?? "")))
   )
     return tokenInText();
-  // The command has no sender: the channel object takes it from the credential.
-  return command(stub, "/send", credential, {
-    channel,
-    ...input.value,
-  });
+  return command(stub, "/send", credential, { channel, ...input.value });
 }
 
 /**

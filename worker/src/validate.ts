@@ -16,14 +16,15 @@ const SEQ_RE = /^(0|[1-9][0-9]{0,15})$/;
 
 /** The fields that only the broker sets. A client value for one of them is refused. */
 const BROKER_FIELDS = new Set(["v", "seq", "ts", "channel", "from", "lease", "event", "operator"]);
-const CLIENT_FIELDS = new Set(["to", "kind", "body", "nonce", "human", "reply_to"]);
+const CLIENT_FIELDS = new Set(["to", "kind", "body", "nonce", "command", "human", "reply_to"]);
 
 /** A validated send request of a client. */
 export interface SendInput {
   to: string;
   body: string;
   nonce: string;
-  kind?: "msg" | "ack";
+  kind?: "command" | "ack";
+  command?: { cmd: string; args: string[] };
   human?: boolean;
   reply_to?: number;
 }
@@ -96,8 +97,8 @@ export function parseSendBody(text: string): Result<SendInput> {
     }
   }
   const kind = input["kind"] ?? "msg";
-  if (kind !== "msg" && kind !== "ack") {
-    return refuse(400, "bad_request", 'a client can send only kind "msg" or "ack"');
+  if (kind !== "msg" && kind !== "command" && kind !== "ack") {
+    return refuse(400, "bad_request", 'a client can send only kind "msg", "command" or "ack"');
   }
   const to = input["to"] ?? "all";
   if (typeof to !== "string" || (!TO_RE.test(to) && !/^web-console:[a-z0-9][a-z0-9._-]{0,31}$/.test(to))) {
@@ -125,6 +126,11 @@ export function parseSendBody(text: string): Result<SendInput> {
   if (typeof nonce !== "string" || !NONCE_RE.test(nonce)) {
     return refuse(400, "bad_request", 'the field "nonce" is required: 8 to 64 characters of A-Z a-z 0-9 _ -');
   }
+  const command = input["command"];
+  if (kind === "command") {
+    if (!isCommand(command) || body.trim() === "")
+      return refuse(400, "bad_request", "a command needs a name, string arguments and plain body text");
+  } else if (command !== undefined) return refuse(400, "bad_request", "only a command can have command data");
   const reply = input["reply_to"];
   if (
     (reply !== undefined && (typeof reply !== "number" || !Number.isSafeInteger(reply) || reply < 1)) ||
@@ -139,11 +145,33 @@ export function parseSendBody(text: string): Result<SendInput> {
       to,
       body,
       nonce,
+      ...(kind === "command" && isCommand(command) ? { kind, command } : {}),
       ...(kind === "ack" ? { kind } : {}),
-      ...(reply === undefined ? {} : { reply_to: reply }),
+      ...(typeof reply === "number" ? { reply_to: reply } : {}),
       ...(input["human"] === undefined ? {} : { human: input["human"] }),
     },
   };
+}
+
+/** A fleet defines command semantics. The broker bounds the structured data only. */
+export function isCommand(value: unknown): value is { cmd: string; args: string[] } {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  const { cmd, args } = record;
+  return (
+    Object.keys(record).length === 2 &&
+    typeof cmd === "string" &&
+    /^[a-z][a-z0-9_-]{0,63}$/.test(cmd) &&
+    Array.isArray(args) &&
+    args.length <= 32 &&
+    args.every(
+      (arg: unknown) =>
+        typeof arg === "string" &&
+        isWellFormed(arg) &&
+        !arg.includes("\u0000") &&
+        new TextEncoder().encode(arg).length <= 256,
+    )
+  );
 }
 
 function parseSeq(text: string): number | null {

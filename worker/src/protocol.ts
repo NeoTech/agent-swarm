@@ -5,7 +5,7 @@ export const PROTOCOL_VERSION = 1;
 /** The fields of a message envelope, in the order of docs/protocol.md. */
 export const ENVELOPE_FIELDS = ["v", "seq", "ts", "channel", "from", "to", "kind", "body"] as const;
 
-export const MESSAGE_KINDS = ["msg", "lease", "event", "ack"] as const;
+export const MESSAGE_KINDS = ["msg", "lease", "event", "command", "ack"] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
 
 /** The largest message body, in bytes of UTF-8. */
@@ -80,6 +80,7 @@ export interface Envelope {
   reply_to?: number;
   lease?: LeaseInfo;
   event?: string;
+  command?: { cmd: string; args: string[] };
 }
 
 export interface ErrorBody {
