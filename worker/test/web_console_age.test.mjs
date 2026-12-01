@@ -58,7 +58,7 @@ test("both logins show lease ages and issue links using broker time", async () =
     assert.match(fleet.textContent, /issue:1.*1h 0m/);
     assert.match(fleet.textContent, /issue:2.*2h 24m/);
     assert.match(fleet.textContent, /issue:3.*4h 0m/);
-    const tones = descendants(fleet, "span").map((node) => node.className);
+    const tones = descendants(fleet, "span").flatMap((node) => node.className.split(" "));
     assert.ok(tones.includes("lease-age-yellow"));
     assert.ok(tones.includes("lease-age-red"));
     assert.deepEqual(
