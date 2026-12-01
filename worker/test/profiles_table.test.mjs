@@ -117,6 +117,25 @@ test("profile bounds cover admin edits, token issue and GitHub login before a to
   );
 });
 
+test("a profile name refused by a full alias table is a clean 409 and changes nothing", () => {
+  const { store, audit } = fixture();
+  const profiles = new Profiles(store),
+    now = Date.now();
+  for (let i = 0; i < 512; i++) store.sql.exec("INSERT INTO agent_aliases VALUES (?, ?)", `named-${i}`, `Name ${i}`);
+  const response = profiles.serve(
+    "POST",
+    { agent_id: "worker", name: "Pilot", purpose: "Build" },
+    null,
+    caller,
+    false,
+    now,
+    audit,
+  );
+  assert.equal(response.status, 409);
+  assert.equal(profiles.metadata("worker").purpose, "");
+  assert.equal(store.sql.exec("SELECT agent FROM agent_profiles WHERE agent = 'worker'").toArray().length, 0);
+});
+
 test("admin owner changes survive login and new owners can edit GitHub-named profiles", async () => {
   const { store, tokens, audit } = fixture();
   const profiles = new Profiles(store),

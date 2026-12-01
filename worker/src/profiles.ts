@@ -156,6 +156,17 @@ export class Profiles {
       const sql = this.storage.sql;
       if (!this.available(input.agent_id))
         return errorResponse(409, "profile_limit", "the channel has too many profiles");
+      // The alias step goes first: its refusal (for example `alias_limit`) writes nothing and is the clean answer.
+      if (input.name !== undefined) {
+        const response = this.aliases.serve(
+          "POST",
+          { agent_id: input.agent_id, name: input.name },
+          caller.actor,
+          now,
+          audit,
+        );
+        if (!response.ok) return response;
+      }
       sql.exec("INSERT OR IGNORE INTO agent_profiles (agent) VALUES (?)", input.agent_id);
       for (const field of ["owner", "contact", "purpose"] as const) {
         if (input[field] !== undefined)
@@ -171,16 +182,6 @@ export class Profiles {
           JSON.stringify(input.groups),
           input.agent_id,
         );
-      if (input.name !== undefined) {
-        const response = this.aliases.serve(
-          "POST",
-          { agent_id: input.agent_id, name: input.name },
-          caller.actor,
-          now,
-          audit,
-        );
-        if (!response.ok) throw new Error("profile alias update refused");
-      }
       console.log(
         audit.record(
           caller.actor,
