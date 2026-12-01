@@ -232,3 +232,14 @@ The Worker issues the separate `console` role only after GitHub OAuth proves
 messages, metrics, audit and presence, and send an operator message. It cannot
 change tokens, leases, queues or settings. Manual token issue cannot give this
 role. See the [console guide](console.md) for revocation and inbox marks.
+
+## Web console credentials
+
+The optional web console (#105) does not use GitHub OAuth. Two Worker
+secrets, `COOR_WEB_CONSOLE_AUTH` and `COOR_WEB_CONSOLE_VIEW`, hold HTTP Basic
+credentials. They apply to every channel on the broker. A full credential can
+read the console snapshot and send a message as `web-console.<user>`. A
+read-only credential can read the console snapshot only. Neither can read the
+audit log, change tokens, leases, queues or settings. No agent token can use
+the reserved `web-console.` name. See the
+[web console decision](decisions/105-web-console.md).

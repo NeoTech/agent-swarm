@@ -16,13 +16,14 @@ import { type Credential, holdsToken } from "./token_rules.js";
 import { tokenRoutes } from "./token_routes.js";
 import { parseReplayQuery, parseSendBody } from "./validate.js";
 
+import { containsWebSecret, webCredential, webPage, type WebConsoleEnv } from "./web_console.js";
 import { consoleRoute } from "./console_routes.js";
 import { workflowRoute } from "./workflow_routes.js";
 
 export { Channel } from "./channel_object.js";
 
 /** COOR_DEV_AUTH and COOR_ADMIN_SECRET are in worker/src/auth.ts. */
-export interface Env extends AuthEnv, LoginEnv {
+export interface Env extends AuthEnv, LoginEnv, WebConsoleEnv {
   CHANNEL: DurableObjectNamespace;
   /** The time of the install, set by `coor install` (docs/install.md). It is not a secret. */
   COOR_DEPLOYED_AT?: string;
@@ -52,6 +53,7 @@ async function send(
   if (!input.ok) return refusalResponse(input.refusal);
   // Each reader of the channel gets the log, so a token must never be in it.
   if (
+    containsWebSecret(request, env, input.value.to, input.value.body, input.value.nonce) ||
     holdsToken(input.value.to, input.value.body, input.value.nonce) ||
     containsAdminSecret(env.COOR_ADMIN_SECRET, input.value.to, input.value.body, input.value.nonce) ||
     (env.COOR_GITHUB_CLIENT_SECRET &&
@@ -141,6 +143,7 @@ async function next(
 
 async function route(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
+  if (url.pathname === "/console") return webPage(request, env);
   if (url.pathname === "/metrics") {
     const alias = metricsAlias(request);
     return alias === null
@@ -169,9 +172,27 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   const stub = env.CHANNEL.get(env.CHANNEL.idFromName(channel.key));
   if (resource === "login" && parts.length === 3) return loginRoute(request, url, env, stub, channel.key);
   const loginConfig = resource === "login" && parts.length === 4 && parts[3] === "config";
-  const caller = await readCredential(request, env, url.hostname, resource === "tokens" || loginConfig);
+  const basic =
+    /^Basic /i.test(request.headers.get("Authorization") ?? "") &&
+    Boolean(env.COOR_WEB_CONSOLE_AUTH || env.COOR_WEB_CONSOLE_VIEW);
+  const web = basic ? await webCredential(request, env) : null;
+  if (web instanceof Response) return web;
+  if (
+    basic &&
+    !(
+      parts.length === 3 &&
+      ((resource === "console" && request.method === "GET") || (resource === "messages" && request.method === "POST"))
+    )
+  )
+    return errorResponse(403, "forbidden", "web console scope refuses this request");
+  const caller =
+    web === null
+      ? await readCredential(request, env, url.hostname, resource === "tokens" || loginConfig)
+      : { ok: true as const, value: web };
   if (!caller.ok) return refusalResponse(caller.refusal);
   const credential = caller.value;
+  if (credential.kind === "web" && !credential.writable && request.method === "POST")
+    return errorResponse(403, "forbidden", "read-only web console cannot send");
   if ((resource === "console" || resource === "inbox") && parts.length === 3)
     return consoleRoute(request, url, stub, credential, resource, env);
   if ((resource === "backup" || resource === "recovery") && parts.length === 4)
