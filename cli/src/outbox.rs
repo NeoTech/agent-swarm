@@ -30,7 +30,7 @@ pub(crate) fn now_ms() -> Result<u64, CoorError> {
 pub(crate) struct Outbox {
     dir: PathBuf,
     prefix: String,
-    _lock: File,
+    _lock: crate::cursor::Lock,
 }
 
 impl Outbox {
@@ -84,7 +84,7 @@ impl Outbox {
         Ok(Self {
             dir,
             prefix,
-            _lock: lock,
+            _lock: crate::cursor::Lock { file: lock },
         })
     }
 
@@ -246,4 +246,39 @@ pub(crate) fn confirm(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use crate::{channel::Channel, endpoint::Endpoint};
+
+    fn settings(name: &str) -> Settings {
+        let home = std::env::temp_dir().join(format!("coor-outbox-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        Settings {
+            home,
+            endpoint: Endpoint::parse("https://example.workers.dev").unwrap(),
+            channel: Channel::parse("NeoTech/Camcraft").unwrap(),
+            agent_id: None,
+            groups: Vec::new(),
+        }
+    }
+
+    // A process that another thread starts gets a copy of each open descriptor
+    // until its exec. A clone of the descriptor makes the same copy (#193).
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_of_the_lock_descriptor_does_not_keep_the_lock_after_the_outbox_ends() {
+        let settings = settings("copy");
+        let token = Token::new("secret").unwrap();
+        let outbox = Outbox::open(&settings, &token).unwrap();
+        let copy = outbox._lock.file.try_clone().unwrap();
+        drop(outbox);
+        let again = Outbox::open(&settings, &token);
+        drop(copy);
+        assert!(again.is_ok(), "{:?}", again.err());
+    }
 }

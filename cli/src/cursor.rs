@@ -21,10 +21,11 @@ pub struct Cursor {
 /// The lock file with its lock. A drop releases the lock before it closes the
 /// file. A close alone does not release it while a copy of the descriptor is
 /// open: a process that another thread starts holds such a copy until its
-/// exec (NeoTech/agent-swarm#171).
+/// exec (NeoTech/agent-swarm#171). The outbox and the Cloudflare store use
+/// this type too (NeoTech/agent-swarm#193).
 #[derive(Debug)]
-struct Lock {
-    file: File,
+pub(crate) struct Lock {
+    pub(crate) file: File,
 }
 
 impl Drop for Lock {
