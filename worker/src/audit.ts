@@ -10,6 +10,7 @@ export type AuditWhat =
   | "alias_remove"
   | "console_login"
   | "console_message"
+  | "command"
   | "forced_release"
   | "token_issue"
   | "token_revoke"
