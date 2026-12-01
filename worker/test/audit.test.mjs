@@ -49,7 +49,11 @@ test("audit history records permitted changes and is private to coordinators, ad
   const otherHistory = await (await read(otherAdmin.token, `${other}/audit`)).json();
   assert.equal(otherHistory.entries.length, 1);
   assert.equal(otherHistory.entries[0].channel, "example/audit-other");
-  assert.equal((await read(coordinator, `${base}/audit?limit=1`)).status, 400);
+  // The Worker passes the limit to the channel object (NeoTech/agent-swarm#164).
+  const one = await (await read(coordinator, `${base}/audit?limit=1`)).json();
+  assert.deepEqual([one.entries.length, one.entries[0].what, one.more], [1, "token_revoke", true]);
+  for (const bad of ["limit=0", "limit=5001", "page=2"])
+    assert.equal((await read(coordinator, `${base}/audit?${bad}`)).status, 400, bad);
   // A token of a different channel is unknown here, also a channel-admin token.
   const otherChannelAdmin = await issueToken(mf, secret, "other-channel-admin", "channel-admin", {}, { base: other });
   assert.equal((await read(otherChannelAdmin.token)).status, 401);
