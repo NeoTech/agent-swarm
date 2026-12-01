@@ -1,5 +1,6 @@
 // Caller credential at the edge: reads the Bearer token of docs/protocol.md (sections 1 and 13), makes new tokens and checks the admin secret; HTTP Bearer scheme per RFC 6750, SHA-256 per FIPS 180-4 through the Web Crypto API. NeoTech/agent-swarm#6.
 
+import { sealKey } from "./console_seal.js";
 import { type Result, refuse } from "./protocol.js";
 import { type Credential, MIN_ADMIN_SECRET_LEN, type Role, TOKEN_RE, isRole, isTokenAgent } from "./token_rules.js";
 
@@ -103,7 +104,11 @@ export async function readCredential(
   const token = header.slice("Bearer ".length);
   const match = TOKEN_RE.exec(token);
   if (match !== null && match[1] !== undefined) {
-    return { ok: true, value: { kind: "token", id: match[1], hash: await hashToken(token) } };
+    // The seal key goes only to the channel object. It opens the GitHub grant of a console session (#154).
+    return {
+      ok: true,
+      value: { kind: "token", id: match[1], hash: await hashToken(token), seal: await sealKey(token) },
+    };
   }
   const dev = devCredential(token, env, hostname);
   if (dev !== null) return { ok: true, value: dev };

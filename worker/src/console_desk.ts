@@ -76,6 +76,12 @@ export class ConsoleDesk {
     );
   }
 
+  /** The admission hook of the gate: a new client version of an agent updates Last seen. */
+  admitted(caller: Caller, version: string | null, now: number): void {
+    if (caller.role !== "console" && this.versions.seen(caller.agent, version))
+      this.seen(caller.agent, caller.role, now);
+  }
+
   seen(agent: string, role: Role, now: number, event?: string): void {
     if (!agent || role === "console") return;
     this.storage.transactionSync(() => {

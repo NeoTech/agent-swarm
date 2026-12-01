@@ -621,11 +621,18 @@ old one with no stop (rotation).
 the issue answer, without `token`. `state` is `live`, `revoked` or
 `expired`. A revoked token also has `revoked_at` and `revoked_by`. The
 broker deletes a revoked or expired token from the table after 30 days.
+A console session also has `console`: `login`, `github_id`, `created_at`,
+and for a session issued after #154, `last_used_at`, `checked_at` (the
+last GitHub permission check) and `idle_limit_days` (30). For such a
+session, `expires_at` is the idle limit: 30 days after the last request.
 
 **Revoke.** `POST .../tokens/revoke` with exactly one of:
 
 - `{"token_id": "<token id>"}`: one token. An unknown id gives `404`.
 - `{"agent": "<agent id>"}`: each token of the agent.
+- `{"console_login": "<GitHub login>"}`: each console session of that
+  GitHub login, with any console alias. The case of the login has no
+  effect. It never revokes an agent token.
 - `{"all": true}`: each token of the channel (the kill switch). The broker
   also closes each stream of the channel.
 
@@ -634,7 +641,8 @@ audit line.
 
 The answer is `200` with `{"revoked": [<token id>, ...]}`: the tokens that
 this request revoked. The broker checks the table on each request, so the
-next request with a revoked token gets `401`. The broker closes each open
+next request with a revoked token gets `401`. For an ended console
+session, the message is `session ended: <reason>`. The broker closes each open
 stream of a revoked token with the WebSocket close code `4401`. A revoked
 token never becomes valid again.
 

@@ -158,6 +158,11 @@ impl Outbox {
         Ok(())
     }
 
+    /// True when the entry of this nonce is kept as `.refused` for manual recovery.
+    pub fn is_refused(&self, nonce: &str) -> bool {
+        self.path(nonce).with_extension("refused").exists()
+    }
+
     pub fn refuse(&self, nonce: &str) -> Result<(), CoorError> {
         std::fs::rename(self.path(nonce), self.path(nonce).with_extension("refused"))
             .map_err(io_error)?;

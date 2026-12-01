@@ -140,7 +140,7 @@ impl Model {
             self.messages.pop_front();
         }
         self.status = if data["gap"].is_null() {
-            "Feed current. Session ends after 15 min; sign in again to refresh.".into()
+            "Feed current. The session ends on revoke, lost permission or 30 idle days.".into()
         } else {
             format!(
                 "Retention gap: {}. Older messages have expired.",

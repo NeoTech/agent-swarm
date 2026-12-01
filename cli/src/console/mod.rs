@@ -5,6 +5,7 @@ use serde_json::Value;
 use std::io::IsTerminal;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
+mod ended;
 mod extras;
 mod model;
 #[cfg(test)]
@@ -57,13 +58,7 @@ fn worker(
                         };
                 }
                 Err(err) => {
-                    let ended = matches!(
-                        err,
-                        CoorError::Refused {
-                            status: 401 | 403,
-                            ..
-                        }
-                    );
+                    let ended = ended::ends_session(&err);
                     if updates.send(Update::Failed(err)).is_err() || ended {
                         return;
                     }
@@ -109,7 +104,7 @@ fn io_error(_: std::io::Error) -> CoorError {
 
 pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), CoorError> {
     let Some(flags) = inbox::options(args, "console")? else {
-        println!("Usage: coor console [settings]\nSign in first: coor login --console\nOne channel per session. The session expires after 15 minutes.\n");
+        println!("Usage: coor console [settings]\nSign in first: coor login --console\nOne channel per session. The session has no fixed expiry: it ends when an admin\nrevokes it, when GitHub no longer reports admin or maintain permission, or after\n30 days with no request.\n");
         return Ok(());
     };
     let settings = settings::load(&flags, env)?;
@@ -119,14 +114,21 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), 
             "console needs an interactive terminal".into(),
         ));
     }
+    let no_draft = ended::Draft {
+        target: String::new(),
+        body: String::new(),
+        nonce: None,
+    };
     // Check access before changing terminal modes.
     let first = http::Client::new(&settings.endpoint, &settings.channel, &token)
-        .get_json("console?after=0")?;
+        .get_json("console?after=0")
+        .map_err(|err| ended::session_ended(err, &settings, &token, &no_draft))?;
     let mut model = Model::new(settings.channel.as_str());
     model.health = http::health(&settings.endpoint)?;
     model.snapshot(first)?;
     model.restore_filters(&settings.home)?;
     let filter_home = settings.home.clone();
+    let (end_settings, end_token) = (settings.clone(), token.clone());
     let mut terminal = ratatui::try_init().map_err(io_error)?;
     let _restore = Restore;
     let (requests, receive) = mpsc::channel();
@@ -136,7 +138,15 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), 
     let result = event_loop(&mut terminal, &mut model, &requests, &incoming);
     let _ = requests.send(Request::Stop);
     model.save_filters(&filter_home)?;
-    result
+    // A session that the broker ended says why and keeps the unsent draft (#154).
+    result.map_err(|err| {
+        let draft = ended::Draft {
+            target: model.target.clone(),
+            body: model.body.clone(),
+            nonce: model.nonce.clone(),
+        };
+        ended::session_ended(err, &end_settings, &end_token, &draft)
+    })
 }
 
 fn event_loop(
@@ -156,15 +166,10 @@ fn event_loop(
                         model.status
                     )
                 }
+                Update::Sent(Err(err)) if ended::ends_session(&err) => return Err(err),
                 Update::Sent(result) => model.sent(result),
                 Update::Failed(err) => {
-                    if matches!(
-                        err,
-                        CoorError::Refused {
-                            status: 401 | 403,
-                            ..
-                        }
-                    ) {
+                    if ended::ends_session(&err) {
                         return Err(err);
                     }
                     model.status = format!("Feed unavailable: {err}. The view is stale.");

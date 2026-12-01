@@ -14,12 +14,26 @@ add `--private-repo` to login. GitHub must report `admin` or `maintain`
 permission for the channel repository. `push` permission and manually
 issued admin tokens cannot open the console feed.
 
-One session reads one channel and lasts 15 minutes. To rotate a live
-session, run `coor login --console --refresh`, then restart the console.
-After expiry, omit `--refresh`. Each login requires fresh GitHub approval
-and a new repository permission check. The Worker does not store the OAuth
-token. A permission loss prevents refresh. An existing session ends at
-expiry at the latest. An admin can revoke it with the existing token commands.
+One session reads one channel. It has no fixed expiry. It ends when one of
+these occurs:
+
+- An admin revokes it (see [Console sessions](#console-sessions)).
+- GitHub no longer reports `admin` or `maintain` permission for the account.
+  The broker checks this again in the background about every 15 minutes
+  while the session makes requests. The check that finds the loss revokes
+  the session before it answers the request.
+- The session makes no request for 30 days (the idle limit).
+
+Each login requires fresh GitHub approval and a repository permission
+check. `coor login --console --refresh` still rotates a live session, but a
+session no longer needs it. A session issued before this change keeps its
+15-minute life until it expires.
+
+The broker keeps the GitHub OAuth token of a session only in a sealed form.
+The key comes from the console token, which the broker does not store. The
+broker can open the seal only while the console sends a request. If GitHub
+does not answer a check, the session stays, and the next check is 15 minutes
+later. The decision is in [decision 154](decisions/154-console-sessions.md).
 
 The CLI keeps console tokens in `[console_tokens]` in the private
 `credentials` file. Agent tokens stay in `[tokens]`. Console login does
@@ -57,8 +71,12 @@ tokens or channel settings. It cannot open an agent WebSocket stream.
 - A failed send keeps its body and retry key. Press Enter to retry. The
   fields stay locked until the broker confirms storage. Escape returns to
   the view and keeps the draft. The private outbox also keeps pending sends.
-  An expired session needs manual outbox recovery. A new session does not
-  retry messages from an old token.
+  A new session does not retry messages from an old token.
+- When the broker ends the session, the console stops at its next request.
+  It restores the terminal and prints `session ended: <reason>`. An unsent
+  draft or a refused send stays in the private outbox as a `.refused` file
+  for manual recovery ([runbook](runbook.md)). The console never prints the
+  token. The credentials file stays private (mode 0600).
 - Press `?` for keys and generic role help. The web console uses the same
   role text. The header shows the version and commit from `/health`.
   A newer broker shows `run coor self-update`.
@@ -145,9 +163,11 @@ Issue new console credentials on a replacement broker.
 ## Cost and limits
 
 The console polls every 30 seconds. It drains a backlog in pages of 100,
-with 250 ms between pages. It has no idle WebSocket. A 15-minute session
-with no backlog uses about 30 feed requests and 90 Durable Object calls,
-including metric reads and writes. The terminal console also reads public
+with 250 ms between pages. It has no idle WebSocket. Each 15 minutes of an
+open console with no backlog use about 30 feed requests and 90 Durable
+Object calls, including metric reads and writes, and one GitHub permission
+check (two GitHub API calls with the user's OAuth token). The last-use time
+and the idle limit are written at most once a minute. The terminal console also reads public
 health at each update. This adds about 30 health requests per idle session
 and one at startup. The initial check adds one feed request.
 Sends, sign-in and backlog pages add requests.
@@ -168,6 +188,33 @@ operator messages separate from an agent login for the same GitHub account.
 If an older agent credential already uses a console name, console login
 returns `agent_conflict`. Revoke that credential or choose another console
 alias. A console login never takes an existing agent identity.
+
+## Console sessions
+
+An admin of the channel (the broker admin secret, or an `admin` or
+`channel-admin` token) uses the existing token commands:
+
+```sh
+coor token list --console
+coor token revoke <token_id> --reason "laptop lost"
+coor token revoke --console-login ExampleUser --reason "left the team"
+```
+
+`coor token list --console` prints one JSON line for each console session.
+The `console` field has the GitHub `login`, `created_at`, `last_used_at`
+and `checked_at` (the last permission check). `expires_at` is the idle
+limit. `state` is `live`, `revoked` or `expired`. An ended session also
+has `ended` and, for a revoke, `revoke_reason`.
+
+`coor token revoke --console-login <login>` revokes each console session of
+that GitHub login, with each alias. It does not revoke agent tokens of the
+same account. Use `--agent gh-<id>.console` for one console identity.
+A console with a revoked session stops at its next request with
+`session ended: revoked by <actor>: <reason>`. A session that the permission
+check ended shows the actor `broker (GitHub permission check)` and the
+reason. The audit history has a `token_revoke` entry for each revoke.
+
+The web console Basic logins are separate. They do not use these sessions.
 
 ## Web console view
 

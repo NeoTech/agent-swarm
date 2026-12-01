@@ -460,9 +460,13 @@ explicit grant with `icacls "<file>" /remove:g "<account>"`.
 
 Enable GitHub sign-in for the channel. The operator runs `coor login --console`
 and `coor console`. Release binaries and default source builds include the
-console. A session lasts 15 minutes.
-Only repository admins and maintainers can get one. Use the token revoke
-commands to end a session early. See the [console guide](console.md).
+console. A session has no fixed expiry. It ends on revoke, on a loss of
+`admin` or `maintain` permission (checked about every 15 minutes), or after
+30 days with no request. Only repository admins and maintainers can get one.
+List sessions with `coor token list --console`. End one with
+`coor token revoke <token_id>`, or each session of one GitHub login with
+`coor token revoke --console-login <login>`. See the
+[console guide](console.md#console-sessions).
 
 ## Web console
 

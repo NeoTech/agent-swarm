@@ -1,6 +1,8 @@
 # Admin console and durable inbox
 
-Status: proposed - waits for the maintainer.
+Status: proposed - waits for the maintainer. The 15-minute life and the
+rule "do not store the OAuth credential" are replaced by
+[decision 154](154-console-sessions.md).
 
 ## Choices
 
