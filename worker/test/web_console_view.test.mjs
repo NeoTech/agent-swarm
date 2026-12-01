@@ -312,6 +312,8 @@ test("full login has owner chips and safe profile cards; viewers have CLI help o
       assert.equal(copied.at(-1), command.children[0].textContent);
     }
     assert.match(ui.html, /Operator runbook/);
+    // The agent help panel links the daily operator runbook (#114), not the outage runbook.
+    assert.match(ui.html, /docs\/operator-runbook\.md" target="_blank" rel="noopener noreferrer">Operator runbook</);
     assert.match(ui.html, /Ask the owner first/);
     if (!writable) {
       assert.match(ui.html, /An admin does these steps/);

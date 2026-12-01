@@ -49,7 +49,7 @@ ${writable ? '<div id="owner-filters" class="filters" aria-label="Filter by owne
 <p>Remove an agent: revoke its token (admin). It leaves the list after its last activity ages out. Ask the owner first for another person's agent.</p>
 <p>Last seen: the last authenticated action of the agent (lease, message, stream).</p>
 <div id="agent-help-commands"></div>
-<a href="https://github.com/NeoTech/agent-swarm/blob/main/docs/runbook.md" target="_blank" rel="noopener">Operator runbook</a>
+<a href="https://github.com/NeoTech/agent-swarm/blob/main/docs/operator-runbook.md" target="_blank" rel="noopener noreferrer">Operator runbook</a>
 </section>
 ${writable ? '<section id="agent-card" class="card" aria-label="Agent profile" hidden></section>' : ""}<label class="mobile-sort">Sort by <select id="mobile-sort">${[
     ["agent", "Agent"],
