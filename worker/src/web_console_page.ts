@@ -1,4 +1,5 @@
 // Static web console using Fetch and DOM APIs from the WHATWG standards; no external assets or build step.
+import { webConsoleGithub } from "./web_console_github.js";
 import { webConsoleMobile } from "./web_console_mobile.js";
 import { webConsoleProfiles } from "./web_console_profiles.js";
 import { webConsoleView } from "./web_console_view.js";
@@ -16,6 +17,7 @@ input,textarea,button,select{font:inherit;color:inherit;background:var(--card);b
 .filters{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}.chip{border-radius:20px}.chip[aria-pressed="true"]{outline:2px solid var(--fg)}
 table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{text-align:left;padding:9px 10px}td{background:var(--card);border-top:1px solid var(--line);border-bottom:1px solid var(--line);overflow-wrap:anywhere}td:first-child{border-left:1px solid var(--line);border-radius:10px 0 0 10px}td:last-child{border-right:1px solid var(--line);border-radius:0 10px 10px 0}.table-wrap{overflow-x:auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 10px;margin:6px 0;overflow-wrap:anywhere}.message-body{white-space:pre-wrap}textarea{display:block;width:100%;margin:8px 0}
+.github-title{display:inline-block;max-width:28ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}.github-label{display:inline-block;font-size:11px;border:1px solid var(--line);border-radius:10px;padding:1px 6px}
 .lease-age-yellow{color:#805600;background:#fff0aa}.lease-age-red{color:#a00000;background:#ffe0e0}summary{cursor:pointer;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 ${webConsoleMobile}
 </style>
@@ -67,6 +69,7 @@ ${writable ? `<section id="send"><h2>Send a message</h2><p>Each channel reader c
 <script>
 'use strict';
 const fullDetails = ${writable};
+${webConsoleGithub}
 ${webConsoleView}
 ${webConsoleProfiles}
 let base = '', after = 0, pending = null, busy = false;
