@@ -190,6 +190,8 @@ export interface Caller {
   limits: Limits | null;
   /** The name in the token table and in a log line: who issued or revoked. */
   actor: string;
+  /** The old sender ID for an authenticated web console user, for retry lookup only. */
+  legacySender?: string;
 }
 
 export interface IssueInput {

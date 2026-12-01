@@ -14,8 +14,12 @@ Use the CLI agent ID rule. In particular, refuse `all` as a sender.
 An invalid sender gives a clean error before a message is stored.
 
 Keep the existing read and backup support for stored colon senders.
-Do not change stored messages or their retry keys. Show each stored
-message in the web console. Add a plain warning for an invalid sender.
+Keep stored messages and their retry keys. When a web console user
+retries a send, check both sender IDs for that user and return the
+stored message if its nonce matches. If both IDs match, return the
+message with the lower sequence number. Count only new fleet broadcasts
+against the rate limit. Show each stored message in the web console.
+Add a plain warning for an invalid sender.
 Use text nodes for message data, including the warning display.
 
 ## Reason
@@ -24,6 +28,8 @@ Older CLI releases refuse a colon in the sender. A valid agent ID lets
 these releases read new web console messages. The shared log check
 prevents another send route from storing an invalid sender.
 The separate audit name preserves the existing operator record.
+The legacy retry lookup prevents duplicate messages if the response
+is lost before an upgrade and the user retries after the upgrade.
 
 ## Dropped
 

@@ -82,13 +82,15 @@ export class Gate {
     if (credential.kind === "web") {
       if (action !== "console" && !(action === "send" && credential.writable))
         return refuse(403, "forbidden", "web console scope refuses this request");
+      const actor = `web-console:${credential.user}`;
       caller = {
         agent: `web-console-${credential.user}`,
         role: "console",
         token: null,
         expires: null,
         limits: null,
-        actor: `web-console:${credential.user}`,
+        actor,
+        legacySender: actor,
       };
     } else if (credential.kind === "secret") {
       // The admin secret is not an agent: it can use the token routes only.

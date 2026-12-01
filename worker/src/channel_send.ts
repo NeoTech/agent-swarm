@@ -20,10 +20,11 @@ export function sendChannel(
   broadcast: (message: Envelope, now: number) => void,
 ): Response {
   const input = internalSend(command);
-  if (input === null || !isAgentId(caller.agent)) {
+  if (input === null) {
     console.error("coor: the Worker sent a bad send command");
     return errorResponse(500, "internal", "the broker could not complete the request");
   }
+  if (!isAgentId(caller.agent)) return errorResponse(400, "bad_request", "the sender is not an agent id");
   const limited = gate.sendRefusal(caller, new TextEncoder().encode(input.body).length, now);
   if (limited !== null) {
     const response = refusalResponse(limited.refusal);
@@ -38,8 +39,7 @@ export function sendChannel(
   if (
     caller.role === "console" &&
     input.to === "all" &&
-    storage.sql.exec("SELECT seq FROM messages WHERE sender = ? AND nonce = ?", caller.agent, input.nonce).toArray()
-      .length === 0
+    !log.hasNonce(caller.agent, input.nonce, now, caller.legacySender)
   ) {
     const wait = desk.broadcastWait(now);
     if (wait > 0) {
@@ -53,7 +53,15 @@ export function sendChannel(
     }
   }
   const result = storage.transactionSync(() => {
-    const stored = log.append({ ...input, from: caller.agent, ...(operator === undefined ? {} : { operator }) }, now);
+    const stored = log.append(
+      {
+        ...input,
+        from: caller.agent,
+        ...(operator === undefined ? {} : { operator }),
+        ...(caller.legacySender === undefined ? {} : { legacySender: caller.legacySender }),
+      },
+      now,
+    );
     if (stored.created && caller.role === "console") {
       if (input.to === "all") desk.countBroadcast(now);
       audit.record(
