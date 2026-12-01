@@ -100,6 +100,7 @@ test("a request without a good token is refused and stores nothing", async () =>
   await refused(post({ Authorization: "Basic abc" }), 401, "unauthorized", "not Bearer");
   await refused(post({ Authorization: "Bearer other" }), 401, "unauthorized", "bad token");
   await refused(post({ Authorization: "Bearer dev:Bad Agent" }), 401, "unauthorized", "bad agent id");
+  await refused(send(mf, { body: "x" }, { agent: "all", base }), 401, "unauthorized", "reserved sender");
   await refused(mf.dispatchFetch(`${base}/messages`), 401, "unauthorized", "replay");
   await refused(
     mf.dispatchFetch(`${base}/stream`, { headers: { Upgrade: "websocket" } }),

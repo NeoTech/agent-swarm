@@ -167,3 +167,18 @@ test("the log stores no text of the token form, in each field of a message, and 
   assert.equal(log.channelName(), null, "the refused first message did not set the channel name");
   assert.equal(log.append({ ...input("took an issue"), kind: "lease", lease }, T0).message.seq, 1);
 });
+
+test("every new server message has a CLI-compatible sender", () => {
+  const log = new MessageLog(storage());
+  for (const kind of ["msg", "lease", "event"]) {
+    for (const from of ["all", "web-console:operator", "bad/id", "x".repeat(65), ""]) {
+      assert.throws(() => log.append({ ...input("refused", null, from), kind }, T0), /sender/);
+      assert.equal(log.lastSeq(), 0);
+    }
+  }
+  for (const from of ["broker", "worker-one", "web-console-operator", `web-console-${"x".repeat(32)}`]) {
+    const saved = log.append(input("accepted", null, from), T0).message;
+    assert.match(saved.from, /^[a-z0-9][a-z0-9._-]{0,63}$/);
+    assert.notEqual(saved.from, "all");
+  }
+});

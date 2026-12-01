@@ -4,6 +4,7 @@ import type { Gate } from "./gate.js";
 import type { ConsoleDesk } from "./console_desk.js";
 import type { AuditLog } from "./audit.js";
 import type { Caller } from "./token_rules.js";
+import { isAgentId } from "./validate.js";
 import { internalSend } from "./commands.js";
 import { type Envelope, errorResponse, refusalResponse } from "./protocol.js";
 
@@ -23,11 +24,13 @@ export function sendChannel(
     console.error("coor: the Worker sent a bad send command");
     return errorResponse(500, "internal", "the broker could not complete the request");
   }
+  if (!isAgentId(caller.agent)) return errorResponse(400, "bad_request", "the sender is not an agent id");
+  // Only a web login has a legacy sender; tokens cannot use the web-console- prefix.
   if (
     input.kind === "command" &&
     caller.role !== "admin" &&
     caller.role !== "coordinator" &&
-    !(caller.role === "console" && caller.agent.startsWith("web-console:"))
+    !(caller.role === "console" && caller.legacySender !== undefined)
   )
     return errorResponse(403, "forbidden", "this role cannot send commands");
   const limited = gate.sendRefusal(caller, new TextEncoder().encode(input.body).length, now);
@@ -44,8 +47,7 @@ export function sendChannel(
   if (
     caller.role === "console" &&
     input.to === "all" &&
-    storage.sql.exec("SELECT seq FROM messages WHERE sender = ? AND nonce = ?", caller.agent, input.nonce).toArray()
-      .length === 0
+    !log.hasNonce(caller.agent, input.nonce, now, caller.legacySender)
   ) {
     const wait = desk.broadcastWait(now);
     if (wait > 0) {
@@ -59,10 +61,18 @@ export function sendChannel(
     }
   }
   const result = storage.transactionSync(() => {
-    const stored = log.append({ ...input, from: caller.agent, ...(operator === undefined ? {} : { operator }) }, now);
+    const stored = log.append(
+      {
+        ...input,
+        from: caller.agent,
+        ...(operator === undefined ? {} : { operator }),
+        ...(caller.legacySender === undefined ? {} : { legacySender: caller.legacySender }),
+      },
+      now,
+    );
     if (stored.created && input.kind === "command")
       audit.record(
-        caller.agent,
+        caller.legacySender ?? caller.agent,
         "command",
         `message ${stored.message.seq} to ${stored.message.to}`,
         "operator command",

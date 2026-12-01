@@ -48,7 +48,7 @@ test("full web users send commands once, with sender audit and durable threaded 
   const stored = await accepted.json();
   assert.equal(stored.kind, "command");
   assert.deepEqual(stored.command, command().command);
-  assert.equal(stored.from, "web-console:operator");
+  assert.equal(stored.from, "web-console-operator");
   assert.equal((await call("messages", "operator", command())).status, 200);
   const reply = await send(mf, { body: "Review starts now", reply_to: stored.seq }, { token: worker.token, base });
   assert.equal(reply.status, 201);
