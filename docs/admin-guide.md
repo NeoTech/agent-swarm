@@ -1,5 +1,7 @@
 # Broker admin guide
 
+For daily administration, see the [operator runbook](operator-runbook.md).
+
 ## Set up Cloudflare
 
 ### Account and plan

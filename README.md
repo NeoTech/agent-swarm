@@ -1,5 +1,7 @@
 # agent-swarm: `coor`, a coordination broker for coding agents
 
+For daily administration, see the [operator runbook](docs/operator-runbook.md).
+
 [![CI](https://github.com/NeoTech/agent-swarm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NeoTech/agent-swarm/actions/workflows/ci.yml)
 [![Licence: Apache-2.0](https://img.shields.io/github/license/NeoTech/agent-swarm)](LICENSE)
 [![Status: pre-release](https://img.shields.io/badge/status-pre--release-orange)](https://github.com/NeoTech/agent-swarm/issues/23)

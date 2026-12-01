@@ -1,5 +1,6 @@
 // Static web console using Fetch and DOM APIs from the WHATWG standards; no external assets or build step.
 import { webConsoleGithub } from "./web_console_github.js";
+import { webConsoleHelp, webConsoleHelpScript } from "./web_console_help.js";
 import { webConsoleMobile } from "./web_console_mobile.js";
 import { webConsoleProfiles } from "./web_console_profiles.js";
 import { webConsoleSend, webConsoleSendPanel } from "./web_console_send.js";
@@ -23,6 +24,7 @@ table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{text-align:
 ${webConsoleMobile}
 </style>
 <h1>coor console</h1>
+${writable ? webConsoleHelp : ""}
 <header class="console-header">
 <label>Theme <select id="theme"><option value="light">Light</option><option value="auto" selected>Auto</option><option value="dark">Dark</option></select></label>
 <label>Channel <select id="channel"><option value="">Other</option></select></label>
@@ -73,6 +75,7 @@ const fullDetails = ${writable};
 ${webConsoleGithub}
 ${webConsoleView}
 ${webConsoleProfiles}
+${writable ? webConsoleHelpScript : ""}
 let base = '', after = 0, pending = null, busy = false;
 async function call(path, options = {}) {
   const response = await fetch(base + path, {credentials: 'same-origin', cache: 'no-store', ...options});
