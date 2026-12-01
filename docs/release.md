@@ -15,12 +15,15 @@ cargo build --release --locked -p coor
 2. Open a release PR. Set the same version in `cli/Cargo.toml` and
    `worker/package.json`. Update `Cargo.lock` and
    `worker/package-lock.json`. For the first release, keep `0.1.0`.
-3. Add a section for the version to [CHANGELOG.md](../CHANGELOG.md).
+3. Check that the command table in the [README](../README.md#commands)
+   matches `coor --help`. Each command in the help text has a row, and each
+   row names the release that added the command.
+4. Add a section for the version to [CHANGELOG.md](../CHANGELOG.md).
    Use the merged PRs and their Conventional Commits titles. Describe
    changes that users need to know about.
-4. Get a review. The maintainer merges the PR and pushes `vX.Y.Z` from
+5. Get a review. The maintainer merges the PR and pushes `vX.Y.Z` from
    the release commit.
-5. After approval of the tag workflow, check the draft GitHub release.
+6. After approval of the tag workflow, check the draft GitHub release.
    Check the files and publish the draft when they are correct.
 
 A breaking protocol change increments the minor version before `1.0.0`
