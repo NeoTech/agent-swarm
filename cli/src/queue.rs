@@ -194,17 +194,10 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     let answer = http::Client::new(&settings.endpoint, &settings.channel, &token)
         .post_json("queue", &body)
         .map_err(map_error)?;
+    // The broker binds each lease to the agent of the token (a `gh-<id>` name
+    // after `coor login`). The `agent_id` of config.toml is free text and is
+    // not that name, so it is never compared with `answer["agent"]` (#147).
     check_answer(&answer, &body)?;
-    if ["next", "check"].contains(&body["op"].as_str().unwrap_or(""))
-        && settings
-            .agent_id
-            .as_deref()
-            .is_some_and(|agent| answer["agent"].as_str() != Some(agent))
-    {
-        return Err(CoorError::Protocol(
-            "queue lease belongs to a different agent".into(),
-        ));
-    }
     let text = serde_json::to_string(&answer)
         .map_err(|_| CoorError::Protocol("cannot format queue response".into()))?;
     Ok(format!("{}\n", token.scrub(&text)))
