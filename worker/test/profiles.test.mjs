@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { BASE, auth, send, startBroker, take } from "./support/broker.mjs";
+import { BASE, auth, heartbeat, send, startBroker, take } from "./support/broker.mjs";
 import { issueToken, newAdminSecret } from "./support/tokens.mjs";
 
 const channel = BASE.replace("http:", "https:");
@@ -38,8 +38,12 @@ test("admin profiles are private at the Worker boundary and cannot change access
   await send(mf, { to: "all", body: "Status" }, { agent: "worker-one" });
   const lease = await take(mf, "worker-one", { key: "issue:119", kind: "work", modules: [] });
   assert.equal(lease.status, 201);
+  assert.equal((await heartbeat(mf, "worker-one")).status, 200);
   const admin = await (await call(mf, "console", undefined, basic("admin", full))).json();
   const agent = admin.agents.find((a) => a.agent_id === "worker-one");
+  // Heartbeats update Last seen only; they add no activity event (docs/console.md).
+  assert.ok(!agent.events.some((e) => e.event.includes("heartbeat")), JSON.stringify(agent.events));
+  assert.ok(!admin.activity.some((e) => e.event.includes("heartbeat")));
   assert.equal(agent.owner, "exampleuser");
   assert.equal(agent.contact, "private@example.invalid");
   assert.equal(agent.display_name, "Pilot");

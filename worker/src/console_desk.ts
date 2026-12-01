@@ -9,6 +9,9 @@ import { RETENTION_MS, errorResponse } from "./protocol.js";
 import { record } from "./github_login.js";
 import { socketState } from "./commands.js";
 const isGroupName = (value: string): boolean => /^[a-z][a-z0-9-]{0,31}$/.test(value);
+/** The activity event of a lease route; a heartbeat updates Last seen only (docs/console.md). */
+export const leaseEvent = (path: string): string | undefined =>
+  path === "/lease/heartbeat" ? undefined : path.slice(1);
 
 export class ConsoleDesk {
   private readonly aliases: Aliases;

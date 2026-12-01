@@ -4,7 +4,7 @@ import { ChannelAdmin } from "./channel_admin.js";
 import { Aliases } from "./aliases.js";
 import { serveDirectory } from "./channel_directory.js";
 import { sendChannel } from "./channel_send.js";
-import { ConsoleDesk } from "./console_desk.js";
+import { ConsoleDesk, leaseEvent } from "./console_desk.js";
 import { AuditLog } from "./audit.js";
 import { closeSocket, describe, sendFrame } from "./socket_output.js";
 import { type SocketState, internalLease, leaseTimes, socketState } from "./commands.js";
@@ -188,7 +188,7 @@ export class Channel implements DurableObject {
       }
       if (url.pathname.startsWith("/lease/") && request.method === "POST") {
         const response = await this.lease(url.pathname, command, caller, now);
-        if (response.ok) this.console.seen(caller.agent, caller.role, now, url.pathname.slice(1));
+        if (response.ok) this.console.seen(caller.agent, caller.role, now, leaseEvent(url.pathname));
         return response;
       }
     } catch (error) {
