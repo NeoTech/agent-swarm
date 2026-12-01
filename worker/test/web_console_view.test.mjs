@@ -280,6 +280,20 @@ test("full login has owner chips and safe profile cards; viewers have CLI help o
     assert.ok(card.textContent.includes(text), text);
   assert.ok(!descendants(card).some((node) => node.tagName === "IMG"));
   assert.equal(card.hidden, false);
+  // The 5 s poll keeps an open card and shows the fresh profile data.
+  data.agents[0].purpose = "Release checks";
+  view.setData(data);
+  await runInNewContext("refresh()", view.context);
+  assert.equal(card.hidden, false);
+  assert.ok(card.textContent.includes("Release checks"));
+  data.agents.splice(0, 1);
+  view.setData(data);
+  await runInNewContext("refresh()", view.context);
+  assert.equal(card.hidden, true);
+  data.agents.unshift({ agent_id: "z-worker", role: "worker" });
+  view.setData(data);
+  await runInNewContext("refresh()", view.context);
+  assert.equal(card.hidden, true);
   view.el("clear-filters").onclick();
   assert.equal(view.el("fleet").children.length, 3);
   for (const writable of [false, true]) {

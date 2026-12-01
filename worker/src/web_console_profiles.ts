@@ -10,8 +10,20 @@ function renderOwners() {
     el('owner-filters').append(chip);
   }
 }
+let profileAgent = null;
+function hideProfile() {
+  if (!fullDetails) return;
+  profileAgent = null; el('agent-card').hidden = true; el('agent-card').replaceChildren();
+}
+// A poll keeps an open card and shows the fresh snapshot; a gone agent closes it.
+function refreshProfile() {
+  if (!fullDetails || profileAgent === null) return;
+  const agent = agents.find(item => item.agent_id === profileAgent);
+  if (agent) profileCard(agent); else hideProfile();
+}
 function profileCard(agent) {
   if (!fullDetails) return;
+  profileAgent = agent.agent_id;
   const card = el('agent-card'); card.hidden = false; card.replaceChildren();
   card.append(text('h3', display(agent.agent_id)), text('p', 'Agent ID: ' + agent.agent_id));
   for (const [key, label] of [['owner', 'owner'], ['contact', 'contact'], ['purpose', 'purpose'], ['profile_groups', 'profile groups'], ['role', 'role']])
@@ -32,7 +44,7 @@ function profileCard(agent) {
   for (const event of agent.events || []) {
     const item = text('p', event.event + ' · '); item.append(time(event.ts)); card.append(item);
   }
-  const close = text('button', 'Close profile'); close.onclick = () => { card.hidden = true; }; card.append(close);
+  const close = text('button', 'Close profile'); close.onclick = hideProfile; card.append(close);
 }
 el('agent-help').onclick = () => {
   const panel = el('agent-help-panel'); panel.hidden = !panel.hidden;

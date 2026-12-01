@@ -229,7 +229,7 @@ el('reset-view').onclick = event => {
   try { for (const key of ['coor.console.view', 'coor.console.channel', 'theme']) localStorage.removeItem(key); } catch { /* Reset the current view even without storage. */ }
   applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
   role = 'all'; sort = 'agent'; direction = 1; selectedOwner = '';
-  if (fullDetails) { el('agent-card').hidden = true; el('agent-card').replaceChildren(); }
+  hideProfile();
   base = ''; after = 0; repository = ''; agents = []; leases = []; aliases = []; messages = []; brokerTime = null;
   el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; el('updated').textContent = 'Never';
   el('status').textContent = 'Select a channel.'; render();

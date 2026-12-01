@@ -87,10 +87,9 @@ async function refresh() {
   busy = true;
   try {
     const snapshot = await call('/console?after=' + after);
-    if (fullDetails) { el('agent-card').hidden = true; el('agent-card').replaceChildren(); }
     agents = snapshot.agents; leases = snapshot.leases; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
     messages = messages.concat(snapshot.messages).slice(-1000);
-    render();
+    render(); refreshProfile();
     if (snapshot.messages.length) after = snapshot.messages.at(-1).seq;
     el('updated').textContent = new Date().toISOString();
     el('status').textContent = snapshot.gap ? 'Updated. Some older messages expired.' : 'Updated.';
@@ -106,7 +105,7 @@ function openChannel() {
     el('status').textContent = 'Use owner/repo for the channel.'; return;
   }
   repository = channel.join('/'); agents = []; leases = []; aliases = []; brokerTime = null; selectedOwner = '';
-  if (fullDetails) { el('agent-card').hidden = true; el('agent-card').replaceChildren(); }
+  hideProfile();
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
   render(); el('updated').textContent = 'Never';
   try { localStorage.setItem('coor.console.channel', name); } catch { /* Storage can be disabled. */ }
