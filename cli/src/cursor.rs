@@ -13,9 +13,26 @@ use crate::message::MAX_SEQ;
 pub struct Cursor {
     path: PathBuf,
     seq: Option<u64>,
-    /// The open lock file. The operating system releases the lock when
-    /// this value drops or the process ends, also after a crash.
-    _lock: File,
+    /// The open lock file. The lock ends when this value drops, and the
+    /// operating system releases it when the process ends, also after a crash.
+    _lock: Lock,
+}
+
+/// The lock file with its lock. A drop releases the lock before it closes the
+/// file. A close alone does not release it while a copy of the descriptor is
+/// open: a process that another thread starts holds such a copy until its
+/// exec (NeoTech/agent-swarm#171).
+#[derive(Debug)]
+struct Lock {
+    file: File,
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // An unlock that fails changes nothing: the close below still ends
+        // the lock when no copy of the descriptor is open.
+        let _ = self.file.unlock();
+    }
 }
 
 /// The file name of the cursor: `cursor-<owner>.<repo>` in lower case. An
@@ -36,7 +53,7 @@ fn io_error(what: &str, path: &Path, err: &std::io::Error) -> CoorError {
 /// Take the lock of the cursor. A second monitor with the same settings
 /// folder and channel is refused: it would move the cursor past messages
 /// that the first monitor did not print.
-fn take_lock(home: &Path, channel: &Channel) -> Result<File, CoorError> {
+fn take_lock(home: &Path, channel: &Channel) -> Result<Lock, CoorError> {
     create_private_dir(home)?;
     let path = home.join(lock_file_name(channel));
     let file = File::options()
@@ -46,7 +63,7 @@ fn take_lock(home: &Path, channel: &Channel) -> Result<File, CoorError> {
         .open(&path)
         .map_err(|err| io_error("open", &path, &err))?;
     match file.try_lock() {
-        Ok(()) => Ok(file),
+        Ok(()) => Ok(Lock { file }),
         Err(TryLockError::WouldBlock) => Err(CoorError::Config(format!(
             "a different coor monitor uses the cursor of this channel in {}; stop it, or give this agent its own folder with --home",
             home.display()
@@ -232,6 +249,21 @@ mod tests {
             Some(11),
             "the next monitor continues after the first one"
         );
+    }
+
+    // A process that another thread starts gets a copy of each open descriptor
+    // until its exec closes them (O_CLOEXEC). The copy shares the lock with the
+    // cursor. A clone of the descriptor makes the same copy without a race.
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_of_the_lock_descriptor_does_not_keep_the_lock_after_the_cursor_ends() {
+        let home = temp_home("copy");
+        let cursor = Cursor::open(&home, &channel()).unwrap();
+        let copy = cursor._lock.file.try_clone().unwrap();
+        drop(cursor);
+        let again = Cursor::open(&home, &channel());
+        drop(copy);
+        assert!(again.is_ok(), "{:?}", again.err());
     }
 
     #[cfg(unix)]
