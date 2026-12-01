@@ -158,12 +158,16 @@ fn only_the_admin_secret_gives_an_error_that_names_the_roles() {
     let home = std::env::temp_dir().join(format!("coor-audit-{}", std::process::id()));
     std::fs::create_dir_all(&home).unwrap();
     let path = home.join("credentials");
-    std::fs::write(&path, format!("admin_secret = \"{SECRET}\"\n")).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-    }
+    // A private file (mode 0600 or an owner-only Windows ACL), so that the
+    // credentials check passes on each system.
+    let _ = std::fs::remove_file(&path);
+    let mut file = crate::secret_permissions::open_new_private(&path).unwrap();
+    std::io::Write::write_all(
+        &mut file,
+        format!("admin_secret = \"{SECRET}\"\n").as_bytes(),
+    )
+    .unwrap();
+    drop(file);
     let home_text = home.to_string_lossy().into_owned();
     let env = |_: &str| None;
     let mut out = Vec::new();
