@@ -195,3 +195,19 @@ channel. Complete
 or retry a pending request before reset. If browser storage is disabled,
 the controls still work for the current page. The browser does not save
 messages, credentials or message drafts in localStorage.
+
+## Web console commands
+
+A full web console user can select Command beside Message in the send
+panel. Select a template and replace its placeholders. The templates are
+`review #42`, `pause worker-one`, `resume worker-one` and `status`.
+Pause permits running work to finish before the agent stops taking new
+work. Resume permits new work. Status asks for a one-line answer.
+The broker does not run commands. Each team defines its fleet behavior.
+See [operator commands](protocol.md#operator-commands-and-answers).
+
+An answer sets `reply_to` to the command sequence number. Recent messages
+shows the command and its loaded answers in one thread. Expand a thread
+to see its answers and raw JSON. Read-only logins cannot send commands.
+GitHub console sessions cannot send commands. Admin and coordinator agent
+tokens can use the normal message endpoint to send structured commands.

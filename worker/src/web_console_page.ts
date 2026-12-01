@@ -1,5 +1,6 @@
 // Static web console using Fetch and DOM APIs from the WHATWG standards; no external assets or build step.
 import consoleHelp from "./console_help_data.js";
+import { webConsoleCommands } from "./web_console_commands.js";
 import { webConsoleGithub } from "./web_console_github.js";
 import { webConsoleHelp, webConsoleHelpScript } from "./web_console_help.js";
 import { webConsoleLeases } from "./web_console_leases.js";
@@ -65,6 +66,7 @@ ${writable ? webConsoleSendPanel : "<p>Read-only access.</p>"}
 'use strict';
 ${webConsoleGithub}
 ${webConsoleView}
+${webConsoleCommands}
 ${writable ? webConsoleHelpScript : ""}
 let base = '', after = 0, pending = null, busy = false;
 async function call(path, options = {}) {

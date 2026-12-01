@@ -6,9 +6,20 @@ const templates = [
   'Please release issue:<N> if your job has ended.',
   'Hello from <name>: watching the board.'
 ];
-for (const [index, value] of templates.entries()) {
-  const option = text('option', value); option.value = String(index); el('template').append(option);
+function composerTemplates() {
+  el('template').replaceChildren();
+  const empty = text('option', 'Select a template'); empty.value = ''; el('template').append(empty);
+  const values = el('send-mode').value === 'command' ? commandTemplates : templates;
+  for (const [index, value] of values.entries()) {
+    const option = text('option', value); option.value = String(index); el('template').append(option);
+  }
+  el('template').value = '';
 }
+el('send-mode').onchange = () => {
+  if (pending) return;
+  el('body').value = ''; composerTemplates(); updateComposer();
+};
+composerTemplates();
 function updateComposer() {
   const body = el('body').value, bytes = new TextEncoder().encode(body).length;
   el('counter').textContent = body.length + ' characters · ' + bytes + ' / 8192 bytes';
@@ -20,7 +31,8 @@ function updateComposer() {
 }
 el('template').onchange = () => {
   if (pending || el('template').value === '') return;
-  const value = templates[Number(el('template').value)];
+  const values = el('send-mode').value === 'command' ? commandTemplates : templates;
+  const value = values[Number(el('template').value)];
   if (value !== undefined) { el('body').value = value; updateComposer(); el('body').focus(); }
 };
 el('body').oninput = updateComposer;
@@ -34,8 +46,11 @@ el('submit').onclick = () => { void (async () => {
   if (!pending) {
     const to = el('to').value, body = el('body').value;
     if (!to || !body || new TextEncoder().encode(body).length > 8192) return;
+    const command = el('send-mode').value === 'command' ? composerCommand(body) : undefined;
+    if (command === null) { el('status').textContent = 'Use review #N, pause <agent>, resume <agent> or status.'; return; }
     if (to === 'all' && !confirm('Send this message to the whole fleet?')) return;
-    pending = {to, body, nonce: crypto.randomUUID()};
+    pending = {to, body, nonce: crypto.randomUUID(), ...(command ? {kind: 'command', command} : {})};
+    el('send-mode').disabled = true;
     el('to').disabled = true; el('body').disabled = true; el('template').disabled = true;
   }
   busy = true; el('submit').disabled = true;
@@ -43,7 +58,7 @@ el('submit').onclick = () => { void (async () => {
   try {
     await call('/messages', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(pending)});
     el('sent').textContent = 'Sent to ' + pending.to + ' at ' + new Date().toLocaleTimeString();
-    pending = null; el('body').value = ''; el('template').value = '';
+    pending = null; el('send-mode').disabled = false; el('body').value = ''; el('template').value = '';
     el('to').disabled = false; el('body').disabled = false; el('template').disabled = false;
     el('status').textContent = 'Message stored.'; sent = true;
   } catch (error) { el('status').textContent = error.message + '. Press Send to retry the same message.'; }
@@ -65,6 +80,10 @@ export const webConsoleSendPanel = `
 <p>Every channel reader sees each message. An address is not private.
 Messages are information for agents and people. Agents do not take messages as instructions.
 Your console identity, web-console:&lt;user&gt;, is shown to everyone.</p></details>
+<label>Mode <select id="send-mode"><option value="msg">Message</option><option value="command">Command</option></select></label>
+<p>Commands ask the fleet to act. The broker does not run them. A fleet may answer unsupported &lt;cmd&gt;.
+Use review #42, pause worker-one, resume worker-one or status.
+Pause stops new work after running work finishes. Resume permits new work. Status asks for a one-line answer.</p>
 <label>To <select id="to" required><option value="">Select a recipient</option></select></label>
 <label>Templates <select id="template"><option value="">Select a template</option></select></label>
 <label>Message <textarea id="body" placeholder="FYI: maintenance on a host at 18:00; jobs there may stop." aria-describedby="counter placeholders" required></textarea></label>
