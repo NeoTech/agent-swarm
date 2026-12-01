@@ -106,10 +106,12 @@ test(
                 await page.locator("#fleet time").tap();
                 assert.match(await page.locator("#status").textContent(), /2026-01-01T11:00:00/);
                 if (writable) {
-                  await page.locator("#to").fill("all");
+                  await page.locator("#to").selectOption("all");
                   await page.locator("#body").fill("Check the board.");
                   await page.locator("#submit").tap();
-                  await page.waitForFunction(() => document.getElementById("status").textContent === "Message stored.");
+                  await page.waitForFunction(() =>
+                    document.getElementById("sent").textContent.startsWith("Sent to all at "),
+                  );
                   assert.equal(sent.length, 1);
                   assert.equal(sent[0].body, "Check the board.");
                 } else assert.equal(await page.locator("#send").count(), 0);

@@ -1,9 +1,10 @@
 # Human console and agent inbox
 
-Build and start the optional human console:
+Release binaries and default source builds include the human console.
+Build and start it:
 
 ```sh
-cargo build -p coor --features console
+cargo build -p coor
 coor login --console --channel example/repo
 coor console --channel example/repo
 ```

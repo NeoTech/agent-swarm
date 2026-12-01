@@ -49,8 +49,10 @@ function leaseAge(taken, now) {
 }
 function agedLease(lease) {
   const age = leaseAge(lease.taken_ms, brokerTime);
-  const node = document.createElement('span'); node.className = age.tone;
-  node.append(liveLeaseLink(lease), text('span', ' · ' + age.text));
+  const node = liveLeaseLink(lease);
+  if (age.tone) node.className += ' ' + age.tone;
+  const ageNode = text('span', (age.tone ? '⏳ ' : '') + age.text); ageNode.className = 'lease-age';
+  node.append(ageNode);
   return node;
 }
 function leaseExpiry(expires) {
@@ -146,7 +148,7 @@ function render() {
     row.append(text('td', display(agent.agent_id)), text('td', agent.role));
     const seen = document.createElement('td'); seen.append(time(agent.last_seen)); row.append(seen);
     const cell = document.createElement('td');
-    for (const lease of held(agent)) { if (cell.childNodes.length) cell.append(text('span', ', ')); cell.append(agedLease(lease)); }
+    for (const lease of held(agent)) cell.append(agedLease(lease));
     row.append(cell);
     ['Agent', 'Role', 'Last seen', 'Live leases'].forEach((label, index) => row.children[index].setAttribute('data-label', label));
     row.tabIndex = 0;
@@ -158,16 +160,14 @@ function render() {
   const filteredLeases = leases.filter(lease => matches(lease, query));
   count('leases-heading', 'Leases', filteredLeases.length, leases.length);
   for (const lease of filteredLeases) {
-    const age = leaseAge(lease.taken_ms, brokerTime);
-    const card = document.createElement('details'); card.className = age.tone ? 'card ' + age.tone : 'card';
+    const card = document.createElement('details'); card.className = 'card lease-card';
     card.dataset.key = lease.key; card.open = expandedLeases.has(lease.key);
     const summary = document.createElement('summary');
     card.title = holder(lease);
-    summary.append(liveLeaseLink(lease), text('span', ' · ' + display(holder(lease)) + ' · held ' + age.text));
+    summary.append(agedLease(lease));
     const expiry = leaseExpiry(lease.expires_ms);
-    const expiryNode = text('span', ' · ' + expiry.text); expiryNode.className = expiry.tone;
-    summary.append(expiryNode);
-    card.append(summary, text('p', 'Agent ID: ' + holder(lease)));
+    const expiryNode = text('span', ' · ' + expiry.text); expiryNode.className = 'lease-expiry ' + expiry.tone;
+    card.append(summary, text('p', display(holder(lease)) + ' · Agent ID: ' + holder(lease)), expiryNode);
     if (lease.expires_ms !== undefined) card.append(text('span', ' · expires '), time(lease.expires_ms));
     el('leases').append(card);
   }
