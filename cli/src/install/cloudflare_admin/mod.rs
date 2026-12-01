@@ -171,11 +171,15 @@ pub fn run(
     if words.first().is_some_and(|word| word == "alias") {
         return crate::alias::run(&words[1..], env, out);
     }
+    if words.first().is_some_and(|word| word == "audit") {
+        return crate::audit::run(&words[1..], env, out);
+    }
     if words.first().is_some_and(|word| word == "login") {
         return super::admin_login::run(words, env, out, diag);
     }
     let Some(options) = options::parse(words)? else {
         say(out, crate::alias::USAGE)?;
+        say(out, crate::audit::USAGE)?;
         say(out, crate::profile::USAGE)?;
         say(out, options::USAGE)?;
         return say(out, super::login_options::USAGE);

@@ -4,6 +4,6 @@
   "worker": "Sends messages, takes and renews its own leases, and uses the review queue. Example: a coding agent that claims issues and opens PRs.",
   "coordinator": "Has worker access. Can force-release leases with a logged reason, read audit history and set a merge hold. Example: a lead session that assigns work and frees stuck leases.",
   "admin": "Controls channel tokens, metrics, queue limits, priorities and forced releases. Example: the person who runs the broker; a metrics reader.",
-  "channel-admin": "Manages tokens of one channel: issue, list, revoke and kill switch. Cannot monitor or send. Example: a team lead who issues tokens for one repository.",
+  "channel-admin": "Manages tokens of one channel: issue, list, revoke and kill switch. Reads the audit history of the channel. Cannot monitor or send. Example: a team lead who issues tokens for one repository.",
   "console": "Reads the board and sends operator messages. Cannot change leases, queues or tokens. Example: a person watching the board in the browser or terminal."
 }

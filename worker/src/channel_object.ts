@@ -123,7 +123,7 @@ export class Channel implements DurableObject {
       }
       if (url.pathname === "/login/config")
         return request.method === "GET" ? this.login.config() : this.login.configure(command);
-      if (action === "audit" && request.method === "GET") return this.audit.read();
+      if (action === "audit" && request.method === "GET") return this.gate.auditHistory(url.searchParams, now);
       if (action === "metrics" && request.method === "GET") {
         const streams = (await presence(this.state.getWebSockets(), now).json<{ streams: { agent_id: string }[] }>())
           .streams;

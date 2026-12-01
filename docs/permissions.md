@@ -13,7 +13,8 @@ Three rules of this file wait for the maintainer. Section 7 lists them.
 A token has one role. The roles are in one line, from the least permission
 to the most: `reader`, `sender`, `worker`, `coordinator`, `admin`. Each role
 has the permissions of the roles before it. The separate role
-`channel-admin` can manage tokens and read its role and channel presence.
+`channel-admin` can manage tokens, read the audit history and read its role
+and channel presence.
 
 | Operation | reader | sender | worker | coordinator | admin | channel-admin |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -24,7 +25,7 @@ has the permissions of the roles before it. The separate role
 | 5. Take, renew or release its own review lock | no | no | yes | yes | yes | no |
 | 6. Release the lease or the review lock of a different agent (forced release) | no | no | no | yes, with a reason, logged | yes, logged | no |
 | 7. Issue, list or revoke tokens. Use the channel kill switch | no | no | no | no | yes | yes |
-| 8. Read the channel audit history | no | no | no | yes | yes | no |
+| 8. Read the channel audit history | no | no | no | yes | yes | yes |
 | 9. Read channel presence (`coor who`) | yes | yes | yes | yes | yes | yes |
 | 10. Read the broker metrics of the channel | no | no | no | no | yes | no |
 | 11. List the review and merge queue (`coor queue ... list`) | yes | yes | yes | yes | yes | no |
@@ -192,21 +193,38 @@ coor: audit {"who":"m5-coordinator (token 9f2c41d07a6be385)","what":"forced_rele
 - The broker refuses a reason that contains text in the agent token format
   or the configured admin secret.
 
-A `coordinator` or an `admin` token can read the latest 1,000 entries for its
-channel with `GET /v1/channels/<owner>/<repo>/audit`. The entries start with
-the newest. The route includes operations that the broker recorded after
-this feature started. The Worker also writes each entry to its console for
-the Cloudflare account holder.
+The channel keeps each entry in its storage for 30 days. The entry and the
+operation commit in one transaction. The security entries (`token_issue`,
+`token_revoke`, `kill_switch`, `token_login`, `console_login`,
+`profile_set`) have their own cap of 20,000 entries. The other entries have
+a cap of 5,000 entries. Thus many commands or messages cannot push a token
+entry out within the 30 days. A `coordinator`, an `admin` or a
+`channel-admin` token of the channel, or a GitHub console session (role
+`console`) of the channel, can read the entries with
+`GET /v1/channels/<owner>/<repo>/audit` (`docs/protocol.md`, section 15) or
+`coor admin audit`. The broker admin secret and the web console logins
+cannot read them: they apply to each channel of the broker. The entries start with the newest. The route includes
+operations that the broker recorded after this feature started. The Worker
+also writes each entry to its console for the Cloudflare account holder.
+
+The broker replaces each text of the agent token form or the GitHub token
+form in `who`, `target` and `why` with `<token>` before it stores or writes
+the entry (`scrubTokens`, `worker/src/token_rules.ts`). The CLI also removes
+its own credential from each printed line.
 
 Each channel reader can see the release notice in the channel message log.
 The notice gives the actor, the holder and the reason. An admin can also
-see the token issue and revoke actors and times in `coor token list`.
+see the token issue and revoke actors and times in `coor token list`. An
+ended token has `ended`: `expired`, or `revoked by <actor>`. A revoked token
+also has `revoke_reason` when the audit history has the reason of the
+revoke.
 
 Tests: the tests of row 6 and row 7 read the audit lines of each operation
 and check `who`, `what`, `target`, `why` and `when`
 (`permissions.test.mjs`). `no token and no admin secret is in the storage of
 the object or in a log line` (`token_limits.test.mjs`) checks that no line
-holds a secret.
+holds a secret. `an audit entry never stores or prints a token value`
+(`audit_history.test.mjs`) checks the scrubber.
 
 ## 6. GitHub stays the record
 
@@ -257,5 +275,5 @@ The console uses these tips from `worker/src/role_help.json`.
 - `worker`: Sends messages, takes and renews its own leases, and uses the review queue. Example: a coding agent that claims issues and opens PRs.
 - `coordinator`: Has worker access. Can force-release leases with a logged reason, read audit history and set a merge hold. Example: a lead session that assigns work and frees stuck leases.
 - `admin`: Controls channel tokens, metrics, queue limits, priorities and forced releases. Example: the person who runs the broker; a metrics reader.
-- `channel-admin`: Manages tokens of one channel: issue, list, revoke and kill switch. Cannot monitor or send. Example: a team lead who issues tokens for one repository.
+- `channel-admin`: Manages tokens of one channel: issue, list, revoke and kill switch. Reads the audit history of the channel. Cannot monitor or send. Example: a team lead who issues tokens for one repository.
 - `console`: Reads the board and sends operator messages. Cannot change leases, queues or tokens. Example: a person watching the board in the browser or terminal.

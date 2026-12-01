@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep the audit lines of each channel for 30 days. Channel admins read
+  them with `coor admin audit`. Token and login entries have their own
+  cap. Show why a token ended in `coor token list` (#155).
+
 ## 0.1.2
 
 - Include the TUI console in the default CLI build (#136). Add fleet,

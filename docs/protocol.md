@@ -801,10 +801,26 @@ caller counts it in `used`.
 
 ## 15. Channel audit history
 
-Send `GET /v1/channels/<owner>/<repo>/audit` with a `coordinator` or `admin`
-Bearer token for the channel. The route accepts no query parameters. The
-HTTP 200 answer is an object with an `entries` array. It gives at most 1,000
-entries, newest first. The response sets `Cache-Control: no-store`.
+Send `GET /v1/channels/<owner>/<repo>/audit` with a `coordinator`, `admin`
+or `channel-admin` Bearer token for the channel, or with the token of a
+GitHub console session (role `console`) for the channel. The broker admin
+secret gets HTTP 401 and a web console login gets HTTP 403: these
+credentials apply to each channel of the broker. The HTTP 200 answer is an
+object with an `entries` array, newest first. The channel keeps an entry for
+30 days. It keeps at most 20,000 security entries and 5,000 other entries
+([Permissions](permissions.md#5-audit)). The response sets
+`Cache-Control: no-store`.
+
+The route takes these query parameters. Each one is optional and can occur
+one time:
+
+| Parameter | Value | Entries |
+| --- | --- | --- |
+| `since` | an age (`30m`, `12h`, `7d`, at most 5 digits) or a UTC time (`2026-12-01`, `2026-12-01T10:00Z`, `2026-12-01T10:00:05.123Z`) that exists | at or after that time of the broker clock; an earlier time than 30 days gives all kept entries |
+| `agent` | an agent id | the agent is a word of `who` or `target`, or `token_ids` has a kept token of the agent |
+| `op` | one `what` value of [Permissions](permissions.md#5-audit) | of that operation |
+
+A different parameter, a repeated parameter or a bad value gets HTTP 400.
 
 An entry contains `who`, `what`, `target`, `why` and `when`. Token
 operations also include `channel` and `token_ids`. See

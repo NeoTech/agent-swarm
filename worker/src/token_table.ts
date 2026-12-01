@@ -31,6 +31,10 @@ export interface TokenInfo {
   revoked_at?: string;
   issued_by: string;
   revoked_by?: string;
+  /** Why the token ended: `expired` or `revoked by <actor>`. The token list sets it. */
+  ended?: string;
+  /** The reason of the revoke, from the audit history of the channel. */
+  revoke_reason?: string;
   limits: Limits;
 }
 
@@ -187,6 +191,14 @@ export class TokenTable {
     const expires = num(row, "expires_ms");
     if (now >= expires) return refuse(401, "unauthorized", "the token is expired");
     return { ok: true, value: { id, agent: text(row, "agent"), role: role(row), expires, limits: limits(row) } };
+  }
+
+  /** The ids of each kept token of `agent`, live or ended. */
+  idsOf(agent: string): string[] {
+    return this.storage.sql
+      .exec("SELECT id FROM tokens WHERE agent = ?", agent)
+      .toArray()
+      .map((row) => text(row, "id"));
   }
 
   /** Each kept token, the oldest first. */

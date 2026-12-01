@@ -39,7 +39,7 @@ test("each role has only its actions", () => {
       "metrics",
       "recover",
     ],
-    "channel-admin": ["identify", "admin", "presence"],
+    "channel-admin": ["identify", "audit", "admin", "presence"],
     console: ["identify", "read", "send", "audit", "metrics", "presence", "console"],
   };
   assert.deepEqual(Object.keys(table), [...ROLES]);

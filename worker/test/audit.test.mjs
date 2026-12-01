@@ -2,14 +2,14 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AuditLog } from "../dist/audit.js";
+import { AuditLog, MAX_AUDIT_ENTRIES } from "../dist/audit.js";
 import { storage } from "./support/sqlite.mjs";
 import { release, take } from "./support/broker.mjs";
 import { issueToken, revoke, startTokenBroker, tokenCall } from "./support/tokens.mjs";
 
 const BASE = "http://localhost/v1/channels/example/audit";
 
-test("audit history records permitted changes and is private to coordinators and admins in its channel", async (t) => {
+test("audit history records permitted changes and is private to coordinators, admins and channel-admins in its channel", async (t) => {
   const { mf, secret } = await startTokenBroker();
   t.after(() => mf.dispose());
   const base = BASE;
@@ -39,7 +39,7 @@ test("audit history records permitted changes and is private to coordinators and
   assert.equal((await revoke(mf, admin, { ...target, reason: secret }, { base })).status, 400);
   assert.equal((await revoke(mf, admin, { ...target, reason: "old role ended" }, { base })).status, 200);
 
-  for (const role of ["reader", "sender", "channel-admin"]) {
+  for (const role of ["reader", "sender"]) {
     const response = await read(tokens[role].token);
     assert.deepEqual([response.status, (await response.json()).error.code], [403, "forbidden"], role);
   }
@@ -50,9 +50,13 @@ test("audit history records permitted changes and is private to coordinators and
   assert.equal(otherHistory.entries.length, 1);
   assert.equal(otherHistory.entries[0].channel, "example/audit-other");
   assert.equal((await read(coordinator, `${base}/audit?limit=1`)).status, 400);
+  // A token of a different channel is unknown here, also a channel-admin token.
+  const otherChannelAdmin = await issueToken(mf, secret, "other-channel-admin", "channel-admin", {}, { base: other });
+  assert.equal((await read(otherChannelAdmin.token)).status, 401);
+  assert.equal((await read(otherChannelAdmin.token, `${other}/audit`)).status, 200);
   assert.equal((await read(coordinator, `${base}/audit`, "POST")).status, 405);
 
-  for (const token of [coordinator, admin]) {
+  for (const token of [coordinator, admin, tokens["channel-admin"].token]) {
     const response = await read(token);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("Cache-Control"), "no-store");
@@ -83,17 +87,18 @@ test("audit history records permitted changes and is private to coordinators and
   assert.equal(entries[1].what, "kill_switch");
 });
 
-test("audit storage keeps the newest 1,000 entries and rolls back with the operation", async () => {
+test("audit storage keeps the newest 5,000 entries and rolls back with the operation", async () => {
   const db = storage();
   const log = new AuditLog(db);
-  for (let n = 0; n < 1002; n++) {
-    db.transactionSync(() => log.record("agent", "forced_release", `lease issue:${n}`, null, n));
+  const start = Date.parse("2026-12-01T00:00:00Z");
+  for (let n = 0; n < MAX_AUDIT_ENTRIES + 2; n++) {
+    db.transactionSync(() => log.record("agent", "forced_release", `lease issue:${n}`, null, start + n));
   }
   db.failOn = "DELETE FROM audit_entries";
-  assert.throws(() => db.transactionSync(() => log.record("agent", "forced_release", "failed", null, 1002)));
+  assert.throws(() => db.transactionSync(() => log.record("agent", "forced_release", "failed", null, start)));
   const reopened = new AuditLog(db);
-  const { entries } = await reopened.read().json();
-  assert.equal(entries.length, 1000);
-  assert.equal(entries[0].target, "lease issue:1001");
+  const entries = reopened.entries({}, start + MAX_AUDIT_ENTRIES);
+  assert.equal(entries.length, MAX_AUDIT_ENTRIES);
+  assert.equal(entries[0].target, `lease issue:${MAX_AUDIT_ENTRIES + 1}`);
   assert.equal(entries.at(-1).target, "lease issue:2");
 });

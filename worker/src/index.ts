@@ -1,6 +1,7 @@
 // coor broker Worker entry: validates each request at the edge, then routes /v1/channels/<owner>/<repo>/... to one Durable Object for each channel; Cloudflare Workers and Durable Objects docs, NeoTech/agent-swarm#11 (Research 2/7).
 
 import { profileRoute } from "./profile_routes.js";
+import { auditQueryText, parseAuditQuery } from "./audit.js";
 import { userAgentVersion } from "./client_versions.js";
 import { aliasRoute } from "./alias_routes.js";
 import { type AuthEnv, containsAdminSecret, readCredential } from "./auth.js";
@@ -243,8 +244,15 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if ((resource === "identity" || resource === "presence" || resource === "audit") && parts.length === 3) {
     if (request.method !== "GET")
       return errorResponse(405, "method_not_allowed", "this route does not take this method");
-    if (url.search !== "") return errorResponse(400, "bad_request", `the ${resource} route takes no query parameter`);
-    return stub.fetch(`${OBJECT_ORIGIN}/${resource}`, { headers: authHeader(credential) });
+    let query = "";
+    if (resource === "audit") {
+      // The audit history takes the filters since, agent and op (NeoTech/agent-swarm#155).
+      const filter = parseAuditQuery(url.searchParams, Date.now());
+      if (!filter.ok) return refusalResponse(filter.refusal);
+      query = auditQueryText(filter.value);
+    } else if (url.search !== "")
+      return errorResponse(400, "bad_request", `the ${resource} route takes no query parameter`);
+    return stub.fetch(`${OBJECT_ORIGIN}/${resource}${query}`, { headers: authHeader(credential) });
   }
   if (resource === "queue" && parts.length === 3)
     return workflowRoute(request, stub, channel.display, credential, env.COOR_ADMIN_SECRET);

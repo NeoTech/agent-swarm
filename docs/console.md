@@ -196,6 +196,13 @@ or retry a pending request before reset. If browser storage is disabled,
 the controls still work for the current page. The browser does not save
 messages, credentials or message drafts in localStorage.
 
+## Audit history
+
+The web console has no Audit view. Its logins apply to each channel of the
+broker, so the broker refuses their audit request. A channel admin uses
+`coor admin audit` (`docs/protocol.md`, section 15). The TUI console has
+no Audit view yet (#163).
+
 ## Agent profiles in the web console
 
 The full web login shows an Owner column. Select an owner chip to filter the
