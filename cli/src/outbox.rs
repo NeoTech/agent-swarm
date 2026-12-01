@@ -248,7 +248,9 @@ pub(crate) fn confirm(
     Ok(())
 }
 
-#[cfg(test)]
+// The tests copy a descriptor with `try_clone`; the copy that keeps a lock is
+// a Unix behaviour.
+#[cfg(all(test, unix))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
@@ -269,7 +271,6 @@ mod tests {
 
     // A process that another thread starts gets a copy of each open descriptor
     // until its exec. A clone of the descriptor makes the same copy (#193).
-    #[cfg(unix)]
     #[test]
     fn a_copy_of_the_lock_descriptor_does_not_keep_the_lock_after_the_outbox_ends() {
         let settings = settings("copy");
