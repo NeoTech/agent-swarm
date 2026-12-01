@@ -82,7 +82,7 @@ export class Gate {
       if (action !== "console" && !(action === "send" && credential.writable))
         return refuse(403, "forbidden", "web console scope refuses this request");
       caller = {
-        agent: `web-console.${credential.user}`,
+        agent: `web-console:${credential.user}`,
         role: "console",
         token: null,
         expires: null,

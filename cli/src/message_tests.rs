@@ -308,3 +308,20 @@ fn fuzz_random_text_never_panics() {
         }
     }
 }
+
+#[test]
+fn accepts_web_console_senders_without_permitting_them_as_agent_addresses() {
+    for user in ["operator".to_string(), "all".to_string(), "a".repeat(32)] {
+        let sender = format!("web-console:{user}");
+        let mut value = good();
+        value["from"] = json!(sender);
+        assert_eq!(parse_envelope(&value, &channel()).unwrap().from, sender);
+        assert!(!is_agent_id(&sender));
+        assert!(!is_address(&sender));
+    }
+    for user in ["".to_string(), "Bad".to_string(), "a".repeat(33)] {
+        let mut value = good();
+        value["from"] = json!(format!("web-console:{user}"));
+        assert!(parse_envelope(&value, &channel()).is_err());
+    }
+}
