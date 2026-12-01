@@ -182,7 +182,7 @@ message shows the action and a link to the issue. Select the message to
 expand its raw JSON. Message text cannot run page code.
 
 The browser saves the channel, search text, agent filter, fleet role,
-Show services choice, sort column and sort direction in localStorage. The
+Show services, Outdated and Retired choices, sort column and sort direction in localStorage. The
 theme stays in its own `theme` key. A reload or a new tab on the same origin
 restores these settings. Auto uses the system theme. Show services includes
 agents with the reader or admin role. These roles are hidden by default.
@@ -305,3 +305,9 @@ bundle version, or the valid `COOR_LATEST_RELEASE` Worker variable.
 Select Outdated to show only agents that need an update. Run
 `coor self-update` on the machine that runs an outdated client.
 The indicator does not change protocol permissions.
+
+The fleet hides an agent when each of its tokens is revoked or expired.
+Hidden agents are not in the fleet count. Select Retired to show them.
+The console snapshot marks each agent with `token_state`: `live`,
+`ended` (each token is revoked or expired) or `none` (no token record,
+for example the broker). `coor console` also hides `ended` agents.

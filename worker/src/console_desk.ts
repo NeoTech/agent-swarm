@@ -240,6 +240,16 @@ export class ConsoleDesk {
           );
           if (unread > 100) break;
         }
+        // Issue #150: "ended" means the agent had tokens and none is live now; no token detail leaves the broker.
+        const tokens = sql
+          .exec(
+            "SELECT COUNT(*) AS n, SUM(CASE WHEN revoked_ms IS NULL AND expires_ms > ? THEN 1 ELSE 0 END) AS live FROM tokens WHERE agent = ?",
+            now,
+            agent,
+          )
+          .toArray()[0];
+        const tokenState =
+          Number(tokens?.["live"] ?? 0) > 0 ? "live" : Number(tokens?.["n"] ?? 0) > 0 ? "ended" : "none";
         // Profile groups (#119) are private labels; `groups` holds the inbox groups that delivery uses (#120).
         const { groups: profileGroups, ...profile } = (profiles?.detail(agent, now) ?? {}) as Record<string, unknown>;
         return {
@@ -250,6 +260,7 @@ export class ConsoleDesk {
           groups: receipt.groups,
           ...this.aliases.fields(agent),
           role: row["role"],
+          token_state: tokenState,
           last_seen: new Date(Number(row["seen"])).toISOString(),
           streams: open.filter((s) => s?.agent === agent).length,
           connected: open.some((s) => s?.agent === agent),
