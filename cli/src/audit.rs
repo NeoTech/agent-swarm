@@ -15,7 +15,8 @@ Needs a token of the channel with the role admin, channel-admin or
 coordinator. The broker admin secret cannot read it. A line never shows a
 token. An age or a time before the 30 days shows all kept lines. One
 answer has at most 1,000 lines (or --limit) and 4 MiB; when more lines
-match, a note on stderr says so.
+match, a note on stderr says so. Activity lines can push the security lines
+(token_revoke, kill_switch) out of an answer: for a security check, use --op.
 
   --since <time>    lines at or after this time: an age (30m, 12h, 7d) or a
                     UTC time (2026-12-01, 2026-12-01T10:00Z)
@@ -247,7 +248,7 @@ pub fn run(
     let entries = answer["entries"]
         .as_array()
         .ok_or_else(|| CoorError::Protocol("the answer has no 'entries' list".into()))?;
-    if entries.is_empty() && !options.json {
+    if says_no_match(&answer, entries.len(), options.json) {
         write(out, "No audit line matches.\n")?;
     }
     for entry in entries {
@@ -267,12 +268,34 @@ fn admin_secret_error(channel: &str) -> CoorError {
     ))
 }
 
+/// True when the broker left out matching lines.
+fn more(answer: &Value) -> bool {
+    answer["more"].as_bool() == Some(true)
+}
+
+/// True when stdout says that no line matches. With `more`, lines match but the
+/// broker left them out, and only the note of `more_note` speaks.
+fn says_no_match(answer: &Value, shown: usize, json: bool) -> bool {
+    shown == 0 && !more(answer) && !json
+}
+
 /// The note when the broker left out matching lines, or None.
 fn more_note(answer: &Value, shown: usize) -> Option<String> {
-    (answer["more"].as_bool() == Some(true)).then(|| {
+    const SECURITY: &str = "activity lines can push the security lines out of an answer; \
+                            for a security check, use --op token_revoke or --op kill_switch";
+    if !more(answer) {
+        return None;
+    }
+    // No line shown: the newest matching line alone is larger than the 4 MiB of one answer.
+    Some(if shown == 0 {
+        format!(
+            "coor admin audit: lines match, but the newest one is larger than the 4 MiB of one answer; \
+             use --since, --agent or --op to read other lines; {SECURITY}"
+        )
+    } else {
         format!(
             "coor admin audit: more lines match than the {shown} shown; \
-             use --since, --agent or --op, or a larger --limit (at most {MAX_LIMIT})"
+             use --since, --agent or --op, or a larger --limit (at most {MAX_LIMIT}); {SECURITY}"
         )
     })
 }

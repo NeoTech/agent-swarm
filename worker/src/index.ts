@@ -248,7 +248,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
       return errorResponse(405, "method_not_allowed", "this route does not take this method");
     let query = "";
     if (resource === "audit") {
-      // The audit history takes the filters since, agent and op (NeoTech/agent-swarm#155).
+      // The audit history takes the filters since, agent, op and limit (NeoTech/agent-swarm#155, NeoTech/agent-swarm#164).
       const filter = parseAuditQuery(url.searchParams, Date.now());
       if (!filter.ok) return refusalResponse(filter.refusal);
       query = auditQueryText(filter.value);

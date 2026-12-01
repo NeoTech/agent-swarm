@@ -135,18 +135,30 @@ fn a_note_says_when_the_broker_left_out_lines() {
     let note = more_note(&json!({"entries": [], "more": true}), 1000).unwrap();
     assert!(note.contains("the 1000 shown"), "{note}");
     assert!(note.contains("--limit"), "{note}");
+    assert!(note.contains("for a security check, use --op"), "{note}");
+}
+
+#[test]
+fn a_first_line_over_4_mib_gives_one_note_that_does_not_contradict() {
+    let answer = json!({"entries": [], "more": true});
+    assert!(!says_no_match(&answer, 0, false), "lines match");
+    let note = more_note(&answer, 0).unwrap();
+    assert!(!note.contains("0 shown"), "{note}");
+    assert!(note.contains("larger than the 4 MiB"), "{note}");
+    assert!(note.contains("for a security check, use --op"), "{note}");
+    let none = json!({"entries": [], "more": false});
+    assert!(says_no_match(&none, 0, false));
+    assert!(!says_no_match(&none, 0, true), "--json prints no text line");
+    assert!(!says_no_match(&none, 2, false));
 }
 
 #[test]
 fn only_the_admin_secret_gives_an_error_that_names_the_roles() {
+    const SECRET: &str = "coor-admin-0123456789abcdef0123456789abcdef";
     let home = std::env::temp_dir().join(format!("coor-audit-{}", std::process::id()));
     std::fs::create_dir_all(&home).unwrap();
     let path = home.join("credentials");
-    std::fs::write(
-        &path,
-        "admin_secret = \"coor-admin-0123456789abcdef0123456789abcdef\"\n",
-    )
-    .unwrap();
+    std::fs::write(&path, format!("admin_secret = \"{SECRET}\"\n")).unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -176,5 +188,11 @@ fn only_the_admin_secret_gives_an_error_that_names_the_roles() {
     );
     assert!(err.contains("admin, channel-admin or coordinator"), "{err}");
     assert!(!err.contains("is not valid"), "{err}");
+    // Never Leak: the error names the secret, never its value or a part of it.
+    assert!(!err.contains(SECRET), "the error shows the admin secret");
+    assert!(
+        !err.contains("0123456789abcdef"),
+        "the error shows a part of the admin secret"
+    );
     assert!(out.is_empty());
 }

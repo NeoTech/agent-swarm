@@ -273,7 +273,13 @@ coor admin audit --limit 5000 --home ~/.coor/team-admin
 One answer has at most 1,000 lines, the newest first. `--limit` sets a
 different number from 1 to 5,000. The broker also stops an answer at 4 MiB.
 When more lines match, a note on stderr says so: use `--since`, `--agent`
-or `--op` to read the older lines. A settings folder with only the broker
+or `--op` to read the older lines. When the newest matching line alone is
+larger than 4 MiB, the answer has no line and the note says so.
+
+The answer holds the newest lines of all operations. Many activity lines
+(for example `console_message` or `command`) can push the security lines
+out of the answer. For a security check, always use `--op`, for example
+`--op token_revoke` or `--op kill_switch`. A settings folder with only the broker
 admin secret gets an error that names the roles that can read the lines.
 
 Each line has the time, the operation, the actor, the target and the reason.
