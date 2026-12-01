@@ -4,6 +4,7 @@ const githubCache = new Map();
 const GITHUB_TTL = 10 * 60 * 1000;
 const githubPauseKey = 'coor.github.pause';
 let githubLoading = false, githubPause = 0;
+const LEASE_WORKFLOW_LABELS = ['claimed', 'in-review', 'blocked', 'merge-ready', 'needs-rework', 'conflicts', 'needs-maintainer', 'held-for-merge'];
 function githubRead(key) {
   try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
 }
@@ -36,21 +37,29 @@ function githubCached(target) {
 }
 function liveLeaseLink(lease) {
   const key = lease.key;
-  const node = document.createElement('span');
-  node.append(key === 'review' && leaseTarget(lease) ? link(key, repository, lease.pr, 'pull') : leaseLink(key));
+  const node = document.createElement('span'); node.className = 'lease-line';
+  const keyNode = key === 'review' && leaseTarget(lease) ? link(key, repository, lease.pr, 'pull') : leaseLink(key);
+  keyNode.className = 'lease-key'; node.append(keyNode);
   const target = leaseTarget(lease), data = target && githubCached(target)?.data;
+  const title = text('span', data?.title || ''); title.className = 'github-title'; title.title = data?.title || '';
+  const chips = document.createElement('span'); chips.className = 'lease-chips';
+  node.append(title, chips);
   if (!data) return node;
-  const title = text('span', data.title); title.className = 'github-title'; title.title = data.title;
-  node.append(text('span', ' · '), title);
-  const priority = name => /^P[1-9]$/.test(name) ? Number(name.slice(1)) : 10;
-  for (const label of [...data.labels].sort((a, b) => priority(a.name) - priority(b.name))) {
+  node.title = data.title + '\nLabels: ' + data.labels.map(label => label.name).join(', ');
+  const priority = data.labels.find(label => /^P[1-9?]$/.test(label.name));
+  const workflow = data.labels.filter(label => LEASE_WORKFLOW_LABELS.includes(label.name)).slice(0, 2);
+  for (const label of [...(priority ? [priority] : []), ...workflow]) {
     const chip = text('span', label.name); chip.className = 'github-label';
     if (label.color) {
       chip.style.backgroundColor = '#' + label.color;
-      const rgb = [0, 2, 4].map(offset => parseInt(label.color.slice(offset, offset + 2), 16));
-      chip.style.color = rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114 > 150 ? '#000' : '#fff';
+      const rgb = [0, 2, 4].map(offset => {
+        const value = parseInt(label.color.slice(offset, offset + 2), 16) / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      const luminance = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+      chip.style.color = luminance > 0.179 ? '#000' : '#fff';
     }
-    node.append(text('span', ' '), chip);
+    chips.append(chip);
   }
   return node;
 }

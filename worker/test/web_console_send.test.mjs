@@ -91,7 +91,7 @@ test("counts follow filters and expiry health uses broker time", async () => {
   const ui = await setup();
   assert.equal(ui.el("fleet-heading").textContent, "Fleet (1)");
   assert.equal(ui.el("leases-heading").textContent, "Leases (1)");
-  assert.match(ui.el("leases").textContent, /held 2h 24m · expires in 14 min/);
+  assert.match(ui.el("leases").textContent, /2h 24m.*expires in 14 min/);
   for (const [remaining, tone] of [
     [300001, ""],
     [300000, ""],

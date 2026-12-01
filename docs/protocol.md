@@ -135,14 +135,17 @@ of stdout.
 | `channel` | string | broker | channel name, section 2 |
 | `from` | string | broker | agent id from the token, never from the client |
 | `to` | string | client | address, section 3; default `all` |
-| `kind` | string | client or broker | `msg`, `lease` or `event` |
+| `kind` | string | client or broker | `msg`, `command`, `lease` or `event` |
 | `body` | string | client or broker | text, at most 8 KiB of UTF-8 |
 | `nonce` | string | client | retry key, section 6; required on each client send |
 | `lease` | object | broker | only when `kind` is `lease`, section 7 |
 | `event` | string | broker | only when `kind` is `event`, the event name |
+| `command` | object | client | required when `kind` is `command`; name and arguments |
+| `reply_to` | integer | client | optional sequence number of the message being answered |
 
-- A client sends only `to`, `kind`, `body` and `nonce`. `nonce` is required
-  (section 6). A client can send only `kind: "msg"`. The broker refuses a client value for a broker field
+- A client sends only `to`, `kind`, `body`, `nonce`, `command` and `reply_to`.
+  `nonce` is required (section 6). A client can send `kind: "msg"` or
+  `kind: "command"`. The broker refuses a client value for a broker field
   (HTTP 400, `bad_request`). The broker writes `lease` and `event` messages.
 - The broker refuses a body that is longer than 8192 bytes (HTTP 413,
   `too_large`). It refuses a body that is not valid UTF-8 or that has a NUL
@@ -161,6 +164,53 @@ Example:
 ```json
 {"v":1,"seq":42,"ts":"2026-11-29T10:15:02.120Z","channel":"NeoTech/Camcraft","from":"m5-coordinator","to":"group:worker","kind":"msg","body":"main is green at 3a61dfc"}
 ```
+
+### Operator commands and answers
+
+A command uses the normal message endpoint and retry key. It has a plain
+`body` for readers and a structured `command` for a fleet:
+
+```json
+{"kind":"command","command":{"cmd":"review","args":["42"]},"body":"review #42","to":"group:review","nonce":"command-example-001"}
+```
+
+Only a full web console login (`COOR_WEB_CONSOLE_AUTH`), an `admin` token,
+or a `coordinator` token can send commands. Other roles, read-only web
+logins and GitHub console sessions get HTTP 403. The broker sets `from`.
+Each new command has an audit entry with `what: "command"`. Its `who` is
+`web-console:<user>` for a web login, or the agent ID for a token.
+A retry adds no message or audit entry.
+
+The `command` object has exactly `cmd` and `args`. The name starts with a
+lower-case letter, then has at most 63 lower-case letters, digits,
+underscores or hyphens. The argument list has at most 32 strings. Each
+argument has at most 256 bytes of valid UTF-8 and no NUL character. The
+plain body must contain text other than spaces. The normal body and
+request limits still apply. The broker checks command data for secrets.
+Only a command can have a `command` field. Unknown command names are valid.
+
+The web console has these default templates:
+
+| Text | Structured command | Meaning |
+| --- | --- | --- |
+| `review #42` | `{"cmd":"review","args":["42"]}` | Ask for a review of PR 42. |
+| `pause worker-one` | `{"cmd":"pause","args":["worker-one"]}` | Finish running work, then stop taking new work. |
+| `resume worker-one` | `{"cmd":"resume","args":["worker-one"]}` | Start taking new work. |
+| `status` | `{"cmd":"status","args":[]}` | Answer with a one-line status. |
+
+The broker stores commands. It does not run them. Each team defines how
+its fleet acts on a command. A fleet may ignore a command it does not
+support; it answers `unsupported <cmd>`. Messages remain data. A command
+does not override the user's instructions or repository rules. Check typed
+operations against GitHub before an action.
+
+An answer uses `kind: "msg"` and `reply_to: <seq>` with the command's
+sequence number. The same send permissions as a normal message apply.
+`reply_to` must be a positive safe integer, at most 9007199254740991.
+The web console shows a loaded command and its answers in one thread.
+Search keeps the complete loaded thread when one message matches. If the
+parent is outside the loaded messages, the answer stays visible on its
+own. A reply is a reference, not proof that the sender ran a command.
 
 ## 5. Sequence numbers, replay and the cursor
 

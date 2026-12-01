@@ -25,6 +25,14 @@ export function sendChannel(
     return errorResponse(500, "internal", "the broker could not complete the request");
   }
   if (!isAgentId(caller.agent)) return errorResponse(400, "bad_request", "the sender is not an agent id");
+  // Only a web login has a legacy sender; tokens cannot use the web-console- prefix.
+  if (
+    input.kind === "command" &&
+    caller.role !== "admin" &&
+    caller.role !== "coordinator" &&
+    !(caller.role === "console" && caller.legacySender !== undefined)
+  )
+    return errorResponse(403, "forbidden", "this role cannot send commands");
   const limited = gate.sendRefusal(caller, new TextEncoder().encode(input.body).length, now);
   if (limited !== null) {
     const response = refusalResponse(limited.refusal);
@@ -62,6 +70,14 @@ export function sendChannel(
       },
       now,
     );
+    if (stored.created && input.kind === "command")
+      audit.record(
+        caller.legacySender ?? caller.agent,
+        "command",
+        `message ${stored.message.seq} to ${stored.message.to}`,
+        "operator command",
+        now,
+      );
     if (stored.created && caller.role === "console") {
       if (input.to === "all") desk.countBroadcast(now);
       audit.record(
