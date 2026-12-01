@@ -33,6 +33,7 @@ export async function browser({
   let sequence = 0;
   const root = node("html");
   const context = {
+    TextEncoder,
     document: {
       getElementById: el,
       createElement: node,
