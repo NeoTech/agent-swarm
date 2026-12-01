@@ -1,13 +1,18 @@
-// Web console rendering with WHATWG DOM APIs; repository links and filters from issue #109, display names and service filter from issue #111.
+// Web console rendering with WHATWG DOM and Web Storage APIs; links and filters from issue #109, display names from issue #111, lease ages and saved views from issue #115.
 export const webConsoleView = String.raw`
 const el = id => document.getElementById(id);
-let agents = [], leases = [], messages = [], aliases = [], repository = '', role = 'all', sort = 'agent', direction = 1;
+const LEASE_YELLOW_MS = 2 * 60 * 60 * 1000;
+const LEASE_RED_MS = 4 * 60 * 60 * 1000;
+let agents = [], leases = [], messages = [], aliases = [], repository = '', role = 'all', sort = 'agent', direction = 1, brokerTime = null;
 const roles = ['all', 'worker', 'reader', 'admin', 'console', 'sender', 'coordinator', 'channel-admin'];
 const services = ['reader', 'admin'];
+const sorts = ['agent', 'role', 'last_seen', 'leases'];
 function display(agent) {
   if (typeof agent !== 'string') return String(agent);
   const exact = aliases.find(alias => alias.agent_id === agent);
   if (exact) return exact.name;
+  const listed = agents.find(item => item.agent_id === agent && typeof item.display_name === 'string' && item.display_name);
+  if (listed) return listed.display_name;
   const dot = agent.indexOf('.');
   const base = dot < 0 ? null : aliases.find(alias => alias.agent_id === agent.slice(0, dot));
   return base ? base.name + ' (' + agent.slice(dot + 1) + ')' : agent;
@@ -25,15 +30,28 @@ function link(label, repo, number, kind = 'issues') {
   node.target = '_blank'; node.rel = 'noopener';
   return node;
 }
-function leaseLink(key) {
+function leaseLink(key, repo = repository) {
   const issue = /^issue:([1-9][0-9]*)$/.exec(key);
-  if (issue) return link(key, repository, issue[1]);
+  if (issue) return link(key, repo, issue[1]);
   const pr = /^file:(.+)\/pr-([1-9][0-9]*)$/.exec(key);
   if (pr) {
-    const repo = pr[1].includes('/') ? pr[1] : repository.split('/')[0] + '/' + pr[1];
-    return link(key, repo, pr[2], 'pull');
+    const target = pr[1].includes('/') ? pr[1] : repo.split('/')[0] + '/' + pr[1];
+    return link(key, target, pr[2], 'pull');
   }
   return text('span', key);
+}
+function leaseAge(taken, now) {
+  const age = Math.max(0, new Date(now).getTime() - new Date(taken).getTime());
+  if (taken === undefined || taken === null || !Number.isFinite(age)) return {text: 'age unknown', tone: ''};
+  const minutes = Math.floor(age / 60000);
+  return {text: Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm',
+    tone: age >= LEASE_RED_MS ? 'lease-age-red' : age >= LEASE_YELLOW_MS ? 'lease-age-yellow' : ''};
+}
+function agedLease(lease) {
+  const age = leaseAge(lease.taken_ms, brokerTime);
+  const node = document.createElement('span'); node.className = age.tone;
+  node.append(leaseLink(lease.key), text('span', ' · ' + age.text));
+  return node;
 }
 function messageBody(value) {
   const node = document.createElement('span');
@@ -56,9 +74,29 @@ function time(value) {
   node.textContent = minutes < 1 ? 'just now' : delta < 0 ? 'in ' + duration : duration + ' ago';
   return node;
 }
+function localTime(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString() + ' · ';
+}
 const holder = lease => lease.holder ?? lease.agent;
 const held = agent => leases.filter(lease => holder(lease) === agent.agent_id);
 const matches = (value, query) => JSON.stringify(value).toLowerCase().includes(query);
+function saveView() {
+  const view = {search: el('search').value, agent: el('agent-filter').value, role, services: el('services').checked, sort, direction: direction === 1 ? 'asc' : 'desc'};
+  try { localStorage.setItem('coor.console.view', JSON.stringify(view)); } catch { /* The current view still works. */ }
+}
+function loadView() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('coor.console.view') || '{}');
+    if (!saved || typeof saved !== 'object') return;
+    if (typeof saved.search === 'string') el('search').value = saved.search;
+    if (typeof saved.agent === 'string') el('agent-filter').value = saved.agent;
+    if (roles.includes(saved.role)) role = saved.role;
+    if (typeof saved.services === 'boolean') el('services').checked = saved.services;
+    if (sorts.includes(saved.sort)) sort = saved.sort;
+    if (['asc', 'desc'].includes(saved.direction)) direction = saved.direction === 'asc' ? 1 : -1;
+  } catch { /* Invalid or disabled storage leaves the default view. */ }
+}
 function render() {
   const query = el('search').value.trim().toLowerCase(), agentQuery = el('agent-filter').value.trim().toLowerCase();
   const shown = agent => role === 'all' ? el('services').checked || !services.includes(agent.role) : agent.role === role;
@@ -78,38 +116,48 @@ function render() {
     row.append(text('td', display(agent.agent_id)), text('td', agent.role));
     const seen = document.createElement('td'); seen.append(time(agent.last_seen)); row.append(seen);
     const cell = document.createElement('td');
-    for (const lease of held(agent)) { if (cell.childNodes.length) cell.append(text('span', ', ')); cell.append(leaseLink(lease.key)); }
+    for (const lease of held(agent)) { if (cell.childNodes.length) cell.append(text('span', ', ')); cell.append(agedLease(lease)); }
     row.append(cell); el('fleet').append(row);
   }
   el('leases').replaceChildren();
   for (const lease of leases.filter(lease => matches(lease, query))) {
-    const card = document.createElement('div'); card.className = 'card';
+    const age = leaseAge(lease.taken_ms, brokerTime);
+    const card = document.createElement('div'); card.className = age.tone ? 'card ' + age.tone : 'card';
     card.title = holder(lease);
-    card.append(leaseLink(lease.key), text('span', ' · ' + display(holder(lease))));
+    card.append(leaseLink(lease.key), text('span', ' · ' + display(holder(lease)) + ' · held ' + age.text));
     if (lease.expires_ms !== undefined) card.append(text('span', ' · expires '), time(lease.expires_ms));
     el('leases').append(card);
   }
+  const expanded = new Set(Array.from(el('messages').children).filter(node => node.open).map(node => node.dataset.seq));
   el('messages').replaceChildren();
   for (const message of messages.filter(message => matches([message, display(message.from), display(message.to)], query))) {
-    const card = document.createElement('div'); card.className = 'card';
-    const meta = text('div', '#' + message.seq + ' · ' + display(message.from) + ' → ' + display(message.to) + ' · ');
+    const card = document.createElement('details'); card.className = 'card';
+    card.dataset.seq = String(message.seq); card.open = expanded.has(String(message.seq));
+    const summary = document.createElement('summary');
+    const meta = text('div', '#' + message.seq + ' · ' + localTime(message.ts) + display(message.from) + ' → ' + display(message.to) + ' · ');
     meta.title = message.from + ' → ' + message.to;
     meta.className = 'muted'; meta.append(time(message.ts));
-    const body = document.createElement('div'); body.className = 'message-body'; body.append(messageBody(message.body));
-    card.append(meta, body); el('messages').append(card);
+    const body = document.createElement('div'); body.className = 'message-body';
+    if (message.kind === 'lease' && message.lease && typeof message.lease.key === 'string') {
+      const verbs = {take: 'took', release: 'released', expire: 'expired', renew: 'renewed'};
+      body.append(text('span', (verbs[message.lease.op] || String(message.lease.op)) + ' '), leaseLink(message.lease.key, typeof message.channel === 'string' ? message.channel : repository));
+    } else body.append(messageBody(String(message.body ?? '')));
+    summary.append(meta, body);
+    card.append(summary, text('pre', JSON.stringify(message, null, 2))); el('messages').append(card);
   }
-  for (const key of ['agent', 'role', 'last_seen', 'leases']) {
+  for (const key of sorts) {
     el('sort-' + key).parentElement.setAttribute('aria-sort', sort === key ? direction === 1 ? 'ascending' : 'descending' : 'none');
   }
   for (const value of roles) el('role-' + value).setAttribute('aria-pressed', String(role === value));
 }
-for (const key of ['agent', 'role', 'last_seen', 'leases']) el('sort-' + key).onclick = () => {
-  direction = sort === key ? -direction : 1; sort = key; render();
+const update = () => { saveView(); render(); };
+for (const key of sorts) el('sort-' + key).onclick = () => {
+  direction = sort === key ? -direction : 1; sort = key; update();
 };
-for (const value of roles) el('role-' + value).onclick = () => { role = value; render(); };
-el('search').oninput = render; el('agent-filter').oninput = render; el('services').onchange = render;
-el('clear-search').onclick = () => { el('search').value = ''; render(); el('search').focus(); };
-el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; render(); };
+for (const value of roles) el('role-' + value).onclick = () => { role = value; update(); };
+el('search').oninput = update; el('agent-filter').oninput = update; el('services').onchange = update;
+el('clear-search').onclick = () => { el('search').value = ''; update(); el('search').focus(); };
+el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; update(); };
 function applyTheme(value) {
   const theme = ['light', 'dark'].includes(value) ? value : 'auto';
   el('theme').value = theme;
@@ -120,5 +168,17 @@ el('theme').onchange = () => {
   applyTheme(el('theme').value);
   try { localStorage.setItem('theme', el('theme').value); } catch { /* Theme still applies when storage is disabled. */ }
 };
+el('reset-view').onclick = event => {
+  event.preventDefault();
+  if (busy || pending) { el('status').textContent = 'Wait for the request or retry the pending message before reset.'; return; }
+  try { for (const key of ['coor.console.view', 'coor.console.channel', 'theme']) localStorage.removeItem(key); } catch { /* Reset the current view even without storage. */ }
+  applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
+  role = 'all'; sort = 'agent'; direction = 1;
+  base = ''; after = 0; repository = ''; agents = []; leases = []; aliases = []; messages = []; brokerTime = null;
+  el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; el('updated').textContent = 'Never';
+  el('status').textContent = 'Select a channel.'; render();
+};
+loadView();
+render();
 setInterval(render, 60000);
 `;

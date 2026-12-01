@@ -14,6 +14,7 @@ input,textarea,button,select{font:inherit;color:inherit;background:var(--card);b
 .filters{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}.chip{border-radius:20px}.chip[aria-pressed="true"]{outline:2px solid var(--fg)}
 table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{text-align:left;padding:9px 10px}td{background:var(--card);border-top:1px solid var(--line);border-bottom:1px solid var(--line);overflow-wrap:anywhere}td:first-child{border-left:1px solid var(--line);border-radius:10px 0 0 10px}td:last-child{border-right:1px solid var(--line);border-radius:0 10px 10px 0}.table-wrap{overflow-x:auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 10px;margin:6px 0;overflow-wrap:anywhere}.message-body{white-space:pre-wrap}textarea{display:block;width:100%;margin:8px 0}
+.lease-age-yellow{color:#805600;background:#fff0aa}.lease-age-red{color:#a00000;background:#ffe0e0}summary{cursor:pointer;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 <h1>coor console</h1>
 <label>Theme <select id="theme"><option value="light">Light</option><option value="auto" selected>Auto</option><option value="dark">Dark</option></select></label>
@@ -27,6 +28,7 @@ table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{text-align:
 <span>Fleet role</span>${["all", "worker", "reader", "admin", "console", "sender", "coordinator", "channel-admin"].map((role) => `<button class="chip" id="role-${role}" aria-pressed="${role === "all"}">${role}</button>`).join("")}
 <button class="chip" id="clear-filters">Clear</button>
 <label><input type="checkbox" id="services"> Show services</label>
+<a id="reset-view" href="#">Reset view</a>
 </div>
 <h2>Fleet</h2><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button></th><th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th></tr></thead><tbody id="fleet"></tbody></table></div>
 <h2>Leases</h2><div id="leases"></div>
@@ -46,7 +48,7 @@ async function refresh() {
   busy = true;
   try {
     const snapshot = await call('/console?after=' + after);
-    agents = snapshot.agents; leases = snapshot.leases; aliases = snapshot.aliases || [];
+    agents = snapshot.agents; leases = snapshot.leases; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
     messages = messages.concat(snapshot.messages).slice(-1000);
     render();
     if (snapshot.messages.length) after = snapshot.messages.at(-1).seq;
@@ -63,7 +65,7 @@ function openChannel() {
   if (!channel) {
     el('status').textContent = 'Use owner/repo for the channel.'; return;
   }
-  repository = channel.join('/'); agents = []; leases = []; aliases = [];
+  repository = channel.join('/'); agents = []; leases = []; aliases = []; brokerTime = null;
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
   render(); el('updated').textContent = 'Never';
   try { localStorage.setItem('coor.console.channel', name); } catch { /* Storage can be disabled. */ }
@@ -83,7 +85,7 @@ async function loadChannels() {
       const option = document.createElement('option'); option.value = name; option.textContent = name; el('channel').append(option);
     }
     const other = document.createElement('option'); other.value = ''; other.textContent = 'Other'; el('channel').append(other);
-    const selected = channels.length === 1 ? channels[0] : saved;
+    const selected = saved || (channels.length === 1 ? channels[0] : '');
     el('channel').value = channels.includes(selected) ? selected : '';
     el('other').value = el('channel').value ? '' : selected;
     el('channel').onchange();
