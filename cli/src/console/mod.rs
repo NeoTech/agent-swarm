@@ -5,6 +5,7 @@ use serde_json::Value;
 use std::io::IsTerminal;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
+mod audit;
 mod extras;
 mod model;
 #[cfg(test)]
@@ -15,6 +16,7 @@ use model::{Mode, Model};
 
 enum Request {
     Send(send::SendOptions),
+    Audit(String),
     Stop,
 }
 enum Update {
@@ -22,6 +24,7 @@ enum Update {
     Health(Value),
     HealthFailed(CoorError),
     Sent(Result<(), CoorError>),
+    Audit(Result<audit::Page, CoorError>),
     Failed(CoorError),
 }
 
@@ -92,6 +95,15 @@ fn worker(
                 }
                 next = Instant::now();
             }
+            Ok(Request::Audit(route)) => {
+                // A 401 or 403 here ends only the Audit view; the feed decides if the session ended.
+                let result = client
+                    .get_json(&route)
+                    .and_then(|answer| audit::rows(&answer, &token));
+                if updates.send(Update::Audit(result)).is_err() {
+                    return;
+                }
+            }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
@@ -157,6 +169,7 @@ fn event_loop(
                     )
                 }
                 Update::Sent(result) => model.sent(result),
+                Update::Audit(result) => model.audit.loaded(result),
                 Update::Failed(err) => {
                     if matches!(
                         err,
@@ -170,6 +183,11 @@ fn event_loop(
                     model.status = format!("Feed unavailable: {err}. The view is stale.");
                 }
             }
+        }
+        if let Some(route) = model.audit_due(Instant::now()) {
+            requests
+                .send(Request::Audit(route))
+                .map_err(|_| CoorError::Transport("console session ended; sign in again".into()))?;
         }
         terminal
             .draw(|frame| view::draw(frame, model))

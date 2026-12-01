@@ -113,6 +113,22 @@ fn each_entry_is_one_line_without_the_token_of_the_caller() {
 }
 
 #[test]
+fn a_token_across_the_300_character_cut_leaves_no_part() {
+    let token = Token::new("coor1.0123456789abcdef.secret-part").unwrap();
+    // The token starts at character 290; `one_line` keeps 300 characters.
+    for field in ["who", "target", "why"] {
+        let mut entry = json!({"when": "2026-12-01T10:00:00.000Z", "what": "command"});
+        entry[field] = json!(format!(
+            "{}coor1.0123456789abcdef.secret-part",
+            "x".repeat(290)
+        ));
+        let text = line(&entry, false, &token).unwrap();
+        assert!(!text.contains("coor1."), "{field}: {text}");
+        assert!(text.contains("<token>"), "{field}: {text}");
+    }
+}
+
+#[test]
 fn a_note_says_when_the_broker_left_out_lines() {
     assert_eq!(more_note(&json!({"entries": [], "more": false}), 0), None);
     assert_eq!(more_note(&json!({"entries": []}), 0), None);

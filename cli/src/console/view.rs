@@ -262,6 +262,7 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
                     .map(Line::from)
                     .collect(),
             ),
+            super::audit::PANEL => model.audit_lines(),
             3 => (
                 "Connections".into(),
                 model.data["activity"]
@@ -305,7 +306,7 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
         lines
     };
     let panel = Paragraph::new(lines).block(Block::bordered().title(title));
-    if model.help || model.expanded {
+    if model.help || model.expanded || model.panel == super::audit::PANEL {
         frame.render_widget(panel.wrap(Wrap { trim: false }), columns[1]);
     } else {
         frame.render_widget(panel, columns[1]);
