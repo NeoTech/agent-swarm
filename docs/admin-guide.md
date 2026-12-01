@@ -267,7 +267,14 @@ the folder of the team administrator.
 coor admin audit --home ~/.coor/team-admin
 coor admin audit --since 7d --op token_revoke --home ~/.coor/team-admin
 coor admin audit --agent build-agent --json --home ~/.coor/team-admin
+coor admin audit --limit 5000 --home ~/.coor/team-admin
 ```
+
+One answer has at most 1,000 lines, the newest first. `--limit` sets a
+different number from 1 to 5,000. The broker also stops an answer at 4 MiB.
+When more lines match, a note on stderr says so: use `--since`, `--agent`
+or `--op` to read the older lines. A settings folder with only the broker
+admin secret gets an error that names the roles that can read the lines.
 
 Each line has the time, the operation, the actor, the target and the reason.
 The channel keeps the lines for 30 days. `coor token list` shows why a token

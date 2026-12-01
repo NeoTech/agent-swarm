@@ -37,7 +37,8 @@ EXISTS` makes the new table; no row moves, so no migration is needed. Old
 6. **End reason of a token.** `coor token list` rows get `ended`
    (`expired` or `revoked by <actor>`) and `revoke_reason`, read from the
    audit history. The token table does not store the reason, as before.
-7. **CLI.** `coor admin audit [--since] [--agent] [--op] [--json]` with the
+7. **CLI.** `coor admin audit [--since] [--agent] [--op] [--json]` (and
+   `--limit`, `164-audit-followups.md`) with the
    channel token of the settings folder (never the admin secret).
    Tab-separated text by default, JSON lines with `--json`.
 
