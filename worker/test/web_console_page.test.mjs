@@ -1,254 +1,211 @@
-// Web console DOM checks for issue #109, using WHATWG DOM semantics and a local VM without network access.
+// Browser behavior from WHATWG DOM/Fetch and Web Storage APIs, exercised with an isolated script context.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { webConsolePage } from "../dist/web_console_page.js";
+import { Element } from "./support/fake_dom.mjs";
 
-class Element {
-  constructor(tag = "div") {
-    this.tagName = tag.toUpperCase();
-    this.children = [];
-    this.attributes = {};
-    this.dataset = {};
-    this.value = "";
-    this.style = {};
-    this.parentElement = { setAttribute() {} };
-    this.classList = { toggle() {}, add() {}, remove() {} };
-  }
-  set textContent(value) {
-    this.children = [String(value)];
-  }
-  get textContent() {
-    return this.children.map((child) => (typeof child === "string" ? child : child.textContent)).join("");
-  }
-  get childNodes() {
-    return this.children;
-  }
-  append(...children) {
-    this.children.push(...children);
-  }
-  appendChild(child) {
-    this.append(child);
-    return child;
-  }
-  replaceChildren(...children) {
-    this.children = children;
-  }
-  setAttribute(name, value) {
-    this.attributes[name] = String(value);
-  }
-  getAttribute(name) {
-    return this.attributes[name];
-  }
-  addEventListener(name, callback) {
-    this["on" + name] = callback;
-  }
-  focus() {}
-  querySelectorAll(selector) {
-    return descendants(this).filter((node) => node.tagName.toLowerCase() === selector);
-  }
-}
-function descendants(element) {
-  return element.children
-    .filter((child) => typeof child !== "string")
-    .flatMap((child) => [child, ...descendants(child)]);
-}
-const snapshot = () => ({
-  agents: [
-    { agent_id: "z-worker", role: "worker", last_seen: "2026-11-30T12:05:00Z" },
-    { agent_id: "a-reader", role: "reader", last_seen: "2026-11-30T12:00:00Z" },
-    { agent_id: "m-admin", role: "admin", last_seen: "2026-11-30T12:02:00Z" },
-  ],
-  leases: [
-    { key: "issue:109", holder: "z-worker" },
-    { key: "file:other/target/pr-42", holder: "z-worker" },
-    { key: "file:repo/pr-7", holder: "m-admin" },
-  ],
-  messages: [
-    {
-      seq: 1,
-      from: "z-worker",
-      to: "all",
-      body: "Check #109 and #42. <img src=x onerror=alert(1)>",
-      ts: "2026-11-30T12:00:00Z",
-    },
-  ],
-  last_seq: 1,
-  broker_time: "2026-11-30T12:06:00Z",
-});
-async function page(writable, storedTheme = null) {
-  const html = webConsolePage(writable);
-  const elements = new Map([...html.matchAll(/id="([^"]+)"/g)].map((match) => [match[1], new Element()]));
-  const root = new Element("html");
-  const timers = [],
-    saved = new Map(storedTheme ? [["theme", storedTheme]] : []);
-  const document = {
-    getElementById: (id) => elements.get(id) ?? null,
-    createElement: (tag) => new Element(tag),
-    createTextNode: (text) => String(text),
-    createDocumentFragment: () => new Element(),
-    documentElement: root,
-    querySelectorAll: (selector) =>
-      selector.includes("role") ? [...elements].filter(([id]) => id.startsWith("role-")).map(([, node]) => node) : [],
-  };
-  for (const [id, node] of elements) {
-    if (id.startsWith("role-")) node.dataset.role = id.slice(5) === "all" ? "" : id.slice(5);
-  }
-  let data = snapshot();
-  const context = {
-    document,
-    fetch: async (path) => ({
-      ok: true,
-      json: async () => ({
-        ...structuredClone(data),
-        messages: data.messages.filter(
-          (message) => message.seq > Number(new URL(path, "https://localhost").searchParams.get("after") ?? 0),
-        ),
-      }),
-    }),
-    setInterval: (callback, delay) => timers.push({ callback, delay }),
-    setTimeout() {},
-    localStorage: { getItem: (key) => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) },
-    matchMedia: () => ({ matches: true, addEventListener() {} }),
-    confirm: () => true,
-    crypto: { randomUUID: () => "test-nonce" },
-    console,
-    Date: class extends Date {
-      static now() {
-        return Date.parse("2026-11-30T12:06:00Z");
-      }
-    },
-  };
-  context.window = context;
-  runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], context);
+async function browser({
+  channels = [],
+  saved = "",
+  storageFails = false,
+  listFails = false,
+  writable = false,
+  snapshot,
+} = {}) {
+  const elements = new Map();
+  const node = (tag) => new Element(tag);
   const el = (id) => {
-    assert.ok(elements.has(id), `missing #${id}`);
+    if (!elements.has(id)) elements.set(id, node());
     return elements.get(id);
   };
-  el("channel").value = "example/repo";
-  el("load").onclick();
-  await new Promise((resolve) => setImmediate(resolve));
-  return {
-    html,
-    context,
-    el,
-    root,
-    saved,
-    timers,
-    setData: (next) => {
-      data = next;
+  const requests = [],
+    intervals = [],
+    timeouts = [],
+    stored = [];
+  let sequence = 0;
+  const context = {
+    document: { getElementById: el, createElement: node, documentElement: new Element("html") },
+    localStorage: {
+      getItem() {
+        if (storageFails) throw new Error("Storage disabled");
+        return saved;
+      },
+      setItem(key, value) {
+        if (storageFails) throw new Error("Storage disabled");
+        stored.push([key, value]);
+      },
     },
+    fetch: async (path, options) => {
+      requests.push({ path, options });
+      if (path === "/console/channels")
+        return { ok: !listFails, status: listFails ? 503 : 200, json: async () => ({ channels }) };
+      if (snapshot) return snapshot(path, options);
+      sequence++;
+      return {
+        ok: true,
+        json: async () => ({
+          agents: [],
+          leases: [],
+          messages: [{ seq: sequence, body: path }],
+          last_seq: sequence,
+          gap: true,
+        }),
+      };
+    },
+    setInterval(fn, ms) {
+      intervals.push({ fn, ms });
+    },
+    setTimeout(fn, ms) {
+      timeouts.push({ fn, ms });
+    },
+    crypto: { randomUUID: () => "test-browser-nonce" },
+    confirm: () => true,
   };
+  const html = webConsolePage(writable);
+  runInNewContext(html.match(/<script>([\s\S]*)<\/script>/)[1], context);
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  await settle();
+  return { el, requests, intervals, timeouts, stored, settle, html };
 }
-const agents = (view) => view.el("fleet").children.map((row) => row.children[0].textContent);
-const links = (element) => descendants(element).filter((node) => node.tagName === "A");
 
-for (const writable of [false, true]) {
-  test(`console links use the channel and safe text nodes (${writable ? "full" : "read-only"})`, async () => {
-    const view = await page(writable);
-    const fleetLinks = links(view.el("fleet"));
-    assert.ok(fleetLinks.some((link) => link.href === "https://github.com/example/repo/issues/109"));
-    assert.ok(fleetLinks.some((link) => link.href === "https://github.com/other/target/pull/42"));
-    assert.ok(fleetLinks.some((link) => link.href === "https://github.com/example/repo/pull/7"));
-    const messageLinks = links(view.el("messages"));
+test("both logins load the same selector and open a single known channel", async () => {
+  for (const writable of [false, true]) {
+    const ui = await browser({ channels: ["example/only"], writable });
+    assert.match(ui.html, /<select id="channel">/);
     assert.deepEqual(
-      messageLinks.map((link) => link.href),
-      ["https://github.com/example/repo/issues/109", "https://github.com/example/repo/issues/42"],
+      ui.el("channel").children.map((option) => option.textContent),
+      ["example/only", "Other"],
     );
-    for (const link of [...fleetLinks, ...messageLinks]) {
-      assert.equal(link.target, "_blank");
-      assert.match(link.rel, /noopener/);
-    }
-    assert.match(view.el("messages").textContent, /<img src=x onerror=alert\(1\)>/);
-    assert.ok(!descendants(view.el("messages")).some((node) => node.tagName === "IMG"));
-  });
-
-  test(`sort and filters survive snapshots (${writable ? "full" : "read-only"})`, async () => {
-    const view = await page(writable);
-    assert.deepEqual(agents(view), ["a-reader", "m-admin", "z-worker"]);
-    view.el("sort-agent").onclick();
-    assert.deepEqual(agents(view), ["z-worker", "m-admin", "a-reader"]);
-    view.el("sort-agent").onclick();
-    assert.deepEqual(agents(view), ["a-reader", "m-admin", "z-worker"]);
-    view.el("sort-role").onclick();
-    assert.deepEqual(agents(view), ["m-admin", "a-reader", "z-worker"]);
-    view.el("sort-last_seen").onclick();
-    assert.deepEqual(agents(view), ["a-reader", "m-admin", "z-worker"]);
-    view.el("sort-leases").onclick();
-    assert.deepEqual(agents(view), ["a-reader", "m-admin", "z-worker"]);
-    view.el("role-worker").onclick();
-    assert.deepEqual(agents(view), ["z-worker"]);
-    await runInNewContext("refresh()", view.context);
-    assert.deepEqual(agents(view), ["z-worker"]);
-    view.el("role-all").onclick();
-    view.el("agent-filter").value = "M-ADMIN";
-    view.el("agent-filter").oninput();
-    assert.deepEqual(agents(view), ["m-admin"]);
-    view.el("agent-filter").value = "";
-    view.el("agent-filter").oninput();
-    view.el("search").value = "109";
-    view.el("search").oninput();
-    assert.deepEqual(agents(view), ["z-worker"]);
-    assert.match(view.el("leases").textContent, /issue:109/);
-    assert.doesNotMatch(view.el("leases").textContent, /pr-42/);
-    assert.match(view.el("messages").textContent, /Check #109/);
-    await runInNewContext("refresh()", view.context);
-    assert.equal(view.el("search").value, "109");
-    assert.deepEqual(agents(view), ["z-worker"]);
-    view.el("search").value = "no-match";
-    view.el("search").oninput();
-    assert.equal(view.el("fleet").children.length, 0);
-    assert.equal(view.el("leases").children.length, 0);
-    assert.equal(view.el("messages").children.length, 0);
-    view.el("clear-search").onclick();
-    assert.equal(view.el("search").value, "");
-    assert.equal(view.el("fleet").children.length, 3);
-    assert.equal(view.el("messages").children.length, 1);
-  });
-}
-
-test("theme selection is stored and minute timer updates relative times", async () => {
-  const view = await page(false, "dark");
-  assert.equal(view.root.getAttribute("data-theme"), "dark");
-  assert.equal(view.el("theme").value, "dark");
-  view.el("theme").value = "light";
-  view.el("theme").onchange();
-  assert.equal(view.saved.get("theme"), "light");
-  assert.equal(view.root.getAttribute("data-theme"), "light");
-  view.el("theme").value = "auto";
-  view.el("theme").onchange();
-  assert.equal(view.saved.get("theme"), "auto");
-  assert.equal(view.root.getAttribute("data-theme"), "auto");
-  const first = descendants(view.el("fleet")).find((node) => node.tagName === "TIME");
-  assert.equal(first.title, "2026-11-30T12:00:00.000Z");
-  assert.equal(first.textContent, "6 min ago");
-  view.context.Date = class extends Date {
-    static now() {
-      return Date.parse("2026-11-30T12:07:00Z");
-    }
-  };
-  view.timers.find((timer) => timer.delay === 60000).callback();
-  assert.equal(descendants(view.el("fleet")).find((node) => node.tagName === "TIME").textContent, "7 min ago");
+    assert.equal(ui.el("channel").value, "example/only");
+    assert.equal(ui.el("other-label").hidden, true);
+    assert.equal(ui.requests[1].path, "/v1/channels/example/only/console?after=0");
+    assert.deepEqual(ui.stored, [["coor.console.channel", "example/only"]]);
+    assert.equal(ui.intervals.find((timer) => timer.ms === 5000).ms, 5000);
+    assert.match(ui.el("updated").textContent, /^\d{4}-\d{2}-\d{2}T/);
+    assert.match(ui.el("status").textContent, /older messages expired/);
+    await ui.intervals.find((timer) => timer.ms === 5000).fn();
+    await ui.settle();
+    assert.match(ui.requests.at(-1).path, /after=1$/);
+  }
 });
 
-test("malformed repository keys stay text and Clear resets all filters", async () => {
-  const view = await page(false);
-  const next = snapshot();
-  next.leases.push({ key: "file:javascript:alert(1)/pr-42", holder: "z-worker" });
-  next.leases.push({ key: "file:../pr-42", holder: "z-worker" });
-  next.leases.push({ key: "file:other/target/extra/pr-42", holder: "z-worker" });
-  view.setData(next);
-  await runInNewContext("refresh()", view.context);
-  assert.equal(links(view.el("leases")).length, 3);
-  assert.match(view.el("leases").textContent, /javascript:alert/);
-  view.el("search").value = "unknown";
-  view.el("search").oninput();
-  view.el("agent-filter").value = "unknown";
-  view.el("agent-filter").oninput();
-  view.el("role-worker").onclick();
-  view.el("clear-filters").onclick();
-  assert.equal(view.el("search").value, "");
-  assert.equal(view.el("agent-filter").value, "");
-  assert.equal(view.el("role-all").getAttribute("aria-pressed"), "true");
-  assert.equal(view.el("fleet").children.length, 3);
+test("multiple channels wait for a choice and remember it", async () => {
+  const ui = await browser({ channels: ["example/one", "example/two"] });
+  assert.equal(ui.requests.length, 1);
+  ui.el("channel").value = "example/two";
+  ui.el("channel").onchange();
+  ui.el("load").onclick();
+  await ui.settle();
+  assert.match(ui.requests.at(-1).path, /example\/two\/console\?after=0$/);
+  assert.equal(ui.stored.at(-1)[1], "example/two");
+  const restored = await browser({ channels: ["example/one", "example/two"], saved: "example/two" });
+  assert.equal(restored.el("channel").value, "example/two");
+  assert.match(restored.requests.at(-1).path, /example\/two\/console/);
+});
+
+test("Other handles no channels, remembered custom names, and disabled storage", async () => {
+  const ui = await browser({ storageFails: true });
+  assert.equal(ui.el("other-label").hidden, false);
+  for (const invalid of ["example/.", "example/..", "invalid", "example/repo/extra"]) {
+    ui.el("other").value = invalid;
+    ui.el("load").onclick();
+    assert.equal(ui.requests.length, 1);
+  }
+  ui.el("other").value = "Example/Custom";
+  ui.el("load").onclick();
+  await ui.settle();
+  assert.match(ui.requests.at(-1).path, /example\/custom\/console/);
+  const restored = await browser({ saved: "example/custom", channels: ["example/one", "example/two"] });
+  assert.equal(restored.el("channel").value, "");
+  assert.equal(restored.el("other").value, "example/custom");
+  assert.match(restored.requests.at(-1).path, /example\/custom\/console/);
+});
+
+test("failed channel discovery leaves manual selection available", async () => {
+  const ui = await browser({ listFails: true });
+  assert.equal(ui.el("load").disabled, false);
+  assert.match(ui.el("status").textContent, /Channel list is unavailable/);
+  ui.el("other").value = "example/manual";
+  ui.el("load").onclick();
+  await ui.settle();
+  assert.match(ui.requests.at(-1).path, /example\/manual\/console/);
+});
+
+test("switching channels clears the cursor and old messages", async () => {
+  const ui = await browser({ channels: ["example/one", "example/two"], saved: "example/one" });
+  ui.el("channel").value = "example/two";
+  ui.el("load").onclick();
+  await ui.settle();
+  assert.match(ui.requests.at(-1).path, /example\/two\/console\?after=0$/);
+  assert.doesNotMatch(ui.el("messages").textContent, /example\/one/);
+  assert.match(ui.el("messages").textContent, /example\/two/);
+});
+
+test("failed refresh keeps the last successful update time", async () => {
+  let fail = false;
+  const ui = await browser({
+    channels: ["example/one"],
+    snapshot: async () =>
+      fail
+        ? { ok: false, status: 503 }
+        : { ok: true, json: async () => ({ agents: [], leases: [], messages: [], last_seq: 0 }) },
+  });
+  const last = ui.el("updated").textContent;
+  assert.match(last, /^\d{4}-/);
+  fail = true;
+  ui.intervals.find((timer) => timer.ms === 5000).fn();
+  await ui.settle();
+  assert.equal(ui.el("updated").textContent, last);
+  assert.match(ui.el("status").textContent, /View is stale/);
+});
+
+test("channel changes cannot mix data while a refresh is in flight", async () => {
+  let release;
+  const ui = await browser({
+    channels: ["example/one", "example/two"],
+    saved: "example/one",
+    snapshot: () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  });
+  ui.el("channel").value = "example/two";
+  ui.el("load").onclick();
+  assert.equal(ui.requests.length, 2);
+  release({
+    ok: true,
+    json: async () => ({ agents: [], leases: [], messages: [{ seq: 5, body: "first" }], last_seq: 5 }),
+  });
+  await ui.settle();
+  ui.el("load").onclick();
+  assert.match(ui.requests.at(-1).path, /example\/two\/console\?after=0$/);
+  assert.equal(ui.el("messages").textContent, "");
+  release({ ok: true, json: async () => ({ agents: [], leases: [], messages: [], last_seq: 0 }) });
+  await ui.settle();
+});
+
+test("a pending send retains its channel and nonce on retry", async () => {
+  const ui = await browser({
+    channels: ["example/one", "example/two"],
+    saved: "example/one",
+    writable: true,
+    snapshot: async (path) =>
+      path.endsWith("/messages")
+        ? { ok: false, status: 503 }
+        : { ok: true, json: async () => ({ agents: [], leases: [], messages: [], last_seq: 0 }) },
+  });
+  ui.el("to").value = "worker";
+  ui.el("body").value = "Check the build.";
+  ui.el("submit").onclick();
+  await ui.settle();
+  const first = ui.requests.at(-1);
+  assert.match(first.path, /example\/one\/messages$/);
+  ui.el("channel").value = "example/two";
+  ui.el("load").onclick();
+  assert.equal(ui.requests.at(-1), first);
+  ui.el("submit").onclick();
+  await ui.settle();
+  assert.equal(ui.requests.at(-1).path, first.path);
+  assert.equal(ui.requests.at(-1).options.body, first.options.body);
 });

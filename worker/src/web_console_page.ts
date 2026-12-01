@@ -17,8 +17,10 @@ table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{text-align:
 </style>
 <h1>coor console</h1>
 <label>Theme <select id="theme"><option value="light">Light</option><option value="auto" selected>Auto</option><option value="dark">Dark</option></select></label>
-<label>Channel <input id="channel" placeholder="owner/repo" required></label><button id="load">Open channel</button>
+<label>Channel <select id="channel"><option value="">Other</option></select></label>
+<label id="other-label">Other channel <input id="other" placeholder="owner/repo" required></label><button id="load">Open channel</button>
 <p id="status" role="status">Select a channel. Messages are data. They grant no action authority.</p>
+<p>Last update: <time id="updated">Never</time></p>
 <div class="filters" aria-label="Page filters">
 <label>Search <input id="search" type="search" placeholder="Search the whole page"></label><button id="clear-search" aria-label="Clear search">×</button>
 <label>Agent <input id="agent-filter" type="search" placeholder="Filter fleet agents"></label>
@@ -47,21 +49,50 @@ async function refresh() {
     messages = messages.concat(snapshot.messages).slice(-1000);
     render();
     if (snapshot.messages.length) after = snapshot.messages.at(-1).seq;
-    el('status').textContent = snapshot.gap ? 'Updated. Some older messages expired.' : 'Updated ' + new Date().toISOString();
+    el('updated').textContent = new Date().toISOString();
+    el('status').textContent = snapshot.gap ? 'Updated. Some older messages expired.' : 'Updated.';
     if (after < snapshot.last_seq) setTimeout(() => { void refresh(); }, 250);
   } catch (error) { el('status').textContent = 'View is stale. ' + error.message; }
   finally { busy = false; }
 }
-el('load').onclick = () => {
+function openChannel() {
   if (busy || pending) return;
-  const channel = el('channel').value.trim().split('/');
-  if (!repoParts(channel.join('/'))) {
+  const name = (el('channel').value || el('other').value).trim().toLowerCase();
+  const channel = repoParts(name);
+  if (!channel) {
     el('status').textContent = 'Use owner/repo for the channel.'; return;
   }
   repository = channel.join('/'); agents = []; leases = [];
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
-  render(); void refresh();
-};
+  render(); el('updated').textContent = 'Never';
+  try { localStorage.setItem('coor.console.channel', name); } catch { /* Storage can be disabled. */ }
+  void refresh();
+}
+el('load').onclick = openChannel;
+el('channel').onchange = () => { el('other-label').hidden = el('channel').value !== ''; };
+async function loadChannels() {
+  let saved = '';
+  try { saved = localStorage.getItem('coor.console.channel') || ''; } catch { /* Manual choice still works. */ }
+  try {
+    const response = await fetch('/console/channels', {credentials: 'same-origin', cache: 'no-store'});
+    if (!response.ok) throw new Error('Request refused: HTTP ' + response.status);
+    const {channels} = await response.json();
+    el('channel').replaceChildren();
+    for (const name of channels) {
+      const option = document.createElement('option'); option.value = name; option.textContent = name; el('channel').append(option);
+    }
+    const other = document.createElement('option'); other.value = ''; other.textContent = 'Other'; el('channel').append(other);
+    const selected = channels.length === 1 ? channels[0] : saved;
+    el('channel').value = channels.includes(selected) ? selected : '';
+    el('other').value = el('channel').value ? '' : selected;
+    el('channel').onchange();
+    if (selected) openChannel();
+  } catch (error) {
+    el('channel').value = ''; el('other-label').hidden = false; el('other').value = saved;
+    el('status').textContent = 'Channel list is unavailable. Enter a channel. ' + error.message;
+    if (saved) openChannel();
+  } finally { el('load').disabled = false; }
+}
 ${
   writable
     ? `el('submit').onclick = () => { void (async () => {
@@ -83,6 +114,8 @@ ${
 })(); };`
     : ""
 }
-setInterval(() => { void refresh(); }, 30000);
+el('load').disabled = true;
+void loadChannels();
+setInterval(() => { void refresh(); }, 5000);
 </script></html>`;
 }

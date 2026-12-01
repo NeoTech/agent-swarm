@@ -5,6 +5,7 @@ import { readJsonText } from "./body.js";
 import { httpMetricsStub, metricsAlias, recordHttp } from "./http_metrics.js";
 import { operationsRoute } from "./operations.js";
 import { health, publicHealth } from "./health.js";
+import { rememberChannel, webChannels } from "./channel_directory.js";
 import { parseChannel } from "./channel.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { parseHeartbeatBody, parseKeyPath, parseReleaseQuery, parseTakeBody } from "./lease_rules.js";
@@ -144,6 +145,7 @@ async function next(
 async function route(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/console") return webPage(request, env);
+  if (url.pathname === "/console/channels") return webChannels(request, env);
   if (url.pathname === "/metrics") {
     const alias = metricsAlias(request);
     return alias === null
@@ -281,6 +283,11 @@ export default {
       // request data.
       console.error("coor: request failed:", error instanceof Error ? error.name : "unknown error");
       response = errorResponse(500, "internal", "the broker could not complete the request");
+    }
+    try {
+      await rememberChannel(request, response, env);
+    } catch {
+      console.error("coor: channel directory write failed");
     }
     try {
       await recordHttp(request, response.status, env);
