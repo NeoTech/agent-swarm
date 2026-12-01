@@ -1,5 +1,6 @@
 // coor broker Worker entry: validates each request at the edge, then routes /v1/channels/<owner>/<repo>/... to one Durable Object for each channel; Cloudflare Workers and Durable Objects docs, NeoTech/agent-swarm#11 (Research 2/7).
 
+import { userAgentVersion } from "./client_versions.js";
 import { aliasRoute } from "./alias_routes.js";
 import { type AuthEnv, containsAdminSecret, readCredential } from "./auth.js";
 import { readJsonText } from "./body.js";
@@ -29,6 +30,7 @@ export interface Env extends AuthEnv, LoginEnv, WebConsoleEnv {
   CHANNEL: DurableObjectNamespace;
   /** The time of the install, set by `coor install` (docs/install.md). It is not a secret. */
   COOR_DEPLOYED_AT?: string;
+  COOR_LATEST_RELEASE?: string;
 }
 
 const CHANNEL_PREFIX = "/v1/channels/";
@@ -190,7 +192,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
       ? await readCredential(request, env, url.hostname, resource === "tokens" || resource === "aliases" || loginConfig)
       : { ok: true as const, value: web };
   if (!caller.ok) return refusalResponse(caller.refusal);
-  const credential = caller.value;
+  const credential = { ...caller.value, client_version: userAgentVersion(request.headers.get("User-Agent")) };
   if (credential.kind === "web" && !credential.writable && request.method === "POST")
     return errorResponse(403, "forbidden", "read-only web console cannot send");
   if ((resource === "console" || resource === "inbox") && parts.length === 3)

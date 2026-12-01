@@ -1,4 +1,5 @@
 // Console snapshots and inbox receipts from Cloudflare Durable Objects SQLite docs; protocol in docs/console.md.
+import { ClientVersions } from "./client_versions.js";
 import { Aliases } from "./aliases.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import type { Metrics } from "./metrics.js";
@@ -10,12 +11,14 @@ import { socketState } from "./commands.js";
 const isGroupName = (value: string): boolean => /^[a-z][a-z0-9-]{0,31}$/.test(value);
 
 export class ConsoleDesk {
+  readonly versions: ClientVersions;
   private readonly aliases: Aliases;
   constructor(
     private readonly storage: LogStorage,
     private readonly log: MessageLog,
   ) {
     this.aliases = new Aliases(storage);
+    this.versions = new ClientVersions(storage);
     storage.sql.exec("CREATE INDEX IF NOT EXISTS messages_recipient ON messages (recipient, seq)");
     storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS console_broadcast_rate (id INTEGER PRIMARY KEY, minute INTEGER NOT NULL, count INTEGER NOT NULL)",
@@ -34,6 +37,10 @@ export class ConsoleDesk {
   purge(now: number): void {
     this.storage.sql.exec("DELETE FROM console_agents WHERE seen < ?", now - RETENTION_MS);
     this.storage.sql.exec("DELETE FROM console_activity WHERE ts < ?", now - RETENTION_MS);
+    this.storage.sql.exec(
+      "DELETE FROM client_versions WHERE agent NOT IN (SELECT agent FROM console_agents) AND agent NOT IN (SELECT agent FROM tokens WHERE expires_ms > ? AND revoked_ms IS NULL)",
+      now,
+    );
     this.storage.sql.exec(
       "DELETE FROM inbox_receipts WHERE agent NOT IN (SELECT agent FROM console_agents) AND agent NOT IN (SELECT agent FROM tokens WHERE expires_ms > ? AND revoked_ms IS NULL)",
       now,
@@ -222,6 +229,7 @@ export class ConsoleDesk {
         }
         return {
           agent_id: agent,
+          client_version: this.versions.get(agent),
           groups: receipt.groups,
           ...this.aliases.fields(agent),
           role: row["role"],
