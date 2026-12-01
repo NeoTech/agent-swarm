@@ -128,6 +128,7 @@ function loadView() {
   } catch { /* Invalid or disabled storage leaves the default view. */ }
 }
 function render() {
+  if (typeof renderInbox === 'function') renderInbox();
   void loadLeaseMetadata();
   const query = el('search').value.trim().toLowerCase(), agentQuery = el('agent-filter').value.trim().toLowerCase();
   const shown = agent => role === 'all' ? el('services').checked || !services.includes(agent.role) : agent.role === role;
@@ -197,7 +198,8 @@ function render() {
       summary.append(text('p', 'Warning: the stored sender is not a valid agent id.'));
     }
     summary.append(meta, body);
-    card.append(summary, text('pre', JSON.stringify(message, null, 2))); return card;
+    const receipt = text('p', typeof receiptText === 'function' ? receiptText(message) : ''); receipt.className = 'muted';
+    card.append(summary, receipt, text('pre', JSON.stringify(message, null, 2))); return card;
   }
   for (const thread of threads) {
     const card = messageCard(thread[0]);

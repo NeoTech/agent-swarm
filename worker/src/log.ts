@@ -31,6 +31,7 @@ export interface AppendInput {
   legacySender?: string;
   /** Only the broker writes a `lease` or an `event` message. The default is `msg`. */
   operator?: { github_id: number; login: string };
+  human?: boolean;
   kind?: MessageKind;
   command?: Envelope["command"];
   reply_to?: number;
@@ -120,8 +121,8 @@ export class MessageLog {
     if (typeof nonce === "string") message.nonce = nonce;
     // The broker wrote `extra` itself: the lease object as JSON, or the event name.
     if (kind === "lease") message.lease = JSON.parse(stringOf(row, "extra")) as LeaseInfo;
-    if ((kind === "msg" || kind === "command") && typeof row["extra"] === "string") {
-      const details = JSON.parse(row["extra"]) as Pick<Envelope, "operator" | "command" | "reply_to"> & {
+    if ((kind === "msg" || kind === "command" || kind === "ack") && typeof row["extra"] === "string") {
+      const details = JSON.parse(row["extra"]) as Pick<Envelope, "operator" | "command" | "human" | "reply_to"> & {
         github_id?: number;
       };
       if (details.github_id !== undefined) message.operator = details as NonNullable<Envelope["operator"]>;
@@ -207,10 +208,11 @@ export class MessageLog {
       const ts = Math.max(now, this.metaNum("last_ts"));
       const kind = input.kind ?? "msg";
       let extra: string | null = input.operator === undefined ? null : JSON.stringify(input.operator);
-      if (kind === "command" || input.reply_to !== undefined) {
+      if (kind === "command" || input.human !== undefined || input.reply_to !== undefined) {
         extra = JSON.stringify({
           ...(input.operator ? { operator: input.operator } : {}),
           ...(input.command ? { command: input.command } : {}),
+          ...(input.human !== undefined ? { human: input.human } : {}),
           ...(input.reply_to !== undefined ? { reply_to: input.reply_to } : {}),
         });
       }
@@ -250,6 +252,8 @@ export class MessageLog {
         body: input.body,
       };
       if (input.operator !== undefined) message.operator = input.operator;
+      if (input.human !== undefined) message.human = input.human;
+      if (input.reply_to !== undefined) message.reply_to = input.reply_to;
       if (input.nonce !== null) message.nonce = input.nonce;
       if (kind === "lease" && input.lease !== undefined) message.lease = input.lease;
       if (kind === "event" && input.event !== undefined) message.event = input.event;

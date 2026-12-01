@@ -126,7 +126,7 @@ On Unix, run `chmod 600 ~/.coor/credentials`. On Windows, use
 
 ```bash
 coor send --to group:worker "main is green"   # exit 0 = the broker stored it
-coor monitor                                   # one JSON line for each message
+coor monitor                                   # JSON messages; ack <seq> by <name> for Seen
 coor monitor --once                            # exit after the first new message
 coor monitor --channel example/one --channel example/two
 ```

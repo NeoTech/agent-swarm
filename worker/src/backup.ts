@@ -101,17 +101,18 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
       nonces.add(key);
     }
     const kind = row["kind"];
-    if (kind === "msg" || kind === "command") {
+    if (kind === "msg" || kind === "command" || kind === "ack") {
       if (nonce === null) return bad();
       const details = row["extra"] === null ? {} : object(JSON.parse(text(row["extra"])) as unknown);
       const legacy = Object.hasOwn(details, "github_id");
+      if (kind === "ack" && (legacy || details["reply_to"] === undefined)) return bad();
       const operator = legacy ? details : details["operator"];
       if (operator !== undefined) {
         const checked = object(operator);
         exact(checked, ["github_id", "login"]);
         if (whole(checked["github_id"]) === 0 || !githubLogin(checked["login"])) return bad();
       }
-      if (!legacy && Object.keys(details).some((key) => !["operator", "command", "reply_to"].includes(key)))
+      if (!legacy && Object.keys(details).some((key) => !["operator", "command", "human", "reply_to"].includes(key)))
         return bad();
       const checked = parseSendBody(
         JSON.stringify({
@@ -120,6 +121,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
           nonce,
           kind,
           ...(!legacy && details["command"] !== undefined ? { command: details["command"] } : {}),
+          ...(!legacy && details["human"] !== undefined ? { human: details["human"] } : {}),
           ...(!legacy && details["reply_to"] !== undefined ? { reply_to: details["reply_to"] } : {}),
         }),
       );

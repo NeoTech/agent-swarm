@@ -305,7 +305,9 @@ impl Session<'_> {
         match message::parse_envelope(value, &self.settings.channel) {
             Ok(envelope) => {
                 if self.reader.wants(&envelope) {
-                    writeln!(self.out, "{}", envelope.line)
+                    writeln!(self.out, "{}", if value["kind"] == "ack" {
+                        format!("ack {} by {}", value["reply_to"], envelope.from)
+                    } else { envelope.line })
                         .and_then(|()| self.out.flush())
                         .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))?;
                     printed = true;

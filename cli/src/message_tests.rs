@@ -327,6 +327,48 @@ fn accepts_web_console_senders_without_permitting_them_as_agent_addresses() {
 }
 
 #[test]
+fn accepts_acknowledgements_and_preserves_the_original_target() {
+    let mut value = good();
+    value["kind"] = json!("ack");
+    value["reply_to"] = json!(12);
+    value["body"] = json!("");
+    value["from"] = json!("web-console:operator");
+    let envelope = parse_envelope(&value, &channel()).unwrap();
+    assert_eq!(envelope.seq, 42);
+    assert_eq!(envelope.from, "web-console:operator");
+    assert_eq!(
+        serde_json::from_str::<Value>(&envelope.line).unwrap(),
+        value
+    );
+}
+
+#[test]
+fn acknowledgements_require_a_valid_target_sequence() {
+    for reply in [
+        Value::Null,
+        json!(0),
+        json!(-1),
+        json!(1.5),
+        json!("12"),
+        json!(MAX_SEQ + 1),
+    ] {
+        let mut value = good();
+        value["kind"] = json!("ack");
+        value["reply_to"] = reply;
+        assert!(matches!(
+            parse_envelope(&value, &channel()),
+            Err(Refusal::Malformed(_))
+        ));
+    }
+    let mut value = good();
+    value["kind"] = json!("ack");
+    assert!(matches!(
+        parse_envelope(&value, &channel()),
+        Err(Refusal::Malformed(_))
+    ));
+}
+
+#[test]
 fn monitor_preserves_commands_and_reply_threads() {
     let mut command = good();
     command["kind"] = json!("command");

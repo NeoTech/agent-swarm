@@ -1,0 +1,120 @@
+// Person-message alerts and explicit receipts using WHATWG DOM, Web Storage and Notifications APIs; issue #131.
+export const webConsoleInboxPanel = `
+<div style="position:absolute;right:16px;top:20px"><button id="bell" aria-expanded="false" aria-controls="inbox">🔔 0</button></div>
+<section id="inbox" hidden aria-label="Person messages"><h2>Person messages</h2>
+<p>Seen ✓ confirms that you saw a message. Opening a message does not send a confirmation.</p>
+<button id="notifications">Enable browser notifications</button><div id="inbox-messages"></div></section>
+<div id="toasts" aria-live="polite"></div>`;
+
+export const webConsoleInbox = String.raw`
+let viewer = '';
+let inboxScope = '', readMessages = new Set(), announced = new Set(), dismissed = new Set();
+const receiptRequests = new Map(), replyDrafts = new Map();
+let notificationsEnabled = false;
+const personMessage = message => message.kind === 'msg' && (message.human === true || message.operator || /^web-console[:.-]/.test(message.from));
+// A stored message can still have the legacy colon sender of the same console user (#130).
+const isViewer = id => viewer !== '' && (id === viewer || id === viewer.replace(/^web-console-/, 'web-console:'));
+function inboxKey() { return 'coor.console.unread.' + repository + '.' + viewer; }
+function saveRead() {
+  try { localStorage.setItem(inboxKey(), JSON.stringify([...readMessages].slice(-2000))); } catch { /* The current session still works. */ }
+}
+function showMessage(message, scope = inboxScope) {
+  if (scope !== inboxScope) { el('status').textContent = 'This notification is from a different channel. Open its channel to read it.'; return; }
+  readMessages.add(message.seq); dismissed.add(message.seq); saveRead();
+  el('search').value = ''; render();
+  // A reply card is nested in its thread card: open each card on the path.
+  const path = parent => {
+    for (const node of Array.from(parent.children || [])) {
+      if (typeof node === 'string') continue;
+      if (node.dataset?.seq === String(message.seq)) return [node];
+      const inner = path(node);
+      if (inner.length) return [node, ...inner];
+    }
+    return [];
+  };
+  const cards = path(el('messages'));
+  for (const node of cards) if (node.tagName === 'DETAILS') node.open = true;
+  cards.at(-1)?.scrollIntoView?.({block: 'center'});
+}
+function receiptText(message) {
+  const acks = messages.filter(item => item.kind === 'ack' && item.reply_to === message.seq);
+  if (acks.length) return acks.map(item => 'seen by ' + display(item.from) + ' · ' + new Date(item.ts).toLocaleString()).join('\n');
+  return isViewer(message.from) && personMessage(message) && Date.now() - Date.parse(message.ts) >= 30 * 60000 ? 'not seen yet' : '';
+}
+async function inboxSend(message, kind, body, button) {
+  if (busy) return;
+  const key = base + ':' + message.seq + ':' + kind;
+  let request = receiptRequests.get(key);
+  if (request?.busy) return;
+  if (!request) {
+    request = {payload: {kind, body, to: message.from, reply_to: message.seq, nonce: crypto.randomUUID()}, busy: false, done: false};
+    receiptRequests.set(key, request);
+  }
+  if (request.done) return;
+  request.busy = true; busy = true; button.disabled = true;
+  try {
+    await call('/messages', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(request.payload)});
+    request.done = true;
+    if (kind === 'ack') { readMessages.add(message.seq); dismissed.add(message.seq); saveRead(); }
+    else { receiptRequests.delete(key); replyDrafts.delete(key); }
+    busy = false;
+    await refresh(); renderInbox();
+  } catch (error) { el('status').textContent = error.message + '. Press the button to retry.'; }
+  finally { busy = false; request.busy = false; button.disabled = request.done && kind === 'ack'; }
+}
+function renderInbox() {
+  const scope = repository + ':' + viewer;
+  if (scope !== inboxScope) {
+    inboxScope = scope; announced = new Set(); dismissed = new Set(); readMessages = new Set();
+    try {
+      const saved = JSON.parse(localStorage.getItem(inboxKey()) || '[]');
+      if (Array.isArray(saved)) readMessages = new Set(saved.filter(Number.isSafeInteger));
+    } catch { /* Invalid storage leaves all messages unread. */ }
+  }
+  const inbox = messages.filter(message => personMessage(message) && !isViewer(message.from) && (message.to === 'all' || isViewer(message.to))).slice().reverse();
+  const unread = inbox.filter(message => !readMessages.has(message.seq));
+  el('bell').textContent = '🔔 ' + unread.length;
+  document.title = (unread.length ? '(' + unread.length + ') ' : '') + 'coor console';
+  el('toasts').replaceChildren();
+  for (const message of unread) {
+    if (!dismissed.has(message.seq)) {
+      const toast = text('button', display(message.from) + ': ' + message.body);
+      toast.onclick = () => showMessage(message); el('toasts').append(toast);
+    }
+    if (!announced.has(message.seq)) {
+      announced.add(message.seq);
+      if (notificationsEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try { const notice = new Notification('coor console', {body: display(message.from) + ': ' + message.body}); notice.onclick = () => showMessage(message, scope); }
+        catch { el('status').textContent = 'Browser notification is unavailable.'; }
+      }
+    }
+  }
+  el('inbox-messages').replaceChildren();
+  for (const message of inbox) {
+    const card = text('article', display(message.from) + ' · ' + new Date(message.ts).toLocaleString()); card.className = 'card';
+    const jump = text('button', String(message.body)); jump.onclick = () => showMessage(message); card.append(jump);
+    const receipts = text('p', receiptText(message)); receipts.className = 'muted'; card.append(receipts);
+    if (inboxWritable) {
+      const seen = text('button', 'Seen ✓');
+      seen.disabled = messages.some(item => item.kind === 'ack' && item.reply_to === message.seq && isViewer(item.from)) || receiptRequests.get(base + ':' + message.seq + ':ack')?.done === true;
+      seen.onclick = () => { void inboxSend(message, 'ack', '', seen); };
+      const replyKey = base + ':' + message.seq + ':msg';
+      const reply = document.createElement('input'); reply.maxLength = 1000; reply.setAttribute('aria-label', 'Reply to message ' + message.seq);
+      reply.value = replyDrafts.get(replyKey) || ''; reply.oninput = () => replyDrafts.set(replyKey, reply.value);
+      reply.disabled = receiptRequests.has(replyKey);
+      if (reply.disabled) reply.value = receiptRequests.get(replyKey).payload.body;
+      const send = text('button', 'Reply'); send.onclick = () => { if (reply.value.trim()) void inboxSend(message, 'msg', reply.value, send); };
+      card.append(seen, reply, send);
+    }
+    el('inbox-messages').append(card);
+  }
+}
+function setupInbox() {
+  el('bell').onclick = () => { el('inbox').hidden = !el('inbox').hidden; el('bell').setAttribute('aria-expanded', String(!el('inbox').hidden)); };
+  el('notifications').onclick = () => { void (async () => {
+    if (typeof Notification === 'undefined') { el('status').textContent = 'Browser notifications are unavailable.'; return; }
+    try { notificationsEnabled = await Notification.requestPermission() === 'granted'; el('notifications').textContent = notificationsEnabled ? 'Browser notifications enabled' : 'Enable browser notifications'; }
+    catch { el('status').textContent = 'Browser notification permission is unavailable.'; }
+  })(); };
+}
+`;

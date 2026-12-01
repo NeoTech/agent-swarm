@@ -177,10 +177,18 @@ pub fn parse_envelope(value: &Value, channel: &Channel) -> Result<Envelope, Refu
         None => return Err("the field 'v' is not a whole number".into()),
     }
     let kind = text_field(value, "kind")?;
-    if !matches!(kind, "msg" | "lease" | "event" | "command") {
+    if !matches!(kind, "msg" | "lease" | "event" | "command" | "ack") {
         return Err(Refusal::Unsupported(
             "it has a 'kind' that this coor does not know".into(),
         ));
+    }
+    if kind == "ack"
+        && value
+            .get("reply_to")
+            .and_then(Value::as_u64)
+            .is_none_or(|seq| seq == 0 || seq > MAX_SEQ)
+    {
+        return Err("ack requires a positive reply_to".into());
     }
     let from = text_field(value, "from")?;
     let to = text_field(value, "to")?;
@@ -196,7 +204,10 @@ pub fn parse_envelope(value: &Value, channel: &Channel) -> Result<Envelope, Refu
     if !is_agent_id(from) && !web_sender {
         return Err("the field 'from' is not an agent id".into());
     }
-    if !is_address(to) {
+    let web_recipient = to
+        .strip_prefix("web-console:")
+        .is_some_and(|user| user.len() <= 32 && (is_agent_id(user) || user == "all"));
+    if !is_address(to) && !web_recipient {
         return Err("the field 'to' is not an address".into());
     }
     if body.len() > MAX_BODY_BYTES {

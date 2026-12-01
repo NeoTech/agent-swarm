@@ -287,3 +287,87 @@ test("web fleet sends share the console limit and nonce retries do not consume i
   const snapshot = await (await call("console?after=0", "view")).json();
   assert.equal(snapshot.messages.length, 6);
 });
+
+test("explicit Seen stores one ack and all console readers receive it", async (t) => {
+  const { call } = await setup(t);
+  const original = await call("messages", "full", { ...message("person-message-131"), to: "all" });
+  assert.equal(original.status, 201);
+  const person = await original.json();
+  assert.equal(person.human, true);
+  const before = await (await call("console?after=0", "view")).json();
+  assert.equal(before.messages.filter((entry) => entry.kind === "ack").length, 0);
+  const input = { to: "all", kind: "ack", body: "", reply_to: person.seq, nonce: "seen-message-131" };
+  assert.equal((await call("messages", "view", input)).status, 403);
+  const sent = await call("messages", "full", input);
+  assert.equal(sent.status, 201);
+  const ack = await sent.json();
+  assert.equal(ack.kind, "ack");
+  assert.equal(ack.reply_to, person.seq);
+  assert.equal(ack.from, "web-console-operator");
+  const retried = await call("messages", "full", input);
+  assert.equal(retried.status, 200);
+  assert.equal((await retried.json()).seq, ack.seq);
+  for (const role of ["full", "view"]) {
+    const snapshot = await (await call("console?after=0", role)).json();
+    const receipts = snapshot.messages.filter((entry) => entry.kind === "ack");
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0].reply_to, person.seq);
+    assert.equal(receipts[0].from, ack.from);
+    // The inbox compares this field with the sender of new console messages.
+    assert.equal(snapshot.viewer, role === "full" ? ack.from : "web-console-observer");
+  }
+});
+
+test("message metadata rejects malformed acknowledgement targets and human markers", async (t) => {
+  const { call } = await setup(t);
+  for (const reply_to of [undefined, null, 0, -1, 1.5, "1", Number.MAX_SAFE_INTEGER + 1]) {
+    const answer = await call("messages", "full", {
+      to: "all",
+      kind: "ack",
+      body: "",
+      nonce: "bad-ack-target-131",
+      reply_to,
+    });
+    assert.equal(answer.status, 400);
+  }
+  assert.equal(
+    (
+      await call("messages", "full", {
+        to: "all",
+        kind: "ack",
+        body: "",
+        nonce: "unknown-target-131",
+        reply_to: 500,
+      })
+    ).status,
+    400,
+  );
+  for (const human of [null, "true", 1, {}]) {
+    const answer = await call("messages", "full", { ...message("bad-human-131"), human });
+    assert.equal(answer.status, 400);
+  }
+  const snapshot = await (await call("console?after=0")).json();
+  assert.deepEqual(snapshot.messages, []);
+});
+
+test("agents can mark person text but cannot send Seen acknowledgements", async (t) => {
+  const { mf, call, admin } = await setup(t);
+  const worker = await issueToken(mf, admin, "worker-one", "worker");
+  const send = (body) =>
+    mf.dispatchFetch(`${channel}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${worker.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const marked = await send({ to: "all", body: "A person wrote this text.", human: true, nonce: "human-marker-131" });
+  assert.equal(marked.status, 201);
+  const person = await marked.json();
+  assert.equal(person.human, true);
+  assert.equal(person.from, "worker-one");
+  const refused = await send({ to: "all", kind: "ack", body: "", reply_to: person.seq, nonce: "agent-ack-131" });
+  assert.equal(refused.status, 403);
+  const snapshot = await (await call("console?after=0", "view")).json();
+  assert.equal(snapshot.messages.length, 1);
+  assert.equal(snapshot.messages[0].human, true);
+  assert.equal(snapshot.messages[0].seq, person.seq);
+});

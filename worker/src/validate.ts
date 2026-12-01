@@ -16,15 +16,16 @@ const SEQ_RE = /^(0|[1-9][0-9]{0,15})$/;
 
 /** The fields that only the broker sets. A client value for one of them is refused. */
 const BROKER_FIELDS = new Set(["v", "seq", "ts", "channel", "from", "lease", "event", "operator"]);
-const CLIENT_FIELDS = new Set(["to", "kind", "body", "nonce", "command", "reply_to"]);
+const CLIENT_FIELDS = new Set(["to", "kind", "body", "nonce", "command", "human", "reply_to"]);
 
 /** A validated send request of a client. */
 export interface SendInput {
   to: string;
   body: string;
   nonce: string;
-  kind?: "command";
+  kind?: "command" | "ack";
   command?: { cmd: string; args: string[] };
+  human?: boolean;
   reply_to?: number;
 }
 
@@ -96,11 +97,11 @@ export function parseSendBody(text: string): Result<SendInput> {
     }
   }
   const kind = input["kind"] ?? "msg";
-  if (kind !== "msg" && kind !== "command") {
-    return refuse(400, "bad_request", 'a client can send only kind "msg" or "command"');
+  if (kind !== "msg" && kind !== "command" && kind !== "ack") {
+    return refuse(400, "bad_request", 'a client can send only kind "msg", "command" or "ack"');
   }
   const to = input["to"] ?? "all";
-  if (typeof to !== "string" || !TO_RE.test(to)) {
+  if (typeof to !== "string" || (!TO_RE.test(to) && !/^web-console:[a-z0-9][a-z0-9._-]{0,31}$/.test(to))) {
     return refuse(400, "bad_request", 'the field "to" must be "all", "group:<name>" or an agent id');
   }
   const body = input["body"];
@@ -131,8 +132,13 @@ export function parseSendBody(text: string): Result<SendInput> {
       return refuse(400, "bad_request", "a command needs a name, string arguments and plain body text");
   } else if (command !== undefined) return refuse(400, "bad_request", "only a command can have command data");
   const reply = input["reply_to"];
-  if (reply !== undefined && (typeof reply !== "number" || !Number.isSafeInteger(reply) || reply < 1))
-    return refuse(400, "bad_request", "reply_to must be a positive safe sequence number");
+  if (
+    (reply !== undefined && (typeof reply !== "number" || !Number.isSafeInteger(reply) || reply < 1)) ||
+    (kind === "ack" && reply === undefined)
+  )
+    return refuse(400, "bad_request", "reply_to must be a positive safe integer; ack requires it");
+  if (input["human"] !== undefined && (typeof input["human"] !== "boolean" || kind !== "msg"))
+    return refuse(400, "bad_request", "human must be a boolean on a msg");
   return {
     ok: true,
     value: {
@@ -140,7 +146,9 @@ export function parseSendBody(text: string): Result<SendInput> {
       body,
       nonce,
       ...(kind === "command" && isCommand(command) ? { kind, command } : {}),
+      ...(kind === "ack" ? { kind } : {}),
       ...(typeof reply === "number" ? { reply_to: reply } : {}),
+      ...(input["human"] === undefined ? {} : { human: input["human"] }),
     },
   };
 }

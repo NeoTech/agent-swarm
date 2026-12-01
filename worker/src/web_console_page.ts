@@ -1,6 +1,7 @@
 // Static web console using Fetch and DOM APIs from the WHATWG standards; no external assets or build step.
 import consoleHelp from "./console_help_data.js";
 import { webConsoleCommands } from "./web_console_commands.js";
+import { webConsoleInbox, webConsoleInboxPanel } from "./web_console_inbox.js";
 import { webConsoleGithub } from "./web_console_github.js";
 import { webConsoleHelp, webConsoleHelpScript } from "./web_console_help.js";
 import { webConsoleLeases } from "./web_console_leases.js";
@@ -29,6 +30,7 @@ ${webConsoleMobile}
 .version-amber{color:var(--lease-amber);border:1px solid currentColor;padding:2px 6px}.version-red{color:var(--lease-red);border:1px solid currentColor;padding:2px 6px}
 </style>
 <h1>coor console</h1>
+${webConsoleInboxPanel}
 ${writable ? webConsoleHelp : ""}
 <header class="console-header">
 <label>Theme <select id="theme"><option value="light">Light</option><option value="auto" selected>Auto</option><option value="dark">Dark</option></select></label>
@@ -80,10 +82,13 @@ ${writable ? webConsoleSendPanel : "<p>Read-only access.</p>"}
 'use strict';
 const fullDetails = ${writable};
 ${webConsoleGithub}
+const inboxWritable = ${writable};
+${webConsoleInbox}
 ${webConsoleVersions}
 ${webConsoleView}
 ${webConsoleProfiles}
 ${webConsoleCommands}
+setupInbox();
 ${writable ? webConsoleHelpScript : ""}
 let base = '', after = 0, pending = null, busy = false;
 async function call(path, options = {}) {
@@ -96,6 +101,7 @@ async function refresh() {
   busy = true;
   try {
     const snapshot = await call('/console?after=' + after);
+    viewer = snapshot.viewer || '';
     latestRelease = snapshot.broker?.latest_release || snapshot.broker?.version || null;
     agents = snapshot.agents; leases = snapshot.leases; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
     messages = messages.concat(snapshot.messages).slice(-1000);

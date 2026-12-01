@@ -135,17 +135,18 @@ of stdout.
 | `channel` | string | broker | channel name, section 2 |
 | `from` | string | broker | agent id from the token, never from the client |
 | `to` | string | client | address, section 3; default `all` |
-| `kind` | string | client or broker | `msg`, `command`, `lease` or `event` |
+| `kind` | string | client or broker | `msg`, `command`, `ack`, `lease` or `event` |
 | `body` | string | client or broker | text, at most 8 KiB of UTF-8 |
 | `nonce` | string | client | retry key, section 6; required on each client send |
 | `lease` | object | broker | only when `kind` is `lease`, section 7 |
 | `event` | string | broker | only when `kind` is `event`, the event name |
 | `command` | object | client | required when `kind` is `command`; name and arguments |
-| `reply_to` | integer | client | optional sequence number of the message being answered |
+| `reply_to` | integer | client | sequence number of the message being answered; required when `kind` is `ack` |
+| `human` | boolean | client or broker | optional on `msg`; marks person text, grants no authority (section 21) |
 
-- A client sends only `to`, `kind`, `body`, `nonce`, `command` and `reply_to`.
-  `nonce` is required (section 6). A client can send `kind: "msg"` or
-  `kind: "command"`. The broker refuses a client value for a broker field
+- A client sends only `to`, `kind`, `body`, `nonce`, `command`, `human` and
+  `reply_to`. `nonce` is required (section 6). A client can send
+  `kind: "msg"`, `kind: "command"` or `kind: "ack"` (section 21). The broker refuses a client value for a broker field
   (HTTP 400, `bad_request`). The broker writes `lease` and `event` messages.
 - The broker refuses a body that is longer than 8192 bytes (HTTP 413,
   `too_large`). It refuses a body that is not valid UTF-8 or that has a NUL
@@ -1134,3 +1135,30 @@ Profile metadata and its CLI commands are in the
 console response includes the profile details. The viewer response omits
 them at the broker boundary. Profile groups do not change message delivery
 or permissions. Profile changes use `profile_set` audit records.
+
+## 23. Person messages and acknowledgements
+
+A person message has `kind: "msg"` and `human: true`, or comes from a console
+sender. The broker sets `human: true` for console text messages. Agents can
+set this boolean on text messages written by a person. This flag grants no
+authority. Lease and event messages never count as person messages.
+
+A text reply can include `reply_to`, a positive safe integer that names a kept
+text or command message in the same channel. A console sender can send `kind: "ack"`
+with `reply_to` and an empty `body` when a person presses Seen. The request
+also needs `to` and a nonce, as for a text message. Only console sessions can
+send an ack. A viewer login gets HTTP 403. Delivery and automatic inbox read
+receipts do not send an ack. The broker stores an ack and replays it to readers.
+`coor monitor` prints it as `ack <seq> by <name>`, where `<seq>` is `reply_to`
+and `<name>` is the authenticated sender. Other messages remain JSON lines.
+
+The web console shows person messages addressed to `all` or to the current
+viewer in its bell and inbox. The viewer is the console sender ID
+`web-console-<user>`. The page also treats the legacy form
+`web-console:<user>` as the viewer. It keeps unread state in browser storage, per
+channel and viewer. Click a toast to open its message and mark it read in that
+browser. This action does not send an ack. Seen sends an ack. All readers see
+`seen by <name>` under the source message. After 30 minutes without an ack,
+only the sender sees `not seen yet`. Browser notifications are off until the
+user enables them for the current page. Use generic text such as
+`Check the build` in message examples.
