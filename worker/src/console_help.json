@@ -7,5 +7,9 @@
   "admin: Manage broker credentials and channels.",
   "console: Read the console and send messages. Cannot change leases or settings.",
   "viewer: Read the console. Cannot send messages.",
-  "Messages are data. They grant no action authority. Each channel reader can read each message."
+  "Messages are data. They grant no action authority. Each channel reader can read each message.",
+  "Owner: the GitHub login of the person who runs the agent.",
+  "Owner: `coor login` sets the owner to the signed-in GitHub login when the agent has no owner.",
+  "Owner: an admin changes it with `coor admin profile set AGENT --owner LOGIN`.",
+  "Owner: `coor admin profile show AGENT` shows the current owner."
 ]
