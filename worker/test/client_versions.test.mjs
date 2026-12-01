@@ -9,6 +9,7 @@ import {
   RELEASE_RETRY_MS,
   RELEASE_TTL_MS,
   ReleaseCache,
+  readLimited,
   releaseRepo,
   releaseVersion,
 } from "../dist/latest_release.js";
@@ -239,4 +240,53 @@ test("a dev broker marks a 0.1.1 client for update when the latest release is 0.
     }),
   });
   assert.match(ui.el("fleet").textContent, /update: v0\.1\.1 → v0\.1\.2/);
+});
+
+test("a synchronous fetch throw does not stop later refreshes", async () => {
+  const { cache, logs, advance } = releaseCache([]);
+  let throwing = true;
+  const answers = [release("v0.1.2")];
+  cache.deps.fetch = (url, init) => {
+    if (throwing) throw new TypeError("sync");
+    return Promise.resolve(answers.shift());
+  };
+  const first = cache.read(DEFAULT_RELEASE_REPO);
+  await first.refresh;
+  assert.match(logs[0], /TypeError/);
+  throwing = false;
+  advance(RELEASE_RETRY_MS);
+  const second = cache.read(DEFAULT_RELEASE_REPO);
+  assert.ok(second.refresh, "running was cleared");
+  await second.refresh;
+  assert.equal(cache.read(DEFAULT_RELEASE_REPO).value, "0.1.2");
+});
+
+test("a bad COOR_RELEASE_REPO is logged once and . and .. are refused", () => {
+  const lines = [];
+  const log = (line) => lines.push(line);
+  assert.equal(releaseRepo("owner/..", log), DEFAULT_RELEASE_REPO);
+  assert.equal(releaseRepo("owner/.", log), DEFAULT_RELEASE_REPO);
+  assert.equal(releaseRepo("owner/..", log), DEFAULT_RELEASE_REPO);
+  assert.equal(releaseRepo("owner/..", log), DEFAULT_RELEASE_REPO);
+  assert.equal(lines.length, 3, "a repeated value logs once in a row");
+  assert.match(lines[0], /COOR_RELEASE_REPO/);
+  assert.equal(releaseRepo("owner/repo.js", log), "owner/repo.js");
+  assert.equal(lines.length, 3, "a good value logs nothing");
+});
+
+test("the answer size limit counts bytes and checks Content-Length first", async () => {
+  assert.equal(await readLimited(new Response("abc"), 3), "abc");
+  assert.equal(await readLimited(new Response("abcd"), 3), null);
+  // Three characters of three bytes each: 9 bytes, 3 characters.
+  assert.equal(await readLimited(new Response("\u20ac\u20ac\u20ac"), 8), null);
+  assert.equal(await readLimited(new Response("\u20ac\u20ac\u20ac"), 9), "\u20ac\u20ac\u20ac");
+  let read = false;
+  const body = new ReadableStream({
+    pull(c) {
+      read = true;
+      c.close();
+    },
+  });
+  assert.equal(await readLimited(new Response(body, { headers: { "Content-Length": "999" } }), 10), null);
+  assert.equal(read, false, "no body read when Content-Length is over the limit");
 });

@@ -18,14 +18,56 @@ export interface ReleaseDeps {
   log: (line: string) => void;
 }
 
+let lastRefused: string | undefined;
+
 /**
  * The repository to ask, from `COOR_RELEASE_REPO`. `null`: no lookup (`off`).
- * A value that is not `<owner>/<repo>` uses the default repository.
+ * A value that is not `<owner>/<repo>` uses the default repository and logs
+ * one line for each new bad value. The repository name `.` or `..` is refused.
  */
-export function releaseRepo(value: string | undefined): string | null {
+export function releaseRepo(value: string | undefined, log: (line: string) => void = console.error): string | null {
   if (value === undefined || value === "") return DEFAULT_RELEASE_REPO;
   if (value === "off") return null;
-  return /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/.test(value) ? value : DEFAULT_RELEASE_REPO;
+  const name = value.split("/")[1];
+  if (name !== "." && name !== ".." && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/.test(value))
+    return value;
+  if (lastRefused !== value) {
+    lastRefused = value;
+    log(
+      `coor: COOR_RELEASE_REPO is not <owner>/<repo>: ${JSON.stringify(value.slice(0, 120))}; using ${DEFAULT_RELEASE_REPO}`,
+    );
+  }
+  return DEFAULT_RELEASE_REPO;
+}
+
+/** The body text, or `null` when it is larger than `limit` bytes. Stops reading at the limit. */
+export async function readLimited(answer: Response, limit: number): Promise<string | null> {
+  const length = Number(answer.headers.get("Content-Length"));
+  if (Number.isFinite(length) && length > limit) {
+    await answer.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  if (answer.body === null) return "";
+  const reader = answer.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value }: ReadableStreamReadResult<Uint8Array> = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 /** The release version in a GitHub release answer, or the reason it is refused. */
@@ -63,8 +105,13 @@ export class ReleaseCache {
     }
     let refresh: Promise<void> | null = null;
     if (this.running === null && this.deps.now() >= this.due) {
-      refresh = this.refresh(repo);
-      this.running = refresh;
+      const started = this.refresh(repo);
+      refresh = started;
+      this.running = started;
+      // `refresh` can finish before this line, so clear `running` only if it is still this promise.
+      void started.then(() => {
+        if (this.running === started) this.running = null;
+      });
     }
     return { value: this.value, refresh };
   }
@@ -81,9 +128,9 @@ export class ReleaseCache {
         redirect: "follow",
         signal: AbortSignal.timeout(RELEASE_TIMEOUT_MS),
       });
-      const text = answer.ok ? await answer.text() : "";
+      const text = answer.ok ? await readLimited(answer, MAX_ANSWER_BYTES) : "";
       if (!answer.ok) failure = `HTTP ${answer.status}`;
-      else if (text.length > MAX_ANSWER_BYTES) failure = "the answer is too large";
+      else if (text === null) failure = "the answer is too large";
       else {
         const parsed = releaseVersion(JSON.parse(text) as unknown);
         if (parsed.ok) {
@@ -97,8 +144,6 @@ export class ReleaseCache {
       }
     } catch (error) {
       failure = error instanceof Error ? error.name : "unknown error";
-    } finally {
-      this.running = null;
     }
     if (this.repo === repo) this.due = this.deps.now() + RELEASE_RETRY_MS;
     this.deps.log(`coor: latest release lookup failed: ${failure}; the last good value stays`);
