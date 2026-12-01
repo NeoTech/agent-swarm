@@ -209,6 +209,43 @@ fn admin_queue_alias_uses_the_same_authenticated_channel_route() {
 }
 
 #[test]
+fn next_and_check_accept_the_token_agent_when_config_agent_id_differs() {
+    // Issue #147: the broker names the lease holder by the token (gh-<id>).
+    // The agent_id text in config.toml is free text and can differ.
+    let broker = Broker::start();
+    let home = broker.home("sarges_merger-1");
+    let head = "a".repeat(40);
+    for op in ["next", "check"] {
+        let mut entry = active_entry();
+        entry["kind"] = json!("merge");
+        entry["agent"] = json!("gh-168627");
+        let (url, request) = server(200, entry, broker.token());
+        let mut args = vec![
+            "queue",
+            "merge",
+            op,
+            "--pr",
+            "82",
+            "--head",
+            &head,
+            "--base",
+            "main",
+            "--worker-url",
+            &url,
+        ];
+        if op == "check" {
+            args.extend(["--lease-id", "abcdefghijklmnop"]);
+        }
+        let output = run::coor(&home, &args);
+        request.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(output.code, Some(0), "{op}: {}", output.stderr);
+        let lease: Value = serde_json::from_str(&output.stdout).unwrap();
+        assert_eq!(lease["agent"], "gh-168627");
+    }
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
 fn queue_refuses_malformed_success_responses_and_wrong_lease_identity() {
     let broker = Broker::start();
     let home = broker.home("queue-agent");
@@ -219,7 +256,7 @@ fn queue_refuses_malformed_success_responses_and_wrong_lease_identity() {
         ("head", json!("b".repeat(40))),
         ("base", json!("other")),
         ("kind", json!("merge")),
-        ("agent", json!("other-agent")),
+        ("agent", json!("bad agent")),
         ("state", json!("reserved")),
         ("lease_id", json!("ponmlkjihgfedcba")),
         ("expires_at", json!(0)),
