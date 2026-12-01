@@ -1,8 +1,6 @@
 // Web console rendering with WHATWG DOM and Web Storage APIs; links and filters from issue #109, display names from issue #111, lease ages and saved views from issue #115.
 export const webConsoleView = String.raw`
 const el = id => document.getElementById(id);
-const LEASE_YELLOW_MS = 2 * 60 * 60 * 1000;
-const LEASE_RED_MS = 4 * 60 * 60 * 1000;
 let agents = [], leases = [], messages = [], aliases = [], repository = '', role = 'all', sort = 'agent', direction = 1, brokerTime = null, selectedOwner = '';
 const roles = ['all', 'worker', 'reader', 'admin', 'console', 'sender', 'coordinator', 'channel-admin'];
 const services = ['reader', 'admin'];
@@ -40,18 +38,21 @@ function leaseLink(key, repo = repository) {
   }
   return text('span', key);
 }
-function leaseAge(taken, now) {
+function leaseAge(taken, now, kind) {
+  const [amber, red] = LEASE_AGES[kind] || LEASE_AGES.short;
   const age = Math.max(0, new Date(now).getTime() - new Date(taken).getTime());
   if (taken === undefined || taken === null || !Number.isFinite(age)) return {text: 'age unknown', tone: ''};
   const minutes = Math.floor(age / 60000);
   return {text: Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm',
-    tone: age >= LEASE_RED_MS ? 'lease-age-red' : age >= LEASE_YELLOW_MS ? 'lease-age-yellow' : ''};
+    tone: age >= red * 3600000 ? 'lease-age-red' : age >= amber * 3600000 ? 'lease-age-yellow' : ''};
 }
 function agedLease(lease) {
-  const age = leaseAge(lease.taken_ms, brokerTime);
+  const age = leaseAge(lease.taken_ms, brokerTime, lease.kind);
   const node = liveLeaseLink(lease);
   if (age.tone) node.className += ' ' + age.tone;
   const ageNode = text('span', (age.tone ? '⏳ ' : '') + age.text); ageNode.className = 'lease-age';
+  const limits = LEASE_AGES[lease.kind] || LEASE_AGES.short;
+  ageNode.title = 'Held age: amber after ' + limits[0] + ' h; red after ' + limits[1] + ' h.';
   node.append(ageNode);
   return node;
 }
@@ -148,10 +149,13 @@ function render() {
     const row = document.createElement('tr');
     row.title = agent.agent_id;
     row.onclick = () => { el('status').textContent = display(agent.agent_id) + ' | Agent ID: ' + agent.agent_id + ' | Role: ' + agent.role; profileCard(agent); };
-    if (fullDetails) { row.onmouseenter = () => profileCard(agent); row.onfocus = () => profileCard(agent); }
+    if (fullDetails) {
+      row.onmouseenter = () => { if (matchMedia('(hover: hover)').matches) profileCard(agent); };
+      row.onfocus = () => profileCard(agent);
+    }
     row.append(text('td', display(agent.agent_id)));
     if (fullDetails) row.append(text('td', agent.owner || 'Unknown'));
-    row.append(text('td', agent.role));
+    const roleCell = text('td', agent.role); roleTip(roleCell, agent.role); row.append(roleCell);
     const seen = document.createElement('td'); seen.append(time(agent.last_seen)); row.append(seen);
     const cell = document.createElement('td');
     for (const lease of held(agent)) cell.append(agedLease(lease));
@@ -186,10 +190,10 @@ function render() {
     const card = document.createElement('details'); card.className = 'card';
     card.dataset.seq = String(message.seq); card.open = expanded.has(String(message.seq));
     const summary = document.createElement('summary');
-    const meta = text('div', '#' + message.seq + ' · ' + localTime(message.ts) + display(message.from) + ' → ' + display(message.to) + ' · ' + (message.kind === 'command' ? 'Command · ' : ''));
+    const meta = text('span', '#' + message.seq + ' · ' + localTime(message.ts) + display(message.from) + ' → ' + display(message.to) + ' · ' + (message.kind === 'command' ? 'Command · ' : ''));
     meta.title = message.from + ' → ' + message.to;
     meta.className = 'muted'; meta.append(time(message.ts));
-    const body = document.createElement('div'); body.className = 'message-body';
+    const body = document.createElement('span'); body.className = 'message-body';
     if (message.kind === 'lease' && message.lease && typeof message.lease.key === 'string') {
       const verbs = {take: 'took', release: 'released', expire: 'expired', renew: 'renewed'};
       body.append(text('span', (verbs[message.lease.op] || String(message.lease.op)) + ' '), leaseLink(message.lease.key, typeof message.channel === 'string' ? message.channel : repository));
@@ -197,15 +201,16 @@ function render() {
     if (typeof message.from !== 'string' || message.from === 'all' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(message.from)) {
       summary.append(text('p', 'Warning: the stored sender is not a valid agent id.'));
     }
-    summary.append(meta, body);
+    summary.append(meta, text('span', ' · '), body);
     const receipt = text('p', typeof receiptText === 'function' ? receiptText(message) : ''); receipt.className = 'muted';
-    card.append(summary, receipt, text('pre', JSON.stringify(message, null, 2))); return card;
+    card.append(summary, receipt, jsonDetails(message)); return card;
   }
   for (const thread of threads) {
     const card = messageCard(thread[0]);
     for (const reply of thread.slice(1)) card.append(messageCard(reply));
     el('messages').append(card);
   }
+  updateNavCounts(filtered.length, filteredLeases.length);
   el('mobile-sort').value = sort + ':' + (direction === 1 ? 'asc' : 'desc');
   for (const key of sorts) {
     el('sort-' + key).parentElement.setAttribute('aria-sort', sort === key ? direction === 1 ? 'ascending' : 'descending' : 'none');
@@ -226,7 +231,8 @@ for (const value of roles) el('role-' + value).onclick = () => { role = value; u
 el('outdated').onclick = () => { outdated = !outdated; update(); };
 el('search').oninput = update; el('agent-filter').oninput = update; el('services').onchange = update;
 el('clear-search').onclick = () => { el('search').value = ''; update(); el('search').focus(); };
-el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; outdated = false; selectedOwner = ''; update(); };
+el('clear-agent').onclick = () => { el('agent-filter').value = ''; update(); el('agent-filter').focus(); };
+el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; outdated = false; selectedOwner = ''; el('services').checked = false; update(); };
 function applyTheme(value) {
   const theme = ['light', 'dark'].includes(value) ? value : 'auto';
   el('theme').value = theme;
@@ -240,12 +246,12 @@ el('theme').onchange = () => {
 el('reset-view').onclick = event => {
   event.preventDefault();
   if (busy || pending) { el('status').textContent = 'Wait for the request or retry the pending message before reset.'; return; }
-  try { for (const key of ['coor.console.view', 'coor.console.channel', 'theme']) localStorage.removeItem(key); } catch { /* Reset the current view even without storage. */ }
-  applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
+  try { for (const key of ['coor.console.view', 'coor.console.channel', 'coor.console.sections', 'theme']) localStorage.removeItem(key); } catch { /* Reset the current view even without storage. */ }
+  resetSections(); applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
   role = 'all'; outdated = false; latestRelease = null; sort = 'agent'; direction = 1; selectedOwner = '';
   hideProfile();
   base = ''; after = 0; repository = ''; agents = []; leases = []; aliases = []; messages = []; brokerTime = null;
-  el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; el('updated').textContent = 'Never';
+  el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; updatedAt = null; updateClock();
   el('status').textContent = 'Select a channel.'; render();
 };
 const phoneLayout = matchMedia('(max-width: 700px)');

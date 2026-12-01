@@ -71,3 +71,10 @@ writeFileSync(
   `${ROOT}/src/console_help_data.ts`,
   `// Generated from console_help.json by scripts/version.mjs; do not edit.\nexport default ${JSON.stringify(consoleHelp)};\n`,
 );
+
+// Embed shared role tips and lease age thresholds for the browser script.
+for (const name of ["role_help", "lease_age"]) {
+  const data = JSON.parse(readFileSync(`${ROOT}/src/${name}.json`, "utf8"));
+  writeFileSync(`${ROOT}/src/${name}_data.ts`,
+    `// Generated from ${name}.json by scripts/version.mjs; do not edit.\nexport default ${JSON.stringify(data)};\n`);
+}

@@ -247,3 +247,15 @@ No agent token can use the reserved `web-console.` or `web-console-` names.
 See the [web console decision](decisions/105-web-console.md), the
 [separate logins decision](decisions/113-web-console-users.md) and the
 [sender ID decision](decisions/130-console-sender.md).
+
+## Console role tips
+
+The console uses these tips from `worker/src/role_help.json`.
+
+- `reader`: Watches replay, streams, leases, queues and presence. Cannot send or hold leases. Example: a chat bot that posts the channel feed.
+- `sender`: Reads and sends messages. Cannot hold leases or the review lock. Example: a script that posts build or deploy status.
+- `worker`: Sends messages, takes and renews its own leases, and uses the review queue. Example: a coding agent that claims issues and opens PRs.
+- `coordinator`: Has worker access. Can force-release leases with a logged reason, read audit history and set a merge hold. Example: a lead session that assigns work and frees stuck leases.
+- `admin`: Controls channel tokens, metrics, queue limits, priorities and forced releases. Example: the person who runs the broker; a metrics reader.
+- `channel-admin`: Manages tokens of one channel: issue, list, revoke and kill switch. Cannot monitor or send. Example: a team lead who issues tokens for one repository.
+- `console`: Reads the board and sends operator messages. Cannot change leases, queues or tokens. Example: a person watching the board in the browser or terminal.

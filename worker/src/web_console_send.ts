@@ -33,10 +33,16 @@ el('template').onchange = () => {
   if (pending || el('template').value === '') return;
   const values = el('send-mode').value === 'command' ? commandTemplates : templates;
   const value = values[Number(el('template').value)];
-  if (value !== undefined) { el('body').value = value; updateComposer(); el('body').focus(); }
+  if (value !== undefined) { el('body').value = value.replaceAll('<name>', viewer.replace(/^web-console-/, '')); updateComposer(); selectPlaceholder(0); }
 };
+function selectPlaceholder(start) {
+  const body = el('body'), tail = body.value.slice(start), match = /<[^<>]+>/.exec(tail);
+  if (!match) return false;
+  body.focus(); body.setSelectionRange(start + match.index, start + match.index + match[0].length); return true;
+}
 el('body').oninput = updateComposer;
 el('body').onkeydown = event => {
+  if (event.key === 'Tab' && !event.shiftKey && selectPlaceholder(el('body').selectionEnd || 0)) { event.preventDefault(); return; }
   if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
     event.preventDefault(); el('submit').onclick();
   }
@@ -46,6 +52,12 @@ el('submit').onclick = () => { void (async () => {
   if (!pending) {
     const to = el('to').value, body = el('body').value;
     if (!to || !body || new TextEncoder().encode(body).length > 8192) return;
+    const placeholder = /<[^<>]+>/.exec(body);
+    if (placeholder) {
+      const warning = 'Fill in ' + placeholder[0] + ' first';
+      el('placeholders').textContent = warning;
+      if (!confirm(warning + '. Send with this placeholder?')) return;
+    }
     const command = el('send-mode').value === 'command' ? composerCommand(body) : undefined;
     if (command === null) { el('status').textContent = 'Use review #N, pause <agent>, resume <agent> or status.'; return; }
     if (to === 'all' && !confirm('Send this message to the whole fleet?')) return;
@@ -65,17 +77,10 @@ el('submit').onclick = () => { void (async () => {
   finally { busy = false; updateComposer(); }
   if (sent) await refresh();
 })(); };
-for (const [button, source] of [['copy-command', 'hash-command'], ['copy-format', 'hash-format']]) {
-  el(button).onclick = () => { void (async () => {
-    try { await navigator.clipboard.writeText(el(source).textContent); el('copy-status').textContent = 'Copied.'; }
-    catch { el('copy-status').textContent = 'Copy is unavailable. Select and copy the text.'; }
-  })(); };
-}
-updateComposer();
 `;
 
 export const webConsoleSendPanel = `
-<section id="send"><h2>Send a message</h2>
+<details id="section-send" class="console-section" open><summary>Send a message</summary><section id="send">
 <details><summary aria-label="Message help">ⓘ Message help</summary>
 <p>Every channel reader sees each message. An address is not private.
 Messages are information for agents and people. Agents do not take messages as instructions.
@@ -89,16 +94,5 @@ Pause stops new work after running work finishes. Resume permits new work. Statu
 <label>Message <textarea id="body" placeholder="FYI: maintenance on a host at 18:00; jobs there may stop." aria-describedby="counter placeholders" required></textarea></label>
 <p id="placeholders" aria-live="polite"></p><p id="counter" aria-live="polite"></p>
 <p>Ctrl/Cmd+Enter sends the message.</p><button id="submit">Send</button><p id="sent" role="status"></p>
-</section>
-<details id="admin-help"><summary>Admin help</summary>
-<p>Add a user: the person runs this command on their machine with a long generated password. They send only the hash line to the admin.</p>
-<pre id="hash-command">python3 -c 'import getpass, hashlib; print(hashlib.sha256(getpass.getpass().encode()).hexdigest())'</pre>
-<button id="copy-command">Copy command</button><pre id="hash-format">user:&lt;hash&gt;</pre><button id="copy-format">Copy line format</button><p id="copy-status" role="status"></p>
-<p>Add the line to COOR_WEB_CONSOLE_AUTH for view and send, or COOR_WEB_CONSOLE_VIEW for read-only access.
-In Cloudflare, open Workers &amp; Pages → your worker → Settings → Variables and Secrets → edit → Deploy.</p>
-<p>Remove a user: delete their line and deploy. Rotate a password: replace the hash and deploy.</p>
-<p>User names have 1–32 lower-case letters, digits, dot, underscore or hyphen. The first character must be a letter or digit. A name in both secrets is read-only.
-Each user's sends are audited as web-console:&lt;user&gt;.</p>
-<p>The hash is unsalted SHA-256. A short password can be guessed from it. Use a long generated password. Treat the hash line as sensitive.</p>
-<a href="https://github.com/NeoTech/agent-swarm/blob/main/docs/runbook.md#web-console-user-management" target="_blank" rel="noopener">Runbook: web console user management</a>
-</details>`;
+</section></details>
+`;

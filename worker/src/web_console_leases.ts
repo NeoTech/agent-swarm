@@ -7,7 +7,7 @@ table{table-layout:fixed}
 th{white-space:nowrap}
 th:nth-child(1){width:24%}th:nth-child(2){width:14%}th:nth-child(3){width:14%}
 td:nth-child(-n+3){white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:7rem}
-.lease-line{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr) auto auto;align-items:center;gap:8px;min-width:0;width:100%;border-left:3px solid transparent;padding-left:6px;margin:4px 0}
+.lease-line{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr) minmax(0,1fr) auto;align-items:center;gap:8px;min-width:0;width:100%;border-left:3px solid transparent;padding-left:6px;margin:4px 0}
 .lease-key{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;align-content:center}
 .github-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lease-chips{display:flex;gap:4px;min-width:0;overflow:hidden}

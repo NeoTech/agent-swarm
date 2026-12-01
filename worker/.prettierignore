@@ -3,3 +3,5 @@ node_modules/
 package-lock.json
 src/version.ts
 src/console_help_data.ts
+src/role_help_data.ts
+src/lease_age_data.ts

@@ -126,7 +126,7 @@ test("help and admin user management appear only for full access", async () => {
   full.el("hash-command").textContent = "command";
   full.el("copy-command").onclick();
   await full.settle();
-  assert.equal(copied, "command");
+  assert.match(copied, /python3 -c.*getpass/);
   const view = await setup({ writable: false });
   assert.doesNotMatch(view.html, /id="admin-help"|id="send"|COOR_WEB_CONSOLE_AUTH/);
 });

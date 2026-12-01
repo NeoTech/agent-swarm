@@ -4,10 +4,10 @@ use super::*;
 #[test]
 fn lease_colours_change_at_exact_boundaries_and_expired_rows_are_hidden() {
     for (age, colour) in [
-        (7_199_999, Color::Reset),
-        (7_200_000, Color::Yellow),
-        (14_399_999, Color::Yellow),
-        (14_400_000, Color::Red),
+        (5_399_999, Color::Reset),
+        (5_400_000, Color::Yellow),
+        (10_799_999, Color::Yellow),
+        (10_800_000, Color::Red),
     ] {
         assert_eq!(
             super::super::extras::lease_color(&json!({"taken_ms": NOW-age}), NOW),
@@ -114,4 +114,27 @@ fn local_time_conversion_preserves_instants_and_broker_relative_age() {
     assert!(super::super::extras::seen(utc, NOW - 600_000).ends_with("(0 min ago)"));
     assert_eq!(super::super::extras::local_time("invalid"), "unknown");
     assert_eq!(super::super::extras::short_time("invalid"), "unknown");
+}
+
+#[test]
+fn shared_lease_thresholds_apply_to_each_kind() {
+    let table: serde_json::Value =
+        serde_json::from_str(include_str!("../../../worker/src/lease_age.json")).unwrap();
+    for kind in ["work", "research", "review", "unknown"] {
+        let limits = table.get(kind).unwrap_or(&table["short"]);
+        let amber = (limits[0].as_f64().unwrap() * 3_600_000.0) as i64;
+        let red = (limits[1].as_f64().unwrap() * 3_600_000.0) as i64;
+        for (age, colour) in [
+            (amber - 1, Color::Reset),
+            (amber, Color::Yellow),
+            (red - 1, Color::Yellow),
+            (red, Color::Red),
+        ] {
+            assert_eq!(
+                super::super::extras::lease_color(&json!({"kind":kind,"taken_ms":NOW-age}), NOW),
+                colour,
+                "{kind} {age}"
+            );
+        }
+    }
 }
