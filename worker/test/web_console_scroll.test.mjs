@@ -124,3 +124,87 @@ test("the profile card is a fixed panel, so it adds no height above the fleet ro
   assert.match(rule, /max-height:calc\(100vh - \d+px\)/);
   assert.match(rule, /overflow-y:auto/);
 });
+
+// Issue #158: keyboard use of the profile panel.
+function trackFocus() {
+  const state = { active: null };
+  Element.prototype.focus = function () {
+    this.focused = true;
+    state.active = this;
+  };
+  return state;
+}
+const key = (target, name = "Escape") => {
+  const event = {
+    target,
+    key: name,
+    prevented: false,
+    preventDefault() {
+      this.prevented = true;
+    },
+  };
+  return event;
+};
+
+test("Enter on a row opens the profile panel and moves the focus to Close", async () => {
+  const { ui, fleet } = await console149();
+  const focus = trackFocus();
+  const row = fleet.children[1];
+  row.onkeydown({ target: row, key: "Enter", preventDefault() {} });
+  const close = ui.el("agent-card").children[0];
+  assert.equal(close.textContent, "Close profile");
+  assert.equal(focus.active, close, "the focus is on Close");
+});
+
+test("a poll redraw of an open panel does not move the focus", async () => {
+  const { fleet, poll, set } = await console149();
+  const focus = trackFocus();
+  fleet.children[1].onclick();
+  const search = { tagName: "INPUT", focus() {} };
+  focus.active = search;
+  set({
+    agents: ["alpha", "bravo", "charlie", "delta"].map((id) =>
+      agent(id, id === "bravo" ? [{ token_id: "t-2", role: "worker", state: "live" }] : []),
+    ),
+  });
+  await poll();
+  assert.equal(focus.active, search, "the poll keeps the focus where the user put it");
+});
+
+test("Escape closes the profile panel and puts the focus back on its row", async () => {
+  const { ui, fleet } = await console149();
+  const focus = trackFocus();
+  const row = fleet.children[2];
+  row.onkeydown({ target: row, key: "Enter", preventDefault() {} });
+  const event = key(focus.active);
+  ui.context.document.onkeydown(event);
+  assert.equal(ui.el("agent-card").hidden, true, "Escape closes the panel");
+  assert.equal(event.prevented, true);
+  assert.equal(focus.active, row, "the focus is back on the row that opened the panel");
+});
+
+test("Escape in an input or a text area does not close the profile panel", async () => {
+  const { ui, fleet } = await console149();
+  const focus = trackFocus();
+  const row = fleet.children[0];
+  row.onclick();
+  // The fake page elements have no tag; the real ones are an input (search) and a text area (send form).
+  ui.el("search").tagName = "INPUT";
+  ui.el("body").tagName = "TEXTAREA";
+  for (const field of [ui.el("search"), ui.el("body")]) {
+    focus.active = field;
+    const event = key(field);
+    ui.context.document.onkeydown(event);
+    assert.equal(ui.el("agent-card").hidden, false, field.tagName + " keeps Escape");
+    assert.equal(event.prevented, false);
+    assert.equal(focus.active, field, "the focus stays in the field");
+  }
+});
+
+test("Escape with no open profile panel does nothing", async () => {
+  const { ui, fleet } = await console149();
+  const event = key(fleet.children[0]);
+  ui.context.document.onkeydown(event);
+  assert.equal(event.prevented, false);
+  assert.equal(ui.el("agent-card").hidden, true);
+});
