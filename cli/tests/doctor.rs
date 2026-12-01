@@ -61,3 +61,19 @@ fn doctor_warns_on_a_build_difference_and_accepts_its_protocol() {
         .stderr
         .contains("the broker build differs from CLI version"));
 }
+
+#[test]
+fn doctor_warns_and_names_both_agents_when_the_config_differs_from_the_token() {
+    let broker = Broker::start();
+    let home = broker.home("worker");
+    let result = run::coor(&home, &["doctor"]);
+    assert_eq!(result.code, Some(0), "{}", result.stderr);
+    assert!(result.stderr.contains("agent_id in the settings is worker"));
+    assert!(result.stderr.contains("sender-from-token"));
+    assert!(!result.stderr.contains(broker.token()));
+
+    let same = broker.home("sender-from-token");
+    let quiet = run::coor(&same, &["doctor"]);
+    assert_eq!(quiet.code, Some(0), "{}", quiet.stderr);
+    assert!(!quiet.stderr.contains("agent_id"));
+}

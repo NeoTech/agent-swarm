@@ -378,7 +378,7 @@ test("revoke by agent ends each token of that agent; the kill switch ends each t
   assert.equal(await works(again), true);
 });
 
-test("identity reports the caller's role only and refuses revoked or cross-channel tokens", async () => {
+test("identity reports the caller's role and agent only and refuses revoked or cross-channel tokens", async () => {
   const base = channel("identity");
   const { token, token_id: id } = await issueToken(mf, secret, "agent", "reader", {}, { base });
   const identity = (bearer, url = base) =>
@@ -388,7 +388,7 @@ test("identity reports the caller's role only and refuses revoked or cross-chann
   const answer = await identity(token);
   assert.equal(answer.status, 200);
   assert.equal(answer.headers.get("Cache-Control"), "no-store");
-  assert.deepEqual(await answer.json(), { role: "reader" });
+  assert.deepEqual(await answer.json(), { role: "reader", agent: "agent" });
   assert.equal((await identity(token, channel("identity-other"))).status, 401);
   assert.equal((await identity(secret)).status, 401);
   assert.equal((await revoke(mf, secret, { token_id: id }, { base })).status, 200);

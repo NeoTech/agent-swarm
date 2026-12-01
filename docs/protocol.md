@@ -70,7 +70,10 @@ version 1.
     The Worker sets `Cache-Control: no-store` on readiness results.
 
 - `GET /v1/channels/<owner>/<repo>/identity` answers with the role of the
-  caller, for example `{"role":"reader"}`. Each live agent token can use
+  caller and the agent of its token, for example
+  `{"role":"reader","agent":"m5-worker-2"}`. The answer has no token ID and
+  no other identity data. A broker built before the `agent` field omits it.
+  Each live agent token can use
   this route on its own channel. The route takes no query parameters and
   sends `Cache-Control: no-store`. It returns HTTP 401 for an invalid,
   expired, revoked or cross-channel token and for the admin secret.

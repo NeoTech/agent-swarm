@@ -93,6 +93,17 @@ pub fn run(
             ))
         }
     };
+    if let (Some(config), Some(token_agent)) =
+        (settings.agent_id.as_deref(), identity["agent"].as_str())
+    {
+        if config != token_agent {
+            writeln!(
+                diag,
+                "coor doctor: the agent_id in the settings is {config}, but the token belongs to agent {token_agent}; the broker uses {token_agent}. Use one token for each running process"
+            )
+            .map_err(|err| CoorError::Io(format!("cannot write to stderr: {err}")))?;
+        }
+    }
     Ok(format!(
         "settings=ok\ncredentials=ok\nbroker=ok\nprotocol={PROTOCOL_VERSION}\nrole={role}\n"
     ))
