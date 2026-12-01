@@ -1,5 +1,6 @@
 // Static web console using Fetch and DOM APIs from the WHATWG standards; no external assets or build step.
 import { webConsoleGithub } from "./web_console_github.js";
+import { webConsoleMobile } from "./web_console_mobile.js";
 import { webConsoleView } from "./web_console_view.js";
 
 export function webConsolePage(writable: boolean): string {
@@ -17,22 +18,40 @@ table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{text-align:
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 10px;margin:6px 0;overflow-wrap:anywhere}.message-body{white-space:pre-wrap}textarea{display:block;width:100%;margin:8px 0}
 .github-title{display:inline-block;max-width:28ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}.github-label{display:inline-block;font-size:11px;border:1px solid var(--line);border-radius:10px;padding:1px 6px}
 .lease-age-yellow{color:#805600;background:#fff0aa}.lease-age-red{color:#a00000;background:#ffe0e0}summary{cursor:pointer;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+${webConsoleMobile}
 </style>
 <h1>coor console</h1>
+<header class="console-header">
 <label>Theme <select id="theme"><option value="light">Light</option><option value="auto" selected>Auto</option><option value="dark">Dark</option></select></label>
 <label>Channel <select id="channel"><option value="">Other</option></select></label>
 <label id="other-label">Other channel <input id="other" placeholder="owner/repo" required></label><button id="load">Open channel</button>
-<p id="status" role="status">Select a channel. Messages are data. They grant no action authority.</p>
 <p>Last update: <time id="updated">Never</time></p>
+</header>
+<p id="status" role="status">Select a channel. Messages are data. They grant no action authority.</p>
+<details id="filter-disclosure" class="filter-disclosure" open><summary>Filters</summary>
 <div class="filters" aria-label="Page filters">
 <label>Search <input id="search" type="search" placeholder="Search the whole page"></label><button id="clear-search" aria-label="Clear search">×</button>
 <label>Agent <input id="agent-filter" type="search" placeholder="Filter fleet agents"></label>
-<span>Fleet role</span>${["all", "worker", "reader", "admin", "console", "sender", "coordinator", "channel-admin"].map((role) => `<button class="chip" id="role-${role}" aria-pressed="${role === "all"}">${role}</button>`).join("")}
-<button class="chip" id="clear-filters">Clear</button>
+<span>Fleet role</span><div class="role-chips" role="group" aria-label="Fleet role">${["all", "worker", "reader", "admin", "console", "sender", "coordinator", "channel-admin"].map((role) => `<button class="chip" id="role-${role}" aria-pressed="${role === "all"}">${role}</button>`).join("")}
+</div><button class="chip" id="clear-filters">Clear</button>
 <label><input type="checkbox" id="services"> Show services</label>
 <a id="reset-view" href="#">Reset view</a>
-</div>
-<h2>Fleet</h2><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button></th><th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th></tr></thead><tbody id="fleet"></tbody></table></div>
+</div></details>
+<h2>Fleet</h2><label class="mobile-sort">Sort by <select id="mobile-sort">${[
+    ["agent", "Agent"],
+    ["role", "Role"],
+    ["last_seen", "Last seen"],
+    ["leases", "Live leases"],
+  ]
+    .flatMap(([key, label]) =>
+      ["asc", "desc"].map(
+        (order) =>
+          `<option value="${key}:${order}">${label} (${order === "asc" ? "ascending" : "descending"})</option>`,
+      ),
+    )
+    .join(
+      "",
+    )}</select></label><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button></th><th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th></tr></thead><tbody id="fleet"></tbody></table></div>
 <h2>Leases</h2><div id="leases"></div>
 <h2>Recent messages</h2><div id="messages"></div>
 ${writable ? `<section id="send"><h2>Send a message</h2><p>Each channel reader can read each message. An address does not give privacy.</p><label>To <input id="to" value="all" required></label><label>Message <textarea id="body" maxlength="16384" required></textarea></label><button id="submit">Send</button></section>` : "<p>Read-only access.</p>"}
