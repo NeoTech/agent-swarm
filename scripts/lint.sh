@@ -74,7 +74,10 @@ check_file_length() {
 
 has_provenance() {
   # The first non-empty line after a shebang must be a comment.
-  local f="$1" line
+  # The lines go into a variable: a process substitution for each file leaks
+  # descriptors in bash 3.2 and fails after about 250 files (#177).
+  local f="$1" line head_lines
+  head_lines="$(head -n "$((PROVENANCE_LINES + 1))" "$f")"
   while IFS= read -r line; do
     case "$line" in
       '#!'*) continue ;;
@@ -82,7 +85,9 @@ has_provenance() {
       '//'* | '#'* | '/*'* | '/**'*) return 0 ;;
       *) return 1 ;;
     esac
-  done < <(head -n "$((PROVENANCE_LINES + 1))" "$f")
+  done <<EOF
+$head_lines
+EOF
   return 1
 }
 

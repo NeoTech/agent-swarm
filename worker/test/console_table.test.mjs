@@ -206,11 +206,13 @@ test("console snapshot token_state is live, ended or none by the tokens of each 
   const revoked = await issue("mixed", 30);
   assert.ok(tokens.revoke({ token_id: revoked }, "test revoke", NOW + 1));
   await issue("expired", 1);
-  for (const agent of ["mixed", "expired", "broker"]) desk.seen(agent, "worker", NOW + 2);
+  const gone = await issue("gone", 30);
+  assert.ok(tokens.revoke({ token_id: gone }, "test revoke", NOW + 1));
+  for (const agent of ["mixed", "expired", "gone", "broker"]) desk.seen(agent, "worker", NOW + 2);
   const states = (now) =>
     Object.fromEntries(desk.snapshot(0, [], now, false).agents.map((agent) => [agent.agent_id, agent.token_state]));
-  // One live and one revoked token give live; an expired token gives ended; no token row gives none.
-  assert.deepEqual(states(NOW + 2 * 86_400_000), { mixed: "live", expired: "ended", broker: "none" });
+  // One live and one revoked token give live; an expired token or only a revoked token gives ended; no token row gives none.
+  assert.deepEqual(states(NOW + 2 * 86_400_000), { mixed: "live", expired: "ended", gone: "ended", broker: "none" });
   // The expiry uses the broker clock: before it, the one-day token is still live.
   assert.equal(states(NOW + 3)["expired"], "live");
 });

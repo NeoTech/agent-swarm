@@ -4,7 +4,7 @@
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌Help | ? or Esc closes────────────────────────────────────────────────────────────────────────────┐
 │Keys                                                                                              │
-│Up/Down select agent | s services | v view                                                        │
+│Up/Down select agent | s services | v view | R show or hide retired agents                        │
 │Space agent filter | r role | f kind | / search | c clear                                         │
 │PgUp/PgDn select older/newer message | Enter JSON | Esc close                                     │
 │m send | b broadcast | To: Up/Down picker | Tab field | F2 template                               │

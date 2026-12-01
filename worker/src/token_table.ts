@@ -1,5 +1,6 @@
 // Token table of one channel on SQLite: only the SHA-256 hash of a token is kept, with its agent, role, limits, expiry and revocation (docs/protocol.md, section 13); Cloudflare Durable Objects SQLite storage API docs, NeoTech/agent-swarm#6.
 
+import type { SessionInfo } from "./console_sessions.js";
 import type { LogStorage } from "./log.js";
 import { type Refusal, type Result, refuse } from "./protocol.js";
 import {
@@ -36,6 +37,8 @@ export interface TokenInfo {
   /** The reason of the revoke, from the audit history of the channel. */
   revoke_reason?: string;
   limits: Limits;
+  /** The GitHub login, last use and last permission check of a console session (#154). */
+  console?: SessionInfo;
 }
 
 /** A token that passed the check. */
@@ -225,8 +228,15 @@ export class TokenTable {
         rows = sql.exec(`SELECT id FROM tokens WHERE id = ? AND ${open}`, target.token_id).toArray();
       } else if ("agent" in target) {
         rows = sql.exec(`SELECT id FROM tokens WHERE agent = ? AND ${open}`, target.agent).toArray();
-      } else {
+      } else if ("all" in target) {
         rows = sql.exec(`SELECT id FROM tokens WHERE ${open}`).toArray();
+      } else if ("console_login" in target) {
+        // The gate resolves a console login target (#154) to token ids. It never means "all".
+        rows = [];
+      } else {
+        // A new target form must get its own branch: the compiler refuses this line until it has one.
+        const unknown: never = target;
+        throw new Error(`token storage: unknown revoke target ${JSON.stringify(unknown)}`);
       }
       const ids = rows.map((row) => text(row, "id"));
       for (const id of ids) {

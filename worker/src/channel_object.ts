@@ -5,6 +5,7 @@ import { Aliases } from "./aliases.js";
 import { serveDirectory } from "./channel_directory.js";
 import { sendChannel } from "./channel_send.js";
 import { ConsoleDesk, leaseEvent } from "./console_desk.js";
+import { ConsoleSessions, githubVerifier } from "./console_sessions.js";
 import { AuditLog } from "./audit.js";
 import { closeSocket, describe, sendFrame } from "./socket_output.js";
 import { type SocketState, internalLease, leaseTimes, socketState } from "./commands.js";
@@ -54,12 +55,10 @@ export class Channel implements DurableObject {
     this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit);
     const tokens = new TokenTable(state.storage);
     this.console = new ConsoleDesk(state.storage, this.log);
-    this.gate = new Gate(tokens, this.audit, (caller, version, now) => {
-      if (caller.role !== "console" && this.console.versions.seen(caller.agent, version))
-        this.console.seen(caller.agent, caller.role, now);
-    });
+    const sessions = new ConsoleSessions(state.storage, tokens, this.audit, githubVerifier(env));
+    this.gate = new Gate(tokens, this.audit, (c, version, now) => this.console.admitted(c, version, now), sessions);
     this.admin = new ChannelAdmin(state.storage, this.gate, this.audit, this.aliases);
-    this.login = new LoginDesk(state.storage.sql, tokens, this.audit, this.admin.profiles);
+    this.login = new LoginDesk(state.storage.sql, tokens, this.audit, this.admin.profiles, sessions);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -90,6 +89,7 @@ export class Channel implements DurableObject {
         );
       const action = actionOf(url.pathname);
       if (action === undefined) return errorResponse(404, "not_found", "unknown route");
+      await this.gate.recheck(request.headers.get(AUTH_HEADER), Date.now());
       const command: unknown = request.method === "POST" ? await request.json() : null;
       // No await from here to the work: a revocation cannot go between the check of the token and the work.
       const now = Date.now();

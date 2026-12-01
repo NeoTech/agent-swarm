@@ -15,6 +15,7 @@ import {
   permits,
 } from "./token_rules.js";
 import type { TokenInfo, TokenTable } from "./token_table.js";
+import type { ConsoleSessions, SessionInfo } from "./console_sessions.js";
 
 /** The WebSocket close code for a stream whose token is revoked or expired (a private code, RFC 6455 section 7.4.2). */
 export const CLOSE_TOKEN_ENDED = 4401;
@@ -69,7 +70,25 @@ export class Gate {
     private readonly tokens: TokenTable,
     private readonly audit: AuditLog,
     private readonly onAdmit?: (caller: Caller, version: string | null, now: number) => void,
+    private readonly sessions?: ConsoleSessions,
   ) {}
+
+  /**
+   * Check the GitHub permission of a console session in use again, every 15
+   * minutes (#154). The channel object awaits it before the admission, so a
+   * loss of permission refuses this request. It never throws.
+   */
+  recheck(header: string | null, now: number): Promise<void> {
+    return this.sessions?.recheck(decodeCredential(header), now) ?? Promise.resolve();
+  }
+
+  /** The refusal of an ended token. An ended console session says why (#154); an agent token keeps the old text. */
+  private ended(refusal: Refusal, id: string, now: number): Result<Caller> {
+    if (refusal.status !== 401 || refusal.message === "bad token" || this.sessions === undefined)
+      return { ok: false, refusal };
+    const why = this.sessions.endedReason(id, now, (token) => this.audit.revokeReasons(now).get(token));
+    return why === undefined ? { ok: false, refusal } : refuse(401, "unauthorized", `session ended: ${why}`);
+  }
 
   /**
    * Find the caller and check that its role permits the action. The token
@@ -112,7 +131,7 @@ export class Gate {
       };
     } else {
       const token = this.tokens.check(credential.id, credential.hash, now);
-      if (!token.ok) return token;
+      if (!token.ok) return this.ended(token.refusal, credential.id, now);
       const { id, agent, role, expires, limits } = token.value;
       if (agent.startsWith("web-console.") || agent.startsWith("web-console-"))
         return refuse(403, "forbidden", "this agent name is reserved for the web console");
@@ -121,6 +140,7 @@ export class Gate {
     if (!permits(caller.role, action)) {
       return refuse(403, "forbidden", `the role "${caller.role}" does not permit this request`);
     }
+    if (caller.role === "console" && caller.token !== null) this.sessions?.used(caller.token, now);
     this.onAdmit?.(caller, credential.client_version ?? null, now);
     return { ok: true, value: caller };
   }
@@ -168,7 +188,11 @@ export class Gate {
   /** The token list. An ended token says why: `expired`, or `revoked by <actor>` and the reason from the audit history (NeoTech/agent-swarm#155). */
   private tokenList(now: number): TokenInfo[] {
     const reasons = this.audit.revokeReasons(now);
-    return this.tokens.list(now).map((token) => {
+    const consoles = this.sessions?.infos() ?? new Map<string, SessionInfo>();
+    return this.tokens.list(now).map((listed) => {
+      const info = consoles.get(listed.token_id);
+      // A console session shows its GitHub login, last use and last check (#154).
+      const token = info === undefined ? listed : { ...listed, console: info };
       if (token.state === "expired") return { ...token, ended: "expired" };
       if (token.state !== "revoked") return token;
       const reason = reasons.get(token.token_id);
@@ -224,7 +248,12 @@ export class Gate {
     }
     const target = parseRevokeBody(JSON.stringify(command["target"]));
     if (!target.ok) return bad();
-    const ids = this.tokens.revoke(target.value, caller.actor, now);
+    const ids =
+      "console_login" in target.value
+        ? (this.sessions?.idsOfLogin(target.value.console_login) ?? []).flatMap(
+            (id) => this.tokens.revoke({ token_id: id }, caller.actor, now) ?? [],
+          )
+        : this.tokens.revoke(target.value, caller.actor, now);
     if (ids === null) return done(errorResponse(404, "not_found", "the channel has no token with this id"));
     const all = "all" in target.value;
     const what =
@@ -232,7 +261,9 @@ export class Gate {
         ? "each token of the channel"
         : "agent" in target.value
           ? `each token of ${target.value.agent}`
-          : `token ${target.value.token_id}`;
+          : "console_login" in target.value
+            ? `each console session of ${target.value.console_login}`
+            : `token ${target.value.token_id}`;
     const auditLine = this.audit.record(
       caller.actor,
       all ? "kill_switch" : "token_revoke",

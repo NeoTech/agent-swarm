@@ -1,0 +1,216 @@
+//! The end of a console session (NeoTech/agent-swarm#154): say why, and keep the unsent draft in the private outbox (docs/console.md).
+
+use crate::credentials::Token;
+use crate::error::CoorError;
+use crate::outbox::Outbox;
+use crate::settings::Settings;
+
+/// The draft of the send field when the session ended.
+pub(super) struct Draft {
+    pub target: String,
+    pub body: String,
+    pub nonce: Option<String>,
+}
+
+/// True for a refusal that ends the session: the token is revoked, expired or no longer permitted.
+pub(super) fn ends_session(err: &CoorError) -> bool {
+    matches!(
+        err,
+        CoorError::Refused {
+            status: 401 | 403,
+            ..
+        }
+    )
+}
+
+/// Keep an unsent draft as a `.refused` outbox entry: a later session never
+/// sends it again by itself, and the text stays for manual recovery.
+/// Returns true when the draft is in the outbox.
+fn keep(settings: &Settings, token: &Token, draft: &Draft) -> Result<bool, CoorError> {
+    if draft.body.trim().is_empty() {
+        return Ok(false);
+    }
+    let nonce = match &draft.nonce {
+        Some(nonce) => nonce.clone(),
+        None => crate::message::new_nonce().map_err(CoorError::Io)?,
+    };
+    let queue = Outbox::open(settings, token)?;
+    // A send that the broker refused is already a `.refused` entry with this nonce.
+    if queue.is_refused(&nonce) {
+        return Ok(true);
+    }
+    queue.save(&draft.target, &draft.body, &nonce)?;
+    queue.refuse(&nonce)?;
+    Ok(true)
+}
+
+/// The error that `coor console` gives when the broker ends the session.
+/// The text starts with "session ended: <reason>" and never holds the token.
+pub(super) fn session_ended(
+    err: CoorError,
+    settings: &Settings,
+    token: &Token,
+    draft: &Draft,
+) -> CoorError {
+    let CoorError::Refused {
+        status, message, ..
+    } = &err
+    else {
+        return err;
+    };
+    if !ends_session(&err) {
+        return err;
+    }
+    let reason = token.scrub(message);
+    let reason = reason.strip_prefix("session ended: ").unwrap_or(&reason);
+    let reason = if *status == 403 {
+        format!("access refused ({reason})")
+    } else {
+        reason.to_string()
+    };
+    let kept = match keep(settings, token, draft) {
+        Ok(true) => format!(
+            " The unsent message is kept in {} (a .refused file) for manual recovery.",
+            settings.home.join("outbox").display()
+        ),
+        Ok(false) => String::new(),
+        Err(err) => format!(" The unsent message could not be kept: {err}."),
+    };
+    CoorError::Config(format!(
+        "session ended: {reason}. Sign in again with 'coor login --console'.{kept}"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::channel::Channel;
+    use crate::endpoint::Endpoint;
+
+    fn settings(name: &str) -> Settings {
+        let home = std::env::temp_dir().join(format!("coor-ended-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        crate::cursor::create_private_dir(&home).unwrap();
+        Settings {
+            home,
+            endpoint: Endpoint::parse("https://coor.example.workers.dev/").unwrap(),
+            channel: Channel::parse("example/repo").unwrap(),
+            agent_id: None,
+            groups: vec![],
+        }
+    }
+
+    fn token() -> Token {
+        Token::new("coor1.0123456789abcdef.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").unwrap()
+    }
+
+    fn refused(message: &str) -> CoorError {
+        CoorError::Refused {
+            status: 401,
+            code: "unauthorized".into(),
+            message: message.into(),
+        }
+    }
+
+    fn kept_files(settings: &Settings) -> Vec<String> {
+        std::fs::read_dir(settings.home.join("outbox"))
+            .map(|dir| {
+                dir.filter_map(|item| item.ok())
+                    .map(|item| item.path())
+                    .filter(|path| path.extension().is_some_and(|ext| ext == "refused"))
+                    .map(|path| std::fs::read_to_string(path).unwrap())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn an_ended_session_says_why_and_keeps_the_unsent_draft() {
+        let settings = settings("draft");
+        let draft = Draft {
+            target: "worker-one".into(),
+            body: "please stop after this PR".into(),
+            nonce: None,
+        };
+        let err = session_ended(
+            refused("session ended: revoked by admin secret: laptop lost"),
+            &settings,
+            &token(),
+            &draft,
+        );
+        let text = err.to_string();
+        assert!(
+            text.starts_with("session ended: revoked by admin secret: laptop lost."),
+            "{text}"
+        );
+        assert!(text.contains("coor login --console") && text.contains(".refused"));
+        assert!(!text.contains("AAAAAAAA"), "the token is never in the text");
+        let kept = kept_files(&settings);
+        assert_eq!(kept.len(), 1);
+        assert!(kept[0].contains("please stop after this PR") && kept[0].contains("worker-one"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for item in std::fs::read_dir(settings.home.join("outbox")).unwrap() {
+                let mode = item.unwrap().metadata().unwrap().permissions().mode();
+                assert_eq!(mode & 0o077, 0, "outbox files are private");
+            }
+        }
+        std::fs::remove_dir_all(&settings.home).unwrap();
+    }
+
+    #[test]
+    fn a_refused_send_is_kept_once_and_an_empty_draft_writes_nothing() {
+        let settings = settings("sent");
+        let queue = Outbox::open(&settings, &token()).unwrap();
+        let nonce = crate::message::new_nonce().unwrap();
+        queue.save("all", "kept text", &nonce).unwrap();
+        queue.refuse(&nonce).unwrap();
+        drop(queue);
+        let draft = Draft {
+            target: "all".into(),
+            body: "kept text".into(),
+            nonce: Some(nonce),
+        };
+        let text = session_ended(
+            refused("session ended: no request for 30 days"),
+            &settings,
+            &token(),
+            &draft,
+        )
+        .to_string();
+        assert!(
+            text.starts_with("session ended: no request for 30 days."),
+            "{text}"
+        );
+        assert_eq!(kept_files(&settings).len(), 1);
+        let empty = Draft {
+            target: String::new(),
+            body: " ".into(),
+            nonce: None,
+        };
+        let text =
+            session_ended(refused("the token is revoked"), &settings, &token(), &empty).to_string();
+        assert_eq!(
+            text,
+            "session ended: the token is revoked. Sign in again with 'coor login --console'."
+        );
+        assert_eq!(kept_files(&settings).len(), 1);
+        std::fs::remove_dir_all(&settings.home).unwrap();
+    }
+
+    #[test]
+    fn other_errors_pass_unchanged() {
+        let settings = settings("other");
+        let draft = Draft {
+            target: "all".into(),
+            body: "text".into(),
+            nonce: None,
+        };
+        let err = CoorError::Transport("down".into());
+        let text = session_ended(err, &settings, &token(), &draft).to_string();
+        assert_eq!(text, "connection failed: down");
+        assert!(kept_files(&settings).is_empty());
+        std::fs::remove_dir_all(&settings.home).unwrap();
+    }
+}

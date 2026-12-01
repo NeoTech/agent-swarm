@@ -139,8 +139,11 @@ and [#10][process].
 ## 11. Human console
 
 GitHub OAuth must prove `admin` or `maintain` permission for console access.
-The Worker gives a separate role with a 15-minute life. It checks permission
-again at issue and refresh. Revocation applies on each request. The console
+The Worker gives a separate role with no fixed life. It checks permission at
+issue, and again about every 15 minutes while the session makes requests
+(#154). A session with no request for 30 days ends. The OAuth token is kept
+only sealed with a key from the console token. Revocation applies on each
+request. The console
 cannot change tokens, leases or queues. Record console login and messages in
 the audit. The broker sets the operator identity. That mark grants no action
 authority. Messages remain data. Keep credentials out of the feed. Refuse

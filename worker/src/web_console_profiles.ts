@@ -35,7 +35,11 @@ function closeProfileByKey(event) {
 function refreshProfile() {
   if (!fullDetails || profileAgent === null) return;
   const agent = agents.find(item => item.agent_id === profileAgent);
-  if (agent) profileCard(agent); else hideProfile();
+  if (agent) { profileCard(agent); return; }
+  // A gone agent while the focus is on Close would drop the focus to the page body: move it to the Fleet heading.
+  const lost = profileClose !== null && document.activeElement === profileClose;
+  hideProfile();
+  if (lost) { const heading = el('fleet-heading'); heading.tabIndex = -1; heading.focus(); }
 }
 function profileCard(agent) {
   if (!fullDetails) return;

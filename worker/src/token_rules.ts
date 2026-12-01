@@ -154,7 +154,7 @@ export function isLoginAlias(value: unknown): value is string {
 /** Who the Worker found at the edge. The channel object makes the caller from it. */
 export type Credential = (
   | { kind: "web"; user: string; writable: boolean }
-  | { kind: "token"; id: string; hash: string }
+  | { kind: "token"; id: string; hash: string; seal?: string }
   | { kind: "dev"; agent: string; role: Role }
   | { kind: "secret" }
 ) & { client_version?: string | null };
@@ -189,7 +189,10 @@ export function decodeCredential(text: string | null): Credential | null {
     typeof hash === "string" &&
     HASH_RE.test(hash)
   ) {
-    return { kind, id, hash, ...metadata };
+    // The seal key opens the GitHub grant of a console session (#154). Only the Worker sets it.
+    const seal = record["seal"];
+    if (seal !== undefined && (typeof seal !== "string" || !/^[0-9a-f]{64}$/.test(seal))) return null;
+    return { kind, id, hash, ...(seal === undefined ? {} : { seal }), ...metadata };
   }
   return null;
 }
@@ -223,7 +226,13 @@ export interface IssueInput {
 }
 
 /** `reason`: why the admin revokes. Only the audit line has it. */
-export type RevokeInput = ({ token_id: string } | { agent: string } | { all: true }) & { reason?: string };
+export type RevokeInput = (
+  | { token_id: string }
+  | { agent: string }
+  | { all: true }
+  /** Each console session of one GitHub login (#154). */
+  | { console_login: string }
+) & { reason?: string };
 
 function parseObject(text: string): Result<Record<string, unknown>> {
   let parsed: unknown;
@@ -318,7 +327,11 @@ export function parseRevokeBody(text: string): Result<RevokeInput> {
   const keys = Object.keys(input).filter((name) => name !== "reason");
   const key = keys[0];
   if (keys.length !== 1 || key === undefined) {
-    return refuse(400, "bad_request", 'the request must have exactly one of the fields "token_id", "agent" and "all"');
+    return refuse(
+      400,
+      "bad_request",
+      'the request must have exactly one of the fields "token_id", "agent", "console_login" and "all"',
+    );
   }
   const value = input[key];
   if (key === "token_id" && typeof value === "string" && TOKEN_ID_RE.test(value))
@@ -326,5 +339,10 @@ export function parseRevokeBody(text: string): Result<RevokeInput> {
   if (key === "agent" && typeof value === "string" && isAgentId(value))
     return { ok: true, value: { agent: value, ...why } };
   if (key === "all" && value === true) return { ok: true, value: { all: true, ...why } };
-  return refuse(400, "bad_request", 'the request must have a good "token_id", a good "agent" or "all": true');
+  if (key === "console_login" && githubLogin(value)) return { ok: true, value: { console_login: value, ...why } };
+  return refuse(
+    400,
+    "bad_request",
+    'the request must have a good "token_id", a good "agent", a good "console_login" or "all": true',
+  );
 }

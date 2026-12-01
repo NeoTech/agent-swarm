@@ -9,6 +9,11 @@
 - Keep the audit lines of each channel for 30 days. Channel admins read
   them with `coor admin audit`. Token and login entries have their own
   cap. Show why a token ended in `coor token list` (#155).
+- Console sessions have no fixed 15-minute expiry. They end on revoke, on a
+  loss of GitHub `admin` or `maintain` permission (checked about every 15
+  minutes), or after 30 days with no request. Add `coor token list
+  --console` and `coor token revoke --console-login <login>`. An ended
+  console says `session ended: <reason>` and keeps its unsent draft (#154).
 
 ## 0.1.2
 
