@@ -85,13 +85,15 @@ export class Gate {
     if (credential.kind === "web") {
       if (action !== "console" && !(action === "send" && credential.writable))
         return refuse(403, "forbidden", "web console scope refuses this request");
+      const actor = `web-console:${credential.user}`;
       caller = {
-        agent: `web-console:${credential.user}`,
+        agent: `web-console-${credential.user}`,
         role: "console",
         token: null,
         expires: null,
         limits: null,
-        actor: `web-console:${credential.user}`,
+        actor,
+        legacySender: actor,
         fullDetails: credential.writable,
       };
     } else if (credential.kind === "secret") {
@@ -112,7 +114,7 @@ export class Gate {
       const token = this.tokens.check(credential.id, credential.hash, now);
       if (!token.ok) return token;
       const { id, agent, role, expires, limits } = token.value;
-      if (agent.startsWith("web-console."))
+      if (agent.startsWith("web-console.") || agent.startsWith("web-console-"))
         return refuse(403, "forbidden", "this agent name is reserved for the web console");
       caller = { agent, role, token: id, expires, limits, actor: `${agent} (token ${id})` };
     }

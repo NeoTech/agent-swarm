@@ -4,6 +4,17 @@ use crossterm::event::KeyCode;
 use serde_json::Value;
 use std::collections::VecDeque;
 
+pub(super) const ROLES: [&str; 8] = [
+    "all",
+    "worker",
+    "reader",
+    "admin",
+    "console",
+    "sender",
+    "coordinator",
+    "channel-admin",
+];
+
 #[derive(PartialEq, Eq)]
 pub(super) enum Mode {
     Browse,
@@ -19,6 +30,7 @@ pub(super) struct Model {
     pub messages: VecDeque<Value>,
     pub selected: usize,
     pub filter_agent: bool,
+    pub agent_filter: String,
     pub show_services: bool,
     pub kind: usize,
     pub panel: usize,
@@ -28,7 +40,14 @@ pub(super) struct Model {
     pub status: String,
     pub mode: Mode,
     pub scroll: u16,
-    nonce: Option<String>,
+    pub role: usize,
+    pub help: bool,
+    pub expanded: bool,
+    pub health: Value,
+    pub can_send: bool,
+    pub target_index: usize,
+    pub template: usize,
+    pub nonce: Option<String>,
 }
 impl Model {
     pub fn new(channel: &str) -> Self {
@@ -38,6 +57,7 @@ impl Model {
             messages: VecDeque::new(),
             selected: 0,
             filter_agent: false,
+            agent_filter: String::new(),
             show_services: false,
             kind: 0,
             panel: 0,
@@ -47,6 +67,13 @@ impl Model {
             status: "Connecting".into(),
             mode: Mode::Browse,
             scroll: 0,
+            role: 0,
+            help: false,
+            expanded: false,
+            health: Value::Null,
+            can_send: true,
+            target_index: 0,
+            template: 0,
             nonce: None,
         }
     }
@@ -56,7 +83,12 @@ impl Model {
             .into_iter()
             .flatten()
             .filter(|agent| {
-                self.show_services || !matches!(agent["role"].as_str(), Some("reader" | "admin"))
+                (if self.role == 0 {
+                    self.show_services
+                        || !matches!(agent["role"].as_str(), Some("reader" | "admin"))
+                } else {
+                    agent["role"] == ROLES[self.role]
+                }) && self.matches(agent)
             })
             .collect()
     }
@@ -113,6 +145,8 @@ impl Model {
                 data["gap"]
             )
         };
+        self.can_send = data["can_send"].as_bool().unwrap_or(true)
+            && !matches!(data["role"].as_str(), Some("viewer" | "reader"));
         self.data = data;
         self.selected = self
             .agents()
@@ -124,25 +158,39 @@ impl Model {
     }
     pub fn visible(&self) -> Vec<&Value> {
         let kinds = ["", "msg", "lease", "event"];
+        let agent = if self.agent_filter.is_empty() {
+            self.agent()
+        } else {
+            &self.agent_filter
+        };
         self.messages
             .iter()
             .filter(|m| {
                 (!self.filter_agent
-                    || m["from"] == self.agent()
-                    || m["to"] == self.agent()
-                    || m["lease"]["holder"] == self.agent()
-                    || m["body"]
-                        .as_str()
-                        .is_some_and(|body| body.contains(self.agent())))
+                    || m["from"] == agent
+                    || m["to"] == agent
+                    || m["lease"]["holder"] == agent
+                    || m["body"].as_str().is_some_and(|body| body.contains(agent)))
                     && (self.kind == 0 || m["kind"] == kinds[self.kind])
-                    && (self.search.is_empty()
-                        || m.to_string()
-                            .to_lowercase()
-                            .contains(&self.search.to_lowercase()))
+                    && self.matches(m)
+                    && (self.role == 0
+                        || self.data["agents"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .any(|a| a["agent_id"] == m["from"] && a["role"] == ROLES[self.role]))
             })
             .collect()
     }
     fn send(&mut self) -> Result<Option<SendOptions>, CoorError> {
+        if !self.can_send {
+            self.status = "Viewer access: sending is disabled.".into();
+            return Ok(None);
+        }
+        if super::extras::has_placeholders(&self.body) {
+            self.status = "Fill each <placeholder> before sending.".into();
+            return Ok(None);
+        }
         let mut options = SendOptions::new(&self.target, &self.body);
         if let Err(err) = crate::send::check(&options) {
             self.status = err.to_string();
@@ -162,7 +210,7 @@ impl Model {
                 self.body.clear();
                 self.nonce = None;
                 self.mode = Mode::Browse;
-                self.status = "Message stored.".into();
+                self.status = format!("Sent to {}. Message stored.", self.target);
             }
             Err(err) => {
                 self.mode = Mode::Compose;
@@ -185,7 +233,9 @@ impl Model {
                 KeyCode::Backspace => {
                     self.search.pop();
                 }
-                KeyCode::Char(ch) if !ch.is_control() && self.search.len() < 256 => {
+                KeyCode::Char(ch)
+                    if !ch.is_control() && self.search.len() + ch.len_utf8() <= 256 =>
+                {
                     self.search.push(ch)
                 }
                 _ => {}
@@ -202,6 +252,22 @@ impl Model {
                         } else {
                             Mode::Target
                         }
+                    }
+                    KeyCode::Up | KeyCode::Down
+                        if self.mode == Mode::Target && self.nonce.is_none() =>
+                    {
+                        let targets = self.targets();
+                        self.target_index = if key == KeyCode::Down {
+                            (self.target_index + 1) % targets.len()
+                        } else {
+                            (self.target_index + targets.len() - 1) % targets.len()
+                        };
+                        self.target = targets[self.target_index].0.clone();
+                    }
+                    KeyCode::F(2) if self.nonce.is_none() => {
+                        self.body = super::extras::TEMPLATES[self.template].into();
+                        self.template = (self.template + 1) % super::extras::TEMPLATES.len();
+                        self.mode = Mode::Compose;
                     }
                     KeyCode::Enter => {
                         if self.mode == Mode::Target {
@@ -234,6 +300,28 @@ impl Model {
                 }
             }
             Mode::Browse => match key {
+                KeyCode::Char('?') => self.help = !self.help,
+                KeyCode::Esc => {
+                    self.help = false;
+                    self.expanded = false;
+                }
+                KeyCode::Enter => self.expanded = !self.expanded,
+                KeyCode::F(2) if self.can_send && self.nonce.is_none() => {
+                    self.body = super::extras::TEMPLATES[self.template].into();
+                    self.template = (self.template + 1) % super::extras::TEMPLATES.len();
+                    self.mode = Mode::Compose;
+                }
+                KeyCode::Char('r') => {
+                    self.role = (self.role + 1) % ROLES.len();
+                    self.selected = 0;
+                }
+                KeyCode::Char('c') => {
+                    self.search.clear();
+                    self.filter_agent = false;
+                    self.role = 0;
+                    self.kind = 0;
+                    self.scroll = 0;
+                }
                 KeyCode::Char('s') => {
                     self.show_services = !self.show_services;
                     self.selected = 0;
@@ -246,8 +334,9 @@ impl Model {
                 KeyCode::Down => {
                     self.selected = (self.selected + 1).min(self.agents().len().saturating_sub(1))
                 }
-                KeyCode::Char(' ') => {
+                KeyCode::Char(' ') if !self.agent().is_empty() => {
                     self.filter_agent = !self.filter_agent;
+                    self.agent_filter = self.agent().to_owned();
                     self.scroll = 0;
                 }
                 KeyCode::Char('f') => {
@@ -258,8 +347,11 @@ impl Model {
                     self.mode = Mode::Search;
                     self.search.clear();
                 }
-                KeyCode::PageUp => self.scroll = self.scroll.saturating_add(10),
-                KeyCode::PageDown => self.scroll = self.scroll.saturating_sub(10),
+                KeyCode::PageUp => self.scroll = self.scroll.saturating_add(1),
+                KeyCode::PageDown => self.scroll = self.scroll.saturating_sub(1),
+                KeyCode::Char('m') | KeyCode::Char('b') if !self.can_send => {
+                    self.status = "Viewer access: sending is disabled.".into();
+                }
                 KeyCode::Char('m') | KeyCode::Char('b') if self.nonce.is_none() => {
                     if self.body.is_empty() {
                         self.target = if key == KeyCode::Char('b') {
@@ -268,64 +360,22 @@ impl Model {
                             self.agent().into()
                         };
                     }
+                    self.target_index = self
+                        .targets()
+                        .iter()
+                        .position(|(id, _)| id == &self.target)
+                        .unwrap_or(0);
                     self.mode = Mode::Target;
                 }
                 KeyCode::Char('m') => self.mode = Mode::Compose,
                 _ => {}
             },
         }
+        self.selected = self.selected.min(self.agents().len().saturating_sub(1));
         Ok(None)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn services_are_hidden_until_enabled_and_aliases_keep_agent_ids() {
-        let mut m = Model::new("example/repo");
-        m.snapshot(serde_json::json!({"agents":[
-            {"agent_id":"reader","role":"reader"}, {"agent_id":"gh-123.session","role":"worker"},
-            {"agent_id":"admin","role":"admin"}, {"agent_id":"owner","role":"channel-admin"}
-        ],"aliases":[{"agent_id":"gh-123","name":"Pilot"}],"last_seq":0,"messages":[]}))
-            .unwrap();
-        assert_eq!(m.agents().len(), 2);
-        assert_eq!(m.agent(), "gh-123.session");
-        assert_eq!(m.display(m.agent()), "Pilot (session)");
-        m.key(KeyCode::Char('s')).unwrap();
-        assert_eq!(m.agents().len(), 4);
-        m.key(KeyCode::Char('s')).unwrap();
-        assert_eq!(m.agents().len(), 2);
-    }
-    #[test]
-    fn broadcast_needs_confirmation_and_retry_keeps_nonce_and_body() {
-        let mut m = Model::new("example/repo");
-        m.target = "all".into();
-        m.body = "check status".into();
-        m.mode = Mode::Compose;
-        assert!(m.key(KeyCode::Enter).unwrap().is_none());
-        assert!(m.mode == Mode::Confirm);
-        assert!(m.key(KeyCode::Char('n')).unwrap().is_none());
-        m.key(KeyCode::Enter).unwrap();
-        let sent = m.key(KeyCode::Char('y')).unwrap().unwrap();
-        m.sent(Err(CoorError::Transport("test outage".into())));
-        m.key(KeyCode::Char('x')).unwrap();
-        assert_eq!(m.body, "check status");
-        m.key(KeyCode::Enter).unwrap();
-        let retried = m.key(KeyCode::Char('y')).unwrap().unwrap();
-        assert_eq!(sent.nonce, retried.nonce);
-    }
-    #[test]
-    fn rejects_invalid_snapshots_and_filters_by_selected_agent_and_search() {
-        let mut m = Model::new("example/repo");
-        assert!(m.snapshot(serde_json::json!({"messages":[]})).is_err());
-        m.snapshot(serde_json::json!({"agents":[{"agent_id":"one"}],"last_seq":2,"messages":[
-            {"v":1,"seq":1,"channel":"example/repo","kind":"msg","ts":"time","from":"one","to":"all","body":"hello"},
-            {"v":1,"seq":2,"channel":"example/repo","kind":"msg","ts":"time","from":"two","to":"all","body":"other"}
-        ]})).unwrap();
-        m.filter_agent = true;
-        assert_eq!(m.visible().len(), 1);
-        m.search = "absent".into();
-        assert!(m.visible().is_empty());
-    }
-}
+#[path = "model_tests.rs"]
+mod tests;

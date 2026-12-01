@@ -1,4 +1,5 @@
 // Static web console using Fetch and DOM APIs from the WHATWG standards; no external assets or build step.
+import consoleHelp from "./console_help_data.js";
 import { webConsoleCommands } from "./web_console_commands.js";
 import { webConsoleGithub } from "./web_console_github.js";
 import { webConsoleHelp, webConsoleHelpScript } from "./web_console_help.js";
@@ -46,6 +47,7 @@ ${writable ? webConsoleHelp : ""}
 <label><input type="checkbox" id="services"> Show services</label>
 <a id="reset-view" href="#">Reset view</a>
 </div></details>
+<details><summary>Role help</summary>${consoleHelp.map((line) => `<p>${line}</p>`).join("")}</details>
 <h2 id="fleet-heading">Fleet (0)</h2>
 ${writable ? '<div id="owner-filters" class="filters" aria-label="Filter by owner"></div>' : ""}
 <section id="agent-help-panel" class="card" hidden aria-label="Agent help">

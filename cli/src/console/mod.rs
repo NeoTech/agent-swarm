@@ -5,7 +5,11 @@ use serde_json::Value;
 use std::io::IsTerminal;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
+mod extras;
 mod model;
+#[cfg(test)]
+mod parity_tests;
+mod traffic;
 mod view;
 use model::{Mode, Model};
 
@@ -15,6 +19,8 @@ enum Request {
 }
 enum Update {
     Snapshot(Value),
+    Health(Value),
+    HealthFailed(CoorError),
     Sent(Result<(), CoorError>),
     Failed(CoorError),
 }
@@ -64,6 +70,18 @@ fn worker(
                     next = Instant::now() + Duration::from_secs(30);
                 }
             }
+            match http::health(&settings.endpoint) {
+                Ok(health) => {
+                    if updates.send(Update::Health(health)).is_err() {
+                        return;
+                    }
+                }
+                Err(err) => {
+                    if updates.send(Update::HealthFailed(err)).is_err() {
+                        return;
+                    }
+                }
+            }
         }
         match requests.recv_timeout(Duration::from_millis(100)) {
             Ok(Request::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
@@ -105,7 +123,10 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), 
     let first = http::Client::new(&settings.endpoint, &settings.channel, &token)
         .get_json("console?after=0")?;
     let mut model = Model::new(settings.channel.as_str());
+    model.health = http::health(&settings.endpoint)?;
     model.snapshot(first)?;
+    model.restore_filters(&settings.home)?;
+    let filter_home = settings.home.clone();
     let mut terminal = ratatui::try_init().map_err(io_error)?;
     let _restore = Restore;
     let (requests, receive) = mpsc::channel();
@@ -114,6 +135,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), 
     std::thread::spawn(move || worker(settings, token, receive, updates));
     let result = event_loop(&mut terminal, &mut model, &requests, &incoming);
     let _ = requests.send(Request::Stop);
+    model.save_filters(&filter_home)?;
     result
 }
 
@@ -127,6 +149,13 @@ fn event_loop(
         for update in updates.try_iter() {
             match update {
                 Update::Snapshot(snapshot) => model.snapshot(snapshot)?,
+                Update::Health(health) => model.health = health,
+                Update::HealthFailed(err) => {
+                    model.status = format!(
+                        "{} Health unavailable: {err}. Broker build may be stale.",
+                        model.status
+                    )
+                }
                 Update::Sent(result) => model.sent(result),
                 Update::Failed(err) => {
                     if matches!(

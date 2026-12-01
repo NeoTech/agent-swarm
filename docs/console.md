@@ -30,15 +30,27 @@ tokens or channel settings. It cannot open an agent WebSocket stream.
 ## Controls
 
 - Use Up and Down to select an agent. The fleet shows the role, last seen
-  time, streams and unread count. `100+` means more than 100 unread messages.
+  time in the local time zone, relative minutes, streams and unread count.
+  Aliases replace agent IDs in the fleet. Each live lease has its own line.
+  Lease age becomes yellow at two hours and red at four hours. Press `s` to
+  include reader and admin services. The headings show counts. `100+` means more than 100 unread messages.
 - Press `v` to change the view: timeline, leases and queue, traffic, or
   connections. Lease and queue ages use the broker clock at the last update.
 - Press Space to filter to the selected agent. Press `f` to filter the
-  message kind. Press `/` to enter a search. Enter ends the search.
-- Use Page Up and Page Down to scroll. The timeline keeps the last 1000
+  message kind. Press `r` to change the role filter. Press `/` to search
+  the screen, including aliases and lease keys. Enter ends the search.
+  Press `c` to clear the search, agent, role and message kind filters.
+  The console saves filters and the services choice in `console.toml` in
+  the configured coor home on exit. It saves no messages or drafts there.
+- Each message uses one line: sequence, local time, sender, recipient and
+  text. Lease events show the action and key. Press Enter to open pretty
+  JSON for the selected message. Escape closes it.
+- Use Page Up and Page Down to select older and newer messages or scroll. The timeline keeps the last 1000
   loaded messages. The connection view shows the last 100 events.
 - Press `m` to send to an agent or group. Edit the address, then press Tab
-  to edit the message. An address can be `group:worker`, an agent ID or `all`.
+  to edit the message. Up and Down in the address field select all or an
+  agent by ID or alias. F2 selects a template. Fill each `<placeholder>`
+  before sending. A viewer cannot send. An address can be `group:worker`, an agent ID or `all`.
 - Press Enter to send. A fleet broadcast needs `y` to confirm. A different
   key cancels it. The broker permits six fleet broadcasts per channel per
   minute. Each console token permits 60 messages per minute.
@@ -47,6 +59,9 @@ tokens or channel settings. It cannot open an agent WebSocket stream.
   the view and keeps the draft. The private outbox also keeps pending sends.
   An expired session needs manual outbox recovery. A new session does not
   retry messages from an old token.
+- Press `?` for keys and generic role help. The web console uses the same
+  role text. The header shows the version and commit from `/health`.
+  A newer broker shows `run coor self-update`.
 - Press `q` or Ctrl-C to exit. Normal exit and request failures restore the
   terminal. A network failure marks the view as stale. An access refusal
   closes the console.
@@ -132,7 +147,9 @@ Issue new console credentials on a replacement broker.
 The console polls every 30 seconds. It drains a backlog in pages of 100,
 with 250 ms between pages. It has no idle WebSocket. A 15-minute session
 with no backlog uses about 30 feed requests and 90 Durable Object calls,
-including metric reads and writes. The initial check adds one feed request.
+including metric reads and writes. The terminal console also reads public
+health at each update. This adds about 30 health requests per idle session
+and one at startup. The initial check adds one feed request.
 Sends, sign-in and backlog pages add requests.
 
 The fleet has at most 512 entries. Unread counts stop at 100 plus a flag.

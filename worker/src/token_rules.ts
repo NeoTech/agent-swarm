@@ -126,7 +126,11 @@ const BAD_REASON = `the field "reason" must be one line of 1 to ${MAX_REASON_CHA
 
 export function isTokenAgent(value: unknown): value is string {
   return (
-    typeof value === "string" && isAgentId(value) && !value.startsWith("web-console.") && !RESERVED_AGENTS.has(value)
+    typeof value === "string" &&
+    isAgentId(value) &&
+    !value.startsWith("web-console.") &&
+    !value.startsWith("web-console-") &&
+    !RESERVED_AGENTS.has(value)
   );
 }
 
@@ -194,6 +198,8 @@ export interface Caller {
   /** The name in the token table and in a log line: who issued or revoked. */
   actor: string;
   fullDetails?: boolean;
+  /** The old sender ID for an authenticated web console user, for retry lookup only. */
+  legacySender?: string;
 }
 
 export interface IssueInput {

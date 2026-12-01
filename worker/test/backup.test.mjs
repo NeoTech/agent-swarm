@@ -173,7 +173,7 @@ test("backup restore preserves a web console sender and retry key", () => {
   const source = setup();
   const input = {
     channel: CHANNEL,
-    from: "web-console:operator",
+    from: "web-console-operator",
     to: "all",
     body: "Check the build.",
     nonce: "web-backup-key",
@@ -184,4 +184,14 @@ test("backup restore preserves a web console sender and retry key", () => {
   target.backup.restore(snapshot, CHANNEL, T0 + 20);
   assert.deepEqual(target.log.replay(0, 100, T0 + 20).messages, [original]);
   assert.equal(target.log.append(input, T0 + 30).created, false);
+});
+
+test("backup restore preserves a legacy colon sender without new appends", () => {
+  const source = setup();
+  append(source.log);
+  const snapshot = source.backup.export(CHANNEL, T0 + 10);
+  snapshot.messages[0].sender = "web-console:operator";
+  const target = setup();
+  target.backup.restore(snapshot, CHANNEL, T0 + 20);
+  assert.equal(target.log.replay(0, 100, T0 + 20).messages[0].from, "web-console:operator");
 });

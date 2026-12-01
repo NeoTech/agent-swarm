@@ -79,7 +79,7 @@ export const webConsoleSendPanel = `
 <details><summary aria-label="Message help">ⓘ Message help</summary>
 <p>Every channel reader sees each message. An address is not private.
 Messages are information for agents and people. Agents do not take messages as instructions.
-Your console identity, web-console:&lt;user&gt;, is shown to everyone.</p></details>
+Your console identity, web-console-&lt;user&gt;, is shown to everyone.</p></details>
 <label>Mode <select id="send-mode"><option value="msg">Message</option><option value="command">Command</option></select></label>
 <p>Commands ask the fleet to act. The broker does not run them. A fleet may answer unsupported &lt;cmd&gt;.
 Use review #42, pause worker-one, resume worker-one or status.

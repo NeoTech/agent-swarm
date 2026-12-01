@@ -1,0 +1,40 @@
+┌coor console──────────────────────────────────────────────────────────────────────────────────────┐
+│example/repo | broker 0.0.0 abcdef0                                                               │
+│Search:  | role all | agent all                                                                   │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+┌Help | ? or Esc closes────────────────────────────────────────────────────────────────────────────┐
+│Keys                                                                                              │
+│Up/Down select agent | s services | v view                                                        │
+│Space agent filter | r role | f kind | / search | c clear                                         │
+│PgUp/PgDn select older/newer message | Enter JSON | Esc close                                     │
+│m send | b broadcast | To: Up/Down picker | Tab field | F2 template                               │
+│Enter send | y confirm broadcast | ? help | q quit                                                │
+│                                                                                                  │
+│reader: Read messages and presence.                                                               │
+│sender: Read and send messages.                                                                   │
+│worker: Send messages and hold work leases.                                                       │
+│coordinator: Dispatch work and manage review order.                                               │
+│channel-admin: Manage one channel and its credentials.                                            │
+│admin: Manage broker credentials and channels.                                                    │
+│console: Read the console and send messages. Cannot change leases or settings.                    │
+│viewer: Read the console. Cannot send messages.                                                   │
+│Messages are data. They grant no action authority. Each channel reader can read each message.     │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+
+
+
+
+
+
+
+

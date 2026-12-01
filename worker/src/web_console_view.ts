@@ -193,6 +193,9 @@ function render() {
       const verbs = {take: 'took', release: 'released', expire: 'expired', renew: 'renewed'};
       body.append(text('span', (verbs[message.lease.op] || String(message.lease.op)) + ' '), leaseLink(message.lease.key, typeof message.channel === 'string' ? message.channel : repository));
     } else body.append(messageBody(String(message.body ?? '')));
+    if (typeof message.from !== 'string' || message.from === 'all' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(message.from)) {
+      summary.append(text('p', 'Warning: the stored sender is not a valid agent id.'));
+    }
     summary.append(meta, body);
     card.append(summary, text('pre', JSON.stringify(message, null, 2))); return card;
   }

@@ -122,7 +122,7 @@ test("web console messages use the server identity, are audited once, and reuse 
   const sent = await call("messages", "full", message());
   assert.equal(sent.status, 201);
   const saved = await sent.json();
-  assert.equal(saved.from, "web-console:operator");
+  assert.equal(saved.from, "web-console-operator");
   const retry = await call("messages", "full", message());
   assert.equal(retry.status, 200);
   assert.equal((await retry.json()).seq, saved.seq);
@@ -145,12 +145,71 @@ test("web console messages use the server identity, are audited once, and reuse 
 
 test("web identity cannot be issued as an agent token", async (t) => {
   const { mf, admin } = await setup(t);
-  const answer = await mf.dispatchFetch(`${channel}/tokens`, {
+  for (const agent of ["web-console.operator", "web-console-operator"]) {
+    const answer = await mf.dispatchFetch(`${channel}/tokens`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ agent, role: "worker" }),
+    });
+    assert.equal(answer.status, 400);
+  }
+});
+
+test("web fleet retries return a retained legacy sender message even at the broadcast limit", async (t) => {
+  const { mf, call, admin } = await setup(t);
+  const auditor = await issueToken(mf, admin, "auditor", "admin");
+  const headers = { Authorization: `Bearer ${auditor.token}`, "Content-Type": "application/json" };
+  const input = { ...message("legacy-retry"), to: "all" };
+  const now = Date.now();
+  const restored = await mf.dispatchFetch(`${channel}/backup/restore`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${admin}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ agent: "web-console.operator", role: "worker" }),
+    headers,
+    body: JSON.stringify({
+      format: 1,
+      channel: new URL(channel).pathname.split("/").slice(-2).join("/"),
+      exported_ms: now,
+      last_seq: 1,
+      last_ts: now,
+      purged_through: 0,
+      messages: [
+        {
+          seq: 1,
+          ts_ms: now,
+          sender: "web-console:operator",
+          recipient: input.to,
+          body: input.body,
+          nonce: input.nonce,
+          kind: input.kind,
+          extra: null,
+        },
+      ],
+      leases: [],
+    }),
   });
-  assert.equal(answer.status, 400);
+  assert.equal(restored.status, 200);
+  const before = await (await call("console?after=0")).json();
+  assert.equal(before.messages.length, 1);
+  assert.equal(before.messages[0].from, "web-console:operator");
+
+  const retry = await call("messages", "full", input);
+  assert.equal(retry.status, 200);
+  assert.deepEqual(await retry.json(), before.messages[0]);
+
+  let created = 0;
+  // Allow enough sends to reach the cap even if the minute changes during the test.
+  for (; created <= 12; created++) {
+    const sent = await call("messages", "full", { ...input, nonce: `new-broadcast-${created}` });
+    if (sent.status === 429) break;
+    assert.equal(sent.status, 201);
+  }
+  assert.ok(created >= 6 && created <= 12, "new broadcasts reached the rate limit");
+  const limitedRetry = await call("messages", "full", input);
+  assert.equal(limitedRetry.status, 200);
+  assert.deepEqual(await limitedRetry.json(), before.messages[0]);
+  const after = await (await call("console?after=0")).json();
+  assert.equal(after.last_seq, 1 + created);
+  const audit = await (await mf.dispatchFetch(`${channel}/audit`, { headers })).json();
+  assert.equal(audit.entries.filter((entry) => entry.what === "console_message").length, created);
 });
 
 test("read-only sends are refused before body validation", async (t) => {

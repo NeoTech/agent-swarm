@@ -40,7 +40,7 @@ test("two full users send with separate identities, retry keys and audit actors"
     const sent = await send();
     assert.equal(sent.status, 201);
     const message = await sent.json();
-    assert.equal(message.from, `web-console:${user}`);
+    assert.equal(message.from, `web-console-${user}`);
     assert.match(message.from, new RegExp(schema.properties.from.pattern));
     const retry = await send();
     assert.equal(retry.status, 200);
@@ -51,7 +51,7 @@ test("two full users send with separate identities, retry keys and audit actors"
   ).json();
   assert.deepEqual(
     snapshot.messages.map((message) => message.from),
-    ["web-console:first", "web-console:second"],
+    ["web-console-first", "web-console-second"],
   );
   const audit = await (
     await mf.dispatchFetch(`${channel}/audit`, { headers: { Authorization: `Bearer ${auditor.token}` } })
