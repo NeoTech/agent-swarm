@@ -343,7 +343,11 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
         );
     }
     if rest == "/identity" && method == "GET" {
-        return answer(&mut stream, 200, &json!({"role": "worker"}));
+        return answer(
+            &mut stream,
+            200,
+            &json!({"role": "worker", "agent": caller.clone().unwrap_or_default()}),
+        );
     }
     if rest.starts_with("/tokens") {
         let (status, value) = tokens::handle(state, method, rest, &body);

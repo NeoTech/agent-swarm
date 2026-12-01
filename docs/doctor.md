@@ -10,6 +10,17 @@ number with the local protocol number. It then asks the channel for the
 role of the agent token. Use a live channel token in `credentials`.
 The command sends no message and takes no lease.
 
+If the identity answer names the agent of the token, and the `agent_id`
+in the settings is a different agent, `coor doctor` writes a warning to
+stderr that names both agents. The broker uses the agent of the token, so
+the `agent_id` setting does not change who the broker sees. A broker that
+does not send the agent skips this check.
+
+Use one token for each running process. Two processes on one token are
+one agent to the broker. The second process's `queue next` returns the
+active lease of the first process. Issue one token for each process, with
+a different agent ID for each.
+
 On success the command prints five lines to standard output.
 
 ```text
