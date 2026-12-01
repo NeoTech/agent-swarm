@@ -47,7 +47,11 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
         .map(|a| {
             ListItem::new(format!(
                 "{} ({})\n  {} streams | {}{} unread\n  last {}",
-                field(a, "agent_id"),
+                safe(
+                    a["display_name"]
+                        .as_str()
+                        .unwrap_or_else(|| a["agent_id"].as_str().unwrap_or(""))
+                ),
                 field(a, "role"),
                 a["streams"],
                 a["unread"],
@@ -60,7 +64,7 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
         ListState::default().with_selected((!agents.is_empty()).then_some(model.selected));
     frame.render_stateful_widget(
         List::new(agents)
-            .block(Block::bordered().title("Fleet: Up/Down"))
+            .block(Block::bordered().title("Fleet: Up/Down | s services"))
             .highlight_style(Style::default().fg(Color::Cyan))
             .highlight_symbol("> "),
         columns[0],
@@ -74,6 +78,7 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
     let selected = model
         .agents()
         .get(model.selected)
+        .copied()
         .cloned()
         .unwrap_or_default();
     frame.render_widget(
@@ -119,8 +124,8 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
                         "#{} {} {} -> {}{}: {}",
                         m["seq"],
                         field(m, "kind"),
-                        field(m, "from"),
-                        field(m, "to"),
+                        safe(&model.display(m["from"].as_str().unwrap_or(""))),
+                        safe(&model.display(m["to"].as_str().unwrap_or(""))),
                         operator,
                         field(m, "body")
                     )

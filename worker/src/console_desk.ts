@@ -1,4 +1,5 @@
 // Console snapshots and inbox receipts from Cloudflare Durable Objects SQLite docs; protocol in docs/console.md.
+import { Aliases } from "./aliases.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import type { Metrics } from "./metrics.js";
 import type { WorkflowDesk } from "./workflow_desk.js";
@@ -9,10 +10,12 @@ import { socketState } from "./commands.js";
 const isGroupName = (value: string): boolean => /^[a-z][a-z0-9-]{0,31}$/.test(value);
 
 export class ConsoleDesk {
+  private readonly aliases: Aliases;
   constructor(
     private readonly storage: LogStorage,
     private readonly log: MessageLog,
   ) {
+    this.aliases = new Aliases(storage);
     storage.sql.exec("CREATE INDEX IF NOT EXISTS messages_recipient ON messages (recipient, seq)");
     storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS console_broadcast_rate (id INTEGER PRIMARY KEY, minute INTEGER NOT NULL, count INTEGER NOT NULL)",
@@ -156,7 +159,7 @@ export class ConsoleDesk {
       );
       return Response.json(
         {
-          messages,
+          messages: messages.map((m) => this.aliases.message(m)),
           through,
           read_through: receipt.read,
           delivered_through: delivered,
@@ -219,6 +222,7 @@ export class ConsoleDesk {
         }
         return {
           agent_id: agent,
+          ...this.aliases.fields(agent),
           role: row["role"],
           last_seen: new Date(Number(row["seen"])).toISOString(),
           streams: open.filter((s) => s?.agent === agent).length,
@@ -229,9 +233,12 @@ export class ConsoleDesk {
           delivered_through: receipt.delivered,
         };
       });
+    const replay = this.log.replay(after, 100, now);
     return {
       broker_time: now,
-      ...this.log.replay(after, 100, now),
+      ...replay,
+      messages: replay.messages.map((m) => this.aliases.message(m)),
+      aliases: this.aliases.list(),
       agents,
       activity: sql.exec("SELECT * FROM console_activity ORDER BY seq DESC LIMIT 100").toArray(),
       leases: sql.exec("SELECT * FROM leases WHERE expires_ms > ? ORDER BY taken_ms LIMIT 1000", now).toArray(),

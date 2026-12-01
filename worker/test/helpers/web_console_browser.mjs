@@ -1,6 +1,7 @@
 // Isolated browser behavior from WHATWG DOM, Fetch and Web Storage APIs; no network or private files.
 import { runInNewContext } from "node:vm";
 import { webConsolePage } from "../../dist/web_console_page.js";
+import { Element } from "../support/fake_dom.mjs";
 
 export async function browser({
   channels = [],
@@ -16,47 +17,9 @@ export async function browser({
   if (savedView !== undefined)
     storage.set("coor.console.view", typeof savedView === "string" ? savedView : JSON.stringify(savedView));
   const elements = new Map();
-  const node = (tag = "") => {
-    let text = "";
-    const element = {
-      tagName: tag.toUpperCase(),
-      value: "",
-      children: [],
-      attributes: {},
-      dataset: {},
-      className: "",
-      hidden: false,
-      disabled: false,
-      checked: false,
-      get textContent() {
-        return text + this.children.map((child) => (typeof child === "string" ? child : child.textContent)).join("");
-      },
-      set textContent(value) {
-        text = String(value);
-        this.children = [];
-      },
-      append(...children) {
-        this.children.push(...children);
-      },
-      replaceChildren(...children) {
-        text = "";
-        this.children = children;
-      },
-      setAttribute(key, value) {
-        this.attributes[key] = value;
-      },
-      addEventListener(event, handler) {
-        this["on" + event] = handler;
-      },
-    };
-    element.classList = {
-      add(...names) {
-        element.className = [element.className, ...names].filter(Boolean).join(" ");
-      },
-      contains(name) {
-        return element.className.split(" ").includes(name);
-      },
-    };
+  const node = (tag) => {
+    const element = new Element(tag);
+    Object.assign(element, { className: "", hidden: false, disabled: false, checked: false, open: false });
     return element;
   };
   const el = (id) => {

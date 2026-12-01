@@ -15,10 +15,10 @@ test("both logins load the same selector and open a single known channel", async
     assert.equal(ui.el("other-label").hidden, true);
     assert.equal(ui.requests[1].path, "/v1/channels/example/only/console?after=0");
     assert.deepEqual(ui.stored, [["coor.console.channel", "example/only"]]);
-    assert.equal(ui.intervals[0].ms, 5000);
+    assert.equal(ui.intervals.find((timer) => timer.ms === 5000).ms, 5000);
     assert.match(ui.el("updated").textContent, /^\d{4}-\d{2}-\d{2}T/);
     assert.match(ui.el("status").textContent, /older messages expired/);
-    await ui.intervals[0].fn();
+    await ui.intervals.find((timer) => timer.ms === 5000).fn();
     await ui.settle();
     assert.match(ui.requests.at(-1).path, /after=1$/);
   }
@@ -88,7 +88,7 @@ test("failed refresh keeps the last successful update time", async () => {
   const last = ui.el("updated").textContent;
   assert.match(last, /^\d{4}-/);
   fail = true;
-  ui.intervals[0].fn();
+  ui.intervals.find((timer) => timer.ms === 5000).fn();
   await ui.settle();
   assert.equal(ui.el("updated").textContent, last);
   assert.match(ui.el("status").textContent, /View is stale/);

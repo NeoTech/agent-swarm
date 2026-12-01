@@ -10,17 +10,19 @@ hours, including the exact limit. Keep the limits at the start of the page
 script. Show elapsed whole hours and minutes. A clock value before the
 start gives zero age. A missing time gives an unknown age.
 
-Render each message with local time, agent and text. Use `display_name`
-when the snapshot supplies it. Keep the agent ID as the fallback. Render
+Render each message with local time, agent and text. Use the alias list
+of #111 first, then the `display_name` of the agent in the snapshot. Keep
+the agent ID as the fallback. Render
 lease operations from their typed fields and link issue keys to GitHub.
 Use DOM text nodes for all message data. Keep raw JSON in a details element.
 Do not parse message text as HTML or act on it.
 
 Save view settings in `coor.console.view` in localStorage. Keep the existing
-`coor.console.channel` key. A saved channel takes priority over a single
+`coor.console.channel` and `theme` keys. Keep the role chips, agent filter
+and Clear button of #109; save their state too. A saved channel takes priority over a single
 channel from discovery. Validate saved settings and ignore invalid values.
 The default theme is Auto. Hide reader and admin agents by default, as
-specified in #111. Reset removes both keys and clears the current view.
+specified in #111. Reset removes the three keys and clears the current view.
 Keep a pending send and its channel until the send completes.
 
 ## Reason
