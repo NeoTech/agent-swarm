@@ -96,13 +96,50 @@ function time(value) {
   if (!Number.isFinite(ms)) return text('span', String(value ?? 'Unknown'));
   const node = document.createElement('time');
   node.dateTime = date.toISOString(); node.title = date.toISOString();
+  node.textContent = timeLabel(value);
   node.tabIndex = 0;
   node.onclick = event => { event.stopPropagation(); el('status').textContent = node.dateTime; };
   node.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); node.onclick(event); } };
+  return node;
+}
+function timeLabel(value) {
+  const ms = new Date(value).getTime();
+  if (!Number.isFinite(ms)) return String(value ?? 'Unknown');
   const delta = Date.now() - ms, minutes = Math.floor(Math.abs(delta) / 60000);
   const duration = minutes < 60 ? minutes + ' min' : minutes < 1440 ? Math.floor(minutes / 60) + ' hr' : Math.floor(minutes / 1440) + ' days';
-  node.textContent = minutes < 1 ? 'just now' : delta < 0 ? 'in ' + duration : duration + ' ago';
-  return node;
+  return minutes < 1 ? 'just now' : delta < 0 ? 'in ' + duration : duration + ' ago';
+}
+// Issue #149: a section is drawn again only when the text it shows changes.
+const drawn = new Map();
+function sectionChanged(section, key) {
+  const value = JSON.stringify(key);
+  if (drawn.get(section) === value) return false;
+  drawn.set(section, value); return true;
+}
+function leaseShown(lease) {
+  const target = leaseTarget(lease);
+  return [lease.key, lease.pr, holder(lease), leaseAge(lease.taken_ms, brokerTime, lease.kind), target && githubCached(target)?.data];
+}
+// Issue #149: a redraw that the user did not start keeps the first visible row at the same screen position.
+function scrollAnchor() {
+  if (typeof window === 'undefined' || typeof window.scrollBy !== 'function') return null;
+  for (const id of ['fleet', 'leases', 'messages']) {
+    for (const node of Array.from(el(id).children)) {
+      if (typeof node === 'string' || !node.dataset?.anchor || typeof node.getBoundingClientRect !== 'function') continue;
+      const box = node.getBoundingClientRect();
+      if (box.bottom > 0 && box.top < window.innerHeight) return {id, key: node.dataset.anchor, top: box.top};
+    }
+  }
+  return null;
+}
+function keepScroll(draw) {
+  const anchor = scrollAnchor(), y = typeof window === 'undefined' ? null : window.scrollY;
+  draw();
+  const node = anchor && Array.from(el(anchor.id).children).find(item => typeof item !== 'string' && item.dataset?.anchor === anchor.key);
+  if (node) {
+    const shift = node.getBoundingClientRect().top - anchor.top;
+    if (shift) window.scrollBy(0, shift);
+  } else if (y !== null && typeof window.scrollTo === 'function' && window.scrollY !== y) window.scrollTo(0, y);
 }
 function localTime(value) {
   const date = new Date(value);
@@ -144,14 +181,18 @@ function render() {
   renderOwners();
   recipients();
   count('fleet-heading', 'Fleet', filtered.length, agents.length);
-  el('fleet').replaceChildren();
-  for (const agent of filtered) {
+  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, timeLabel(agent.last_seen), agent.client_version, held(agent).map(leaseShown)])];
+  const drawFleet = sectionChanged('fleet', fleetKey);
+  if (drawFleet) el('fleet').replaceChildren();
+  for (const agent of drawFleet ? filtered : []) {
     const row = document.createElement('tr');
-    row.title = agent.agent_id;
-    row.onclick = () => { el('status').textContent = display(agent.agent_id) + ' | Agent ID: ' + agent.agent_id + ' | Role: ' + agent.role; profileCard(agent); };
+    row.title = agent.agent_id; row.dataset.anchor = agent.agent_id;
+    // A kept row shows the newest snapshot of its agent.
+    const current = () => agents.find(item => item.agent_id === agent.agent_id) || agent;
+    row.onclick = () => { const now = current(); el('status').textContent = display(now.agent_id) + ' | Agent ID: ' + now.agent_id + ' | Role: ' + now.role; profileCard(now); };
     if (fullDetails) {
-      row.onmouseenter = () => { if (matchMedia('(hover: hover)').matches) profileCard(agent); };
-      row.onfocus = () => profileCard(agent);
+      row.onmouseenter = () => { if (matchMedia('(hover: hover)').matches) profileCard(current()); };
+      row.onfocus = () => profileCard(current());
     }
     row.append(text('td', display(agent.agent_id)));
     if (fullDetails) row.append(text('td', agent.owner || 'Unknown'));
@@ -166,12 +207,13 @@ function render() {
     el('fleet').append(row);
   }
   const expandedLeases = new Set(Array.from(el('leases').children).filter(node => node.open).map(node => node.dataset.key));
-  el('leases').replaceChildren();
   const filteredLeases = leases.filter(lease => matches(lease, query));
   count('leases-heading', 'Leases', filteredLeases.length, leases.length);
-  for (const lease of filteredLeases) {
+  const drawLeases = sectionChanged('leases', [repository, filteredLeases.map(lease => [leaseShown(lease), display(holder(lease)), leaseExpiry(lease.expires_ms), lease.expires_ms === undefined ? null : timeLabel(lease.expires_ms)])]);
+  if (drawLeases) el('leases').replaceChildren();
+  for (const lease of drawLeases ? filteredLeases : []) {
     const card = document.createElement('details'); card.className = 'card lease-card';
-    card.dataset.key = lease.key; card.open = expandedLeases.has(lease.key);
+    card.dataset.key = lease.key; card.dataset.anchor = lease.key; card.open = expandedLeases.has(lease.key);
     const summary = document.createElement('summary');
     card.title = holder(lease);
     summary.append(agedLease(lease));
@@ -182,10 +224,12 @@ function render() {
     el('leases').append(card);
   }
   const expanded = new Set(expandedMessages(el('messages')));
-  el('messages').replaceChildren();
   const threads = messageThreads(query);
   const filteredMessages = threads.flat();
   count('messages-heading', 'Recent messages', filteredMessages.length, messages.length);
+  const receiptOf = message => typeof receiptText === 'function' ? receiptText(message) : '';
+  const drawMessages = sectionChanged('messages', [repository, threads.map(thread => thread.map(message => [message.seq, display(message.from), display(message.to), timeLabel(message.ts), receiptOf(message)]))]);
+  if (drawMessages) el('messages').replaceChildren();
   const messageCard = message => {
     const card = document.createElement('details'); card.className = 'card';
     card.dataset.seq = String(message.seq); card.open = expanded.has(String(message.seq));
@@ -202,11 +246,11 @@ function render() {
       summary.append(text('p', 'Warning: the stored sender is not a valid agent id.'));
     }
     summary.append(meta, text('span', ' · '), body);
-    const receipt = text('p', typeof receiptText === 'function' ? receiptText(message) : ''); receipt.className = 'muted';
+    const receipt = text('p', receiptOf(message)); receipt.className = 'muted';
     card.append(summary, receipt, jsonDetails(message)); return card;
   }
-  for (const thread of threads) {
-    const card = messageCard(thread[0]);
+  for (const thread of drawMessages ? threads : []) {
+    const card = messageCard(thread[0]); card.dataset.anchor = String(thread[0].seq);
     for (const reply of thread.slice(1)) card.append(messageCard(reply));
     el('messages').append(card);
   }
@@ -260,5 +304,5 @@ setFilterDisclosure();
 phoneLayout.addEventListener('change', setFilterDisclosure);
 loadView();
 render();
-setInterval(render, 60000);
+setInterval(() => keepScroll(render), 60000);
 `;

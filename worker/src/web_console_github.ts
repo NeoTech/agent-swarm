@@ -97,7 +97,7 @@ async function loadLeaseMetadata() {
     }
   } finally {
     githubLoading = false;
-    if (changed) render();
+    if (changed) keepScroll(render);
   }
 }
 `;
