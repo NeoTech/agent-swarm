@@ -1,6 +1,7 @@
 // coor channel Durable Object: one object for each channel holds the message log, the leases and the WebSocket readers (docs/protocol.md, sections 5 and 7 to 9); Cloudflare Durable Objects docs (SQLite storage, WebSocket Hibernation API, alarms), RFC 6455.
 
 import { Aliases } from "./aliases.js";
+import { serveDirectory } from "./channel_directory.js";
 import { sendChannel } from "./channel_send.js";
 import { ConsoleDesk } from "./console_desk.js";
 import { AuditLog } from "./audit.js";
@@ -59,6 +60,8 @@ export class Channel implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     try {
+      const directory = await serveDirectory(request, this.state.storage.sql);
+      if (directory !== null) return directory;
       const telemetry = await serveHttpMetrics(request, this.metrics);
       if (telemetry !== null) return telemetry;
       const login = await this.login.serve(url.pathname, request, this.state.storage);

@@ -33,6 +33,11 @@ transactions keep the alias and audit entry consistent. Display metadata
 does not change access checks, message identity or stored sequence numbers.
 The limits bound storage and display text.
 
+In the web console of issue #109, Show services applies to the `all` role
+chip. A selected `reader` or `admin` chip shows these agents. Fleet sort by
+agent, the Agent filter and the page search use the display name. The Agent
+filter and the page search also match the real ID.
+
 ## Options not used
 
 Do not store names only in client settings. Different clients could show
