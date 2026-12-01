@@ -24,7 +24,6 @@ import { parseClientFrame, parseReplayQuery } from "./validate.js";
 import { subscribe } from "./stream_replay.js";
 import { Metrics } from "./metrics.js";
 import { serveHttpMetrics } from "./http_metrics.js";
-
 import { WorkflowDesk } from "./workflow_desk.js";
 import { scheduleChannelAlarm } from "./channel_alarm.js";
 import { serveQueue, queueTick } from "./workflow_service.js";
@@ -92,8 +91,7 @@ export class Channel implements DurableObject {
       const action = actionOf(url.pathname);
       if (action === undefined) return errorResponse(404, "not_found", "unknown route");
       const command: unknown = request.method === "POST" ? await request.json() : null;
-      // No await from here to the work: a revocation cannot go between the
-      // check of the token and the work.
+      // No await from here to the work: a revocation cannot go between the check of the token and the work.
       const now = Date.now();
       const admitted = this.gate.admit(request.headers.get(AUTH_HEADER), action, now);
       if (!admitted.ok) return refusalResponse(admitted.refusal);
@@ -169,9 +167,8 @@ export class Channel implements DurableObject {
         await this.scheduleAlarm();
         return response;
       }
-      if (url.pathname === "/identity" && request.method === "GET") {
+      if (url.pathname === "/identity" && request.method === "GET")
         return Response.json({ role: caller.role }, { headers: { "Cache-Control": "no-store" } });
-      }
       if (url.pathname === "/presence" && request.method === "GET")
         return presence(this.state.getWebSockets(), now, this.aliases, this.console.versions);
       if (url.pathname === "/replay" && request.method === "GET") {
