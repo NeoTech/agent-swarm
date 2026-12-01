@@ -89,7 +89,7 @@ function setupNavigation() {
   document.addEventListener('keydown', event => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName)) return;
     // Issue #158: Escape closes the profile panel, also from its Close button; typing in a field keeps Escape.
-    if (event.key === 'Escape') { closeProfileByKey(event); return; }
+    if (event.key === 'Escape') { prefix = 0; closeProfileByKey(event); return; }
     if (event.target?.tagName === 'BUTTON') return;
     if (event.key === '/') { event.preventDefault(); el('filter-disclosure').open = true; el('search').focus(); prefix = 0; return; }
     if (event.key === 'g') { prefix = Date.now(); return; }

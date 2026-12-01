@@ -208,3 +208,70 @@ test("Escape with no open profile panel does nothing", async () => {
   assert.equal(event.prevented, false);
   assert.equal(ui.el("agent-card").hidden, true);
 });
+
+// Issue #172: follow-ups of the keyboard work.
+const fire = (ui, target, name) => {
+  const event = key(target, name);
+  ui.context.document.onkeydown(event);
+  return event;
+};
+
+test("Escape clears the g prefix, so g, Escape, f does not jump", async () => {
+  const { ui } = await console149();
+  let jumped = 0;
+  ui.el("section-fleet").scrollIntoView = () => {
+    jumped += 1;
+  };
+  const body = { tagName: "BODY" };
+  fire(ui, body, "g");
+  fire(ui, body, "Escape");
+  fire(ui, body, "f");
+  assert.equal(jumped, 0, "no jump after Escape");
+  fire(ui, body, "g");
+  fire(ui, body, "f");
+  assert.equal(jumped, 1, "g then f still jumps");
+});
+
+test("/ and g do nothing while the focus is on a button", async () => {
+  const { ui } = await console149();
+  let jumped = 0,
+    focused = 0;
+  ui.el("section-fleet").scrollIntoView = () => {
+    jumped += 1;
+  };
+  ui.el("search").focus = () => {
+    focused += 1;
+  };
+  const button = { tagName: "BUTTON" };
+  const slash = fire(ui, button, "/");
+  fire(ui, button, "g");
+  fire(ui, button, "f");
+  assert.equal(slash.prevented, false);
+  assert.equal(focused, 0, "/ does not focus the search");
+  assert.equal(jumped, 0, "g f does not jump");
+});
+
+test("a poll that removes the open agent moves the focus from Close to the Fleet heading", async () => {
+  const { ui, fleet, poll, set } = await console149();
+  const focus = trackFocus();
+  fleet.children[1].onclick();
+  const close = ui.el("agent-card").children[0];
+  ui.context.document.activeElement = close;
+  set({ agents: ["alpha", "charlie", "delta"].map((id) => agent(id)) });
+  await poll();
+  assert.equal(ui.el("agent-card").hidden, true);
+  assert.equal(focus.active, ui.el("fleet-heading"), "the focus moves to the Fleet heading");
+  assert.equal(ui.el("fleet-heading").tabIndex, -1);
+});
+
+test("a poll that removes the open agent leaves the focus alone when it is not on Close", async () => {
+  const { ui, fleet, poll, set } = await console149();
+  const focus = trackFocus();
+  fleet.children[1].onclick();
+  const search = { tagName: "INPUT" };
+  ui.context.document.activeElement = search;
+  focus.active = search;
+  set({ agents: ["alpha", "charlie", "delta"].map((id) => agent(id)) });
+  await poll();
+  assert.equal(focus.active, search);
+});
