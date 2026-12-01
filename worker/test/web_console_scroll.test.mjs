@@ -103,3 +103,24 @@ test("a row click after a kept redraw shows the newest snapshot of its agent", a
   row.onclick();
   assert.match(ui.el("agent-card").textContent, /token_id: t-9/);
 });
+
+test("a mouse or focus on a row does not open the profile card; a click or Enter opens it", async () => {
+  const { ui, fleet } = await console149();
+  // A desktop browser with a mouse: before the fix, (hover: hover) opened the card on mouseenter.
+  ui.context.matchMedia = () => ({ matches: true, addEventListener() {} });
+  const row = fleet.children[2];
+  for (const handler of [row.onmouseenter, row.onmouseover, row.onfocus]) handler?.();
+  assert.equal(ui.el("agent-card").hidden, true, "hover and focus open no card");
+  row.onkeydown({ target: row, key: "Enter", preventDefault() {} });
+  assert.equal(ui.el("agent-card").hidden, false);
+  assert.match(ui.el("agent-card").textContent, /Agent ID: charlie/);
+  assert.equal(ui.el("agent-card").children[0].textContent, "Close profile", "Close is first in the panel");
+});
+
+test("the profile card is a fixed panel, so it adds no height above the fleet rows", async () => {
+  const { ui } = await console149();
+  const rule = /#agent-card\{([^}]*)\}/.exec(ui.html)?.[1] ?? "";
+  assert.match(rule, /position:fixed/);
+  assert.match(rule, /max-height:calc\(100vh - \d+px\)/);
+  assert.match(rule, /overflow-y:auto/);
+});

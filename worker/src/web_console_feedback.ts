@@ -114,6 +114,7 @@ export const webConsoleFeedbackStyle = String.raw`
 .clear-field{display:inline-flex;position:relative}.clear-field input{padding-right:48px}.clear-field button{position:absolute;min-width:44px;right:2px;top:2px;bottom:2px;border:0;padding:0 6px}
 .clear-field input::-webkit-search-cancel-button{display:none}
 #role-tip:not(:empty){position:fixed;bottom:16px;left:16px;z-index:20;max-width:min(28rem,calc(100vw - 32px));padding:12px;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 12px #0003}
+#agent-card{position:fixed;top:16px;right:16px;z-index:15;width:min(28rem,calc(100vw - 32px));max-height:calc(100vh - 96px);overflow-y:auto;overscroll-behavior:contain;margin:0;box-shadow:0 2px 12px #0003}
 #updated{margin-left:auto;color:var(--mut)}#status,#health-status{color:var(--lease-amber)}#top{position:fixed;bottom:16px;right:16px}
 :root{--json-key:#754400;--json-string:#126032;--json-number:#134eaa;--json-boolean:#8126a0;--json-null:#a52935}
 :root[data-theme="dark"]{--json-key:#ffd580;--json-string:#92e6a7;--json-number:#8ab9ff;--json-boolean:#e6a3ff;--json-null:#ffacb4}
