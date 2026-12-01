@@ -158,7 +158,7 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
     let mut selection = ListState::default().with_selected((count > 0).then_some(model.selected));
     frame.render_stateful_widget(
         List::new(agents)
-            .block(Block::bordered().title(format!("Fleet ({count}) | s services")))
+            .block(Block::bordered().title(format!("Fleet ({count}) | s services | R retired")))
             .highlight_style(Style::default().add_modifier(ratatui::style::Modifier::BOLD))
             .highlight_symbol("> "),
         columns[0],
