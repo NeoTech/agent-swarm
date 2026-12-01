@@ -230,9 +230,13 @@ export class TokenTable {
         rows = sql.exec(`SELECT id FROM tokens WHERE agent = ? AND ${open}`, target.agent).toArray();
       } else if ("all" in target) {
         rows = sql.exec(`SELECT id FROM tokens WHERE ${open}`).toArray();
-      } else {
-        // A console login target (#154) is resolved to token ids by the gate. It never means "all".
+      } else if ("console_login" in target) {
+        // The gate resolves a console login target (#154) to token ids. It never means "all".
         rows = [];
+      } else {
+        // A new target form must get its own branch: the compiler refuses this line until it has one.
+        const unknown: never = target;
+        throw new Error(`token storage: unknown revoke target ${JSON.stringify(unknown)}`);
       }
       const ids = rows.map((row) => text(row, "id"));
       for (const id of ids) {

@@ -6,7 +6,15 @@ import { test } from "node:test";
 import { AuditLog } from "../dist/audit.js";
 import { mintToken } from "../dist/auth.js";
 import { seal, sealKey, unseal } from "../dist/console_seal.js";
-import { CHECK_ACTOR, CONSOLE_CHECK_MS, CONSOLE_IDLE_MS, ConsoleSessions } from "../dist/console_sessions.js";
+import {
+  CHECK_ACTOR,
+  CONSOLE_CHECK_MS,
+  CONSOLE_IDLE_MS,
+  CONSOLE_UNCHECKED_MS,
+  ConsoleSessions,
+  githubVerifier,
+} from "../dist/console_sessions.js";
+import { verifyGitHub } from "../dist/github_login.js";
 import { Gate } from "../dist/gate.js";
 import { TokenTable } from "../dist/token_table.js";
 import { DAY_MS, defaultLimits } from "../dist/token_rules.js";
@@ -233,4 +241,59 @@ test("no log line, audit entry or refusal has a token", async () => {
   assert.ok(lines.length >= 3);
   for (const secret of [session.token, session.githubToken, session.credential.seal, session.hash])
     assert.ok(!text.includes(secret), "no secret in output");
+});
+
+test("a session with no successful permission check for 24 hours ends (fail closed)", async () => {
+  const part = setup();
+  const session = await login(part);
+  part.github.answer = { ok: false, refusal: { status: 502, code: "github_unavailable", message: "x" } };
+  let now = T0;
+  while (now + CONSOLE_CHECK_MS < T0 + CONSOLE_UNCHECKED_MS) {
+    now += CONSOLE_CHECK_MS;
+    assert.equal((await request(part, session, now)).ok, true, `live during the outage at ${now - T0} ms`);
+  }
+  const ended = await request(part, session, T0 + CONSOLE_UNCHECKED_MS);
+  assert.equal(ended.refusal.message, "session ended: no permission check for 24 h");
+  // A successful check resets the 24 hours.
+  const other = setup();
+  const kept = await login(other);
+  await request(other, kept, T0 + 12 * 60 * MINUTE);
+  other.github.answer = { ok: false, refusal: { status: 502, code: "github_unavailable", message: "x" } };
+  assert.equal((await request(other, kept, T0 + CONSOLE_UNCHECKED_MS)).ok, true);
+});
+
+test("a broker with no GitHub app config ends the session at its next check", async () => {
+  const part = setup();
+  const verify = githubVerifier({});
+  part.sessions = new ConsoleSessions(part.store, part.tokens, part.audit, verify);
+  part.gate = new Gate(part.tokens, part.audit, undefined, part.sessions);
+  const session = await login(part);
+  assert.equal((await request(part, session, T0 + 10 * MINUTE)).ok, true);
+  const ended = await request(part, session, T0 + CONSOLE_CHECK_MS);
+  assert.equal(ended.refusal.message, "session ended: GitHub sign-in is not enabled on the broker");
+});
+
+test("a GitHub rate limit is no answer, not a loss of access", async () => {
+  const original = globalThis.fetch;
+  const repo =
+    (status, headers = {}) =>
+    async (url) =>
+      String(url).includes("/applications/")
+        ? Response.json({ user: { login: "ExampleUser", id: 123 } })
+        : new Response("{}", { status, headers });
+  try {
+    for (const [status, headers] of [
+      [429, {}],
+      [403, { "x-ratelimit-remaining": "0" }],
+      [403, { "retry-after": "60" }],
+    ]) {
+      globalThis.fetch = repo(status, headers);
+      const answer = await verifyGitHub("client", "secret", "gho_x", CHANNEL);
+      assert.equal(answer.refusal.code, "github_unavailable", `${status} ${JSON.stringify(headers)}`);
+    }
+    globalThis.fetch = repo(403, { "x-ratelimit-remaining": "4999" });
+    assert.equal((await verifyGitHub("client", "secret", "gho_x", CHANNEL)).refusal.code, "github_access");
+  } finally {
+    globalThis.fetch = original;
+  }
 });

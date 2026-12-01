@@ -623,7 +623,7 @@ the issue answer, without `token`. `state` is `live`, `revoked` or
 broker deletes a revoked or expired token from the table after 30 days.
 A console session also has `console`: `login`, `github_id`, `created_at`,
 and for a session issued after #154, `last_used_at`, `checked_at` (the
-last GitHub permission check) and `idle_limit_days` (30). For such a
+last successful GitHub permission check) and `idle_limit_days` (30). For such a
 session, `expires_at` is the idle limit: 30 days after the last request.
 
 **Revoke.** `POST .../tokens/revoke` with exactly one of:

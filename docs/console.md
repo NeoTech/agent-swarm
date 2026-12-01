@@ -32,8 +32,10 @@ session no longer needs it. A session issued before this change keeps its
 The broker keeps the GitHub OAuth token of a session only in a sealed form.
 The key comes from the console token, which the broker does not store. The
 broker can open the seal only while the console sends a request. If GitHub
-does not answer a check, the session stays, and the next check is 15 minutes
-later. The decision is in [decision 154](decisions/154-console-sessions.md).
+does not answer a check (an outage or a rate limit), the session stays, and
+the next check is 15 minutes later. A session with no successful check for
+24 hours ends. A broker with no GitHub OAuth app configuration ends each
+session at its next check. The decision is in [decision 154](decisions/154-console-sessions.md).
 
 The CLI keeps console tokens in `[console_tokens]` in the private
 `credentials` file. Agent tokens stay in `[tokens]`. Console login does
@@ -202,7 +204,7 @@ coor token revoke --console-login ExampleUser --reason "left the team"
 
 `coor token list --console` prints one JSON line for each console session.
 The `console` field has the GitHub `login`, `created_at`, `last_used_at`
-and `checked_at` (the last permission check). `expires_at` is the idle
+and `checked_at` (the last successful permission check). `expires_at` is the idle
 limit. `state` is `live`, `revoked` or `expired`. An ended session also
 has `ended` and, for a revoke, `revoke_reason`.
 

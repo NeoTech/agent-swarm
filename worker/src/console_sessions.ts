@@ -13,6 +13,8 @@ export const CONSOLE_IDLE_DAYS = 30;
 export const CONSOLE_IDLE_MS = CONSOLE_IDLE_DAYS * DAY_MS;
 /** The broker checks the GitHub permission of a session in use again after this time. */
 export const CONSOLE_CHECK_MS = 15 * 60_000;
+/** A session with no successful permission check for this time ends: a long outage fails closed. */
+export const CONSOLE_UNCHECKED_MS = 24 * 60 * 60_000;
 /** The last-use time and the idle limit move at most once in this time, to limit storage writes. */
 const USE_STEP_MS = 60_000;
 /** The actor of a revoke that the permission check makes. */
@@ -25,7 +27,8 @@ export type Verify = (githubToken: string, channel: string) => Promise<Result<Gi
 export function githubVerifier(env: LoginEnv): Verify {
   return (githubToken, channel) => {
     const { COOR_GITHUB_CLIENT_ID: id, COOR_GITHUB_CLIENT_SECRET: secret } = env;
-    if (!id || !secret) return Promise.resolve(refuse(502, "github_unavailable", "GitHub login is not enabled"));
+    // With no OAuth app the broker cannot check, so the session ends, as a refresh failed before #154.
+    if (!id || !secret) return Promise.resolve(refuse(403, "login_disabled", "GitHub login is not enabled"));
     return verifyGitHub(id, secret, githubToken, channel);
   };
 }
@@ -36,6 +39,7 @@ export interface SessionInfo {
   github_id: number;
   created_at: string;
   last_used_at?: string;
+  /** The last successful GitHub permission check. */
   checked_at?: string;
   /** Absent for a session from before #154: it keeps its fixed 15-minute life. */
   idle_limit_days?: number;
@@ -58,7 +62,7 @@ export class ConsoleSessions {
     );
     // A new table, not a change of console_sessions: a session from before #154 has no row here and keeps its old life.
     storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS console_session_state (token_id TEXT PRIMARY KEY, channel TEXT NOT NULL, sealed TEXT NOT NULL, last_used_ms INTEGER NOT NULL, checked_ms INTEGER NOT NULL, ended TEXT)",
+      "CREATE TABLE IF NOT EXISTS console_session_state (token_id TEXT PRIMARY KEY, channel TEXT NOT NULL, sealed TEXT NOT NULL, last_used_ms INTEGER NOT NULL, checked_ms INTEGER NOT NULL, verified_ms INTEGER NOT NULL, ended TEXT)",
     );
   }
 
@@ -66,7 +70,15 @@ export class ConsoleSessions {
   start(tokenId: string, channel: string, sealed: string, now: number): void {
     const sql = this.storage.sql;
     sql.exec("DELETE FROM console_session_state WHERE token_id NOT IN (SELECT id FROM tokens)");
-    sql.exec("INSERT INTO console_session_state VALUES (?, ?, ?, ?, ?, NULL)", tokenId, channel, sealed, now, now);
+    sql.exec(
+      "INSERT INTO console_session_state VALUES (?, ?, ?, ?, ?, ?, NULL)",
+      tokenId,
+      channel,
+      sealed,
+      now,
+      now,
+      now,
+    );
   }
 
   /** A request of an admitted console session: move its last use and its idle limit. */
@@ -100,7 +112,7 @@ export class ConsoleSessions {
     try {
       const row = this.storage.sql
         .exec(
-          "SELECT s.channel, s.sealed, s.checked_ms, c.account FROM console_session_state s JOIN console_sessions c ON c.token_id = s.token_id WHERE s.token_id = ?",
+          "SELECT s.channel, s.sealed, s.checked_ms, s.verified_ms, c.account FROM console_session_state s JOIN console_sessions c ON c.token_id = s.token_id WHERE s.token_id = ?",
           id,
         )
         .toArray()[0];
@@ -115,6 +127,8 @@ export class ConsoleSessions {
       const answer = await this.verify(github, channel);
       if (!answer.ok) {
         if (answer.refusal.code === "github_unavailable") {
+          if (Number(row["verified_ms"]) <= now - CONSOLE_UNCHECKED_MS)
+            return this.end(id, channel, "no permission check for 24 h", Date.now());
           console.warn(
             `coor: console permission check of token ${id} failed: GitHub did not answer; next try in 15 minutes`,
           );
@@ -125,7 +139,9 @@ export class ConsoleSessions {
           channel,
           answer.refusal.code === "github_token"
             ? "GitHub no longer accepts the sign-in"
-            : "GitHub reports no access to the repository",
+            : answer.refusal.code === "login_disabled"
+              ? "GitHub sign-in is not enabled on the broker"
+              : "GitHub reports no access to the repository",
           Date.now(),
         );
       }
@@ -135,6 +151,7 @@ export class ConsoleSessions {
       if (permission !== "admin" && permission !== "maintain")
         return this.end(id, channel, `GitHub permission is now ${permission}, not admin or maintain`, Date.now());
       this.storage.sql.exec("UPDATE console_sessions SET login = ? WHERE token_id = ?", login, id);
+      this.storage.sql.exec("UPDATE console_session_state SET verified_ms = ? WHERE token_id = ?", now, id);
     } catch (error) {
       console.error("coor: console permission check failed:", error instanceof Error ? error.name : "unknown error");
     }
@@ -176,7 +193,7 @@ export class ConsoleSessions {
   infos(): Map<string, SessionInfo> {
     const rows = this.storage.sql
       .exec(
-        "SELECT c.token_id, c.account, c.login, t.issued_ms, s.last_used_ms, s.checked_ms, s.token_id AS kept FROM console_sessions c JOIN tokens t ON t.id = c.token_id LEFT JOIN console_session_state s ON s.token_id = c.token_id",
+        "SELECT c.token_id, c.account, c.login, t.issued_ms, s.last_used_ms, s.verified_ms, s.token_id AS kept FROM console_sessions c JOIN tokens t ON t.id = c.token_id LEFT JOIN console_session_state s ON s.token_id = c.token_id",
       )
       .toArray();
     const out = new Map<string, SessionInfo>();
@@ -189,7 +206,7 @@ export class ConsoleSessions {
       if (row["kept"] !== null) {
         info.idle_limit_days = CONSOLE_IDLE_DAYS;
         const used = iso(row["last_used_ms"]);
-        const checked = iso(row["checked_ms"]);
+        const checked = iso(row["verified_ms"]);
         if (used !== undefined) info.last_used_at = used;
         if (checked !== undefined) info.checked_at = checked;
       }

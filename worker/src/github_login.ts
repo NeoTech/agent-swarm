@@ -62,6 +62,13 @@ export async function verifyGitHub(
       ...options,
       headers: { ...headers, Authorization: `Bearer ${token}` },
     });
+    // A rate limit is no answer, not a loss of access (GitHub REST API rate limit docs).
+    if (
+      answer.status === 429 ||
+      (answer.status === 403 &&
+        (answer.headers.get("x-ratelimit-remaining") === "0" || answer.headers.get("retry-after") !== null))
+    )
+      return unavailable();
     if (answer.status === 403 || answer.status === 404) return denied();
     if (!answer.ok) return unavailable();
     const repository: unknown = await answer.json();
