@@ -31,6 +31,20 @@ fn agents_with_ended_tokens_are_hidden() {
         .map(|a| a["agent_id"].as_str().unwrap_or(""))
         .collect();
     assert_eq!(ids, ["live", "broker"]);
+    // Issue #162: R shows the retired agents, and a second R hides them again.
+    let targets = |m: &Model| {
+        m.targets()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(targets(&m), ["all", "live", "broker"]);
+    m.key(KeyCode::Char('R')).unwrap();
+    assert_eq!(m.agents().len(), 3);
+    assert_eq!(m.agents()[1]["agent_id"], "fleet-dude");
+    assert_eq!(targets(&m), ["all", "live", "fleet-dude", "broker"]);
+    m.key(KeyCode::Char('R')).unwrap();
+    assert_eq!(m.agents().len(), 2);
 }
 #[test]
 fn broadcast_needs_confirmation_and_retry_keeps_nonce_and_body() {

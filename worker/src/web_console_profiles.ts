@@ -3,7 +3,10 @@ export const webConsoleProfiles = String.raw`
 function renderOwners() {
   if (!fullDetails) return;
   el('owner-filters').replaceChildren();
-  for (const owner of ['', ...new Set(agents.map(agent => agent.owner).filter(Boolean))].sort()) {
+  // Issue #162: an owner whose agents are all retired has no chip while Retired is off; a selected owner keeps its chip.
+  const owners = new Set(agents.filter(listed).map(agent => agent.owner).filter(Boolean));
+  if (selectedOwner) owners.add(selectedOwner);
+  for (const owner of ['', ...owners].sort()) {
     const chip = text('button', owner || 'All owners'); chip.className = 'chip';
     chip.setAttribute('aria-pressed', String(owner === selectedOwner));
     chip.onclick = () => { selectedOwner = owner; render(); };

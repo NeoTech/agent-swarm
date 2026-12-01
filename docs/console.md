@@ -324,3 +324,8 @@ Hidden agents are not in the fleet count. Select Retired to show them.
 The console snapshot marks each agent with `token_state`: `live`,
 `ended` (each token is revoked or expired) or `none` (no token record,
 for example the broker). `coor console` also hides `ended` agents.
+Press `R` in `coor console` to show or hide them again. While retired
+agents are hidden, they are not in the Send `To` list of the web console
+or the address picker of `coor console`. The web console also shows no
+owner chip for an owner whose agents are all retired. A selected owner
+keeps its chip.
