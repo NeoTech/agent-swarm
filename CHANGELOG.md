@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+## 0.1.2
+
+- Include the TUI console in the default CLI build (#136). Add fleet,
+  message and control functions to match the web console (#139).
+- Add the admin fleet console and durable agent inbox (#102).
+- Add the web console with full and read-only access (#106). Support
+  separate web logins and audit identities (#117).
+- Add channel selection and five-second updates (#110). Add repository
+  links, fleet filters and themes (#112). Show lease ages and save view
+  settings (#118).
+- Add a mobile layout (#127). Show GitHub titles and labels for live
+  leases (#128). Show each live lease on a separate line (#138).
+- Add a send panel with help, templates and status (#124). Add operator
+  commands and reply threads (#140).
+- Add shared agent display names and service filters (#116). Add agent
+  profiles and private admin details (#122). Show client versions and
+  clients that need an update (#142).
+- Add person-message alerts and explicit Seen acknowledgements (#141).
+  Complete the owner feedback for the web console (#144).
+- Accept review and fixup labels on issue leases (#107).
+- Fix console sender IDs so CLI readers accept them (#137).
+- Read review slots, queues and the main hold from queue state in
+  metrics (#100).
+- Add the operator runbook and admin help (#126).
+
 ## 0.1.1
 
 - The queue works without a GitHub App. Queue operations use stored broker
