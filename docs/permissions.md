@@ -193,12 +193,17 @@ coor: audit {"who":"m5-coordinator (token 9f2c41d07a6be385)","what":"forced_rele
 - The broker refuses a reason that contains text in the agent token format
   or the configured admin secret.
 
-The channel keeps each entry in its storage for 30 days, and at most the
-latest 5,000 entries. The entry and the operation commit in one transaction.
-A `coordinator`, an `admin` or a `channel-admin` token of the channel, the
-broker admin secret, or a full web console login can read the entries with
+The channel keeps each entry in its storage for 30 days. The entry and the
+operation commit in one transaction. The security entries (`token_issue`,
+`token_revoke`, `kill_switch`, `token_login`, `console_login`,
+`profile_set`) have their own cap of 20,000 entries. The other entries have
+a cap of 5,000 entries. Thus many commands or messages cannot push a token
+entry out within the 30 days. A `coordinator`, an `admin` or a
+`channel-admin` token of the channel, or a GitHub console session (role
+`console`) of the channel, can read the entries with
 `GET /v1/channels/<owner>/<repo>/audit` (`docs/protocol.md`, section 15) or
-`coor admin audit`. The entries start with the newest. The route includes
+`coor admin audit`. The broker admin secret and the web console logins
+cannot read them: they apply to each channel of the broker. The entries start with the newest. The route includes
 operations that the broker recorded after this feature started. The Worker
 also writes each entry to its console for the Cloudflare account holder.
 

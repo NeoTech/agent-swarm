@@ -196,18 +196,12 @@ or retry a pending request before reset. If browser storage is disabled,
 the controls still work for the current page. The browser does not save
 messages, credentials or message drafts in localStorage.
 
-## Audit view
+## Audit history
 
-A full web console login has an Audit section. It shows the audit lines of
-the open channel from the last 30 days, the newest first: time, operation,
-actor, target and reason. Set Since (`7d`, `12h` or a UTC time), Agent or
-Operation, then select Show audit lines. A read-only login has no Audit
-section and the broker refuses its audit request. A different channel
-clears the list. The same lines are in `coor admin audit`
-(`docs/protocol.md`, section 15). A line never shows a token.
-
-The TUI console (`coor console`) has no Audit view yet. Use
-`coor admin audit`.
+The web console has no Audit view. Its logins apply to each channel of the
+broker, so the broker refuses their audit request. A channel admin uses
+`coor admin audit` (`docs/protocol.md`, section 15). The TUI console has
+no Audit view yet (#163).
 
 ## Agent profiles in the web console
 

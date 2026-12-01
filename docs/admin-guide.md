@@ -258,14 +258,15 @@ the broker admin secret to issue new tokens after this step.
 
 ## Read the audit lines
 
-An `admin` or `channel-admin` token, or the broker admin secret, reads the
-audit lines of its channel. You do not need access to the Cloudflare
-account.
+An `admin` or `channel-admin` token reads the audit lines of its channel.
+You do not need access to the Cloudflare account. The broker admin secret
+cannot read them: use a settings folder with a channel token, for example
+the folder of the team administrator.
 
 ```bash
-coor admin audit --home ~/.coor/broker-admin
-coor admin audit --since 7d --op token_revoke --home ~/.coor/broker-admin
-coor admin audit --agent build-agent --json --home ~/.coor/broker-admin
+coor admin audit --home ~/.coor/team-admin
+coor admin audit --since 7d --op token_revoke --home ~/.coor/team-admin
+coor admin audit --agent build-agent --json --home ~/.coor/team-admin
 ```
 
 Each line has the time, the operation, the actor, the target and the reason.

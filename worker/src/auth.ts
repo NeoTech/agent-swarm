@@ -86,8 +86,8 @@ function devCredential(token: string, env: AuthEnv, hostname: string): Credentia
 /**
  * Find the credential of a request. The Worker checks only the form of a
  * token: the channel object has the token table and makes the decision.
- * `tokenRoute` is true for the token routes and the audit history, the only
- * ones that the admin secret can use. The token text never goes into an answer or a log line,
+ * `tokenRoute` is true for the token routes, the only ones that the admin
+ * secret can use. The token text never goes into an answer or a log line,
  * and only its hash goes to the channel object.
  */
 export async function readCredential(

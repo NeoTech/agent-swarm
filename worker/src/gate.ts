@@ -83,8 +83,7 @@ export class Gate {
     }
     let caller: Caller;
     if (credential.kind === "web") {
-      // A full-details web console user reads the audit lines too (NeoTech/agent-swarm#155).
-      if (action !== "console" && !((action === "send" || action === "audit") && credential.writable))
+      if (action !== "console" && !(action === "send" && credential.writable))
         return refuse(403, "forbidden", "web console scope refuses this request");
       const actor = `web-console:${credential.user}`;
       caller = {
@@ -99,8 +98,7 @@ export class Gate {
       };
     } else if (credential.kind === "secret") {
       // The admin secret is not an agent: it can use the token routes only.
-      if (action !== "admin" && action !== "audit")
-        return refuse(403, "forbidden", "the admin secret can use the token routes and the audit history only");
+      if (action !== "admin") return refuse(403, "forbidden", "the admin secret can use the token routes only");
       caller = { agent: "", role: "admin", token: null, expires: null, limits: null, actor: "admin secret" };
     } else if (credential.kind === "dev") {
       if (credential.role === "console") return refuse(403, "forbidden", "console requires GitHub login");

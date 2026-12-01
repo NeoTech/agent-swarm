@@ -3,7 +3,6 @@ import leaseAges from "./lease_age_data.js";
 import roleHelp from "./role_help_data.js";
 import { webConsoleFeedback, webConsoleFeedbackStyle } from "./web_console_feedback.js";
 import consoleHelp from "./console_help_data.js";
-import { webConsoleAudit, webConsoleAuditPanel } from "./web_console_audit.js";
 import { webConsoleCommands } from "./web_console_commands.js";
 import { webConsoleInbox, webConsoleInboxPanel } from "./web_console_inbox.js";
 import { webConsoleGithub } from "./web_console_github.js";
@@ -44,7 +43,7 @@ ${webConsoleInboxPanel}
 <time id="updated"></time>${writable ? '<a id="help-jump" href="#section-admin">? Admin help</a>' : ""}
 </header>
 <p id="status" role="status"></p>
-<nav class="console-nav" aria-label="Page sections"><a id="jump-fleet" href="#section-fleet">Fleet (0)</a><a id="jump-leases" href="#section-leases">Leases (0)</a><a id="jump-messages" href="#section-messages">Messages</a>${writable ? '<a id="jump-send" href="#section-send">Send</a><a id="jump-audit" href="#section-audit">Audit</a><a id="jump-admin" href="#section-admin">Admin help</a>' : ""}</nav>
+<nav class="console-nav" aria-label="Page sections"><a id="jump-fleet" href="#section-fleet">Fleet (0)</a><a id="jump-leases" href="#section-leases">Leases (0)</a><a id="jump-messages" href="#section-messages">Messages</a>${writable ? '<a id="jump-send" href="#section-send">Send</a><a id="jump-admin" href="#section-admin">Admin help</a>' : ""}</nav>
 <p id="new-version" hidden><a href="">New version deployed - reload</a></p>
 <details id="filter-disclosure" class="filter-disclosure" open><summary>Filters</summary>
 <div class="filters" aria-label="Page filters">
@@ -85,7 +84,7 @@ ${writable ? '<section id="agent-card" class="card" aria-label="Agent profile" h
     )}</select></label><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? '<th>Owner <button id="owner-help" aria-label="Owner help" aria-controls="owner-help-panel" aria-expanded="false">ⓘ</button></th>' : ""}<th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th><th>Version</th></tr></thead><tbody id="fleet"></tbody></table></div>
 </details><details id="section-leases" class="console-section" open><summary><h2 id="leases-heading">Leases (0)</h2></summary><div id="leases"></div></details>
 <details id="section-messages" class="console-section"><summary><h2 id="messages-heading">Recent messages (0)</h2></summary><div id="messages"></div></details>
-${writable ? webConsoleSendPanel + webConsoleAuditPanel + webConsoleHelp : "<p>Read-only access.</p>"}
+${writable ? webConsoleSendPanel + webConsoleHelp : "<p>Read-only access.</p>"}
 <footer><p id="broker-version" class="muted"></p><p id="health-status" role="status"></p><a id="reset-view" href="#" title="Reset filters, sort, open sections, theme and saved channel">Reset view</a><p class="muted">Keys: / Search · g f Fleet · g l Leases · g m Messages · g s Send</p></footer>
 <button id="top" hidden>↑ Top</button>
 <script>
@@ -134,7 +133,7 @@ function openChannel() {
     el('status').textContent = 'Use owner/repo for the channel.'; return;
   }
   repository = channel.join('/'); agents = []; leases = []; aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
-  hideProfile();${writable ? " clearAudit();" : ""}
+  hideProfile();
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
   render(); updatedAt = null; updateClock();
   try { localStorage.setItem('coor.console.channel', name); } catch { /* Storage can be disabled. */ }
@@ -165,7 +164,7 @@ async function loadChannels() {
     if (saved) openChannel();
   } finally { el('load').disabled = false; }
 }
-${writable ? webConsoleSend + webConsoleAudit : ""}
+${writable ? webConsoleSend : ""}
 el('load').disabled = true;
 void loadChannels();
 setInterval(() => { void refresh(); }, 5000);

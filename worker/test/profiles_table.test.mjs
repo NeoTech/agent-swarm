@@ -62,7 +62,7 @@ test("profile changes and token owner assignment roll back together on storage f
   );
   assert.equal(tokens.list(Date.now()).length, 0);
   assert.equal(audit.entries({}, Date.now()).length, 0);
-  store.failOn = "INSERT INTO audit_entries";
+  store.failOn = "INSERT INTO audit_security";
   assert.throws(() =>
     admin.profiles.serve(
       "POST",

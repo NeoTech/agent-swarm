@@ -269,6 +269,13 @@ test("CLI and Worker: the broker admin gives token management to a channel admin
   const other = await coor(team, ["admin", "audit", "--channel", "example/other"]);
   assert.equal(other.code, 1);
   assert.match(other.stderr, /HTTP 401 unauthorized/);
+  const old = await coor(team, ["admin", "audit", "--since", "70d", "--agent", "team-agent", "--op", "token_revoke"]);
+  assert.equal(old.code, 0, old.stderr);
+  assert.equal(old.stdout, audit.stdout);
+  // The broker admin secret cannot read the audit history: the credentials file of the owner has no channel token.
+  const secretOnly = await coor(owner, ["admin", "audit"]);
+  assert.notEqual(secretOnly.code, 0);
+  assert.ok(!(secretOnly.stdout + secretOnly.stderr).includes(broker.secret));
   const bad = await coor(team, ["admin", "audit", "--op", "delete"]);
   assert.equal(bad.code, 2);
   for (const output of [audit, json, worker, other])

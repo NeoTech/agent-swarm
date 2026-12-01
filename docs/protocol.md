@@ -802,10 +802,13 @@ caller counts it in `used`.
 ## 15. Channel audit history
 
 Send `GET /v1/channels/<owner>/<repo>/audit` with a `coordinator`, `admin`
-or `channel-admin` Bearer token for the channel, or with the broker admin
-secret. A full web console login can also read it. The HTTP 200 answer is an
+or `channel-admin` Bearer token for the channel, or with the token of a
+GitHub console session (role `console`) for the channel. The broker admin
+secret gets HTTP 401 and a web console login gets HTTP 403: these
+credentials apply to each channel of the broker. The HTTP 200 answer is an
 object with an `entries` array, newest first. The channel keeps an entry for
-30 days and keeps at most 5,000 entries. The response sets
+30 days. It keeps at most 20,000 security entries and 5,000 other entries
+([Permissions](permissions.md#5-audit)). The response sets
 `Cache-Control: no-store`.
 
 The route takes these query parameters. Each one is optional and can occur
@@ -813,7 +816,7 @@ one time:
 
 | Parameter | Value | Entries |
 | --- | --- | --- |
-| `since` | an age (`30m`, `12h`, `7d`) or a UTC time (`2026-12-01`, `2026-12-01T10:00Z`, `2026-12-01T10:00:05.123Z`) | at or after that time of the broker clock |
+| `since` | an age (`30m`, `12h`, `7d`, at most 5 digits) or a UTC time (`2026-12-01`, `2026-12-01T10:00Z`, `2026-12-01T10:00:05.123Z`) that exists | at or after that time of the broker clock; an earlier time than 30 days gives all kept entries |
 | `agent` | an agent id | the agent is a word of `who` or `target`, or `token_ids` has a kept token of the agent |
 | `op` | one `what` value of [Permissions](permissions.md#5-audit) | of that operation |
 

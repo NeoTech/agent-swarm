@@ -43,7 +43,7 @@ test("audit history records permitted changes and is private to coordinators, ad
     const response = await read(tokens[role].token);
     assert.deepEqual([response.status, (await response.json()).error.code], [403, "forbidden"], role);
   }
-  for (const token of [undefined, tokens.worker.token]) assert.equal((await read(token)).status, 401);
+  for (const token of [undefined, secret, tokens.worker.token]) assert.equal((await read(token)).status, 401);
   const otherAdmin = await issueToken(mf, secret, "other-admin", "admin", {}, { base: other });
   assert.equal((await read(coordinator, `${other}/audit`)).status, 401);
   const otherHistory = await (await read(otherAdmin.token, `${other}/audit`)).json();
@@ -56,7 +56,7 @@ test("audit history records permitted changes and is private to coordinators, ad
   assert.equal((await read(otherChannelAdmin.token, `${other}/audit`)).status, 200);
   assert.equal((await read(coordinator, `${base}/audit`, "POST")).status, 405);
 
-  for (const token of [coordinator, admin, tokens["channel-admin"].token, secret]) {
+  for (const token of [coordinator, admin, tokens["channel-admin"].token]) {
     const response = await read(token);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("Cache-Control"), "no-store");

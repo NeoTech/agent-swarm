@@ -11,8 +11,9 @@ Usage: coor admin audit [--since <time>] [--agent <agent_id>] [--op <operation>]
 
 Prints the audit lines of the channel from the last 30 days, the newest
 first: time, operation, actor, target and reason, separated by tabs.
-Needs the admin secret or a token with the role admin, channel-admin or
-coordinator for the channel. A line never shows a token.
+Needs a token of the channel with the role admin, channel-admin or
+coordinator. The broker admin secret cannot read it. A line never shows a
+token. An age or a time before the 30 days shows all kept lines.
 
   --since <time>    lines at or after this time: an age (30m, 12h, 7d) or a
                     UTC time (2026-12-01, 2026-12-01T10:00Z)
@@ -68,10 +69,31 @@ fn has_form(text: &str, pattern: &str) -> bool {
         })
 }
 
-/// True for a UTC time that the broker reads: a date, or a date and a time with `Z`.
+/// The number in `text[from..to]`; the form check of the caller made it digits.
+fn field(text: &str, from: usize, to: usize) -> u32 {
+    text.get(from..to)
+        .and_then(|digits| digits.parse().ok())
+        .unwrap_or(u32::MAX)
+}
+
+/// True for a date that exists in the Gregorian calendar.
+fn is_real_date(date: &str) -> bool {
+    let (year, month, day) = (field(date, 0, 4), field(date, 5, 7), field(date, 8, 10));
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=days).contains(&day)
+}
+
+/// True for a UTC time that the broker reads: a date, or a date and a time with `Z`. The date and the time must exist.
 fn is_utc_time(text: &str) -> bool {
     let (date, rest) = text.split_at_checked(10).unwrap_or((text, ""));
-    if !has_form(date, "9999-99-99") {
+    if !has_form(date, "9999-99-99") || !is_real_date(date) {
         return false;
     }
     if rest.is_empty() {
@@ -80,11 +102,14 @@ fn is_utc_time(text: &str) -> bool {
     let Some(time) = rest.strip_prefix('T').and_then(|t| t.strip_suffix('Z')) else {
         return false;
     };
-    has_form(time, "99:99")
+    let form = has_form(time, "99:99")
         || has_form(time, "99:99:99")
         || ["9", "99", "999"]
             .iter()
-            .any(|ms| has_form(time, &format!("99:99:99.{ms}")))
+            .any(|ms| has_form(time, &format!("99:99:99.{ms}")));
+    form && field(time, 0, 2) < 24
+        && field(time, 3, 5) < 60
+        && (time.len() == 5 || field(time, 6, 8) < 60)
 }
 
 fn parse(args: &[String]) -> Result<Option<(settings::Overrides, Options)>, CoorError> {
@@ -185,7 +210,8 @@ pub fn run(
         return write(out, &format!("{USAGE}\n{SETTINGS_USAGE}"));
     };
     let settings = settings::load(&flags, env)?;
-    let token = credentials::load_admin(&settings.home, &settings.channel)?;
+    // The audit route takes a token of the channel, never the broker admin secret.
+    let token = credentials::load_channel(&settings.home, &settings.channel)?;
     let answer = http::Client::new(&settings.endpoint, &settings.channel, &token)
         .get_json(&route(&options))?;
     let entries = answer["entries"]
@@ -253,6 +279,12 @@ mod tests {
             vec!["--since", "yesterday"],
             vec!["--since", "2026-12-01T10:00"],
             vec!["--since", "2026-12-01 10:00Z"],
+            vec!["--since", "2026-02-31"],
+            vec!["--since", "2025-02-29"],
+            vec!["--since", "2026-00-10"],
+            vec!["--since", "2026-12-01T24:00Z"],
+            vec!["--since", "2026-12-01T10:60Z"],
+            vec!["--since", "2026-12-01T10:00:60Z"],
             vec!["--agent", "Bad/Agent"],
             vec!["--agent", "all"],
             vec!["--op", "delete"],
@@ -268,6 +300,10 @@ mod tests {
             "30m",
             "12h",
             "99999d",
+            "70d",
+            "1667h",
+            "2028-02-29",
+            "2026-12-01T23:59:59Z",
             "2026-12-01",
             "2026-12-01T10:00Z",
             "2026-12-01T10:00:05Z",

@@ -185,8 +185,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     basic &&
     !(
       parts.length === 3 &&
-      (((resource === "console" || resource === "audit") && request.method === "GET") ||
-        (resource === "messages" && request.method === "POST"))
+      ((resource === "console" && request.method === "GET") || (resource === "messages" && request.method === "POST"))
     )
   )
     return errorResponse(403, "forbidden", "web console scope refuses this request");
@@ -196,11 +195,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
           request,
           env,
           url.hostname,
-          resource === "tokens" ||
-            resource === "aliases" ||
-            resource === "profiles" ||
-            resource === "audit" ||
-            loginConfig,
+          resource === "tokens" || resource === "aliases" || resource === "profiles" || loginConfig,
         )
       : { ok: true as const, value: web };
   if (!caller.ok) return refusalResponse(caller.refusal);
@@ -252,7 +247,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     let query = "";
     if (resource === "audit") {
       // The audit history takes the filters since, agent and op (NeoTech/agent-swarm#155).
-      const filter = parseAuditQuery(url.searchParams);
+      const filter = parseAuditQuery(url.searchParams, Date.now());
       if (!filter.ok) return refusalResponse(filter.refusal);
       query = auditQueryText(filter.value);
     } else if (url.search !== "")

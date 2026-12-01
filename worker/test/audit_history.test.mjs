@@ -1,9 +1,9 @@
-// Channel audit history for channel admins: retention, filters, token scrubbing, the web console and the end reason of a token (NeoTech/agent-swarm#155). Local node:sqlite and workerd through Miniflare only; each credential is made in the test run.
+// Channel audit history for channel admins: retention, filters, token scrubbing, read access and the end reason of a token (NeoTech/agent-swarm#155). Local node:sqlite and workerd through Miniflare only; each credential is made in the test run.
 
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { AUDIT_RETENTION_MS, AuditLog, auditQueryText, parseAuditQuery } from "../dist/audit.js";
+import { AUDIT_RETENTION_MS, AuditLog, MAX_AUDIT_ENTRIES, auditQueryText, parseAuditQuery } from "../dist/audit.js";
 import { Gate } from "../dist/gate.js";
 import { TokenTable } from "../dist/token_table.js";
 import { startBroker } from "./support/broker.mjs";
@@ -73,17 +73,22 @@ test("the history filters by time, agent and operation", () => {
   assert.deepEqual(whats({ agent: "m5-coord" }), ["forced_release"]);
   assert.deepEqual(whats({ agent: "web-console-alice" }), ["console_message"]);
   assert.deepEqual(whats({ op: "forced_release" }), ["forced_release"]);
-  assert.deepEqual(whats({ since: { at: START + DAY } }), ["token_revoke", "console_message", "forced_release"]);
-  assert.deepEqual(whats({ since: { ago: 48 * 60 * 60 * 1000 } }), ["token_revoke", "console_message"]);
+  assert.deepEqual(whats({ since: START + DAY }), ["token_revoke", "console_message", "forced_release"]);
+  assert.deepEqual(whats({ since: now - 2 * DAY }), ["token_revoke", "console_message"]);
   assert.deepEqual(whats({ agent: "m5-worker-1", op: "token_issue" }), ["token_issue"]);
 });
 
 test("the audit query accepts since, agent and op and refuses each other form", () => {
-  const parse = (text) => parseAuditQuery(new URLSearchParams(text));
+  const now = START + 40 * DAY;
+  const floor = now - AUDIT_RETENTION_MS;
+  const parse = (text) => parseAuditQuery(new URLSearchParams(text), now);
   assert.deepEqual(parse("").value, {});
-  assert.deepEqual(parse("since=7d").value, { since: { ago: 7 * DAY } });
-  assert.deepEqual(parse("since=2026-12-01T10:00Z").value, { since: { at: Date.parse("2026-12-01T10:00Z") } });
-  assert.deepEqual(parse("since=2026-12-01").value, { since: { at: START } });
+  assert.deepEqual(parse("since=7d").value, { since: now - 7 * DAY });
+  assert.deepEqual(parse("since=90m").value, { since: now - 90 * 60 * 1000 });
+  // An age or a time before the 30 days becomes the start of the 30 days (NeoTech/agent-swarm#160 review).
+  for (const old of ["70d", "1667h", "99999d", "2026-12-01", "1970-01-01T00:00Z"])
+    assert.deepEqual(parse(`since=${old}`).value, { since: floor }, old);
+  assert.deepEqual(parse("since=2027-01-05T10:00Z").value, { since: Date.parse("2027-01-05T10:00Z") });
   assert.deepEqual(parse("agent=m5-worker-1&op=token_revoke").value, { agent: "m5-worker-1", op: "token_revoke" });
   for (const bad of [
     "limit=1",
@@ -91,16 +96,40 @@ test("the audit query accepts since, agent and op and refuses each other form", 
     "since=7w",
     "since=yesterday",
     "since=2026-13-45",
+    "since=2026-02-31",
+    "since=2026-12-01T24:00Z",
+    "since=2026-12-01T10:60Z",
+    "since=2026-12-01T10:00",
     "agent=Bad/Agent",
     "agent=all",
     "op=delete",
     "op=token_issue&op=token_revoke",
   ])
     assert.equal(parse(bad).ok, false, bad);
-  for (const text of ["", "since=90m", "since=2026-12-01T10:00:00.000Z&agent=a1&op=command"]) {
+  // The Worker sends an absolute time. The object reads the same filter.
+  for (const text of ["", "since=70d", "since=90m", "since=2027-01-05T10:00:00.120Z&agent=a1&op=command"]) {
     const filter = parse(text).value;
-    assert.deepEqual(parseAuditQuery(new URLSearchParams(auditQueryText(filter).slice(1))).value, filter, text);
+    assert.deepEqual(parse(auditQueryText(filter).slice(1)).value, filter, text);
   }
+});
+
+test("activity entries never push out the security entries", () => {
+  const db = storage();
+  const log = new AuditLog(db);
+  const security = ["token_issue", "token_revoke", "kill_switch", "profile_set", "token_login", "console_login"];
+  for (const [n, what] of security.entries()) log.record("admin secret", what, `security ${n}`, "kept", START + n);
+  for (let n = 0; n < MAX_AUDIT_ENTRIES + 10; n++)
+    log.record("m5-coord", n % 2 ? "command" : "console_message", `message ${n}`, "", START + 10 + n);
+  const now = START + DAY;
+  assert.deepEqual(
+    security.map((op) => log.entries({ op }, now).length),
+    security.map(() => 1),
+  );
+  const all = log.entries({}, now);
+  assert.equal(all.length, MAX_AUDIT_ENTRIES + security.length);
+  assert.equal(all[0].target, `message ${MAX_AUDIT_ENTRIES + 9}`);
+  assert.equal(all.at(-1).target, "security 0", "the newest first over both tables");
+  assert.equal(log.revokeReasons(now).size, 0);
 });
 
 test("the token list says why a token ended", () => {
@@ -140,7 +169,7 @@ test("the token list says why a token ended", () => {
     });
 });
 
-test("a full-details web console reads the audit history and a view-only console cannot", async (t) => {
+test("an admin token finds a revoke by agent; web console logins and the admin secret cannot read the history", async (t) => {
   const full = randomBytes(32).toString("hex");
   const view = randomBytes(32).toString("hex");
   const secret = newAdminSecret();
@@ -155,22 +184,29 @@ test("a full-details web console reads the audit history and a view-only console
   });
   t.after(() => mf.dispose());
   const base = "https://localhost/v1/channels/example/web-audit";
+  const admin = await issueToken(mf, secret, "audit-admin", "admin", {}, { base });
   const issued = await issueToken(mf, secret, "web-target", "worker", { reason: "for the test" }, { base });
   assert.equal((await revoke(mf, secret, { token_id: issued.token_id, reason: "test done" }, { base })).status, 200);
   const basic = (user, password) => ({
     Authorization: `Basic ${Buffer.from(`${user}:${password}`).toString("base64")}`,
   });
+  const bearer = (token) => ({ Authorization: `Bearer ${token}` });
   const read = (headers, query = "") => mf.dispatchFetch(`${base}/audit${query}`, { headers });
-  const answer = await read(basic("admin", full), "?op=token_revoke&agent=web-target");
+  // The target of a revoke by token id has no agent name: the agent filter finds it by the token ids of the agent.
+  const answer = await read(bearer(admin.token), "?op=token_revoke&agent=web-target");
   assert.equal(answer.status, 200);
   const body = await answer.text();
-  for (const credential of [secret, issued.token, full, view]) assert.ok(!body.includes(credential));
-  const { entries } = JSON.parse(body);
+  for (const credential of [secret, issued.token, admin.token]) assert.ok(!body.includes(credential));
   assert.deepEqual(
-    entries.map(({ what, why }) => [what, why]),
+    JSON.parse(body).entries.map(({ what, why }) => [what, why]),
     [["token_revoke", "test done"]],
   );
+  // The web console credentials and the admin secret apply to each channel of a shared broker: they get no audit history.
+  assert.equal((await read(basic("admin", full))).status, 403);
   assert.equal((await read(basic("viewer", view))).status, 403);
-  assert.equal((await read(basic("admin", "wrong"))).status, 401);
-  assert.equal((await read(basic("admin", full), "?since=bad")).status, 400);
+  assert.equal((await read(bearer(secret))).status, 401);
+  for (const bad of ["?since=bad", "?since=2026-02-31", "?since=2026-12-01T24:00Z"])
+    assert.equal((await read(bearer(admin.token), bad)).status, 400, bad);
+  for (const age of ["?since=70d", "?since=1667h", "?since=99999d"])
+    assert.equal((await read(bearer(admin.token), age)).status, 200, age);
 });
