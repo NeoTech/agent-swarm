@@ -50,7 +50,7 @@ function leaseAge(taken, now) {
 function agedLease(lease) {
   const age = leaseAge(lease.taken_ms, brokerTime);
   const node = document.createElement('span'); node.className = age.tone;
-  node.append(leaseLink(lease.key), text('span', ' · ' + age.text));
+  node.append(liveLeaseLink(lease), text('span', ' · ' + age.text));
   return node;
 }
 function leaseExpiry(expires) {
@@ -93,6 +93,9 @@ function time(value) {
   if (!Number.isFinite(ms)) return text('span', String(value ?? 'Unknown'));
   const node = document.createElement('time');
   node.dateTime = date.toISOString(); node.title = date.toISOString();
+  node.tabIndex = 0;
+  node.onclick = event => { event.stopPropagation(); el('status').textContent = node.dateTime; };
+  node.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); node.onclick(event); } };
   const delta = Date.now() - ms, minutes = Math.floor(Math.abs(delta) / 60000);
   const duration = minutes < 60 ? minutes + ' min' : minutes < 1440 ? Math.floor(minutes / 60) + ' hr' : Math.floor(minutes / 1440) + ' days';
   node.textContent = minutes < 1 ? 'just now' : delta < 0 ? 'in ' + duration : duration + ' ago';
@@ -122,6 +125,7 @@ function loadView() {
   } catch { /* Invalid or disabled storage leaves the default view. */ }
 }
 function render() {
+  void loadLeaseMetadata();
   const query = el('search').value.trim().toLowerCase(), agentQuery = el('agent-filter').value.trim().toLowerCase();
   const shown = agent => role === 'all' ? el('services').checked || !services.includes(agent.role) : agent.role === role;
   const named = agent => (agent.agent_id + '\n' + display(agent.agent_id)).toLowerCase().includes(agentQuery);
@@ -143,20 +147,28 @@ function render() {
     const seen = document.createElement('td'); seen.append(time(agent.last_seen)); row.append(seen);
     const cell = document.createElement('td');
     for (const lease of held(agent)) { if (cell.childNodes.length) cell.append(text('span', ', ')); cell.append(agedLease(lease)); }
-    row.append(cell); el('fleet').append(row);
+    row.append(cell);
+    ['Agent', 'Role', 'Last seen', 'Live leases'].forEach((label, index) => row.children[index].setAttribute('data-label', label));
+    row.tabIndex = 0;
+    row.onkeydown = event => { if (event.target === row && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); row.onclick(); } };
+    el('fleet').append(row);
   }
+  const expandedLeases = new Set(Array.from(el('leases').children).filter(node => node.open).map(node => node.dataset.key));
   el('leases').replaceChildren();
   const filteredLeases = leases.filter(lease => matches(lease, query));
   count('leases-heading', 'Leases', filteredLeases.length, leases.length);
   for (const lease of filteredLeases) {
     const age = leaseAge(lease.taken_ms, brokerTime);
-    const card = document.createElement('div'); card.className = 'card';
+    const card = document.createElement('details'); card.className = age.tone ? 'card ' + age.tone : 'card';
+    card.dataset.key = lease.key; card.open = expandedLeases.has(lease.key);
+    const summary = document.createElement('summary');
     card.title = holder(lease);
-    const ageNode = text('span', ' · held ' + age.text); ageNode.className = age.tone;
-    card.append(leaseLink(lease.key), text('span', ' · ' + display(holder(lease))), ageNode);
+    summary.append(liveLeaseLink(lease), text('span', ' · ' + display(holder(lease)) + ' · held ' + age.text));
     const expiry = leaseExpiry(lease.expires_ms);
     const expiryNode = text('span', ' · ' + expiry.text); expiryNode.className = expiry.tone;
-    card.append(expiryNode);
+    summary.append(expiryNode);
+    card.append(summary, text('p', 'Agent ID: ' + holder(lease)));
+    if (lease.expires_ms !== undefined) card.append(text('span', ' · expires '), time(lease.expires_ms));
     el('leases').append(card);
   }
   const expanded = new Set(Array.from(el('messages').children).filter(node => node.open).map(node => node.dataset.seq));
@@ -178,12 +190,18 @@ function render() {
     summary.append(meta, body);
     card.append(summary, text('pre', JSON.stringify(message, null, 2))); el('messages').append(card);
   }
+  el('mobile-sort').value = sort + ':' + (direction === 1 ? 'asc' : 'desc');
   for (const key of sorts) {
     el('sort-' + key).parentElement.setAttribute('aria-sort', sort === key ? direction === 1 ? 'ascending' : 'descending' : 'none');
   }
   for (const value of roles) el('role-' + value).setAttribute('aria-pressed', String(role === value));
 }
 const update = () => { saveView(); render(); };
+el('mobile-sort').onchange = () => {
+  const [key, order] = el('mobile-sort').value.split(':');
+  if (sorts.includes(key) && ['asc', 'desc'].includes(order)) { sort = key; direction = order === 'asc' ? 1 : -1; update(); }
+  else render();
+};
 for (const key of sorts) el('sort-' + key).onclick = () => {
   direction = sort === key ? -direction : 1; sort = key; update();
 };
@@ -211,6 +229,10 @@ el('reset-view').onclick = event => {
   el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; el('updated').textContent = 'Never';
   el('status').textContent = 'Select a channel.'; render();
 };
+const phoneLayout = matchMedia('(max-width: 700px)');
+const setFilterDisclosure = () => { el('filter-disclosure').open = !phoneLayout.matches; };
+setFilterDisclosure();
+phoneLayout.addEventListener('change', setFilterDisclosure);
 loadView();
 render();
 setInterval(render, 60000);

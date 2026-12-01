@@ -22,6 +22,7 @@ const setup = (extra = {}) =>
 
 test("recipients have no default and include all, channel groups and named agents", async () => {
   const ui = await setup();
+  const startup = ui.requests.length;
   assert.match(ui.html, /<select id="to"/);
   assert.equal(ui.el("to").value, "");
   assert.deepEqual(
@@ -36,7 +37,7 @@ test("recipients have no default and include all, channel groups and named agent
   );
   ui.el("body").value = "Hello";
   ui.el("submit").onclick();
-  assert.equal(ui.requests.length, 2);
+  assert.equal(ui.requests.length, startup);
   ui.el("to").value = "all";
   let prompts = 0;
   ui.context.confirm = () => {
@@ -45,7 +46,7 @@ test("recipients have no default and include all, channel groups and named agent
   };
   ui.el("submit").onclick();
   assert.equal(prompts, 1);
-  assert.equal(ui.requests.length, 2);
+  assert.equal(ui.requests.length, startup);
   ui.context.confirm = () => true;
   ui.el("submit").onclick();
   await ui.settle();
@@ -56,6 +57,7 @@ test("recipients have no default and include all, channel groups and named agent
 
 test("templates highlight remaining placeholders and count UTF-8 bytes", async () => {
   const ui = await setup();
+  const startup = ui.requests.length;
   ui.el("template").value = "0";
   ui.el("template").onchange();
   assert.match(ui.el("body").value, /<host>/);
@@ -68,7 +70,7 @@ test("templates highlight remaining placeholders and count UTF-8 bytes", async (
   ui.el("body").oninput();
   assert.equal(ui.el("submit").disabled, true);
   ui.el("submit").onclick();
-  assert.equal(ui.requests.length, 2);
+  assert.equal(ui.requests.length, startup);
   ui.el("body").value = "Ready";
   ui.el("body").oninput();
   assert.equal(ui.el("placeholders").textContent, "");
