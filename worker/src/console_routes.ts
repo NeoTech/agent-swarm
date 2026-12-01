@@ -7,6 +7,30 @@ import { httpMetricsStub } from "./http_metrics.js";
 import type { Env } from "./index.js";
 import type { Credential } from "./token_rules.js";
 import { BUILD_COMMIT, BUILD_VERSION } from "./version.js";
+import { ReleaseCache, releaseRepo } from "./latest_release.js";
+
+/** The latest published release, one cache for each isolate (issue #159). */
+const releases = new ReleaseCache({
+  fetch: (input, init) => fetch(input, init),
+  now: () => Date.now(),
+  userAgent: `coor-broker/${BUILD_VERSION}`,
+  log: (line) => console.error(line),
+});
+
+/**
+ * The release target of the console version marks: the valid
+ * `COOR_LATEST_RELEASE`, else the latest published release, else the bundle
+ * version. The lookup never delays the snapshot.
+ */
+function latestRelease(env: Env, ctx?: ExecutionContext): string {
+  const set = clientVersion(env.COOR_LATEST_RELEASE);
+  if (set !== null) return set;
+  const repo = releaseRepo(env.COOR_RELEASE_REPO);
+  if (repo === null) return BUILD_VERSION;
+  const { value, refresh } = releases.read(repo);
+  if (refresh !== null) ctx?.waitUntil(refresh);
+  return value ?? BUILD_VERSION;
+}
 
 export async function consoleRoute(
   request: Request,
@@ -15,6 +39,7 @@ export async function consoleRoute(
   credential: Credential,
   resource: string,
   env: Env,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   if (request.method !== "GET" && !(resource === "inbox" && request.method === "POST"))
     return errorResponse(405, "method_not_allowed", "this route needs GET or inbox POST");
@@ -47,7 +72,7 @@ export async function consoleRoute(
       http: await http.json(),
       broker: {
         version: BUILD_VERSION,
-        latest_release: clientVersion(env.COOR_LATEST_RELEASE) ?? BUILD_VERSION,
+        latest_release: latestRelease(env, ctx),
         commit: BUILD_COMMIT,
         deployed_at: deployed !== undefined && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(deployed) ? deployed : null,
       },
