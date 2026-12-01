@@ -468,6 +468,18 @@ Use a separate broker if users must have different channel access.
    The page updates each 30 seconds. A full user can send to one agent or
    `all`. A fleet send needs confirmation. A read-only user has no send box.
 
+Use Search to filter the fleet, leases and recent messages. The × button
+clears only the search. Role chips and Agent filter the fleet. Clear resets
+all filters. Select a fleet column header to sort. Select it again to reverse
+the order. Live leases sort by count. These controls keep their state during
+automatic updates. A browser reload resets them.
+
+Issue keys and message references such as `#12` open the channel repository
+on GitHub in a new tab. A `file:owner/repo/pr-N` key opens that pull request.
+A `file:repo/pr-N` key uses the channel owner. Select Light, Auto or Dark to
+set the theme. The browser saves this choice. Auto follows the system theme.
+Times update each minute. Point at a time to see its full UTC value.
+
 Without these secrets, `/console` returns 404. Basic auth requires HTTPS.
 It cannot change leases, queues, tokens or settings. Each new message has
 an audit actor of `web-console:<user>`. A failed send keeps the same retry

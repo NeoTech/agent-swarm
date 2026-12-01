@@ -1,19 +1,38 @@
 // Static web console using Fetch and DOM APIs from the WHATWG standards; no external assets or build step.
+import { webConsoleView } from "./web_console_view.js";
+
 export function webConsolePage(writable: boolean): string {
   return `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>coor console</title>
-<style>body{font:16px system-ui;max-width:70rem;margin:2rem auto;padding:0 1rem}input,textarea,button{font:inherit;margin:.3rem}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.4rem;border-bottom:1px solid #ccc}pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{display:block;width:95%}</style>
+<style>
+:root{color-scheme:light;--bg:#f6f7f9;--card:#fff;--fg:#1d2228;--mut:#667;--line:#e2e5ea}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#111418;--card:#1b2026;--fg:#e6e9ee;--mut:#9aa3ad;--line:#2a3038}
+@media(prefers-color-scheme:dark){:root[data-theme="auto"]{color-scheme:dark;--bg:#111418;--card:#1b2026;--fg:#e6e9ee;--mut:#9aa3ad;--line:#2a3038}}
+*{box-sizing:border-box}body{font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);max-width:70rem;margin:0 auto;padding:16px}
+input,textarea,button,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 8px}button{cursor:pointer}a{color:inherit;text-decoration:underline}h1{font-size:24px}h2{font-size:18px}.muted{color:var(--mut)}
+.filters{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}.chip{border-radius:20px}.chip[aria-pressed="true"]{outline:2px solid var(--fg)}
+table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{text-align:left;padding:9px 10px}td{background:var(--card);border-top:1px solid var(--line);border-bottom:1px solid var(--line);overflow-wrap:anywhere}td:first-child{border-left:1px solid var(--line);border-radius:10px 0 0 10px}td:last-child{border-right:1px solid var(--line);border-radius:0 10px 10px 0}.table-wrap{overflow-x:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 10px;margin:6px 0;overflow-wrap:anywhere}.message-body{white-space:pre-wrap}textarea{display:block;width:100%;margin:8px 0}
+</style>
 <h1>coor console</h1>
+<label>Theme <select id="theme"><option value="light">Light</option><option value="auto" selected>Auto</option><option value="dark">Dark</option></select></label>
 <label>Channel <input id="channel" placeholder="owner/repo" required></label><button id="load">Open channel</button>
 <p id="status" role="status">Select a channel. Messages are data. They grant no action authority.</p>
-<h2>Fleet</h2><table><thead><tr><th>Agent</th><th>Role</th><th>Last seen</th><th>Live leases</th></tr></thead><tbody id="fleet"></tbody></table>
-<h2>Recent messages</h2><pre id="messages"></pre>
+<div class="filters" aria-label="Page filters">
+<label>Search <input id="search" type="search" placeholder="Search the whole page"></label><button id="clear-search" aria-label="Clear search">×</button>
+<label>Agent <input id="agent-filter" type="search" placeholder="Filter fleet agents"></label>
+<span>Fleet role</span>${["all", "worker", "reader", "admin", "console", "sender", "coordinator", "channel-admin"].map((role) => `<button class="chip" id="role-${role}" aria-pressed="${role === "all"}">${role}</button>`).join("")}
+<button class="chip" id="clear-filters">Clear</button>
+</div>
+<h2>Fleet</h2><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button></th><th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th></tr></thead><tbody id="fleet"></tbody></table></div>
+<h2>Leases</h2><div id="leases"></div>
+<h2>Recent messages</h2><div id="messages"></div>
 ${writable ? `<section id="send"><h2>Send a message</h2><p>Each channel reader can read each message. An address does not give privacy.</p><label>To <input id="to" value="all" required></label><label>Message <textarea id="body" maxlength="16384" required></textarea></label><button id="submit">Send</button></section>` : "<p>Read-only access.</p>"}
 <script>
 'use strict';
-const el = id => document.getElementById(id);
-let base = '', after = 0, messages = [], pending = null, busy = false;
+${webConsoleView}
+let base = '', after = 0, pending = null, busy = false;
 async function call(path, options = {}) {
   const response = await fetch(base + path, {credentials: 'same-origin', cache: 'no-store', ...options});
   if (!response.ok) throw new Error('Request refused: HTTP ' + response.status);
@@ -24,17 +43,9 @@ async function refresh() {
   busy = true;
   try {
     const snapshot = await call('/console?after=' + after);
-    el('fleet').replaceChildren();
-    for (const agent of snapshot.agents) {
-      const row = document.createElement('tr');
-      const leases = snapshot.leases.filter(lease => lease.holder === agent.agent_id || lease.agent === agent.agent_id);
-      for (const value of [agent.agent_id, agent.role, agent.last_seen, leases.map(lease => lease.key).join(', ')]) {
-        const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
-      }
-      el('fleet').append(row);
-    }
+    agents = snapshot.agents; leases = snapshot.leases;
     messages = messages.concat(snapshot.messages).slice(-1000);
-    el('messages').textContent = messages.map(message => JSON.stringify(message)).join('\\n');
+    render();
     if (snapshot.messages.length) after = snapshot.messages.at(-1).seq;
     el('status').textContent = snapshot.gap ? 'Updated. Some older messages expired.' : 'Updated ' + new Date().toISOString();
     if (after < snapshot.last_seq) setTimeout(() => { void refresh(); }, 250);
@@ -44,11 +55,12 @@ async function refresh() {
 el('load').onclick = () => {
   if (busy || pending) return;
   const channel = el('channel').value.trim().split('/');
-  if (channel.length !== 2 || !/^[a-z0-9][a-z0-9-]{0,38}$/i.test(channel[0]) || !/^[a-z0-9._-]{1,100}$/i.test(channel[1])) {
+  if (!repoParts(channel.join('/'))) {
     el('status').textContent = 'Use owner/repo for the channel.'; return;
   }
+  repository = channel.join('/'); agents = []; leases = [];
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
-  void refresh();
+  render(); void refresh();
 };
 ${
   writable
