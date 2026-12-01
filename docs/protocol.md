@@ -837,6 +837,11 @@ presence update have `null` for `connected_at`. Their `last_seen` and
 uses the existing monitor heartbeat. The presence request leaves the
 message log and lease table unchanged.
 
+Each stream includes `client_version`, a SemVer string or null. It is the
+last version reported by an authenticated request for that agent.
+The broker reads an exact `User-Agent: coor/<semver>` header. A missing
+or invalid header reports null. The console fleet includes the same field.
+
 ## 17. GitHub device login
 
 The broker takes these routes over HTTPS. Login is off for each new channel.

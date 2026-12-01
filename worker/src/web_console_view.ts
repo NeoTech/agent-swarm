@@ -111,7 +111,7 @@ const holder = lease => lease.holder ?? lease.agent;
 const held = agent => leases.filter(lease => holder(lease) === agent.agent_id);
 const matches = (value, query) => JSON.stringify(value).toLowerCase().includes(query);
 function saveView() {
-  const view = {search: el('search').value, agent: el('agent-filter').value, role, services: el('services').checked, sort, direction: direction === 1 ? 'asc' : 'desc'};
+  const view = {search: el('search').value, agent: el('agent-filter').value, role, services: el('services').checked, outdated, sort, direction: direction === 1 ? 'asc' : 'desc'};
   try { localStorage.setItem('coor.console.view', JSON.stringify(view)); } catch { /* The current view still works. */ }
 }
 function loadView() {
@@ -122,6 +122,7 @@ function loadView() {
     if (typeof saved.agent === 'string') el('agent-filter').value = saved.agent;
     if (roles.includes(saved.role)) role = saved.role;
     if (typeof saved.services === 'boolean') el('services').checked = saved.services;
+    if (typeof saved.outdated === 'boolean') outdated = saved.outdated;
     if (sorts.includes(saved.sort)) sort = saved.sort;
     if (['asc', 'desc'].includes(saved.direction)) direction = saved.direction === 'asc' ? 1 : -1;
   } catch { /* Invalid or disabled storage leaves the default view. */ }
@@ -131,7 +132,7 @@ function render() {
   const query = el('search').value.trim().toLowerCase(), agentQuery = el('agent-filter').value.trim().toLowerCase();
   const shown = agent => role === 'all' ? el('services').checked || !services.includes(agent.role) : agent.role === role;
   const named = agent => (agent.agent_id + '\n' + display(agent.agent_id)).toLowerCase().includes(agentQuery);
-  const filtered = agents.filter(agent => (!selectedOwner || agent.owner === selectedOwner) && shown(agent) && named(agent) && matches([agent, display(agent.agent_id), held(agent)], query));
+  const filtered = agents.filter(agent => (!selectedOwner || agent.owner === selectedOwner) && shown(agent) && (!outdated || versionState(agent.client_version).old) && named(agent) && matches([agent, display(agent.agent_id), held(agent)], query));
   const sortValue = agent => sort === 'leases' ? held(agent).length : sort === 'last_seen' ? Date.parse(agent.last_seen) || 0 : sort === 'role' ? agent.role : display(agent.agent_id);
   filtered.sort((a, b) => {
     const av = sortValue(a), bv = sortValue(b);
@@ -153,8 +154,8 @@ function render() {
     const seen = document.createElement('td'); seen.append(time(agent.last_seen)); row.append(seen);
     const cell = document.createElement('td');
     for (const lease of held(agent)) cell.append(agedLease(lease));
-    row.append(cell);
-    (fullDetails ? ['Agent', 'Owner', 'Role', 'Last seen', 'Live leases'] : ['Agent', 'Role', 'Last seen', 'Live leases']).forEach((label, index) => row.children[index].setAttribute('data-label', label));
+    row.append(cell, versionCell(agent));
+    (fullDetails ? ['Agent', 'Owner', 'Role', 'Last seen', 'Live leases', 'Version'] : ['Agent', 'Role', 'Last seen', 'Live leases', 'Version']).forEach((label, index) => row.children[index].setAttribute('data-label', label));
     row.tabIndex = 0;
     row.onkeydown = event => { if (event.target === row && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); row.onclick(); } };
     el('fleet').append(row);
@@ -204,6 +205,7 @@ function render() {
   for (const key of sorts) {
     el('sort-' + key).parentElement.setAttribute('aria-sort', sort === key ? direction === 1 ? 'ascending' : 'descending' : 'none');
   }
+  el('outdated').setAttribute('aria-pressed', String(outdated));
   for (const value of roles) el('role-' + value).setAttribute('aria-pressed', String(role === value));
 }
 const update = () => { saveView(); render(); };
@@ -216,9 +218,10 @@ for (const key of sorts) el('sort-' + key).onclick = () => {
   direction = sort === key ? -direction : 1; sort = key; update();
 };
 for (const value of roles) el('role-' + value).onclick = () => { role = value; update(); };
+el('outdated').onclick = () => { outdated = !outdated; update(); };
 el('search').oninput = update; el('agent-filter').oninput = update; el('services').onchange = update;
 el('clear-search').onclick = () => { el('search').value = ''; update(); el('search').focus(); };
-el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; selectedOwner = ''; update(); };
+el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; outdated = false; selectedOwner = ''; update(); };
 function applyTheme(value) {
   const theme = ['light', 'dark'].includes(value) ? value : 'auto';
   el('theme').value = theme;
@@ -234,7 +237,7 @@ el('reset-view').onclick = event => {
   if (busy || pending) { el('status').textContent = 'Wait for the request or retry the pending message before reset.'; return; }
   try { for (const key of ['coor.console.view', 'coor.console.channel', 'theme']) localStorage.removeItem(key); } catch { /* Reset the current view even without storage. */ }
   applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
-  role = 'all'; sort = 'agent'; direction = 1; selectedOwner = '';
+  role = 'all'; outdated = false; latestRelease = null; sort = 'agent'; direction = 1; selectedOwner = '';
   hideProfile();
   base = ''; after = 0; repository = ''; agents = []; leases = []; aliases = []; messages = []; brokerTime = null;
   el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; el('updated').textContent = 'Never';

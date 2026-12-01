@@ -54,8 +54,11 @@ export class Channel implements DurableObject {
     this.ops = new Operations(state.storage, this.log);
     this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit);
     const tokens = new TokenTable(state.storage);
-    this.gate = new Gate(tokens, this.audit);
     this.console = new ConsoleDesk(state.storage, this.log);
+    this.gate = new Gate(tokens, this.audit, (caller, version, now) => {
+      if (caller.role !== "console" && this.console.versions.seen(caller.agent, version))
+        this.console.seen(caller.agent, caller.role, now);
+    });
     this.admin = new ChannelAdmin(state.storage, this.gate, this.audit, this.aliases);
     this.login = new LoginDesk(state.storage.sql, tokens, this.audit, this.admin.profiles);
   }
@@ -170,7 +173,7 @@ export class Channel implements DurableObject {
         return Response.json({ role: caller.role }, { headers: { "Cache-Control": "no-store" } });
       }
       if (url.pathname === "/presence" && request.method === "GET")
-        return presence(this.state.getWebSockets(), now, this.aliases);
+        return presence(this.state.getWebSockets(), now, this.aliases, this.console.versions);
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
         if (!query.ok) return refusalResponse(query.refusal);

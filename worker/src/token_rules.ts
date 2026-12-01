@@ -1,6 +1,7 @@
 // Token form, roles, limits and the input rules of the token routes by docs/protocol.md (section 13); design from NeoTech/agent-swarm#6 and NeoTech/agent-swarm#19 (items 2 to 4), Bearer scheme per RFC 6750.
 
 import { githubLogin } from "./github_login.js";
+import { clientVersion } from "./client_versions.js";
 import { MAX_BODY_BYTES, type Result, refuse } from "./protocol.js";
 import { isAgentId, isWellFormed } from "./validate.js";
 
@@ -137,11 +138,12 @@ export function isLoginAlias(value: unknown): value is string {
 }
 
 /** Who the Worker found at the edge. The channel object makes the caller from it. */
-export type Credential =
+export type Credential = (
   | { kind: "web"; user: string; writable: boolean }
   | { kind: "token"; id: string; hash: string }
   | { kind: "dev"; agent: string; role: Role }
-  | { kind: "secret" };
+  | { kind: "secret" }
+) & { client_version?: string | null };
 
 /** Read the credential that the Worker sent to the channel object. Returns null for a bad value. */
 export function decodeCredential(text: string | null): Credential | null {
@@ -155,15 +157,17 @@ export function decodeCredential(text: string | null): Credential | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
   const { kind, id, hash, agent, role } = record;
+  const metadata =
+    record["client_version"] === undefined ? {} : { client_version: clientVersion(record["client_version"]) };
   if (
     kind === "web" &&
     typeof record["user"] === "string" &&
     /^[a-z0-9][a-z0-9._-]{0,31}$/.test(record["user"]) &&
     typeof record["writable"] === "boolean"
   )
-    return { kind, user: record["user"], writable: record["writable"] };
-  if (kind === "secret") return { kind };
-  if (kind === "dev" && isTokenAgent(agent) && isRole(role)) return { kind, agent, role };
+    return { kind, user: record["user"], writable: record["writable"], ...metadata };
+  if (kind === "secret") return { kind, ...metadata };
+  if (kind === "dev" && isTokenAgent(agent) && isRole(role)) return { kind, agent, role, ...metadata };
   if (
     kind === "token" &&
     typeof id === "string" &&
@@ -171,7 +175,7 @@ export function decodeCredential(text: string | null): Credential | null {
     typeof hash === "string" &&
     HASH_RE.test(hash)
   ) {
-    return { kind, id, hash };
+    return { kind, id, hash, ...metadata };
   }
   return null;
 }

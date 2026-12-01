@@ -6,6 +6,7 @@ import { webConsoleLeases } from "./web_console_leases.js";
 import { webConsoleMobile } from "./web_console_mobile.js";
 import { webConsoleProfiles } from "./web_console_profiles.js";
 import { webConsoleSend, webConsoleSendPanel } from "./web_console_send.js";
+import { webConsoleVersions } from "./web_console_versions.js";
 import { webConsoleView } from "./web_console_view.js";
 
 export function webConsolePage(writable: boolean): string {
@@ -24,6 +25,7 @@ table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{text-align:
 summary{cursor:pointer;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 ${webConsoleLeases}
 ${webConsoleMobile}
+.version-amber{color:var(--lease-amber);border:1px solid currentColor;padding:2px 6px}.version-red{color:var(--lease-red);border:1px solid currentColor;padding:2px 6px}
 </style>
 <h1>coor console</h1>
 ${writable ? webConsoleHelp : ""}
@@ -40,6 +42,7 @@ ${writable ? webConsoleHelp : ""}
 <label>Agent <input id="agent-filter" type="search" placeholder="Filter fleet agents"></label>
 <span>Fleet role</span><div class="role-chips" role="group" aria-label="Fleet role">${["all", "worker", "reader", "admin", "console", "sender", "coordinator", "channel-admin"].map((role) => `<button class="chip" id="role-${role}" aria-pressed="${role === "all"}">${role}</button>`).join("")}
 </div><button class="chip" id="clear-filters">Clear</button>
+<button class="chip" id="outdated" aria-pressed="false">Outdated</button>
 <label><input type="checkbox" id="services"> Show services</label>
 <a id="reset-view" href="#">Reset view</a>
 </div></details>
@@ -67,7 +70,7 @@ ${writable ? '<section id="agent-card" class="card" aria-label="Agent profile" h
     )
     .join(
       "",
-    )}</select></label><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? "<th>Owner</th>" : ""}<th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th></tr></thead><tbody id="fleet"></tbody></table></div>
+    )}</select></label><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? "<th>Owner</th>" : ""}<th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th><th>Version</th></tr></thead><tbody id="fleet"></tbody></table></div>
 <h2 id="leases-heading">Leases (0)</h2><div id="leases"></div>
 <h2 id="messages-heading">Recent messages (0)</h2><div id="messages"></div>
 ${writable ? webConsoleSendPanel : "<p>Read-only access.</p>"}
@@ -75,6 +78,7 @@ ${writable ? webConsoleSendPanel : "<p>Read-only access.</p>"}
 'use strict';
 const fullDetails = ${writable};
 ${webConsoleGithub}
+${webConsoleVersions}
 ${webConsoleView}
 ${webConsoleProfiles}
 ${webConsoleCommands}
@@ -90,6 +94,7 @@ async function refresh() {
   busy = true;
   try {
     const snapshot = await call('/console?after=' + after);
+    latestRelease = snapshot.broker?.latest_release || snapshot.broker?.version || null;
     agents = snapshot.agents; leases = snapshot.leases; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
     messages = messages.concat(snapshot.messages).slice(-1000);
     render(); refreshProfile();
@@ -107,7 +112,7 @@ function openChannel() {
   if (!channel) {
     el('status').textContent = 'Use owner/repo for the channel.'; return;
   }
-  repository = channel.join('/'); agents = []; leases = []; aliases = []; brokerTime = null; selectedOwner = '';
+  repository = channel.join('/'); agents = []; leases = []; aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
   hideProfile();
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
   render(); el('updated').textContent = 'Never';

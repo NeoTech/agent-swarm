@@ -68,6 +68,7 @@ export class Gate {
   constructor(
     private readonly tokens: TokenTable,
     private readonly audit: AuditLog,
+    private readonly onAdmit?: (caller: Caller, version: string | null, now: number) => void,
   ) {}
 
   /**
@@ -118,6 +119,7 @@ export class Gate {
     if (!permits(caller.role, action)) {
       return refuse(403, "forbidden", `the role "${caller.role}" does not permit this request`);
     }
+    this.onAdmit?.(caller, credential.client_version ?? null, now);
     return { ok: true, value: caller };
   }
 
