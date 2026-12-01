@@ -109,7 +109,9 @@ impl Model {
 
     pub fn targets(&self) -> Vec<(String, String)> {
         let mut targets = vec![("all".into(), "all".into())];
-        for agent in self.data["agents"].as_array().into_iter().flatten() {
+        // Issue #162: a retired agent is not a target until R shows retired agents.
+        let agents = self.data["agents"].as_array().into_iter().flatten();
+        for agent in agents.filter(|a| self.show_retired || a["token_state"] != "ended") {
             if let Some(id) = agent["agent_id"].as_str() {
                 targets.push((id.into(), self.display(id)));
             }

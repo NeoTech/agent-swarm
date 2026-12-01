@@ -7,6 +7,7 @@ import { mintToken } from "../dist/auth.js";
 import { ConsoleDesk } from "../dist/console_desk.js";
 import { Gate } from "../dist/gate.js";
 import { MessageLog } from "../dist/log.js";
+import { LeaseTable } from "../dist/lease_table.js";
 import { LoginDesk } from "../dist/login_desk.js";
 import { RETENTION_MS } from "../dist/protocol.js";
 import { TokenTable } from "../dist/token_table.js";
@@ -180,4 +181,36 @@ test("a live legacy agent name cannot become the console sender identity", async
   const allowed = login.handle("/login/issue", request, NOW + 2);
   assert.equal(allowed.response.status, 201);
   assert.equal((await allowed.response.json()).agent, "gh-123.console");
+});
+
+// Issue #162: the three token_state cases, computed by the broker from the tokens table at the broker time.
+test("console snapshot token_state is live, ended or none by the tokens of each agent", async () => {
+  const store = storage();
+  const tokens = new TokenTable(store);
+  // The snapshot reads the leases table, so the lease table must exist.
+  new LeaseTable(store, {}, () => "unused");
+  const desk = new ConsoleDesk(store, new MessageLog(store));
+  const issue = async (agent, ttlDays) => {
+    const minted = await mintToken();
+    const result = tokens.issue(
+      minted.id,
+      minted.hash,
+      { agent, role: "worker", ttl_days: ttlDays, limits: defaultLimits("worker") },
+      "test",
+      NOW,
+    );
+    assert.equal(result.ok, true);
+    return minted.id;
+  };
+  await issue("mixed", 30);
+  const revoked = await issue("mixed", 30);
+  assert.ok(tokens.revoke({ token_id: revoked }, "test revoke", NOW + 1));
+  await issue("expired", 1);
+  for (const agent of ["mixed", "expired", "broker"]) desk.seen(agent, "worker", NOW + 2);
+  const states = (now) =>
+    Object.fromEntries(desk.snapshot(0, [], now, false).agents.map((agent) => [agent.agent_id, agent.token_state]));
+  // One live and one revoked token give live; an expired token gives ended; no token row gives none.
+  assert.deepEqual(states(NOW + 2 * 86_400_000), { mixed: "live", expired: "ended", broker: "none" });
+  // The expiry uses the broker clock: before it, the one-day token is still live.
+  assert.equal(states(NOW + 3)["expired"], "live");
 });

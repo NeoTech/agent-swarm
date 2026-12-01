@@ -32,6 +32,7 @@ pub(super) struct Model {
     pub filter_agent: bool,
     pub agent_filter: String,
     pub show_services: bool,
+    pub show_retired: bool,
     pub kind: usize,
     pub panel: usize,
     pub search: String,
@@ -59,6 +60,7 @@ impl Model {
             filter_agent: false,
             agent_filter: String::new(),
             show_services: false,
+            show_retired: false,
             kind: 0,
             panel: 0,
             search: String::new(),
@@ -82,8 +84,8 @@ impl Model {
             .as_array()
             .into_iter()
             .flatten()
-            // Issue #150: an agent whose tokens are all revoked or expired is not in the fleet.
-            .filter(|agent| agent["token_state"] != "ended")
+            // Issue #150: an agent whose tokens are all revoked or expired is hidden until R shows it (#162).
+            .filter(|agent| self.show_retired || agent["token_state"] != "ended")
             .filter(|agent| {
                 (if self.role == 0 {
                     self.show_services
@@ -326,6 +328,10 @@ impl Model {
                 }
                 KeyCode::Char('s') => {
                     self.show_services = !self.show_services;
+                    self.selected = 0;
+                }
+                KeyCode::Char('R') => {
+                    self.show_retired = !self.show_retired;
                     self.selected = 0;
                 }
                 KeyCode::Char('v') => {

@@ -74,7 +74,8 @@ function recipients() {
     if (typeof message.to === 'string' && /^group:[a-z][a-z0-9-]{0,31}$/.test(message.to)) groups.add(message.to.slice(6));
   }
   for (const group of [...groups].sort()) add('group:' + group, 'group:' + group);
-  for (const agent of agents) add(agent.agent_id, display(agent.agent_id));
+  // Issue #162: a retired agent is not a recipient until Retired is selected.
+  for (const agent of agents.filter(listed)) add(agent.agent_id, display(agent.agent_id));
   select.value = [...select.children].some(option => option.value === previous) ? previous : '';
 }
 function count(id, label, shown, total) {
