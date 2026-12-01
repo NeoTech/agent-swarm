@@ -218,9 +218,59 @@ test("CLI and Worker: the broker admin gives token management to a channel admin
   ]);
   assert.equal(added.code, 0, added.stderr);
   const id = JSON.parse(added.stdout).token_id;
-  const removed = await coor(team, ["token", "revoke", id]);
+  const removed = await coor(team, ["token", "revoke", id, "--reason", "the test ended"]);
   assert.equal(removed.code, 0, removed.stderr);
   const outside = await coor(team, ["token", "list", "--channel", "example/other"]);
   assert.equal(outside.code, 1);
   assert.match(outside.stderr, /HTTP 401 unauthorized/);
+
+  // The channel admin reads the audit lines of its channel and the end reason of a token (NeoTech/agent-swarm#155).
+  const ended = (await coor(team, ["token", "list"])).stdout
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+    .find((row) => row.token_id === id);
+  assert.deepEqual(
+    [ended.ended, ended.revoke_reason],
+    ["revoked by team-admin (token " + JSON.parse(issued.stdout).token_id + ")", "the test ended"],
+  );
+  const audit = await coor(team, ["admin", "audit", "--agent", "team-agent", "--op", "token_revoke"]);
+  assert.equal(audit.code, 0, audit.stderr);
+  const [line, ...rest] = audit.stdout.trim().split("\n");
+  assert.deepEqual(rest, []);
+  assert.deepEqual(line.split("\t").slice(1), [
+    "token_revoke",
+    `team-admin (token ${JSON.parse(issued.stdout).token_id})`,
+    `token ${id}: 1 revoked`,
+    "the test ended",
+  ]);
+  const json = await coor(team, ["admin", "audit", "--since", "1h", "--json"]);
+  assert.equal(json.code, 0, json.stderr);
+  assert.ok(
+    json.stdout
+      .trim()
+      .split("\n")
+      .every((row) => JSON.parse(row).when),
+  );
+  const live = await home("team-worker", null);
+  const liveIssued = await coor(team, [
+    "token",
+    "issue",
+    "team-worker",
+    "--role",
+    "worker",
+    "--out",
+    join(live, "credentials"),
+  ]);
+  assert.equal(liveIssued.code, 0, liveIssued.stderr);
+  const worker = await coor(live, ["admin", "audit"]);
+  assert.equal(worker.code, 1);
+  assert.match(worker.stderr, /HTTP 403 forbidden/);
+  const other = await coor(team, ["admin", "audit", "--channel", "example/other"]);
+  assert.equal(other.code, 1);
+  assert.match(other.stderr, /HTTP 401 unauthorized/);
+  const bad = await coor(team, ["admin", "audit", "--op", "delete"]);
+  assert.equal(bad.code, 2);
+  for (const output of [audit, json, worker, other])
+    assert.ok(!(output.stdout + output.stderr).includes(broker.secret), "the admin secret is in an output");
 });

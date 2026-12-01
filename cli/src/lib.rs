@@ -2,6 +2,7 @@
 
 pub mod alias;
 pub mod args;
+pub mod audit;
 pub mod backup;
 pub mod channel;
 pub mod claim;

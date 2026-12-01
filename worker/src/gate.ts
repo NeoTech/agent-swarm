@@ -14,7 +14,7 @@ import {
   parseRevokeBody,
   permits,
 } from "./token_rules.js";
-import type { TokenTable } from "./token_table.js";
+import type { TokenInfo, TokenTable } from "./token_table.js";
 
 /** The WebSocket close code for a stream whose token is revoked or expired (a private code, RFC 6455 section 7.4.2). */
 export const CLOSE_TOKEN_ENDED = 4401;
@@ -83,7 +83,8 @@ export class Gate {
     }
     let caller: Caller;
     if (credential.kind === "web") {
-      if (action !== "console" && !(action === "send" && credential.writable))
+      // A full-details web console user reads the audit lines too (NeoTech/agent-swarm#155).
+      if (action !== "console" && !((action === "send" || action === "audit") && credential.writable))
         return refuse(403, "forbidden", "web console scope refuses this request");
       const actor = `web-console:${credential.user}`;
       caller = {
@@ -98,7 +99,8 @@ export class Gate {
       };
     } else if (credential.kind === "secret") {
       // The admin secret is not an agent: it can use the token routes only.
-      if (action !== "admin") return refuse(403, "forbidden", "the admin secret can use the token routes only");
+      if (action !== "admin" && action !== "audit")
+        return refuse(403, "forbidden", "the admin secret can use the token routes and the audit history only");
       caller = { agent: "", role: "admin", token: null, expires: null, limits: null, actor: "admin secret" };
     } else if (credential.kind === "dev") {
       if (credential.role === "console") return refuse(403, "forbidden", "console requires GitHub login");
@@ -160,6 +162,26 @@ export class Gate {
     return { status: 429, code: "rate_limited", message: `this token can have ${caller.limits.streams} open streams` };
   }
 
+  /** The answer of the audit route. An agent filter also finds the token entries of each kept token of that agent. */
+  auditHistory(params: URLSearchParams, now: number): Response {
+    return this.audit.serve(params, now, (agent) => this.tokens.idsOf(agent));
+  }
+
+  /** The token list. An ended token says why: `expired`, or `revoked by <actor>` and the reason from the audit history (NeoTech/agent-swarm#155). */
+  private tokenList(now: number): TokenInfo[] {
+    const reasons = this.audit.revokeReasons(now);
+    return this.tokens.list(now).map((token) => {
+      if (token.state === "expired") return { ...token, ended: "expired" };
+      if (token.state !== "revoked") return token;
+      const reason = reasons.get(token.token_id);
+      return {
+        ...token,
+        ended: `revoked by ${token.revoked_by ?? "unknown"}`,
+        ...(reason === undefined ? {} : { revoke_reason: reason }),
+      };
+    });
+  }
+
   /** Serve one token route. The Worker validated the input; the object checks its form again. */
   desk(path: string, command: unknown, caller: Caller, now: number): DeskResult {
     const done = (response: Response, closeTokens: string[] = [], closeAll = false): DeskResult => ({
@@ -171,7 +193,7 @@ export class Gate {
       console.error("coor: the Worker sent a bad token command");
       return done(errorResponse(500, "internal", "the broker could not complete the request"));
     };
-    if (path === "/tokens/list") return done(Response.json({ tokens: this.tokens.list(now) }));
+    if (path === "/tokens/list") return done(Response.json({ tokens: this.tokenList(now) }));
     if (!isRecord(command) || typeof command["channel"] !== "string") return bad();
     const channel = parseChannelName(command["channel"]);
     if (!channel.ok) return bad();

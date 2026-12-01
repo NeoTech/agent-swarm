@@ -256,6 +256,23 @@ replace `example/project` with the exact channel. This stops all channel
 tokens and streams, including those of its channel administrator. Use
 the broker admin secret to issue new tokens after this step.
 
+## Read the audit lines
+
+An `admin` or `channel-admin` token, or the broker admin secret, reads the
+audit lines of its channel. You do not need access to the Cloudflare
+account.
+
+```bash
+coor admin audit --home ~/.coor/broker-admin
+coor admin audit --since 7d --op token_revoke --home ~/.coor/broker-admin
+coor admin audit --agent build-agent --json --home ~/.coor/broker-admin
+```
+
+Each line has the time, the operation, the actor, the target and the reason.
+The channel keeps the lines for 30 days. `coor token list` shows why a token
+ended: `ended` is `expired` or `revoked by <actor>`, and `revoke_reason` has
+the reason of the revoke when the audit history has it.
+
 ## Request a token
 
 1. In the broker repository, open **Issues** > **New issue** > **Token

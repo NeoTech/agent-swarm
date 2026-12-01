@@ -54,7 +54,9 @@ export function permits(role: Role, action: Action): boolean {
   if (role === "console")
     return ["console", "identify", "read", "send", "presence", "metrics", "audit"].includes(action);
   if (action === "console") return false;
-  if (role === "channel-admin") return action === "admin" || action === "identify" || action === "presence";
+  // A channel-admin reads the audit lines of its own channel (NeoTech/agent-swarm#155).
+  if (role === "channel-admin")
+    return action === "admin" || action === "audit" || action === "identify" || action === "presence";
   return AGENT_ROLES.indexOf(role) >= AGENT_ROLES.indexOf(NEEDS[action]);
 }
 
@@ -99,6 +101,14 @@ export const TOKEN_ID_RE = /^[0-9a-f]{16}$/;
 export const HASH_RE = /^[0-9a-f]{64}$/;
 /** Agent ids that are addresses or broker names. No token can have one. */
 const RESERVED_AGENTS = new Set(["all", "broker"]);
+
+/** The text placed where a token was. The CLI scrubber uses the same text. */
+export const SCRUBBED_TOKEN = "<token>";
+
+/** `text` with each part of the token form replaced by `<token>`. Each stored and printed audit line goes through this rule (NeoTech/agent-swarm#155). */
+export function scrubTokens(text: string): string {
+  return text.replace(new RegExp(TOKEN_IN_TEXT_RE.source, "g"), SCRUBBED_TOKEN);
+}
 
 /** True if one of the texts holds the form of a token. Each client text that the broker stores goes through this rule (decision 6.10). */
 export function holdsToken(...texts: (string | null | undefined)[]): boolean {

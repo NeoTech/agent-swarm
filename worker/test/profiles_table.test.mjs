@@ -61,7 +61,7 @@ test("profile changes and token owner assignment roll back together on storage f
     admin.serve(new Request("https://channel/tokens/issue", { method: "POST" }), command, caller, Date.now()),
   );
   assert.equal(tokens.list(Date.now()).length, 0);
-  assert.equal((await audit.read().json()).entries.length, 0);
+  assert.equal(audit.entries({}, Date.now()).length, 0);
   store.failOn = "INSERT INTO audit_entries";
   assert.throws(() =>
     admin.profiles.serve(
