@@ -1,5 +1,8 @@
 //! Console panels using Ratatui layout and widgets; public Ratatui documentation and docs/console.md.
-use super::model::{Mode, Model};
+use super::{
+    extras,
+    model::{Mode, Model, ROLES},
+};
 use ratatui::{
     layout::{Constraint, Direction, Layout},
     style::{Color, Style},
@@ -9,247 +12,337 @@ use ratatui::{
 };
 use serde_json::Value;
 
-/// Strip terminal controls even when a remote message contains escape sequences.
-fn safe(value: &str) -> String {
+pub(super) fn safe(value: &str) -> String {
     value.chars().filter(|c| !c.is_control()).collect()
 }
-fn field(value: &Value, key: &str) -> String {
+pub(super) fn field(value: &Value, key: &str) -> String {
     value[key]
         .as_str()
         .map(safe)
         .unwrap_or_else(|| value[key].to_string())
 }
-
+fn held<'a>(model: &'a Model, id: &str) -> Vec<&'a Value> {
+    let now = model.data["broker_time"].as_i64().unwrap_or(0);
+    model.data["leases"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|lease| {
+            lease["holder"] == id
+                && lease["expires_ms"]
+                    .as_i64()
+                    .is_some_and(|expiry| expiry > now)
+        })
+        .collect()
+}
+fn summary(model: &Model, message: &Value) -> String {
+    let body = if message["kind"] == "lease" {
+        let event = &message["lease"];
+        let action = event["op"]
+            .as_str()
+            .or_else(|| event["action"].as_str())
+            .unwrap_or("");
+        let verb = match action {
+            "take" => "took",
+            "release" => "released",
+            "expire" => "expired",
+            "renew" => "renewed",
+            other => other,
+        };
+        if verb.is_empty() {
+            field(message, "body")
+        } else {
+            format!("{verb} {}", field(event, "key"))
+        }
+    } else {
+        field(message, "body")
+    };
+    safe(&format!(
+        "{} · {} · {} → {} · {}",
+        message["seq"],
+        extras::short_time(message["ts"].as_str().unwrap_or("")),
+        model.display(message["from"].as_str().unwrap_or("")),
+        model.display(message["to"].as_str().unwrap_or("")),
+        body
+    ))
+}
 pub(super) fn draw(frame: &mut Frame, model: &Model) {
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3),
+            Constraint::Length(4),
             Constraint::Min(6),
             Constraint::Length(5),
-            Constraint::Length(3),
+            Constraint::Length(4),
         ])
         .split(frame.area());
-    let broker = &model.data["broker"];
-    let counters = &model.data["metrics"]["counters"];
-    let header = format!("{} | broker {} {} deployed {}\nmessages/hour {} | streams {} | requests/errors/rate limits in traffic panel", model.channel, field(broker,"version"), field(broker,"commit"), field(broker,"deployed_at"), counters["messages.accepted"]["hour"], model.data["metrics"]["gauges"]["open_streams"]);
+    let broker = if model.health.is_null() {
+        &model.data["broker"]
+    } else {
+        &model.health
+    };
+    let update = if crate::install::version::is_newer(
+        broker["version"].as_str().unwrap_or(""),
+        crate::VERSION,
+    ) == Some(true)
+    {
+        " | run `coor self-update`"
+    } else {
+        ""
+    };
     frame.render_widget(
-        Paragraph::new(header).block(Block::bordered().title("coor console")),
+        Paragraph::new(
+            format!(
+                "{} | broker {} {}{}\nSearch: {} | role {} | agent {}",
+                model.channel,
+                field(broker, "version"),
+                field(broker, "commit"),
+                update,
+                model.search,
+                ROLES[model.role],
+                if model.filter_agent {
+                    if model.agent_filter.is_empty() {
+                        model.agent()
+                    } else {
+                        &model.agent_filter
+                    }
+                } else {
+                    "all"
+                }
+            )
+            .lines()
+            .map(|line| Line::from(safe(line)))
+            .collect::<Vec<_>>(),
+        )
+        .block(Block::bordered().title("coor console")),
         rows[0],
     );
     let columns = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(30), Constraint::Percentage(70)])
+        .constraints([Constraint::Percentage(45), Constraint::Percentage(55)])
         .split(rows[1]);
+    let now = model.data["broker_time"].as_i64().unwrap_or(0);
     let agents: Vec<ListItem> = model
         .agents()
         .iter()
-        .map(|a| {
-            ListItem::new(format!(
-                "{} ({})\n  {} streams | {}{} unread\n  last {}",
-                safe(
-                    a["display_name"]
-                        .as_str()
-                        .unwrap_or_else(|| a["agent_id"].as_str().unwrap_or(""))
-                ),
-                field(a, "role"),
-                a["streams"],
-                a["unread"],
-                if a["unread_more"] == true { "+" } else { "" },
-                field(a, "last_seen")
-            ))
+        .map(|agent| {
+            let id = agent["agent_id"].as_str().unwrap_or("");
+            let mut lines = vec![
+                Line::from(safe(&format!(
+                    "{} ({})",
+                    model.display(id),
+                    field(agent, "role")
+                ))),
+                Line::from(extras::seen(agent["last_seen"].as_str().unwrap_or(""), now)),
+                Line::from(format!(
+                    "{} streams | {}{} unread",
+                    agent["streams"],
+                    agent["unread"],
+                    if agent["unread_more"] == true {
+                        "+"
+                    } else {
+                        ""
+                    }
+                )),
+            ];
+            for lease in held(model, id) {
+                lines.push(Line::styled(
+                    safe(&extras::lease_text(lease, now)),
+                    Style::default().fg(extras::lease_color(lease, now)),
+                ));
+            }
+            ListItem::new(lines)
         })
         .collect();
-    let mut selection =
-        ListState::default().with_selected((!agents.is_empty()).then_some(model.selected));
+    let count = agents.len();
+    let mut selection = ListState::default().with_selected((count > 0).then_some(model.selected));
     frame.render_stateful_widget(
         List::new(agents)
-            .block(Block::bordered().title("Fleet: Up/Down | s services"))
-            .highlight_style(Style::default().fg(Color::Cyan))
+            .block(Block::bordered().title(format!("Fleet ({count}) | s services")))
+            .highlight_style(Style::default().add_modifier(ratatui::style::Modifier::BOLD))
             .highlight_symbol("> "),
         columns[0],
         &mut selection,
     );
-    let panels = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(3)])
-        .split(columns[1]);
-    let agent = model.agent();
-    let selected = model
-        .agents()
-        .get(model.selected)
-        .copied()
-        .cloned()
-        .unwrap_or_default();
-    frame.render_widget(
-        Paragraph::new(format!(
-            "Agent {agent} | delivered through {} | read through {}",
-            selected["delivered_through"], selected["read_through"]
-        ))
-        .block(Block::bordered().title("Agent inspection")),
-        panels[0],
-    );
-    let (title, mut lines) = match model.panel {
-        1 => ("Leases and queue".to_owned(), state_lines(model)),
-        2 => (
-            "Traffic: current UTC hour and lifetime totals".to_owned(),
-            traffic_lines(model),
-        ),
-        3 => (
-            "Connect and disconnect events (last 100)".to_owned(),
-            model.data["activity"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|a| !model.filter_agent || a["agent"] == agent)
-                .map(|a| format!("{} {} {}", a["ts"], field(a, "agent"), field(a, "event")))
-                .collect(),
-        ),
-        _ => {
-            let height = usize::from(panels[1].height.saturating_sub(2));
-            let width = usize::from(panels[1].width.saturating_sub(2));
-            let lines = model
-                .visible()
-                .iter()
-                .rev()
-                .skip(usize::from(model.scroll))
-                .take(height)
-                .rev()
-                .map(|m| {
-                    let operator = m["operator"]["login"]
-                        .as_str()
-                        .map(|l| format!(" [operator {}]", safe(l)))
-                        .unwrap_or_default();
-                    format!(
-                        "#{} {} {} -> {}{}: {}",
-                        m["seq"],
-                        field(m, "kind"),
-                        safe(&model.display(m["from"].as_str().unwrap_or(""))),
-                        safe(&model.display(m["to"].as_str().unwrap_or(""))),
-                        operator,
-                        field(m, "body")
+    if model.help {
+        frame.render_widget(ratatui::widgets::Clear, rows[1]);
+        frame.render_widget(
+            Paragraph::new(extras::help_text())
+                .wrap(Wrap { trim: false })
+                .block(Block::bordered().title("Help | ? or Esc closes")),
+            rows[1],
+        );
+        return;
+    }
+    let (title, lines): (String, Vec<Line>) = if model.expanded && model.panel == 0 {
+        let text = model
+            .visible()
+            .iter()
+            .rev()
+            .nth(usize::from(model.scroll))
+            .and_then(|value| serde_json::to_string_pretty(value).ok())
+            .unwrap_or_else(|| "No message selected.".into());
+        (
+            "Message JSON | Esc closes".into(),
+            text.lines()
+                .map(|line| {
+                    Line::styled(
+                        safe(line),
+                        Style::default().fg(if line.contains(':') {
+                            Color::Cyan
+                        } else {
+                            Color::Yellow
+                        }),
                     )
-                    .chars()
-                    .take(width)
-                    .collect()
                 })
-                .collect();
-            (
-                format!(
-                    "Timeline: {} | {} | search {}",
-                    if model.filter_agent { agent } else { "fleet" },
-                    ["all", "msg", "lease", "event"][model.kind],
-                    safe(&model.search)
-                ),
-                lines,
-            )
-        }
-    };
-    if model.panel != 0 {
-        lines = lines.into_iter().skip(usize::from(model.scroll)).collect();
-    }
-    frame.render_widget(
-        Paragraph::new(lines.into_iter().map(Line::from).collect::<Vec<_>>())
-            .wrap(Wrap { trim: false })
-            .block(Block::bordered().title(title)),
-        panels[1],
-    );
-    let mode = match model.mode {
-        Mode::Target => "Edit address",
-        Mode::Compose => "Edit message",
-        Mode::Confirm => "Confirm fleet broadcast (y)",
-        Mode::Sending => "Sending",
-        Mode::Search => "Search timeline",
-        Mode::Browse => "Send: m agent/group, b fleet",
-    };
-    let compose = format!("To: {} | Tab changes field; Enter sends; Esc returns\n{}\nEach channel reader can read each message. Addressing is not access control.", safe(&model.target), safe(&model.body));
-    frame.render_widget(
-        Paragraph::new(compose).block(Block::bordered().title(mode)),
-        rows[2],
-    );
-    frame.render_widget(Paragraph::new(format!("{}\nq quit | v view | Space agent filter | f kind | / search | PgUp/PgDn scroll | last 1000 messages", safe(&model.status))).block(Block::bordered()), rows[3]);
-}
-
-fn state_lines(model: &Model) -> Vec<String> {
-    let now = model.data["broker_time"].as_i64().unwrap_or(0);
-    let mut lines =
-        vec!["Times use the broker clock. Expiry is in seconds from this snapshot.".into()];
-    for lease in model.data["leases"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|l| l["holder"] == model.agent())
-    {
-        let age = now
-            .saturating_sub(lease["taken_ms"].as_i64().unwrap_or(now))
-            .max(0)
-            / 1000;
-        let left = lease["expires_ms"]
-            .as_i64()
-            .unwrap_or(now)
-            .saturating_sub(now)
-            .max(0)
-            / 1000;
-        lines.push(format!(
-            "Lease {} ({}) | age {age}s | expires in {left}s | modules {}",
-            field(lease, "key"),
-            field(lease, "kind"),
-            field(lease, "modules")
-        ));
-    }
-    for q in model.data["queue"]["entries"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|q| q["agent"] == model.agent())
-    {
-        let age = now
-            .saturating_sub(q["enqueued_at"].as_i64().unwrap_or(now))
-            .max(0)
-            / 1000;
-        let expiry = q["expires_at"]
-            .as_i64()
-            .or_else(|| q["reserved_until"].as_i64())
-            .map(|e| format!("{}s", e.saturating_sub(now).max(0) / 1000))
-            .unwrap_or_else(|| "waiting".into());
-        lines.push(format!(
-            "Queue {} PR {} {} | age {age}s | expires in {expiry}",
-            field(q, "kind"),
-            q["pr"],
-            field(q, "state")
-        ));
-    }
-    if lines.len() == 1 {
-        lines.push("No open lease or queue slot for this agent.".into());
-    }
-    lines
-}
-fn traffic_lines(model: &Model) -> Vec<String> {
-    let mut lines = vec![format!(
-        "Open streams {} | connected agents {}",
-        model.data["metrics"]["gauges"]["open_streams"],
-        model.data["metrics"]["gauges"]["connected_agents"]
-    )];
-    for (name, data) in [
-        ("channel", &model.data["metrics"]),
-        ("unattributed HTTP", &model.data["http"]),
-    ] {
-        lines.push(format!(
-            "{name} | hour starts {}",
-            field(data, "hour_start")
-        ));
-        if let Some(counters) = data["counters"].as_object() {
-            for (key, value) in counters {
-                lines.push(format!(
-                    "{} | hour {} | total {}",
-                    safe(key),
-                    value["hour"],
-                    value["total"]
-                ));
+                .collect(),
+        )
+    } else {
+        match model.panel {
+            1 => {
+                let leases: Vec<_> = model.data["leases"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|lease| {
+                        lease["expires_ms"]
+                            .as_i64()
+                            .is_some_and(|expiry| expiry > now)
+                    })
+                    .filter(|lease| !model.filter_agent || lease["holder"] == model.agent_filter)
+                    .filter(|lease| {
+                        model.role == 0
+                            || model.data["agents"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .any(|a| {
+                                    a["agent_id"] == lease["holder"]
+                                        && a["role"] == ROLES[model.role]
+                                })
+                    })
+                    .filter(|lease| model.matches(lease))
+                    .collect();
+                let mut lines: Vec<_> = leases
+                    .iter()
+                    .map(|lease| {
+                        Line::styled(
+                            safe(&format!(
+                                "{} | {}",
+                                extras::lease_text(lease, now),
+                                model.display(lease["holder"].as_str().unwrap_or(""))
+                            )),
+                            Style::default().fg(extras::lease_color(lease, now)),
+                        )
+                    })
+                    .collect();
+                for queue in model.data["queue"]["entries"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|q| model.matches(q))
+                {
+                    lines.push(Line::from(safe(&format!(
+                        "Queue {} PR {} {}",
+                        field(queue, "kind"),
+                        queue["pr"],
+                        field(queue, "state")
+                    ))));
+                }
+                (format!("Leases ({}) and queue", leases.len()), lines)
+            }
+            2 => (
+                "Traffic".into(),
+                super::traffic::traffic_lines(model)
+                    .into_iter()
+                    .filter(|line| {
+                        model.search.is_empty()
+                            || line.to_lowercase().contains(&model.search.to_lowercase())
+                    })
+                    .map(Line::from)
+                    .collect(),
+            ),
+            3 => (
+                "Connections".into(),
+                model.data["activity"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|a| {
+                        model.matches(a)
+                            && (!model.filter_agent || a["agent"] == model.agent_filter)
+                    })
+                    .map(|a| {
+                        Line::from(safe(&format!(
+                            "{} {} {}",
+                            extras::local_time(a["ts"].as_str().unwrap_or("")),
+                            field(a, "agent"),
+                            field(a, "event")
+                        )))
+                    })
+                    .collect(),
+            ),
+            _ => {
+                let height = usize::from(columns[1].height.saturating_sub(2));
+                let visible = model.visible();
+                (
+                    format!("Messages ({}) | Enter JSON", visible.len()),
+                    visible
+                        .iter()
+                        .rev()
+                        .skip(usize::from(model.scroll))
+                        .take(height)
+                        .rev()
+                        .map(|m| Line::from(summary(model, m)))
+                        .collect(),
+                )
             }
         }
+    };
+    let lines: Vec<_> = if model.panel != 0 && !model.help {
+        lines.into_iter().skip(usize::from(model.scroll)).collect()
+    } else {
+        lines
+    };
+    let panel = Paragraph::new(lines).block(Block::bordered().title(title));
+    if model.help || model.expanded {
+        frame.render_widget(panel.wrap(Wrap { trim: false }), columns[1]);
+    } else {
+        frame.render_widget(panel, columns[1]);
     }
-    lines
+    let title = match model.mode {
+        Mode::Target => "To picker: Up/Down | Tab body | F2 template",
+        Mode::Compose => "Message | F2 template | Enter send",
+        Mode::Confirm => "Broadcast: y confirms",
+        Mode::Sending => "Sending",
+        Mode::Search => "Search whole screen",
+        Mode::Browse => {
+            if model.can_send {
+                "Send: m agent | b all"
+            } else {
+                "Viewer: sending disabled"
+            }
+        }
+    };
+    let label = model
+        .targets()
+        .into_iter()
+        .find(|(id, _)| id == &model.target)
+        .map(|(_, label)| label)
+        .unwrap_or_default();
+    frame.render_widget(
+        Paragraph::new(
+            safe(&format!(
+                "To: {} ({}) | Tab field | Enter send | Esc return",
+                model.target, label
+            )) + "\n"
+                + &safe(&model.body)
+                + "\nEach channel reader can read each message. Addressing is not access control.",
+        )
+        .block(Block::bordered().title(title)),
+        rows[2],
+    );
+    frame.render_widget(Paragraph::new(format!("{}\n? help | q quit | v view | Space agent | r role | f kind | / search | c clear | PgUp/PgDn",safe(&model.status))).block(Block::bordered()),rows[3]);
 }
 
 #[cfg(test)]
