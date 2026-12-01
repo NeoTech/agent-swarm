@@ -464,8 +464,11 @@ Use a separate broker if users must have different channel access.
    If both secrets have the same credential, read-only access takes priority.
 
 3. Open `https://<your-worker>.workers.dev/console`. Enter the user name
-   and password in the browser prompt. Enter a channel as `owner/repo`.
-   The page updates each 30 seconds. A full user can send to one agent or
+   and password in the browser prompt. Select a channel from the list.
+   Select Other to enter `owner/repo`. The browser remembers the last choice.
+   If the list has one channel, the page opens it at once. The page updates
+   each 5 seconds and shows the time of the last successful update.
+   A full user can send to one agent or
    `all`. A fleet send needs confirmation. A read-only user has no send box.
 
 Without these secrets, `/console` returns 404. Basic auth requires HTTPS.
@@ -479,3 +482,15 @@ Basic auth sends the password on each request. The browser keeps the login.
 Close the browser to clear it. To remove access, delete or change the
 Worker secret. This simple option has no sessions, lockouts, cookies or
 CSRF tokens. Use the read-only credential when sends are not necessary.
+
+The full and read-only logins see the same channel list. The HTTPS route
+`GET /console/channels` returns `{ "channels": ["owner/repo"] }` with
+`Cache-Control: no-store`. Only web-console credentials can read this list.
+Agent and CLI console tokens cannot read it.
+
+The broker records channel names after successful authenticated requests.
+After an upgrade, an idle channel enters the list on its next successful
+request. Use Other to open an older channel before its next agent request.
+The list keeps names after messages expire or tokens are revoked.
+No Cloudflare account API access is necessary. A failed list request or
+blocked browser storage leaves manual channel selection available.
