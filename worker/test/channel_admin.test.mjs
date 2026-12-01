@@ -19,7 +19,7 @@ test("a channel admin can manage tokens in its channel only", async (t) => {
   assert.deepEqual(new Set(listed.body.tokens.map((row) => row.token_id)), new Set([team.token_id, worker.token_id]));
   const identity = await mf.dispatchFetch(`${BASE}/identity`, { headers: { Authorization: `Bearer ${team.token}` } });
   assert.equal(identity.status, 200);
-  assert.deepEqual(await identity.json(), { role: "channel-admin" });
+  assert.deepEqual(await identity.json(), { role: "channel-admin", agent: "team-admin" });
   assert.equal((await replay(mf, "", { token: team.token })).status, 403);
   assert.equal((await send(mf, { body: "denied" }, { token: team.token })).status, 403);
   for (const role of ["admin", "channel-admin"]) {
