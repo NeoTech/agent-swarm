@@ -361,3 +361,30 @@ test("retired agents are hidden by default and the Retired chip shows them", asy
   assert.deepEqual(agents(view), ["z-worker"]);
   assert.equal(view.el("fleet-heading").textContent, "Fleet (1 of 3)");
 });
+
+// Issue #162: retired agents are not recipients, and an owner with only retired agents has no chip, until Retired is selected.
+test("retired agents leave the To list and the owner chips until Retired is selected", async () => {
+  const view = await page(true);
+  const data = snapshot();
+  Object.assign(data.agents[0], { owner: "LiveOwner", token_state: "live" });
+  data.agents.push({ agent_id: "fleet-dude", role: "worker", owner: "GoneOwner", token_state: "ended" });
+  view.setData(data);
+  await runInNewContext("refresh()", view.context);
+  const options = () => view.el("to").children.map((option) => option.value);
+  const chips = () => view.el("owner-filters").children.map((chip) => chip.textContent);
+  assert.ok(options().includes("z-worker"));
+  assert.ok(!options().includes("fleet-dude"));
+  assert.deepEqual(chips(), ["All owners", "LiveOwner"]);
+  view.el("retired").onclick();
+  assert.ok(options().includes("fleet-dude"));
+  assert.deepEqual(chips(), ["All owners", "GoneOwner", "LiveOwner"]);
+  // A selected owner keeps its chip after Retired is cleared, so the operator can clear it.
+  view
+    .el("owner-filters")
+    .children.find((chip) => chip.textContent === "GoneOwner")
+    .onclick();
+  view.el("retired").onclick();
+  assert.deepEqual(chips(), ["All owners", "GoneOwner", "LiveOwner"]);
+  view.el("owner-filters").children[0].onclick();
+  assert.deepEqual(chips(), ["All owners", "LiveOwner"]);
+});

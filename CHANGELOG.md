@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compare client versions in the web console with the latest published
+  GitHub release, also when the broker runs a dev build (#159).
+- `coor queue <kind> next` and `check` accept a valid lease when the
+  `agent_id` of `config.toml` is not the agent name of the token (#147).
 - Keep the audit lines of each channel for 30 days. Channel admins read
   them with `coor admin audit`. Token and login entries have their own
   cap. Show why a token ended in `coor token list` (#155).

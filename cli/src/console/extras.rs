@@ -76,7 +76,7 @@ pub(super) fn help_text() -> String {
         "../../../worker/src/console_help.json"
     ))
     .unwrap_or_else(|_| vec!["Role help is unavailable: invalid embedded help text.".into()]);
-    format!("Keys\nUp/Down select agent | s services | v view\nSpace agent filter | r role | f kind | / search | c clear\nPgUp/PgDn select older/newer message | Enter JSON | Esc close\nm send | b broadcast | To: Up/Down picker | Tab field | F2 template\nEnter send | y confirm broadcast | ? help | q quit\n\n{}", roles.join("\n"))
+    format!("Keys\nUp/Down select agent | s services | v view\nSpace agent filter | r role | f kind | / search | c clear\nPgUp/PgDn select older/newer message | Enter JSON | Esc close\nm send | b broadcast | To: Up/Down picker | Tab field | F2 template\nEnter send | y confirm broadcast | ? help | q quit\nAudit view (v): f operation | t since | Space agent | / search | u reload\n\n{}", roles.join("\n"))
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -109,7 +109,9 @@ impl Model {
 
     pub fn targets(&self) -> Vec<(String, String)> {
         let mut targets = vec![("all".into(), "all".into())];
-        for agent in self.data["agents"].as_array().into_iter().flatten() {
+        // Issue #162: a retired agent is not a target until R shows retired agents.
+        let agents = self.data["agents"].as_array().into_iter().flatten();
+        for agent in agents.filter(|a| self.show_retired || a["token_state"] != "ended") {
             if let Some(id) = agent["agent_id"].as_str() {
                 targets.push((id.into(), self.display(id)));
             }

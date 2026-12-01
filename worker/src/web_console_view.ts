@@ -74,7 +74,8 @@ function recipients() {
     if (typeof message.to === 'string' && /^group:[a-z][a-z0-9-]{0,31}$/.test(message.to)) groups.add(message.to.slice(6));
   }
   for (const group of [...groups].sort()) add('group:' + group, 'group:' + group);
-  for (const agent of agents) add(agent.agent_id, display(agent.agent_id));
+  // Issue #162: a retired agent is not a recipient until Retired is selected.
+  for (const agent of agents.filter(listed)) add(agent.agent_id, display(agent.agent_id));
   select.value = [...select.children].some(option => option.value === previous) ? previous : '';
 }
 function count(id, label, shown, total) {
@@ -194,7 +195,7 @@ function render() {
     // A kept row shows the newest snapshot of its agent.
     const current = () => agents.find(item => item.agent_id === agent.agent_id) || agent;
     // Issue #149: only a click or Enter opens the card; hover and focus do not, so a wheel scroll over the rows changes nothing.
-    row.onclick = () => { const now = current(); el('status').textContent = display(now.agent_id) + ' | Agent ID: ' + now.agent_id + ' | Role: ' + now.role; profileCard(now); };
+    row.onclick = () => { const now = current(); el('status').textContent = display(now.agent_id) + ' | Agent ID: ' + now.agent_id + ' | Role: ' + now.role; openProfile(now); };
     row.append(text('td', display(agent.agent_id)));
     if (fullDetails) row.append(text('td', agent.owner || 'Unknown'));
     const roleCell = text('td', agent.role); roleTip(roleCell, agent.role); row.append(roleCell);

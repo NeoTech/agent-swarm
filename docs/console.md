@@ -50,8 +50,9 @@ tokens or channel settings. It cannot open an agent WebSocket stream.
   Aliases replace agent IDs in the fleet. Each live lease has its own line.
   Lease age becomes yellow at two hours and red at four hours. Press `s` to
   include reader and admin services. The headings show counts. `100+` means more than 100 unread messages.
-- Press `v` to change the view: timeline, leases and queue, traffic, or
-  connections. Lease and queue ages use the broker clock at the last update.
+- Press `v` to change the view: timeline, leases and queue, traffic,
+  connections, or audit. Lease and queue ages use the broker clock at the
+  last update.
 - Press Space to filter to the selected agent. Press `f` to filter the
   message kind. Press `r` to change the role filter. Press `/` to search
   the screen, including aliases and lease keys. Enter ends the search.
@@ -247,10 +248,31 @@ messages, credentials or message drafts in localStorage.
 
 ## Audit history
 
+The TUI console has an Audit view. Press `v` until the panel title starts
+with `Audit`. The view reads `GET audit` (`docs/protocol.md`, section 15)
+with the console session token. It shows the audit lines of the channel
+from the last 30 days, the newest first: local time, operation, actor,
+target and reason. The broker limits the number of lines.
+
+- Press `f` to select one operation, or all. Press `t` to select the age:
+  all, `1h`, `24h` or `7d`. Press Space in the fleet to show the lines of
+  the selected agent. Press `/` to search the loaded lines. Press `c` to
+  clear the filters.
+- The view loads when it opens and when a filter changes. While it is open,
+  it loads again every 30 seconds. Press `u` to load it now. The console
+  sends at most one audit request at a time, and at most one each second.
+  It sends no audit request while a different view is open.
+- If the broker refuses the request (HTTP 401, 403 or 404), the view shows
+  `Audit not available for this login.` and sends no more audit requests.
+  The other views continue. A network failure keeps the loaded lines and
+  marks them as stale.
+- The broker removes token values from each line. The console also removes
+  its own session token from each line before it shows the line.
+- The console does not save the audit filters in `console.toml`.
+
 The web console has no Audit view. Its logins apply to each channel of the
-broker, so the broker refuses their audit request. A channel admin uses
-`coor admin audit` (`docs/protocol.md`, section 15). The TUI console has
-no Audit view yet (#163).
+broker, so the broker refuses their audit request. A channel admin can also
+use `coor admin audit` (`docs/protocol.md`, section 15).
 
 ## Agent profiles in the web console
 
@@ -356,8 +378,14 @@ A client without this header shows `unknown`. A dev build shows `dev`
 in grey.
 
 An older patch version shows an amber update indicator. An older major
-or minor version shows a red indicator. The target is the deployed
-bundle version, or the valid `COOR_LATEST_RELEASE` Worker variable.
+or minor version shows a red indicator. The target is the valid
+`COOR_LATEST_RELEASE` Worker variable when it is set. If not, the target
+is the newest published GitHub release of `NeoTech/agent-swarm` (not a
+draft, not a prerelease). The broker asks GitHub at most one time each
+hour and keeps the last good answer when GitHub does not answer. Set
+`COOR_RELEASE_REPO` to `<owner>/<repo>` to ask a fork, or to `off` to
+stop the lookup. Until the first answer arrives, the target is the
+deployed bundle version. A dev bundle version gives no update marks.
 Select Outdated to show only agents that need an update. Run
 `coor self-update` on the machine that runs an outdated client.
 The indicator does not change protocol permissions.
@@ -367,3 +395,8 @@ Hidden agents are not in the fleet count. Select Retired to show them.
 The console snapshot marks each agent with `token_state`: `live`,
 `ended` (each token is revoked or expired) or `none` (no token record,
 for example the broker). `coor console` also hides `ended` agents.
+Press `R` in `coor console` to show or hide them again. While retired
+agents are hidden, they are not in the Send `To` list of the web console
+or the address picker of `coor console`. The web console also shows no
+owner chip for an owner whose agents are all retired. A selected owner
+keeps its chip.

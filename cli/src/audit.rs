@@ -1,4 +1,4 @@
-//! `coor admin audit`: the audit lines of one channel for an admin or a channel-admin; route and filters from docs/protocol.md (section 15), NeoTech/agent-swarm#155.
+//! `coor admin audit`: the audit lines of one channel for an admin or a channel-admin; route and filters from docs/protocol.md (section 15), NeoTech/agent-swarm#155, NeoTech/agent-swarm#164 (limit, admin secret error).
 use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAGE};
 use crate::credentials::Token;
 use crate::error::{one_line, CoorError};
@@ -7,13 +7,15 @@ use serde_json::Value;
 use std::io::Write;
 
 pub const USAGE: &str = "\
-Usage: coor admin audit [--since <time>] [--agent <agent_id>] [--op <operation>] [--json] [settings]
+Usage: coor admin audit [--since <time>] [--agent <agent_id>] [--op <operation>] [--limit <n>] [--json] [settings]
 
 Prints the audit lines of the channel from the last 30 days, the newest
 first: time, operation, actor, target and reason, separated by tabs.
 Needs a token of the channel with the role admin, channel-admin or
 coordinator. The broker admin secret cannot read it. A line never shows a
-token. An age or a time before the 30 days shows all kept lines.
+token. An age or a time before the 30 days shows all kept lines. One
+answer has at most 1,000 lines (or --limit) and 4 MiB; when more lines
+match, a note on stderr says so.
 
   --since <time>    lines at or after this time: an age (30m, 12h, 7d) or a
                     UTC time (2026-12-01, 2026-12-01T10:00Z)
@@ -23,8 +25,12 @@ token. An age or a time before the 30 days shows all kept lines.
                     alias_remove, console_login, console_message, command,
                     forced_release, token_issue, token_revoke, kill_switch
                     or token_login
+  --limit <n>       at most n lines, the newest; 1 to 5000 (default 1000)
   --json            one JSON object for each line
 ";
+
+/// The most lines that one answer of the broker has (`MAX_AUDIT_LIMIT` of worker/src/audit.ts).
+pub const MAX_LIMIT: u32 = 5000;
 
 /// The operations of the audit history (docs/permissions.md, section 5).
 pub const OPERATIONS: [&str; 11] = [
@@ -46,7 +52,18 @@ struct Options {
     since: Option<String>,
     agent: Option<String>,
     op: Option<String>,
+    limit: Option<String>,
     json: bool,
+}
+
+/// True for a whole number from 1 to `MAX_LIMIT`, without a leading zero.
+fn is_limit(text: &str) -> bool {
+    !text.starts_with('0')
+        && text.len() <= 4
+        && text.bytes().all(|b| b.is_ascii_digit())
+        && text
+            .parse::<u32>()
+            .is_ok_and(|n| (1..=MAX_LIMIT).contains(&n))
 }
 
 /// True for an age: 1 to 5 digits (no leading zero), then m, h or d.
@@ -131,7 +148,7 @@ fn parse(args: &[String]) -> Result<Option<(settings::Overrides, Options)>, Coor
                 no_value(&name, &inline)?;
                 options.json = true;
             }
-            "since" | "agent" | "op" => {
+            "since" | "agent" | "op" | "limit" => {
                 let value = words.value(&name, inline)?;
                 let (slot, valid, rule) = match name.as_str() {
                     "since" => (
@@ -143,6 +160,11 @@ fn parse(args: &[String]) -> Result<Option<(settings::Overrides, Options)>, Coor
                         &mut options.agent,
                         message::is_agent_id(&value),
                         "an agent id",
+                    ),
+                    "limit" => (
+                        &mut options.limit,
+                        is_limit(&value),
+                        "a number from 1 to 5000",
                     ),
                     _ => (
                         &mut options.op,
@@ -173,6 +195,7 @@ fn route(options: &Options) -> String {
         ("since", &options.since),
         ("agent", &options.agent),
         ("op", &options.op),
+        ("limit", &options.limit),
     ]
     .iter()
     .filter_map(|(key, value)| value.as_ref().map(|value| format!("{key}={value}")))
@@ -194,7 +217,8 @@ fn line(entry: &Value, json: bool, token: &Token) -> Result<String, CoorError> {
     } else {
         ["when", "what", "who", "target", "why"]
             .iter()
-            .map(|key| one_line(entry[*key].as_str().unwrap_or("")).replace('\t', " "))
+            // Scrub before `one_line` cuts the text: a token across the cut leaves no part.
+            .map(|key| one_line(&token.scrub(entry[*key].as_str().unwrap_or(""))))
             .collect::<Vec<_>>()
             .join("\t")
     };
@@ -211,19 +235,46 @@ pub fn run(
     };
     let settings = settings::load(&flags, env)?;
     // The audit route takes a token of the channel, never the broker admin secret.
-    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel).map_err(|err| {
+        if credentials::has_only_admin_secret(&settings.home) {
+            admin_secret_error(settings.channel.as_str())
+        } else {
+            err
+        }
+    })?;
     let answer = http::Client::new(&settings.endpoint, &settings.channel, &token)
         .get_json(&route(&options))?;
     let entries = answer["entries"]
         .as_array()
         .ok_or_else(|| CoorError::Protocol("the answer has no 'entries' list".into()))?;
     if entries.is_empty() && !options.json {
-        return write(out, "No audit line matches.\n");
+        write(out, "No audit line matches.\n")?;
     }
     for entry in entries {
         write(out, &line(entry, options.json, &token)?)?;
     }
+    if let Some(note) = more_note(&answer, entries.len()) {
+        eprintln!("{note}");
+    }
     Ok(())
+}
+
+/// The error when the settings folder has only the broker admin secret: name the roles that can read the history.
+fn admin_secret_error(channel: &str) -> CoorError {
+    CoorError::Config(format!(
+        "the broker admin secret cannot read the audit history; use a token of channel {channel} \
+         with the role admin, channel-admin or coordinator (issue one with 'coor token issue')"
+    ))
+}
+
+/// The note when the broker left out matching lines, or None.
+fn more_note(answer: &Value, shown: usize) -> Option<String> {
+    (answer["more"].as_bool() == Some(true)).then(|| {
+        format!(
+            "coor admin audit: more lines match than the {shown} shown; \
+             use --since, --agent or --op, or a larger --limit (at most {MAX_LIMIT})"
+        )
+    })
 }
 
 fn write(out: &mut dyn Write, text: &str) -> Result<(), CoorError> {
@@ -233,107 +284,5 @@ fn write(out: &mut dyn Write, text: &str) -> Result<(), CoorError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn args(words: &[&str]) -> Vec<String> {
-        words.iter().map(|word| word.to_string()).collect()
-    }
-
-    fn options(words: &[&str]) -> Options {
-        parse(&args(words)).unwrap().unwrap().1
-    }
-
-    #[test]
-    fn filters_go_into_the_route() {
-        assert_eq!(route(&options(&[])), "audit");
-        assert_eq!(
-            route(&options(&[
-                "--since",
-                "7d",
-                "--agent=m5-worker-1",
-                "--op",
-                "token_revoke"
-            ])),
-            "audit?since=7d&agent=m5-worker-1&op=token_revoke"
-        );
-        assert_eq!(
-            route(&options(&["--since", "2026-12-01T10:00Z"])),
-            "audit?since=2026-12-01T10:00Z"
-        );
-        assert!(options(&["--json"]).json);
-        assert!(parse(&args(&["--help"])).unwrap().is_none());
-        let (flags, _) = parse(&args(&["--channel", "example/repo"]))
-            .unwrap()
-            .unwrap();
-        assert_eq!(flags.channel.as_deref(), Some("example/repo"));
-    }
-
-    #[test]
-    fn bad_filters_are_refused_before_any_request() {
-        for words in [
-            vec!["--since", "0d"],
-            vec!["--since", "7w"],
-            vec!["--since", "123456d"],
-            vec!["--since", "yesterday"],
-            vec!["--since", "2026-12-01T10:00"],
-            vec!["--since", "2026-12-01 10:00Z"],
-            vec!["--since", "2026-02-31"],
-            vec!["--since", "2025-02-29"],
-            vec!["--since", "2026-00-10"],
-            vec!["--since", "2026-12-01T24:00Z"],
-            vec!["--since", "2026-12-01T10:60Z"],
-            vec!["--since", "2026-12-01T10:00:60Z"],
-            vec!["--agent", "Bad/Agent"],
-            vec!["--agent", "all"],
-            vec!["--op", "delete"],
-            vec!["--op", "token_issue", "--op", "token_revoke"],
-            vec!["--json=yes"],
-            vec!["--limit", "5"],
-            vec!["extra"],
-            vec!["--since"],
-        ] {
-            assert!(parse(&args(&words)).is_err(), "{words:?}");
-        }
-        for since in [
-            "30m",
-            "12h",
-            "99999d",
-            "70d",
-            "1667h",
-            "2028-02-29",
-            "2026-12-01T23:59:59Z",
-            "2026-12-01",
-            "2026-12-01T10:00Z",
-            "2026-12-01T10:00:05Z",
-            "2026-12-01T10:00:05.1Z",
-            "2026-12-01T10:00:05.123Z",
-        ] {
-            assert!(parse(&args(&["--since", since])).is_ok(), "{since}");
-        }
-    }
-
-    #[test]
-    fn each_entry_is_one_line_without_the_token_of_the_caller() {
-        let token = Token::new("coor1.0123456789abcdef.secret-part").unwrap();
-        let entry = json!({
-            "when": "2026-12-01T10:00:00.000Z",
-            "what": "token_revoke",
-            "who": "admin secret",
-            "target": "token 0123456789abcdef: 1 revoked",
-            "why": "seen coor1.0123456789abcdef.secret-part\tin\na log",
-        });
-        let text = line(&entry, false, &token).unwrap();
-        assert_eq!(
-            text,
-            "2026-12-01T10:00:00.000Z\ttoken_revoke\tadmin secret\ttoken 0123456789abcdef: 1 revoked\tseen <token> in a log\n"
-        );
-        let json_text = line(&entry, true, &token).unwrap();
-        assert!(!json_text.contains("secret-part"));
-        assert_eq!(json_text.matches('\n').count(), 1);
-        assert!(line(&json!("text"), false, &token).is_err());
-        let missing = line(&json!({"what": "command"}), false, &token).unwrap();
-        assert_eq!(missing, "\tcommand\t\t\t\n");
-    }
-}
+#[path = "audit_tests.rs"]
+mod tests;

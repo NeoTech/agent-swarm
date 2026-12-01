@@ -3,7 +3,16 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { AUDIT_RETENTION_MS, AuditLog, MAX_AUDIT_ENTRIES, auditQueryText, parseAuditQuery } from "../dist/audit.js";
+import {
+  AUDIT_RETENTION_MS,
+  AuditLog,
+  DEFAULT_AUDIT_LIMIT,
+  MAX_AUDIT_ANSWER_BYTES,
+  MAX_AUDIT_ENTRIES,
+  MAX_AUDIT_LIMIT,
+  auditQueryText,
+  parseAuditQuery,
+} from "../dist/audit.js";
 import { Gate } from "../dist/gate.js";
 import { TokenTable } from "../dist/token_table.js";
 import { startBroker } from "./support/broker.mjs";
@@ -13,30 +22,41 @@ import { fakeToken, issueToken, newAdminSecret, revoke } from "./support/tokens.
 const DAY = 24 * 60 * 60 * 1000;
 const START = Date.parse("2026-12-01T00:00:00Z");
 const githubToken = () => `ghp_${randomBytes(24).toString("hex")}`;
+/** The stored text of both audit tables: the activity table and the security table (NeoTech/agent-swarm#164). */
+const storedRows = (db) =>
+  ["audit_entries", "audit_security"].flatMap((table) =>
+    db.sql
+      .exec(`SELECT entry FROM ${table}`)
+      .toArray()
+      .map((row) => row.entry),
+  );
 
 test("an audit entry never stores or prints a token value", () => {
   const db = storage();
   const log = new AuditLog(db);
   const token = fakeToken();
   const github = githubToken();
-  const line = log.record(
-    `agent (token ${token})`,
-    "token_revoke",
-    `target ${github}`,
-    `why ${token} and ${github}`,
-    START,
+  // One security entry (audit_security) and one activity entry (audit_entries).
+  for (const [what, at] of [
+    ["token_revoke", START],
+    ["forced_release", START + 1],
+  ]) {
+    const line = log.record(`agent (token ${token})`, what, `target ${github}`, `why ${token} and ${github}`, at);
+    for (const secret of [token, github]) assert.ok(!line.includes(secret), `the ${what} log line has no token`);
+  }
+  const rows = storedRows(db);
+  assert.equal(rows.length, 2, "the check reads the entries of both tables");
+  for (const secret of [token, github]) assert.ok(!rows.join("\n").includes(secret), "the stored entry has no token");
+  const entries = log.entries({}, START + 1);
+  assert.deepEqual(
+    entries.map((entry) => entry.what),
+    ["forced_release", "token_revoke"],
   );
-  for (const secret of [token, github]) assert.ok(!line.includes(secret), "the log line has no token");
-  const stored = db.sql
-    .exec("SELECT entry FROM audit_entries")
-    .toArray()
-    .map((row) => row.entry)
-    .join("\n");
-  for (const secret of [token, github]) assert.ok(!stored.includes(secret), "the stored entry has no token");
-  const [entry] = log.entries({}, START);
-  assert.equal(entry.who, "agent (token <token>)");
-  assert.equal(entry.target, "target <token>");
-  assert.equal(entry.why, "why <token> and <token>");
+  for (const entry of entries) {
+    assert.equal(entry.who, "agent (token <token>)");
+    assert.equal(entry.target, "target <token>");
+    assert.equal(entry.why, "why <token> and <token>");
+  }
 });
 
 test("the history hides entries older than 30 days and deletes them on later writes", () => {
@@ -52,6 +72,29 @@ test("the history hides entries older than 30 days and deletes them on later wri
   log.record("agent-a", "forced_release", "lease issue:3 of agent-b", "newest", later);
   const kept = db.sql.exec("SELECT entry FROM audit_entries").toArray();
   assert.equal(kept.length, 2, "the expired entry is deleted");
+});
+
+test("a security entry also expires after 30 days and is deleted on a later write", () => {
+  const db = storage();
+  const log = new AuditLog(db);
+  log.record("admin secret", "token_revoke", "token 0123456789abcdef: 1 revoked", "old", START);
+  log.record("admin secret", "kill_switch", "each token: 2 revoked", "new", START + 20 * DAY);
+  const later = START + AUDIT_RETENTION_MS + DAY;
+  assert.deepEqual(
+    log.entries({}, later).map((entry) => entry.why),
+    ["new"],
+  );
+  assert.equal(log.revokeReasons(later).size, 0, "the expired revoke gives no reason");
+  // An activity write also prunes the security table.
+  log.record("agent-a", "command", "message 1 to all", "", later);
+  assert.deepEqual(
+    db.sql
+      .exec("SELECT entry FROM audit_security")
+      .toArray()
+      .map((row) => JSON.parse(row.entry).why),
+    ["new"],
+    "the expired security entry is deleted",
+  );
 });
 
 test("the history filters by time, agent and operation", () => {
@@ -90,8 +133,17 @@ test("the audit query accepts since, agent and op and refuses each other form", 
     assert.deepEqual(parse(`since=${old}`).value, { since: floor }, old);
   assert.deepEqual(parse("since=2027-01-05T10:00Z").value, { since: Date.parse("2027-01-05T10:00Z") });
   assert.deepEqual(parse("agent=m5-worker-1&op=token_revoke").value, { agent: "m5-worker-1", op: "token_revoke" });
+  assert.deepEqual(parse("limit=1").value, { limit: 1 });
+  assert.deepEqual(parse(`limit=${MAX_AUDIT_LIMIT}`).value, { limit: MAX_AUDIT_LIMIT });
   for (const bad of [
-    "limit=1",
+    "limit=0",
+    "limit=01",
+    `limit=${MAX_AUDIT_LIMIT + 1}`,
+    "limit=-1",
+    "limit=1.5",
+    "limit=all",
+    "limit=1&limit=2",
+    "page=2",
     "since=0d",
     "since=7w",
     "since=yesterday",
@@ -107,7 +159,7 @@ test("the audit query accepts since, agent and op and refuses each other form", 
   ])
     assert.equal(parse(bad).ok, false, bad);
   // The Worker sends an absolute time. The object reads the same filter.
-  for (const text of ["", "since=70d", "since=90m", "since=2027-01-05T10:00:00.120Z&agent=a1&op=command"]) {
+  for (const text of ["", "since=70d", "since=90m", "since=2027-01-05T10:00:00.120Z&agent=a1&op=command&limit=20"]) {
     const filter = parse(text).value;
     assert.deepEqual(parse(auditQueryText(filter).slice(1)).value, filter, text);
   }
@@ -130,6 +182,38 @@ test("activity entries never push out the security entries", () => {
   assert.equal(all[0].target, `message ${MAX_AUDIT_ENTRIES + 9}`);
   assert.equal(all.at(-1).target, "security 0", "the newest first over both tables");
   assert.equal(log.revokeReasons(now).size, 0);
+});
+
+test("an answer has at most the limit and the byte budget of entries and says when it leaves out a match", async () => {
+  const log = new AuditLog(storage());
+  for (let n = 0; n < DEFAULT_AUDIT_LIMIT + 5; n++)
+    log.record("m5-coord", "command", `message ${n} to all`, "", START + n);
+  const now = START + DAY;
+  const read = async (query) => (await log.serve(new URLSearchParams(query), now, () => [])).json();
+  const all = await read("");
+  assert.equal(all.entries.length, DEFAULT_AUDIT_LIMIT, "the default limit");
+  assert.equal(all.more, true);
+  assert.equal(all.entries[0].target, `message ${DEFAULT_AUDIT_LIMIT + 4} to all`, "the newest first");
+  const three = await read("limit=3");
+  assert.deepEqual(
+    three.entries.map((entry) => entry.target),
+    [2, 3, 4].map((n) => `message ${DEFAULT_AUDIT_LIMIT + n} to all`).reverse(),
+  );
+  assert.equal(three.more, true);
+  const every = await read(`limit=${MAX_AUDIT_LIMIT}`);
+  assert.equal(every.entries.length, DEFAULT_AUDIT_LIMIT + 5);
+  assert.equal(every.more, false);
+  assert.equal((await log.serve(new URLSearchParams("limit=0"), now, () => [])).status, 400);
+  // Large entries: the byte budget stops the answer before the CLI limit of 8 MiB.
+  const big = new AuditLog(storage());
+  const wide = "x".repeat(100 * 1024);
+  for (let n = 0; n < 60; n++) big.record("m5-coord", "forced_release", `${n} ${wide}`, "", START + n);
+  const response = await big.serve(new URLSearchParams(""), now, () => []);
+  const text = await response.text();
+  assert.ok(text.length <= MAX_AUDIT_ANSWER_BYTES + 1024, `the answer has ${text.length} bytes`);
+  const answer = JSON.parse(text);
+  assert.ok(answer.entries.length > 0 && answer.entries.length < 60);
+  assert.equal(answer.more, true);
 });
 
 test("the token list says why a token ended", () => {

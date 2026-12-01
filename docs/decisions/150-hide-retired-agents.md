@@ -16,7 +16,8 @@ Status: proposed - waits for the maintainer.
   `Fleet (N)` or `Fleet (x of y)`. The choice is saved in
   `coor.console.view` (key `retired`), and Clear filters and Reset view
   clear it.
-- `coor console` hides `ended` agents. It has no key to show them now.
+- `coor console` hides `ended` agents. `R` shows them (#162). The choice
+  is not saved in `console.toml`.
 - A console session agent (`gh-<id>.console`) has a console token with a
   15-minute life. When that token expires, its state is `ended`, and the
   same rule hides it.
@@ -42,4 +43,5 @@ Status: proposed - waits for the maintainer.
 - Delete the `console_agents` row at revoke: the operator then loses the
   last seen time and the history of a retired machine.
 - A show key in `coor console`: it needs a new key, a saved setting and
-  new snapshots. It is a follow-up.
+  new snapshots. It is a follow-up. #162 added the key `R` without a saved
+  setting or a help line (`docs/decisions/162-retired-followups.md`).
