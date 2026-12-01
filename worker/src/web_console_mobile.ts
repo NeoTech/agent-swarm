@@ -9,6 +9,8 @@ export const webConsoleMobile = String.raw`
 .role-chips{display:flex;flex-wrap:wrap;gap:8px;max-width:100%;overflow-x:auto;padding:3px;align-items:center}
 .role-chips .chip{flex:none}
 .mobile-sort{display:none}
+#send label{display:block;max-width:100%}
+#send select{max-width:100%}
 button,input,select,summary,a{touch-action:manipulation}
 button,select,time[tabindex],a{min-width:44px}
 button,input:not([type="checkbox"]),select,summary{min-height:44px}
@@ -38,7 +40,6 @@ time:focus-visible,summary:focus-visible{outline:2px solid var(--fg)}
  td,td:first-child,td:last-child{border:0;border-radius:0;padding:4px;background:transparent}
  td:first-child{font-weight:600;font-size:16px}
  td[data-label]::before{content:attr(data-label) ': ';color:var(--mut);font-weight:400}
- td:last-child>span{display:inline-block;max-width:100%;overflow-wrap:anywhere}
  .card{min-width:0;max-width:100%}
  .card:not([open])>summary{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;padding:10px 0}
  .card:not([open])>summary>*{display:inline;white-space:nowrap}

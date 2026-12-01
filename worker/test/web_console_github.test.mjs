@@ -57,11 +57,12 @@ test("live lease views share metadata, safe chips and persistent cache; messages
     const nodes = descendants(view.el(id), "span");
     const chips = nodes.filter((node) => node.className === "github-label");
     assert.deepEqual(
-      chips.slice(0, 3).map((node) => node.textContent),
-      ["P2", "merge-ready", "bad"],
+      chips.slice(0, 2).map((node) => node.textContent),
+      ["P2", "merge-ready"],
     );
     assert.equal(chips[0].style.backgroundColor, "#ff0000");
-    assert.equal(chips[2].style.backgroundColor, undefined);
+    assert.ok(!chips.some((chip) => chip.textContent === "bad"));
+    assert.ok(nodes.some((node) => node.title?.includes("bad")));
     assert.ok(nodes.some((node) => node.className === "github-title" && node.title === metadata.title));
     assert.equal(descendants(view.el(id), "script").length, 0);
   }
