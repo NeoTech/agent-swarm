@@ -199,8 +199,9 @@ messages, credentials or message drafts in localStorage.
 ## Agent profiles in the web console
 
 The full web login shows an Owner column. Select an owner chip to filter the
-fleet. Hover over, focus, or select an agent row to open its profile card.
-The card shows owner, contact, purpose, profile groups, last activity, token
+fleet. Click an agent row, or press Enter on it, to open its profile card. The
+card opens as a panel at the top right of the window and does not move the
+table. Close profile closes it. The card shows owner, contact, purpose, profile groups, last activity, token
 IDs and token state. It also shows each token's role, issuer, issue time and
 expiry time, live leases with age, and the last ten retained activity events.
 Activity events are message sends, lease actions, and stream connections

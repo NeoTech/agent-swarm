@@ -133,12 +133,12 @@ const evaluate = async (expression) =>
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 for (let i = 0; i < 50 && !(await evaluate("document.querySelectorAll('#fleet tr').length")); i++) await sleep(100);
 
-// The operator state: the card of the agent fleet-01 is open, rows of the table are on screen, the mouse rests on a row.
+// The operator state: rows of the table are on screen and the mouse rests on a row.
 const view = () =>
   evaluate(`(() => {
   const rows = [...document.querySelectorAll('#fleet tr')];
   const first = rows.find(row => row.getBoundingClientRect().bottom > 0);
-  return {scrollY: Math.round(scrollY), first: first?.dataset.anchor, firstTop: first && Math.round(first.getBoundingClientRect().top), card: document.getElementById('agent-card').textContent.slice(0, 12) + ' h=' + document.getElementById('agent-card').offsetHeight, page: document.documentElement.scrollHeight, log: window.__log.splice(0)};
+  return {scrollY: Math.round(scrollY), first: first?.dataset.anchor, firstTop: first && Math.round(first.getBoundingClientRect().top), card: (profileAgent || 'none') + ' h=' + document.getElementById('agent-card').offsetHeight, page: document.documentElement.scrollHeight, log: window.__log.splice(0)};
 })()`);
 const result = { chrome, steps: [] };
 const step = async (name, action) => {
@@ -158,7 +158,6 @@ const step = async (name, action) => {
     log: after.log,
   });
 };
-await evaluate("document.querySelector('#fleet tr:nth-child(2)').click()");
 const target = process.env.POSITION === "card" ? "#fleet tr:nth-child(1)" : "#fleet tr:nth-child(10)";
 await evaluate(`window.scrollTo(0, document.querySelector('${target}').getBoundingClientRect().top + scrollY - 300)`);
 await sleep(300);
@@ -169,6 +168,40 @@ if (process.env.MOUSE !== "off")
   await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: rowBox.x, y: rowBox.y });
 await sleep(300);
 await view();
+const checks = [];
+const check = (name, ok, detail) => checks.push((ok ? "PASS " : "FAIL ") + name + " (" + detail + ")");
+// The operator's report: a wheel scroll over the rows hovers each row in turn.
+const wheel = async () => {
+  for (let i = 0; i < 5; i++) {
+    await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: rowBox.x, y: rowBox.y, deltaX: 0, deltaY: 100 });
+    await sleep(120);
+  }
+};
+await step("wheel scroll of 5 x 100 px over the rows, no card open", wheel);
+let last = result.steps.at(-1);
+check(
+  "a wheel scroll over the rows does not open a card",
+  last.card.startsWith("none") && last.card.includes("-> none"),
+  last.card,
+);
+await step("click a row: the profile card opens", () =>
+  evaluate(
+    "document.querySelectorAll('#fleet tr')[[...document.querySelectorAll('#fleet tr')].findIndex(row => row.getBoundingClientRect().top > 200)].click()",
+  ),
+);
+last = result.steps.at(-1);
+check(
+  "opening the card keeps the row position",
+  last.rowMove === 0,
+  "row move " + last.rowMove + ", scrollY " + last.before + " -> " + last.after + ", card " + last.card,
+);
+await step("wheel scroll of 5 x 100 px over the rows, card open", wheel);
+last = result.steps.at(-1);
+check(
+  "a wheel scroll over the rows keeps the open card",
+  last.card.split(" -> ")[0] === last.card.split(" -> ")[1],
+  last.card,
+);
 await step("poll, no change", () => evaluate("refresh()"));
 await step("poll, card agent gets 3 more events", async () => {
   const cardAgent = await evaluate("profileAgent");
@@ -225,6 +258,8 @@ if (process.env.FUZZ) {
   result.fuzz = { start: [start.scrollY, start.first, start.firstTop], trace };
 }
 console.log(JSON.stringify(result, null, 1));
+console.log(checks.join("\n"));
+process.exitCode = checks.some((line) => line.startsWith("FAIL")) ? 1 : 0;
 socket.close();
 browser.kill();
 server.close();

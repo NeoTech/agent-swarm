@@ -28,6 +28,7 @@ function profileCard(agent) {
   // Issue #149: an open card with the same text is not drawn again.
   if (!sectionChanged('profile', [repository, agent, display(agent.agent_id), timeLabel(agent.last_seen), (agent.events || []).map(event => timeLabel(event.ts))])) return;
   card.replaceChildren();
+  const close = text('button', 'Close profile'); close.onclick = hideProfile; card.append(close);
   card.append(text('h3', display(agent.agent_id)), text('p', 'Agent ID: ' + agent.agent_id));
   for (const [key, label] of [['owner', 'owner'], ['contact', 'contact'], ['purpose', 'purpose'], ['profile_groups', 'profile groups'], ['role', 'role']])
     card.append(text('p', label + ': ' + (Array.isArray(agent[key]) ? agent[key].join(', ') : agent[key] || 'Unknown')));
@@ -47,7 +48,6 @@ function profileCard(agent) {
   for (const event of agent.events || []) {
     const item = text('p', event.event + ' · '); item.append(time(event.ts)); card.append(item);
   }
-  const close = text('button', 'Close profile'); close.onclick = hideProfile; card.append(close);
 }
 el('agent-help').onclick = () => {
   const panel = el('agent-help-panel'); panel.hidden = !panel.hidden;
