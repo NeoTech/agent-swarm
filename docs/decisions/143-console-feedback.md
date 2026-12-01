@@ -1,6 +1,6 @@
 # Console owner feedback
 
-Status: accepted for this change.
+Status: proposed - waits for the maintainer.
 
 ## Choice
 
