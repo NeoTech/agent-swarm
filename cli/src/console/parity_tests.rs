@@ -282,7 +282,10 @@ fn six_parity_parts_have_screen_snapshots_at_both_widths_and_palettes() {
                     std::fs::write(&path, format!("{text}\n")).unwrap();
                 }
                 assert_eq!(
-                    std::fs::read_to_string(&path).unwrap(),
+                    // A Windows checkout can give CRLF line ends; compare the text only.
+                    std::fs::read_to_string(&path)
+                        .unwrap()
+                        .replace("\r\n", "\n"),
                     format!("{text}\n"),
                     "{}",
                     path.display()
