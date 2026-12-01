@@ -38,7 +38,16 @@ export class Element {
   addEventListener(name, callback) {
     this["on" + name] = callback;
   }
-  focus() {}
+  focus() {
+    this.focused = true;
+  }
+  scrollIntoView() {
+    this.scrolled = true;
+  }
+  setSelectionRange(start, end) {
+    this.selectionStart = start;
+    this.selectionEnd = end;
+  }
   querySelectorAll(selector) {
     return descendants(this).filter((node) => node.tagName.toLowerCase() === selector);
   }

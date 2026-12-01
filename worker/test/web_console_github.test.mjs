@@ -102,7 +102,7 @@ test("404 and failed requests leave plain keys and do not repeat on each refresh
     assert.equal(view.calls.length, 2);
     assert.match(view.el("leases").textContent, /issue:125/);
     assert.doesNotMatch(view.el("leases").textContent, /A title/);
-    assert.equal(view.el("status").textContent, "Updated.");
+    assert.equal(view.el("status").textContent, "");
   }
 });
 

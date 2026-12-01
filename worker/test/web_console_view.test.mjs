@@ -35,6 +35,7 @@ async function page(writable, storedTheme = null, showServices = true, aliases =
   const timers = [],
     saved = new Map(storedTheme ? [["theme", storedTheme]] : []);
   const document = {
+    addEventListener() {},
     getElementById: (id) => elements.get(id) ?? null,
     createElement: (tag) => new Element(tag),
     createTextNode: (text) => String(text),
@@ -49,6 +50,7 @@ async function page(writable, storedTheme = null, showServices = true, aliases =
   elements.get("services").checked = showServices;
   let data = { ...snapshot(), aliases };
   const context = {
+    addEventListener() {},
     TextEncoder,
     document,
     fetch: async (path) => ({
@@ -159,6 +161,7 @@ for (const writable of [false, true]) {
     view.el("clear-search").onclick();
     assert.equal(view.el("search").value, "");
     assert.equal(view.el("fleet").children.length, 3);
+    assert.equal(view.el("services").checked, true);
     assert.equal(view.el("messages").children.length, 1);
   });
 }
@@ -231,7 +234,8 @@ test("malformed repository keys stay text and Clear resets all filters", async (
   assert.equal(view.el("search").value, "");
   assert.equal(view.el("agent-filter").value, "");
   assert.equal(view.el("role-all").getAttribute("aria-pressed"), "true");
-  assert.equal(view.el("fleet").children.length, 3);
+  assert.equal(view.el("fleet").children.length, 1);
+  assert.equal(view.el("services").checked, false);
 });
 
 test("full login has owner chips and safe profile cards; viewers have CLI help only", async () => {
@@ -295,7 +299,8 @@ test("full login has owner chips and safe profile cards; viewers have CLI help o
   await runInNewContext("refresh()", view.context);
   assert.equal(card.hidden, true);
   view.el("clear-filters").onclick();
-  assert.equal(view.el("fleet").children.length, 3);
+  assert.equal(view.el("fleet").children.length, 1);
+  assert.equal(view.el("services").checked, false);
   for (const writable of [false, true]) {
     const ui = await page(writable);
     ui.el("agent-help-panel").hidden = true;

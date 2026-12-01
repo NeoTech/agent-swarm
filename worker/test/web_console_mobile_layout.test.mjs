@@ -43,6 +43,8 @@ test(
                   const url = new URL(route.request().url());
                   if (url.pathname === "/")
                     return route.fulfill({ contentType: "text/html", body: webConsolePage(writable) });
+                  if (url.pathname === "/health")
+                    return route.fulfill({ json: { version: "0.1.1", commit: "abc1234", deployed_at: null } });
                   if (url.pathname === "/console/channels")
                     return route.fulfill({ json: { channels: ["example/repo"] } });
                   if (url.pathname.endsWith("/messages")) {
@@ -66,10 +68,10 @@ test(
                   colorScheme,
                 );
                 if (width < 700) {
-                  assert.equal(await page.locator(".filters").isVisible(), false);
+                  assert.equal(await page.locator("#filter-disclosure .filters").isVisible(), false);
                   assert.equal(await page.locator("#fleet tr").evaluate((el) => getComputedStyle(el).display), "block");
                   await page.locator(".filter-disclosure > summary").tap();
-                  assert.equal(await page.locator(".filters").isVisible(), true);
+                  assert.equal(await page.locator("#filter-disclosure .filters").isVisible(), true);
                   await fit();
                   assert.equal(
                     await page.locator(".role-chips").evaluate((el) => el.scrollWidth > el.clientWidth),
@@ -77,6 +79,7 @@ test(
                   );
                   await page.locator("#mobile-sort").selectOption("agent:desc");
                   assert.equal(await page.locator("#mobile-sort").inputValue(), "agent:desc");
+                  await page.locator("#jump-messages").tap();
                   for (const selector of ["#leases > details", "#messages > details"]) {
                     const details = page.locator(selector).first();
                     assert.equal(await details.getAttribute("open"), null);
@@ -85,7 +88,7 @@ test(
                     await fit();
                   }
                 } else {
-                  assert.equal(await page.locator(".filters").isVisible(), true);
+                  assert.equal(await page.locator("#filter-disclosure .filters").isVisible(), true);
                 }
                 for (const selector of ["#load", "#theme", "#channel", "#clear-search", "#role-all", "#fleet time"]) {
                   const target = page.locator(selector);
@@ -99,12 +102,16 @@ test(
                 }
                 if (width < 700) {
                   await page.setViewportSize({ width: 1024, height: 812 });
-                  assert.equal(await page.locator(".filters").isVisible(), true);
+                  assert.equal(await page.locator("#filter-disclosure .filters").isVisible(), true);
                   await page.setViewportSize({ width, height: 812 });
                   await fit();
                 }
                 await page.locator("#fleet time").tap();
-                assert.match(await page.locator("#status").textContent(), /2026-01-01T11:00:00/);
+                assert.match(
+                  await page.locator("#status").textContent(),
+                  /2026-01-01T11:00:00/,
+                  `${width}px ${colorScheme} ${writable ? "full" : "read"} time tap`,
+                );
                 if (writable) {
                   await page.locator("#to").selectOption("all");
                   await page.locator("#body").fill("Check the board.");

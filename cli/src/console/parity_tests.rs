@@ -83,7 +83,9 @@ fn home() -> PathBuf {
 
 #[test]
 fn fleet_renders_aliases_roles_and_lease_age_colours_in_each_terminal() {
-    let model = fixture();
+    let mut model = fixture();
+    model.data["leases"][0]["taken_ms"] = json!(NOW - 10_800_000);
+    model.data["leases"][1]["taken_ms"] = json!(NOW - 18_000_000);
     for width in [100, 160] {
         for light in [false, true] {
             let (text, buffer) = screen(&model, width, light);

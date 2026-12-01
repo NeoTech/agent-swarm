@@ -48,10 +48,20 @@ pub(super) fn seen(text: &str, now: i64) -> String {
     format!("{} ({age})", local_time(text))
 }
 pub(super) fn lease_color(lease: &Value, now: i64) -> Color {
-    match now.saturating_sub(lease["taken_ms"].as_i64().unwrap_or(now)) {
-        age if age >= 4 * 3_600_000 => Color::Red,
-        age if age >= 2 * 3_600_000 => Color::Yellow,
-        _ => Color::Reset,
+    let thresholds: Value =
+        serde_json::from_str(include_str!("../../../worker/src/lease_age.json"))
+            .unwrap_or(Value::Null);
+    let kind = lease["kind"].as_str().unwrap_or("short");
+    let limits = thresholds.get(kind).unwrap_or(&thresholds["short"]);
+    let amber = limits[0].as_f64().unwrap_or(1.5) * 3_600_000.0;
+    let red = limits[1].as_f64().unwrap_or(3.0) * 3_600_000.0;
+    let age = now.saturating_sub(lease["taken_ms"].as_i64().unwrap_or(now)) as f64;
+    if age >= red {
+        Color::Red
+    } else if age >= amber {
+        Color::Yellow
+    } else {
+        Color::Reset
     }
 }
 pub(super) fn lease_text(lease: &Value, now: i64) -> String {

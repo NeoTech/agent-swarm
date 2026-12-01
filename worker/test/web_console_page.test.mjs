@@ -13,10 +13,13 @@ test("both logins load the same selector and open a single known channel", async
     );
     assert.equal(ui.el("channel").value, "example/only");
     assert.equal(ui.el("other-label").hidden, true);
-    assert.equal(ui.requests[1].path, "/v1/channels/example/only/console?after=0");
+    assert.equal(
+      ui.requests.find((request) => request.path.includes("/console?after=")).path,
+      "/v1/channels/example/only/console?after=0",
+    );
     assert.deepEqual(ui.stored, [["coor.console.channel", "example/only"]]);
     assert.equal(ui.intervals.find((timer) => timer.ms === 5000).ms, 5000);
-    assert.match(ui.el("updated").textContent, /^\d{4}-\d{2}-\d{2}T/);
+    assert.match(ui.el("updated").textContent, /^updated \d+ s ago$/);
     assert.match(ui.el("status").textContent, /older messages expired/);
     await ui.intervals.find((timer) => timer.ms === 5000).fn();
     await ui.settle();
@@ -26,7 +29,7 @@ test("both logins load the same selector and open a single known channel", async
 
 test("multiple channels wait for a choice and remember it", async () => {
   const ui = await browser({ channels: ["example/one", "example/two"] });
-  assert.equal(ui.requests.length, 1);
+  assert.equal(ui.requests.length, 2);
   ui.el("channel").value = "example/two";
   ui.el("channel").onchange();
   ui.el("load").onclick();
@@ -44,7 +47,7 @@ test("Other handles no channels, remembered custom names, and disabled storage",
   for (const invalid of ["example/.", "example/..", "invalid", "example/repo/extra"]) {
     ui.el("other").value = invalid;
     ui.el("load").onclick();
-    assert.equal(ui.requests.length, 1);
+    assert.equal(ui.requests.length, 2);
   }
   ui.el("other").value = "Example/Custom";
   ui.el("load").onclick();
@@ -86,12 +89,12 @@ test("failed refresh keeps the last successful update time", async () => {
         : { ok: true, json: async () => ({ agents: [], leases: [], messages: [], last_seq: 0 }) },
   });
   const last = ui.el("updated").textContent;
-  assert.match(last, /^\d{4}-/);
+  assert.match(last, /^updated \d+ s ago$/);
   fail = true;
   ui.intervals.find((timer) => timer.ms === 5000).fn();
   await ui.settle();
   assert.equal(ui.el("updated").textContent, last);
-  assert.match(ui.el("status").textContent, /View is stale/);
+  assert.match(ui.el("status").textContent, /Update failed:.*retrying/);
 });
 
 test("channel changes cannot mix data while a refresh is in flight", async () => {
@@ -106,7 +109,7 @@ test("channel changes cannot mix data while a refresh is in flight", async () =>
   });
   ui.el("channel").value = "example/two";
   ui.el("load").onclick();
-  assert.equal(ui.requests.length, 2);
+  assert.equal(ui.requests.length, 3);
   release({
     ok: true,
     json: async () => ({ agents: [], leases: [], messages: [{ seq: 5, body: "first" }], last_seq: 5 }),

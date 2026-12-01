@@ -37,7 +37,10 @@ test("lease rows fit desktop and phones with AA age text in both themes", { skip
             });
           });
           await page.goto("https://console.test/");
-          await page.locator("#fleet .github-label").first().waitFor();
+          await page.waitForFunction(() => {
+            const titles = [...document.querySelectorAll(".github-title")];
+            return titles.length === 6 && titles.every((node) => node.textContent.length > 0);
+          });
           const layout = await page.evaluate(() => {
             const rect = (node) => {
               const r = node.getBoundingClientRect();
@@ -99,7 +102,10 @@ test("lease rows fit desktop and phones with AA age text in both themes", { skip
             assert.equal(row.background, "rgba(0, 0, 0, 0)");
             assert.ok(row.ageContrast >= 4.5, `${colorScheme}: contrast ${row.ageContrast}`);
             assert.equal(row.normalTitle, true);
-            assert.ok(row.titleWidth > 0);
+            assert.ok(
+              row.titleWidth > 0,
+              `${width}px ${colorScheme}: title width ${row.titleWidth}, row width ${row.width}`,
+            );
             assert.ok(row.titleScroll > row.titleWidth);
             for (const part of row.parts) assert.ok(part.x + part.width <= row.x + row.width + 1);
             if (width === 1280)

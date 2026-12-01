@@ -12,3 +12,6 @@ credentials.tmp-*
 
 # Shared console help is embedded at each Worker build.
 /worker/src/console_help_data.ts
+
+worker/src/role_help_data.ts
+worker/src/lease_age_data.ts

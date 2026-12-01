@@ -2,13 +2,13 @@
 const hashCommand =
   "python3 -c 'import getpass, hashlib; print(hashlib.sha256(getpass.getpass().encode()).hexdigest())'";
 
-export const webConsoleHelp = `<details class="card"><summary>Admin help</summary>
+export const webConsoleHelp = `<details id="section-admin" class="console-section"><summary>Admin help</summary><section id="admin-help">
 <h2>Web console users</h2>
 <p>To add a user, ask the person to make a long generated password on their own machine.
 Run this command at a hidden prompt. Send only the hash line to the admin through a private path.</p>
-<pre>${hashCommand}</pre><button id="copy-hash">Copy command</button>
+<pre id="hash-command">${hashCommand}</pre><button id="copy-command">Copy command</button>
 <p>The admin adds one line for each person. Replace user and the hash placeholder:</p>
-<pre>user:&lt;hash&gt;</pre><button id="copy-line">Copy line format</button>
+<pre id="hash-format">user:&lt;hash&gt;</pre><button id="copy-format">Copy line format</button>
 <p>In Cloudflare, open Workers &amp; Pages → your worker → Settings → Variables and Secrets.
 Edit the Secret COOR_WEB_CONSOLE_AUTH for view and send, or COOR_WEB_CONSOLE_VIEW for read-only access.
 Keep the other users' lines. Select Deploy.</p>
@@ -20,7 +20,7 @@ Each user's sends are audited as web-console:&lt;user&gt;. These logins apply to
 <p>The hash is unsalted SHA-256. A short password can be guessed from its hash.
 Use a long generated password. Treat the hash line as sensitive. Keep a copy in a password manager.</p>
 <p><a href="https://github.com/NeoTech/agent-swarm/blob/main/docs/operator-runbook.md#web-console-users" target="_blank" rel="noopener noreferrer">Operator runbook: web console users</a></p>
-<p id="copy-status" role="status"></p></details>`;
+<p id="copy-status" role="status"></p></section></details>`;
 
 export const webConsoleHelpScript = `
 async function copyHelp(value) {
@@ -29,6 +29,6 @@ async function copyHelp(value) {
     el('copy-status').textContent = 'Copied.';
   } catch { el('copy-status').textContent = 'Copy is unavailable. Select and copy the text above.'; }
 }
-el('copy-hash').onclick = () => { void copyHelp(${JSON.stringify(hashCommand)}); };
-el('copy-line').onclick = () => { void copyHelp('user:<hash>'); };
+el('copy-command').onclick = () => { void copyHelp(${JSON.stringify(hashCommand)}); };
+el('copy-format').onclick = () => { void copyHelp('user:<hash>'); };
 `;

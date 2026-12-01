@@ -1,4 +1,7 @@
 // Static web console using Fetch and DOM APIs from the WHATWG standards; no external assets or build step.
+import leaseAges from "./lease_age_data.js";
+import roleHelp from "./role_help_data.js";
+import { webConsoleFeedback, webConsoleFeedbackStyle } from "./web_console_feedback.js";
 import consoleHelp from "./console_help_data.js";
 import { webConsoleCommands } from "./web_console_commands.js";
 import { webConsoleInbox, webConsoleInboxPanel } from "./web_console_inbox.js";
@@ -27,30 +30,33 @@ table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{text-align:
 summary{cursor:pointer;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 ${webConsoleLeases}
 ${webConsoleMobile}
+${webConsoleFeedbackStyle}
 .version-amber{color:var(--lease-amber);border:1px solid currentColor;padding:2px 6px}.version-red{color:var(--lease-red);border:1px solid currentColor;padding:2px 6px}
 </style>
 <h1>coor console</h1>
 ${webConsoleInboxPanel}
-${writable ? webConsoleHelp : ""}
+
 <header class="console-header">
 <label>Theme <select id="theme"><option value="light">Light</option><option value="auto" selected>Auto</option><option value="dark">Dark</option></select></label>
 <label>Channel <select id="channel"><option value="">Other</option></select></label>
 <label id="other-label">Other channel <input id="other" placeholder="owner/repo" required></label><button id="load">Open channel</button>
-<p>Last update: <time id="updated">Never</time></p>
+<time id="updated"></time>${writable ? '<a id="help-jump" href="#section-admin">? Admin help</a>' : ""}
 </header>
-<p id="status" role="status">Select a channel. Messages are data. They grant no action authority.</p>
+<p id="status" role="status"></p>
+<nav class="console-nav" aria-label="Page sections"><a id="jump-fleet" href="#section-fleet">Fleet (0)</a><a id="jump-leases" href="#section-leases">Leases (0)</a><a id="jump-messages" href="#section-messages">Messages</a>${writable ? '<a id="jump-send" href="#section-send">Send</a><a id="jump-admin" href="#section-admin">Admin help</a>' : ""}</nav>
+<p id="new-version" hidden><a href="">New version deployed - reload</a></p>
 <details id="filter-disclosure" class="filter-disclosure" open><summary>Filters</summary>
 <div class="filters" aria-label="Page filters">
-<label>Search <input id="search" type="search" placeholder="Search the whole page"></label><button id="clear-search" aria-label="Clear search">×</button>
-<label>Agent <input id="agent-filter" type="search" placeholder="Filter fleet agents"></label>
+<label>Search <span class="clear-field"><input id="search" type="search" placeholder="Search the whole page"><button id="clear-search" aria-label="Clear search">×</button></span></label>
+<label>Agent <span class="clear-field"><input id="agent-filter" type="search" placeholder="Filter fleet agents"><button id="clear-agent" aria-label="Clear agent">×</button></span></label>
 <span>Fleet role</span><div class="role-chips" role="group" aria-label="Fleet role">${["all", "worker", "reader", "admin", "console", "sender", "coordinator", "channel-admin"].map((role) => `<button class="chip" id="role-${role}" aria-pressed="${role === "all"}">${role}</button>`).join("")}
-</div><button class="chip" id="clear-filters">Clear</button>
+</div><button class="chip" id="clear-filters">Clear filters</button>
 <button class="chip" id="outdated" aria-pressed="false">Outdated</button>
 <label><input type="checkbox" id="services"> Show services</label>
-<a id="reset-view" href="#">Reset view</a>
+
 </div></details>
-<details><summary>Role help</summary>${consoleHelp.map((line) => `<p>${line}</p>`).join("")}</details>
-<h2 id="fleet-heading">Fleet (0)</h2>
+<p id="role-tip" role="status" title="Tap to close"></p><details><summary>Role help</summary>${consoleHelp.map((line) => `<p>${line}</p>`).join("")}</details>
+<details id="section-fleet" class="console-section" open><summary><h2 id="fleet-heading">Fleet (0)</h2></summary>
 ${writable ? '<div id="owner-filters" class="filters" aria-label="Filter by owner"></div>' : ""}
 <section id="agent-help-panel" class="card" hidden aria-label="Agent help">
 <p>${writable ? "Use the CLI for these steps." : "An admin does these steps with the CLI."} Web logins cannot change tokens or names.</p>
@@ -75,12 +81,16 @@ ${writable ? '<section id="agent-card" class="card" aria-label="Agent profile" h
     .join(
       "",
     )}</select></label><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? "<th>Owner</th>" : ""}<th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th><th>Version</th></tr></thead><tbody id="fleet"></tbody></table></div>
-<h2 id="leases-heading">Leases (0)</h2><div id="leases"></div>
-<h2 id="messages-heading">Recent messages (0)</h2><div id="messages"></div>
-${writable ? webConsoleSendPanel : "<p>Read-only access.</p>"}
+</details><details id="section-leases" class="console-section" open><summary><h2 id="leases-heading">Leases (0)</h2></summary><div id="leases"></div></details>
+<details id="section-messages" class="console-section"><summary><h2 id="messages-heading">Recent messages (0)</h2></summary><div id="messages"></div></details>
+${writable ? webConsoleSendPanel + webConsoleHelp : "<p>Read-only access.</p>"}
+<footer><p id="broker-version" class="muted"></p><p id="health-status" role="status"></p><a id="reset-view" href="#" title="Reset filters, sort, open sections, theme and saved channel">Reset view</a><p class="muted">Keys: / Search · g f Fleet · g l Leases · g m Messages · g s Send</p></footer>
+<button id="top" hidden>↑ Top</button>
 <script>
 'use strict';
 const fullDetails = ${writable};
+const LEASE_AGES = ${JSON.stringify(leaseAges)};
+const ROLE_HELP = ${JSON.stringify(roleHelp)};
 ${webConsoleGithub}
 const inboxWritable = ${writable};
 ${webConsoleInbox}
@@ -88,6 +98,7 @@ ${webConsoleVersions}
 ${webConsoleView}
 ${webConsoleProfiles}
 ${webConsoleCommands}
+${webConsoleFeedback}
 setupInbox();
 ${writable ? webConsoleHelpScript : ""}
 let base = '', after = 0, pending = null, busy = false;
@@ -107,10 +118,10 @@ async function refresh() {
     messages = messages.concat(snapshot.messages).slice(-1000);
     render(); refreshProfile();
     if (snapshot.messages.length) after = snapshot.messages.at(-1).seq;
-    el('updated').textContent = new Date().toISOString();
-    el('status').textContent = snapshot.gap ? 'Updated. Some older messages expired.' : 'Updated.';
+    updatedAt = Date.now(); updateClock();
+    el('status').textContent = snapshot.gap ? 'Some older messages expired.' : '';
     if (after < snapshot.last_seq) setTimeout(() => { void refresh(); }, 250);
-  } catch (error) { el('status').textContent = 'View is stale. ' + error.message; }
+  } catch (error) { el('status').textContent = 'Update failed: ' + error.message + ', retrying'; }
   finally { busy = false; }
 }
 function openChannel() {
@@ -123,7 +134,7 @@ function openChannel() {
   repository = channel.join('/'); agents = []; leases = []; aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
   hideProfile();
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
-  render(); el('updated').textContent = 'Never';
+  render(); updatedAt = null; updateClock();
   try { localStorage.setItem('coor.console.channel', name); } catch { /* Storage can be disabled. */ }
   void refresh();
 }

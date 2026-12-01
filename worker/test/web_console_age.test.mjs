@@ -12,13 +12,13 @@ const snapshot = (data) => async () => ({
   json: async () => ({ agents: [], leases: [], messages: [], last_seq: 0, broker_time: now, ...data }),
 });
 
-test("lease age uses the two hour and four hour boundaries", async () => {
+test("lease age uses the short-kind boundaries", async () => {
   const ui = await browser();
   const age = (duration) => runInNewContext(`leaseAge(${now - duration}, ${now})`, ui.context);
-  assert.equal(age(2 * hour - 1).tone, "");
-  assert.equal(age(2 * hour).tone, "lease-age-yellow");
-  assert.equal(age(4 * hour - 1).tone, "lease-age-yellow");
-  assert.equal(age(4 * hour).tone, "lease-age-red");
+  assert.equal(age(1.5 * hour - 1).tone, "");
+  assert.equal(age(1.5 * hour).tone, "lease-age-yellow");
+  assert.equal(age(3 * hour - 1).tone, "lease-age-yellow");
+  assert.equal(age(3 * hour).tone, "lease-age-red");
   assert.equal(age(2 * hour + 24 * 60_000).text, "2h 24m");
   assert.equal(age(-hour).text, "0h 0m");
   assert.equal(runInNewContext("leaseAge(undefined, 0).text", ui.context), "age unknown");

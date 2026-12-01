@@ -14,6 +14,7 @@ export async function browser({
   snapshot,
   clipboard,
   notification,
+  health,
 } = {}) {
   if (saved) storage.set("coor.console.channel", saved);
   if (savedView !== undefined)
@@ -35,11 +36,22 @@ export async function browser({
   let sequence = 0;
   const root = node("html");
   const context = {
+    window: {
+      scrollY: 0,
+      innerHeight: 800,
+      addEventListener(name, callback) {
+        this["on" + name] = callback;
+      },
+      scrollTo() {},
+    },
     navigator: { clipboard },
     Notification: notification,
     AbortSignal,
     TextEncoder,
     document: {
+      addEventListener(name, callback) {
+        this["on" + name] = callback;
+      },
       getElementById: el,
       createElement: node,
       createTextNode: (text) => String(text),
@@ -64,6 +76,9 @@ export async function browser({
       requests.push({ path, options });
       if (path === "/console/channels")
         return { ok: !listFails, status: listFails ? 503 : 200, json: async () => ({ channels }) };
+      if (path === "/health" && health) return health();
+      if (path === "/health")
+        return { ok: true, json: async () => ({ version: "0.1.1", commit: "abc1234", deployed_at: null }) };
       if (snapshot) return snapshot(path, options);
       sequence++;
       return {
