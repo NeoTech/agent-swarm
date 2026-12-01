@@ -186,7 +186,8 @@ is in `worker/test/metrics.test.mjs` and `worker/test/http_metrics.test.mjs`.
 - `coor login` needs live GitHub and broker access. The channel must enable
   GitHub sign-in. Repository permission and channel policy limit the role.
 - `coor login --console`, then `coor console`, needs GitHub `admin` or
-  `maintain` permission. Build the CLI with `--features console`.
+  `maintain` permission. Release binaries and default source builds include
+  the console.
   The console token has a 15-minute life. It cannot change tokens or leases.
 - The web console uses its own Basic credentials. It does not check GitHub
   membership. A full user can view and send; a read-only user can only view.

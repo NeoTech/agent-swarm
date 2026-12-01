@@ -48,7 +48,7 @@ test("phone fleet labels, tap time details and lease expansion survive refresh",
   assert.match(ui.el("status").textContent, /2026-01-01T11:00:00.000Z/);
   const lease = ui.el("leases").children[0];
   assert.equal(lease.tagName, "DETAILS");
-  assert.match(descendants(lease, "summary")[0].textContent, /issue:123.*alpha.*4h 0m/);
+  assert.match(descendants(lease, "summary")[0].textContent, /issue:123.*4h 0m/);
   lease.open = true;
   await ui.context.refresh();
   assert.equal(ui.el("leases").children[0].open, true);

@@ -441,7 +441,8 @@ explicit grant with `icacls "<file>" /remove:g "<account>"`.
 ## Human console
 
 Enable GitHub sign-in for the channel. The operator runs `coor login --console`
-and `coor console` with the optional console build. A session lasts 15 minutes.
+and `coor console`. Release binaries and default source builds include the
+console. A session lasts 15 minutes.
 Only repository admins and maintainers can get one. Use the token revoke
 commands to end a session early. See the [console guide](console.md).
 

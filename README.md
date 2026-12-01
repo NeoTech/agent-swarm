@@ -225,6 +225,7 @@ permissions model (roles, channel scope, audit lines) is in
 
 ## Human console
 
-Build with `cargo build -p coor --features console`. Run `coor login --console`,
+Release binaries include the human console. Build from source with
+`cargo build -p coor`. Run `coor login --console`,
 then `coor console`. GitHub must report `admin` or `maintain` permission.
 Agents use `coor inbox` for durable unread delivery. See the [console guide](docs/console.md).

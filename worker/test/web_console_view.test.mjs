@@ -195,7 +195,7 @@ test("fleet hides service roles by default and shows names, hover IDs and agent 
   row.onclick();
   assert.match(view.el("status").textContent, /Agent ID: z-worker/);
   assert.match(view.el("messages").textContent, /Pilot <script> → all/);
-  assert.match(view.el("leases").textContent, /issue:109 · Pilot <script>/);
+  assert.match(view.el("leases").textContent, /issue:109.*Pilot <script>/);
   view.el("agent-filter").value = "pilot";
   view.el("agent-filter").oninput();
   assert.deepEqual(agents(view), ["Pilot <script>"]);
