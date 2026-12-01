@@ -168,3 +168,20 @@ test("backup restore preserves the operator mark and message retry identity", ()
     assert.equal(empty.log.lastSeq(), 0);
   }
 });
+
+test("backup restore preserves a web console sender and retry key", () => {
+  const source = setup();
+  const input = {
+    channel: CHANNEL,
+    from: "web-console:operator",
+    to: "all",
+    body: "Check the build.",
+    nonce: "web-backup-key",
+  };
+  const original = source.log.append(input, T0).message;
+  const snapshot = source.backup.export(CHANNEL, T0 + 10);
+  const target = setup();
+  target.backup.restore(snapshot, CHANNEL, T0 + 20);
+  assert.deepEqual(target.log.replay(0, 100, T0 + 20).messages, [original]);
+  assert.equal(target.log.append(input, T0 + 30).created, false);
+});

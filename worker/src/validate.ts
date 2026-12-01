@@ -36,6 +36,11 @@ export function isAgentId(value: string): boolean {
   return AGENT_ID_RE.test(value);
 }
 
+/** A broker sender can also be the reserved identity of a web user. */
+export function isSenderId(value: string): boolean {
+  return isAgentId(value) || /^web-console:[a-z0-9][a-z0-9._-]{0,31}$/.test(value);
+}
+
 /** True if the string has no lone surrogate, so that it has a UTF-8 form. */
 export function isWellFormed(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
