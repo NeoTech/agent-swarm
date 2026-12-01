@@ -329,7 +329,7 @@ fn bad_words_and_a_bad_token_fail_cleanly() {
         vec!["lease"],
         vec!["lease", "take"],
         vec!["lease", "take", "seven"],
-        vec!["lease", "take", "7", "--kind", "review"],
+        vec!["lease", "take", "7", "--kind", "file"],
         vec!["lease", "take", "7", "--modules", "../etc"],
         vec!["lease", "take", "7", "--ttl", "99999"],
         vec!["lease", "steal", "7"],

@@ -204,7 +204,7 @@ class Model {
       this.renew(held, now);
       return { expired, status: "renewed" };
     }
-    const hard = request.kind === "review" ? now + REVIEW_LIMIT_MS : null;
+    const hard = request.key === "review" ? now + REVIEW_LIMIT_MS : null;
     const overlap = [...this.leases.values()]
       .filter(
         (other) =>
@@ -263,7 +263,7 @@ function randomTake(random, pick) {
   if (key === "review") return { key, kind: "review", holder, modules: [], pr: pick([4410, 4411]) };
   if (key.startsWith("file:")) return { key, kind: "file", holder, modules: [], pr: null };
   const modules = [...new Set(Array.from({ length: Math.floor(random() * 3) }, () => pick(MODULES)))].sort();
-  return { key, kind: pick(["work", "work", "research"]), holder, modules, pr: null };
+  return { key, kind: pick(["work", "research", "review", "fixup"]), holder, modules, pr: null };
 }
 
 test("property: random takes, releases, heartbeats and clock steps obey the model and the invariants", () => {
@@ -332,7 +332,7 @@ test("property: random takes, releases, heartbeats and clock steps obey the mode
           lease.expires_ms <= limit.get(lease.key),
           `${where}: no lease lives longer than 15 minutes after its last heartbeat`,
         );
-        if (lease.kind === "review")
+        if (lease.key === "review")
           assert.ok(lease.expires_ms <= lease.taken_ms + REVIEW_LIMIT_MS, `${where}: the review limit`);
       }
       assert.equal(

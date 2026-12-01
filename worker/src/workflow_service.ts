@@ -7,7 +7,7 @@ import { parseWorkflow } from "./workflow_rules.js";
 import { BROKER_AGENT, errorResponse, refusalResponse, type Envelope } from "./protocol.js";
 
 export function legacyReviews(storage: LogStorage, now: number): boolean {
-  return storage.sql.exec("SELECT key FROM leases WHERE kind = 'review' AND expires_ms > ?", now).toArray().length > 0;
+  return storage.sql.exec("SELECT key FROM leases WHERE key = 'review' AND expires_ms > ?", now).toArray().length > 0;
 }
 export async function serveQueue(
   request: Request,

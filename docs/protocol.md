@@ -258,7 +258,7 @@ does not change GitHub claims.
 
 | Key | Lease kind | Use |
 | --- | --- | --- |
-| `issue:<N>` | `work` or `research` | an agent works issue N |
+| `issue:<N>` | `work`, `research`, `review` or `fixup` | an agent works issue N |
 | `review` | `review` | the review lock, section 9 |
 | `file:<path>` | `file` | a hot file, for example `file:CHANGELOG.md` |
 
@@ -272,6 +272,10 @@ does not change GitHub claims.
   (NFC, NFD) are two keys, also where a file system reads them as one file.
   This is a known limit: write a path as `git ls-files` shows it.
 - The kind must fit the key (else `400`, `bad_request`).
+- An issue kind is a label for the log, feed and metrics. For example,
+  `coor lease take issue:104 --kind review` labels a review of that issue.
+  It uses the normal issue expiry and does not take a review queue slot.
+  It does not need `--pr`. Only the `review` key has the 90-minute limit.
 
 **Take.** `POST .../leases` with
 `{"key": "issue:1422", "kind": "work", "modules": ["crates/post"]}`.
@@ -841,8 +845,8 @@ has no counter history.
 
 | Gauge | Meaning |
 | --- | --- |
-| `live_leases.<kind>` | Leases with an expiry after the broker time, by `work`, `review`, `research`, and `file`. |
-| `review_slots.used` | Live reserved and active review slots in the queue. The old `review` lease does not count. |
+| `live_leases.<kind>` | Leases with an expiry after the broker time, by `work`, `review`, `research`, `file`, and `fixup`. |
+| `review_slots.used` | Live reserved and active review slots in the queue. The old `review` lease and issue leases do not count. |
 | `review_slots.limit` | The channel queue rule `review_limit`. The default is 2. |
 | `connected_agents` | Distinct agents with an open stream and a token that has not expired. |
 | `open_streams` | Open streams with a token that has not expired. Several streams can belong to one agent. |
@@ -887,6 +891,9 @@ not include its own response. WebSocket frames do not add HTTP counts.
 Each flat key `lease.hold_ms.<kind>` in `histograms` has lifetime `count`, `sum`
 (milliseconds), and cumulative `buckets` with upper bounds of 1000,
 60000, 300000, 900000, 3600000, 5400000, and `+Inf` milliseconds.
+Issue reviews use `lease.hold_ms.review_issue`. The old review lock uses
+`lease.hold_ms.review`. Issue fixes use `lease.hold_ms.fixup`. Review queue
+slots do not add samples to these histograms.
 Release uses the release time; expiry uses the expiry time even when the
 alarm is late. Negative durations after a clock rollback become zero.
 Queue wait histograms are not available. Queue age gauges do not add

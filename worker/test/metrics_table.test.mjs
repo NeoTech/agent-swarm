@@ -140,12 +140,12 @@ test("gauges count each live kind, distinct agents and streams at the broker tim
     T0,
     workflow,
   );
-  assert.deepEqual(gauges.live_leases, { work: 1, review: 1, research: 1, file: 1 });
+  assert.deepEqual(gauges.live_leases, { work: 1, review: 1, research: 1, file: 1, fixup: 0 });
   assert.deepEqual(gauges.review_slots, { used: 0, limit: 2 });
   assert.equal(gauges.connected_agents, 2);
   assert.equal(gauges.open_streams, 3);
   const expired = metrics.gauges([], T0 + 1000, workflow);
-  assert.deepEqual(expired.live_leases, { work: 0, review: 0, research: 0, file: 0 });
+  assert.deepEqual(expired.live_leases, { work: 0, review: 0, research: 0, file: 0, fixup: 0 });
   assert.equal(expired.review_slots.used, 0);
   assert.equal(expired.connected_agents, 0);
   assert.equal(expired.open_streams, 0);

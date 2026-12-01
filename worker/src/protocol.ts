@@ -35,7 +35,7 @@ export const MAX_CANDIDATES = 50;
 /** The largest lane limit and the largest `used` count of a dispatcher request. */
 export const MAX_LANE_COUNT = 1000;
 
-export const LEASE_KINDS = ["work", "review", "research", "file"] as const;
+export const LEASE_KINDS = ["work", "review", "research", "file", "fixup"] as const;
 export type LeaseKind = (typeof LEASE_KINDS)[number];
 export type LeaseOp = "take" | "release" | "expire";
 

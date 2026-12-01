@@ -24,10 +24,10 @@ by the clock of the broker. 'coor monitor' sends the heartbeats.
   --reason <text>   why you release the lease of a different agent (necessary
                     for a coordinator); it goes into the channel log
   list              show the live leases of the channel
-  --kind <kind>     work (default) or research for an issue
+  --kind <kind>     work (default), research, review or fixup for an issue
   --modules <paths> the paths that the work changes, divided by ','; an overlap
                     with the lease of a different agent gives a warning
-  --pr <n>          the pull request under review (necessary for 'review')
+  --pr <n>          the pull request under review (necessary for the review lock)
 
 Exit code 0: done. 4: you do not hold the lease (a different agent holds the
 key, or your lease is gone). 1: other failure. 2: bad command line or settings.
@@ -239,6 +239,20 @@ mod tests {
     }
 
     #[test]
+    fn issue_kinds_are_labels_without_a_pull_request() {
+        for kind in ["work", "research", "review", "fixup"] {
+            let args = parse(&["take", "issue:104", "--kind", kind, "--modules", "docs"]).unwrap();
+            assert!(
+                matches!(args.action, LeaseAction::Take { kind: got, pr: None, .. } if got == kind)
+            );
+            assert!(parse(&["take", "issue:104", "--kind", kind, "--pr", "1"]).is_err());
+        }
+        for key in ["review", "file:a"] {
+            assert!(parse(&["take", key, "--kind", "fixup", "--pr", "1"]).is_err());
+        }
+    }
+
+    #[test]
     fn the_other_commands() {
         assert_eq!(
             parse(&["renew"]).unwrap().action,
@@ -271,7 +285,7 @@ mod tests {
             vec!["take"],
             vec!["take", "seven"],
             vec!["take", "7", "8"],
-            vec!["take", "7", "--kind", "review"],
+            vec!["take", "7", "--kind", "file"],
             vec!["take", "7", "--kind"],
             vec!["take", "7", "--pr", "1"],
             vec!["take", "7", "--modules", "../x"],

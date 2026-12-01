@@ -67,7 +67,7 @@ export class Metrics {
       counters[name] = entry;
     }
     const histograms: Record<string, { count: number; sum: number; buckets: Record<string, number> }> = {};
-    for (const kind of LEASE_KINDS) {
+    for (const kind of [...LEASE_KINDS, "review_issue"]) {
       const name = `lease.hold_ms.${kind}`;
       const count = counters[`${name}.count`]?.total ?? 0;
       const buckets: Record<string, number> = {};

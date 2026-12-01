@@ -55,7 +55,7 @@ test("each rule of the take parser, one by one", () => {
     { key: "Issue:7", kind: "work" },
     { key: "pr:7", kind: "work" },
     { key: 7, kind: "work" },
-    { key: "issue:7", kind: "review" },
+    { key: "issue:7", kind: "unknown" },
     { key: "issue:7", kind: "file" },
     { key: "issue:7", kind: "lock" },
     { key: "issue:7", kind: "work", pr: 1 },
@@ -189,7 +189,7 @@ test("fuzz: the lease parsers never throw, and each accepted value obeys the sch
     [],
     {},
   ];
-  const KINDS = ["work", "research", "review", "file", "msg", "", 1, null];
+  const KINDS = ["work", "research", "review", "fixup", "file", "msg", "", 1, null];
   const PATHS = [
     "crates/post",
     "docs",
@@ -253,7 +253,7 @@ test("fuzz: the lease parsers never throw, and each accepted value obeys the sch
     const family = keyFamily(value.key);
     assert.equal(value.pr !== null, family === "review", text);
     assert.equal(value.modules.length > 0 && family !== "issue", false, text);
-    assert.equal(value.kind === "review", family === "review", text);
+    if (family === "review") assert.equal(value.kind, "review", text);
     assert.equal(value.kind === "file", family === "file", text);
   }
   assert.ok(accepted > 300, `the fuzz must also make good input (${accepted})`);

@@ -100,7 +100,7 @@ impl LeaseKey {
     /// key is refused.
     pub fn kind(&self, named: Option<&str>) -> Result<&'static str, String> {
         let allowed: &[&'static str] = match self.family {
-            KeyFamily::Issue => &["work", "research"],
+            KeyFamily::Issue => &["work", "research", "review", "fixup"],
             KeyFamily::Review => &["review"],
             KeyFamily::File => &["file"],
         };
@@ -231,7 +231,9 @@ mod tests {
         let issue = LeaseKey::parse("7").unwrap();
         assert_eq!(issue.kind(None), Ok("work"));
         assert_eq!(issue.kind(Some("research")), Ok("research"));
-        assert!(issue.kind(Some("review")).is_err());
+        assert_eq!(issue.kind(Some("review")), Ok("review"));
+        assert_eq!(issue.kind(Some("fixup")), Ok("fixup"));
+        assert!(issue.kind(Some("file")).is_err());
         assert_eq!(LeaseKey::parse("review").unwrap().kind(None), Ok("review"));
         assert!(LeaseKey::parse("review")
             .unwrap()

@@ -167,7 +167,11 @@ export class LeaseTable {
       if (expired.length > 0) this.storage.sql.exec("DELETE FROM leases WHERE expires_ms <= ?", now);
       for (const lease of expired) {
         this.metrics.count("lease.expired", now);
-        this.metrics.hold(lease.kind, lease.expires_ms - lease.taken_ms, now);
+        this.metrics.hold(
+          lease.key.startsWith("issue:") && lease.kind === "review" ? "review_issue" : lease.kind,
+          lease.expires_ms - lease.taken_ms,
+          now,
+        );
       }
       return expired;
     });
@@ -210,7 +214,7 @@ export class LeaseTable {
       }
       const count = sql.exec("SELECT COUNT(*) AS n FROM leases").toArray()[0];
       if (count === undefined || whole(count, "n") >= MAX_LEASES) return { expired, status: "full" };
-      const hard = request.kind === "review" ? now + this.times.reviewLimitMs : null;
+      const hard = request.key === "review" ? now + this.times.reviewLimitMs : null;
       const lease: LeaseRow = {
         key: request.key,
         kind: request.kind,
@@ -226,10 +230,10 @@ export class LeaseTable {
       };
       // The module warning is between issue leases of different agents.
       const overlap =
-        lease.modules.length === 0 || (lease.kind !== "work" && lease.kind !== "research")
+        lease.modules.length === 0 || !lease.key.startsWith("issue:")
           ? []
           : this.rows(
-              "SELECT * FROM leases WHERE holder <> ? AND kind IN ('work', 'research') ORDER BY key",
+              "SELECT * FROM leases WHERE holder <> ? AND key LIKE 'issue:%' ORDER BY key",
               lease.holder,
             ).filter((other) => overlappingModules(lease.modules, other.modules).length > 0);
       this.insert(lease);
@@ -326,7 +330,11 @@ export class LeaseTable {
       if (lease.holder !== caller && force === "needs_reason") return { expired, status: "needs_reason", lease };
       this.storage.sql.exec("DELETE FROM leases WHERE key = ? AND holder = ?", key, lease.holder);
       this.metrics.count("lease.release", now);
-      this.metrics.hold(lease.kind, now - lease.taken_ms, now);
+      this.metrics.hold(
+        lease.key.startsWith("issue:") && lease.kind === "review" ? "review_issue" : lease.kind,
+        now - lease.taken_ms,
+        now,
+      );
       return { expired, status: "released", lease };
     });
   }
