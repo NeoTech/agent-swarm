@@ -106,7 +106,7 @@ export class ConsoleDesk {
     this.log.purge(now);
     const row = this.storage.sql
       .exec(
-        "SELECT MIN(seq) AS first FROM messages WHERE recipient = ? AND kind = 'msg' AND seq > ?",
+        "SELECT MIN(seq) AS first FROM messages WHERE recipient = ? AND kind IN ('msg', 'command') AND seq > ?",
         agent,
         this.receipt(agent).read,
       )
@@ -141,7 +141,7 @@ export class ConsoleDesk {
       const recipients = [caller.agent, "all", ...groups.map((group) => `group:${group}`)];
       const rows = this.storage.sql
         .exec(
-          `SELECT seq FROM messages WHERE seq > ? AND kind = 'msg' AND sender != ? AND recipient IN (${recipients.map(() => "?").join(",")}) ORDER BY seq LIMIT 100`,
+          `SELECT seq FROM messages WHERE seq > ? AND kind IN ('msg', 'command') AND sender != ? AND recipient IN (${recipients.map(() => "?").join(",")}) ORDER BY seq LIMIT 100`,
           receipt.read,
           caller.agent,
           ...recipients,
@@ -210,7 +210,7 @@ export class ConsoleDesk {
           unread += Number(
             sql
               .exec(
-                "SELECT COUNT(*) AS n FROM (SELECT seq FROM messages WHERE recipient = ? AND seq > ? AND kind = 'msg' AND sender != ? LIMIT ?)",
+                "SELECT COUNT(*) AS n FROM (SELECT seq FROM messages WHERE recipient = ? AND seq > ? AND kind IN ('msg', 'command') AND sender != ? LIMIT ?)",
                 recipient,
                 receipt.read,
                 agent,

@@ -1,5 +1,6 @@
 // The internal commands of the channel object and the state of a stream: the object checks the form of what the Worker sent (docs/decisions/2-broker-worker.md, entry 2.5); Cloudflare Durable Objects docs (WebSocket Hibernation API, serializeAttachment).
 
+import { parseSendBody, type SendInput } from "./validate.js";
 import { DEV_AUTH_MODE } from "./auth.js";
 import { type TakeInput, keyFamily } from "./lease_rules.js";
 import type { LeaseTimes } from "./lease_table.js";
@@ -39,17 +40,12 @@ export function socketState(ws: WebSocket): SocketState | null {
 }
 
 /** Read the send command that the Worker made after its validation. It has no sender: the caller of the token is the sender. */
-export function internalSend(
-  value: unknown,
-): { channel: string; to: string; body: string; nonce: string | null } | null {
+export function internalSend(value: unknown): (SendInput & { channel: string }) | null {
   if (typeof value !== "object" || value === null) return null;
-  const record = value as Record<string, unknown>;
-  const { channel, to, body, nonce } = record;
-  if (typeof channel !== "string" || typeof to !== "string" || typeof body !== "string") {
-    return null;
-  }
-  if (nonce !== null && typeof nonce !== "string") return null;
-  return { channel, to, body, nonce };
+  const { channel, ...fields } = value as Record<string, unknown>;
+  if (typeof channel !== "string") return null;
+  const checked = parseSendBody(JSON.stringify(fields));
+  return checked.ok ? { channel, ...checked.value } : null;
 }
 
 /** Read a lease command that the Worker made after its validation. It has no agent: the caller of the token is the agent. */

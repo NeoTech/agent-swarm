@@ -171,15 +171,16 @@ function render() {
     if (lease.expires_ms !== undefined) card.append(text('span', ' · expires '), time(lease.expires_ms));
     el('leases').append(card);
   }
-  const expanded = new Set(Array.from(el('messages').children).filter(node => node.open).map(node => node.dataset.seq));
+  const expanded = new Set(expandedMessages(el('messages')));
   el('messages').replaceChildren();
-  const filteredMessages = messages.filter(message => matches([message, display(message.from), display(message.to)], query));
+  const threads = messageThreads(query);
+  const filteredMessages = threads.flat();
   count('messages-heading', 'Recent messages', filteredMessages.length, messages.length);
-  for (const message of filteredMessages) {
+  const messageCard = message => {
     const card = document.createElement('details'); card.className = 'card';
     card.dataset.seq = String(message.seq); card.open = expanded.has(String(message.seq));
     const summary = document.createElement('summary');
-    const meta = text('div', '#' + message.seq + ' · ' + localTime(message.ts) + display(message.from) + ' → ' + display(message.to) + ' · ');
+    const meta = text('div', '#' + message.seq + ' · ' + localTime(message.ts) + display(message.from) + ' → ' + display(message.to) + ' · ' + (message.kind === 'command' ? 'Command · ' : ''));
     meta.title = message.from + ' → ' + message.to;
     meta.className = 'muted'; meta.append(time(message.ts));
     const body = document.createElement('div'); body.className = 'message-body';
@@ -188,7 +189,12 @@ function render() {
       body.append(text('span', (verbs[message.lease.op] || String(message.lease.op)) + ' '), leaseLink(message.lease.key, typeof message.channel === 'string' ? message.channel : repository));
     } else body.append(messageBody(String(message.body ?? '')));
     summary.append(meta, body);
-    card.append(summary, text('pre', JSON.stringify(message, null, 2))); el('messages').append(card);
+    card.append(summary, text('pre', JSON.stringify(message, null, 2))); return card;
+  }
+  for (const thread of threads) {
+    const card = messageCard(thread[0]);
+    for (const reply of thread.slice(1)) card.append(messageCard(reply));
+    el('messages').append(card);
   }
   el('mobile-sort').value = sort + ':' + (direction === 1 ? 'asc' : 'desc');
   for (const key of sorts) {

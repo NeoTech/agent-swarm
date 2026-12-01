@@ -321,3 +321,17 @@ test("console identity is separate from the same GitHub account's agent inbox", 
   assert.equal(replacement.role, "console");
   assert.equal(replacement.agent, namedSession.agent);
 });
+
+test("GitHub console sessions cannot send operator commands", async (t) => {
+  const { call, login } = await setup(t);
+  const session = await consoleLogin(login);
+  const response = await call("messages", session.token, {
+    kind: "command",
+    command: { cmd: "status", args: [] },
+    body: "status",
+    nonce: "console-command-refused",
+  });
+  assert.equal(response.status, 403);
+  const feed = await (await call("console?after=0", session.token)).json();
+  assert.equal(feed.messages.length, 0);
+});
