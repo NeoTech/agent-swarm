@@ -1,6 +1,6 @@
 # Operator runbook and web console help
 
-Status: accepted.
+Status: proposed - waits for the maintainer.
 
 Use one operator runbook for daily broker administration. Link it from the
 README, the admin guide and the full-access web console. Keep outage and
