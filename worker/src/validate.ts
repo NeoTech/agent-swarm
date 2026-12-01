@@ -33,10 +33,10 @@ export interface ReplayQuery {
 export type ClientFrame = { op: "subscribe"; after: number } | { op: "heartbeat" };
 
 export function isAgentId(value: string): boolean {
-  return AGENT_ID_RE.test(value);
+  return value !== "all" && AGENT_ID_RE.test(value);
 }
 
-/** A broker sender can also be the reserved identity of a web user. */
+/** Read compatibility for stored messages and backups from older brokers. */
 export function isSenderId(value: string): boolean {
   return isAgentId(value) || /^web-console:[a-z0-9][a-z0-9._-]{0,31}$/.test(value);
 }

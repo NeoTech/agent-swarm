@@ -122,7 +122,11 @@ const BAD_REASON = `the field "reason" must be one line of 1 to ${MAX_REASON_CHA
 
 export function isTokenAgent(value: unknown): value is string {
   return (
-    typeof value === "string" && isAgentId(value) && !value.startsWith("web-console.") && !RESERVED_AGENTS.has(value)
+    typeof value === "string" &&
+    isAgentId(value) &&
+    !value.startsWith("web-console.") &&
+    !value.startsWith("web-console-") &&
+    !RESERVED_AGENTS.has(value)
   );
 }
 

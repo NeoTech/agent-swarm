@@ -170,3 +170,19 @@ test("accepted sends appear in Recent messages through the next snapshot", async
   await ui.settle();
   assert.match(ui.el("messages").textContent, /Hello fleet/);
 });
+
+test("Recent messages keeps invalid stored senders visible with a plain warning", async () => {
+  const messages = [
+    { seq: 1, from: "web-console-operator", to: "all", body: "New message" },
+    { seq: 2, from: "web-console:operator", to: "all", body: "Stored message <script>" },
+    { seq: 3, from: "<img src=x onerror=alert(1)>", to: "all", body: "Invalid sender" },
+  ];
+  const ui = await setup({
+    snapshot: async () => ({ ok: true, json: async () => ({ ...data, messages, last_seq: 3 }) }),
+  });
+  assert.equal(ui.el("messages").children.length, 3);
+  const warnings = descendants(ui.el("messages"), "p").filter((node) => node.textContent.includes("Warning:"));
+  assert.equal(warnings.length, 2);
+  assert.equal(descendants(ui.el("messages"), "img").length, 0);
+  assert.match(descendants(ui.el("messages"), "pre")[1].textContent, /Stored message <script>/);
+});

@@ -122,7 +122,7 @@ test("web console messages use the server identity, are audited once, and reuse 
   const sent = await call("messages", "full", message());
   assert.equal(sent.status, 201);
   const saved = await sent.json();
-  assert.equal(saved.from, "web-console:operator");
+  assert.equal(saved.from, "web-console-operator");
   const retry = await call("messages", "full", message());
   assert.equal(retry.status, 200);
   assert.equal((await retry.json()).seq, saved.seq);
@@ -145,12 +145,14 @@ test("web console messages use the server identity, are audited once, and reuse 
 
 test("web identity cannot be issued as an agent token", async (t) => {
   const { mf, admin } = await setup(t);
-  const answer = await mf.dispatchFetch(`${channel}/tokens`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${admin}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ agent: "web-console.operator", role: "worker" }),
-  });
-  assert.equal(answer.status, 400);
+  for (const agent of ["web-console.operator", "web-console-operator"]) {
+    const answer = await mf.dispatchFetch(`${channel}/tokens`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ agent, role: "worker" }),
+    });
+    assert.equal(answer.status, 400);
+  }
 });
 
 test("read-only sends are refused before body validation", async (t) => {

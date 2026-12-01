@@ -4,6 +4,7 @@ import type { Gate } from "./gate.js";
 import type { ConsoleDesk } from "./console_desk.js";
 import type { AuditLog } from "./audit.js";
 import type { Caller } from "./token_rules.js";
+import { isAgentId } from "./validate.js";
 import { internalSend } from "./commands.js";
 import { type Envelope, errorResponse, refusalResponse } from "./protocol.js";
 
@@ -19,7 +20,7 @@ export function sendChannel(
   broadcast: (message: Envelope, now: number) => void,
 ): Response {
   const input = internalSend(command);
-  if (input === null) {
+  if (input === null || !isAgentId(caller.agent)) {
     console.error("coor: the Worker sent a bad send command");
     return errorResponse(500, "internal", "the broker could not complete the request");
   }

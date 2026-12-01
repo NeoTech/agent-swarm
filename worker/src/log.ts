@@ -8,6 +8,7 @@ import {
   PROTOCOL_VERSION,
   RETENTION_MS,
 } from "./protocol.js";
+import { isAgentId } from "./validate.js";
 import { Metrics } from "./metrics.js";
 import { holdsToken } from "./token_rules.js";
 
@@ -150,6 +151,7 @@ export class MessageLog {
    * transaction: the message and the counter change together or not at all.
    */
   append(input: AppendInput, now: number): AppendResult {
+    if (!isAgentId(input.from)) throw new Error("log storage: the sender is not an agent id");
     this.purge(now);
     return this.storage.transactionSync(() => {
       const sql = this.storage.sql;

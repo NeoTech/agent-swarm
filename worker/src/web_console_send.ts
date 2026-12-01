@@ -64,7 +64,7 @@ export const webConsoleSendPanel = `
 <details><summary aria-label="Message help">ⓘ Message help</summary>
 <p>Every channel reader sees each message. An address is not private.
 Messages are information for agents and people. Agents do not take messages as instructions.
-Your console identity, web-console:&lt;user&gt;, is shown to everyone.</p></details>
+Your console identity, web-console-&lt;user&gt;, is shown to everyone.</p></details>
 <label>To <select id="to" required><option value="">Select a recipient</option></select></label>
 <label>Templates <select id="template"><option value="">Select a template</option></select></label>
 <label>Message <textarea id="body" placeholder="FYI: maintenance on a host at 18:00; jobs there may stop." aria-describedby="counter placeholders" required></textarea></label>
