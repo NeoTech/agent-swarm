@@ -1,6 +1,6 @@
 # Web console sender IDs
 
-Status: accepted.
+Status: proposed - waits for the maintainer.
 
 ## Choice
 

@@ -239,9 +239,11 @@ The optional web console (#105) does not use GitHub OAuth. Two Worker
 secrets, `COOR_WEB_CONSOLE_AUTH` and `COOR_WEB_CONSOLE_VIEW`, hold HTTP Basic
 credentials, one `user:<hash>` line for each person. They apply to every
 channel on the broker. A full credential can read the console snapshot and
-send a message as `web-console:<user>`. A read-only credential can read the
-console snapshot only. A user name in both secrets has read-only access.
+send a message as `web-console-<user>`. The audit log names this user
+`web-console:<user>`. A read-only credential can read the console snapshot
+only. A user name in both secrets has read-only access.
 Neither can read the audit log, change tokens, leases, queues or settings.
-No agent token can use the reserved `web-console.` name. See the
-[web console decision](decisions/105-web-console.md) and the
-[separate logins decision](decisions/113-web-console-users.md).
+No agent token can use the reserved `web-console.` or `web-console-` names.
+See the [web console decision](decisions/105-web-console.md), the
+[separate logins decision](decisions/113-web-console-users.md) and the
+[sender ID decision](decisions/130-console-sender.md).
