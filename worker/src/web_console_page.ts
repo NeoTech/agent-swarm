@@ -1,4 +1,5 @@
 // Static web console using Fetch and DOM APIs from the WHATWG standards; no external assets or build step.
+import { webConsoleHelp, webConsoleHelpScript } from "./web_console_help.js";
 import { webConsoleView } from "./web_console_view.js";
 
 export function webConsolePage(writable: boolean): string {
@@ -17,6 +18,7 @@ table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{text-align:
 .lease-age-yellow{color:#805600;background:#fff0aa}.lease-age-red{color:#a00000;background:#ffe0e0}summary{cursor:pointer;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 <h1>coor console</h1>
+${writable ? webConsoleHelp : ""}
 <label>Theme <select id="theme"><option value="light">Light</option><option value="auto" selected>Auto</option><option value="dark">Dark</option></select></label>
 <label>Channel <select id="channel"><option value="">Other</option></select></label>
 <label id="other-label">Other channel <input id="other" placeholder="owner/repo" required></label><button id="load">Open channel</button>
@@ -37,6 +39,7 @@ ${writable ? `<section id="send"><h2>Send a message</h2><p>Each channel reader c
 <script>
 'use strict';
 ${webConsoleView}
+${writable ? webConsoleHelpScript : ""}
 let base = '', after = 0, pending = null, busy = false;
 async function call(path, options = {}) {
   const response = await fetch(base + path, {credentials: 'same-origin', cache: 'no-store', ...options});
