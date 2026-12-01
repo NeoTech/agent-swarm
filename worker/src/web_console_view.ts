@@ -50,7 +50,7 @@ function leaseAge(taken, now) {
 function agedLease(lease) {
   const age = leaseAge(lease.taken_ms, brokerTime);
   const node = document.createElement('span'); node.className = age.tone;
-  node.append(leaseLink(lease.key), text('span', ' · ' + age.text));
+  node.append(liveLeaseLink(lease), text('span', ' · ' + age.text));
   return node;
 }
 function messageBody(value) {
@@ -101,6 +101,7 @@ function loadView() {
   } catch { /* Invalid or disabled storage leaves the default view. */ }
 }
 function render() {
+  void loadLeaseMetadata();
   const query = el('search').value.trim().toLowerCase(), agentQuery = el('agent-filter').value.trim().toLowerCase();
   const shown = agent => role === 'all' ? el('services').checked || !services.includes(agent.role) : agent.role === role;
   const named = agent => (agent.agent_id + '\n' + display(agent.agent_id)).toLowerCase().includes(agentQuery);
@@ -134,7 +135,7 @@ function render() {
     card.dataset.key = lease.key; card.open = expandedLeases.has(lease.key);
     const summary = document.createElement('summary');
     card.title = holder(lease);
-    summary.append(leaseLink(lease.key), text('span', ' · ' + display(holder(lease)) + ' · held ' + age.text));
+    summary.append(liveLeaseLink(lease), text('span', ' · ' + display(holder(lease)) + ' · held ' + age.text));
     card.append(summary, text('p', 'Agent ID: ' + holder(lease)));
     if (lease.expires_ms !== undefined) card.append(text('span', ' · expires '), time(lease.expires_ms));
     el('leases').append(card);

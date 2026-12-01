@@ -35,6 +35,7 @@ export async function browser({
   const root = node("html");
   const context = {
     navigator: { clipboard },
+    AbortSignal,
     document: {
       getElementById: el,
       createElement: node,
