@@ -182,17 +182,24 @@ test("the channel limits GitHub checks and reports when the request can be retri
     body: '{"login":"on"}',
   });
   assert.equal(enabled.status, 200);
+  // Read each body in the same step as the status: an unread body can be
+  // consumed by the harness before the test reads it.
   const attempts = await Promise.all(
-    Array.from({ length: 40 }, () =>
-      mf.dispatchFetch(`${channel}/login`, {
+    Array.from({ length: 40 }, async () => {
+      const answer = await mf.dispatchFetch(`${channel}/login`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: "{}",
-      }),
-    ),
+      });
+      return {
+        status: answer.status,
+        retryAfter: answer.headers.get("Retry-After"),
+        body: await answer.json(),
+      };
+    }),
   );
   const limited = attempts.find((answer) => answer.status === 429);
   assert.ok(limited);
-  assert.ok(Number(limited.headers.get("Retry-After")) > 0);
-  assert.equal((await limited.json()).error.code, "rate_limited");
+  assert.ok(Number(limited.retryAfter) > 0);
+  assert.equal(limited.body.error.code, "rate_limited");
 });
