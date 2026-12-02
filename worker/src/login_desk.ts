@@ -112,6 +112,7 @@ export class LoginDesk {
     const prefix = `gh-${account}`;
     let agent = alias === undefined ? prefix : `${prefix}.${alias}`;
     let cap = requestedRole;
+    let replaces: string | undefined;
     if (refresh !== undefined) {
       const { id: oldId, hash: oldHash } = record(refresh);
       if (
@@ -131,8 +132,8 @@ export class LoginDesk {
         return errorResponse(403, "github_access", "this GitHub account cannot refresh this credential");
       agent = oldAgent;
       cap = oldRole;
-      // Rotation ends the previous console session in the issuance transaction.
-      if (oldRole === "console") this.tokens.revoke({ token_id: oldId }, `github:${login}`, now);
+      // A console refresh revokes the old session only after the new token is issued (#214).
+      if (oldRole === "console") replaces = oldId;
     }
     const consolePrefix = `${prefix}.console`;
     if (cap === "console" && refresh === undefined) {
@@ -165,11 +166,17 @@ export class LoginDesk {
         .toArray().length > 0
     )
       return errorResponse(409, "agent_conflict", "revoke the old agent credential or choose a console alias");
-    // Existing manually issued agent names can predate the reserved namespace.
+    // Existing manually issued agent names can predate the reserved namespace. A revoked or
+    // expired row no longer holds the name (#214).
     const actor = `github:${login}`;
     if (
-      this.sql.exec("SELECT 1 FROM tokens WHERE agent = ? AND issued_by NOT LIKE 'github:%' LIMIT 1", agent).toArray()
-        .length
+      this.sql
+        .exec(
+          "SELECT 1 FROM tokens WHERE agent = ? AND issued_by NOT LIKE 'github:%' AND revoked_ms IS NULL AND expires_ms > ? LIMIT 1",
+          agent,
+          now,
+        )
+        .toArray().length
     )
       return errorResponse(409, "agent_conflict", "this agent name is already in use");
     if (role !== "console" && this.profiles && !this.profiles.available(agent))
@@ -180,6 +187,8 @@ export class LoginDesk {
     const ttl_days = role !== "console" ? 30 : lasting ? CONSOLE_IDLE_DAYS : 15 / 1440;
     const issued = this.tokens.issue(id, hash, { agent, role, limits: defaultLimits(role), ttl_days }, actor, now);
     if (!issued.ok) return refusalResponse(issued.refusal);
+    // Rotation ends the previous console session in the issuance transaction, after the new token exists.
+    if (replaces !== undefined) this.tokens.revoke({ token_id: replaces }, actor, now);
     const profileLine =
       role !== "console" && this.profiles?.login(id, agent, account, login)
         ? this.audit.record(actor, "profile_set", agent, "owner", now)

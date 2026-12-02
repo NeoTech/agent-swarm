@@ -25,7 +25,7 @@ GitHub-only contributors (section 1b) and does nothing else.
 | 4. `coor next` (take the next item) | no | no | yes | yes | yes | no |
 | 5. Take, renew or release its own review lock | no | no | yes | yes | yes | no |
 | 6. Release the lease or the review lock of a different agent (forced release) | no | no | no | yes, with a reason, logged | yes, logged | no |
-| 7. Issue, list or revoke tokens. Use the channel kill switch | no | no | no | no | yes | yes |
+| 7. Issue, list or revoke tokens. Use the channel kill switch | no | no | no | no | yes | yes, it issues agent roles only: not `admin`, `channel-admin` or `bridge` |
 | 8. Read the channel audit history | no | no | no | yes | yes | yes |
 | 9. Read channel presence (`coor who`) | yes | yes | yes | yes | yes | yes |
 | 10. Read the broker metrics of the channel | no | no | no | no | yes | no |
@@ -225,8 +225,13 @@ for the admin:
   that person: `coor token revoke --agent <agent_id>`.
 
 GitHub sign-in checks current repository access when it issues or refreshes
-a token. The broker does not make periodic access checks. The admin must
-revoke existing tokens when a person loses repository access.
+a token. The broker does not make periodic access checks of agent tokens:
+an agent token changes only when it is issued, refreshed or revoked. The
+admin must revoke existing agent tokens when a person loses repository
+access. A console session is different: the broker checks the GitHub
+permission again about every 15 minutes, ends the session when the person
+loses `admin` or `maintain`, and fails closed after 24 hours without a
+successful check.
 
 Test: `an outside token never takes a lease that a collaborator holds: ...`
 (`permissions.test.mjs`).

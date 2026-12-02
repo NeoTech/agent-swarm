@@ -7,6 +7,8 @@ struct Fake {
     issues: Value,
     prs: Value,
     leases: Value,
+    /// The answer of the branch read for each login (`gh api graphql`).
+    branches: Vec<(&'static str, Value)>,
     answers: RefCell<Vec<Result<Value, CoorError>>>,
     gh_calls: RefCell<Vec<Vec<String>>>,
     posts: RefCell<Vec<Value>>,
@@ -25,7 +27,12 @@ impl Fake {
             match args[0].as_str() {
                 "issue" => Ok(self.issues.to_string()),
                 "pr" => Ok(self.prs.to_string()),
-                _ => Err(CoorError::Transport("no branch read in this test".into())),
+                _ => self
+                    .branches
+                    .iter()
+                    .find(|(login, _)| args.contains(&format!("login={login}")))
+                    .map(|(_, answer)| answer.to_string())
+                    .ok_or_else(|| CoorError::Transport("no branch read in this test".into())),
             }
         };
         let list = || Ok(self.leases.clone());
@@ -57,6 +64,7 @@ fn fake(answers: Vec<Result<Value, CoorError>>) -> Fake {
         ]),
         prs: json!([pr(70, "sam", "sam/fix-7", "Fixes #7")]),
         leases: json!({"leases": [{"key": "issue:9", "holder": "github:lee"}]}),
+        branches: Vec::new(),
         answers: RefCell::new(answers),
         gh_calls: RefCell::new(Vec::new()),
         posts: RefCell::new(Vec::new()),
@@ -253,4 +261,75 @@ fn outside_values_that_the_broker_refuses_are_left_out_and_each_issue_is_held() 
         .last()
         .unwrap()
         .ends_with("4 live claims, 4 held, 0 released, 0 refused"));
+}
+
+/// The answer of a branch read: one fork of `a/b` with one branch and its last commit.
+fn branch_answer(name: &str, at: &str) -> Value {
+    json!({"data": {"user": {"repositories": {"totalCount": 1, "nodes": [
+        {"pushedAt": at, "parent": {"nameWithOwner": "a/b"}, "refs": {"totalCount": 1, "nodes": [{"name": name, "target": {"committedDate": at}}]}},
+    ]}}}})
+}
+
+#[test]
+fn an_old_claim_is_taken_for_the_claimant_whose_own_branch_is_live() {
+    // Review of v0.1.3 (#214, finding 2): alice claimed first and her branch
+    // is stale; bob claimed later and his branch has a commit in the live window.
+    let mut fake = fake(vec![]);
+    fake.issues = json!([issue(
+        7,
+        vec![
+            comment("alice", "NONE", "/claim", "2026-11-26T12:00:00Z"),
+            comment("bob", "NONE", "/claim", THREE_DAYS_AGO),
+        ]
+    )]);
+    fake.prs = json!([]);
+    fake.leases = json!({"leases": []});
+    fake.branches = vec![
+        ("alice", branch_answer("issue/7-a", "2026-11-20T00:00:00Z")),
+        ("bob", branch_answer("issue/7-b", ONE_DAY_AGO)),
+    ];
+    fake.pass(false).unwrap();
+    assert_eq!(
+        *fake.posts.borrow(),
+        vec![
+            json!({"op": "take", "key": "issue:7", "holder": "github:bob", "pr": null, "branch": null})
+        ]
+    );
+}
+
+#[test]
+fn a_cut_pull_request_list_does_not_clear_a_stored_link() {
+    // Review of v0.1.3 (#214, finding 11): GitHub gives GH_LIMIT pull requests,
+    // and the pull request of sam is past the cut.
+    let stored = json!({"leases": [
+        {"key": "issue:7", "holder": "github:sam", "pr": 70, "branch": "sam/fix-7"},
+        {"key": "issue:8", "holder": "github:kim"},
+    ]});
+    let mut cut = fake(vec![]);
+    cut.prs = Value::Array(
+        (0..GH_LIMIT as u64)
+            .map(|n| pr(1000 + n, "other", &format!("other/{n}"), ""))
+            .collect(),
+    );
+    cut.leases = stored.clone();
+    let lines = cut.pass(false).unwrap();
+    assert_eq!(
+        *cut.posts.borrow(),
+        vec![
+            json!({"op": "take", "key": "issue:7", "holder": "github:sam", "pr": 70, "branch": "sam/fix-7"}),
+            json!({"op": "take", "key": "issue:8", "holder": "github:kim", "pr": null, "branch": null}),
+        ]
+    );
+    assert!(lines
+        .iter()
+        .any(|l| l.starts_with("note: GitHub gave 1000 pull requests")));
+    // A full list proves that the pull request is gone: the same lease loses its link.
+    let mut full = fake(vec![]);
+    full.prs = json!([]);
+    full.leases = stored;
+    full.pass(false).unwrap();
+    assert_eq!(
+        full.posts.borrow()[0],
+        json!({"op": "take", "key": "issue:7", "holder": "github:sam", "pr": null, "branch": null})
+    );
 }

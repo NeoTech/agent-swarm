@@ -183,6 +183,104 @@ test("a live legacy agent name cannot become the console sender identity", async
   assert.equal((await allowed.response.json()).agent, "gh-123.console");
 });
 
+// #214 finding 4: a console refresh that fails keeps the old session, and a revoked manual row frees the name.
+async function consoleFixture() {
+  const store = storage();
+  const tokens = new TokenTable(store);
+  const login = new LoginDesk(store.sql, tokens, new AuditLog(store));
+  assert.equal(login.configure({ login: "on" }).status, 200);
+  const request = async (extra = {}) => {
+    const minted = await mintToken();
+    const body = { channel: "example/repo", account: 123, login: "ExampleUser", permission: "admin", ...extra };
+    return { minted, body: { ...body, id: minted.id, hash: minted.hash } };
+  };
+  const manual = async (issuedBy, agent = "gh-123.console") => {
+    const minted = await mintToken();
+    const row = { agent, role: "worker", ttl_days: 30, limits: defaultLimits("worker") };
+    assert.equal(tokens.issue(minted.id, minted.hash, row, issuedBy, NOW).ok, true);
+    return minted;
+  };
+  const start = async () => {
+    const { minted, body } = await request({ role: "console" });
+    assert.equal(login.handle("/login/issue", body, NOW).response.status, 201);
+    return minted;
+  };
+  return { tokens, login, request, manual, start };
+}
+
+test("a console refresh that fails keeps the old session live", async () => {
+  const { tokens, login, request, manual, start } = await consoleFixture();
+  const old = await start();
+  // A live manual row with the console name makes the refresh fail after the access checks.
+  const legacy = await manual("admin");
+  const { minted, body } = await request({ refresh: { id: old.id, hash: old.hash } });
+  const failed = login.handle("/login/issue", body, NOW + 1);
+  assert.equal(failed.response.status, 409);
+  assert.equal(tokens.check(minted.id, minted.hash, NOW + 1).ok, false, "no new token");
+  assert.equal(tokens.check(old.id, old.hash, NOW + 1).ok, true, "the old session stays live");
+  // When the conflict is gone, the same refresh issues the new token and only then ends the old one.
+  tokens.revoke({ token_id: legacy.id }, "test revoke", NOW + 2);
+  const retry = await request({ refresh: { id: old.id, hash: old.hash } });
+  const done = login.handle("/login/issue", retry.body, NOW + 3);
+  assert.equal(done.response.status, 201);
+  assert.equal((await done.response.json()).agent, "gh-123.console");
+  assert.equal(tokens.check(retry.minted.id, retry.minted.hash, NOW + 3).ok, true);
+  assert.equal(tokens.check(old.id, old.hash, NOW + 3).ok, false, "the refresh ends the old session");
+});
+
+test("a console refresh refused by the token limit keeps the old session live", async () => {
+  const { tokens, login, request, start } = await consoleFixture();
+  const sessions = [];
+  for (let i = 0; i < 8; i++) sessions.push(await start());
+  const old = sessions[0];
+  const { minted, body } = await request({ refresh: { id: old.id, hash: old.hash } });
+  const refused = login.handle("/login/issue", body, NOW + 1);
+  assert.equal(refused.response.status, 409);
+  assert.equal((await refused.response.json()).error.code, "token_limit");
+  assert.equal(tokens.check(minted.id, minted.hash, NOW + 1).ok, false);
+  assert.equal(tokens.check(old.id, old.hash, NOW + 1).ok, true, "the old session stays live");
+});
+
+test("a revoked manual row does not block the console name", async () => {
+  const { tokens, login, request, manual } = await consoleFixture();
+  const legacy = await manual("admin");
+  tokens.revoke({ token_id: legacy.id }, "test revoke", NOW + 1);
+  const { body } = await request({ role: "console" });
+  const answer = login.handle("/login/issue", body, NOW + 2);
+  assert.equal(answer.response.status, 201);
+  assert.equal((await answer.response.json()).agent, "gh-123.console");
+});
+
+// #214 review note: a live manual row holds the login name; an expired one does not.
+test("a live manual row blocks a GitHub login with its name and an expired row does not", async () => {
+  const { tokens, login, request, manual } = await consoleFixture();
+  const legacy = await manual("admin", "gh-123");
+  const first = await request();
+  const blocked = login.handle("/login/issue", first.body, NOW + 1);
+  assert.equal(blocked.response.status, 409);
+  const error = (await blocked.response.json()).error;
+  assert.deepEqual([error.code, error.message], ["agent_conflict", "this agent name is already in use"]);
+  assert.equal(tokens.check(first.minted.id, first.minted.hash, NOW + 1).ok, false, "no new token");
+  // After 30 days the manual row is expired but not purged: it no longer holds the name.
+  const later = NOW + 31 * 86_400_000;
+  assert.equal(tokens.check(legacy.id, legacy.hash, later).ok, false);
+  const second = await request();
+  const allowed = login.handle("/login/issue", second.body, later);
+  assert.equal(allowed.response.status, 201);
+  assert.equal((await allowed.response.json()).agent, "gh-123");
+});
+
+test("another GitHub account cannot refresh a console session", async () => {
+  const { tokens, login, request, start } = await consoleFixture();
+  const old = await start();
+  const { minted, body } = await request({ account: 456, refresh: { id: old.id, hash: old.hash } });
+  const refused = login.handle("/login/issue", body, NOW + 1);
+  assert.equal(refused.response.status, 403);
+  assert.equal((await refused.response.json()).error.code, "github_access");
+  assert.equal(tokens.check(minted.id, minted.hash, NOW + 1).ok, false);
+  assert.equal(tokens.check(old.id, old.hash, NOW + 1).ok, true);
+});
+
 // Issue #162: the three token_state cases, computed by the broker from the tokens table at the broker time.
 test("console snapshot token_state is live, ended or none by the tokens of each agent", async () => {
   const store = storage();

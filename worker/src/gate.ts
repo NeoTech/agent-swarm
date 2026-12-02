@@ -12,10 +12,14 @@ import {
   decodeCredential,
   parseIssueBody,
   parseRevokeBody,
+  type Role,
   permits,
 } from "./token_rules.js";
 import type { TokenInfo, TokenTable } from "./token_table.js";
 import type { ConsoleSessions, SessionInfo } from "./console_sessions.js";
+
+/** The only roles that a channel-admin can issue (#214). */
+const CHANNEL_ADMIN_ISSUES: readonly Role[] = ["reader", "sender", "worker", "coordinator"];
 
 /** The WebSocket close code for a stream whose token is revoked or expired (a private code, RFC 6455 section 7.4.2). */
 export const CLOSE_TOKEN_ENDED = 4401;
@@ -228,10 +232,9 @@ export class Gate {
       if (!checked.ok) return bad();
       if (LOGIN_AGENT.test(checked.value.agent))
         return done(errorResponse(400, "bad_request", "this agent name is reserved for GitHub login"));
-      if (
-        caller.role === "channel-admin" &&
-        (checked.value.role === "admin" || checked.value.role === "channel-admin")
-      ) {
+      if (caller.role === "channel-admin" && !CHANNEL_ADMIN_ISSUES.includes(checked.value.role)) {
+        // An allowlist: a new role is refused until it is added here. A bridge token takes leases
+        // for any GitHub login, so only an admin issues it (#214).
         return done(errorResponse(403, "forbidden", "a channel-admin can issue agent roles only"));
       }
       const issued = this.tokens.issue(id, hash, checked.value, caller.actor, now);

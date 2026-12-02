@@ -2,7 +2,7 @@
 
 import { containsAdminSecret } from "./auth.js";
 import { readJsonText } from "./body.js";
-import { type BridgeInput, isBridgeHolder, parseBridgeBody } from "./bridge_rules.js";
+import { type BridgeInput, bridgeTake, isBridgeHolder, parseBridgeBody } from "./bridge_rules.js";
 import { command } from "./forward.js";
 import type { DeskAnswer, LeaseDesk } from "./lease_desk.js";
 import { MAX_REQUEST_BYTES, errorResponse, refusalResponse } from "./protocol.js";
@@ -56,7 +56,8 @@ export function bridgeLease(desk: LeaseDesk, value: unknown, caller: Caller, now
   const { channel, input } = parsed;
   if (input.op === "release")
     return desk.release(channel, input.holder, input.key, now, null, { actor: caller.agent, reason: input.reason });
-  const take = { key: input.key, kind: "work" as const, modules: [], pr: input.pr, branch: input.branch };
+  // The one form of a bridge lease: a restore checks each `github:` lease against it (isBridgeLease).
+  const take = bridgeTake(input.key, input.pr, input.branch);
   return desk.take(channel, input.holder, take, now, caller.limits?.leases ?? null, {
     actor: caller.agent,
     counts: isBridgeHolder,
