@@ -95,7 +95,7 @@ test("restore refuses two review leases of one PR, equal entries and a review be
   setup().backup.restore({ ...withLease, workflow: waiting }, CHANNEL, T0 + 20);
 });
 
-test("restore checks a future-dated snapshot for two review holds at now, not at the export time", () => {
+test("restore checks a future-dated snapshot for two review holds at now, and its time bounds at the export time", () => {
   // The restore runs at NOW (refused() and the restores below). The snapshot says it is 5 minutes later.
   const NOW = T0 + 20;
   const legacy = setup();
@@ -123,8 +123,10 @@ test("restore checks a future-dated snapshot for two review holds at now, not at
     "both live only at now (reservation)": [NOW + 299_000, { reserved: NOW + 30_000 }],
   };
   for (const [why, [lease, entry]] of Object.entries(cases)) refused(crafted(lease, entry), why);
-  // A reservation past now + the reservation window gets no extra life from the future export time.
-  refused(crafted(NOW - 1, { reserved: NOW + 120_000 }), "reservation longer than the window at now");
+  // The reservation bound uses the export time, the clock that wrote it (#224): past the export time + the window
+  // is refused, and a reservation inside the clock skew restores.
+  refused(crafted(NOW - 1, { reserved: NOW + 360_001 }), "reservation longer than the window at the export time");
+  setup().backup.restore(crafted(NOW - 1, { reserved: NOW + 120_000 }), CHANNEL, NOW);
 
   // The same future-dated snapshot restores if the legacy lease expired before now: only one review hold is live.
   setup().backup.restore(crafted(NOW - 1, { active: NOW + 400_000 }), CHANNEL, NOW);

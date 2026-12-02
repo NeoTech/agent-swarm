@@ -1216,10 +1216,16 @@ message time, retention position, message rows, and lease rows. Its size
 limit is 8 MiB. Restore validates every row and refuses a nonempty target.
 A lease holder is an agent ID or a `github:<login>` holder of the bridge
 (section 24). The export time can be at most 5 minutes after the time of
-the target broker. Restore checks each lease time and each review hold at
-one reference time: the export time or the target broker time, whichever
-is earlier. Restore refuses a live legacy `review` lease together with a
-live review reservation or active review lease.
+the target broker. The source broker clock wrote each time in the
+snapshot. Thus restore checks the upper bound of each lease and queue time
+(take, enqueue, reservation and expiry) against the export time. A
+snapshot from a source clock that is ahead restores immediately. Restore
+checks each review hold at one reference time: the export time or the
+target broker time, whichever is earlier. Restore refuses a live legacy
+`review` lease together with a live review reservation or active review
+lease. A restored lease keeps its source times. If the source clock is
+ahead, the lease can thus live at most 5 minutes longer by the target
+clock. It still has one holder.
 
 Export writes format 2. Format 2 adds `workflow`: the queue state. It
 holds the merge hold and its reason, the queue rules, and each review and

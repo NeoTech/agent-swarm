@@ -101,8 +101,11 @@ export function exportWorkflow(storage: LogStorage): Json {
   return row === undefined ? emptyWorkflow() : canonical(object(JSON.parse(String(row["body"])) as unknown));
 }
 
-/** `ref` is the reference time of the restore: min(export time, now) (backup.ts referenceTime). */
-function entry(value: unknown, ref: number): Json {
+/**
+ * `exported` is the export time of the snapshot, by the source broker clock that wrote each entry time. It is at
+ * most 5 minutes after the target time (backup.ts validate). Liveness uses backup.ts referenceTime (#224).
+ */
+function entry(value: unknown, exported: number): Json {
   const e = object(value);
   exact(e, ENTRY_REQUIRED, ENTRY_OPTIONAL);
   for (const v of Object.values(e)) if (typeof v === "string") text(v);
@@ -139,25 +142,26 @@ function entry(value: unknown, ref: number): Json {
   const taken = time("taken_at");
   const hard = time("hard_limit");
   const expires = time("expires_at");
-  if (enqueued !== undefined && enqueued > ref) return bad();
+  if (enqueued !== undefined && enqueued > exported) return bad();
   if (state === "waiting") {
     if ([lease, reserved, taken, hard, expires].some((v) => v !== undefined)) return bad();
   } else if (state === "reserved") {
-    if (kind !== "review" || lease === undefined || reserved === undefined || reserved > ref + RESERVE_MS) return bad();
+    if (kind !== "review" || lease === undefined || reserved === undefined || reserved > exported + RESERVE_MS)
+      return bad();
     if ([taken, hard, expires].some((v) => v !== undefined)) return bad();
   } else if (state === "active") {
     if (lease === undefined || reserved !== undefined) return bad();
     if (taken === undefined || hard === undefined || expires === undefined) return bad();
     // The bounds of `next` and `heartbeat`: taken <= expires <= hard, hard <= taken + the hard limit of the kind,
-    // and expires <= the last heartbeat + the window, so at most the reference time + the window.
-    if (taken > ref || hard > taken + hardLimitMs(kind) || taken > expires || expires > hard) return bad();
-    if (expires > ref + QUEUE_TTL_MS) return bad();
+    // and expires <= the last heartbeat + the window, so at most the export time + the window.
+    if (taken > exported || hard > taken + hardLimitMs(kind) || taken > expires || expires > hard) return bad();
+    if (expires > exported + QUEUE_TTL_MS) return bad();
   } else return bad();
   return e;
 }
 
 /** Validate the `workflow` field of a format 2 snapshot. It throws `invalid channel backup` for a bad value. */
-export function parseWorkflowState(value: unknown, ref: number): Json {
+export function parseWorkflowState(value: unknown, exported: number): Json {
   const state = object(value);
   exact(state, ["entries", "serial", "rules", "manual"]);
   const serial = whole(state["serial"]);
@@ -176,7 +180,7 @@ export function parseWorkflowState(value: unknown, ref: number): Json {
     if (hold["hold"] !== true || !isReason(hold["reason"]) || holdsToken(text(hold["reason"]))) return bad();
   }
   if (!Array.isArray(state["entries"]) || state["entries"].length > MAX_ENTRIES) return bad();
-  const entries = state["entries"].map((e: unknown) => entry(e, ref));
+  const entries = state["entries"].map((e: unknown) => entry(e, exported));
   const ids = new Set<number>();
   const leases = new Set<string>();
   for (const e of entries) {
