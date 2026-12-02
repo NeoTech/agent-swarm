@@ -284,6 +284,7 @@ coor queue merge check --pr 4410 --head <SHA> --base main --lease-id <ID>
 coor queue merge release --pr 4410 --head <SHA> --base main --lease-id <ID>
 coor queue merge cancel --pr 4410 --head <SHA> --base main   # waiting or reserved entry
 coor queue merge list
+coor queue merge audit --since 24h             # report merges with no merge lease
 ```
 
 - A review entry needs a host ID (the same ID for each agent on one build
@@ -303,6 +304,13 @@ coor queue merge list
   priority (`coor queue merge priority`).
 - The broker binds each lease to the agent of the token. The `agent_id` in
   `config.toml` does not need to match it.
+- `coor queue merge audit` (options `--repo`, `--base`, `--since`,
+  `--post`) reports each PR merged into the base that has no merge lease in
+  the channel log: the PR, who merged it and when. It reads the PR list with
+  the GitHub CLI and its own login, and the log with a `reader` token. It
+  blocks nothing. A person who merges by hand is not bound by the queue, so
+  a finding is "outside the queue". `--post` sends one channel message for
+  each finding; a repeat run sends no duplicate.
 - Exit codes: 0 done; 4 you do not hold the exact PR, head and lease
   generation (`not_holder`, `lease_held`); 5 no slot or entry is ready
   (`queue_wait`); 1 other failure (for example `queue_full`, `merge_hold` and
