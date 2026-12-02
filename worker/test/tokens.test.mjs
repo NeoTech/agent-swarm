@@ -242,17 +242,22 @@ test("the sender is the agent of the token; a forged sender is refused or ignore
 test("a message that holds a token is refused and not stored", async () => {
   const base = channel("leak");
   const { token } = await issueToken(mf, secret, "m5-worker-1", "sender", {}, { base });
-  for (const leaked of [token, fakeToken()]) {
+  const reader = await issueToken(mf, secret, "m5-reader", "reader", {}, { base });
+  for (const leaked of [fakeToken(), token]) {
     assert.deepEqual(await code(send(mf, { body: `my token is ${leaked} ok` }, { token, base })), [400, "bad_request"]);
   }
-  assert.equal((await replay(mf, "", { token, base })).body.last_seq, 0);
+  assert.equal((await replay(mf, "", { token: reader.token, base })).body.last_seq, 0);
+  // The live token in the text is out of its holder's control: the leak check revoked it (#154).
+  assert.equal((await replay(mf, "", { token, base })).status, 401);
 });
 
 test("a lease key, a module or a reason that holds a token is refused, and nothing goes into the log or the lease list", async () => {
   const base = channel("leak-lease");
   const { token } = await issueToken(mf, secret, "m5-worker-1", "worker", {}, { base });
   const coordinator = await issueToken(mf, secret, "m5-coordinator", "coordinator", {}, { base });
-  for (const leaked of [token, fakeToken()]) {
+  // A live token of a different agent: the leak check revokes it at its first refusal (#154), and each later text is refused the same way.
+  const victim = await issueToken(mf, secret, "m5-victim", "reader", {}, { base });
+  for (const leaked of [victim.token, fakeToken()]) {
     const asKey = await take(mf, undefined, { key: `file:${leaked}`, kind: "file" }, { token, base });
     assert.deepEqual([asKey.status, asKey.body.error.code], [400, "bad_request"], "lease key");
     const inFolder = await take(mf, undefined, { key: `file:docs/${leaked}/notes.md`, kind: "file" }, { token, base });
@@ -273,8 +278,13 @@ test("a lease key, a module or a reason that holds a token is refused, and nothi
   }
   // A reason goes into the `lease` message of a forced release.
   assert.equal((await take(mf, undefined, { key: "issue:8", kind: "work" }, { token, base })).status, 201);
-  const asReason = await release(mf, undefined, "issue:8", { token: coordinator.token, base, reason: `see ${token}` });
+  const asReason = await release(mf, undefined, "issue:8", {
+    token: coordinator.token,
+    base,
+    reason: `see ${victim.token}`,
+  });
   assert.deepEqual([asReason.status, asReason.body.error.code], [400, "bad_request"], "reason");
+  assert.equal((await replay(mf, "", { token: victim.token, base })).status, 401, "the leaked token is revoked");
   const log = (await replay(mf, "", { token, base })).body;
   assert.deepEqual(
     log.messages.map((m) => m.body),

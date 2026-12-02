@@ -19,6 +19,7 @@ import { loginRoute } from "./login_routes.js";
 import { parseNextBody } from "./next_rules.js";
 import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, errorResponse, refusalResponse } from "./protocol.js";
 import { type Credential, holdsToken } from "./token_rules.js";
+import { checkLeaks } from "./token_leaks.js";
 import { tokenRoutes } from "./token_routes.js";
 import { parseReplayQuery, parseSendBody } from "./validate.js";
 
@@ -174,6 +175,8 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     return errorResponse(400, "bad_channel", "the channel name holds a token");
   const resource = parts[2] ?? "";
   const stub = env.CHANNEL.get(env.CHANNEL.idFromName(channel.key));
+  // Before each route and its refusals: a live token in the body or the URL is revoked at once (#154).
+  await checkLeaks(request, url, stub, channel.key, resource);
   if (resource === "login" && parts.length === 3) return loginRoute(request, url, env, stub, channel.key);
   const loginConfig = resource === "login" && parts.length === 4 && parts[3] === "config";
   const basic =

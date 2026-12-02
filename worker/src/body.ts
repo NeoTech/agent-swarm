@@ -16,7 +16,8 @@ export async function readBounded(request: Request | Response, max: number): Pro
   }
   if (request.body === null) return { ok: true, value: new Uint8Array(0) };
   const reader = request.body.getReader();
-  const bytes = new Uint8Array(max);
+  // The buffer grows with the body: a small request does not hold `max` bytes (#154).
+  let bytes = new Uint8Array(Math.min(max, declared === null ? 16 * 1024 : Number(declared)));
   let length = 0;
   for (;;) {
     const chunk = await reader.read();
@@ -30,6 +31,11 @@ export async function readBounded(request: Request | Response, max: number): Pro
     if (length + value.length > max) {
       await reader.cancel();
       return tooLarge;
+    }
+    if (length + value.length > bytes.length) {
+      const grown = new Uint8Array(Math.min(max, Math.max(bytes.length * 2, length + value.length)));
+      grown.set(bytes.subarray(0, length));
+      bytes = grown;
     }
     bytes.set(value, length);
     length += value.length;

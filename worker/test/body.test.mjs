@@ -84,6 +84,21 @@ test("a declared length over the limit is refused before the read", async () => 
   assert.ok((await readBounded(declared(String(MAX_REQUEST_BYTES)).like, MAX_REQUEST_BYTES)).ok);
 });
 
+test("a small body under a large limit does not hold a buffer of the limit (#154)", async () => {
+  const max = 8 * 1024 * 1024;
+  for (const request of [
+    new Request("http://localhost/x", { method: "POST", body: "small" }),
+    chunked([3, 2]).request,
+  ]) {
+    const result = await readBounded(request, max);
+    assert.ok(result.ok);
+    assert.equal(result.value.length, 5);
+    assert.ok(result.value.buffer.byteLength <= 16 * 1024, `buffer of ${result.value.buffer.byteLength} bytes`);
+  }
+  const grown = await readBounded(chunked([20_000, 20_000]).request, max);
+  assert.equal(grown.value.length, 40_000);
+});
+
 test("a request without a body gives zero bytes", async () => {
   const result = await readBounded(new Request("http://localhost/x", { method: "POST" }), MAX_REQUEST_BYTES);
   assert.ok(result.ok);

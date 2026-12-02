@@ -7,7 +7,7 @@ import { command } from "./forward.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import { BROKER_AGENT, type Envelope, errorResponse, refusalResponse } from "./protocol.js";
 import { Recovery } from "./recovery.js";
-import type { Credential } from "./token_rules.js";
+import { type Credential, holdsToken } from "./token_rules.js";
 
 export async function operationsRoute(
   request: Request,
@@ -77,7 +77,9 @@ export class Operations {
       if (
         Object.keys(fields).length !== 1 ||
         typeof fields["id"] !== "string" ||
-        !/^[A-Za-z0-9_-]{8,64}$/.test(fields["id"])
+        !/^[A-Za-z0-9_-]{8,64}$/.test(fields["id"]) ||
+        // A GitHub token can have this form: a new marker never stores it (#154). A marker from before can still end.
+        (path === "/recovery/begin" && holdsToken(fields["id"]))
       )
         throw new Error("invalid outage marker");
       const id = fields["id"];

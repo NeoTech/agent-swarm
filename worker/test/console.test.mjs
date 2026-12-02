@@ -1,95 +1,11 @@
 // Admin console access and durable inbox tests, from GitHub OAuth REST docs and docs/protocol.md; local Miniflare only.
 
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { Response } from "miniflare";
-import { BASE, openStream, replay, send, startBroker } from "./support/broker.mjs";
-import { issueToken, listTokens, newAdminSecret, revoke, tokenCall } from "./support/tokens.mjs";
+import { openStream, replay, send } from "./support/broker.mjs";
+import { channel, consoleLogin, setup } from "./support/console.mjs";
+import { issueToken, listTokens, revoke, tokenCall } from "./support/tokens.mjs";
 import { waitFor, waitForLog } from "./support/wait.mjs";
-
-const channel = BASE.replace("http:", "https:");
-const random = () => randomBytes(32).toString("hex");
-
-async function setup(t) {
-  const secret = newAdminSecret();
-  const appSecret = random();
-  const githubToken = `gho_${random()}`;
-  const lines = [];
-  let permissions = { pull: true, push: true, admin: true, maintain: true };
-  const mf = await startBroker({
-    devAuth: false,
-    bindings: {
-      COOR_ADMIN_SECRET: secret,
-      COOR_GITHUB_CLIENT_ID: "testclient",
-      COOR_GITHUB_CLIENT_SECRET: appSecret,
-    },
-    stdio: (out, err) => {
-      for (const stream of [out, err]) stream.on("data", (chunk) => lines.push(String(chunk)));
-    },
-    outboundService: async (req) => {
-      const url = new URL(req.url);
-      assert.equal(url.origin, "https://api.github.com");
-      if (url.pathname === "/applications/testclient/token") {
-        const body = await req.json();
-        if (body.access_token !== githubToken) return new Response(null, { status: 404 });
-        return Response.json({ user: { login: "ExampleUser", id: 123 } });
-      }
-      assert.equal(url.pathname, "/repos/neotech/camcraft");
-      assert.ok(req.headers.get("Authorization") === `Bearer ${githubToken}`);
-      return Response.json({ full_name: "NeoTech/Camcraft", private: false, permissions });
-    },
-  });
-  t.after(() => mf.dispose());
-  const call = (path, token, body) =>
-    mf.dispatchFetch(`${channel}/${path}`, {
-      method: body === undefined ? "GET" : "POST",
-      headers: {
-        ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-  const enabled = await mf.dispatchFetch(`${channel}/login/config`, {
-    method: "PUT",
-    headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
-    body: '{"login":"on"}',
-  });
-  assert.equal(enabled.status, 200);
-  const login = (body = { role: "console" }, previous) =>
-    mf.dispatchFetch(`${channel}/login`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${githubToken}`,
-        "Content-Type": "application/json",
-        ...(previous === undefined ? {} : { "X-Coor-Refresh": previous }),
-      },
-      body: JSON.stringify(body),
-    });
-  return {
-    mf,
-    secret,
-    appSecret,
-    githubToken,
-    lines,
-    call,
-    login,
-    permission: (value) => {
-      permissions = value;
-    },
-  };
-}
-
-async function consoleLogin(login) {
-  const answer = await login();
-  assert.equal(answer.status, 201);
-  assert.equal(answer.headers.get("Cache-Control"), "no-store");
-  const session = await answer.json();
-  assert.equal(session.role, "console");
-  // No fixed 15-minute life (#154): the token row shows the 30-day idle limit.
-  assert.equal(Date.parse(session.expires_at) - Date.parse(session.issued_at), 30 * 86_400_000);
-  return session;
-}
 
 test("console login requires admin or maintain and refresh checks access again", async (t) => {
   const { login, permission, call, mf, secret } = await setup(t);

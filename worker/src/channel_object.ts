@@ -21,6 +21,7 @@ import { presence } from "./presence.js";
 import { parseNextBody } from "./next_rules.js";
 import { type Envelope, type Refusal, errorResponse, refusalResponse } from "./protocol.js";
 import { type Caller, permits } from "./token_rules.js";
+import { SEEN_PATH } from "./token_leaks.js";
 import { TokenTable } from "./token_table.js";
 import { parseClientFrame, parseReplayQuery } from "./validate.js";
 import { subscribe } from "./stream_replay.js";
@@ -88,6 +89,13 @@ export class Channel implements DurableObject {
           (message, now) => this.broadcast(message, now),
           () => this.scheduleAlarm(),
         );
+      if (url.pathname === SEEN_PATH && request.method === "POST") {
+        // The leak check of the Worker (#154). Only the Worker reaches this path; the token hashes are the proof.
+        const seen = this.gate.seen(await request.json(), Date.now());
+        if (seen.auditLine !== undefined) console.log(seen.auditLine);
+        if (seen.closeTokens.length > 0) this.closeStreams(new Set(seen.closeTokens), "token revoked");
+        return seen.response;
+      }
       const action = actionOf(url.pathname);
       if (action === undefined) return errorResponse(404, "not_found", "unknown route");
       await this.gate.recheck(request.headers.get(AUTH_HEADER), Date.now());

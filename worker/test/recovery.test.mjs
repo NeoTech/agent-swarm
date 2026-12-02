@@ -143,3 +143,18 @@ test("manual recovery checks authorization and logs the reminder only once", asy
   assert.equal(messages[0].event, "github_recovery_unavailable");
   assert.match(messages[0].body, /reconciliation is manual/);
 });
+
+test("an outage marker id with the form of a GitHub token is refused and not stored (#154)", async () => {
+  const { db, log } = setup();
+  const operations = new Operations(db, log);
+  const id = `gho_${"a1".repeat(18)}`;
+  const response = await operations.serve("/recovery/begin", { channel: "example/test", value: { id } }, T0, () => {});
+  assert.equal(response.status, 409);
+  assert.equal(operations.recovery.active(), false);
+  assert.equal(operations.recovery.status(id), null);
+  // A marker of this form from before the change can still end: the channel does not stay in outage mode.
+  operations.recovery.begin(id, T0);
+  const ended = await operations.serve("/recovery/end", { channel: "example/test", value: { id } }, T0 + 1, () => {});
+  assert.equal(ended.status, 200);
+  assert.equal(operations.recovery.active(), false);
+});
