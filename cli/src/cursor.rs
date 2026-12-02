@@ -190,7 +190,7 @@ pub fn too_large_hint(err: &CoorError, cursor: &Path) -> Option<String> {
         CoorError::Refused { status: 413, .. } => Some(format!(
             "HTTP 413 too_large: this monitor stopped; the cursor file {} can be stale\n\
              if you move the cursor file aside (for example to <file>.old) and start coor monitor again, the messages after the old cursor are skipped; \
-             read them first with coor inbox or coor monitor --once --from <seq>, or read the state on GitHub",
+             read them first with coor inbox, or read the state on GitHub",
             cursor.display()
         )),
         _ => None,

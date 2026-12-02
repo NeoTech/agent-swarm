@@ -455,7 +455,7 @@ Give this list to each new agent session. The `coor` skill has the commands
 - [ ] One opaque `--host` label for the machine, the same for all agents on
   it.
 - [ ] After `HTTP 413 too_large` from `coor monitor`, read the missed
-  messages first (`coor inbox`, `--from <seq>` or GitHub). Then move the
+  messages first (`coor inbox` or GitHub). Then move the
   cursor file in the settings folder aside and start the monitor again. The
   monitor skips the messages after the old cursor.
 - [ ] Do not run `coor inbox` by hand while a monitor runs. They share one

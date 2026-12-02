@@ -372,10 +372,10 @@ coor send --to <long agent id> "ASK: #N <question> | recommend: <option> | why"
 4. If `coor monitor` stops with `HTTP 413 too_large`, the cursor is stale
    (more than 1000 messages missed). When you move the cursor file aside,
    the monitor skips the messages after the old cursor. Read them first
-   with `coor inbox` (the monitor has stopped) or with
-   `coor monitor --once --from <seq>`, or read GitHub. Then move the cursor
-   file in the settings folder aside (rename it) and start the monitor
-   again. It starts at the newest message.
+   with `coor inbox` (the monitor has stopped), or read GitHub. Do not use
+   `coor monitor --from`: it writes the cursor and gets `413` again. Then
+   move the cursor file in the settings folder aside (rename it) and start
+   the monitor again. It starts at the newest message.
 5. Send `ASK: test` to the maintainer session (see "Reach the maintainer").
 
 ## Admin orders

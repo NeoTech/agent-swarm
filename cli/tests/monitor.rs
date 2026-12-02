@@ -221,11 +221,11 @@ fn a_too_large_refusal_names_the_cursor_file_and_the_recovery() {
     for words in [
         "start coor monitor again",
         "the messages after the old cursor are skipped",
-        "coor inbox",
-        "--from <seq>",
-        "GitHub",
+        "read them first with coor inbox, or read the state on GitHub",
     ] {
         assert!(run.stderr.contains(words), "{words}: {}", run.stderr);
     }
+    // A monitor with --from writes the cursor and gets 413 again (#243).
+    assert!(!run.stderr.contains("--from"), "{}", run.stderr);
     assert!(!run.stderr.contains("stop this monitor"), "{}", run.stderr);
 }
