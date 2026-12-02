@@ -45,6 +45,8 @@ pub mod settings;
 pub mod skill;
 pub mod skill_guard;
 pub mod stream;
+#[cfg(test)]
+mod test_accept;
 pub mod token;
 pub mod token_args;
 pub mod who;
