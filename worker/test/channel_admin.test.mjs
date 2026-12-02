@@ -22,9 +22,9 @@ test("a channel admin can manage tokens in its channel only", async (t) => {
   assert.deepEqual(await identity.json(), { role: "channel-admin", agent: "team-admin" });
   assert.equal((await replay(mf, "", { token: team.token })).status, 403);
   assert.equal((await send(mf, { body: "denied" }, { token: team.token })).status, 403);
-  for (const role of ["admin", "channel-admin"]) {
+  for (const role of ["admin", "channel-admin", "bridge"]) {
     const denied = await tokenCall(mf, team.token, { body: { agent: "delegate", role } });
-    assert.equal(denied.status, 403);
+    assert.equal(denied.status, 403, `a channel-admin must not issue ${role}`);
   }
   assert.equal((await listTokens(mf, team.token, other)).status, 401);
   assert.equal((await tokenCall(mf, team.token, { ...other, body: { agent: "outside" } })).status, 401);
@@ -60,4 +60,19 @@ test("a channel admin can manage tokens in its channel only", async (t) => {
   for (const credential of [secret, team.token, worker.token, outside.token]) {
     assert.ok(!logs().includes(credential), "audit must omit credentials");
   }
+});
+
+// #214 finding 3: a bridge token takes leases for any github:<login>, so only the admin secret or an admin issues it.
+test("only the admin secret or an admin token can issue a bridge token", async (t) => {
+  const { mf, secret } = await startTokenBroker();
+  t.after(() => mf.dispose());
+  const team = await issueToken(mf, secret, "team-admin", "channel-admin");
+  const admin = await issueToken(mf, secret, "full-admin", "admin");
+  const denied = await tokenCall(mf, team.token, { body: { agent: "team-bridge", role: "bridge" } });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.body.error.code, "forbidden");
+  const listed = await listTokens(mf, secret);
+  assert.ok(!listed.body.tokens.some((row) => row.agent === "team-bridge"), "a refused issue stores no token");
+  assert.equal((await issueToken(mf, secret, "secret-bridge", "bridge")).role, "bridge");
+  assert.equal((await issueToken(mf, admin.token, "admin-bridge", "bridge")).role, "bridge");
 });
