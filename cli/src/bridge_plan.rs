@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 use crate::bridge_rules::{is_bridge_login, is_lease_branch};
 use crate::claim::{self, OpenPr, Sign, Signs};
+use crate::claim_signs::Live;
 use crate::error::CoorError;
 use crate::pick_issue::Issue;
 use crate::pick_rules::ClaimRules;
@@ -54,11 +55,28 @@ impl Hold {
     }
 }
 
-/// One live lease of the broker whose holder is a `github:` agent.
+/// One live lease of the broker whose holder is a `github:` agent, with its stored link.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Held {
     pub issue: u64,
     pub holder: String,
+    pub pr: Option<u64>,
+    pub branch: Option<String>,
+}
+
+/// For a cut pull request list: a hold with no pull request in the list keeps
+/// the link that its lease has now. The list cannot prove that the pull
+/// request is gone, and the take sends the full link (null clears it).
+pub fn keep_links(holds: &mut [Hold], held: &[Held]) {
+    for hold in holds.iter_mut().filter(|hold| hold.pr.is_none()) {
+        if let Some(lease) = held
+            .iter()
+            .find(|lease| lease.issue == hold.issue && lease.holder == hold.holder())
+        {
+            hold.pr = lease.pr;
+            hold.branch = lease.branch.clone();
+        }
+    }
 }
 
 /// One step of a bridge pass. The releases come first.
@@ -131,12 +149,15 @@ fn decide(
     }
 }
 
-/// Reads the branch sign of each old claim: `(issue, claimants)` in, the signs out.
-pub type SignReader<'a> = dyn FnMut(&[(u64, Vec<String>)]) -> Signs + 'a;
+/// Reads the branch sign of each old claim: `(issue, claimants)` in, the
+/// signs and the claimant of each live sign out.
+pub type SignReader<'a> = dyn FnMut(&[(u64, Vec<String>)]) -> (Signs, Live) + 'a;
 
 /// The leases that the bridge must hold. `signs` reads the branch sign of
-/// the old claims (worker: `claim_signs::gather`). An old claim that it did
-/// not read is held as live, as `coor next` does.
+/// the old claims (worker: `claim_signs::gather_live`). A live sign holds the
+/// issue for the claimant it belongs to, not for the earliest claimant. An
+/// old claim that it did not read is held as live for the earliest claimant,
+/// as `coor next` does.
 pub fn holds(
     rules: &ClaimRules,
     issues: &[Issue],
@@ -155,13 +176,18 @@ pub fn holds(
         }
     }
     if !old.is_empty() {
-        let read = signs(&old);
+        let (read, live) = signs(&old);
         for (issue, claimants) in &old {
             let first = claimants.first().map(String::as_str).unwrap_or_default();
+            // The claimant whose own sign is live; a reader that names none falls back to the earliest.
+            let owner = live
+                .get(issue)
+                .filter(|login| claimants.contains(login))
+                .map_or(first, String::as_str);
             match read.get(issue) {
                 Some(Sign::Stale) => {}
-                Some(Sign::Branch) => found.push(hold(*issue, first, prs, Why::Branch)),
-                Some(Sign::OpenPr) => found.push(hold(*issue, first, prs, Why::OpenPr)),
+                Some(Sign::Branch) => found.push(hold(*issue, owner, prs, Why::Branch)),
+                Some(Sign::OpenPr) => found.push(hold(*issue, owner, prs, Why::OpenPr)),
                 None => found.push(hold(*issue, first, prs, Why::NotRead)),
             }
         }
@@ -238,6 +264,11 @@ pub fn parse_held(list: &Value) -> Result<Vec<Held>, CoorError> {
             holder.starts_with(HOLDER_PREFIX).then(|| Held {
                 issue,
                 holder: holder.to_string(),
+                pr: lease["pr"].as_u64(),
+                branch: lease["branch"]
+                    .as_str()
+                    .filter(|branch| is_lease_branch(branch))
+                    .map(str::to_string),
             })
         })
         .collect())
@@ -245,7 +276,8 @@ pub fn parse_held(list: &Value) -> Result<Vec<Held>, CoorError> {
 
 /// The body of one bridge request (docs/protocol.md, section 24). A take
 /// always sends the full link: a null `pr` or `branch` clears the old one,
-/// so a closed pull request leaves the lease.
+/// so a closed pull request leaves the lease. An absent field is also null
+/// to the broker, so a link to keep is sent again (`keep_links`).
 pub fn request(action: &Action) -> Value {
     match action {
         Action::Release {

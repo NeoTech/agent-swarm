@@ -201,8 +201,8 @@ pub fn pass(
         }
     };
     let cutoff = claim::cutoff(rules, now);
-    let holds = bridge_plan::holds(rules, &issues, &prs, skip, now, &mut |old| {
-        claim_signs::gather(old, repo, cutoff, &cached, &mut notes)
+    let mut holds = bridge_plan::holds(rules, &issues, &prs, skip, now, &mut |old| {
+        claim_signs::gather_live(old, repo, cutoff, &cached, &mut notes)
     });
     notes.extend(bridge_plan::value_notes(rules, &issues, &holds));
     let complete = issues.len() < GH_LIMIT;
@@ -212,6 +212,12 @@ pub fn pass(
         ));
     }
     let held = bridge_plan::parse_held(&(ends.list)()?)?;
+    if prs.len() >= GH_LIMIT {
+        bridge_plan::keep_links(&mut holds, &held);
+        notes.push(format!(
+            "GitHub gave {GH_LIMIT} pull requests, the limit: a lease with no pull request in the list keeps its link"
+        ));
+    }
     let open: BTreeSet<u64> = issues.iter().map(|issue| issue.number).collect();
     let (mut taken, mut released, mut conflicts) = (0, 0, 0);
     for action in bridge_plan::actions(&holds, &held, &open, complete) {
