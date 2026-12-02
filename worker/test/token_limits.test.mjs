@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listLeases, newNonce, next, openStream, release, replay, send, startBroker, take } from "./support/broker.mjs";
 import { issueToken, listTokens, revoke, startTokenBroker, tokenCall } from "./support/tokens.mjs";
-import { waitFor } from "./support/wait.mjs";
+import { waitFor, waitForLog } from "./support/wait.mjs";
 
 let mf;
 let secret;
@@ -237,9 +237,11 @@ test("no token and no admin secret is in the storage of the object or in a log l
       `"who":"admin secret","what":"token_revoke","target":"token ${worker.token_id}: 1 revoked"`,
     );
     try {
-      // The last line is the kill switch (revoke all), so the secret check below sees each line.
-      const all = () => [issued, revoked, /"what":"kill_switch"/].every((line) => line.test(broker.console()));
+      // The last line is the kill switch (revoke all). waitForLog waits until
+      // that line is complete, so the secret check below sees each full line.
+      const all = () => [issued, revoked].every((line) => line.test(broker.console()));
       await waitFor(all, "the audit lines");
+      await waitForLog(broker.console, /"what":"kill_switch"/, "the kill_switch audit line");
     } finally {
       await broker.mf.dispose();
     }

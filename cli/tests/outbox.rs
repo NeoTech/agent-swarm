@@ -289,6 +289,9 @@ fn a_concurrent_send_waits_for_a_brief_outbox_lock() {
         .unwrap();
     // The result does not depend on this pause. A child that tries the lock
     // in the pause waits for the release; a slower child finds the lock free.
+    // One limit: `Outbox::open` starts its 2 s timer when it first tries the
+    // lock. If this thread stalls for more than 2 s after that point and
+    // before `release`, the child stops its retry loop and fails.
     // The release is explicit, so it ends the lock at once, also when a
     // process of a different test has a copy of the descriptor (#223).
     std::thread::sleep(std::time::Duration::from_millis(200));
