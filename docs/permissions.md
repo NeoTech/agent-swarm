@@ -225,8 +225,13 @@ for the admin:
   that person: `coor token revoke --agent <agent_id>`.
 
 GitHub sign-in checks current repository access when it issues or refreshes
-a token. The broker does not make periodic access checks. The admin must
-revoke existing tokens when a person loses repository access.
+a token. The broker does not make periodic access checks of agent tokens:
+an agent token changes only when it is issued, refreshed or revoked. The
+admin must revoke existing agent tokens when a person loses repository
+access. A console session is different: the broker checks the GitHub
+permission again about every 15 minutes, ends the session when the person
+loses `admin` or `maintain`, and fails closed after 24 hours without a
+successful check.
 
 Test: `an outside token never takes a lease that a collaborator holds: ...`
 (`permissions.test.mjs`).
