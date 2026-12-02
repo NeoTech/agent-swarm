@@ -132,7 +132,7 @@ export class LeaseDesk {
   /**
    * `maxHeld` is the lease limit of the token of the holder (docs/protocol.md, section 13), or null for no limit.
    * `by`: the bridge takes for a `github:<login>` holder (NeoTech/agent-swarm#202). Its agent sends the messages,
-   * and its limit counts each lease that `counts` names.
+   * and its limit counts each lease that `counts` names. It sends the full link on each take, so a null clears it.
    */
   take(
     channel: string,
@@ -140,7 +140,7 @@ export class LeaseDesk {
     input: TakeInput,
     now: number,
     maxHeld: number | null = null,
-    by?: { actor: string; counts: (holder: string) => boolean },
+    by?: { actor: string; counts: (holder: string) => boolean; exactLink: boolean },
   ): DeskAnswer {
     const from = by?.actor ?? holder;
     const counted = by?.counts ?? ((other: string) => other === holder);
@@ -163,7 +163,7 @@ export class LeaseDesk {
           };
         }
       }
-      const outcome = this.table.take({ ...input, holder }, now);
+      const outcome = this.table.take({ ...input, holder, exactLink: by?.exactLink === true }, now);
       this.writeExpired(write, outcome.expired);
       if (outcome.status === "full") {
         return { status: 413, body: refusal("too_large", `the channel has ${MAX_LEASES} live leases`) };

@@ -156,3 +156,50 @@ test(
     for (const value of [bridgeToken, workerToken, secret]) assert.ok(!broker.console().includes(value));
   },
 );
+
+test(
+  "coor bridge github: a head branch the broker refuses and legacy logins do not stop the pass, and a closed pull request leaves the lease",
+  { skip },
+  async () => {
+    const { mf, secret } = broker;
+    const bridgeToken = (await issueToken(mf, secret, "gh-bridge-2", "bridge")).token;
+    const readerToken = (await issueToken(mf, secret, "reader-2", "reader")).token;
+    const bridgeHome = await home("gh-bridge-2", bridgeToken);
+    const readerHome = await home("reader-2", readerToken);
+    const gh = await fakeGh();
+    const bridge = ["bridge", "github", "--repo", "example/outside", "--once"];
+    const issues = [
+      issue(3, [comment("sam", "NONE", "/claim", 2)]),
+      issue(4, [comment("bob", "NONE", "/claim", 2)]),
+      issue(5, [comment("old-user-", "NONE", "/claim", 2)]),
+      issue(9, [comment("a--b", "NONE", "/claim", 2)]),
+    ];
+    // Git allows `bob/fix+4`; the broker does not take it as a branch.
+    await github(issues, [
+      { number: 40, author: { login: "bob" }, headRefName: "bob/fix+4", title: "Fix", body: "Fixes #4" },
+    ]);
+    const first = await coor(bridgeHome, bridge, gh);
+    assert.equal(first.code, 0, first.stderr);
+    assert.match(first.stdout, /note: issue:4: the head branch of pull request 40 is not a branch name/);
+    assert.match(first.stdout, /4 live claims, 4 held, 0 released, 0 refused/);
+    const leases = async () =>
+      JSON.parse((await coor(readerHome, ["lease", "list"])).stdout)
+        .leases.filter((l) => l.holder.startsWith("github:"))
+        .map((l) => [l.key, l.holder, l.pr ?? null, l.branch ?? null]);
+    assert.deepEqual(await leases(), [
+      ["issue:3", "github:sam", null, null],
+      ["issue:4", "github:bob", 40, null],
+      ["issue:5", "github:old-user-", null, null],
+      ["issue:9", "github:a--b", null, null],
+    ]);
+
+    // Bob closes the pull request and keeps the claim: the next pass clears the link.
+    await github(issues, []);
+    const second = await coor(bridgeHome, bridge, gh);
+    assert.equal(second.code, 0, second.stderr);
+    assert.deepEqual((await leases())[1], ["issue:4", "github:bob", null, null]);
+    for (const run of [first, second])
+      for (const text of [run.stdout, run.stderr])
+        for (const value of [bridgeToken, readerToken, secret]) assert.ok(!text.includes(value));
+  },
+);

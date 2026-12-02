@@ -60,5 +60,7 @@ export function bridgeLease(desk: LeaseDesk, value: unknown, caller: Caller, now
   return desk.take(channel, input.holder, take, now, caller.limits?.leases ?? null, {
     actor: caller.agent,
     counts: isBridgeHolder,
+    // The bridge sends the full link on each pass: a closed pull request must leave the lease (review of PR #212).
+    exactLink: true,
   });
 }

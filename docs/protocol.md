@@ -1304,13 +1304,19 @@ Issue #202 implements this section. The decision is in
 A token with the role `bridge` holds issue leases for contributors who work
 on GitHub only. Their agent name is `github:<login>`: the prefix `github:`
 and the GitHub login in lower case (1 to 39 characters of `a-z 0-9 -`, no
-`-` at the start or the end, no `--`). No token can have such a name,
-because an agent id has no `:` (section 3).
+`-` at the start). Legacy GitHub logins such as `old-user-` and `a--b`
+have this form. No `/`, `:`, space or control character. No token can have
+such a name, because an agent id has no `:` (section 3).
+`schema/bridge-values.json` holds the login and branch cases that the
+broker and the CLI both test.
 
 **Take or renew.** `POST .../bridge/leases` with
 `{"op": "take", "key": "issue:<N>", "holder": "github:<login>"}`. Optional
 fields: `pr` and `branch`, the link of the open pull request of the
-contributor (section 7). `null` means "no value". The answers are those of
+contributor (section 7). `null` or an absent field means "no value". A
+bridge take sets the full link: on a renewal, "no value" clears the old
+`pr` or `branch` (a client take of section 7 keeps it). Thus a closed pull
+request leaves the lease on the next pass. The answers are those of
 a lease take (section 7): `201` for a new lease, `200` for a renewal, `409`
 with `lease_held` when a different holder (a `coor` agent or a different
 contributor) has the key, and `409` with `lease_limit`. The kind of the
@@ -1344,3 +1350,10 @@ message body is `github:<login> released issue:<N> (<reason>)`.
 - The console snapshot lists each `github:` holder of a live lease as an
   agent with the role `github-only`, `github_only: true` and
   `token_state: "none"`.
+- `coor bridge github` checks each value with the rules of the broker before
+  it sends it. A head branch that the broker does not take is left out: the
+  lease links the pull request only, and the pass prints a `note:` line. A
+  claim by a login that the broker does not take is not mirrored, with a
+  `note:` line. Each take and release is independent: a `4xx` answer to one
+  step is a `refused` line, and the pass goes on. Only `401` and `403` stop
+  the run. The lines of the steps before an error are printed.

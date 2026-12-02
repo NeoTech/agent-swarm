@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
+use crate::bridge_rules::{is_bridge_login, is_lease_branch};
 use crate::claim::{self, OpenPr, Sign, Signs};
-use crate::claim_signs::is_login;
 use crate::error::CoorError;
 use crate::pick_issue::Issue;
 use crate::pick_rules::ClaimRules;
@@ -85,7 +85,10 @@ fn hold(issue: u64, login: &str, prs: &[OpenPr], why: Why) -> Hold {
         issue,
         login: login.to_string(),
         pr: pr.and_then(|pr| pr.number),
-        branch: pr.map(|pr| pr.head.clone()),
+        // A head branch that the broker refuses (git allows `fix+4`) is not linked: the lease still holds.
+        branch: pr
+            .map(|pr| pr.head.clone())
+            .filter(|head| is_lease_branch(head)),
         why,
     }
 }
@@ -107,9 +110,10 @@ fn decide(
 ) -> Decision {
     let edge = claim::cutoff(rules, now);
     // Only a person who cannot set labels is mirrored. A login with a coor agent is skipped.
+    // A login that the broker refuses is not mirrored: `unmirrored` gives the note.
     let claims: Vec<_> = claim::open_claims(rules, &issue.comments)
         .into_iter()
-        .filter(|claim| is_login(&claim.login) && !skip.contains(&claim.login))
+        .filter(|claim| is_bridge_login(&claim.login) && !skip.contains(&claim.login))
         .collect();
     // The earliest live claim holds the issue: a later claimant cannot take it.
     for claim in &claims {
@@ -166,6 +170,33 @@ pub fn holds(
     found
 }
 
+/// The notes of a plan: each value from GitHub that the broker would refuse
+/// and that the plan left out. The claim or the lease stays; only the value goes.
+pub fn value_notes(rules: &ClaimRules, issues: &[Issue], holds: &[Hold]) -> Vec<String> {
+    let mut notes = Vec::new();
+    for issue in issues {
+        let bad = claim::open_claims(rules, &issue.comments)
+            .iter()
+            .filter(|claim| !is_bridge_login(&claim.login))
+            .count();
+        if bad > 0 {
+            notes.push(format!(
+                "issue:{}: {bad} claim(s) by a login that the broker does not take are not mirrored",
+                issue.number
+            ));
+        }
+    }
+    for hold in holds {
+        if let (Some(pr), None) = (hold.pr, &hold.branch) {
+            notes.push(format!(
+                "issue:{}: the head branch of pull request {pr} is not a branch name that the broker takes: the lease links the pull request only",
+                hold.issue
+            ));
+        }
+    }
+    notes
+}
+
 /// The steps from the leases the broker has to the leases the bridge must hold.
 /// `open` is the set of open issues; `complete` is false when the issue list
 /// can be cut: then a lease of an issue that is not in the list stays.
@@ -212,7 +243,9 @@ pub fn parse_held(list: &Value) -> Result<Vec<Held>, CoorError> {
         .collect())
 }
 
-/// The body of one bridge request (docs/protocol.md, section 24).
+/// The body of one bridge request (docs/protocol.md, section 24). A take
+/// always sends the full link: a null `pr` or `branch` clears the old one,
+/// so a closed pull request leaves the lease.
 pub fn request(action: &Action) -> Value {
     match action {
         Action::Release {
@@ -239,6 +272,7 @@ pub fn describe(action: &Action) -> String {
         Action::Take(hold) => {
             let link = match (hold.pr, &hold.branch) {
                 (Some(pr), Some(branch)) => format!(", pull request {pr} ({branch})"),
+                (Some(pr), None) => format!(", pull request {pr}"),
                 _ => String::new(),
             };
             format!(

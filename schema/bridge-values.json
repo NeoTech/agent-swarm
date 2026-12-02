@@ -1,0 +1,57 @@
+{
+  "_comment": "Shared test cases of the GitHub bridge values (NeoTech/agent-swarm#202). The broker (worker/src/bridge_rules.ts, worker/src/lease_rules.ts isBranch) and the CLI (cli/src/bridge_rules.rs) must agree on each case.",
+  "login": {
+    "ok": [
+      "sam",
+      "a-b-9",
+      "old-user-",
+      "a--b",
+      "0",
+      "a1-",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "bad": [
+      "",
+      "-sam",
+      "Sam",
+      "sam kim",
+      "sam[bot]",
+      "a/b",
+      "a:b",
+      "sam\n",
+      "a\u0000b",
+      "a\tb",
+      "@file",
+      "\u00fcser",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+  },
+  "branch": {
+    "ok": [
+      "main",
+      "sam/fix-8",
+      "issue/202-github-bridge",
+      "a.b_c",
+      "v1.2.3",
+      "Axxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ],
+    "bad": [
+      "",
+      "bob/fix+4",
+      "fix#4",
+      "_x",
+      "-x",
+      ".x",
+      "/x",
+      "a..b",
+      "a//b",
+      "fix 4",
+      "na\u00efve",
+      "a\nb",
+      "a:b",
+      "a~b",
+      "a\u0000",
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ]
+  }
+}

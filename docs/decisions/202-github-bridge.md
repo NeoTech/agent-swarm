@@ -42,7 +42,18 @@ the Autonomous Work Law and Contributor Trust.
   the bridge holds it for the earlier live claim, as the Camcraft rules say.
 - **PRs.** The open PR of the claimant for the issue (head branch or body
   names the issue) sets the `pr` and `branch` link of the lease (#188). The
-  PR with the lowest number wins.
+  PR with the lowest number wins. A bridge take sets the full link, so a
+  renewal with no PR clears the old link (chosen over a separate "unlink"
+  operation: the bridge already sends the full state on each pass, and a
+  client take of section 7 keeps its "null is no change" rule).
+- **Outside values never stop a pass** (review of PR #212). The CLI checks
+  each value with the rules of the broker (`cli/src/bridge_rules.rs`, shared
+  cases in `schema/bridge-values.json`). A head branch that the broker does
+  not take (git allows `fix+4`) is left out of the link; the lease stays.
+  The login rule is the real GitHub form, also the legacy logins
+  `old-user-` and `a--b`. Each take and release is independent: a `4xx` is
+  one "refused" line, and only `401` or `403` stops the run. Dropped: skip
+  the whole issue for a bad branch (the issue would go to a `coor` agent).
 - **Release.** Each pass releases a `github:` lease when the claim ended
   (withdrawn, released, stale), a different contributor holds the earlier
   live claim, or the issue is closed. The release message has the reason.

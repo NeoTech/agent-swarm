@@ -1,4 +1,4 @@
-// Input rules of the GitHub bridge route (NeoTech/agent-swarm#202, docs/protocol.md section 24): a `bridge` token holds `issue:<N>` leases for `github:<login>` agents only; login form from the GitHub docs (user names: alphanumeric characters or single hyphens, at most 39 characters).
+// Input rules of the GitHub bridge route (NeoTech/agent-swarm#202, docs/protocol.md section 24): a `bridge` token holds `issue:<N>` leases for `github:<login>` agents only; login form: GitHub user names of 1 to 39 characters `a-z 0-9 -` that start with a letter or digit (the GitHub docs rule of single inner hyphens, widened for the legacy logins `old-user-` and `a--b`). The CLI mirrors these rules in cli/src/bridge_rules.rs; schema/bridge-values.json holds the cases that both test.
 
 import { type Result, refuse } from "./protocol.js";
 import { isBranch, isPrNumber, keyFamily } from "./lease_rules.js";
@@ -7,7 +7,7 @@ import { parseObject } from "./validate.js";
 
 /** The agent name prefix of a GitHub-only contributor. No token can have it: an agent id has no `:`. */
 export const BRIDGE_PREFIX = "github:";
-const LOGIN_RE = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}$/;
+const LOGIN_RE = /^[a-z0-9][a-z0-9-]{0,38}$/;
 
 /** True for `github:<login>`, the login in lower case. */
 export function isBridgeHolder(value: unknown): value is string {
@@ -39,7 +39,7 @@ export function parseBridgeBody(text: string): Result<BridgeInput> {
   const holder = input["holder"];
   if (!isBridgeHolder(holder))
     return refuse(400, "bad_request", 'the field "holder" must be "github:<login>", the login in lower case');
-  // An optional field can be absent or null: both mean "no value" (a take keeps the old link).
+  // An optional field can be absent or null: both mean "no value". A bridge take sets the full link, so no value clears it.
   if (op === "release") {
     const reason = input["reason"] ?? null;
     if (reason !== null && !isReason(reason))

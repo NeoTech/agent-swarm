@@ -68,6 +68,37 @@ test("the bridge renews and links its lease, and a release with a reason ends it
   assert.equal((await bridge(mf, end("github:sam", 8), { base })).status, 404);
 });
 
+test("a bridge renewal sets the full link: a closed pull request leaves the lease", async (t) => {
+  const mf = await broker(t);
+  const base = channel("unlink");
+  assert.equal((await bridge(mf, hold("github:sam", 8, { pr: 31, branch: "sam/fix-8" }), { base })).status, 201);
+  // The claimant closed the pull request and keeps the claim: the bridge sends null, and the link goes.
+  const cleared = await bridge(mf, hold("github:sam", 8, { pr: null, branch: null }), { base });
+  assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
+  assert.deepEqual([cleared.body.pr, cleared.body.branch], [undefined, undefined]);
+  const lease = (await listLeases(mf, "reader-1:reader", { base })).body.leases[0];
+  assert.deepEqual([lease.holder, lease.pr, lease.branch], ["github:sam", undefined, undefined]);
+  // A pull request with no branch the broker takes: the pull request only.
+  const prOnly = await bridge(mf, hold("github:sam", 8, { pr: 32 }), { base });
+  assert.deepEqual([prOnly.status, prOnly.body.pr, prOnly.body.branch], [200, 32, undefined]);
+  // A coor agent keeps the old rule: null on a renewal is "no change".
+  assert.equal((await take(mf, "m5-worker-1", { key: "issue:9", kind: "work", pr: 5 }, { base })).status, 201);
+  const kept = await take(mf, "m5-worker-1", { key: "issue:9", kind: "work" }, { base });
+  assert.deepEqual([kept.status, kept.body.pr], [200, 5]);
+});
+
+test("the legacy GitHub login forms are held, and each other form is refused", async (t) => {
+  const mf = await broker(t);
+  const base = channel("logins");
+  for (const [login, issue] of [
+    ["old-user-", 11],
+    ["a--b", 12],
+  ])
+    assert.equal((await bridge(mf, hold(`github:${login}`, issue), { base })).status, 201, login);
+  for (const holder of ["github:sam/x", "github:sam:x", "github:sam kim", "github:sam\n", "github:sam\u0000"])
+    assert.equal((await bridge(mf, hold(holder, 13), { base })).status, 400, JSON.stringify(holder));
+});
+
 test("the bridge cannot take, renew or end the lease of a coor agent or of a different contributor", async (t) => {
   const mf = await broker(t);
   const base = channel("own");

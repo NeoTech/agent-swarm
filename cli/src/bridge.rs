@@ -8,8 +8,9 @@ use serde_json::Value;
 
 use crate::args::{no_value, settings_option, unknown, Word, Words};
 use crate::bridge_plan::{self, Action};
+use crate::bridge_rules::is_bridge_login;
 use crate::claim::OpenPr;
-use crate::claim_signs::{self, is_login};
+use crate::claim_signs;
 use crate::error::{one_line, CoorError};
 use crate::http::Client;
 use crate::issue_source::{gh_args, run_program, ENV_GH, GH_LIMIT};
@@ -119,7 +120,7 @@ pub fn parse(args: &[String]) -> Result<BridgeArgs, CoorError> {
             }
             "skip-login" => {
                 let login = words.value(&name, inline)?.to_lowercase();
-                if !is_login(&login) {
+                if !is_bridge_login(&login) {
                     return Err(CoorError::Usage("--skip-login needs a GitHub login".into()));
                 }
                 parsed.skip.push(login);
@@ -160,7 +161,21 @@ pub struct Ends<'a> {
     pub post: &'a dyn Fn(&Value) -> Result<Value, CoorError>,
 }
 
-/// One pass: read GitHub and the leases, then release and take. Returns the output lines.
+/// True for an error that stops the run: a bad token or a wrong role does not get better.
+pub fn stops_run(err: &CoorError) -> bool {
+    matches!(
+        err,
+        CoorError::Refused {
+            status: 401 | 403,
+            ..
+        }
+    )
+}
+
+/// One pass: read GitHub and the leases, then release and take. Each step
+/// is independent: a broker refusal (4xx) of one step is one "refused" line,
+/// and the pass goes on. Only 401 or 403, or an error that is not a refusal,
+/// ends the pass. `lines` gets the output lines, also those before an error.
 pub fn pass(
     repo: &str,
     rules: &ClaimRules,
@@ -168,11 +183,11 @@ pub fn pass(
     now: i64,
     dry_run: bool,
     ends: &Ends<'_>,
-) -> Result<Vec<String>, CoorError> {
+    lines: &mut Vec<String>,
+) -> Result<(), CoorError> {
     let issues = parse_issues(&(ends.gh)(gh_args(repo))?)?;
     let pr_text = (ends.gh)(pr_args(repo))?;
     let prs: Vec<OpenPr> = claim::parse_prs(&pr_text)?;
-    let mut lines = Vec::new();
     let mut notes = Vec::new();
     // The signs reuse the pull request list of this pass: one `gh pr list` call.
     let cached = |args: Vec<String>| {
@@ -186,6 +201,7 @@ pub fn pass(
     let holds = bridge_plan::holds(rules, &issues, &prs, skip, now, &mut |old| {
         claim_signs::gather(old, repo, cutoff, &cached, &mut notes)
     });
+    notes.extend(bridge_plan::value_notes(rules, &issues, &holds));
     let complete = issues.len() < GH_LIMIT;
     if !complete {
         notes.push(format!(
@@ -204,13 +220,17 @@ pub fn pass(
         match ((ends.post)(&bridge_plan::request(&action)), &action) {
             (Ok(_), Action::Take(_)) => taken += 1,
             (Ok(_), Action::Release { .. }) => released += 1,
-            // A coor agent holds the issue: the contributor and the agent both work it. Report, do not fight.
-            (Err(CoorError::Refused { code, message, .. }), _)
-                if code == "lease_held"
-                    || code == "not_holder"
-                    || code == "not_found"
-                    || code == "lease_limit" =>
-            {
+            (Err(err), _) if stops_run(&err) => return Err(err),
+            // A refusal of one step (a coor agent holds the issue, a value the
+            // broker does not take, the lease limit) is reported; the next steps run.
+            (
+                Err(CoorError::Refused {
+                    status,
+                    code,
+                    message,
+                }),
+                _,
+            ) if (400..500).contains(&status) => {
                 if code != "not_found" {
                     conflicts += 1;
                 }
@@ -227,7 +247,7 @@ pub fn pass(
         holds.len(),
         if dry_run { " (dry run: no change)" } else { "" }
     ));
-    Ok(lines)
+    Ok(())
 }
 
 /// Run `coor bridge`. A pass that fails is one line on `diag`; the next pass tries again.
@@ -262,33 +282,25 @@ pub fn run(
         post: &post,
     };
     loop {
-        match pass(
+        let mut lines = Vec::new();
+        let result = pass(
             &repo,
             &rules,
             &parsed.skip,
             next::system_now(),
             parsed.dry_run,
             &ends,
-        ) {
-            Ok(lines) => {
-                for line in lines {
-                    writeln!(out, "{}", token.scrub(&line)).map_err(io)?;
-                }
-                out.flush().map_err(io)?;
-            }
+            &mut lines,
+        );
+        // The steps that ran before an error are in the output too.
+        for line in lines {
+            writeln!(out, "{}", token.scrub(&line)).map_err(io)?;
+        }
+        out.flush().map_err(io)?;
+        match result {
+            Ok(()) => {}
             // A bad token or a wrong role does not get better: stop.
-            Err(err)
-                if parsed.once
-                    || matches!(
-                        err,
-                        CoorError::Refused {
-                            status: 401 | 403,
-                            ..
-                        }
-                    ) =>
-            {
-                return Err(err)
-            }
+            Err(err) if parsed.once || stops_run(&err) => return Err(err),
             Err(err) => writeln!(
                 diag,
                 "coor bridge: {} (the next pass tries again)",
