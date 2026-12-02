@@ -272,7 +272,8 @@ test("module overlap gives a warning line to the two agents and is not a refusal
 
 test("a lease expires by the alarm when the heartbeat stops, and a heartbeat keeps it live", async () => {
   // The local test mode can make the times short. The clock is still the broker clock only.
-  const fast = await startBroker({ bindings: { COOR_TEST_LEASE_TTL_MS: "600", COOR_TEST_REVIEW_LIMIT_MS: "2200" } });
+  // The TTL is 10 heartbeat intervals, so that a slow CI runner does not end a lease with heartbeats (#194).
+  const fast = await startBroker({ bindings: { COOR_TEST_LEASE_TTL_MS: "1000", COOR_TEST_REVIEW_LIMIT_MS: "3600" } });
   try {
     const base = channel();
     const reader = await openStream(fast, { base, subscribe: 0, agent: "m5-coordinator" });
@@ -296,7 +297,7 @@ test("a lease expires by the alarm when the heartbeat stops, and a heartbeat kee
           .map((m) => m.lease.key);
       await reader.until(() => expiredKeys().includes("issue:1"), "the expire message of issue:1");
       const waited = Date.now() - silentStarted;
-      assert.ok(waited >= 550, `not before the limit (${waited} ms)`);
+      assert.ok(waited >= 950, `not before the limit (${waited} ms)`);
       const message = reader.messages().find((m) => m.lease?.op === "expire");
       assert.equal(message.from, "broker");
       assert.equal(message.kind, "lease");
@@ -307,7 +308,7 @@ test("a lease expires by the alarm when the heartbeat stops, and a heartbeat kee
       // The key is free. The lease with heartbeats is live after two times the limit.
       const taken = await take(fast, "m5-worker-3", work(1), { base });
       assert.equal(taken.status, 201);
-      await sleep(1400 - Math.min(1400, Date.now() - heartbeatsStarted));
+      await sleep(2200 - Math.min(2200, Date.now() - heartbeatsStarted));
       assert.equal(
         (await take(fast, "m5-worker-3", work(2), { base })).status,
         409,
@@ -316,7 +317,13 @@ test("a lease expires by the alarm when the heartbeat stops, and a heartbeat kee
       assert.ok(!expiredKeys().includes("issue:2"));
       // The review lock has heartbeats, but its hard limit ends it.
       await reader.until(() => expiredKeys().includes("review"), "the expire message of the review lock");
-      assert.ok(Date.now() - reviewStarted >= 2100, "not before the hard limit");
+      const ended = reader.messages().find((m) => m.lease?.op === "expire" && m.lease.key === "review");
+      assert.equal(
+        ended.lease.expires_at,
+        ended.lease.hard_limit,
+        "the review lock ends at its hard limit, not by its TTL",
+      );
+      assert.ok(Date.now() - reviewStarted >= 3500, "not before the hard limit");
       assert.equal((await take(fast, "review-2", { key: "review", kind: "review", pr: 4411 }, { base })).status, 201);
       assert.ok(!expiredKeys().includes("issue:2"));
     } finally {
