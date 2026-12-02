@@ -25,7 +25,7 @@ GitHub-only contributors (section 1b) and does nothing else.
 | 4. `coor next` (take the next item) | no | no | yes | yes | yes | no |
 | 5. Take, renew or release its own review lock | no | no | yes | yes | yes | no |
 | 6. Release the lease or the review lock of a different agent (forced release) | no | no | no | yes, with a reason, logged | yes, logged | no |
-| 7. Issue, list or revoke tokens. Use the channel kill switch | no | no | no | no | yes | yes |
+| 7. Issue, list or revoke tokens. Use the channel kill switch | no | no | no | no | yes | yes, it issues agent roles only: not `admin`, `channel-admin` or `bridge` |
 | 8. Read the channel audit history | no | no | no | yes | yes | yes |
 | 9. Read channel presence (`coor who`) | yes | yes | yes | yes | yes | yes |
 | 10. Read the broker metrics of the channel | no | no | no | no | yes | no |
