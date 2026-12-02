@@ -709,9 +709,12 @@ token never becomes valid again.
 
 **Revoke of the own token** (#254). `POST .../identity/revoke` with an
 empty body or `{}` revokes the token in the `Authorization` header, and no
-other token. Each token role can use it. A body with a field, a query or a
+other token. Each token role can use it, also the `console` role of a GitHub
+console login. A body with a field, a query or a
 different method gets `400` or `405`. The admin secret and a web console
-login are not tokens: they get `401` or `403`. The answer is `200` with
+login are not tokens: they get `401` or `403`. The local test identity
+(`COOR_DEV_AUTH`) is not a token: it gets `400`, and `403` with the
+`console` role. The answer is `200` with
 `{"revoked": ["<token id>"]}`. The broker closes the streams of the token
 with the code `4401` and writes a `token_revoke` audit entry with the
 reason `revoked by its holder`. A revoked or expired token gets `401`.
