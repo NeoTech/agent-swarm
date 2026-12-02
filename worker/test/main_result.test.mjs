@@ -156,6 +156,13 @@ test("an admin reset frees a slot of the base limit", () => {
   assert.equal(f.report("red", 1, RED_HEAD, "main").status, 413);
   f.run({ op: "main_clear", kind: "merge", base: "b0", reason: "old branch", reset: true }, "boss", "admin");
   assert.equal(f.report("red", 1, RED_HEAD, "main").status, 200);
+  // A reset of a held base lifts the hold and forgets the run.
+  f.enqueue(10);
+  const reset = { op: "main_clear", kind: "merge", base: "main", reason: "new workflow", reset: true };
+  assert.equal(f.run(reset, "boss", "admin").body.reset, true);
+  assert.equal(f.next().status, 201, "the reset lifted the red hold");
+  assert.equal(f.desk.gauges(T0).hold.hold, false);
+  assert.equal(f.report("red", 1, RED_HEAD, "main").status, 200, "the same run counts again");
 });
 
 test("only an admin clears the red hold; a coordinator or the holder of a manual hold cannot", () => {
