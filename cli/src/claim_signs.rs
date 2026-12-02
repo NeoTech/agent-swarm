@@ -143,7 +143,12 @@ pub fn gather_live(
         }
         if let Some(claimant) = live {
             signs.insert(*issue, Sign::Branch);
-            owners.insert(*issue, claimant.clone());
+            // `complete` is still true only if each earlier claimant was proved to have no
+            // open pull request and no live branch. Else no owner: the earliest claimant
+            // keeps the claim on the safe side (#214).
+            if complete {
+                owners.insert(*issue, claimant.clone());
+            }
         } else if complete {
             signs.insert(*issue, Sign::Stale);
         } else {
@@ -284,6 +289,45 @@ mod tests {
             live,
             Live::from([(7, "bob".to_string()), (8, "lee".to_string())])
         );
+    }
+
+    #[test]
+    fn a_later_live_branch_names_no_owner_when_an_earlier_claimant_is_not_proved_stale() {
+        // 7: alice's branch read fails. 8: the first claimant is not a login. bob and lee have a live branch.
+        let old = vec![
+            (7, vec!["alice".to_string(), "bob".to_string()]),
+            (8, vec!["bad login".to_string(), "lee".to_string()]),
+        ];
+        let live_branches = |args: Vec<String>, prs: &str| -> Result<String, CoorError> {
+            if args[0] == "pr" {
+                return Ok(prs.to_string());
+            }
+            match args.get(5).map(String::as_str) {
+                Some("login=bob") => Ok(branch_answer("a/b", "issue/7-b", "2026-11-29T00:00:00Z")),
+                Some("login=lee") => Ok(branch_answer("a/b", "issue/8-l", "2026-11-29T00:00:00Z")),
+                Some("login=ann") => Ok(branch_answer("a/b", "issue/9-a", "2026-11-01T00:00:00Z")),
+                Some("login=cal") => Ok(branch_answer("a/b", "issue/9-c", "2026-11-29T00:00:00Z")),
+                _ => Err(CoorError::Transport("down".into())),
+            }
+        };
+        let cutoff = crate::pick_issue::parse_time("2026-11-27T12:00:00Z").unwrap();
+        let run = |args: Vec<String>| live_branches(args, "[]");
+        let (signs, live) = gather_live(&old, "a/b", cutoff, &run, &mut Vec::new());
+        assert_eq!(signs, Signs::from([(7, Sign::Branch), (8, Sign::Branch)]));
+        assert!(live.is_empty(), "the earliest claimant keeps it: {live:?}");
+
+        // A cut pull request list: ann's branch is old, but she can have an open
+        // pull request past the cut. cal's branch is live: still no owner.
+        let old = vec![(9, vec!["ann".to_string(), "cal".to_string()])];
+        let full = serde_json::Value::Array(vec![
+            json!({"author": {"login": "x"}, "headRefName": "x/1", "title": "t", "body": "b"});
+            GH_LIMIT
+        ])
+        .to_string();
+        let run = |args: Vec<String>| live_branches(args, &full);
+        let (signs, live) = gather_live(&old, "a/b", cutoff, &run, &mut Vec::new());
+        assert_eq!(signs, Signs::from([(9, Sign::Branch)]));
+        assert!(live.is_empty(), "{live:?}");
     }
 
     #[test]
