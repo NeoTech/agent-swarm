@@ -276,7 +276,7 @@ fn sign_in_with_scope(
     output: &mut dyn Write,
 ) -> Result<Identity, CoorError> {
     let agent = crate::http::agent();
-    let url = settings.endpoint.http_url(&settings.channel, "login");
+    let url = settings.endpoint.http_url(&settings.channel, "login")?;
     let config = response(agent.get(&url).call(), "broker")?;
     let client_id = config["client_id"]
         .as_str()

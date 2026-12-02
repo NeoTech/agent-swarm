@@ -108,28 +108,43 @@ impl Endpoint {
         self.port
     }
 
-    fn route(&self, scheme: &str, channel: &Channel, tail: &str) -> String {
-        format!(
+    /// The one builder of a broker URL. Each request path (a channel route,
+    /// the health route, the stream) gets its URL here, and the URL is
+    /// refused before any request when it holds a token form: a request line
+    /// goes into the logs of each proxy and of the broker host
+    /// (NeoTech/agent-swarm#154, #244). The check reads the full URL: the
+    /// endpoint, the channel, the tail and the query.
+    fn checked(url: String) -> Result<String, CoorError> {
+        crate::url_check::check_url_text(&url)?;
+        Ok(url)
+    }
+
+    fn route(&self, scheme: &str, channel: &Channel, tail: &str) -> Result<String, CoorError> {
+        Self::checked(format!(
             "{scheme}://{}{}/v1/channels/{}/{tail}",
             self.authority,
             self.prefix,
             channel.as_str()
-        )
+        ))
     }
 
     /// The URL of the public broker health route.
-    pub fn health_url(&self) -> String {
+    pub fn health_url(&self) -> Result<String, CoorError> {
         let scheme = if self.tls { "https" } else { "http" };
-        format!("{scheme}://{}{}/health", self.authority, self.prefix)
+        Self::checked(format!(
+            "{scheme}://{}{}/health",
+            self.authority, self.prefix
+        ))
     }
 
-    /// The URL of an HTTPS route of the channel, for example `messages`.
-    pub fn http_url(&self, channel: &Channel, tail: &str) -> String {
+    /// The URL of an HTTPS route of the channel, for example `messages` or
+    /// `messages?after=4&limit=100`.
+    pub fn http_url(&self, channel: &Channel, tail: &str) -> Result<String, CoorError> {
         self.route(if self.tls { "https" } else { "http" }, channel, tail)
     }
 
     /// The WebSocket URL of the channel stream.
-    pub fn stream_url(&self, channel: &Channel) -> String {
+    pub fn stream_url(&self, channel: &Channel) -> Result<String, CoorError> {
         self.route(if self.tls { "wss" } else { "ws" }, channel, "stream")
     }
 }
@@ -152,16 +167,46 @@ mod tests {
     }
 
     #[test]
+    fn each_route_refuses_a_token_in_its_url() {
+        // One builder for each request path: a token form anywhere in the URL,
+        // also percent-encoded, is refused before any request (#244).
+        let coor = format!("coor1.{}.{}", "0123456789abcdef", "A".repeat(43));
+        let rest: String = coor[1..]
+            .bytes()
+            .map(|byte| format!("%{byte:02x}"))
+            .collect();
+        let bad = Endpoint::parse(&format!("https://coor.example.workers.dev/{coor}")).unwrap();
+        assert_eq!(bad.health_url().unwrap_err().exit_code(), 2);
+        assert_eq!(bad.stream_url(&channel()).unwrap_err().exit_code(), 2);
+        assert_eq!(
+            bad.http_url(&channel(), "login").unwrap_err().exit_code(),
+            2
+        );
+        let e = Endpoint::parse("https://coor.example.workers.dev/").unwrap();
+        for tail in [
+            format!("messages?after=1&x={coor}"),
+            format!("leases/issue%3A7?reason=%+c{rest}"),
+        ] {
+            assert_eq!(
+                e.http_url(&channel(), &tail).unwrap_err().exit_code(),
+                2,
+                "{tail}"
+            );
+        }
+        assert!(e.health_url().is_ok() && e.stream_url(&channel()).is_ok());
+    }
+
+    #[test]
     fn https_address_gives_routes() {
         let e = Endpoint::parse("https://coor.example.workers.dev/").unwrap();
         assert!(e.tls());
         assert_eq!(e.port(), 443);
         assert_eq!(
-            e.http_url(&channel(), "messages"),
+            e.http_url(&channel(), "messages").unwrap(),
             "https://coor.example.workers.dev/v1/channels/NeoTech/Camcraft/messages"
         );
         assert_eq!(
-            e.stream_url(&channel()),
+            e.stream_url(&channel()).unwrap(),
             "wss://coor.example.workers.dev/v1/channels/NeoTech/Camcraft/stream"
         );
     }
@@ -172,13 +217,14 @@ mod tests {
         assert!(!e.tls());
         assert_eq!((e.host(), e.port()), ("127.0.0.1", 8787));
         assert_eq!(
-            e.stream_url(&channel()),
+            e.stream_url(&channel()).unwrap(),
             "ws://127.0.0.1:8787/coor/v1/channels/NeoTech/Camcraft/stream"
         );
         let v6 = Endpoint::parse("http://[::1]:9000").unwrap();
         assert_eq!(v6.host(), "::1");
         assert!(v6
             .http_url(&channel(), "messages")
+            .unwrap()
             .starts_with("http://[::1]:9000/v1/"));
     }
 
@@ -194,11 +240,12 @@ mod tests {
             assert_eq!(e.host(), "127.0.0.1", "{url}");
             assert!(e.host().parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()));
             assert_eq!(
-                e.http_url(&channel(), "messages"),
+                e.http_url(&channel(), "messages").unwrap(),
                 format!("http://{authority}/v1/channels/NeoTech/Camcraft/messages")
             );
             assert!(e
                 .stream_url(&channel())
+                .unwrap()
                 .starts_with(&format!("ws://{authority}/")));
         }
         // Each permitted plain address is a literal loopback address.

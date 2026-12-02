@@ -732,6 +732,14 @@ nothing. The route then answers as before: a request with a token in its
 text gets `400`. The check runs only on channel routes (`/v1/channels/...`).
 It does not find a GitHub token: the broker cannot revoke one.
 
+A percent escape is `%` and exactly two hex digits (`0-9`, `a-f`, `A-F`).
+Any other text after `%`, for example `%+c` or `%-1`, is not an escape and
+stays as text (#244). The `coor` CLI decodes a URL with the same rule before
+it sends a request. It refuses each URL with a token form, raw or decoded,
+with exit code 2, before any connection. Each request path of the CLI (the
+channel routes, the replay, the health route, the login and the stream) gets
+its URL from one builder that does this check.
+
 **Limits for each token** (#19, item 4):
 
 | Limit | Default | Largest | Above it |
