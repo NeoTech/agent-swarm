@@ -50,7 +50,7 @@ export class Channel implements DurableObject {
     this.metrics = new Metrics(state.storage);
     this.log = new MessageLog(state.storage);
     this.audit = new AuditLog(state.storage);
-    this.workflow = new WorkflowDesk(state.storage, this.log);
+    this.workflow = new WorkflowDesk(state.storage, this.log, this.audit);
     this.ops = new Operations(state.storage, this.log);
     this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit);
     const tokens = new TokenTable(state.storage);

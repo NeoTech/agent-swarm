@@ -57,7 +57,7 @@ test("metrics counts leases, messages, edge refusals, presence and health", asyn
     const response = await metric(mf, admin);
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     const data = await response.json();
-    assert.deepEqual(data.gauges.live_leases, { work: 0, review: 1, research: 0, file: 0, fixup: 0 });
+    assert.deepEqual(data.gauges.live_leases, { work: 0, review: 1, research: 0, file: 0, fixup: 0, coordinator: 0 });
     assert.deepEqual(data.gauges.review_slots, { used: 0, limit: 2 });
     assert.equal(data.gauges.connected_agents, 1);
     assert.equal(data.gauges.open_streams, 1);

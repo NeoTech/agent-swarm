@@ -217,6 +217,37 @@ test("workers cannot set limits, holds or priority, and overrides need a reason"
   good(f.run({ op: "next", kind: "merge", base: "main" }));
 });
 
+test("the holder of the coordinator lease can set and clear a hold; a worker without it cannot (NeoTech/agent-swarm#189)", () => {
+  const f = fixture();
+  // `reason` absent from the arguments means "cut"; an explicit undefined sends no reason.
+  const hold = (value, coordinates, ...given) =>
+    f.desk.run(
+      CHANNEL,
+      { op: "hold", kind: "merge", hold: value, reason: given.length > 0 ? given[0] : "cut" },
+      caller("fleet-a"),
+      T0,
+      false,
+      0,
+      coordinates,
+    );
+  const refusedHold = hold(true, false);
+  assert.equal(refusedHold.status, 403);
+  assert.match(refusedHold.body.error.message, /coordinator:main/);
+  // The desk refuses an empty reason also when a caller skips the parser (N3).
+  for (const reason of ["", "  ", undefined]) assert.equal(hold(true, true, reason).status, 400);
+  assert.deepEqual(good(f.run({ op: "list", kind: "merge" })).hold, { hold: false });
+  good(hold(true, true));
+  assert.deepEqual(good(f.run({ op: "list", kind: "merge" })).hold, { hold: true, reason: "cut" });
+  good(hold(false, true));
+  assert.deepEqual(good(f.run({ op: "list", kind: "merge" })).hold, { hold: false });
+  // The hold is channel-wide: the request has no base.
+  assert.equal(
+    parseWorkflow(JSON.stringify({ op: "hold", kind: "merge", hold: true, reason: "x", base: "main" })).ok,
+    false,
+  );
+  assert.equal(parseWorkflow(JSON.stringify({ op: "hold", kind: "merge", hold: true, reason: " " })).ok, false);
+});
+
 test("manual holds block both grants and checks until cleared", () => {
   const f = fixture();
   good(f.enqueue(1, "agent-a", "merge"));

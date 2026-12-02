@@ -6,11 +6,26 @@ import { isWellFormed, parseObject } from "./validate.js";
 
 const ISSUE_KEY_RE = /^issue:[1-9][0-9]{0,9}$/;
 const FILE_PREFIX = "file:";
+/**
+ * The one coordinator key of a channel (NeoTech/agent-swarm#192). The hold and typed commands are channel-wide,
+ * so one channel-wide key gives them. No other `coordinator:` key exists: a client cannot pick a free one.
+ */
+export const COORDINATOR_KEY = "coordinator:main";
 /** The largest pull request number: 10 digits, as an issue number. */
 const MAX_PR = 9_999_999_999;
 const TAKE_FIELDS = new Set(["key", "kind", "modules", "pr"]);
 
-export type KeyFamily = "issue" | "review" | "file";
+export type KeyFamily = "issue" | "review" | "file" | "coordinator";
+
+/** True for a base branch name of the queue: one form, no `..` and no `//`. */
+export function isBranch(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(value) &&
+    !value.includes("..") &&
+    !value.includes("//")
+  );
+}
 
 /** A validated take request of a client. */
 export interface TakeInput {
@@ -42,6 +57,7 @@ export function keyFamily(key: string): KeyFamily | null {
   if (key === "review") return "review";
   if (ISSUE_KEY_RE.test(key)) return "issue";
   if (key.startsWith(FILE_PREFIX) && isRepoPath(key.slice(FILE_PREFIX.length))) return "file";
+  if (key === COORDINATOR_KEY) return "coordinator";
   return null;
 }
 
@@ -88,23 +104,33 @@ export function parseTakeBody(text: string): Result<TakeInput> {
   const key = input["key"];
   const family = typeof key === "string" ? keyFamily(key) : null;
   if (typeof key !== "string" || family === null) {
-    return refuse(400, "bad_request", 'the field "key" must be "issue:<N>", "review" or "file:<path>"');
+    return refuse(
+      400,
+      "bad_request",
+      'the field "key" must be "issue:<N>", "review", "file:<path>" or "coordinator:main"',
+    );
   }
   const kind = LEASE_KINDS.find((known) => known === input["kind"]);
   if (kind === undefined) {
-    return refuse(400, "bad_request", 'the field "kind" must be "work", "research", "review", "fixup" or "file"');
+    return refuse(
+      400,
+      "bad_request",
+      'the field "kind" must be "work", "research", "review", "fixup", "file" or "coordinator"',
+    );
   }
   const fits =
     family === "issue"
       ? kind === "work" || kind === "research" || kind === "review" || kind === "fixup"
       : family === "review"
         ? kind === "review"
-        : kind === "file";
+        : family === "coordinator"
+          ? kind === "coordinator"
+          : kind === "file";
   if (!fits) {
     return refuse(
       400,
       "bad_request",
-      "the kind does not fit the key: issue:<N> is work, research, review or fixup, review is review, file:<path> is file",
+      "the kind does not fit the key: issue:<N> is work, research, review or fixup, review is review, file:<path> is file, coordinator:main is coordinator",
     );
   }
   const modules = parseModules(input["modules"]);

@@ -258,3 +258,28 @@ test("fuzz: the lease parsers never throw, and each accepted value obeys the sch
   }
   assert.ok(accepted > 300, `the fuzz must also make good input (${accepted})`);
 });
+
+test("the coordinator key: only coordinator:main, with the kind coordinator only (NeoTech/agent-swarm#192)", () => {
+  const key = "coordinator:main";
+  assert.equal(keyFamily(key), "coordinator");
+  assert.ok(KEY.test(key), "the schema accepts coordinator:main");
+  assert.deepEqual(take({ key, kind: "coordinator" }).value, { key, kind: "coordinator", modules: [], pr: null });
+  assert.equal(parseKeyPath([encodeURIComponent(key)]).value, key);
+  // One channel-wide key: no other coordinator key exists, so no client picks a free one.
+  for (const bad of [
+    "coordinator:",
+    "coordinator:x",
+    "coordinator:release/v0.29",
+    "coordinator:main ",
+    "coordinator:../x",
+  ]) {
+    assert.equal(keyFamily(bad), null, bad);
+    assert.equal(KEY.test(bad), false, `the schema refuses ${bad}`);
+    assert.equal(take({ key: bad, kind: "coordinator" }).ok, false, bad);
+  }
+  assert.equal(take({ key, kind: "work" }).ok, false);
+  assert.equal(take({ key: "issue:1", kind: "coordinator" }).ok, false);
+  assert.equal(take({ key: "review", kind: "coordinator", pr: 1 }).ok, false);
+  assert.equal(take({ key, kind: "coordinator", modules: ["src"] }).ok, false);
+  assert.equal(take({ key, kind: "coordinator", pr: 1 }).ok, false);
+});

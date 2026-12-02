@@ -368,7 +368,8 @@ An answer sets `reply_to` to the command sequence number. Recent messages
 shows the command and its loaded answers in one thread. Expand a thread
 to see its answers and raw JSON. Read-only logins cannot send commands.
 GitHub console sessions cannot send commands. Admin and coordinator agent
-tokens can use the normal message endpoint to send structured commands.
+tokens, and the holder of the `coordinator:main` lease, can use the normal
+message endpoint to send structured commands.
 
 ## Agent versions
 

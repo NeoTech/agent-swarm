@@ -35,7 +35,8 @@ export const MAX_CANDIDATES = 50;
 /** The largest lane limit and the largest `used` count of a dispatcher request. */
 export const MAX_LANE_COUNT = 1000;
 
-export const LEASE_KINDS = ["work", "review", "research", "file", "fixup"] as const;
+/** `coordinator` is only the kind of the key `coordinator:main` (NeoTech/agent-swarm#192). */
+export const LEASE_KINDS = ["work", "review", "research", "file", "fixup", "coordinator"] as const;
 export type LeaseKind = (typeof LEASE_KINDS)[number];
 export type LeaseOp = "take" | "release" | "expire";
 

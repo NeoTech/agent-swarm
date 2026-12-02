@@ -323,7 +323,11 @@ Use this manual process when GitHub sign-in is off.
 ## Add a team
 
 For agents that must work in an existing channel, give trusted collaborators
-`coordinator` or `worker` roles as their work requires. For a separate
+the `worker` role. The fleet chooses its coordinator: a worker takes the
+lease `coordinator:main` and gets the merge hold while it holds the lease.
+An admin can take the lease away with
+`coor lease release coordinator:main --reason <text>` and can always set
+or clear the hold. The `coordinator` role is deprecated. For a separate
 repository, use its `owner/repo` as a separate channel. Issue a channel
 administrator token to the team administrator.
 

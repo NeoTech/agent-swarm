@@ -1,9 +1,11 @@
 // Durable review reservations and merge leases for issue #82; Cloudflare SQLite transactions and broker lease identity.
+import type { AuditLog } from "./audit.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import type { DeskAnswer } from "./lease_desk.js";
+import { COORDINATOR_KEY } from "./lease_rules.js";
 import { randomLeaseId } from "./lease_desk.js";
 import type { Caller } from "./token_rules.js";
-import { permits } from "./token_rules.js";
+import { isReason, permits } from "./token_rules.js";
 import { BROKER_AGENT, type Envelope } from "./protocol.js";
 import type { WorkflowInput } from "./workflow_rules.js";
 
@@ -47,6 +49,7 @@ export class WorkflowDesk {
   constructor(
     private readonly storage: LogStorage,
     private readonly log: MessageLog,
+    private readonly audit: AuditLog | null = null,
   ) {
     storage.sql.exec("CREATE TABLE IF NOT EXISTS workflow_state (id INTEGER PRIMARY KEY, body TEXT NOT NULL)");
   }
@@ -108,6 +111,7 @@ export class WorkflowDesk {
     now: number,
     legacyReview = false,
     legacyHeld = 0,
+    coordinates = false,
   ): DeskAnswer {
     return this.storage.transactionSync(() => {
       const state = this.read();
@@ -139,7 +143,7 @@ export class WorkflowDesk {
         );
       };
       this.refresh(state, now, event);
-      const result = this.command(state, input, caller, now, event, legacyHeld);
+      const result = this.command(state, input, caller, now, event, legacyHeld, coordinates);
       this.reserve(state, now, event, legacyReview);
       this.storage.sql.exec(
         "INSERT INTO workflow_state VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body",
@@ -188,6 +192,7 @@ export class WorkflowDesk {
     now: number,
     event: Event,
     legacyHeld: number,
+    coordinates: boolean,
   ): Omit<DeskAnswer, "messages"> {
     const ok = (body: unknown, status = 200) => ({ status, body });
     const match = (e: Entry) => e.kind === i.kind && e.pr === i.pr && e.head === i.head && e.base === i.base;
@@ -218,11 +223,28 @@ export class WorkflowDesk {
       return ok(e);
     }
     if (i.op === "hold") {
-      if (!permits(c.role, "force_release"))
-        return fail("forbidden", "only a coordinator or admin can set a hold", 403);
-      s.manual = i.hold === false ? null : { hold: true, reason: i.reason ?? "" };
+      // The hold is channel-wide, so only the holder of the one channel key coordinator:main sets and clears it;
+      // an admin always can. The role `coordinator` keeps the right for a time (docs/decisions/192-coordinator-lease.md).
+      if (!coordinates && !permits(c.role, "force_release"))
+        return fail(
+          "forbidden",
+          `only the holder of the lease ${COORDINATOR_KEY} or an admin can set or clear a merge hold`,
+          403,
+        );
+      // A hold and its clear always say why (docs/permissions.md, row 13). The parser checks it too.
+      if (!isReason(i.reason)) return fail("bad_request", "a merge hold needs a reason", 400);
+      s.manual = i.hold === false ? null : { hold: true, reason: i.reason };
       event("merge_hold", undefined, i.reason);
-      return ok(s.manual);
+      const how = coordinates ? `as holder of ${COORDINATOR_KEY}` : `as ${c.role}`;
+      const auditLine = this.audit?.record(
+        c.actor,
+        "merge_hold",
+        `hold ${i.hold ? "on" : "off"} ${how}`,
+        i.reason,
+        now,
+      );
+      // A cleared hold answers `{ hold: false }` as `list` does: `coor queue` refuses a JSON null.
+      return { ...ok(s.manual ?? { hold: false }), ...(auditLine === undefined ? {} : { auditLine }) };
     }
     if (i.op === "enqueue") {
       if (mine !== undefined) return ok(mine);

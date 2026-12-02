@@ -37,6 +37,11 @@ coor token issue m5-worker-2 --role worker --out ./m5-worker-2.credentials
 
 - The agent roles are `reader`, `sender`, `worker`, `coordinator` and
   `admin`. The token management role is `channel-admin`.
+- A coordinating agent needs only the role `worker`. It takes the lease
+  `coordinator:main` (`coor lease take coordinator:main`) and gets the
+  merge hold and typed commands while it holds the lease. The role
+  `coordinator` is deprecated: do not issue new tokens with it. See
+  [The coordinator lease](permissions.md#1a-the-coordinator-lease).
   With no `--role`, the token is a `reader`: the role with the least
   permission. Give the lowest role that the work needs.
 - Give outside contributors `reader` access on the main channel. Use a

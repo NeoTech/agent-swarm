@@ -7,15 +7,19 @@ pub const MAX_PATH_CHARS: usize = 256;
 /// The largest issue or pull request number: 10 digits.
 pub const MAX_NUMBER: u64 = 9_999_999_999;
 
-/// The three forms of a lease key.
+/// The four forms of a lease key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyFamily {
     Issue,
     Review,
     File,
+    /// `coordinator:main`: the one coordinator key of a channel. Its holder
+    /// has the coordinator powers (NeoTech/agent-swarm#192).
+    Coordinator,
 }
 
-/// A validated lease key: `issue:<N>`, `review` or `file:<path>`.
+/// A validated lease key: `issue:<N>`, `review`, `file:<path>` or
+/// `coordinator:main`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeaseKey {
     text: String,
@@ -56,7 +60,7 @@ impl LeaseKey {
     /// `1422` means `issue:1422`.
     pub fn parse(word: &str) -> Result<LeaseKey, String> {
         let bad = || {
-            "the lease key must be an issue number, 'issue:<N>', 'review' or 'file:<path>'"
+            "the lease key must be an issue number, 'issue:<N>', 'review', 'file:<path>' or 'coordinator:main'"
                 .to_string()
         };
         if word == "review" {
@@ -72,6 +76,15 @@ impl LeaseKey {
             return Ok(LeaseKey {
                 text: word.into(),
                 family: KeyFamily::File,
+            });
+        }
+        if word.starts_with("coordinator:") {
+            if word != "coordinator:main" {
+                return Err("the one coordinator key of a channel is 'coordinator:main'".into());
+            }
+            return Ok(LeaseKey {
+                text: word.into(),
+                family: KeyFamily::Coordinator,
             });
         }
         let number = parse_number(word.strip_prefix("issue:").unwrap_or(word)).ok_or_else(bad)?;
@@ -96,18 +109,20 @@ impl LeaseKey {
     }
 
     /// The kind of the lease: the one that the caller named, or the default
-    /// of the key (`work`, `review`, `file`). A kind that does not fit the
+    /// of the key (`work`, `review`, `file`, `coordinator`). A kind that does not fit the
     /// key is refused.
     pub fn kind(&self, named: Option<&str>) -> Result<&'static str, String> {
         let allowed: &[&'static str] = match self.family {
             KeyFamily::Issue => &["work", "research", "review", "fixup"],
             KeyFamily::Review => &["review"],
             KeyFamily::File => &["file"],
+            KeyFamily::Coordinator => &["coordinator"],
         };
         let default = match self.family {
             KeyFamily::Issue => "work",
             KeyFamily::Review => "review",
             KeyFamily::File => "file",
+            KeyFamily::Coordinator => "coordinator",
         };
         match named {
             None => Ok(default),
@@ -209,6 +224,26 @@ mod tests {
             assert!(LeaseKey::parse(bad).is_err(), "{bad:?}");
         }
         assert!(LeaseKey::parse(&format!("file:{}", "x".repeat(256))).is_ok());
+        let lead = LeaseKey::parse("coordinator:main").unwrap();
+        assert_eq!(lead.family(), KeyFamily::Coordinator);
+        assert_eq!(lead.as_str(), "coordinator:main");
+        assert_eq!(lead.kind(None), Ok("coordinator"));
+        // One key for the channel: no other base can give the channel-wide powers.
+        for bad in [
+            "coordinator:",
+            "coordinator:x",
+            "coordinator:release/v0.29",
+            "coordinator:main ",
+            "coordinator:main/x",
+            "coordinator:../x",
+            "coordinator:a//b",
+            "coordinator:-x",
+            "coordinator:a b",
+            "coordinator:é",
+            "Coordinator:main",
+        ] {
+            assert!(LeaseKey::parse(bad).is_err(), "{bad:?}");
+        }
         assert!(LeaseKey::parse(&format!("file:{}", "x".repeat(257))).is_err());
     }
 
@@ -243,6 +278,11 @@ mod tests {
             LeaseKey::parse("file:a").unwrap().kind(Some("file")),
             Ok("file")
         );
+        let lead = LeaseKey::parse("coordinator:main").unwrap();
+        assert_eq!(lead.kind(Some("coordinator")), Ok("coordinator"));
+        assert!(lead.kind(Some("work")).is_err());
+        assert!(issue.kind(Some("coordinator")).is_err());
+        assert_eq!(lead.path_part(), "coordinator%3Amain");
     }
 
     #[test]
@@ -274,8 +314,26 @@ mod tests {
     #[test]
     fn fuzz_the_key_parser_never_panics_and_an_accepted_key_is_normal() {
         let pieces = [
-            "issue:", "file:", "review", "7", "0", "1422", "/", "..", ".", "a", "b.md", ":", " ",
-            "\\", "\u{0}", "é", "%2F", "-",
+            "issue:",
+            "file:",
+            "review",
+            "coordinator:",
+            "main",
+            "7",
+            "0",
+            "1422",
+            "/",
+            "..",
+            ".",
+            "a",
+            "b.md",
+            ":",
+            " ",
+            "\\",
+            "\u{0}",
+            "é",
+            "%2F",
+            "-",
         ];
         let mut state = 0x9E37_79B9_7F4A_7C15u64;
         let mut accepted = 0;

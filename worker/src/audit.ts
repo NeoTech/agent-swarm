@@ -29,6 +29,7 @@ export const AUDIT_OPERATIONS = [
   "console_message",
   "command",
   "forced_release",
+  "merge_hold",
   "token_issue",
   "token_revoke",
   "kill_switch",

@@ -50,8 +50,11 @@ What each side reads:
 
 Roles on the arrows: `reader` monitors and reads queue lists. `sender` also
 sends. `worker` also holds leases and uses `coor next` and the queue
-operations. `coordinator` also releases the lease of a different agent (with a
-reason), sets the manual merge hold and reads the audit. `admin` also manages
+operations. A `worker` that holds the lease `coordinator:main` is the
+coordinator of that base: it sets and clears the manual merge hold and sends
+typed commands. The old role `coordinator` (deprecated) also releases the
+lease of a different agent (with a reason), sets the manual merge hold and
+reads the audit. `admin` also manages
 tokens, changes queue limits and priority, and reads metrics.
 `channel-admin` manages tokens and reads the audit and presence only. A
 GitHub console login has the role `console`. See the
@@ -71,19 +74,19 @@ flowchart TD
   MP --> MQ["coor queue merge enqueue / next<br/>(one merge lease for each base, enforced)"]
   MQ --> CK["coor queue merge check,<br/>then the agent checks GitHub"]
   CK --> M["Agent merges on GitHub<br/>(convention)"]
-  M --> PM["Post-merge run on GitHub<br/>main red: agent sets the merge hold"]
+  M --> PM["Post-merge run on GitHub<br/>main red: the holder of coordinator:main<br/>sets the merge hold"]
   PM --> CUT["Cut and tag<br/>(maintainer, outside coor)"]
 ```
 
-| Step                    | `coor` operation                     | Who writes to GitHub | Enforced or convention                                                                                             |
-| ----------------------- | ------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Pick                    | `coor next` or `coor lease take <N>` | nobody               | Enforced: at most one lease for each key. The Pick order is data in `schema/pick-order.toml`.                      |
-| Claim                   | none                                 | the agent            | Convention. The lease is not the GitHub claim.                                                                     |
-| Branch and PR           | none                                 | the agent            | Convention. A lease covers an issue and its files. It does not name a branch or a PR.                              |
-| Review                  | `coor queue review ...`              | the reviewer         | Slot, limit and host limit are enforced. The review itself, and that the head has a clean review, are not checked. |
-| Merge order             | `coor queue merge ...`               | nobody               | One merge lease for each base branch is enforced. The order comes from the agent that enqueues.                    |
-| Merge                   | `coor queue merge check` before it   | the agent            | The broker cannot stop a merge on GitHub.                                                                          |
-| Post-merge and red main | `coor queue merge hold`              | the agent            | The hold is enforced for the queue only. The broker does not see the post-merge result.                            |
+| Step                    | `coor` operation                     | Who writes to GitHub | Enforced or convention                                                                                                                             |
+| ----------------------- | ------------------------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pick                    | `coor next` or `coor lease take <N>` | nobody               | Enforced: at most one lease for each key. The Pick order is data in `schema/pick-order.toml`.                                                      |
+| Claim                   | none                                 | the agent            | Convention. The lease is not the GitHub claim.                                                                                                     |
+| Branch and PR           | none                                 | the agent            | Convention. A lease covers an issue and its files. It does not name a branch or a PR.                                                              |
+| Review                  | `coor queue review ...`              | the reviewer         | Slot, limit and host limit are enforced. The review itself, and that the head has a clean review, are not checked.                                 |
+| Merge order             | `coor queue merge ...`               | nobody               | One merge lease for each base branch is enforced. The order comes from the agent that enqueues.                                                    |
+| Merge                   | `coor queue merge check` before it   | the agent            | The broker cannot stop a merge on GitHub.                                                                                                          |
+| Post-merge and red main | `coor queue merge hold`              | the agent            | The hold is enforced for the queue only. Only the holder of `coordinator:main` or an admin sets it. The broker does not see the post-merge result. |
 
 ## Leases and queue entries
 
@@ -92,12 +95,13 @@ stateDiagram-v2
   [*] --> held: take (worker)
   held --> held: renew or heartbeat (expires_at = now + 15 min)
   held --> [*]: release by the holder
-  held --> [*]: forced release (coordinator with reason, or admin)
+  held --> [*]: forced release (admin, or old coordinator role with reason)
   held --> [*]: expire (no heartbeat for 15 min, or hard limit)
 ```
 
 A lease is a key with one holder: `issue:<N>`, `review` (the old review lock),
-`file:<path>` or `merge:<base>`. The broker clock sets each time. A heartbeat
+`file:<path>`, `coordinator:main` (the coordinator of the channel) or
+`merge:<base>`. The broker clock sets each time. A heartbeat
 (every 5 minutes from `coor monitor`, or `coor lease renew`) renews each lease
 of the caller. A Durable Object alarm removes expired leases and writes an
 `expire` message. The review lock has a hard limit of 90 minutes.
@@ -117,7 +121,8 @@ stateDiagram-v2
 
 Limits: two reviews for each channel, one for each host (defaults, `admin`
 changes them), at most 10 queue entries, and the lease limit of each token
-(`--leases`). The manual hold (`coordinator` or `admin`) allows only entries
+(`--leases`). The manual hold (the holder of `coordinator:main`, the old
+role `coordinator`, or `admin`) allows only entries
 with the priority `fix-hold` to merge. Only an `admin` sets that priority.
 
 ## Messages
@@ -196,21 +201,21 @@ secret and web console logins cannot. The web console has no Audit view.
 
 ## Expected and implemented now
 
-| Expected                                                                                    | Now                                                                                                           | Gap                                                                                                                 |
-| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| One lease for each issue                                                                    | Implemented (`coor lease`, `coor next`).                                                                      | none                                                                                                                |
-| A lease also names the branch, the PR, the review slot and the merge entry                  | Not implemented. A lease covers an issue and files.                                                           | The link is lost when an agent stops. Tracked in #188.                                                              |
-| A review slot for each PR, with host limits                                                 | Implemented.                                                                                                  | The broker does not know if a clean review exists on the head.                                                      |
-| A merge needs a clean review on the exact head, passing checks and a PR that is not a draft | Not implemented. The agent gives `--head`. The broker does not read GitHub.                                   | Everything depends on the agent. Tracked in #185.                                                                   |
-| Merges in the right order, also for stacked PRs                                             | Partly: one merge lease for each base, first in line first. The order of the entries is not dependency order. | The order comes from a tool of the project, not from `coor`. Tracked in #186.                                       |
-| Nothing merges outside the queue                                                            | Not implemented. A merge in the GitHub page, or by an agent without `coor`, passes.                           | Merges after a freeze message are possible. Tracked in #187.                                                        |
-| Freeze and hold stop the merges                                                             | Implemented for the queue (`merge_hold`). `coordinator` or `admin` sets it.                                   | A `worker` token cannot set it. Tracked in #189.                                                                    |
-| Result of the post-merge run and "main is red" in the broker                                | Not implemented. Agents read a GitHub issue.                                                                  | The broker cannot hold merges on its own. Tracked in #190.                                                          |
-| Runners (post-merge, PR test, cut) as resources                                             | Not implemented. Review slots count hosts only.                                                               | Runs wait without the broker knowing. Tracked in #191.                                                              |
-| An order from a person that agents can trust                                                | Partly: a console message has an `operator` mark. Agents still treat messages as data.                        | A typed order is open work (NeoTech/Camcraft#5136). Accepted here: tracked in Camcraft.                             |
-| The fleet chooses its coordinator                                                           | Not implemented. `coordinator` is a token role that an admin issues.                                          | The design is in #156: the powers go with a lease `coordinator:<base>` that any `worker` can take. Tracked in #192. |
-| One view of the state                                                                       | Implemented: web and terminal consoles show the fleet, leases, queue and audit.                               | none                                                                                                                |
+| Expected                                                                                    | Now                                                                                                                                                                        | Gap                                                                                                                            |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| One lease for each issue                                                                    | Implemented (`coor lease`, `coor next`).                                                                                                                                   | none                                                                                                                           |
+| A lease also names the branch, the PR, the review slot and the merge entry                  | Not implemented. A lease covers an issue and files.                                                                                                                        | The link is lost when an agent stops. Tracked in #188.                                                                         |
+| A review slot for each PR, with host limits                                                 | Implemented.                                                                                                                                                               | The broker does not know if a clean review exists on the head.                                                                 |
+| A merge needs a clean review on the exact head, passing checks and a PR that is not a draft | Not implemented. The agent gives `--head`. The broker does not read GitHub.                                                                                                | Everything depends on the agent. Tracked in #185.                                                                              |
+| Merges in the right order, also for stacked PRs                                             | Partly: one merge lease for each base, first in line first. The order of the entries is not dependency order.                                                              | The order comes from a tool of the project, not from `coor`. Tracked in #186.                                                  |
+| Nothing merges outside the queue                                                            | Not implemented. A merge in the GitHub page, or by an agent without `coor`, passes.                                                                                        | Merges after a freeze message are possible. Tracked in #187.                                                                   |
+| Freeze and hold stop the merges                                                             | Implemented for the queue (`merge_hold`). The holder of `coordinator:main` or an `admin` sets and clears it (#189).                                                        | none: a cut agent with a `worker` token takes the lease and sets the hold.                                                     |
+| Result of the post-merge run and "main is red" in the broker                                | Not implemented. Agents read a GitHub issue.                                                                                                                               | The broker cannot hold merges on its own. Tracked in #190.                                                                     |
+| Runners (post-merge, PR test, cut) as resources                                             | Not implemented. Review slots count hosts only.                                                                                                                            | Runs wait without the broker knowing. Tracked in #191.                                                                         |
+| An order from a person that agents can trust                                                | Partly: a console message has an `operator` mark. Agents still treat messages as data.                                                                                     | A typed order is open work (NeoTech/Camcraft#5136). Accepted here: tracked in Camcraft.                                        |
+| The fleet chooses its coordinator                                                           | Implemented (#192): any `worker` takes the lease `coordinator:main` (`coor lease take coordinator:main`). The heartbeat keeps it; the next agent takes it when it expires. | The queue order for a base is not published by the coordinator yet (#186). The role `coordinator` stays as a deprecated alias. |
+| One view of the state                                                                       | Implemented: web and terminal consoles show the fleet, leases, queue and audit.                                                                                            | none                                                                                                                           |
 
-Each open gap has its own issue (#185 to #192). The gaps "identity" (#165: the
+Each open gap has its own issue (#185 to #191). The gaps "identity" (#165: the
 broker binds a lease to the token agent) and "no view of the state" (the web
 and terminal consoles) are closed.

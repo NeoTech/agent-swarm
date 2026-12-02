@@ -4,7 +4,7 @@ use crate::error::CoorError;
 use crate::{credentials, http, settings};
 use serde_json::{json, Map, Value};
 
-const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --lease-id <ID>         generation from next (check and release)\n  --hold <true|false> --reason <text>           manual hold (coordinator)\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n\nCheck the lease immediately before posting a review or merging. Exit 4 means\nyou do not hold the exact PR, head and generation. Check GitHub reviews, head\nand checks before each merge. A queue entry gives no approval.\n";
+const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --lease-id <ID>         generation from next (check and release)\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n\nCheck the lease immediately before posting a review or merging. Exit 4 means\nyou do not hold the exact PR, head and generation. Check GitHub reviews, head\nand checks before each merge. A queue entry gives no approval.\n";
 
 fn number(text: &str, cap: u64) -> Result<Value, CoorError> {
     text.parse::<u64>()
@@ -241,6 +241,17 @@ mod tests {
         assert_eq!(v["pr"], 7);
         assert!(flags.home.is_some());
         assert!(v.get("home").is_none());
+    }
+    #[test]
+    fn hold_takes_no_base() {
+        let hold = ["merge", "hold", "--hold", "true", "--reason", "cut"];
+        assert!(parse(&args(&hold)).is_ok());
+        let mut with_base = hold.to_vec();
+        with_base.extend(["--base", "main"]);
+        assert!(
+            parse(&args(&with_base)).is_err(),
+            "the hold is channel-wide"
+        );
     }
     #[test]
     fn invalid_flags_and_heads_fail_before_settings_load() {
