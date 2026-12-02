@@ -1,4 +1,4 @@
-// Local tests of the lease routes in workerd through Miniflare: the race for one lease, release, the review lock, the overlap warning, the lease messages and the expiry by the alarm. No Cloudflare account is used.
+// Local tests of the lease routes in workerd through Miniflare: the race for one lease, release, the review lock, the overlap warning and the lease messages. The expiry by the alarm is in lease_expiry.test.mjs. No Cloudflare account is used.
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -14,9 +14,10 @@ import {
   startBroker,
   take,
 } from "./support/broker.mjs";
+import { checkLease } from "./support/leases.mjs";
+import { waitFor } from "./support/wait.mjs";
 
 const schema = JSON.parse(await readFile(new URL("../../schema/message.schema.json", import.meta.url), "utf8"));
-const LEASE = schema.$defs.lease;
 
 let mf;
 before(async () => {
@@ -29,25 +30,6 @@ after(async () => {
 let channels = 0;
 const channel = () => `http://localhost/v1/channels/NeoTech/lease-${++channels}`;
 const work = (n, modules) => ({ key: `issue:${n}`, kind: "work", ...(modules ? { modules } : {}) });
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Check a lease object against schema/message.schema.json. */
-function checkLease(info, what) {
-  for (const field of LEASE.required) assert.ok(field in info, `${what}: ${field}`);
-  for (const [field, value] of Object.entries(info)) {
-    const rule = LEASE.properties[field];
-    assert.ok(rule !== undefined, `${what}: unknown field ${field}`);
-    if (rule.enum) assert.ok(rule.enum.includes(value), `${what}: ${field}`);
-    if (rule.pattern) assert.match(value, new RegExp(rule.pattern, "u"), `${what}: ${field}`);
-  }
-  assert.ok(!Number.isNaN(Date.parse(info.expires_at)), what);
-  assert.equal(new Date(info.taken_at).toISOString(), info.taken_at, what);
-  if (info.kind === "review") {
-    assert.equal(Date.parse(info.hard_limit) - Date.parse(info.taken_at), 90 * 60_000, what);
-    assert.ok(Date.parse(info.expires_at) <= Date.parse(info.hard_limit), what);
-  } else assert.equal(info.hard_limit, null, what);
-}
-
 test("two agents race for one lease and exactly one wins, in each of 40 rounds", async () => {
   const base = channel();
   const agents = ["m5-worker-1", "m5-worker-2"];
@@ -166,13 +148,19 @@ test("a heartbeat renews only the leases of its caller, and writes nothing into 
   const base = channel();
   const mine = await take(mf, "m5-worker-1", work(1), { base });
   const theirs = await take(mf, "m5-worker-2", work(2), { base });
-  await sleep(30);
-  const beat = await heartbeat(mf, "m5-worker-1", { base });
-  assert.equal(beat.status, 200);
+  // Issue #219: wait until the broker clock is past the take (an awaited condition, not a fixed sleep),
+  // so that a renewal must move the expiry.
+  const beat = await waitFor(async () => {
+    const answer = await heartbeat(mf, "m5-worker-1", { base });
+    assert.equal(answer.status, 200);
+    return Date.parse(answer.body.now) > Date.parse(mine.body.taken_at) ? answer : null;
+  }, "the broker clock moves past the take");
   assert.deepEqual(
     beat.body.leases.map((item) => item.key),
     ["issue:1"],
   );
+  // The renewal counts from the broker clock of the heartbeat, not from the take.
+  assert.equal(Date.parse(beat.body.leases[0].expires_at), Date.parse(beat.body.now) + 15 * 60_000);
   assert.ok(Date.parse(beat.body.leases[0].expires_at) > Date.parse(mine.body.expires_at));
   const list = (await listLeases(mf, "m5-worker-1", { base })).body.leases;
   assert.equal(
@@ -268,70 +256,6 @@ test("module overlap gives a warning line to the two agents and is not a refusal
     (await listLeases(mf, "m5-worker-1", { base })).body.leases.map((item) => item.key),
     ["issue:1", "issue:2", "issue:3"],
   );
-});
-
-test("a lease expires by the alarm when the heartbeat stops, and a heartbeat keeps it live", async () => {
-  // The local test mode can make the times short. The clock is still the broker clock only.
-  const fast = await startBroker({ bindings: { COOR_TEST_LEASE_TTL_MS: "600", COOR_TEST_REVIEW_LIMIT_MS: "2200" } });
-  try {
-    const base = channel();
-    const reader = await openStream(fast, { base, subscribe: 0, agent: "m5-coordinator" });
-    const silentStarted = Date.now();
-    const silent = await take(fast, "m5-worker-1", work(1), { base });
-    const busy = await take(fast, "m5-worker-2", work(2), { base });
-    const reviewStarted = Date.now();
-    const lock = await take(fast, "review-1", { key: "review", kind: "review", pr: 4410 }, { base });
-    assert.deepEqual([silent.status, busy.status, lock.status], [201, 201, 201]);
-    const heartbeatsStarted = Date.now();
-    // Agent 1 stops. Agent 2 and the reviewer send heartbeats. No request touches the lease of agent 1.
-    const beats = setInterval(() => {
-      heartbeat(fast, "m5-worker-2", { base }).catch(() => {});
-      heartbeat(fast, "review-1", { base }).catch(() => {});
-    }, 100);
-    try {
-      const expiredKeys = () =>
-        reader
-          .messages()
-          .filter((m) => m.lease?.op === "expire")
-          .map((m) => m.lease.key);
-      await reader.until(() => expiredKeys().includes("issue:1"), "the expire message of issue:1");
-      const waited = Date.now() - silentStarted;
-      assert.ok(waited >= 550, `not before the limit (${waited} ms)`);
-      const message = reader.messages().find((m) => m.lease?.op === "expire");
-      assert.equal(message.from, "broker");
-      assert.equal(message.kind, "lease");
-      assert.equal(message.lease.holder, "m5-worker-1");
-      assert.equal(message.lease.lease_id, silent.body.lease_id);
-      assert.equal(message.body, "the lease issue:1 of m5-worker-1 expired");
-      checkLease(message.lease, "expire message");
-      // The key is free. The lease with heartbeats is live after two times the limit.
-      const taken = await take(fast, "m5-worker-3", work(1), { base });
-      assert.equal(taken.status, 201);
-      await sleep(1400 - Math.min(1400, Date.now() - heartbeatsStarted));
-      assert.equal(
-        (await take(fast, "m5-worker-3", work(2), { base })).status,
-        409,
-        "the lease with heartbeats is live",
-      );
-      assert.ok(!expiredKeys().includes("issue:2"));
-      // The review lock has heartbeats, but its hard limit ends it.
-      await reader.until(() => expiredKeys().includes("review"), "the expire message of the review lock");
-      assert.ok(Date.now() - reviewStarted >= 2100, "not before the hard limit");
-      assert.equal((await take(fast, "review-2", { key: "review", kind: "review", pr: 4411 }, { base })).status, 201);
-      assert.ok(!expiredKeys().includes("issue:2"));
-    } finally {
-      clearInterval(beats);
-    }
-    // The late heartbeat of agent 1 does not give its lease back.
-    assert.deepEqual((await heartbeat(fast, "m5-worker-1", { base })).body.leases, []);
-    assert.ok(
-      [403, 404].includes((await release(fast, "m5-worker-1", "issue:1", { base })).status),
-      "agent 1 holds nothing",
-    );
-    reader.close();
-  } finally {
-    await fast.dispose();
-  }
 });
 
 test("the test times need the local test mode: a broker without it keeps 15 minutes", async () => {

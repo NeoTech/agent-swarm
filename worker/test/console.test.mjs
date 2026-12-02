@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { Response } from "miniflare";
 import { BASE, openStream, replay, send, startBroker } from "./support/broker.mjs";
 import { issueToken, listTokens, newAdminSecret, revoke, tokenCall } from "./support/tokens.mjs";
+import { waitFor } from "./support/wait.mjs";
 
 const channel = BASE.replace("http:", "https:");
 const random = () => randomBytes(32).toString("hex");
@@ -238,15 +239,12 @@ test("the console sees agent connections and disconnects", async (t) => {
   assert.ok(live.metrics.gauges.open_streams > 0);
   assert.ok(live.activity.some((event) => event.agent === "visible-worker" && event.event === "connect"));
   stream.close();
-  // The close callback runs asynchronously in workerd. Bound the wait.
-  let offline;
-  for (let attempt = 0; attempt < 30; attempt++) {
+  // The close callback runs asynchronously in workerd. Wait for it with a deadline (issue #219).
+  const offline = await waitFor(async () => {
     const snapshot = await (await call("console?after=0", session.token)).json();
-    offline = snapshot.agents.find((entry) => entry.agent_id === "visible-worker");
-    if (offline && offline.streams === 0) break;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  assert.ok(offline);
+    const entry = snapshot.agents.find((item) => item.agent_id === "visible-worker");
+    return entry?.streams === 0 ? entry : null;
+  }, "visible-worker has no open stream");
   assert.equal(offline.streams, 0);
 });
 

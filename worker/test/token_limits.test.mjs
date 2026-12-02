@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listLeases, newNonce, next, openStream, release, replay, send, startBroker, take } from "./support/broker.mjs";
 import { issueToken, listTokens, revoke, startTokenBroker, tokenCall } from "./support/tokens.mjs";
+import { waitFor } from "./support/wait.mjs";
 
 let mf;
 let secret;
@@ -94,12 +95,8 @@ test("the open streams of a token: HTTP 429 above the limit, and a closed stream
   const third = await openStream(mf, { token: other.token, base, subscribe: 0 });
   assert.deepEqual(await refusedOpen(other.token), [429, "rate_limited"]);
   first.close();
-  let free = false;
-  for (let i = 0; i < 100 && !free; i++) {
-    free = (await refusedOpen(one.token)) === null;
-    if (!free) await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  assert.ok(free, "a closed stream frees a place");
+  // Issue #219: an awaited condition with a deadline, not a counted loop of sleeps.
+  await waitFor(async () => (await refusedOpen(one.token)) === null, "a closed stream frees a place");
   second.close();
   third.close();
   const none = await issueToken(mf, secret, "m5-worker-2", "reader", { limits: { streams: 0 } }, { base });
@@ -234,8 +231,18 @@ test("no token and no admin secret is in the storage of the object or in a log l
     await revoke(broker.mf, broker.secret, { token_id: worker.token_id }, { base });
     assert.equal((await send(broker.mf, { body: "x" }, { token: worker.token, base })).status, 401);
     await revoke(broker.mf, admin.token, { all: true }, { base });
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    await broker.mf.dispose();
+    // Issue #219: wait for the audit lines that the checks below need, not a fixed time, before the broker stops.
+    const issued = new RegExp(`"what":"token_issue","target":"token ${worker.token_id} \\(worker\\) for m5-worker-1"`);
+    const revoked = new RegExp(
+      `"who":"admin secret","what":"token_revoke","target":"token ${worker.token_id}: 1 revoked"`,
+    );
+    try {
+      // The last line is the kill switch (revoke all), so the secret check below sees each line.
+      const all = () => [issued, revoked, /"what":"kill_switch"/].every((line) => line.test(broker.console()));
+      await waitFor(all, "the audit lines");
+    } finally {
+      await broker.mf.dispose();
+    }
 
     const secrets = [broker.secret, admin.token, worker.token, admin.token.split(".")[2], worker.token.split(".")[2]];
     const files = await filesOf(persist);
@@ -243,14 +250,8 @@ test("no token and no admin secret is in the storage of the object or in a log l
     const stored = Buffer.concat(files);
     assert.ok(stored.includes(Buffer.from(worker.token_id)), "the storage has the token id");
     const lines = broker.console();
-    assert.match(
-      lines,
-      new RegExp(`"what":"token_issue","target":"token ${worker.token_id} \\(worker\\) for m5-worker-1"`),
-    );
-    assert.match(
-      lines,
-      new RegExp(`"who":"admin secret","what":"token_revoke","target":"token ${worker.token_id}: 1 revoked"`),
-    );
+    assert.match(lines, issued);
+    assert.match(lines, revoked);
     for (const value of secrets) {
       assert.ok(!stored.includes(Buffer.from(value)), "a secret is in the storage");
       assert.ok(!lines.includes(value), "a secret is in a log line");

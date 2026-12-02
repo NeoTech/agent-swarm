@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { BASE, auth, startBroker } from "./support/broker.mjs";
 import { browser } from "./helpers/web_console_browser.mjs";
+import { waitFor } from "./support/wait.mjs";
 import {
   DEFAULT_RELEASE_REPO,
   RELEASE_RETRY_MS,
@@ -193,12 +194,8 @@ test("a console snapshot reports the latest release and does not wait for the lo
   };
   const first = await broker();
   assert.ok(first.latest_release === first.version || first.latest_release === "0.1.2");
-  let latest = first.latest_release;
-  for (let i = 0; i < 50 && latest !== "0.1.2"; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    latest = (await broker()).latest_release;
-  }
-  assert.equal(latest, "0.1.2");
+  // Issue #219: an awaited condition with a deadline, not a counted loop of sleeps.
+  await waitFor(async () => (await broker()).latest_release === "0.1.2", "the latest release is 0.1.2");
   assert.equal(lookups.length, 1);
   assert.equal(lookups[0].path, "/repos/NeoTech/agent-swarm/releases/latest");
   assert.match(lookups[0].agent, /^coor-broker\//);

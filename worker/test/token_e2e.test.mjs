@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTokenBroker } from "./support/tokens.mjs";
 import { BIN, skip } from "./support/cli_bin.mjs";
+import { waitFor } from "./support/wait.mjs";
 
 const CHANNEL = "NeoTech/e2e-tokens";
 
@@ -141,11 +142,17 @@ test(
 
     // The reader monitors. It sees a message, then the admin revokes it.
     const monitor = start(agents["m5-scout-1"].folder, ["monitor", "--all"]);
-    for (let i = 0; i < 100 && monitor.stdout === ""; i++) {
-      assert.equal((await run(agents["m5-worker-2"].folder, ["send", `tick ${i}`])).code, 0);
-      await sleep(100);
-    }
-    assert.notEqual(monitor.stdout, "", `the monitor printed no message: ${monitor.stderr}`);
+    // Issue #219: an awaited condition with a deadline, not a counted loop of sleeps.
+    let ticks = 0;
+    await waitFor(
+      async () => {
+        if (monitor.stdout !== "") return true;
+        assert.equal((await run(agents["m5-worker-2"].folder, ["send", `tick ${++ticks}`])).code, 0);
+        return monitor.stdout !== "";
+      },
+      () => `the monitor printed no message: ${monitor.stderr}`,
+      { timeoutMs: 30_000, everyMs: 100 },
+    );
     const revoked = await run(admin, ["token", "revoke", "--agent", "m5-scout-1"]);
     assert.equal(revoked.code, 0, revoked.stderr);
     assert.deepEqual(JSON.parse(revoked.stdout), { revoked: [agents["m5-scout-1"].id] });

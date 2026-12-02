@@ -5,11 +5,14 @@ import { browser } from "./helpers/web_console_browser.mjs";
 import { Element } from "./support/fake_dom.mjs";
 
 const ROW = 20;
+// Issue #219: one fixed clock for the snapshots and the page. A separate Date.now() for each agent gave
+// last_seen values 1 ms apart on a slow runner, which changed the sort order and redrew the fleet.
+const NOW = Date.parse("2026-01-01T12:00:00Z");
 const agent = (id, tokens = []) => ({
   agent_id: id,
   role: "worker",
   owner: "ops",
-  last_seen: new Date(Date.now() - 120_000).toISOString(),
+  last_seen: new Date(NOW - 120_000).toISOString(),
   tokens,
 });
 
@@ -19,10 +22,10 @@ async function console149() {
     leases: [],
     messages: [],
     last_seq: 0,
-    broker_time: Date.now(),
+    broker_time: NOW,
   };
   const snapshot = async () => ({ ok: true, json: async () => structuredClone(data) });
-  const ui = await browser({ channels: ["example/repo"], snapshot, writable: true });
+  const ui = await browser({ channels: ["example/repo"], snapshot, writable: true, now: NOW });
   const win = ui.context.window;
   win.scrollBy = (x, y) => {
     win.scrollY += y;

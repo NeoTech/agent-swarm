@@ -95,10 +95,10 @@ export async function openStream(mf, { agent, token, base = BASE, subscribe } = 
     closeCode: () => closed,
     /** The message envelopes (frames without `op`). */
     messages: () => frames.filter((frame) => frame.op === undefined),
-    /** Wait until `check(frames)` is true. Fails after 5 s, so a lost frame cannot hang a test. */
-    until(check, what = "frames") {
+    /** Wait until `check(frames)` is true. Fails after `timeoutMs` (5 s), so a lost frame cannot hang a test. */
+    until(check, what = "frames", timeoutMs = 5000) {
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`timeout: ${what}; got ${frames.length} frames`)), 5000);
+        const timer = setTimeout(() => reject(new Error(`timeout: ${what}; got ${frames.length} frames`)), timeoutMs);
         const waiter = () => {
           if (!check(frames)) return;
           clearTimeout(timer);

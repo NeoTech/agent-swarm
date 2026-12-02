@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { checkRoundTrip } from "../scripts/probe.mjs";
 import { startBroker } from "./support/broker.mjs";
 import { BIN, skip } from "./support/cli_bin.mjs";
+import { waitFor } from "./support/wait.mjs";
 
 let mf;
 let url;
@@ -58,7 +59,6 @@ function coor(folder, args) {
 }
 
 const json = (run) => JSON.parse(run.stdout);
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("CLI and Worker: two agents race for one lease and exactly one wins", { skip }, async () => {
   const channel = "NeoTech/e2e-race";
@@ -122,7 +122,7 @@ test(
     monitor.stdout.on("data", (chunk) => (stdout += chunk));
     try {
       // Ten messages: seven takes and releases before the last three lines, two warnings, and the last release.
-      for (let i = 0; i < 200 && stdout.split("\n").length < 11; i++) await sleep(50);
+      await waitFor(() => stdout.split("\n").length >= 11, "ten monitor lines", { timeoutMs: 30_000 });
     } finally {
       monitor.kill();
     }
@@ -162,14 +162,35 @@ test(
       const busy = await home("m5-worker-2", channel, fastUrl);
       const waiting = await home("m5-worker-3", channel, fastUrl);
       assert.equal((await coor(silent, ["lease", "take", "1"])).code, 0);
-      assert.equal((await coor(busy, ["lease", "take", "2"])).code, 0);
-      // Agent 2 renews. Agent 1 sends nothing.
-      for (let i = 0; i < 6; i++) {
-        await sleep(400);
-        assert.equal((await coor(busy, ["lease", "renew", "2"])).code, 0, `renew ${i}`);
-      }
+      const taken = await coor(busy, ["lease", "take", "2"]);
+      assert.equal(taken.code, 0);
+      const firstExpiry = Date.parse(json(taken).expires_at);
+      // Agent 2 renews. Agent 1 sends nothing. Agent 3 tries the key of agent 1 until the broker clock
+      // frees it, and agent 2 renews until the broker clock is past the first expiry of its lease.
+      // No fixed sleep: between two renewals there are only two CLI runs (issue #219).
+      let renewals = 0;
+      let renewedPast = false;
+      let free = false;
+      await waitFor(
+        async () => {
+          const renewed = await coor(busy, ["lease", "renew", "2"]);
+          assert.equal(renewed.code, 0, `renew ${++renewals}: ${renewed.stderr}`);
+          if (Date.parse(json(renewed).now) > firstExpiry) {
+            assert.ok(
+              json(renewed).leases.some((lease) => lease.key === "issue:2"),
+              "live after its first expiry",
+            );
+            renewedPast = true;
+          }
+          const tried = await coor(waiting, ["lease", "take", "1"]);
+          assert.ok([0, 4].includes(tried.code), tried.stderr);
+          free ||= tried.code === 0;
+          return free && renewedPast;
+        },
+        "the key of the silent agent is free, and the renewed lease is live after its first expiry",
+        { timeoutMs: 30_000, everyMs: 0 },
+      );
       assert.equal((await coor(silent, ["lease", "renew", "1"])).code, 4, "the lease of the silent agent is gone");
-      assert.equal((await coor(waiting, ["lease", "take", "1"])).code, 0, "the key is free with no manual step");
       assert.equal((await coor(waiting, ["lease", "take", "2"])).code, 4, "the renewed lease is live");
     } finally {
       await fast.dispose();
