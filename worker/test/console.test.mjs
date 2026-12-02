@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { Response } from "miniflare";
 import { BASE, openStream, replay, send, startBroker } from "./support/broker.mjs";
 import { issueToken, listTokens, newAdminSecret, revoke, tokenCall } from "./support/tokens.mjs";
-import { waitFor } from "./support/wait.mjs";
+import { waitFor, waitForLog } from "./support/wait.mjs";
 
 const channel = BASE.replace("http:", "https:");
 const random = () => randomBytes(32).toString("hex");
@@ -356,7 +356,8 @@ test("an admin lists console sessions and revokes each session of one GitHub log
     assert.equal(ended.status, 401);
     assert.equal((await ended.json()).error.message, "session ended: revoked by admin secret: rotation test");
   }
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  const text = lines.join("");
+  // Wait for the audit line of the revocation, the last line that the steps above
+  // write, not a fixed time (issue #223).
+  const text = await waitForLog(() => lines.join(""), '"why":"rotation test"', "the revocation audit line");
   for (const value of [first.token, second.token, githubToken]) assert.ok(!text.includes(value), "no token in a log");
 });

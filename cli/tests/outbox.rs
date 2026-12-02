@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::run::coor;
+use common::run::{coor, hold_lock};
 use common::{write_credentials, Broker};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -178,18 +178,20 @@ fn another_process_cannot_flush_a_locked_outbox() {
                 .is_some_and(|extension| extension == "lock")
         })
         .unwrap();
-    let lock = std::fs::File::options()
-        .write(true)
-        .open(lock_path)
-        .unwrap();
-    lock.try_lock().unwrap();
+    // An explicit hold and release: a plain drop can leave the lock with a
+    // process that a different test starts at the same time (#223).
+    let lock = hold_lock(&lock_path);
     let flush = coor(&home, &["send", "--flush"]);
     assert_eq!(flush.code, Some(1));
     assert!(flush.stderr.contains("another command uses this outbox"));
     assert_eq!(broker.state.posts.lock().unwrap().len(), 3);
     assert_eq!(entries(&home).len(), 1);
-    drop(lock);
+    // The copy stands for a process of a different test that has not
+    // reached its exec yet.
+    let copy = lock.copy();
+    lock.release();
     let flushed = coor(&home, &["send", "--flush"]);
+    drop(copy);
     assert_eq!(flushed.code, Some(0), "{}", flushed.stderr);
     assert!(entries(&home).is_empty());
     std::fs::remove_dir_all(home).unwrap();
@@ -281,17 +283,19 @@ fn a_concurrent_send_waits_for_a_brief_outbox_lock() {
         .map(|entry| entry.unwrap().path())
         .find(|path| path.extension().is_some_and(|ext| ext == "lock"))
         .unwrap();
-    let lock = std::fs::File::options()
-        .write(true)
-        .open(lock_path)
-        .unwrap();
-    lock.try_lock().unwrap();
+    let lock = hold_lock(&lock_path);
     let child = common::run::coor_command(&home, &["send", "concurrent message"])
         .spawn()
         .unwrap();
+    // The result does not depend on this pause. A child that tries the lock
+    // in the pause waits for the release; a slower child finds the lock free.
+    // The release is explicit, so it ends the lock at once, also when a
+    // process of a different test has a copy of the descriptor (#223).
     std::thread::sleep(std::time::Duration::from_millis(200));
-    drop(lock);
+    let copy = lock.copy();
+    lock.release();
     let sent = common::run::finish(child);
+    drop(copy);
     assert_eq!(sent.code, Some(0), "{}", sent.stderr);
     assert_eq!(broker.state.log.lock().unwrap().len(), 2);
     assert!(entries(&home).is_empty());

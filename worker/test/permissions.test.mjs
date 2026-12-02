@@ -4,6 +4,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { heartbeat, listLeases, next, release, replay, send, take } from "./support/broker.mjs";
 import { issueToken, listTokens, revoke, startTokenBroker, tokenCall } from "./support/tokens.mjs";
+import { waitForLog } from "./support/wait.mjs";
 
 const ROLES = ["reader", "sender", "worker", "coordinator", "admin"];
 let broker;
@@ -189,16 +190,15 @@ test("row 6, forced release of the lease or the review lock of a different agent
     ["agent-coordinator", "agent-coordinator released review of m5-worker-1 (forced release: stale review)"],
     ["agent-admin", "agent-admin released review of m5-worker-1 (forced release)"],
   ]);
-  const lines = broker.console();
+  // The Worker writes its log lines asynchronously: wait for each with a deadline (issue #223).
   for (const [role, target, why] of [
     ["coordinator", "lease issue:7 of m5-worker-1", "stale issue:7"],
     ["admin", "lease review of m5-worker-1", ""],
   ]) {
     const who = `agent-${role} (token ${tokens[role].token_id})`;
-    assert.ok(
-      lines.includes(
-        `coor: audit {"who":"${who}","what":"forced_release","target":"${target}","why":"${why}","when":"`,
-      ),
+    await waitForLog(
+      broker.console,
+      `coor: audit {"who":"${who}","what":"forced_release","target":"${target}","why":"${why}","when":"`,
       `${role} audit line`,
     );
   }
@@ -245,20 +245,21 @@ test("row 7, the tokens and the kill switch: only an admin issues, lists and rev
       `${role} after the kill switch`,
     );
   // The audit lines: who, what, why and when.
+  // The Worker writes its log lines asynchronously: wait for each with a deadline (issue #223).
   const who = `agent-admin (token ${tokens.admin.token_id})`;
-  const lines = broker.console();
+  let lines = "";
   for (const [what, target, why] of [
     ["token_issue", `token ${issued.body.token_id} (worker) for new-agent`, "a new session"],
     ["token_revoke", `token ${issued.body.token_id}: 1 revoked`, "the session ended"],
     ["kill_switch", "each token of the channel: 5 revoked", "a token leaked"],
   ]) {
     const start = `coor: audit {"who":"${who}","what":"${what}","target":"${target}","why":"${why}","when":"`;
-    const at = lines.indexOf(start);
-    assert.ok(at >= 0, what);
-    assert.match(
-      lines.slice(at + start.length, at + start.length + 24),
-      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/,
-      `${what}: the time of the broker`,
+    // Wait for the full line with the time of the broker: a line can arrive in two chunks.
+    const escaped = start.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    lines = await waitForLog(
+      broker.console,
+      new RegExp(`${escaped}\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"`),
+      `${what} with the time of the broker`,
     );
   }
   for (const role of ROLES)

@@ -18,3 +18,19 @@ export async function waitFor(check, what, { timeoutMs = 15_000, everyMs = 20 } 
     await new Promise((resolve) => setTimeout(resolve, everyMs));
   }
 }
+
+/**
+ * Wait until the collected Worker output holds `expected` (a RegExp or a
+ * text), and return that output. workerd writes a log line asynchronously:
+ * the line can arrive after the answer of its request (issue #223). `read`
+ * gives the output collected so far. The timeout text names only `what`, so
+ * that no log content goes into the test report.
+ */
+export async function waitForLog(read, expected, what) {
+  const has = (text) => (typeof expected === "string" ? text.includes(expected) : expected.test(text));
+  const found = await waitFor(() => {
+    const text = read();
+    return has(text) ? { text } : null;
+  }, `the log line: ${what}`);
+  return found.text;
+}

@@ -13,7 +13,7 @@ use common::cloudflare_wire::{read_request, Recorded};
 #[cfg(unix)]
 use common::install::set_mode;
 use common::install::{fake_token, find_leak, temp_dir};
-use common::run::{coor_command, finish, Run};
+use common::run::{coor_command, finish, hold_lock, Run};
 use serde_json::{json, Value};
 
 const ACCOUNT: &str = "00000000000000000000000000000001";
@@ -349,10 +349,22 @@ fn admin_refuses_credentials_with_loose_permissions() {
 #[test]
 fn admin_refuses_a_concurrent_credential_change() {
     let mock = Mock::new(true);
-    let lock = std::fs::File::create(mock.home.join("cloudflare.lock")).unwrap();
-    lock.try_lock().unwrap();
-    mock.run(&["init"], 1);
+    // An explicit hold and release: a plain drop can leave the lock with a
+    // process that a different test starts at the same time (#223).
+    let lock = hold_lock(&mock.home.join("cloudflare.lock"));
+    let refused = mock.run(&["init"], 1);
+    assert!(
+        refused
+            .stderr
+            .contains("cannot lock the Cloudflare credentials"),
+        "{}",
+        refused.stderr
+    );
     assert!(mock.state.lock().unwrap().lines.is_empty());
-    drop(lock);
+    // The copy stands for a process of a different test that has not
+    // reached its exec yet. A plain drop failed here on the runner.
+    let copy = lock.copy();
+    lock.release();
     mock.run(&["init"], 0);
+    drop(copy);
 }

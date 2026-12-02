@@ -7,6 +7,7 @@ import { Response } from "miniflare";
 
 import { BASE, send, startBroker } from "./support/broker.mjs";
 import { issueToken, listTokens, newAdminSecret } from "./support/tokens.mjs";
+import { waitForLog } from "./support/wait.mjs";
 
 const channel = BASE.replace("http:", "https:");
 const client = "testclient";
@@ -108,8 +109,13 @@ for (const prefix of ["gho_", "ghu_"]) {
     assert.equal((await message.json()).from, "gh-123.worker-one");
     const list = await listTokens(mf, secret);
     assert.ok(!JSON.stringify(list.body).includes(issued.token));
-    assert.match(lines.join(""), /"who":"github:ExampleUser","what":"token_login".*"why":"push"/);
-    assert.ok(![githubToken, appSecret, secret, issued.token].some((value) => lines.join("").includes(value)));
+    // The Worker writes its log line asynchronously: wait for it with a deadline (issue #223).
+    const logged = await waitForLog(
+      () => lines.join(""),
+      /"who":"github:ExampleUser","what":"token_login"[^\n]*"why":"push"/,
+      "the token_login audit line",
+    );
+    assert.ok(![githubToken, appSecret, secret, issued.token].some((value) => logged.includes(value)));
 
     push = false;
     // A public reader has pull=true even without collaborator access.
