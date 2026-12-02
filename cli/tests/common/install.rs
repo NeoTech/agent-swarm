@@ -26,13 +26,11 @@ pub fn fake_token() -> String {
 }
 
 pub fn temp_dir(kind: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "coor-install-{kind}-{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    // A random part: a process id comes again, and a folder of an earlier
+    // run can stay with files that `remove_dir_all` cannot remove (#196).
+    let dir = std::env::temp_dir().join(format!("coor-install-{kind}-{}", super::unique()));
+    // `create_dir`, not `create_dir_all`: the folder must be new.
+    std::fs::create_dir(&dir).unwrap();
     set_mode(&dir, 0o700);
     dir
 }
