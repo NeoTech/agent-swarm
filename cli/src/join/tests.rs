@@ -139,7 +139,7 @@ pub(super) fn temp() -> PathBuf {
 }
 
 // Each child has its own current folder. Parallel tests never change process state.
-fn isolated_project(test: &str) -> bool {
+pub(super) fn isolated_project(test: &str) -> bool {
     if std::env::var_os("COOR_JOIN_TEST_PROJECT").is_some() {
         return true;
     }
@@ -181,8 +181,10 @@ fn onboarding_writes_assigned_identity_and_project_skill_then_checks() {
             "--role",
             "worker",
         ]),
-        "https://broker.example".into(),
-        channel("example/repo").unwrap(),
+        (
+            "https://broker.example".into(),
+            channel("example/repo").unwrap(),
+        ),
         &env,
         &mut Vec::new(),
         |settings, alias, role, _, _| {
@@ -216,6 +218,7 @@ fn onboarding_writes_assigned_identity_and_project_skill_then_checks() {
             assert!(!home.join(skill::DEFAULT_FOLDER).exists());
             Ok(())
         },
+        |_| None,
     )
     .unwrap();
     assert_eq!(
@@ -288,8 +291,7 @@ fn join_writes_the_token_id_over_a_different_agent_id() {
     let mut diag = Vec::new();
     let result = onboard(
         options(&[repo]),
-        worker.into(),
-        channel(repo).unwrap(),
+        (worker.into(), channel(repo).unwrap()),
         &env,
         &mut diag,
         |_, _, _, _, _| {
@@ -300,6 +302,7 @@ fn join_writes_the_token_id_over_a_different_agent_id() {
             })
         },
         |_, _, _| Ok(()),
+        |_| Some("gh-7.worker-short".into()),
     );
     assert!(result.unwrap().contains("as gh-7.worker-short"));
     let text = config::read(&home).unwrap().unwrap();
@@ -336,30 +339,38 @@ fn conflicts_precede_sign_in_and_failures_do_not_report_success() {
     .unwrap();
     let result = onboard(
         options(&["example/repo"]),
-        "https://broker.example".into(),
-        channel("example/repo").unwrap(),
+        (
+            "https://broker.example".into(),
+            channel("example/repo").unwrap(),
+        ),
         &env,
         &mut Vec::new(),
         |_, _, _, _, _| panic!("conflict must precede sign-in"),
         |_, _, _| panic!("no check after conflict"),
+        |_| None,
     );
     assert!(result.unwrap_err().to_string().contains("--force"));
     let old = config::read(&home).unwrap();
     let result = onboard(
         options(&["example/repo", "--force"]),
-        "https://broker.example".into(),
-        channel("example/repo").unwrap(),
+        (
+            "https://broker.example".into(),
+            channel("example/repo").unwrap(),
+        ),
         &env,
         &mut Vec::new(),
         |_, _, _, _, _| Err(CoorError::Transport("authorization denied".into())),
         |_, _, _| panic!("no check after denied sign-in"),
+        |_| None,
     );
     assert!(result.is_err());
     assert_eq!(config::read(&home).unwrap(), old);
     let result = onboard(
         options(&["example/repo", "--force"]),
-        "https://broker.example".into(),
-        channel("example/repo").unwrap(),
+        (
+            "https://broker.example".into(),
+            channel("example/repo").unwrap(),
+        ),
         &env,
         &mut Vec::new(),
         |_, _, _, _, _| {
@@ -373,6 +384,7 @@ fn conflicts_precede_sign_in_and_failures_do_not_report_success() {
             })
         },
         |_, _, _| Err(CoorError::Transport("doctor failed".into())),
+        |_| None,
     );
     assert!(result.unwrap_err().to_string().contains("doctor failed"));
     std::fs::remove_dir_all(user).unwrap();
