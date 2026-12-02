@@ -2,11 +2,11 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setTimeout } from "node:timers/promises";
 
 import { presence as snapshot } from "../dist/presence.js";
-import { BASE, openStream } from "./support/broker.mjs";
+import { BASE, heartbeat, openStream } from "./support/broker.mjs";
 import { issueToken, revoke, startTokenBroker } from "./support/tokens.mjs";
+import { waitFor } from "./support/wait.mjs";
 
 const OTHER = "http://localhost/v1/channels/example/other";
 
@@ -82,13 +82,20 @@ test("presence counts open streams by agent and follows heartbeats, closes and r
     assert.equal(row.stale, false);
   }
   const readerBefore = before.find((row) => row.role === "reader");
-  await setTimeout(20);
+  // Issue #219: wait until the broker clock is past the connection (the HTTP heartbeat of a different
+  // agent with no stream moves no presence row), so the stream heartbeat must give a later Last seen.
+  const clock = await issueToken(mf, secret, "clock-probe", "worker");
+  await waitFor(async () => {
+    const beat = await heartbeat(mf, undefined, { token: clock.token });
+    assert.equal(beat.status, 200, JSON.stringify(beat.body));
+    return Date.parse(beat.body.now) > Date.parse(readerBefore.connected_at);
+  }, "the broker clock moves past the connection");
   first.ws.send(JSON.stringify({ op: "heartbeat" }));
   await first.until((frames) => frames.some((frame) => frame.op === "heartbeat"), "the heartbeat answer");
-  const heartbeat = first.frames.find((frame) => frame.op === "heartbeat");
+  const reply = first.frames.find((frame) => frame.op === "heartbeat");
   const readerAfter = (await streams(mf, reader.token)).find((row) => row.role === "reader");
   assert.equal(readerAfter.connected_at, readerBefore.connected_at);
-  assert.equal(readerAfter.last_seen, heartbeat.now);
+  assert.equal(readerAfter.last_seen, reply.now);
   assert.ok(Date.parse(readerAfter.last_seen) > Date.parse(readerBefore.connected_at));
 
   second.close();

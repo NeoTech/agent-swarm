@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTokenBroker } from "./support/tokens.mjs";
 import { BIN, skip } from "./support/cli_bin.mjs";
+import { waitFor } from "./support/wait.mjs";
 
 const CHANNEL = "NeoTech/e2e-tokens";
 
@@ -134,18 +135,24 @@ test(
     assert.equal(forced.code, 0, forced.stderr);
     assert.deepEqual([JSON.parse(forced.stdout).op, JSON.parse(forced.stdout).holder], ["release", "m5-worker-1"]);
     assert.deepEqual(JSON.parse((await run(worker, ["lease", "list"])).stdout).leases, []);
-    assert.match(
-      broker.console(),
-      /"what":"forced_release","target":"lease issue:7 of m5-worker-1","why":"the session of m5-worker-1 ended"/,
-    );
+    // The Worker writes its log line asynchronously: wait for it with a deadline (issue #219).
+    const audit =
+      /"what":"forced_release","target":"lease issue:7 of m5-worker-1","why":"the session of m5-worker-1 ended"/;
+    await waitFor(() => audit.test(broker.console()), "the forced_release log line");
 
     // The reader monitors. It sees a message, then the admin revokes it.
     const monitor = start(agents["m5-scout-1"].folder, ["monitor", "--all"]);
-    for (let i = 0; i < 100 && monitor.stdout === ""; i++) {
-      assert.equal((await run(agents["m5-worker-2"].folder, ["send", `tick ${i}`])).code, 0);
-      await sleep(100);
-    }
-    assert.notEqual(monitor.stdout, "", `the monitor printed no message: ${monitor.stderr}`);
+    // Issue #219: an awaited condition with a deadline, not a counted loop of sleeps.
+    let ticks = 0;
+    await waitFor(
+      async () => {
+        if (monitor.stdout !== "") return true;
+        assert.equal((await run(agents["m5-worker-2"].folder, ["send", `tick ${++ticks}`])).code, 0);
+        return monitor.stdout !== "";
+      },
+      () => `the monitor printed no message: ${monitor.stderr}`,
+      { timeoutMs: 30_000, everyMs: 100 },
+    );
     const revoked = await run(admin, ["token", "revoke", "--agent", "m5-scout-1"]);
     assert.equal(revoked.code, 0, revoked.stderr);
     assert.deepEqual(JSON.parse(revoked.stdout), { revoked: [agents["m5-scout-1"].id] });

@@ -16,6 +16,7 @@ export async function browser({
   notification,
   health,
   location,
+  now,
 } = {}) {
   if (saved) storage.set("coor.console.channel", saved);
   if (savedView !== undefined)
@@ -103,12 +104,30 @@ export async function browser({
     confirm: () => true,
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     ...(location ? { location } : {}),
+    // Issue #219: a test clock. With `now` (a time, or a function of the test), the page reads the test time, so its relative times do not depend on the runner speed.
+    ...(now === undefined ? {} : { Date: fixedDate(now) }),
   };
   const html = webConsolePage(writable);
   runInNewContext(html.match(/<script>([\s\S]*)<\/script>/)[1], context);
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   await settle();
   return { el, root, requests, intervals, timeouts, stored, storage, settle, html, context };
+}
+
+/**
+ * A Date whose clock is `now`: a fixed time (ms), or a function that gives the time, so that a test
+ * can move the clock explicitly. A date with an explicit value is a normal Date.
+ */
+function fixedDate(now) {
+  const read = typeof now === "function" ? now : () => now;
+  return class extends Date {
+    constructor(...value) {
+      super(...(value.length === 0 ? [read()] : value));
+    }
+    static now() {
+      return read();
+    }
+  };
 }
 
 export function descendants(element, tag) {
