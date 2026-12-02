@@ -101,11 +101,23 @@ fn the_github_and_cloudflare_paths_refuse_a_token_in_the_url() {
 fn each_outgoing_url_comes_from_the_checked_builder() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut found = Vec::new();
-    scan(&root, &root, &mut found);
+    let mut used = vec![false; ALLOWED.len()];
+    scan(&root, &root, &mut found, &mut used);
     assert!(
         found.is_empty(),
         "an outgoing URL that does not come from url_check::checked_url:\n{}",
         found.join("\n")
+    );
+    // An entry that excuses no line is stale: it could hide a later line (#251).
+    let stale: Vec<_> = ALLOWED
+        .iter()
+        .zip(&used)
+        .filter(|(_, used)| !**used)
+        .map(|(entry, _)| entry)
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "ALLOWED entries that match no line: {stale:?}"
     );
 }
 
@@ -114,7 +126,6 @@ const ALLOWED: &[(&str, &str)] = &[
     // The parse of an address and its error texts (input, not a request).
     ("endpoint.rs", "let url = url.trim();"),
     ("endpoint.rs", "https://host[:port]"),
-    ("endpoint.rs", "the scheme must be https"),
     // Bases: each request URL from them is made by `checked_url` (login, cf_api).
     ("login.rs", "const GITHUB: &str = \"https://github.com\";"),
     ("install/cf_api.rs", "pub const DEFAULT_API_URL"),
@@ -136,7 +147,7 @@ const BUILDERS: &[&str] = &[
     "broker_url(",
 ];
 
-fn scan(root: &std::path::Path, dir: &std::path::Path, found: &mut Vec<String>) {
+fn scan(root: &std::path::Path, dir: &std::path::Path, found: &mut Vec<String>, used: &mut [bool]) {
     let mut entries: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -146,7 +157,7 @@ fn scan(root: &std::path::Path, dir: &std::path::Path, found: &mut Vec<String>) 
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         if path.is_dir() {
             if name != "tests" {
-                scan(root, &path, found);
+                scan(root, &path, found, used);
             }
             continue;
         }
@@ -165,32 +176,68 @@ fn scan(root: &std::path::Path, dir: &std::path::Path, found: &mut Vec<String>) 
             .collect();
         for (at, line) in lines.iter().enumerate() {
             if let Some(problem) = check_line(&lines, at) {
-                if !ALLOWED
+                let allowed = ALLOWED
                     .iter()
-                    .any(|(f, part)| *f == file && line.contains(part))
-                {
-                    found.push(format!("{file}:{}: {problem}: {}", at + 1, line.trim()));
+                    .position(|(f, part)| *f == file && line.contains(part));
+                match allowed {
+                    Some(index) => used[index] = true,
+                    None => found.push(format!("{file}:{}: {problem}: {}", at + 1, line.trim())),
                 }
             }
         }
     }
 }
 
-/// The problem of one source line, if it has one. `lines[at - 2..=at]` is
-/// the statement window: a builder call may open on an earlier line.
-/// The code of a line without its `//` comment. A `//` after `:` (a URL scheme) is no comment.
+/// The code of a line without its `//` comment. A `//` in a string literal
+/// is no comment (#251), and a `//` after `:` (a URL scheme on a line of a
+/// string that opened on an earlier line) is no comment either. A raw string
+/// (`r"..."`, `r#"..."#`) ends only at its own closing mark; with no closing
+/// mark on the line, the rest of the line is kept as code (the safe side).
 fn strip_comment(line: &str) -> &str {
-    let mut from = 0;
-    while let Some(found) = line[from..].find("//") {
-        let at = from + found;
-        if !line[..at].ends_with(':') {
-            return line[..at].trim_end();
+    let bytes = line.as_bytes();
+    let (mut at, mut in_string) = (0, false);
+    while at < bytes.len() {
+        match bytes[at] {
+            b'r' if !in_string
+                && (at == 0
+                    || !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_')) =>
+            {
+                let hashes = bytes[at + 1..].iter().take_while(|b| **b == b'#').count();
+                if bytes.get(at + 1 + hashes) == Some(&b'"') {
+                    let close = format!("\"{}", "#".repeat(hashes));
+                    let body = at + 2 + hashes;
+                    match line[body..].find(&close) {
+                        Some(end) => at = body + end + close.len() - 1,
+                        None => return line,
+                    }
+                }
+            }
+            b'\\' if in_string => at += 1,
+            b'"' => in_string = !in_string,
+            // A char literal `'"'` or `'\"'` opens no string.
+            b'\'' if !in_string && bytes.get(at + 2) == Some(&b'\'') => at += 2,
+            b'\''
+                if !in_string
+                    && bytes.get(at + 1) == Some(&b'\\')
+                    && bytes.get(at + 3) == Some(&b'\'') =>
+            {
+                at += 3
+            }
+            b'/' if !in_string
+                && bytes.get(at + 1) == Some(&b'/')
+                && !line[..at].ends_with(':') =>
+            {
+                return line[..at].trim_end();
+            }
+            _ => {}
         }
-        from = at + 2;
+        at += 1;
     }
     line
 }
 
+/// The problem of one source line, if it has one. `lines[at - 2..=at]` is
+/// the statement window: a builder call may open on an earlier line.
 fn check_line(lines: &[&str], at: usize) -> Option<&'static str> {
     let code = strip_comment(lines[at]).trim();
     if code.is_empty() {
@@ -266,6 +313,28 @@ fn a_builder_name_in_a_comment_is_no_builder() {
     let line = format!("let a = 1;//{name}");
     assert_eq!(strip_comment(&line), "let a = 1;");
     assert_eq!(strip_comment("get(\"https://x\")"), "get(\"https://x\")");
+}
+
+/// A `//` in a string literal is no comment: the text after it stays code
+/// and is checked (#251).
+#[test]
+fn a_double_slash_in_a_string_is_no_comment() {
+    let line = "let a = \"x//y\"; agent.post(format!(\"{base}/{a}\"))";
+    assert_eq!(strip_comment(line), line);
+    assert!(check_line(&[line], 0).is_some(), "{line}");
+    assert_eq!(strip_comment("f(\"a\\\"//b\") // c"), "f(\"a\\\"//b\")");
+    assert_eq!(strip_comment("let q = '\"'; // c"), "let q = '\"';");
+    assert_eq!(strip_comment("let q = '\\\"'; // c"), "let q = '\\\"';");
+    assert_eq!(strip_comment("x(\"//\"); //checked_url("), "x(\"//\");");
+    // A raw string with a quote inside does not end at that quote.
+    let raw = "let a = r#\"q\"//\"#; agent.post(format!(\"{b}\"))";
+    assert_eq!(strip_comment(raw), raw);
+    assert!(check_line(&[raw], 0).is_some(), "{raw}");
+    assert_eq!(
+        strip_comment("let a = r\"C:\\\"; // c"),
+        "let a = r\"C:\\\";"
+    );
+    assert_eq!(strip_comment("for x in y { // c"), "for x in y {");
 }
 
 /// A token in the query of a route is refused also on the paths that

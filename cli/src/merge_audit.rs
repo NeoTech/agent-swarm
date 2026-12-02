@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use crate::args::{no_value, settings_option, unknown, Word, Words};
+use crate::channel::Channel;
 use crate::error::{one_line, CoorError};
 use crate::pick_issue::parse_time;
 use crate::settings::Overrides;
@@ -38,7 +39,8 @@ pub const GH_LIMIT: usize = 1000;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AuditArgs {
     pub overrides: Overrides,
-    pub repo: Option<String>,
+    /// The `--repo` value, checked by `Channel::option` (#251).
+    pub repo: Option<Channel>,
     pub base: String,
     pub since_secs: i64,
     pub post: bool,
@@ -96,11 +98,7 @@ pub fn parse(args: &[String]) -> Result<AuditArgs, CoorError> {
                 parsed.post = true;
             }
             "repo" => {
-                let repo = words.value(&name, inline)?;
-                if !is_repo(&repo) {
-                    return Err(CoorError::Usage("--repo needs <owner>/<repo>".into()));
-                }
-                parsed.repo = Some(repo);
+                parsed.repo = Some(Channel::option(&name, &words.value(&name, inline)?)?);
             }
             "base" => {
                 let base = words.value(&name, inline)?;
@@ -123,19 +121,6 @@ pub fn parse(args: &[String]) -> Result<AuditArgs, CoorError> {
         }
     }
     Ok(parsed)
-}
-
-fn is_repo(text: &str) -> bool {
-    let mut parts = text.split('/');
-    let ok = |part: Option<&str>| {
-        part.is_some_and(|p| {
-            !p.is_empty()
-                && p.len() <= 100
-                && p.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
-        })
-    };
-    ok(parts.next()) && ok(parts.next()) && parts.next().is_none()
 }
 
 fn is_branch(text: &str) -> bool {

@@ -51,19 +51,13 @@ its own login. The bridge never reads a GitHub token.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeArgs {
     pub overrides: Overrides,
-    pub repo: Option<String>,
+    /// The `--repo` value, checked by `Channel::option` (#237, #251).
+    pub repo: Option<Channel>,
     pub once: bool,
     pub dry_run: bool,
     pub interval: u64,
     pub skip: Vec<String>,
     pub help: bool,
-}
-
-/// True for a valid `<owner>/<repo>` that holds no token (`Channel::parse`, the
-/// rule of the channel name; NeoTech/agent-swarm#237). The value goes to the
-/// `gh` argv and to the output, so a token-shaped value is refused.
-fn is_repo(text: &str) -> bool {
-    Channel::parse(text).is_ok()
 }
 
 /// Parse the words after `coor bridge`.
@@ -99,11 +93,9 @@ pub fn parse(args: &[String]) -> Result<BridgeArgs, CoorError> {
                 }) = true;
             }
             "repo" => {
-                let repo = words.value(&name, inline)?;
-                if !is_repo(&repo) || parsed.repo.is_some() {
-                    return Err(CoorError::Usage(
-                        "give --repo <owner>/<repo> one time".into(),
-                    ));
+                let repo = Channel::option(&name, &words.value(&name, inline)?)?;
+                if parsed.repo.is_some() {
+                    return Err(CoorError::Usage("give --repo one time".into()));
                 }
                 parsed.repo = Some(repo);
             }
@@ -272,8 +264,10 @@ pub fn run(
     let token = credentials::load_channel(&settings.home, &settings.channel)?;
     let repo = parsed
         .repo
-        .clone()
-        .unwrap_or_else(|| settings.channel.as_str().to_string());
+        .as_ref()
+        .unwrap_or(&settings.channel)
+        .as_str()
+        .to_string();
     let rules = PickRules::builtin()?.claims;
     let program = env(ENV_GH)
         .filter(|p| !p.trim().is_empty())

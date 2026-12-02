@@ -247,6 +247,10 @@ The console itself never sends its token in a message, a URL or a log line:
   route, the login, the stream, the `coor join` discovery, the GitHub and
   Cloudflare calls), so no path skips the check (#247). A percent escape is exactly
   two hex digits, as on the broker: `%+c` stays text (#244).
+- Each command line value of the form `<owner/repo>` (`--channel`, `--repo`,
+  `--confirm`, the repository of `coor join`) passes the channel name rule
+  before the CLI reads a setting or sends a request. A value with a token
+  form is a usage error that does not repeat the value (#251).
 - Each error text from the broker is scrubbed of the caller's token.
 - A search text with a token form is not saved in `console.toml`.
 

@@ -64,7 +64,7 @@ fn the_options() {
     .unwrap();
     assert_eq!(
         (
-            parsed.repo.as_deref(),
+            parsed.repo.as_ref().map(Channel::as_str),
             parsed.once,
             parsed.dry_run,
             parsed.interval
