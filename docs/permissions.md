@@ -134,7 +134,7 @@ is in [decision record for #202](decisions/202-github-bridge.md).
 | --- | --- |
 | Take, renew or release an `issue:<N>` lease for a `github:<login>` holder (the bridge route) | yes |
 | List the leases (row 1, the lease list only) | yes |
-| Read its own role (`GET .../identity`) | yes |
+| Read its own role (`GET .../identity`) or revoke its own token (`POST .../identity/revoke`) | yes |
 | Each other operation: send, replay, stream, presence, its own lease, `coor next`, the review lock, queues, forced release, audit, metrics, tokens | no (HTTP 403, `forbidden`) |
 
 - Only the role `bridge` can use the bridge route. Each other role gets
@@ -165,7 +165,7 @@ the role `ci-reporter`. The wire rules are in `docs/protocol.md`, section
 | Operation | `ci-reporter` |
 | --- | --- |
 | Report the result of a base: `main_result` on the queue route (row 16) | yes |
-| Read its own role (`GET .../identity`) | yes |
+| Read its own role (`GET .../identity`) or revoke its own token (`POST .../identity/revoke`) | yes |
 | Each other operation: replay, stream, send, presence, leases, `coor next`, the queue list and entries, the merge hold, the clear of a red-main hold, audit, metrics, tokens | no (HTTP 403, `forbidden`) |
 
 - A red result holds the merges of its base. A later green result of a
@@ -249,6 +249,10 @@ Other tests of the same rules:
   with the broker admin secret or an `admin` token for that channel.
 - Each role, also `channel-admin`, can read its own role on the identity
   route (`docs/protocol.md`, section 1). `coor doctor` uses this route.
+- Each token, of each role, can revoke itself and no other token
+  (`POST .../identity/revoke`, `docs/protocol.md`, section 13). The CLI uses
+  it for a new token that it cannot store (#254). The broker admin secret
+  and the web console logins cannot use it.
 - To add a team, issue its administrator a `channel-admin` token in the
   team's channel. See [Add a team](admin-guide.md#add-a-team).
 - The broker admin controls the Worker and its storage. The broker host

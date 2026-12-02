@@ -36,6 +36,8 @@ const ACTIONS: Record<string, Action> = {
   "/send": "send",
   "/replay": "read",
   "/identity": "identify",
+  // Each token can end itself: the CLI revokes a new token that it cannot store (#254).
+  "/identity/revoke": "identify",
   "/presence": "presence",
   "/stream": "stream",
   "/lease/take": "lease",
@@ -246,6 +248,36 @@ export class Gate {
       closeAll: false,
       ...(lines.length === 0 ? {} : { auditLine: lines.join("\n") }),
     };
+  }
+
+  /**
+   * Revoke the token of the caller and no other token (#254). A credential
+   * that is not a token (the admin secret, a dev identity) gets 400. The
+   * channel object runs this in one storage transaction with its audit entry.
+   */
+  revokeOwn(command: unknown, caller: Caller, now: number): DeskResult {
+    const done = (response: Response, closeTokens: string[] = []): DeskResult => ({
+      response,
+      closeTokens,
+      closeAll: false,
+    });
+    if (caller.token === null) return done(errorResponse(400, "bad_request", "only a token can revoke itself"));
+    const channel =
+      isRecord(command) && typeof command["channel"] === "string" ? parseChannelName(command["channel"]) : null;
+    if (channel === null || !channel.ok) {
+      console.error("coor: the Worker sent a bad token command");
+      return done(errorResponse(500, "internal", "the broker could not complete the request"));
+    }
+    const ids = this.tokens.revoke({ token_id: caller.token }, caller.actor, now) ?? [];
+    const auditLine = this.audit.record(
+      caller.actor,
+      "token_revoke",
+      `token ${caller.token}: ${ids.length} revoked`,
+      "revoked by its holder",
+      now,
+      { channel: channel.key, token_ids: ids },
+    );
+    return { ...done(Response.json({ revoked: ids }), ids), auditLine };
   }
 
   /** Serve one token route. The Worker validated the input; the object checks its form again. */

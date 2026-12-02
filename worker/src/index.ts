@@ -253,6 +253,16 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
       { headers: { "Cache-Control": "no-store" } },
     );
   }
+  if (resource === "identity" && parts.length === 4 && parts[3] === "revoke") {
+    // The caller ends its own token (#254). The body is empty or the empty JSON object.
+    if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "this route needs POST");
+    if (url.search !== "") return errorResponse(400, "bad_request", "the identity revoke route takes no query");
+    const text = await readJsonText(request, 1024, true);
+    if (!text.ok) return refusalResponse(text.refusal);
+    if (!["", "{}"].includes(text.value.trim()))
+      return errorResponse(400, "bad_request", "the identity revoke route takes no field");
+    return command(stub, "/identity/revoke", credential, { channel: channel.key });
+  }
   if ((resource === "identity" || resource === "presence" || resource === "audit") && parts.length === 3) {
     if (request.method !== "GET")
       return errorResponse(405, "method_not_allowed", "this route does not take this method");

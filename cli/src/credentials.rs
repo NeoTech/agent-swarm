@@ -41,6 +41,17 @@ impl Token {
     pub fn scrub(&self, text: &str) -> String {
         text.replace(&self.0, "<token>")
     }
+
+    /// The token id of a broker token (`coor1.<token id>.<secret>`). It is
+    /// not a secret (docs/protocol.md, section 13).
+    pub(crate) fn id(&self) -> Option<&str> {
+        let (id, _) = self.0.strip_prefix("coor1.")?.split_once('.')?;
+        (id.len() == 16
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+        .then_some(id)
+    }
 }
 
 impl fmt::Debug for Token {
@@ -215,7 +226,10 @@ fn store_scoped(
             "updated credentials file is too large".into(),
         ));
     }
-    replace_private(&path, &text)
+    replace_private(&path, &text)?;
+    // The file holds the token: a later error must not revoke it (#254).
+    crate::issued::stored(token);
+    Ok(())
 }
 
 fn invalid(path: &Path, key: &str) -> CoorError {
