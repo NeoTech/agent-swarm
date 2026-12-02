@@ -25,10 +25,13 @@ Each role that can send can set `human`, also `sender`. A status script with
 a `sender` token could ring the bell of each viewer. The bell must count
 only marks that a client cannot forge:
 
-- The broker sets `operator` from the console session row. A client that
-  sends `operator` gets HTTP 400 (unknown field).
-- A token cannot use the `web-console` prefix: the broker refuses such an
-  agent name when it issues a token and when it admits a request.
+- The broker sets `operator` from the console session row. `operator` is a
+  broker field (`BROKER_FIELDS` in `worker/src/validate.ts`), so a client
+  that sends `operator` gets HTTP 400. The reason is not "unknown field".
+- An agent name that starts with `web-console.` or `web-console-` is
+  reserved. The broker refuses it when it issues a token
+  (`worker/src/token_rules.ts`) and refuses a request with a token of that
+  name (HTTP 403, `worker/src/gate.ts`).
 - `notify` has the role limit of #228.
 
 Each console message has one of the first two marks, so a person message

@@ -1465,9 +1465,13 @@ or permissions. Profile changes use `profile_set` audit records.
 A person message has `kind: "msg"` and comes from a console sender, or has
 `notify: true` (below). A console sender is a web console login (sender ID
 `web-console-<user>`, or the legacy form `web-console:<user>`) or a GitHub
-console session (the broker sets the `operator` mark). A client cannot set
-`operator`, and a token cannot use the `web-console` prefix. Lease and event
-messages never count as person messages.
+console session (the broker sets the `operator` mark). `operator` is a
+broker field: a client that sends it gets HTTP 400 (`BROKER_FIELDS` in
+`worker/src/validate.ts`). An agent name that starts with `web-console.` or
+`web-console-` is reserved: the broker refuses it when it issues a token
+(`worker/src/token_rules.ts`) and refuses a request with a token of that
+name (HTTP 403, `worker/src/gate.ts`). Lease and event messages never count
+as person messages.
 
 The broker sets `human: true` for console text messages. Each role that can
 send can also set this boolean on a text message. The broker accepts and
@@ -1568,6 +1572,9 @@ message body is `github:<login> released issue:<N> (<reason>)`.
 - The console snapshot lists each `github:` holder of a live lease as an
   agent with the role `github-only`, `github_only: true` and
   `token_state: "none"`.
+- `coor bridge github --repo` takes only a valid channel name (`Channel::parse`
+  in the CLI): a value of the token form is a usage error (exit 2) that does
+  not repeat the value, so it never reaches the `gh` arguments or the output.
 - `coor bridge github` checks each value with the rules of the broker before
   it sends it. A head branch that the broker does not take is left out: the
   lease links the pull request only, and the pass prints a `note:` line. A
