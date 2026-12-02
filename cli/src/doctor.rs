@@ -100,7 +100,7 @@ pub fn run(
         if config != token_agent {
             writeln!(
                 diag,
-                "coor doctor: the agent_id in the settings is {config}, but the token belongs to agent {token_agent}; the broker uses {token_agent}. Use one token for each running process"
+                "coor doctor: the agent_id in the settings is {config}, but the token belongs to agent {token_agent}; the broker uses {token_agent}. Use the id of the token: set agent_id = \"{token_agent}\" in config.toml (or run coor join again) and send direct messages to {token_agent}. Use one token for each running process"
             )
             .map_err(|err| CoorError::Io(format!("cannot write to stderr: {err}")))?;
         }

@@ -206,17 +206,9 @@ fn onboard(
         previous.as_deref(),
         &worker,
         settings.channel.as_str(),
-        None,
         options.force,
     )?;
     let identity = sign_in(&settings, options.agent, options.role, None, diag)?;
-    config::check(
-        previous.as_deref(),
-        &worker,
-        settings.channel.as_str(),
-        Some(&identity.agent),
-        options.force,
-    )?;
     config::save(
         &settings.home,
         previous.as_deref(),
@@ -226,6 +218,14 @@ fn onboard(
         options.force,
     )?;
     crate::credentials::store_channel(&settings.home, &settings.channel, &identity.token)?;
+    if let Some(old) = config::old_agent(previous.as_deref()).filter(|old| *old != identity.agent) {
+        // A failed write to stderr must not stop the join after the files are written.
+        let _ = writeln!(
+            diag,
+            "coor join: agent_id {old} in config.toml becomes {}, the id of the new token",
+            identity.agent
+        );
+    }
     skill::install(std::path::Path::new(skill::DEFAULT_FOLDER), options.force)?;
     let args = vec![
         "--home".into(),

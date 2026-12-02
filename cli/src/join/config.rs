@@ -31,7 +31,6 @@ pub(super) fn check(
     old: Option<&str>,
     worker: &str,
     channel: &str,
-    agent: Option<&str>,
     force: bool,
 ) -> Result<(), CoorError> {
     if force {
@@ -39,18 +38,23 @@ pub(super) fn check(
     }
     if let Some(old) = old {
         let value: toml::Value = toml::from_str(old).map_err(|_| conflict())?;
+        // A different agent_id is no conflict: join writes the id of the new
+        // token, because the broker uses that id (#243).
         if value.get("worker_url").and_then(toml::Value::as_str) != Some(worker)
             || value.get("channel").and_then(toml::Value::as_str) != Some(channel)
-            || value
-                .get("agent_id")
-                .and_then(toml::Value::as_str)
-                // No agent yet: a file without agent_id fails before sign-in.
-                .is_none_or(|old| agent.is_some_and(|agent| old != agent))
+            // A file without agent_id fails before sign-in.
+            || old_agent(Some(old)).is_none()
         {
             return Err(conflict());
         }
     }
     Ok(())
+}
+
+/// The agent_id of a config text, if it has one.
+pub(super) fn old_agent(old: Option<&str>) -> Option<String> {
+    let value: toml::Value = toml::from_str(old?).ok()?;
+    value.get("agent_id")?.as_str().map(str::to_owned)
 }
 
 pub(super) fn save(
@@ -67,8 +71,8 @@ pub(super) fn save(
             "config.toml changed during sign-in; run join again".into(),
         ));
     }
-    check(previous, worker, channel, Some(agent), force)?;
-    if previous.is_some() && !force {
+    check(previous, worker, channel, force)?;
+    if previous.is_some() && !force && old_agent(previous).as_deref() == Some(agent) {
         return Ok(());
     }
     let quote = |text: &str| serde_json::json!(text).to_string();

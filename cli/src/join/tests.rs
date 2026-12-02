@@ -239,15 +239,8 @@ fn config_conflict_force_idempotence_and_competing_writer() {
     )
     .unwrap();
     let old = config::read(&home).unwrap().unwrap();
-    assert!(config::check(Some(&old), "https://b.example", "example/repo", None, false).is_err());
-    assert!(config::check(
-        Some(&old),
-        "https://a.example",
-        "example/repo",
-        Some("gh-2"),
-        false
-    )
-    .is_err());
+    assert!(config::check(Some(&old), "https://b.example", "example/repo", false).is_err());
+    assert!(config::check(Some(&old), "https://a.example", "example/repo", false).is_ok());
     config::save(
         &home,
         Some(&old),
@@ -279,14 +272,47 @@ fn config_conflict_force_idempotence_and_competing_writer() {
     assert!(config::read(&home).unwrap().unwrap().contains("gh-2"));
     std::fs::remove_dir_all(home).unwrap();
     let partial = "worker_url = \"https://a.example\"\nchannel = \"example/repo\"\n";
-    assert!(config::check(
-        Some(partial),
-        "https://a.example",
-        "example/repo",
-        None,
-        false
-    )
-    .is_err());
+    assert!(config::check(Some(partial), "https://a.example", "example/repo", false).is_err());
+}
+
+#[test]
+fn join_writes_the_token_id_over_a_different_agent_id() {
+    if !isolated_project("join::tests::join_writes_the_token_id_over_a_different_agent_id") {
+        return;
+    }
+    let user = temp();
+    let env = |key: &str| (key == "HOME").then(|| user.to_string_lossy().into_owned());
+    let home = user.join(".coor");
+    let (worker, repo) = ("https://broker.example", "example/repo");
+    config::save(&home, None, worker, repo, "worker-short", false).unwrap();
+    let mut diag = Vec::new();
+    let result = onboard(
+        options(&[repo]),
+        worker.into(),
+        channel(repo).unwrap(),
+        &env,
+        &mut diag,
+        |_, _, _, _, _| {
+            Ok(login::Identity {
+                agent: "gh-7.worker-short".into(),
+                role: "worker".into(),
+                token: crate::credentials::Token::new("fake-token-243").unwrap(),
+            })
+        },
+        |_, _, _| Ok(()),
+    );
+    assert!(result.unwrap().contains("as gh-7.worker-short"));
+    let text = config::read(&home).unwrap().unwrap();
+    assert_eq!(
+        config::old_agent(Some(&text)).as_deref(),
+        Some("gh-7.worker-short")
+    );
+    let diag = String::from_utf8(diag).unwrap();
+    assert!(
+        diag.contains("agent_id worker-short in config.toml becomes gh-7.worker-short"),
+        "{diag}"
+    );
+    std::fs::remove_dir_all(user).unwrap();
 }
 
 #[test]

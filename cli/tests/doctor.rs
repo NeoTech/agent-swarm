@@ -70,6 +70,14 @@ fn doctor_warns_and_names_both_agents_when_the_config_differs_from_the_token() {
     assert_eq!(result.code, Some(0), "{}", result.stderr);
     assert!(result.stderr.contains("agent_id in the settings is worker"));
     assert!(result.stderr.contains("sender-from-token"));
+    // The warning names the id to use: the id of the token (#243).
+    assert!(
+        result
+            .stderr
+            .contains("set agent_id = \"sender-from-token\" in config.toml"),
+        "{}",
+        result.stderr
+    );
     assert!(!result.stderr.contains(broker.token()));
 
     let same = broker.home("sender-from-token");
