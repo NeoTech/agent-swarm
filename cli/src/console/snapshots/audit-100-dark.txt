@@ -3,7 +3,7 @@
 │Search:  | role all | agent all                                                                   │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌Fleet (2) | s services | R retired─────────┐┌Audit (1) | op all | since all | agent all───────────┐
-│> Pilot (worker)                           ││<local time> | token_revoke | two |    │
+│> Pilot [one] (worker)                     ││<local time> | token_revoke | two |    │
 │  <local time> (5 min ago)   ││token 0123456789abcdef: 1 revoked | rotation         │
 │  1 streams | 2 unread                     ││                                                     │
 │  issue:5075 | 120 min                     ││                                                     │

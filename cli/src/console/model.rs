@@ -33,6 +33,7 @@ pub(super) struct Model {
     pub agent_filter: String,
     pub show_services: bool,
     pub show_retired: bool,
+    pub show_gone: bool,
     pub kind: usize,
     pub panel: usize,
     pub search: String,
@@ -62,6 +63,7 @@ impl Model {
             agent_filter: String::new(),
             show_services: false,
             show_retired: false,
+            show_gone: false,
             kind: 0,
             panel: 0,
             search: String::new(),
@@ -86,8 +88,8 @@ impl Model {
             .as_array()
             .into_iter()
             .flatten()
-            // Issue #150: an agent whose tokens are all revoked or expired is hidden until R shows it (#162).
-            .filter(|agent| self.show_retired || agent["token_state"] != "ended")
+            // Issues #150 and #238: retired and gone agents are hidden until R or g shows them.
+            .filter(|agent| self.listed(agent))
             .filter(|agent| {
                 (if self.role == 0 {
                     self.show_services
@@ -337,6 +339,10 @@ impl Model {
                 }
                 KeyCode::Char('R') => {
                     self.show_retired = !self.show_retired;
+                    self.selected = 0;
+                }
+                KeyCode::Char('g') => {
+                    self.show_gone = !self.show_gone;
                     self.selected = 0;
                 }
                 KeyCode::Char('v') => {

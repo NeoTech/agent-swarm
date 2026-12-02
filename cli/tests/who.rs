@@ -22,7 +22,8 @@ fn who_reads_channel_presence_as_a_table_or_json() {
             "CONNECTED_AT",
             "LAST_SEEN",
             "STREAMS",
-            "STATUS"
+            "STATUS",
+            "STATE"
         ]
     );
     assert_eq!(
@@ -33,7 +34,8 @@ fn who_reads_channel_presence_as_a_table_or_json() {
             "2026-11-30T00:00:00.000Z",
             "2026-11-30T00:05:00.000Z",
             "1",
-            "stale"
+            "stale",
+            "gone"
         ]
     );
     assert_eq!(lines.next(), None);
@@ -51,6 +53,13 @@ fn who_reads_channel_presence_as_a_table_or_json() {
             "stale": true
         }]})
     );
+
+    // Issue #238: --live omits gone agents. This older broker sends no state, so the stale stream counts as gone.
+    let live = run::coor(&home, &["who", "--live"]);
+    assert_eq!(live.code, Some(0), "{}", live.stderr);
+    assert_eq!(live.stdout.lines().count(), 1, "{}", live.stdout);
+    let live_json = run::coor(&home, &["who", "--live", "--json"]);
+    assert_eq!(live_json.stdout.trim(), r#"{"streams":[]}"#);
 
     let refused = run::coor(&home, &["who", "--channel", "example/other"]);
     assert_ne!(refused.code, Some(0));

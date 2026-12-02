@@ -76,6 +76,7 @@ test("presence counts open streams by agent and follows heartbeats, closes and r
       "last_seen",
       "role",
       "stale",
+      "state",
       "streams",
     ]);
     assert.equal(row.connected_at, new Date(row.connected_at).toISOString());

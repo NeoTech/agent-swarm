@@ -962,6 +962,27 @@ are absent. The array is empty when there are no open streams.
 | `last_seen` | The broker time of the last stream heartbeat, or the connection time before the first heartbeat, in UTC |
 | `streams` | The number of open streams for that agent ID in this channel |
 | `stale` | `true` when 10 minutes or more have passed since `last_seen`, otherwise `false` |
+| `state` | The live state of the agent: `live`, `idle` or `gone` (see below). Added in #238 |
+
+**Live state (#238).** One rule gives the live state of an agent. The
+presence route and the console snapshot use the same rule:
+
+- A stream is **live** when it is open, its token has not expired, and a
+  heartbeat (or the connection) came less than 10 minutes ago. The
+  monitor heartbeat comes each 5 minutes, so a stream with no heartbeat
+  for two intervals is dead: the client is gone, but the runtime has not
+  closed the socket yet. A stream from before #63 has no time. The broker
+  cannot check it, so it counts as live.
+- `gone`: the agent has no live stream.
+- `idle`: the agent has a live stream, but no activity event (a connect, a
+  message or a lease change) in the last 30 minutes. A heartbeat is not
+  activity.
+- `live`: the agent has a live stream and an activity event in the last
+  30 minutes.
+
+`coor who` shows the state in the `STATE` column. `coor who --live` omits
+`gone` agents. With an older broker that sends no `state`, the CLI uses
+`stale`: `true` gives `gone`, `false` gives `live`.
 
 Times use the form `2026-11-30T00:05:00.000Z`. Streams open before the
 presence update have `null` for `connected_at`. Their `last_seen` and
@@ -1570,8 +1591,8 @@ message body is `github:<login> released issue:<N> (<reason>)`.
 - A `coor` agent that takes the issue gets `409` with `lease_held`, and
   `coor next` skips the issue.
 - The console snapshot lists each `github:` holder of a live lease as an
-  agent with the role `github-only`, `github_only: true` and
-  `token_state: "none"`.
+  agent with the role `github-only`, `github_only: true`,
+  `token_state: "none"` and `live_state: "gone"` (it has no stream).
 - `coor bridge github --repo` takes only a valid channel name (`Channel::parse`
   in the CLI): a value of the token form is a usage error (exit 2) that does
   not repeat the value, so it never reaches the `gh` arguments or the output.

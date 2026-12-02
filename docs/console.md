@@ -46,8 +46,12 @@ tokens or channel settings. It cannot open an agent WebSocket stream.
 ## Controls
 
 - Use Up and Down to select an agent. The fleet shows the role, last seen
-  time in the local time zone, relative minutes, streams and unread count.
-  Aliases replace agent IDs in the fleet. Each live lease has its own line.
+  time in the local time zone, relative minutes, live state, live streams
+  and unread count. An alias shows with its agent ID: `Pilot [gh-7]`. When
+  two or more sessions share one agent name (for example one `gh-<id>`),
+  the row says `2 sessions use this name`. Each live lease has its own line.
+  Gone agents are hidden; the fleet title shows their count
+  (`12 gone, 14 days: g`). Press `g` to show or hide them.
   Lease age becomes yellow at two hours and red at four hours. Press `s` to
   include reader and admin services. The headings show counts. `100+` means more than 100 unread messages.
 - Press `v` to change the view: timeline, leases and queue, traffic,
@@ -100,7 +104,44 @@ The broker knows only its own traffic. It cannot inspect agent machines,
 files, tool calls or unreported work. Heartbeats update the last seen time.
 The broker keeps agent activity for 14 days. Live token records can also
 identify an agent that has not connected yet. A network break can leave a
-stream visible until the runtime detects it or the token expires.
+socket open until the runtime detects it or the token expires.
+
+### Live state (#238)
+
+The console snapshot gives each agent `live_state`: `live`, `idle` or
+`gone`. The rule is in `docs/protocol.md`, section 16, and `coor who` uses
+the same rule. In short: `gone` has no live stream, `idle` has a live
+stream but no activity for 30 minutes, and `live` has both. A stream with
+no heartbeat for 10 minutes (two monitor heartbeats) is dead and does not
+count. `streams` counts live streams only, and `connected` is `true` when
+the agent has a live stream.
+
+- Every agent list of both consoles uses one rule: the fleet, the Send
+  `To` list or address picker, and the owner chips of the web console.
+  These lists hide a `gone` agent until the operator shows gone agents.
+  An agent that holds a live lease stays in the list, because it blocks
+  an issue. Hidden agents are not in the fleet count.
+- A gone agent keeps its last seen time and its messages. Show gone agents,
+  then select the agent.
+- `coor console` reads a new snapshot each 5 seconds, as the web console
+  does. A worker that starts shows within a few seconds. A worker that
+  stops cleanly leaves the list at the next snapshot. A worker that stops
+  without a clean close leaves it within two heartbeat intervals.
+- With an older broker that sends no `live_state`, the consoles use
+  `connected`: `false` is `gone`. An agent without either field is not
+  hidden.
+- A retired agent (#150) has no live stream, so it is always `gone`. Only
+  `R` (TUI) or `Retired` (web) shows it. `g` or `Gone` does not show it,
+  and it is not in the gone count. Each filter adds its agents: `R` and
+  `g` together show both groups. `s` (Show services), the role filter,
+  the owner chip and the search then filter the fleet rows.
+  `schema/fleet-list-cases.json` holds each filter combination; the tests
+  of both consoles use it.
+- `coor who` lists open streams, not agent records. `coor who --live`
+  omits the streams of each gone agent and keeps the services. The default
+  fleet list is different in three ways: it also shows a gone agent that
+  holds a live lease, it hides retired agents, and it hides the `reader`
+  and `admin` services until `s` (Show services) is selected.
 
 ## Inbox delivery
 
@@ -170,21 +211,26 @@ Issue new console credentials on a replacement broker.
 
 ## Cost and limits
 
-The console polls every 30 seconds. It drains a backlog in pages of 100,
-with 250 ms between pages. It has no idle WebSocket. Each 15 minutes of an
-open console with no backlog use about 30 feed requests and 90 Durable
+Both consoles read a snapshot every 5 seconds (`coor console` since #238;
+it was 30 seconds). A console drains a backlog in pages of 100, with
+250 ms between pages. It has no idle WebSocket. Each 15 minutes of an
+open console with no backlog use about 180 feed requests and 540 Durable
 Object calls, including metric reads and writes, and one GitHub permission
 check (two GitHub API calls with the user's OAuth token). The last-use time
-and the idle limit are written at most once a minute. The terminal console also reads public
-health at each update. This adds about 30 health requests per idle session
-and one at startup. The initial check adds one feed request.
+and the idle limit are written at most once a minute. Both consoles also
+read public health every 30 seconds, not at each snapshot. This adds about
+30 health requests for each 15 minutes of an idle session and one at
+startup. The initial check adds one feed request.
 Sends, sign-in and backlog pages add requests.
 
 The fleet has at most 512 entries. Unread counts stop at 100 plus a flag.
-The target remains about 10 agents. At 10 agents, 30 snapshots examine at
-most about 31,000 matching rows for unread counts, plus state, log and
-metric rows. These estimates fit the daily request and row budgets in
-[the broker decision](decisions/2-broker-worker.md). Other broker use
+The target remains about 10 agents. At 10 agents, the 180 snapshots of
+15 minutes examine at most about 186,000 matching rows for unread counts,
+plus state, log and metric rows. This is six times the earlier estimate
+for a 30-second poll, which fit the daily request and row budgets in
+[the broker decision](decisions/2-broker-worker.md). The 5-second poll is
+not proven against those budgets
+(`docs/decisions/238-live-fleet-list.md`, Known limits). Other broker use
 consumes the same account budget. A large backlog, many console sessions,
 or a full 512-agent fleet needs a separate cost estimate. This change does
 not prove production billing for every possible workload.
@@ -274,7 +320,7 @@ not ring the bell (`docs/decisions/232-human-bell.md`). See
 `docs/protocol.md`, section 23.
 
 The browser saves the channel, search text, agent filter, fleet role,
-Show services, Outdated and Retired choices, sort column and sort direction in localStorage. The
+Show services, Outdated, Retired and Gone choices, sort column and sort direction in localStorage. The
 theme stays in its own `theme` key. A reload or a new tab on the same origin
 restores these settings. Auto uses the system theme. Show services includes
 agents with the reader or admin role. These roles are hidden by default.
@@ -446,3 +492,10 @@ agents are hidden, they are not in the Send `To` list of the web console
 or the address picker of `coor console`. The web console also shows no
 owner chip for an owner whose agents are all retired. A selected owner
 keeps its chip.
+
+The web console hides `gone` agents by the same rule (#238). The `Gone`
+chip next to `Retired` shows the hidden count, for example `Gone (12)`.
+Select it to show them. Each fleet row shows the live state next to the
+last seen time. The choice is saved in `coor.console.view` (key `gone`).
+Clear filters and Reset view clear it. `?dashboard=1` does not load the
+saved view, so a dashboard always hides gone agents.

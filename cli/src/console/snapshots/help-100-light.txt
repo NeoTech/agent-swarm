@@ -5,6 +5,7 @@
 ┌Help | ? or Esc closes────────────────────────────────────────────────────────────────────────────┐
 │Keys                                                                                              │
 │Up/Down select agent | s services | v view | R show or hide retired agents                        │
+│g show or hide gone agents (no live stream; kept 14 days)                                         │
 │Space agent filter | r role | f kind | / search | c clear                                         │
 │PgUp/PgDn select older/newer message | Enter JSON | Esc close                                     │
 │m send | b broadcast | To: Up/Down picker | Tab field | F2 template                               │
@@ -24,7 +25,6 @@
 │Owner: `coor login` sets the owner to the signed-in GitHub login when the agent has no owner.     │
 │Owner: an admin changes it with `coor admin profile set AGENT --owner LOGIN`.                     │
 │Owner: `coor admin profile show AGENT` shows the current owner.                                   │
-│                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

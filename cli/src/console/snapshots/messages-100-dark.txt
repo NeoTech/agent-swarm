@@ -3,7 +3,7 @@
 │Search:  | role all | agent all                                                                   │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌Fleet (2) | s services | R retired─────────┐┌Message JSON | Esc closes────────────────────────────┐
-│> Pilot (worker)                           ││{                                                    │
+│> Pilot [one] (worker)                     ││{                                                    │
 │  <local time> (5 min ago)   ││  "body": "lease change",                            │
 │  1 streams | 2 unread                     ││  "channel": "example/repo",                         │
 │  issue:5075 | 120 min                     ││  "from": "one",                                     │

@@ -179,7 +179,9 @@ export class Channel implements DurableObject {
       if (url.pathname === "/identity" && request.method === "GET")
         return Response.json({ role: caller.role, agent: caller.agent }, { headers: { "Cache-Control": "no-store" } });
       if (url.pathname === "/presence" && request.method === "GET")
-        return presence(this.state.getWebSockets(), now, this.aliases, this.console.versions);
+        return presence(this.state.getWebSockets(), now, this.aliases, this.console.versions, () =>
+          this.console.activityTimes(),
+        );
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
         if (!query.ok) return refusalResponse(query.refusal);

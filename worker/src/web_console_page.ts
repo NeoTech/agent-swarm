@@ -54,6 +54,7 @@ ${webConsoleInboxPanel}
 </div><button class="chip" id="clear-filters">Clear filters</button>
 <button class="chip" id="outdated" aria-pressed="false">Outdated</button>
 <button class="chip" id="retired" aria-pressed="false" title="Show agents whose tokens are all revoked or expired">Retired</button>
+<button class="chip" id="gone" aria-pressed="false" title="Show agents with no live stream; the broker keeps them 14 days">Gone</button>
 <label><input type="checkbox" id="services"> Show services</label>
 
 </div></details>
