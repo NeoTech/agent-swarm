@@ -70,7 +70,7 @@ pub fn health(endpoint: &Endpoint) -> Result<Value, CoorError> {
     let transport =
         |_| CoorError::BrokerUnreachable("cannot read the broker health response".into());
     let mut answer = agent()
-        .get(endpoint.health_url())
+        .get(endpoint.health_url()?)
         .call()
         .map_err(transport)?;
     if answer.status() != 200 {
@@ -122,15 +122,11 @@ impl Client {
         }
     }
 
-    /// The URL of a channel route. A URL that holds a token is refused before
-    /// the request: a request line goes into the logs of each proxy and of the
-    /// broker host (NeoTech/agent-swarm#154).
-    /// The check reads the full URL, not only the tail: the endpoint and the
-    /// channel are in the request line too.
+    /// The URL of a channel route, from the one checked builder
+    /// (`Endpoint::http_url`): a URL that holds a token is refused before the
+    /// request (NeoTech/agent-swarm#154, #244).
     fn url(&self, tail: &str) -> Result<String, CoorError> {
-        let url = self.endpoint.http_url(&self.channel, tail);
-        crate::url_check::check_url_text(&url)?;
-        Ok(url)
+        self.endpoint.http_url(&self.channel, tail)
     }
 
     fn transport(&self, err: &ureq::Error) -> CoorError {
@@ -221,13 +217,9 @@ impl Client {
 
     /// Get the messages after `after`, at most `limit`.
     pub fn replay(&self, after: u64, limit: u32) -> Result<ReplayPage, CoorError> {
-        let url = format!(
-            "{}?after={after}&limit={limit}",
-            self.endpoint.http_url(&self.channel, "messages")
-        );
         let answer = self
             .agent
-            .get(&url)
+            .get(self.url(&format!("messages?after={after}&limit={limit}"))?)
             .header(PROTOCOL_HEADER, PROTOCOL_VERSION.to_string())
             .header("Authorization", self.token.authorization())
             .call();

@@ -84,7 +84,7 @@ export function tokenTexts(...texts: string[]): string[] {
   return [...out];
 }
 
-/** The text and, if it has a JSON escape, its parsed form again: an escape such as `coor1` cannot hide a token. */
+/** The text and, if it has a JSON escape, its parsed form again: an escape such as `\u0063oor1` cannot hide a token. */
 export function bodyForms(text: string): string[] {
   if (!text.includes("\\u")) return [text];
   try {
@@ -140,8 +140,8 @@ async function seen(token: string): Promise<SeenToken | null> {
   return match?.[1] === undefined ? null : { id: match[1], hash: await hashToken(token) };
 }
 
-/** Split the parts into reports of at most `MAX_SEEN` tokens. The first report holds the first part in full when it fits. */
-function reports(channel: string, sender: SeenToken | null, parts: SeenPart[]): SeenReport[] {
+/** Split the parts into reports of at most `MAX_SEEN` tokens. The first report holds the first part in full when it fits. Exported for its tests. */
+export function reports(channel: string, sender: SeenToken | null, parts: SeenPart[]): SeenReport[] {
   const out: SeenReport[] = [];
   let current: SeenPart[] = [];
   let size = 0;

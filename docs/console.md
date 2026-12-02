@@ -242,7 +242,10 @@ The console itself never sends its token in a message, a URL or a log line:
 - `coor send` and the console refuse a message with a token form before it
   goes to the broker.
 - The CLI refuses a URL with a token form (a lease key or a `--reason`) with
-  exit code 2. No request leaves the machine.
+  exit code 2. No request leaves the machine. One URL builder makes each
+  request URL (the channel routes, the replay, the health route, the login
+  and the stream), so no path skips the check. A percent escape is exactly
+  two hex digits, as on the broker: `%+c` stays text (#244).
 - Each error text from the broker is scrubbed of the caller's token.
 - A search text with a token form is not saved in `console.toml`.
 

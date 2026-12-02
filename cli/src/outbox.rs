@@ -46,7 +46,7 @@ impl Outbox {
     pub fn open(settings: &Settings, token: &Token) -> Result<Self, CoorError> {
         // Length-prefixed values prevent ambiguous combinations. Only the digest is stored.
         let values = [
-            settings.endpoint.health_url(),
+            settings.endpoint.health_url()?,
             settings.channel.key(),
             token.authorization(),
         ];

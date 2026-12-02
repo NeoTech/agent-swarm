@@ -115,6 +115,8 @@ impl Stream {
         token: &Token,
         limit: Duration,
     ) -> Result<Stream, CoorError> {
+        // The checked URL first: a token in it is refused before any connection (#244).
+        let url = endpoint.stream_url(channel)?;
         let tcp = open_tcp(endpoint, limit)?;
         tcp.set_read_timeout(Some(limit))
             .and_then(|()| tcp.set_write_timeout(Some(limit)))
@@ -130,8 +132,7 @@ impl Stream {
         } else {
             Conn::Plain(tcp)
         };
-        let mut request = endpoint
-            .stream_url(channel)
+        let mut request = url
             .into_client_request()
             .map_err(|err| transport("stream request", err))?;
         let mut auth = HeaderValue::from_str(&token.authorization()).map_err(|_| {

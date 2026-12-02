@@ -23,11 +23,10 @@ fn percent_decoded(text: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
     while at < bytes.len() {
-        let pair = bytes.get(at + 1..at + 3).and_then(|hex| {
-            std::str::from_utf8(hex)
-                .ok()
-                .and_then(|hex| u8::from_str_radix(hex, 16).ok())
-        });
+        let pair = match bytes.get(at + 1..at + 3) {
+            Some(&[high, low]) => hex_pair(high, low),
+            _ => None,
+        };
         match (bytes[at], pair) {
             (b'%', Some(byte)) => {
                 out.push(byte);
@@ -40,6 +39,18 @@ fn percent_decoded(text: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The byte of two hex digits. Only `0-9`, `a-f` and `A-F` count: a sign
+/// or any other byte is not an escape (WHATWG URL, percent-decode), so
+/// `%+c` stays text as the broker keeps it (#244).
+fn hex_pair(high: u8, low: u8) -> Option<u8> {
+    let digit = |byte: u8| {
+        char::from(byte)
+            .to_digit(16)
+            .and_then(|d| u8::try_from(d).ok())
+    };
+    Some(digit(high)? << 4 | digit(low)?)
 }
 
 #[cfg(test)]
@@ -75,4 +86,40 @@ mod tests {
         assert_eq!(percent_decoded("%ff%63"), "\u{fffd}c");
         assert_eq!(percent_decoded("%C3%A9"), "\u{e9}");
     }
+
+    #[test]
+    fn an_escape_is_exactly_two_hex_digits() {
+        // `u8::from_str_radix` takes a sign: `%+c` must stay text, as in the WHATWG URL decode (#244).
+        for bad in ["%+c", "%-c", "%+0", "% c", "%c", "%", "%\u{e9}0"] {
+            assert_eq!(percent_decoded(bad), bad, "{bad}");
+        }
+        assert_eq!(percent_decoded("%0c%7E%7e"), "\u{c}~~");
+        // A `%+c` cannot make a URL with a token form pass where the broker sees none,
+        // and a sign escape does not split a token that the broker reads.
+        let coor = format!("coor1.{}.{}", "0123456789abcdef", "A".repeat(43));
+        let encoded: String = coor.bytes().map(|byte| format!("%{byte:02x}")).collect();
+        assert_eq!(
+            check_url_text(&format!("x=%+c{encoded}"))
+                .unwrap_err()
+                .exit_code(),
+            2
+        );
+        // The bypass: the broker keeps `%+c` as text, so `%+c` + the encoded `oor1.…`
+        // decodes to `%+coor1.…` there. The old decode made it `\x0c` + `oor1.…`.
+        let rest: String = coor[1..]
+            .bytes()
+            .map(|byte| format!("%{byte:02x}"))
+            .collect();
+        assert_eq!(
+            check_url_text(&format!("x=%+c{rest}"))
+                .unwrap_err()
+                .exit_code(),
+            2
+        );
+        assert!(check_url_text("leases/issue%3A7?reason=%+c%+0").is_ok());
+    }
 }
+
+#[cfg(test)]
+#[path = "url_paths_tests.rs"]
+mod url_paths_tests;
