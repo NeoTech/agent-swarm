@@ -2,6 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { AuditLog } from "../dist/audit.js";
 import { MessageLog } from "../dist/log.js";
 import { WorkflowDesk } from "../dist/workflow_desk.js";
@@ -265,4 +266,69 @@ test("a backup keeps the red hold; an old backup without it still restores; a re
     { ...exported, main: [{ ...exported.main[0], extra: 1 }] },
   ])
     assert.throws(() => parseWorkflowState(structuredClone(broken), T0), /invalid channel backup/);
+});
+
+test("a backup with a token form or a bad actor text in a post-merge result does not restore", () => {
+  const f = fixture();
+  f.report("red", 9);
+  const exported = exportWorkflow(f.store);
+  const record = exported.main[0];
+  // Each of these is a valid branch name, so only the token guard of each text field stops it (review of PR #240).
+  const tokenBases = [
+    `issue/coor1.${randomBytes(8).toString("hex")}.${"A".repeat(43)}`,
+    `ghp_${"a".repeat(36)}`,
+    `fix/github_pat_${"B1".repeat(20)}`,
+  ];
+  const badActors = [
+    "",
+    "   ",
+    "ci\u007f",
+    "ci\u0085",
+    "ci\u009b[2J",
+    "ci\nnext",
+    "x".repeat(201),
+    `ghp_${"a".repeat(36)}`,
+  ];
+  for (const broken of [
+    ...tokenBases.map((base) => ({ ...record, base })),
+    ...badActors.map((by) => ({ ...record, by })),
+  ])
+    assert.throws(
+      () => parseWorkflowState({ ...structuredClone(exported), main: [broken] }, T0),
+      /invalid channel backup/,
+      JSON.stringify(broken),
+    );
+  assert.deepEqual(
+    parseWorkflowState({ ...structuredClone(exported), main: [{ ...record, by: "admin secret" }] }, T0).main[0].by,
+    "admin secret",
+  );
+});
+
+test("a green result keeps an active manual hold and the red hold of another base", () => {
+  const f = fixture();
+  f.enqueue(10);
+  f.enqueue(11, "agent-b", "release/v1");
+  f.report("red", 4, RED_HEAD, "main");
+  f.report("red", 8, RED_HEAD, "release/v1");
+  f.run({ op: "hold", kind: "merge", hold: true, reason: "cut v1" }, "boss", "admin");
+  assert.equal(f.report("green", 5, FIX_HEAD, "main").status, 200);
+  const manual = f.next();
+  assert.deepEqual([manual.status, manual.body.error.code], [409, "merge_hold"], "the manual hold stays on");
+  assert.equal(f.desk.gauges(T0).hold.source, "manual");
+  f.run({ op: "hold", kind: "merge", hold: false, reason: "cut done" }, "boss", "admin");
+  assert.equal(f.next().status, 201, "main is green and the manual hold is off");
+  const other = f.next("agent-b", "release/v1");
+  assert.deepEqual(
+    [other.status, other.body.error.code],
+    [409, "merge_hold"],
+    "the green of main keeps release/v1 red",
+  );
+  assert.match(other.body.error.message, /release\/v1 is red: post-merge run 8/);
+  assert.deepEqual(
+    f.run({ op: "list", kind: "merge" }, "r", "reader").body.main.map((r) => [r.base, r.result, r.hold]),
+    [
+      ["main", "green", false],
+      ["release/v1", "red", true],
+    ],
+  );
 });

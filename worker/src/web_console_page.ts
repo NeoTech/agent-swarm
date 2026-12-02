@@ -13,6 +13,7 @@ import { webConsoleProfiles } from "./web_console_profiles.js";
 import { webConsoleSend, webConsoleSendPanel } from "./web_console_send.js";
 import { webConsoleVersions } from "./web_console_versions.js";
 import { webConsoleView } from "./web_console_view.js";
+import { FLEET_ROLES } from "./web_console_roles.js";
 
 export function webConsolePage(writable: boolean): string {
   return `<!doctype html>
@@ -49,7 +50,7 @@ ${webConsoleInboxPanel}
 <div class="filters" aria-label="Page filters">
 <label>Search <span class="clear-field"><input id="search" type="search" placeholder="Search the whole page"><button id="clear-search" aria-label="Clear search">×</button></span></label>
 <label>Agent <span class="clear-field"><input id="agent-filter" type="search" placeholder="Filter fleet agents"><button id="clear-agent" aria-label="Clear agent">×</button></span></label>
-<span>Fleet role</span><div class="role-chips" role="group" aria-label="Fleet role">${["all", "worker", "reader", "admin", "console", "sender", "coordinator", "channel-admin", "bridge", "ci-reporter", "github-only"].map((role) => `<button class="chip" id="role-${role}" aria-pressed="${role === "all"}">${role}</button>`).join("")}
+<span>Fleet role</span><div class="role-chips" role="group" aria-label="Fleet role">${FLEET_ROLES.map((role) => `<button class="chip" id="role-${role}" aria-pressed="${role === "all"}">${role}</button>`).join("")}
 </div><button class="chip" id="clear-filters">Clear filters</button>
 <button class="chip" id="outdated" aria-pressed="false">Outdated</button>
 <button class="chip" id="retired" aria-pressed="false" title="Show agents whose tokens are all revoked or expired">Retired</button>

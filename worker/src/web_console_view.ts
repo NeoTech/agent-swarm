@@ -1,8 +1,10 @@
-// Web console rendering with WHATWG DOM and Web Storage APIs; links and filters from issue #109, display names from issue #111, lease ages and saved views from issue #115, ended-token filter from issue #150, compact fleet from issue #199.
+// Web console rendering with WHATWG DOM and Web Storage APIs; links and filters from issue #109, display names from issue #111, lease ages and saved views from issue #115, ended-token filter from issue #150, compact fleet from issue #199; the role list of web_console_roles.ts (#190).
+import { FLEET_ROLES } from "./web_console_roles.js";
+
 export const webConsoleView = String.raw`
 const el = id => document.getElementById(id);
 let agents = [], leases = [], messages = [], aliases = [], repository = '', role = 'all', sort = 'leases', direction = -1, brokerTime = null, selectedOwner = '', retired = false;
-const roles = ['all', 'worker', 'reader', 'admin', 'console', 'sender', 'coordinator', 'channel-admin', 'bridge', 'github-only'];
+const roles = ${JSON.stringify(FLEET_ROLES)};
 const services = ['reader', 'admin'];
 const sorts = ['agent', 'role', 'last_seen', 'leases'];
 function display(agent) {

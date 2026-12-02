@@ -78,6 +78,28 @@ test("role help matches permissions and works on cells and chips", async () => {
   assert.equal(ui.el("role-tip").textContent, help.reader);
 });
 
+test("each role has a working chip from one list, also ci-reporter, and a saved ci-reporter view stays (#190)", async () => {
+  const { ROLES } = await import("../dist/token_rules.js");
+  const fleet = { ...data, agents: [...data.agents, { agent_id: "ci-main", role: "ci-reporter" }] };
+  const snapshot = async () => ({ ok: true, json: async () => fleet });
+  const ui = await setup({ snapshot });
+  const roles = runInNewContext("roles", ui.context);
+  const help = runInNewContext("ROLE_HELP", ui.context);
+  assert.deepEqual(new Set(roles), new Set(["all", ...ROLES, "github-only"]), "one chip for each token role");
+  for (const role of Object.keys(help)) assert.ok(roles.includes(role), `the role tip of ${role} has a chip`);
+  for (const role of roles) assert.match(ui.html, new RegExp(`id="role-${role}"`), `the page has the chip ${role}`);
+  // Before the fix the chip had a tip but no filter click: TypeError "choose is not a function".
+  ui.el("role-ci-reporter").onclick();
+  assert.equal(ui.el("role-tip").textContent, help["ci-reporter"]);
+  assert.equal(ui.el("role-ci-reporter").getAttribute("aria-pressed"), "true");
+  assert.equal(ui.el("role-all").getAttribute("aria-pressed"), "false");
+  assert.equal(ui.el("fleet").children.length, 1);
+  assert.match(ui.el("fleet").textContent, /ci-main/);
+  const restored = await setup({ storage: ui.storage, snapshot });
+  assert.equal(restored.el("role-ci-reporter").getAttribute("aria-pressed"), "true", "the saved view keeps the role");
+  assert.equal(restored.el("fleet").children.length, 1);
+});
+
 test("templates fill login, select placeholders and require confirmation", async () => {
   const ui = await setup();
   ui.el("template").value = "3";

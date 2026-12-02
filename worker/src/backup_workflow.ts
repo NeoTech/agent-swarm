@@ -176,15 +176,19 @@ function entry(value: unknown, exported: number): Json {
   return e;
 }
 
-/** One stored post-merge result (#190). A hold is only on a red result; its time is not after the export. */
+/**
+ * One stored post-merge result (#190). A hold is only on a red result; its time is not after the export. Each text
+ * field goes through `text` (no token form), and `by` is an actor text as `isReason` checks it: not empty, at most
+ * 200 characters, no C0, DEL or C1 control character.
+ */
 function mainResult(value: unknown, exported: number): Json {
   const r = object(value);
   exact(r, MAIN_FIELDS);
+  for (const v of Object.values(r)) if (typeof v === "string") text(v);
   if (!isBranch(r["base"]) || (r["result"] !== "green" && r["result"] !== "red")) return bad();
   if (!/^[a-f0-9]{40}$/.test(text(r["head"])) || whole(r["run"]) < 1 || typeof r["hold"] !== "boolean") return bad();
   if ((r["hold"] && r["result"] !== "red") || whole(r["at"]) > exported) return bad();
-  const by = text(r["by"]);
-  if (by.length > 200 || [...by].some((c) => c < " ")) return bad();
+  if (!isReason(r["by"])) return bad();
   return r;
 }
 
@@ -198,6 +202,7 @@ function reviewRecords(value: unknown, exported: number): void {
   for (const item of value) {
     const r = object(item);
     exact(r, REVIEW_FIELDS);
+    for (const v of Object.values(r)) if (typeof v === "string") text(v);
     const id = `${pr(r["pr"])} ${text(r["head"])} ${text(r["base"])}`;
     if (!/^[a-f0-9]{40}$/.test(String(r["head"])) || !isBranch(r["base"])) return bad();
     if (!VERDICTS.includes(text(r["verdict"]) as Verdict) || !isAgentId(text(r["agent"]))) return bad();
