@@ -1,6 +1,6 @@
 //! Console panels using Ratatui layout and widgets; public Ratatui documentation and docs/console.md.
 use super::{
-    extras,
+    extras, live,
     model::{Mode, Model, ROLES},
 };
 use ratatui::{
@@ -127,15 +127,25 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
         .iter()
         .map(|agent| {
             let id = agent["agent_id"].as_str().unwrap_or("");
+            // Issue #238: the alias and the agent id, the live state, and a warning for a shared name.
+            let name = model.display(id);
+            let name = if name == id {
+                name
+            } else {
+                format!("{name} [{id}]")
+            };
+            let state = live::state(agent)
+                .map(|s| format!("{s} | "))
+                .unwrap_or_default();
+            let shared = match agent["streams"].as_u64() {
+                Some(n) if n > 1 => format!(" | {n} sessions use this name"),
+                _ => String::new(),
+            };
             let mut lines = vec![
-                Line::from(safe(&format!(
-                    "{} ({})",
-                    model.display(id),
-                    field(agent, "role")
-                ))),
+                Line::from(safe(&format!("{name} ({})", field(agent, "role")))),
                 Line::from(extras::seen(agent["last_seen"].as_str().unwrap_or(""), now)),
                 Line::from(format!(
-                    "{} streams | {}{} unread",
+                    "{state}{} streams | {}{} unread{shared}",
                     agent["streams"],
                     agent["unread"],
                     if agent["unread_more"] == true {
@@ -156,9 +166,17 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
         .collect();
     let count = agents.len();
     let mut selection = ListState::default().with_selected((count > 0).then_some(model.selected));
+    // Issue #238: gone agents are folded into a count; g shows them.
+    let gone = match (model.show_gone, model.gone_count()) {
+        (true, _) => " | g hides gone".to_owned(),
+        (false, 0) => String::new(),
+        (false, n) => format!(" | {n} gone, 14 days: g"),
+    };
     frame.render_stateful_widget(
         List::new(agents)
-            .block(Block::bordered().title(format!("Fleet ({count}) | s services | R retired")))
+            .block(
+                Block::bordered().title(format!("Fleet ({count}){gone} | s services | R retired")),
+            )
             .highlight_style(Style::default().add_modifier(ratatui::style::Modifier::BOLD))
             .highlight_symbol("> "),
         columns[0],

@@ -434,6 +434,10 @@ send a message as `web-console-<user>`. The audit log names this user
 only. A user name in both secrets has read-only access.
 Neither can read the audit log, change tokens, leases, queues or settings.
 No agent token can use the reserved `web-console.` or `web-console-` names.
+The live state of an agent (`live_state`, #238) is in the snapshot for
+both credentials and for each presence reader. It comes from the stream
+times and the activity times that the snapshot already shows. It holds
+no token, token ID or token time.
 See the [web console decision](decisions/105-web-console.md), the
 [separate logins decision](decisions/113-web-console-users.md) and the
 [sender ID decision](decisions/130-console-sender.md).

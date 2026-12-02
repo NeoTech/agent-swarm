@@ -9,6 +9,7 @@ import type { Caller, Role } from "./token_rules.js";
 import { RETENTION_MS, errorResponse } from "./protocol.js";
 import { record } from "./github_login.js";
 import { socketState } from "./commands.js";
+import { liveState, liveStreams } from "./live_state.js";
 const isGroupName = (value: string): boolean => /^[a-z][a-z0-9-]{0,31}$/.test(value);
 /** The activity event of a lease route; a heartbeat updates Last seen only (docs/console.md). */
 export const leaseEvent = (path: string): string | undefined =>
@@ -98,6 +99,14 @@ export class ConsoleDesk {
         );
       }
     });
+  }
+
+  /** The newest activity event of each agent (#238); a disconnect is not activity. */
+  activityTimes(): Map<string, number> {
+    const rows = this.storage.sql
+      .exec("SELECT agent, MAX(ts) AS ts FROM console_activity WHERE event != 'disconnect' GROUP BY agent")
+      .toArray();
+    return new Map(rows.map((row) => [String(row["agent"]), Number(row["ts"])]));
   }
 
   operator(caller: Caller): { github_id: number; login: string } | undefined {
@@ -217,10 +226,9 @@ export class ConsoleDesk {
     const profiles = fullDetails ? (this.profiles ??= new Profiles(this.storage)) : null;
     this.log.purge(now);
     this.purge(now);
-    const open = sockets
-      .filter((ws) => ws.readyState === WebSocket.OPEN)
-      .map(socketState)
-      .filter((s) => s !== null && (s.expires === null || s.expires > now));
+    // Issue #238: every agent list uses one live-state rule; a dead stream does not count.
+    const alive = liveStreams(sockets, now),
+      activity = this.activityTimes();
     const agents = sql
       .exec(
         "SELECT agent, role, seen FROM console_agents UNION SELECT agent, role, MAX(issued_ms) AS seen FROM tokens WHERE expires_ms > ? AND revoked_ms IS NULL AND role != 'console' AND agent NOT IN (SELECT agent FROM console_agents) GROUP BY agent ORDER BY seen DESC LIMIT 512",
@@ -268,8 +276,9 @@ export class ConsoleDesk {
           role: row["role"],
           token_state: tokenState,
           last_seen: new Date(Number(row["seen"])).toISOString(),
-          streams: open.filter((s) => s?.agent === agent).length,
-          connected: open.some((s) => s?.agent === agent),
+          live_state: liveState(alive.get(agent) ?? 0, activity.get(agent) ?? null, now),
+          streams: alive.get(agent) ?? 0,
+          connected: alive.has(agent),
           unread: Math.min(unread, 100),
           unread_more: unread > 100,
           read_through: receipt.read,
@@ -288,6 +297,7 @@ export class ConsoleDesk {
         role: "github-only",
         github_only: true,
         token_state: "none",
+        live_state: "gone",
         last_seen: new Date(Number(row["seen"])).toISOString(),
         streams: 0,
         connected: false,

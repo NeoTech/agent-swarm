@@ -1,9 +1,9 @@
-// Web console rendering with WHATWG DOM and Web Storage APIs; links and filters from issue #109, display names from issue #111, lease ages and saved views from issue #115, ended-token filter from issue #150, compact fleet from issue #199; the role list of web_console_roles.ts (#190).
+// Web console rendering with WHATWG DOM and Web Storage APIs; links and filters from issue #109, display names from issue #111, lease ages and saved views from issue #115, ended-token filter from issue #150, compact fleet from issue #199, live state from issue #238; the role list of web_console_roles.ts (#190).
 import { FLEET_ROLES } from "./web_console_roles.js";
 
 export const webConsoleView = String.raw`
 const el = id => document.getElementById(id);
-let agents = [], leases = [], messages = [], aliases = [], repository = '', role = 'all', sort = 'leases', direction = -1, brokerTime = null, selectedOwner = '', retired = false;
+let agents = [], leases = [], messages = [], aliases = [], repository = '', role = 'all', sort = 'leases', direction = -1, brokerTime = null, selectedOwner = '', retired = false, gone = false;
 const roles = ${JSON.stringify(FLEET_ROLES)};
 const services = ['reader', 'admin'];
 const sorts = ['agent', 'role', 'last_seen', 'leases'];
@@ -162,14 +162,19 @@ function localTime(value) {
 const holder = lease => lease.holder ?? lease.agent;
 const held = agent => leases.filter(lease => holder(lease) === agent.agent_id);
 const matches = (value, query) => JSON.stringify(value).toLowerCase().includes(query);
+// Issue #238: the live state of the broker; an older broker sends only "connected", and no field means unknown.
+const stateOf = agent => ['live', 'idle', 'gone'].includes(agent.live_state) ? agent.live_state : agent.connected === true ? 'live' : agent.connected === false ? 'gone' : '';
 // Issue #150: an agent whose tokens are all revoked or expired is hidden until Retired is selected.
-const listed = agent => retired || agent.token_state !== 'ended';
+const unretired = agent => retired || agent.token_state !== 'ended';
+// Issue #238: a gone agent is hidden until Gone is selected, unless it holds a live lease. Every agent list uses this rule.
+const goneHidden = agent => unretired(agent) && stateOf(agent) === 'gone' && !held(agent).length;
+const listed = agent => unretired(agent) && (gone || !goneHidden(agent));
 // Issue #199: ?dashboard=1 hides the filters and the help for a screen that stays open; it ignores the saved filters.
 const dashboard = typeof location !== 'undefined' && /(?:^|[?&])dashboard=1(?:&|$)/.test(location.search || '');
 if (dashboard) document.documentElement.setAttribute('data-dashboard', '1');
 function saveView() {
   if (dashboard) return;
-  const view = {search: el('search').value, agent: el('agent-filter').value, role, services: el('services').checked, outdated, retired, sort, direction: direction === 1 ? 'asc' : 'desc'};
+  const view = {search: el('search').value, agent: el('agent-filter').value, role, services: el('services').checked, outdated, retired, gone, sort, direction: direction === 1 ? 'asc' : 'desc'};
   try { localStorage.setItem('coor.console.view', JSON.stringify(view)); } catch { /* The current view still works. */ }
 }
 function loadView() {
@@ -183,6 +188,7 @@ function loadView() {
     if (typeof saved.services === 'boolean') el('services').checked = saved.services;
     if (typeof saved.outdated === 'boolean') outdated = saved.outdated;
     if (typeof saved.retired === 'boolean') retired = saved.retired;
+    if (typeof saved.gone === 'boolean') gone = saved.gone;
     if (sorts.includes(saved.sort)) sort = saved.sort;
     if (['asc', 'desc'].includes(saved.direction)) direction = saved.direction === 'asc' ? 1 : -1;
   } catch { /* Invalid or disabled storage leaves the default view. */ }
@@ -210,7 +216,7 @@ function render() {
   renderOwners();
   recipients();
   count('fleet-heading', 'Fleet', filtered.length, fleet.length);
-  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, shortTime(agent.last_seen), agent.client_version, held(agent).map(leaseShown)])];
+  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, shortTime(agent.last_seen), stateOf(agent), agent.streams, agent.client_version, held(agent).map(leaseShown)])];
   const drawFleet = sectionChanged('fleet', fleetKey);
   if (drawFleet) el('fleet').replaceChildren();
   for (const agent of drawFleet ? filtered : []) {
@@ -220,10 +226,16 @@ function render() {
     const current = () => agents.find(item => item.agent_id === agent.agent_id) || agent;
     // Issue #149: only a click or Enter opens the card; hover and focus do not, so a wheel scroll over the rows changes nothing.
     row.onclick = () => { const now = current(); el('status').textContent = display(now.agent_id) + ' | Agent ID: ' + now.agent_id + ' | Role: ' + now.role; openProfile(now); };
-    row.append(text('td', display(agent.agent_id)));
+    const name = text('td', display(agent.agent_id));
+    // Issue #238: sessions that share one agent name (one gh-<id>) show their stream count.
+    if (Number.isSafeInteger(agent.streams) && agent.streams > 1) {
+      const warn = text('span', agent.streams + ' sessions use this name'); warn.className = 'name-warn'; name.append(warn);
+    }
+    row.append(name);
     if (fullDetails) row.append(text('td', agent.owner || 'Unknown'));
     const roleCell = text('td', agent.role); roleTip(roleCell, agent.role); row.append(roleCell);
     const seen = document.createElement('td'); seen.append(time(agent.last_seen, true)); row.append(seen);
+    if (stateOf(agent)) { const state = text('span', stateOf(agent)); state.className = 'live-state live-' + stateOf(agent); seen.append(state); }
     const cell = document.createElement('td');
     for (const lease of held(agent)) cell.append(agedLease(lease));
     row.append(cell, versionCell(agent));
@@ -288,6 +300,9 @@ function render() {
   }
   el('outdated').setAttribute('aria-pressed', String(outdated));
   el('retired').setAttribute('aria-pressed', String(retired));
+  el('gone').setAttribute('aria-pressed', String(gone));
+  const goneCount = agents.filter(goneHidden).length;
+  el('gone').textContent = goneCount ? 'Gone (' + goneCount + ')' : 'Gone';
   for (const value of roles) el('role-' + value).setAttribute('aria-pressed', String(role === value));
 }
 const update = () => { saveView(); render(); };
@@ -302,10 +317,11 @@ for (const key of sorts) el('sort-' + key).onclick = () => {
 for (const value of roles) el('role-' + value).onclick = () => { role = value; update(); };
 el('outdated').onclick = () => { outdated = !outdated; update(); };
 el('retired').onclick = () => { retired = !retired; update(); };
+el('gone').onclick = () => { gone = !gone; update(); };
 el('search').oninput = update; el('agent-filter').oninput = update; el('services').onchange = update;
 el('clear-search').onclick = () => { el('search').value = ''; update(); el('search').focus(); };
 el('clear-agent').onclick = () => { el('agent-filter').value = ''; update(); el('agent-filter').focus(); };
-el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; outdated = false; retired = false; selectedOwner = ''; el('services').checked = false; update(); };
+el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; outdated = false; retired = false; gone = false; selectedOwner = ''; el('services').checked = false; update(); };
 function applyTheme(value) {
   const theme = ['light', 'dark'].includes(value) ? value : 'auto';
   el('theme').value = theme;
@@ -321,7 +337,7 @@ el('reset-view').onclick = event => {
   if (busy || pending) { el('status').textContent = 'Wait for the request or retry the pending message before reset.'; return; }
   try { for (const key of ['coor.console.view', 'coor.console.channel', 'coor.console.sections', 'theme']) localStorage.removeItem(key); } catch { /* Reset the current view even without storage. */ }
   resetSections(); applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
-  role = 'all'; outdated = false; retired = false; latestRelease = null; sort = 'leases'; direction = -1; selectedOwner = '';
+  role = 'all'; outdated = false; retired = false; gone = false; latestRelease = null; sort = 'leases'; direction = -1; selectedOwner = '';
   hideProfile();
   base = ''; after = 0; repository = ''; agents = []; leases = []; aliases = []; messages = []; brokerTime = null;
   el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; updatedAt = null; updateClock();

@@ -77,3 +77,45 @@ fn rejects_invalid_snapshots_and_filters_by_selected_agent_and_search() {
     m.search = "absent".into();
     assert!(m.visible().is_empty());
 }
+// Issue #238: gone agents leave the fleet list and the To picker until g shows them.
+#[test]
+fn gone_agents_are_hidden_until_g_shows_them() {
+    let mut m = Model::new("example/repo");
+    m.snapshot(serde_json::json!({"agents":[
+            {"agent_id":"live","role":"worker","live_state":"live","streams":1},
+            {"agent_id":"idle","role":"worker","live_state":"idle","streams":1},
+            {"agent_id":"gone","role":"worker","live_state":"gone","streams":0},
+            {"agent_id":"holder","role":"worker","live_state":"gone","streams":0},
+            {"agent_id":"legacy","role":"worker","connected":false},
+            {"agent_id":"unknown","role":"worker"},
+            {"agent_id":"retired","role":"worker","live_state":"gone","token_state":"ended"}
+        ],"leases":[{"key":"issue:9","holder":"holder","expires_ms":2000}],
+        "broker_time":1000,"last_seq":0,"messages":[]}))
+        .unwrap();
+    let ids = |m: &Model| {
+        m.agents()
+            .iter()
+            .map(|a| a["agent_id"].as_str().unwrap_or("").to_owned())
+            .collect::<Vec<_>>()
+    };
+    let targets = |m: &Model| {
+        m.targets()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>()
+    };
+    // A gone agent with a live lease stays; a retired agent counts as retired, not as gone.
+    assert_eq!(ids(&m), ["live", "idle", "holder", "unknown"]);
+    assert_eq!(targets(&m), ["all", "live", "idle", "holder", "unknown"]);
+    assert_eq!(m.gone_count(), 2);
+    m.key(KeyCode::Char('g')).unwrap();
+    assert_eq!(
+        ids(&m),
+        ["live", "idle", "gone", "holder", "legacy", "unknown"]
+    );
+    assert!(targets(&m).contains(&"gone".to_owned()));
+    m.key(KeyCode::Char('R')).unwrap();
+    assert_eq!(ids(&m).len(), 7);
+    m.key(KeyCode::Char('g')).unwrap();
+    assert_eq!(ids(&m), ["live", "idle", "holder", "unknown"]);
+}

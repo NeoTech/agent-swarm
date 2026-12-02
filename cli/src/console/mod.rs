@@ -8,12 +8,18 @@ use std::time::{Duration, Instant};
 mod audit;
 mod ended;
 mod extras;
+mod live;
 mod model;
 #[cfg(test)]
 mod parity_tests;
 mod traffic;
 mod view;
 use model::{Mode, Model};
+
+/// The snapshot poll; the web console polls at the same rate.
+const POLL: Duration = Duration::from_secs(5);
+/// The health poll and the wait after a failed snapshot.
+const HEALTH_POLL: Duration = Duration::from_secs(30);
 
 enum Request {
     Send(send::SendOptions),
@@ -38,6 +44,7 @@ fn worker(
     let client = http::Client::new(&settings.endpoint, &settings.channel, &token);
     let mut after = 0;
     let mut next = Instant::now();
+    let mut next_health = Instant::now();
     loop {
         if Instant::now() >= next {
             match client.get_json(&format!("console?after={after}")) {
@@ -57,7 +64,8 @@ fn worker(
                         + if backlog {
                             Duration::from_millis(250)
                         } else {
-                            Duration::from_secs(30)
+                            // Issue #238: a short poll, so a stream that opens or closes shows in seconds.
+                            POLL
                         };
                 }
                 Err(err) => {
@@ -65,9 +73,12 @@ fn worker(
                     if updates.send(Update::Failed(err)).is_err() || ended {
                         return;
                     }
-                    next = Instant::now() + Duration::from_secs(30);
+                    next = Instant::now() + HEALTH_POLL;
                 }
             }
+        }
+        if Instant::now() >= next_health {
+            next_health = Instant::now() + HEALTH_POLL;
             match http::health(&settings.endpoint) {
                 Ok(health) => {
                     if updates.send(Update::Health(health)).is_err() {
