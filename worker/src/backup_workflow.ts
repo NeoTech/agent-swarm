@@ -5,13 +5,18 @@ import type { LogStorage } from "./log.js";
 import { holdsToken, isReason } from "./token_rules.js";
 import { isAgentId, isWellFormed } from "./validate.js";
 import { MAX_AFTER } from "./workflow_rules.js";
+import {
+  MAX_ENTRIES,
+  QUEUE_TTL_MS,
+  type QueueEntry,
+  RESERVE_MS,
+  hardLimitMs,
+  queueRefusal,
+  reviewHeld,
+} from "./queue_invariants.js";
 
 type Json = Record<string, unknown>;
 
-/** The most entries of the queue: `enqueue` refuses an eleventh entry. */
-const MAX_ENTRIES = 10;
-const REVIEW_HARD_MS = 5_400_000;
-const RESERVE_MS = 60_000;
 const ENTRY_REQUIRED = ["id", "kind", "key", "pr", "head", "base", "host", "agent", "state", "priority"];
 const ENTRY_OPTIONAL = [
   "branch",
@@ -100,7 +105,7 @@ function entry(value: unknown, exported: number): Json {
   const e = object(value);
   exact(e, ENTRY_REQUIRED, ENTRY_OPTIONAL);
   for (const v of Object.values(e)) if (typeof v === "string") text(v);
-  whole(e["id"]);
+  if (whole(e["id"]) < 1) return bad();
   const kind = e["kind"];
   if (kind !== "review" && kind !== "merge") return bad();
   const number = pr(e["pr"]);
@@ -109,14 +114,17 @@ function entry(value: unknown, exported: number): Json {
   if (!/^[a-f0-9]{40}$/.test(text(e["head"]))) return bad();
   const host = text(e["host"]);
   if ((host !== "" || kind === "review") && !/^[A-Za-z0-9_-]{1,64}$/.test(host)) return bad();
-  // The admin secret enqueues with the empty agent id.
-  const agent = text(e["agent"]);
-  if (agent !== "" && !isAgentId(agent)) return bad();
+  // Only a token with the action `lease` enqueues or takes (workflow_service.ts), so the agent is an agent id.
+  if (!isAgentId(text(e["agent"]))) return bad();
   const priorities = ["normal", "fix-hold"];
   if (!priorities.includes(text(e["priority"]))) return bad();
   if (e["override"] !== undefined && !priorities.includes(text(e["override"]))) return bad();
   if (e["priority"] !== (e["override"] ?? "normal")) return bad();
-  if (e["after"] !== undefined && (kind !== "merge" || prs(e["after"], 1).includes(number))) return bad();
+  // queueRefusal checks the self-wait and each cycle with dependencyRefusal of the live enqueue.
+  if (e["after"] !== undefined) {
+    if (kind !== "merge") return bad();
+    prs(e["after"], 1);
+  }
   if (e["left_unmerged"] !== undefined) {
     const after = e["after"] as number[] | undefined;
     if (!prs(e["left_unmerged"], 1).every((n) => after?.includes(n) === true)) return bad();
@@ -140,7 +148,10 @@ function entry(value: unknown, exported: number): Json {
   } else if (state === "active") {
     if (lease === undefined || reserved !== undefined) return bad();
     if (taken === undefined || hard === undefined || expires === undefined) return bad();
-    if (taken > exported || hard > taken + REVIEW_HARD_MS || expires > hard) return bad();
+    // The bounds of `next` and `heartbeat`: taken <= expires <= hard, hard <= taken + the hard limit of the kind,
+    // and expires <= the last heartbeat + the window, so at most the export time + the window.
+    if (taken > exported || hard > taken + hardLimitMs(kind) || taken > expires || expires > hard) return bad();
+    if (expires > exported + QUEUE_TTL_MS) return bad();
   } else return bad();
   return e;
 }
@@ -150,6 +161,8 @@ export function parseWorkflowState(value: unknown, exported: number): Json {
   const state = object(value);
   exact(state, ["entries", "serial", "rules", "manual"]);
   const serial = whole(state["serial"]);
+  // Each enqueue adds 1 to the serial: keep room so that the next ids stay exact integers.
+  if (serial >= Number.MAX_SAFE_INTEGER - MAX_ENTRIES) return bad();
   const rules = object(state["rules"]);
   exact(rules, RULES);
   for (const key of RULES) {
@@ -175,12 +188,15 @@ export function parseWorkflowState(value: unknown, exported: number): Json {
       leases.add(e["lease_id"]);
     }
   }
-  const merges = entries.filter((e) => e["kind"] === "merge");
-  // One merge entry for each PR, and one active merge for each base: the one-merge-per-base slot.
-  if (new Set(merges.map((e) => e["pr"])).size !== merges.length) return bad();
-  const active = merges.filter((e) => e["state"] === "active").map((e) => e["base"]);
-  if (new Set(active).size !== active.length) return bad();
+  // The rules of the live queue: no equal entries, one merge entry for each PR, one active merge for each base,
+  // one review lease for each PR and no `after` cycle.
+  if (queueRefusal(entries as unknown as QueueEntry[]) !== null) return bad();
   return state;
+}
+
+/** True if a validated queue state has a review reservation or an active review lease that is live at `now`. */
+export function reviewsHeld(state: Json, now: number): boolean {
+  return (state["entries"] as QueueEntry[]).some((e) => reviewHeld(e, now));
 }
 
 /** True if the queue of an empty target holds nothing that a restore would overwrite. */

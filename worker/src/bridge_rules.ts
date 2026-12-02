@@ -16,6 +16,37 @@ export function isBridgeHolder(value: unknown): value is string {
   );
 }
 
+/** True for the key of a bridge lease: `issue:<N>` only. */
+export function isBridgeKey(key: unknown): key is string {
+  return typeof key === "string" && keyFamily(key) === "issue";
+}
+
+/** The take of a bridge lease: a `work` lease of `issue:<N>` with no modules, no lane and no pick. */
+export function bridgeTake(key: string, pr: number | null, branch: string | null) {
+  return { key, kind: "work" as const, modules: [] as string[], pr, branch };
+}
+
+/**
+ * True if a lease has the form of `bridgeTake`: only such a lease can have a `github:<login>` holder.
+ * `modules` is the list; `lane` and `pick` are absent or null.
+ */
+export function isBridgeLease(lease: {
+  key: unknown;
+  kind: unknown;
+  modules: unknown;
+  lane?: unknown;
+  pick?: unknown;
+}) {
+  return (
+    isBridgeKey(lease.key) &&
+    lease.kind === "work" &&
+    Array.isArray(lease.modules) &&
+    lease.modules.length === 0 &&
+    (lease.lane ?? null) === null &&
+    (lease.pick ?? null) === null
+  );
+}
+
 /** One validated bridge request. */
 export type BridgeInput =
   | { op: "take"; key: string; holder: string; pr: number | null; branch: string | null }
@@ -34,8 +65,7 @@ export function parseBridgeBody(text: string): Result<BridgeInput> {
   if (Object.keys(input).some((name) => !FIELDS[op].includes(name)))
     return refuse(400, "bad_request", "the request has an unknown field");
   const key = input["key"];
-  if (typeof key !== "string" || keyFamily(key) !== "issue")
-    return refuse(400, "bad_request", 'a bridge lease has the key "issue:<N>" only');
+  if (!isBridgeKey(key)) return refuse(400, "bad_request", 'a bridge lease has the key "issue:<N>" only');
   const holder = input["holder"];
   if (!isBridgeHolder(holder))
     return refuse(400, "bad_request", 'the field "holder" must be "github:<login>", the login in lower case');

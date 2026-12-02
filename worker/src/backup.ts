@@ -1,7 +1,13 @@
 // Consistent channel snapshots and empty-channel restore from issue #20; Cloudflare Durable Objects SQLite transaction API.
 
-import { exportWorkflow, parseWorkflowState, restoreWorkflow, workflowIsEmpty } from "./backup_workflow.js";
-import { isBridgeHolder } from "./bridge_rules.js";
+import {
+  exportWorkflow,
+  parseWorkflowState,
+  restoreWorkflow,
+  reviewsHeld,
+  workflowIsEmpty,
+} from "./backup_workflow.js";
+import { isBridgeHolder, isBridgeLease } from "./bridge_rules.js";
 import { githubLogin } from "./github_login.js";
 import { parseChannelName } from "./channel.js";
 import type { LogStorage, MessageLog } from "./log.js";
@@ -9,6 +15,7 @@ import { keyFamily, parseTakeBody } from "./lease_rules.js";
 import { MAX_LEASES, RETENTION_MS } from "./protocol.js";
 import { holdsToken } from "./token_rules.js";
 import { isAgentId, isSenderId, isWellFormed, parseSendBody } from "./validate.js";
+import { legacyReviews } from "./workflow_service.js";
 
 type Cell = string | number | null;
 type Row = Record<string, Cell>;
@@ -47,9 +54,12 @@ interface Snapshot {
   workflow?: Record<string, unknown>;
 }
 
-/** A lease holder: a `coor` agent or a `github:<login>` holder of the bridge (NeoTech/agent-swarm#214, finding 1). */
-function isHolder(value: string): boolean {
-  return isAgentId(value) || isBridgeHolder(value);
+/**
+ * A lease holder: a `coor` agent, or a `github:<login>` holder of the bridge on a lease of the bridge form
+ * (`isBridgeLease`, docs/protocol.md section 24). NeoTech/agent-swarm#214, finding 1 and review of PR 217.
+ */
+function isHolder(value: string, lease: Parameters<typeof isBridgeLease>[0]): boolean {
+  return isAgentId(value) || (isBridgeHolder(value) && isBridgeLease(lease));
 }
 
 function bad(): never {
@@ -147,7 +157,11 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
       if (!/^[a-z][a-z0-9_]*$/.test(text(row["extra"]))) return bad();
     } else if (kind === "lease") {
       const lease = object(JSON.parse(text(row["extra"])) as unknown);
-      if (!["take", "release", "expire"].includes(text(lease["op"])) || !isHolder(text(lease["holder"]))) return bad();
+      if (
+        !["take", "release", "expire"].includes(text(lease["op"])) ||
+        !isHolder(text(lease["holder"]), lease as Parameters<typeof isBridgeLease>[0])
+      )
+        return bad();
       const take = parseTakeBody(
         JSON.stringify({
           key: lease["key"],
@@ -197,7 +211,9 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
   for (const row of leases) {
     const key = text(row["key"]),
       id = text(row["lease_id"]);
-    if (keys.has(key) || ids.has(id) || !/^[a-zA-Z0-9_-]{1,100}$/.test(id) || !isHolder(text(row["holder"])))
+    const modules = JSON.parse(text(row["modules"])) as unknown;
+    const shape = { key, kind: row["kind"], modules, lane: row["lane"], pick: row["pick"] };
+    if (keys.has(key) || ids.has(id) || !/^[a-zA-Z0-9_-]{1,100}$/.test(id) || !isHolder(text(row["holder"]), shape))
       return bad();
     keys.add(key);
     ids.add(id);
@@ -205,7 +221,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
       JSON.stringify({
         key,
         kind: row["kind"],
-        modules: JSON.parse(text(row["modules"])) as unknown,
+        modules,
         ...(row["pr"] === null ? {} : { pr: row["pr"] }),
         ...(row["branch"] === undefined || row["branch"] === null ? {} : { branch: row["branch"] }),
       }),
@@ -306,7 +322,13 @@ export class ChannelBackup {
         );
       }
       // A format 1 snapshot has no queue state: the target keeps its empty queue and no merge hold.
-      if (snapshot.workflow !== undefined) restoreWorkflow(this.storage, snapshot.workflow);
+      if (snapshot.workflow !== undefined) {
+        restoreWorkflow(this.storage, snapshot.workflow);
+        // A live legacy `review` lease stops the review reservations (channel_object.ts, workflow_desk.ts reserve):
+        // the two never hold a review at once. A throw here rolls back each write of the restore.
+        if (legacyReviews(this.storage, snapshot.exported_ms) && reviewsHeld(snapshot.workflow, snapshot.exported_ms))
+          bad();
+      }
       sql.exec("INSERT INTO meta (key, txt) VALUES ('channel', ?)", snapshot.channel);
       // Restored leases keep their original broker times. Never give a stale lease a new life.
       this.log.purge(now);
