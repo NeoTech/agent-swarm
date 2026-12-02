@@ -45,8 +45,11 @@ fn latest() -> Result<String, CoorError> {
         .user_agent("coor-release-installer")
         .build()
         .into();
+    let url = crate::url_check::checked_url(
+        "https://api.github.com/repos/NeoTech/agent-swarm/releases/latest".into(),
+    )?;
     let text = agent
-        .get("https://api.github.com/repos/NeoTech/agent-swarm/releases/latest")
+        .get(&url)
         .call()
         .map_err(failure)?
         .body_mut()

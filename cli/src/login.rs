@@ -73,15 +73,16 @@ fn response(answer: Result<Response, ureq::Error>, service: &str) -> Result<Valu
     serde_json::from_str(&body).map_err(|_| bad_answer(service))
 }
 
-fn github_request(
+pub(crate) fn github_request(
     agent: &ureq::Agent,
     base: &str,
     path: &str,
     form: &[(&str, &str)],
 ) -> Result<Value, CoorError> {
+    let url = crate::url_check::checked_url(format!("{base}/{path}"))?;
     response(
         agent
-            .post(format!("{base}/{path}"))
+            .post(&url)
             .header("Accept", "application/json")
             .send_form(form.iter().copied()),
         "GitHub",

@@ -2,17 +2,28 @@
 
 use crate::error::CoorError;
 
-/// Refuse a URL part that holds a token form. A lease key and a reason go
-/// into a URL; the broker would revoke a live token there (#154).
+/// Refuse a URL part that holds a token form. A lease key, a reason, a
+/// repository name and an address go into a URL; the broker would revoke a
+/// live token there (#154), and a proxy or a host logs it (#247).
 pub fn check_url_text(text: &str) -> Result<(), CoorError> {
     if crate::message::contains_token(text)
         || crate::message::contains_token(&percent_decoded(text))
     {
         return Err(CoorError::Usage(
-            "the request would put a token in a URL: a token must never be in a lease key or a reason".into(),
+            "the request would put a token in a URL: a token must never be in a URL (a repository name, an address, a lease key or a reason)".into(),
         ));
     }
     Ok(())
+}
+
+/// The one checked builder of each outgoing URL of the CLI: the broker
+/// routes (`Endpoint`), the `.coor.toml` discovery of `coor join`, the GitHub
+/// device flow, the GitHub release check and the Cloudflare API. Each request
+/// gets its URL from here, so a URL with a token form is refused before any
+/// connection (#244, #247). The test `url_paths_tests` keeps new code on it.
+pub fn checked_url(url: String) -> Result<String, CoorError> {
+    check_url_text(&url)?;
+    Ok(url)
 }
 
 /// The text with each `%XX` escape decoded, as the broker decodes a URL

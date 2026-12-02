@@ -22,6 +22,9 @@ pub enum ChannelError {
     BadOwner,
     /// The repository part is empty, too long or has a bad character.
     BadRepo,
+    /// The name holds a text of the token form. The broker refuses it too
+    /// (`bad_channel`), and the name goes into URLs and logs (#247).
+    HoldsToken,
 }
 
 impl fmt::Display for ChannelError {
@@ -31,6 +34,9 @@ impl fmt::Display for ChannelError {
             ChannelError::BadOwner => "channel owner must be 1-39 characters of A-Z a-z 0-9 -",
             ChannelError::BadRepo => {
                 "channel repository must be 1-100 characters of A-Z a-z 0-9 . _ -"
+            }
+            ChannelError::HoldsToken => {
+                "channel name must not hold a token; a token never goes into a URL"
             }
         };
         f.write_str(text)
@@ -65,6 +71,9 @@ impl Channel {
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.');
         if !repo_ok {
             return Err(ChannelError::BadRepo);
+        }
+        if crate::message::contains_token(name) {
+            return Err(ChannelError::HoldsToken);
         }
         Ok(Channel {
             display: name.to_string(),
@@ -111,6 +120,24 @@ mod tests {
         assert_eq!(Channel::parse(&long_owner), Err(ChannelError::BadOwner));
         let long_repo = format!("o/{}", "r".repeat(MAX_REPO_LEN + 1));
         assert_eq!(Channel::parse(&long_repo), Err(ChannelError::BadRepo));
+    }
+
+    #[test]
+    fn refuses_a_name_with_a_token_form() {
+        // The broker answers `bad_channel` for such a name (docs/protocol.md
+        // section 7); the CLI refuses it before any URL holds it (#247).
+        let coor = format!("coor1.{}.{}", "0123456789abcdef", "A".repeat(43));
+        let github = format!("gho_{}", "a1".repeat(18));
+        for name in [
+            format!("o/{coor}"),
+            format!("o/{github}"),
+            format!("o/x-{github}"),
+        ] {
+            let err = Channel::parse(&name).unwrap_err();
+            assert_eq!(err, ChannelError::HoldsToken, "{name}");
+            assert!(!err.to_string().contains("coor1."));
+        }
+        assert!(Channel::parse("o/gho_short").is_ok());
     }
 
     /// The vectors that the Worker tests also read, so the two rules stay the same.

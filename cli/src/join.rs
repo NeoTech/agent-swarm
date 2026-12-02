@@ -4,7 +4,7 @@ use std::io::Write;
 
 use serde::Deserialize;
 
-use crate::channel::Channel;
+use crate::channel::{Channel, ChannelError};
 use crate::endpoint::Endpoint;
 use crate::error::CoorError;
 use crate::{doctor, login, settings, skill};
@@ -76,8 +76,11 @@ fn parse(words: &[String]) -> Result<Options, CoorError> {
 }
 
 fn channel(name: &str) -> Result<Channel, CoorError> {
-    Channel::parse(name)
-        .map_err(|_| CoorError::Config("use a repository name of the form owner/repo".into()))
+    Channel::parse(name).map_err(|err| match err {
+        // The name is not echoed: it holds a token form.
+        ChannelError::HoldsToken => CoorError::Usage(err.to_string()),
+        _ => CoorError::Config("use a repository name of the form owner/repo".into()),
+    })
 }
 
 #[derive(Default, Deserialize)]
@@ -114,10 +117,13 @@ fn discover(
     let file = if options.worker.is_some() {
         Discovery::default()
     } else {
-        let url = format!(
+        // The repository name goes through the channel rule and the one
+        // checked URL builder before any request (#247).
+        let repo = channel(&options.repo)?;
+        let url = crate::url_check::checked_url(format!(
             "https://raw.githubusercontent.com/{}/HEAD/.coor.toml",
-            options.repo
-        );
+            repo.as_str()
+        ))?;
         match get(&url)? {
             None => Discovery::default(),
             Some(text) => toml::from_str(&text).map_err(|_| {

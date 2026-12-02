@@ -1,4 +1,4 @@
-//! Tests that each request path of the CLI gets its URL from the one checked builder (`Endpoint`), so a token in the URL is refused before any request (NeoTech/agent-swarm#244).
+//! Tests that each request path of the CLI gets its URL from the one checked builder (`url_check::checked_url`, also behind `Endpoint`), so a token in the URL is refused before any request (NeoTech/agent-swarm#244, #247).
 
 use std::time::Duration;
 
@@ -66,6 +66,165 @@ fn each_request_path_refuses_a_token_in_the_endpoint() {
         !home.join("outbox").exists(),
         "no outbox file before the check"
     );
+}
+
+/// The request paths outside the broker: the GitHub device flow and the
+/// Cloudflare API refuse a URL with a token before any connection (#247).
+#[test]
+fn the_github_and_cloudflare_paths_refuse_a_token_in_the_url() {
+    let agent = crate::http::agent();
+    let path = format!("login/{}", coor());
+    assert_url_refusal(
+        "github_request",
+        crate::login::github_request(&agent, "http://127.0.0.1:9", &path, &[]),
+    );
+    let api = crate::install::cf_api::Api::new("http://127.0.0.1:9", &Token::new("t").unwrap());
+    let path = format!("/user/tokens/{}", coor());
+    assert_url_refusal(
+        "cf_api::call",
+        api.call(
+            crate::install::cf_api::Method::Get,
+            &path,
+            crate::install::cf_api::Body::None,
+        ),
+    );
+}
+
+/// The source rule of #247: each outgoing URL of the CLI comes from the one
+/// checked builder (`url_check::checked_url`, also behind `Endpoint`). The
+/// scan reads each source file up to its inline test module and refuses:
+/// a URL literal (`://` in a string) that is not given to the builder; a
+/// request call (`.get(`, `.post(`, `.put(`, `.delete(`) with a literal or a
+/// `format!` argument; and a `let url` binding that does not come from a
+/// builder. `ALLOWED` names each other line, with the reason.
+#[test]
+fn each_outgoing_url_comes_from_the_checked_builder() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut found = Vec::new();
+    scan(&root, &root, &mut found);
+    assert!(
+        found.is_empty(),
+        "an outgoing URL that does not come from url_check::checked_url:\n{}",
+        found.join("\n")
+    );
+}
+
+/// Lines with URL text that build no request URL, or give a base to a builder.
+const ALLOWED: &[(&str, &str)] = &[
+    // The parse of an address and its error texts (input, not a request).
+    ("endpoint.rs", "let url = url.trim();"),
+    ("endpoint.rs", "https://host[:port]"),
+    ("endpoint.rs", "the scheme must be https"),
+    // Bases: each request URL from them is made by `checked_url` (login, cf_api).
+    ("login.rs", "const GITHUB: &str = \"https://github.com\";"),
+    ("install/cf_api.rs", "pub const DEFAULT_API_URL"),
+    // A compare of a GitHub answer and a loopback check of a test address.
+    (
+        "login.rs",
+        "device.verification_uri != \"https://github.com/login/device\"",
+    ),
+    ("install/cf_api.rs", "url.strip_prefix(\"http://\")"),
+    ("install/cf_api.rs", "is refused: it is for tests"),
+];
+
+const BUILDERS: &[&str] = &[
+    "checked_url(",
+    "Self::checked(",
+    ".http_url(",
+    ".health_url(",
+    ".stream_url(",
+    "broker_url(",
+];
+
+fn scan(root: &std::path::Path, dir: &std::path::Path, found: &mut Vec<String>) {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() {
+            if name != "tests" {
+                scan(root, &path, found);
+            }
+            continue;
+        }
+        if !name.ends_with(".rs") || name.ends_with("tests.rs") || name == "test_accept.rs" {
+            continue;
+        }
+        let file = path
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = text
+            .lines()
+            .take_while(|line| line.trim() != "mod tests {")
+            .collect();
+        for (at, line) in lines.iter().enumerate() {
+            if let Some(problem) = check_line(&lines, at) {
+                if !ALLOWED
+                    .iter()
+                    .any(|(f, part)| *f == file && line.contains(part))
+                {
+                    found.push(format!("{file}:{}: {problem}: {}", at + 1, line.trim()));
+                }
+            }
+        }
+    }
+}
+
+/// The problem of one source line, if it has one. `lines[at - 2..=at]` is
+/// the statement window: a builder call may open on an earlier line.
+fn check_line(lines: &[&str], at: usize) -> Option<&'static str> {
+    let code = lines[at].split(" // ").next().unwrap_or("").trim();
+    if code.starts_with("//") {
+        return None;
+    }
+    let window = lines[at.saturating_sub(2)..=at].join(" ");
+    let built = BUILDERS.iter().any(|builder| window.contains(builder));
+    if code.contains("://") && code.contains('"') && !built {
+        return Some("URL text outside the builder");
+    }
+    for call in [".get(", ".post(", ".put(", ".delete("] {
+        let argument = code.split(call).skip(1);
+        for rest in argument {
+            // A JSON or header read (`value.get("seq")`) is no request.
+            let literal_url = rest.starts_with("\"http") || rest.starts_with("\"ws");
+            if literal_url || rest.starts_with("format!") || rest.starts_with("&format!") {
+                return Some("request URL not from the builder");
+            }
+        }
+    }
+    if (code.starts_with("let url =") || code.starts_with("let url:")) && !built {
+        return Some("URL binding not from the builder");
+    }
+    None
+}
+
+#[test]
+fn the_source_rule_finds_each_unchecked_form() {
+    let bad = [
+        "agent.get(\"https://example.com/x\").call()",
+        "agent.post(format!(\"{base}/{path}\"))",
+        "let url = format!(\"{}{path}\", self.base);",
+        "let text = \"https://raw.githubusercontent.com/{}/HEAD\";",
+    ];
+    for line in bad {
+        assert!(check_line(&[line], 0).is_some(), "{line}");
+    }
+    let good = [
+        "let url = crate::url_check::checked_url(format!(\"{base}/{path}\"))?;",
+        "agent.get(&url).call()",
+        "// see https://example.com",
+        "let url = endpoint.stream_url(channel)?;",
+    ];
+    for line in good {
+        assert!(check_line(&[line], 0).is_none(), "{line}");
+    }
+    assert!(check_line(&["checked_url(format!(", "    \"https://{}.x\",", "))"], 1).is_none());
 }
 
 /// A token in the query of a route is refused also on the paths that

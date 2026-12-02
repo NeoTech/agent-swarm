@@ -736,9 +736,15 @@ A percent escape is `%` and exactly two hex digits (`0-9`, `a-f`, `A-F`).
 Any other text after `%`, for example `%+c` or `%-1`, is not an escape and
 stays as text (#244). The `coor` CLI decodes a URL with the same rule before
 it sends a request. It refuses each URL with a token form, raw or decoded,
-with exit code 2, before any connection. Each request path of the CLI (the
-channel routes, the replay, the health route, the login and the stream) gets
-its URL from one builder that does this check.
+with exit code 2, before any connection. Each request path of the CLI gets
+its URL from one builder that does this check (`url_check::checked_url`):
+the channel routes, the replay, the health route, the login, the stream,
+the `.coor.toml` discovery of `coor join`, the GitHub device flow, the
+GitHub release check and the Cloudflare API calls of `coor install` (#247).
+A source test (`cli/src/url_paths_tests.rs`) refuses new code that builds a
+request URL in a different way. The CLI also refuses a channel or
+repository name with a token form, as the broker does (`bad_channel`), so
+`coor join` does not put it in a GitHub URL.
 
 **Limits for each token** (#19, item 4):
 

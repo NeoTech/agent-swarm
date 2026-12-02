@@ -73,6 +73,32 @@ fn discovery_found_missing_and_https_only_with_http_mock() {
     task.join().unwrap();
 }
 
+/// A repository name of the token form is refused before any request, and
+/// the error does not echo it (#247).
+#[test]
+fn a_token_shaped_repository_name_is_refused_before_any_request() {
+    let github = format!("gho_{}", "a1".repeat(18));
+    let coor = format!("coor1.{}.{}", "0123456789abcdef", "A".repeat(43));
+    for token in [&github, &coor] {
+        let repo = format!("example/{token}");
+        let words = vec![repo.clone()];
+        let refused = |err: CoorError| {
+            assert_eq!(err.exit_code(), 2, "{err}");
+            assert!(!err.to_string().contains(token.as_str()));
+        };
+        refused(parse(&words).err().expect("parse refuses the name"));
+        let direct = Options {
+            repo: repo.clone(),
+            ..Default::default()
+        };
+        refused(
+            discover(&direct, |_| panic!("no request with a token in the URL"))
+                .expect_err("discover refuses the name"),
+        );
+        refused(run(&words, &|_| None, &mut Vec::new()).expect_err("join refuses the name"));
+    }
+}
+
 #[test]
 fn explicit_address_skips_discovery_and_refuses_insecure_urls() {
     let result = discover(
