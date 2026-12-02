@@ -20,3 +20,11 @@ test("waitForLog with a RegExp, also with a global flag, waits for the newline",
   const text = await waitForLog(() => output, /start \d{4}-\d\d-\d\dT[\d:.]+Z/g, "the line");
   assert.ok(text.includes('Z"\n'));
 });
+
+test("waitForLog accepts a match that ends with the newline of the last line", async () => {
+  const output = 'a line\ncoor: audit {"what":"kill_switch"}\n';
+  for (const expected of ['"kill_switch"}\n', /"kill_switch"\}\n/]) {
+    const text = await waitForLog(() => output, expected, "the last line", { timeoutMs: 200 });
+    assert.equal(text, output, String(expected));
+  }
+});

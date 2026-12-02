@@ -110,8 +110,8 @@ test("over HTTP: admin sends notify; channel-admin and bridge get 403; a sender 
     assert.equal(refused.status, 403, role);
     assert.equal((await refused.json()).error.code, "forbidden", role);
   }
-  // A refused request stores nothing, so a retry with the same nonce is
-  // refused again and never turns into a stored message.
+  // A refused request stores nothing, so the same request again is refused
+  // again and stores nothing.
   for (let attempt = 0; attempt < 2; attempt++) {
     const refused = await send("sender", { ...body, nonce: "notify-retry-01" });
     assert.equal(refused.status, 403, `sender attempt ${attempt}`);
@@ -120,13 +120,20 @@ test("over HTTP: admin sends notify; channel-admin and bridge get 403; a sender 
   const sent = await send("admin", { ...body, nonce: "notify-admin-01" });
   assert.equal(sent.status, 201);
   assert.equal((await sent.json()).notify, true);
-  // The same nonce from the sender, after a stored message of a different
-  // sender, is still refused: the role check comes first.
-  const again = await send("sender", { ...body, nonce: "notify-admin-01" });
+  // Nonces are kept for each sender. The sender stores a plain message, then
+  // sends the same nonce with notify. The role check comes before the retry
+  // lookup, so the answer is 403 and not the stored message.
+  const plain = await send("sender", { to: "all", body: body.body, nonce: "notify-plain-01" });
+  assert.equal(plain.status, 201);
+  const again = await send("sender", { ...body, nonce: "notify-plain-01" });
   assert.equal(again.status, 403);
+  assert.equal((await again.json()).error.code, "forbidden");
   assert.deepEqual(
-    (await replay()).map((message) => [message.from, message.notify]),
-    [["agent-admin", true]],
+    (await replay()).map((message) => [message.from, message.notify ?? null]),
+    [
+      ["agent-admin", true],
+      ["agent-sender", null],
+    ],
   );
 });
 

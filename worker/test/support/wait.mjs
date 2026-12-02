@@ -24,12 +24,13 @@ export async function waitFor(check, what, { timeoutMs = 15_000, everyMs = 20 } 
  * text), and return that output. workerd writes a log line asynchronously:
  * the line can arrive after the answer of its request (issue #223). `read`
  * gives the output collected so far. The timeout text names only `what`, so
- * that no log content goes into the test report.
+ * that no log content goes into the test report. `options` go to `waitFor`.
  */
-export async function waitForLog(read, expected, what) {
+export async function waitForLog(read, expected, what, options) {
   // The end of the first match, or -1. A match counts only when its line is
-  // complete (a newline follows it): a line that arrives in chunks must not
-  // reach a negative check with its trailing fields missing.
+  // complete (a newline follows it, or the match itself ends with one): a
+  // line that arrives in chunks must not reach a negative check with its
+  // trailing fields missing.
   const matchEnd = (text) => {
     if (typeof expected === "string") {
       const at = text.indexOf(expected);
@@ -39,10 +40,15 @@ export async function waitForLog(read, expected, what) {
     const found = new RegExp(expected.source, flags).exec(text);
     return found ? found.index + found[0].length : -1;
   };
-  const found = await waitFor(() => {
-    const text = read();
-    const end = matchEnd(text);
-    return end >= 0 && text.indexOf("\n", end) >= 0 ? { text } : null;
-  }, `the log line: ${what}`);
+  const found = await waitFor(
+    () => {
+      const text = read();
+      const end = matchEnd(text);
+      const complete = end >= 0 && (text[end - 1] === "\n" || text.indexOf("\n", end) >= 0);
+      return complete ? { text } : null;
+    },
+    `the log line: ${what}`,
+    options,
+  );
   return found.text;
 }
