@@ -4,7 +4,7 @@ use crate::error::CoorError;
 use crate::{credentials, http, settings};
 use serde_json::{json, Map, Value};
 
-const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n       coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --branch <name>         head branch of the PR (enqueue only, optional): links\n                          the entry to the issue lease of that branch\n  --after <PR[,PR]>       merge enqueue only, optional, repeatable: serve this\n                          entry only after each named PR left the merge queue;\n                          a PR that is not in the queue does not block\n  --lease-id <ID>         generation from next (check and release)\n  --verdict <clean|changes>  review release only, optional: the result of the\n                          review of this head; a merge entry shows it\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n  --require-clean-review <true|false> --reason <text>  rules (admin): refuse a\n                          merge without a clean review of its head\n\nCheck the lease immediately before posting a review or merging. Exit 4 means\nyou do not hold the exact PR, head and generation. Check GitHub reviews, head\nand checks before each merge. A queue entry gives no approval.\n";
+const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n       coor queue merge main-result --base <branch> --head <SHA> --run <N> --result <green|red> [settings]\n       coor queue merge main-clear --base <branch> --reason <text> [--reset] [settings]\n       coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --branch <name>         head branch of the PR (enqueue only, optional): links\n                          the entry to the issue lease of that branch\n  --after <PR[,PR]>       merge enqueue only, optional, repeatable: serve this\n                          entry only after each named PR left the merge queue;\n                          a PR that is not in the queue does not block\n  --lease-id <ID>         generation from next (check and release)\n  --verdict <clean|changes>  review release only, optional: the result of the\n                          review of this head; a merge entry shows it\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n  --require-clean-review <true|false> --reason <text>  rules (admin): refuse a\n                          merge without a clean review of its head\n  main-result             the post-merge result of --head on --base (role\n                          ci-reporter or admin); --run is the run number. A red\n                          result holds the merges of the base until a later\n                          green run or an admin main-clear\n  main-clear              lift the red hold of --base (admin); --reset also\n                          forgets the stored run, so any run number counts again\n\nCheck the lease immediately before posting a review or merging. Exit 4 means\nyou do not hold the exact PR, head and generation. Check GitHub reviews, head\nand checks before each merge. A queue entry gives no approval.\n";
 
 fn number(text: &str, cap: u64) -> Result<Value, CoorError> {
     text.parse::<u64>()
@@ -58,6 +58,12 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
                     help = true;
                 }
                 "after" => after(&mut body, &words.value(&name, inline)?)?,
+                "reset" => {
+                    no_value(&name, &inline)?;
+                    if body.insert("reset".into(), json!(true)).is_some() {
+                        return Err(CoorError::Usage("repeated queue option".into()));
+                    }
+                }
                 "pr"
                 | "head"
                 | "base"
@@ -71,7 +77,9 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
                 | "host-limit"
                 | "agent-limit"
                 | "verdict"
-                | "require-clean-review" => {
+                | "require-clean-review"
+                | "run"
+                | "result" => {
                     let value = words.value(&name, inline)?;
                     let value = match name.as_str() {
                         "pr" => number(&value, crate::lease_key::MAX_NUMBER)?,
@@ -81,6 +89,13 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
                             })?)
                         }
                         "review-limit" | "host-limit" | "agent-limit" => number(&value, 32)?,
+                        "run" => number(&value, crate::message::MAX_SEQ)?,
+                        "result" => match value.as_str() {
+                            "green" | "red" => json!(value),
+                            _ => {
+                                return Err(CoorError::Usage("--result needs green or red".into()))
+                            }
+                        },
                         "hold" | "require-clean-review" => boolean(&name, &value)?,
                         "verdict" if !["clean", "changes"].contains(&value.as_str()) => {
                             return Err(CoorError::Usage("--verdict needs clean or changes".into()))
@@ -107,7 +122,12 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
             "use coor queue <review|merge> <operation>".into(),
         ));
     }
-    let op = plain[1].as_str();
+    // The CLI spells the post-merge operations with a dash; the wire uses `_` (#190).
+    let op = match plain[1].as_str() {
+        "main-result" => "main_result",
+        "main-clear" => "main_clear",
+        op => op,
+    };
     let allowed: &[&str] = match op {
         "enqueue" => &["pr", "head", "base", "host", "branch", "after"],
         "next" => &["pr", "head", "base"],
@@ -124,6 +144,8 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
         ],
         "hold" => &["hold", "reason"],
         "priority" => &["pr", "head", "base", "priority", "reason"],
+        "main_result" => &["base", "head", "run", "result"],
+        "main_clear" => &["base", "reason", "reset"],
         _ => return Err(CoorError::Usage("unknown queue operation".into())),
     };
     if body.keys().any(|k| !allowed.contains(&k.as_str())) {
@@ -137,6 +159,23 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
                 return Err(CoorError::Usage(format!("queue {op} needs --{key}")));
             }
         }
+    }
+    let needs: &[&str] = match op {
+        "main_result" => &["base", "head", "run", "result"],
+        "main_clear" => &["base", "reason"],
+        _ => &[],
+    };
+    if let Some(key) = needs.iter().find(|key| !body.contains_key(**key)) {
+        return Err(CoorError::Usage(format!(
+            "queue {} needs --{key}",
+            plain[1]
+        )));
+    }
+    if !needs.is_empty() && plain[0] != "merge" {
+        return Err(CoorError::Usage(format!(
+            "use coor queue merge {}",
+            plain[1]
+        )));
     }
     if body.contains_key("after") && plain[0] != "merge" {
         return Err(CoorError::Usage("only a merge entry takes --after".into()));

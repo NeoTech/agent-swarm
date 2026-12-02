@@ -51,11 +51,14 @@ test("each role has only its actions", () => {
       "admin",
       "metrics",
       "recover",
+      "report_main",
     ],
     "channel-admin": ["identify", "audit", "admin", "presence"],
     // The GitHub bridge (NeoTech/agent-swarm#202): its own route, the lease list and its role. Nothing else.
     bridge: ["identify", "list_leases", "bridge"],
     console: ["identify", "read", "list_leases", "send", "audit", "metrics", "presence", "console"],
+    // The post-merge workflow (NeoTech/agent-swarm#190): it reports the result of a base and reads its role. Nothing else.
+    "ci-reporter": ["identify", "report_main"],
   };
   assert.deepEqual(Object.keys(table), [...ROLES]);
   for (const role of ROLES) {
@@ -75,6 +78,7 @@ test("each role has only its actions", () => {
       "metrics",
       "recover",
       "console",
+      "report_main",
     ]) {
       assert.equal(permits(role, action), table[role].includes(action), `${role} ${action}`);
     }
@@ -119,6 +123,15 @@ test("the default limits follow the role", () => {
   assert.equal(defaultLimits("sender").leases, 0);
   assert.equal(defaultLimits("worker").leases, 8);
   assert.equal(defaultLimits("coordinator").leases, 32);
+  assert.deepEqual(
+    [
+      defaultLimits("ci-reporter").messages_per_minute,
+      defaultLimits("ci-reporter").streams,
+      defaultLimits("ci-reporter").leases,
+    ],
+    [0, 0, 0],
+    "a ci-reporter cannot send, stream or hold a lease",
+  );
   for (const role of ROLES) {
     const limits = defaultLimits(role);
     for (const key of Object.keys(LIMIT_CAPS)) assert.ok(limits[key] <= LIMIT_CAPS[key], `${role} ${key}`);

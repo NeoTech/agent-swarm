@@ -1,4 +1,4 @@
-//! Tests of the `coor queue` argument parser and answer check (issues #82, #186, #188 and #185).
+//! Tests of the `coor queue` argument parser and answer check (issues #82, #186, #188, #185 and #190).
 
 use super::*;
 
@@ -190,6 +190,90 @@ fn rules_take_the_clean_review_rule() {
     );
     assert!(rule("yes").is_err());
     assert!(parse(&args(&["merge", "next", "--require-clean-review", "true"])).is_err());
+}
+#[test]
+fn main_result_and_main_clear_build_the_wire_operations() {
+    let head = "c".repeat(40);
+    let report = [
+        "merge",
+        "main-result",
+        "--base",
+        "main",
+        "--head",
+        &head,
+        "--run",
+        "41",
+        "--result",
+        "red",
+    ];
+    let (_, body, _) = parse(&args(&report)).unwrap();
+    assert_eq!(
+        body,
+        json!({"op": "main_result", "kind": "merge", "base": "main", "head": head, "run": 41, "result": "red"})
+    );
+    let clear = ["merge", "main-clear", "--base", "main", "--reason", "flaky"];
+    assert_eq!(parse(&args(&clear)).unwrap().1["op"], "main_clear");
+    assert!(parse(&args(&clear)).unwrap().1.get("reset").is_none());
+    let mut reset = clear.to_vec();
+    reset.push("--reset");
+    assert_eq!(parse(&args(&reset)).unwrap().1["reset"], true);
+    assert!(parse(&args(&[&report[..], &["--reset"]].concat())).is_err());
+    let mut review = report.to_vec();
+    review[0] = "review";
+    let bad: [&[&str]; 7] = [
+        &report[..8],
+        &review,
+        &[
+            "merge",
+            "main-result",
+            "--base",
+            "main",
+            "--head",
+            &head,
+            "--run",
+            "0",
+            "--result",
+            "red",
+        ],
+        &[
+            "merge",
+            "main-result",
+            "--base",
+            "main",
+            "--head",
+            &head,
+            "--run",
+            "1",
+            "--result",
+            "blue",
+        ],
+        &[
+            "merge",
+            "main-result",
+            "--base",
+            "main",
+            "--head",
+            "abc",
+            "--run",
+            "1",
+            "--result",
+            "red",
+        ],
+        &["merge", "main-clear", "--base", "main"],
+        &[
+            "merge",
+            "main-clear",
+            "--base",
+            "main",
+            "--reason",
+            "x",
+            "--pr",
+            "1",
+        ],
+    ];
+    for words in bad {
+        assert!(parse(&args(words)).is_err(), "{words:?}");
+    }
 }
 #[test]
 fn exit_codes_refuse_posting_without_ownership() {

@@ -47,7 +47,8 @@ function roleTip(node, role) {
   node.onkeydown = event => { if (['Enter', ' '].includes(event.key)) { event.preventDefault(); node.onclick(event); } };
 }
 function setupRoleTips() {
-  for (const role of Object.keys(ROLE_HELP)) {
+  // The chips of the shared role list (web_console_roles.ts): each chip has its filter click from the view script.
+  for (const role of roles.filter(role => ROLE_HELP[role])) {
     const chip = el('role-' + role), choose = chip.onclick;
     roleTip(chip, role);
     const tip = chip.onclick;

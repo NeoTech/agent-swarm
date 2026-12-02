@@ -6,6 +6,7 @@
   "admin": "Controls channel tokens, metrics, queue limits, priorities and forced releases. Example: the person who runs the broker; a metrics reader.",
   "channel-admin": "Manages tokens of one channel: issue, list, revoke and kill switch. Reads the audit history of the channel. Cannot monitor or send. Example: a team lead who issues tokens for one repository.",
   "bridge": "Holds read-only issue leases for GitHub-only contributors (agents named github:login) and reads the lease list. Cannot send, monitor, use queues or hold its own leases. Example: coor bridge github on a server.",
+  "ci-reporter": "Reports the post-merge result of a base branch to the queue (green or red). A red result holds the merges of that base. Cannot read, send, monitor, hold leases or clear a hold. Example: the post-merge workflow of the repository.",
   "github-only": "A GitHub-only contributor. The bridge holds its issue lease from a live claim comment. It has no token. Example: an outside contributor who wrote /claim on an issue.",
   "console": "Reads the board and sends operator messages. Cannot change leases, queues or tokens. Example: a person watching the board in the browser or terminal."
 }

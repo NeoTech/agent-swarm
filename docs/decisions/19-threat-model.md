@@ -29,6 +29,12 @@ fields. Keep other secret formats out of free text. Keep tokens out of
 arguments, messages, logs, issues, PRs, and fixtures. Store only token
 hashes in the channel token table.
 
+The post-merge workflow uses a `ci-reporter` token: it can only report the
+result of a base (#190). A leaked one can hold or lift the red-main hold
+with false results. It cannot read, send, take a lease or use `main_clear`.
+Revoke it, then clear the base with `--reset`
+([permissions][permissions-ci]).
+
 Revoke a token by ID, by agent, or for the whole channel. Reject revoked
 tokens and close their streams. Use the rotation steps in the
 [token guide][tokens]. Use a separate, minimum-scope Cloudflare deploy
@@ -122,6 +128,7 @@ and [#10][process].
 [skill-issue]: https://github.com/NeoTech/agent-swarm/issues/5
 [process]: https://github.com/NeoTech/agent-swarm/issues/10
 [tokens]: ../tokens.md
+[permissions-ci]: ../permissions.md#1c-the-post-merge-reporter
 [tokens-issue]: https://github.com/NeoTech/agent-swarm/issues/6
 [install]: https://github.com/NeoTech/agent-swarm/issues/4
 [cloudflare-admin]: https://github.com/NeoTech/agent-swarm/issues/40

@@ -1,4 +1,5 @@
-// The stored queue state of worker/src/workflow_desk.ts (issues #82, #186, #188 and #185): one JSON row in the Durable Object SQLite table `workflow_state`.
+// The stored queue state of worker/src/workflow_desk.ts (issues #82, #186, #188, #185 and #190): one JSON row in the Durable Object SQLite table `workflow_state`.
+import type { MainResult } from "./main_result.js";
 import type { ReviewRecord, Verdict } from "./review_record.js";
 
 /** One review or merge entry of the queue. */
@@ -39,6 +40,8 @@ export interface State {
   manual: { hold: boolean; reason: string } | null;
   /** The review results of the review slots (#185). Absent in the state of an older broker and when empty. */
   reviews?: ReviewRecord[];
+  /** The last post-merge result of each base (NeoTech/agent-swarm#190). Absent in the state of an older broker. */
+  main?: MainResult[];
 }
 
 /** The queue state of a fresh channel. */
@@ -50,4 +53,4 @@ export const emptyState = (): State => ({
 });
 
 /** Write one queue event to the log, in the transaction of the queue change. */
-export type Event = (name: string, entry?: Entry, reason?: string) => void;
+export type Event = (name: string, entry?: Entry, reason?: string, extra?: object) => void;

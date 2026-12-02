@@ -34,14 +34,17 @@ export async function serveQueue(
   if (typeof channel !== "string" || !input.ok) return errorResponse(400, "bad_request", "invalid queue command");
   const i = input.value;
   const action =
-    i.op === "rules" || i.op === "priority"
-      ? "admin"
-      : i.op === "hold"
-        ? // A worker token can hold the coordinator lease; the desk checks the lease or the role (NeoTech/agent-swarm#189).
-          "lease"
-        : i.op === "list"
-          ? "read"
-          : "lease";
+    i.op === "main_result"
+      ? // The post-merge workflow (#190): the narrow role ci-reporter, or an admin. The desk checks the role again.
+        "report_main"
+      : i.op === "rules" || i.op === "priority" || i.op === "main_clear"
+        ? "admin"
+        : i.op === "hold"
+          ? // A worker token can hold the coordinator lease; the desk checks the lease or the role (NeoTech/agent-swarm#189).
+            "lease"
+          : i.op === "list"
+            ? "read"
+            : "lease";
   const header = request.headers.get(AUTH_HEADER);
   const now = Date.now(),
     admitted = gate.admit(header, action, now);

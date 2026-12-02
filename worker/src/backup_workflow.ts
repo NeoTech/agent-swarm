@@ -5,6 +5,7 @@ import type { LogStorage } from "./log.js";
 import { holdsToken, isReason } from "./token_rules.js";
 import { isAgentId, isWellFormed } from "./validate.js";
 import { MAX_AFTER } from "./workflow_rules.js";
+import { MAX_MAIN_BASES } from "./main_result.js";
 import { MAX_REVIEWS, VERDICTS, type Verdict } from "./review_record.js";
 import {
   MAX_ENTRIES,
@@ -32,6 +33,7 @@ const ENTRY_OPTIONAL = [
   "expires_at",
 ];
 const RULES = ["review_limit", "host_limit", "agent_limit"];
+const MAIN_FIELDS = ["base", "result", "head", "run", "hold", "at", "by"];
 /** The rule of #185: stored only when on, so its only valid value is true. */
 const RULE_OPTIONAL = ["require_clean_review"];
 const REVIEW_FIELDS = ["pr", "head", "base", "verdict", "agent", "at"];
@@ -77,6 +79,7 @@ function prs(value: unknown, min: number): number[] {
 function canonical(stored: Json): Json {
   const state = { ...emptyWorkflow(), ...stored };
   const manual = state["manual"] as Json | null;
+  const main = Array.isArray(state["main"]) ? (state["main"] as Json[]) : [];
   const entries = Array.isArray(state["entries"]) ? (state["entries"] as Json[]) : [];
   const reviews = Array.isArray(state["reviews"]) ? (state["reviews"] as Json[]) : [];
   return {
@@ -93,6 +96,10 @@ function canonical(stored: Json): Json {
     serial: state["serial"],
     rules: state["rules"],
     manual: manual === null || manual["hold"] !== true ? null : { hold: true, reason: manual["reason"] },
+    // The post-merge results (#190). No result: no field, so an older broker still restores the snapshot.
+    ...(main.length === 0
+      ? {}
+      : { main: main.map((r) => Object.fromEntries(MAIN_FIELDS.map((key) => [key, r[key]]))) }),
   };
 }
 
@@ -170,6 +177,22 @@ function entry(value: unknown, exported: number): Json {
 }
 
 /**
+ * One stored post-merge result (#190). A hold is only on a red result; its time is not after the export. Each text
+ * field goes through `text` (no token form), and `by` is an actor text as `isReason` checks it: not empty, at most
+ * 200 characters, no C0, DEL or C1 control character.
+ */
+function mainResult(value: unknown, exported: number): Json {
+  const r = object(value);
+  exact(r, MAIN_FIELDS);
+  for (const v of Object.values(r)) if (typeof v === "string") text(v);
+  if (!isBranch(r["base"]) || (r["result"] !== "green" && r["result"] !== "red")) return bad();
+  if (!/^[a-f0-9]{40}$/.test(text(r["head"])) || whole(r["run"]) < 1 || typeof r["hold"] !== "boolean") return bad();
+  if ((r["hold"] && r["result"] !== "red") || whole(r["at"]) > exported) return bad();
+  if (!isReason(r["by"])) return bad();
+  return r;
+}
+
+/**
  * The review results of #185: 1 to MAX_REVIEWS records, each an exact PR, head and base with a known verdict, the
  * agent of the review lease (an agent id) and a broker time at most the export time. One record for each PR, head and base.
  */
@@ -179,6 +202,7 @@ function reviewRecords(value: unknown, exported: number): void {
   for (const item of value) {
     const r = object(item);
     exact(r, REVIEW_FIELDS);
+    for (const v of Object.values(r)) if (typeof v === "string") text(v);
     const id = `${pr(r["pr"])} ${text(r["head"])} ${text(r["base"])}`;
     if (!/^[a-f0-9]{40}$/.test(String(r["head"])) || !isBranch(r["base"])) return bad();
     if (!VERDICTS.includes(text(r["verdict"]) as Verdict) || !isAgentId(text(r["agent"]))) return bad();
@@ -190,7 +214,12 @@ function reviewRecords(value: unknown, exported: number): void {
 /** Validate the `workflow` field of a format 2 snapshot. It throws `invalid channel backup` for a bad value. */
 export function parseWorkflowState(value: unknown, exported: number): Json {
   const state = object(value);
-  exact(state, ["entries", "serial", "rules", "manual"], ["reviews"]);
+  exact(state, ["entries", "serial", "rules", "manual"], ["main", "reviews"]);
+  if (state["main"] !== undefined) {
+    if (!Array.isArray(state["main"]) || state["main"].length > MAX_MAIN_BASES) return bad();
+    const bases = state["main"].map((r: unknown) => mainResult(r, exported)["base"]);
+    if (new Set(bases).size !== bases.length) return bad();
+  }
   const serial = whole(state["serial"]);
   // Each enqueue adds 1 to the serial: keep room so that the next ids stay exact integers.
   if (serial >= Number.MAX_SAFE_INTEGER - MAX_ENTRIES) return bad();
@@ -235,7 +264,7 @@ export function reviewsHeld(state: Json, now: number): boolean {
 /** True if the queue of an empty target holds nothing that a restore would overwrite. */
 export function workflowIsEmpty(storage: LogStorage): boolean {
   const state = exportWorkflow(storage);
-  return (state["entries"] as unknown[]).length === 0 && state["manual"] === null;
+  return (state["entries"] as unknown[]).length === 0 && state["manual"] === null && state["main"] === undefined;
 }
 
 /** Write the queue state of a snapshot. Call it inside the restore transaction. */

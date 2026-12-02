@@ -86,7 +86,7 @@ pub fn run(
     let role = match identity["role"].as_str() {
         Some(
             role @ ("reader" | "sender" | "worker" | "coordinator" | "admin" | "channel-admin"
-            | "bridge"),
+            | "bridge" | "ci-reporter"),
         ) => role,
         _ => {
             return Err(CoorError::Protocol(

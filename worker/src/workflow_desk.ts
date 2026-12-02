@@ -8,6 +8,7 @@ import type { Caller } from "./token_rules.js";
 import { isReason, permits } from "./token_rules.js";
 import { BROKER_AGENT, type Envelope } from "./protocol.js";
 import type { WorkflowInput } from "./workflow_rules.js";
+import { type MainOutcome, holdText, mainCommand, redHold } from "./main_result.js";
 import { type Blocks, clearLeft, dependencyRefusal, noteLeft, waitsFor, withWaits } from "./queue_order.js";
 import {
   MAX_ENTRIES,
@@ -84,7 +85,7 @@ export class WorkflowDesk {
     return this.storage.transactionSync(() => {
       const state = this.read();
       const messages: Envelope[] = [];
-      const event = (name: string, e?: Entry, reason?: string) => {
+      const event = (name: string, e?: Entry, reason?: string, extra?: object) => {
         messages.push(
           this.log.append(
             {
@@ -108,6 +109,7 @@ export class WorkflowDesk {
                 review_warning: e === undefined ? undefined : reviewFields(state.reviews ?? [], e).review_warning,
                 actor: caller.actor,
                 reason,
+                ...extra,
               }),
               nonce: null,
             },
@@ -182,7 +184,11 @@ export class WorkflowDesk {
         entries: this.view(s),
         rules: s.rules,
         hold: s.manual ?? { hold: false },
+        // The post-merge result of each base (#190). `hold` stays the manual hold, as an old client reads it.
+        main: s.main ?? [],
       });
+    if (i.op === "main_result" || i.op === "main_clear")
+      return this.mainChanged(mainCommand((s.main ??= []), i, c, now), c, now, event, i.reason);
     if (i.op === "rules" || i.op === "priority") {
       // A channel-admin manages tokens only (docs/permissions.md). It must not lift a merge hold.
       if (c.role !== "admin") return fail("forbidden", "only an admin can change rules or priority", 403);
@@ -269,8 +275,7 @@ export class WorkflowDesk {
       // A merge entry can be taken by a different agent than its submitter.
       if (!mine || mine.state !== "active" || mine.lease_id !== i.lease_id)
         return fail("not_holder", "you do not hold this PR, head and lease");
-      if (i.op === "check" && mine.kind === "merge" && !this.allowed(s, mine))
-        return fail("merge_hold", "the channel has a merge hold");
+      if (i.op === "check" && mine.kind === "merge" && !this.allowed(s, mine)) return this.holdRefusal(s, mine.base);
       // Fail closed: a changes verdict on the head after the take stops the merge too (#185).
       const missing = i.op === "check" ? unreviewed(mine) : null;
       if (missing !== null) return fail("review_required", missing);
@@ -298,8 +303,7 @@ export class WorkflowDesk {
         (i.kind === "merge" ? e.base === (i.base ?? "main") : i.base === undefined || e.base === i.base),
     );
     if (active) {
-      if (active.kind === "merge" && !this.allowed(s, active))
-        return fail("merge_hold", "the channel has a merge hold");
+      if (active.kind === "merge" && !this.allowed(s, active)) return this.holdRefusal(s, active.base);
       const missing = unreviewed(active);
       if (missing !== null) return fail("review_required", missing);
       return entry(active);
@@ -328,7 +332,7 @@ export class WorkflowDesk {
       if (!e && allowed.length > 0)
         return fail("queue_wait", "each merge entry of this base waits for a dependency in the queue");
       if (!e && s.entries.some((entry) => entry.kind === "merge" && entry.base === base))
-        return fail("merge_hold", "the channel has a merge hold");
+        return this.holdRefusal(s, base);
     }
     if (!e) return fail("queue_wait", "no queue entry is ready for you");
     if (i.kind === "merge" && ((i.pr !== undefined && i.pr !== e.pr) || (i.head !== undefined && i.head !== e.head)))
@@ -345,8 +349,18 @@ export class WorkflowDesk {
     event("queue_taken", e);
     return entry(e, 201);
   }
+  /** A manual hold holds each base; a red post-merge result holds its own base (#190). Only `fix-hold` passes. */
   private allowed(s: State, e: Entry): boolean {
-    return !s.manual?.hold || e.override === "fix-hold";
+    return e.override === "fix-hold" || (!s.manual?.hold && redHold(s.main, e.base) === undefined);
+  }
+  private holdRefusal(s: State, base: string): Omit<DeskAnswer, "messages"> {
+    return fail("merge_hold", holdText(s.manual?.hold === true, s.main, base));
+  }
+  private mainChanged(o: MainOutcome, c: Caller, now: number, event: Event, reason?: string) {
+    if (o.changed === undefined) return { status: o.status, body: o.body };
+    event(o.changed.event, undefined, reason, o.changed.record);
+    const line = o.changed.audit && this.audit?.record(c.actor, "merge_hold", o.changed.audit, reason, now);
+    return { status: o.status, body: o.body, ...(line ? { auditLine: line } : {}) };
   }
   /**
    * The dependencies that block an entry. While the hold is on, a dependency
@@ -355,7 +369,7 @@ export class WorkflowDesk {
    * dependency blocks.
    */
   private blocks(s: State, e: Entry): Blocks {
-    if (!s.manual?.hold || e.override !== "fix-hold") return () => true;
+    if (e.override !== "fix-hold") return () => true;
     return (dependency) => this.allowed(s, dependency as Entry);
   }
   heartbeat(agent: string, now: number): void {
