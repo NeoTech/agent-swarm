@@ -11,8 +11,10 @@ let viewer = '';
 let inboxScope = '', readMessages = new Set(), announced = new Set(), dismissed = new Set();
 const receiptRequests = new Map(), replyDrafts = new Map();
 let notificationsEnabled = false;
-// An agent message with notify: true also rings the bell (#228). The broker lets only worker and up set it.
-const personMessage = message => message.kind === 'msg' && (message.human === true || message.notify === true || message.operator || /^web-console[:.-]/.test(message.from));
+// The bell counts only marks that a client cannot forge (#232): a console sender (the broker sets operator for a
+// GitHub session; tokens cannot use the web-console prefix) or notify, which only worker and up can set (#228).
+// Each role can set human: true, so the flag alone does not ring the bell.
+const personMessage = message => message.kind === 'msg' && (message.notify === true || Boolean(message.operator) || /^web-console[:.-]/.test(message.from));
 // A stored message can still have the legacy colon sender of the same console user (#130).
 const isViewer = id => viewer !== '' && (id === viewer || id === viewer.replace(/^web-console-/, 'web-console:'));
 function inboxKey() { return 'coor.console.unread.' + repository + '.' + viewer; }
