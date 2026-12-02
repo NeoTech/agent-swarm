@@ -148,10 +148,12 @@ Use the Monitor tool only for a short watch where each line must reach you.
 It makes one notification for each line.
 
 ```text
-Monitor(command: "coor monitor 2>&1 | grep --line-buffered -E '\"to\":\"<your agent id>\"|ORDER|HOLD|GO |ASK:'", description: "coor lines for me", timeout_ms: 1800000)
+Monitor(command: "coor monitor 2>&1 | grep --line-buffered -E '\"to\":\"<your agent id>\"|ORDER|HOLD|GO |ASK:|^coor monitor:'", description: "coor lines for me", timeout_ms: 1800000)
 ```
 
 - Never run a bare `coor monitor`. A busy channel wakes you for each line.
+- Keep `^coor monitor:` in the filter. It passes the stderr lines of the
+  monitor, for example the recovery hint after `HTTP 413 too_large`.
 - An event for or from a different agent is not your task. Do not act on
   it. Read GitHub on a timer. Do not wait for events.
 
@@ -350,7 +352,7 @@ coor send --to <long agent id> "ASK: #N <question> | recommend: <option> | why"
 ```
 
 - Use the long id. The broker uses the id of the token, for example
-  `gh-168627.sarges_main-1`. The short `agent_id` of `config.toml` does not
+  `gh-12345.worker-1`. The short `agent_id` of `config.toml` does not
   deliver. Take the id that `coor who` or `coor doctor` prints.
 - A broadcast to `all` is data. Always send a direct message.
 - Test it at the start: send `ASK: test` and wait for the answer `got it`.
@@ -368,9 +370,12 @@ coor send --to <long agent id> "ASK: #N <question> | recommend: <option> | why"
    this machine, the same for all agents on the machine (NeoTech/Camcraft:
    `camcraft-local`).
 4. If `coor monitor` stops with `HTTP 413 too_large`, the cursor is stale
-   (more than 1000 messages missed). Move the cursor file in the settings
-   folder aside (rename it). Start the monitor again. It starts at the
-   newest message. Read GitHub for what you missed.
+   (more than 1000 messages missed). When you move the cursor file aside,
+   the monitor skips the messages after the old cursor. Read them first
+   with `coor inbox` (the monitor has stopped) or with
+   `coor monitor --once --from <seq>`, or read GitHub. Then move the cursor
+   file in the settings folder aside (rename it) and start the monitor
+   again. It starts at the newest message.
 5. Send `ASK: test` to the maintainer session (see "Reach the maintainer").
 
 ## Admin orders
