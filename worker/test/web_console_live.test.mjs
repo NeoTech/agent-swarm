@@ -90,3 +90,18 @@ test("a worker that stops leaves the list on the next snapshot", async () => {
   assert.ok(!names(ui).includes("live-one"));
   assert.equal(ui.el("gone").textContent, "Gone (3)");
 });
+
+test("a chosen recipient that turns gone stays chosen after a refresh", async () => {
+  let data = fleet();
+  const ui = await setup({ snapshot: async () => ({ ok: true, json: async () => data }) });
+  ui.el("to").value = "live-one";
+  data = fleet();
+  Object.assign(data.agents[0], { live_state: "gone", streams: 0 });
+  await runInNewContext("refresh()", ui.context);
+  assert.equal(ui.el("to").value, "live-one");
+  // An agent that the snapshot no longer lists is not kept.
+  data = fleet();
+  data.agents.shift();
+  await runInNewContext("refresh()", ui.context);
+  assert.equal(ui.el("to").value, "");
+});

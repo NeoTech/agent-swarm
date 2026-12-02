@@ -27,6 +27,8 @@
 - The fleet row shows `alias [agent-id]` and, for two or more live streams
   of one agent, `N sessions use this name`.
 - `coor who` has a `STATE` column and `--live`, which omits gone agents.
+- A web `To` choice that turns gone stays chosen after a refresh, so a
+  5-second refresh does not clear the address of a draft.
 - Compatibility: a new client with an older broker uses `connected` (or
   `stale` for `coor who`). An agent without either field is not hidden.
   An older client ignores the new field.
@@ -42,6 +44,26 @@
   holder (#202) never has a stream.
 - 30 minutes for `idle` is more than six monitor heartbeats, so a quiet
   worker that waits on its monitor shows as idle, not as gone.
+
+## Known limits
+
+- An agent that uses HTTP only (`coor send`, the HTTP lease heartbeat) and
+  never runs `coor monitor` has no stream, so it is `gone` and hidden. The
+  issue defines the state from the open streams, as `coor who` has them.
+  Such an agent stays visible while it holds a lease.
+- The issue asks for two removal times: "within one heartbeat period"
+  (Done means) and "no heartbeat for twice the heartbeat time" (item 6).
+  A clean stop closes the socket, and the agent leaves at the next
+  snapshot. A stop without a clean close takes two heartbeats (10
+  minutes), as item 6 says. One missed heartbeat must not hide a live
+  worker.
+- After a network change, the old half-open socket of a reconnected
+  monitor counts for up to 10 minutes. The row can show
+  `2 sessions use this name` for that time.
+- The metrics gauges `open_streams` and `connected_agents` still count
+  each open socket, dead or not. They measure sockets, not agents. The
+  `coor who` `streams` field counts open sockets for the same reason. Its
+  `stale` column marks the dead ones.
 
 ## Dropped
 

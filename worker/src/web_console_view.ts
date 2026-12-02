@@ -81,6 +81,8 @@ function recipients() {
   for (const group of [...groups].sort()) add('group:' + group, 'group:' + group);
   // Issue #162: a retired agent is not a recipient until Retired is selected.
   for (const agent of agents.filter(listed)) add(agent.agent_id, display(agent.agent_id));
+  // Issue #238: a chosen recipient that turns gone stays chosen, so a refresh does not clear the draft address.
+  if (previous && ![...select.children].some(option => option.value === previous) && agents.some(agent => agent.agent_id === previous)) add(previous, display(previous));
   select.value = [...select.children].some(option => option.value === previous) ? previous : '';
 }
 function count(id, label, shown, total) {
