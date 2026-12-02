@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use crate::credentials::Token;
 use crate::error::CoorError;
 use crate::http::Client;
-use crate::lease_args::LeaseAction;
+use crate::lease_args::{LeaseAction, Link};
 use crate::lease_key::{percent_encode, LeaseKey};
 use crate::settings::Settings;
 
@@ -140,6 +140,22 @@ fn overlap_warning(answer: &Value) -> Option<String> {
     )))
 }
 
+/// The take request that sets a new link on the held lease `held` of `key`.
+fn link_payload(key: &LeaseKey, held: &Value, link: &Link) -> Result<Value, CoorError> {
+    let kind = held
+        .get("kind")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CoorError::Protocol("the lease in the answer has no kind".into()))?;
+    let mut payload = json!({"key": key.as_str(), "kind": kind});
+    if let Some(pr) = link.pr {
+        payload["pr"] = json!(pr);
+    }
+    if let Some(branch) = &link.branch {
+        payload["branch"] = json!(branch);
+    }
+    Ok(payload)
+}
+
 /// Run one lease command. The answer goes to `out` as one line of JSON. A
 /// warning goes to `diag`. `Ok` means: the broker did what the command says.
 pub fn run(
@@ -158,6 +174,7 @@ pub fn run(
             kind,
             modules,
             pr,
+            branch,
         } => {
             let mut payload = json!({"key": key.as_str(), "kind": kind});
             if !modules.is_empty() {
@@ -165,6 +182,10 @@ pub fn run(
             }
             if let Some(pr) = pr {
                 payload["pr"] = json!(pr);
+            }
+            // Only a new link sends the field, so an older broker gets the request that it knows.
+            if let Some(branch) = branch {
+                payload["branch"] = json!(branch);
             }
             let answer = with_retries(options, || client.post_json("leases", &payload))
                 .map_err(not_holder)?;
@@ -175,18 +196,26 @@ pub fn run(
             }
             print(out, &answer)
         }
-        LeaseAction::Renew { key } => {
+        LeaseAction::Renew { key, link } => {
             let answer = with_retries(options, || client.post_json("heartbeat", &json!({})))?;
             let leases = leases_of(&answer)?;
             if let Some(key) = key {
                 let held = leases
                     .iter()
-                    .any(|lease| lease.get("key").and_then(Value::as_str) == Some(key.as_str()));
-                if !held {
+                    .find(|lease| lease.get("key").and_then(Value::as_str) == Some(key.as_str()));
+                let Some(held) = held else {
                     return Err(CoorError::NotHolder(format!(
                         "you do not hold the lease {}: it expired, or it was released",
                         key.as_str()
                     )));
+                };
+                if !link.is_empty() {
+                    // The link is a second take of the lease that the caller holds: the same key and kind.
+                    let payload = link_payload(key, held, link)?;
+                    let linked = with_retries(options, || client.post_json("leases", &payload))
+                        .map_err(not_holder)?;
+                    check_lease(&linked, key)?;
+                    return print(out, &linked);
                 }
             }
             print(out, &answer)
@@ -329,6 +358,30 @@ mod tests {
         .is_err());
         assert!(check_lease(&json!({"key": "issue:7"}), &key).is_err());
         assert!(check_lease(&json!([]), &key).is_err());
+    }
+
+    #[test]
+    fn a_link_renew_is_a_take_of_the_held_kind() {
+        let key = LeaseKey::parse("188").unwrap();
+        let link = Link {
+            branch: Some("issue/188-x".into()),
+            pr: Some(202),
+        };
+        let payload = link_payload(&key, &json!({"key": "issue:188", "kind": "fixup"}), &link);
+        assert_eq!(
+            payload.unwrap(),
+            json!({"key": "issue:188", "kind": "fixup", "pr": 202, "branch": "issue/188-x"})
+        );
+        let only_pr = Link {
+            branch: None,
+            pr: Some(3),
+        };
+        let payload = link_payload(&key, &json!({"kind": "work"}), &only_pr).unwrap();
+        assert_eq!(
+            payload,
+            json!({"key": "issue:188", "kind": "work", "pr": 3})
+        );
+        assert!(link_payload(&key, &json!({"key": "issue:188"}), &link).is_err());
     }
 
     #[test]

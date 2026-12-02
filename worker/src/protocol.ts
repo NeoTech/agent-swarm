@@ -53,7 +53,10 @@ export interface LeaseInfo {
   holder: string;
   lease_id: string;
   modules: string[];
+  /** The pull request of the review lock, or the linked pull request of an issue lease. */
   pr?: number;
+  /** The linked branch of an issue lease (NeoTech/agent-swarm#188). */
+  branch?: string;
   /** Only on a lease that the dispatcher gave (docs/protocol.md, section 14). */
   lane?: string;
   expires_at: string;

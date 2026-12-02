@@ -111,11 +111,8 @@ async function leases(
     const input = parseTakeBody(text.value);
     if (!input.ok) return refusalResponse(input.refusal);
     // The key and the modules go into the `lease` message that each reader gets.
-    if (
-      holdsToken(input.value.key, ...input.value.modules) ||
-      containsAdminSecret(adminSecret, input.value.key, ...input.value.modules)
-    )
-      return tokenInText();
+    const texts = [input.value.key, ...input.value.modules, input.value.branch];
+    if (holdsToken(...texts) || containsAdminSecret(adminSecret, ...texts)) return tokenInText();
     return command(stub, "/lease/take", credential, { channel, ...input.value });
   }
   const key = parseKeyPath(rest.slice(1));

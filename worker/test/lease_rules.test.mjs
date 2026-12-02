@@ -26,18 +26,21 @@ test("each rule of the take parser, one by one", () => {
     kind: "work",
     modules: ["crates/post"],
     pr: null,
+    branch: null,
   });
   assert.deepEqual(take({ key: "issue:7", kind: "research" }).value, {
     key: "issue:7",
     kind: "research",
     modules: [],
     pr: null,
+    branch: null,
   });
   assert.deepEqual(take({ key: "review", kind: "review", pr: 4410 }).value, {
     key: "review",
     kind: "review",
     modules: [],
     pr: 4410,
+    branch: null,
   });
   assert.deepEqual(take({ key: "file:.claude/PROCESS_VERSION", kind: "file" }).value.kind, "file");
   assert.deepEqual(
@@ -58,7 +61,8 @@ test("each rule of the take parser, one by one", () => {
     { key: "issue:7", kind: "unknown" },
     { key: "issue:7", kind: "file" },
     { key: "issue:7", kind: "lock" },
-    { key: "issue:7", kind: "work", pr: 1 },
+    // An issue lease can name a pull request (NeoTech/agent-swarm#188), but only a valid number.
+    { key: "issue:7", kind: "work", pr: 0 },
     { key: "issue:7", kind: "work", modules: "crates" },
     { key: "issue:7", kind: "work", modules: [""] },
     { key: "issue:7", kind: "work", modules: ["/etc/passwd"] },
@@ -251,7 +255,9 @@ test("fuzz: the lease parsers never throw, and each accepted value obeys the sch
     assert.ok(value.modules.length <= 32 && value.modules.every((path) => isRepoPath(path)), text);
     assert.deepEqual(value.modules, [...new Set(value.modules)].sort(), text);
     const family = keyFamily(value.key);
-    assert.equal(value.pr !== null, family === "review", text);
+    // The review lock needs its pull request. An issue lease can name one as a link (NeoTech/agent-swarm#188).
+    if (family === "review") assert.notEqual(value.pr, null, text);
+    else if (family !== "issue") assert.equal(value.pr, null, text);
     assert.equal(value.modules.length > 0 && family !== "issue", false, text);
     if (family === "review") assert.equal(value.kind, "review", text);
     assert.equal(value.kind === "file", family === "file", text);
@@ -263,7 +269,13 @@ test("the coordinator key: only coordinator:main, with the kind coordinator only
   const key = "coordinator:main";
   assert.equal(keyFamily(key), "coordinator");
   assert.ok(KEY.test(key), "the schema accepts coordinator:main");
-  assert.deepEqual(take({ key, kind: "coordinator" }).value, { key, kind: "coordinator", modules: [], pr: null });
+  assert.deepEqual(take({ key, kind: "coordinator" }).value, {
+    key,
+    kind: "coordinator",
+    modules: [],
+    pr: null,
+    branch: null,
+  });
   assert.equal(parseKeyPath([encodeURIComponent(key)]).value, key);
   // One channel-wide key: no other coordinator key exists, so no client picks a free one.
   for (const bad of [

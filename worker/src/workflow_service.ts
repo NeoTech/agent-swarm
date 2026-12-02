@@ -7,6 +7,13 @@ import { parseWorkflow } from "./workflow_rules.js";
 import { COORDINATOR_KEY } from "./lease_rules.js";
 import { isCoordinator } from "./coordinator_lease.js";
 import { BROKER_AGENT, errorResponse, refusalResponse, type Envelope } from "./protocol.js";
+import { withLinks } from "./lease_links.js";
+
+/** The answer of the lease list: the leases with their link chain (NeoTech/agent-swarm#188), and the queue snapshot. */
+export function leaseListBody(body: unknown, queue: unknown): unknown {
+  const list = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+  return { ...list, leases: withLinks(list["leases"], queue), queue };
+}
 
 export function legacyReviews(storage: LogStorage, now: number): boolean {
   return storage.sql.exec("SELECT key FROM leases WHERE key = 'review' AND expires_ms > ?", now).toArray().length > 0;

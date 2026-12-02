@@ -47,12 +47,27 @@ function info(lease: LeaseRow, op: LeaseOp, overlap: string[] = []): LeaseInfo {
     overlap,
   };
   if (lease.pr !== null) result.pr = lease.pr;
+  if (lease.branch !== null) result.branch = lease.branch;
   if (lease.lane !== null) result.lane = lease.lane;
   return result;
 }
 
 function refusal(code: string, message: string, lease?: LeaseRow): ErrorBody & { lease?: LeaseInfo } {
   return lease === undefined ? { error: { code, message } } : { error: { code, message }, lease: info(lease, "take") };
+}
+
+/** The branch and pull request of a lease in words, for a message body. */
+function linkText(lease: LeaseRow): string {
+  const parts = [
+    ...(lease.branch === null ? [] : [`branch ${lease.branch}`]),
+    ...(lease.pr === null ? [] : [`pull request ${lease.pr}`]),
+  ];
+  return parts.length === 0 ? "nothing" : parts.join(" and ");
+}
+
+/** The link note of a take message: empty for a lease with no link. */
+function linkNote(lease: LeaseRow): string {
+  return lease.branch === null && lease.pr === null ? "" : `, linked to ${linkText(lease)}`;
 }
 
 /** At most ten names in a message body, so that the body stays small. */
@@ -150,12 +165,21 @@ export class LeaseDesk {
         return { status: 409, body: refusal("lease_differs", text, lease) };
       }
       if (outcome.status === "renewed") return { status: 200, body: info(lease, "take") };
+      if (outcome.status === "linked") {
+        // A new link is in the log, so that the next agent finds it when this one stops (NeoTech/agent-swarm#188).
+        const linked = info(lease, "take");
+        write(holder, "all", `${holder} linked ${lease.key} to ${linkText(lease)}`, { kind: "lease", lease: linked });
+        return { status: 200, body: linked };
+      }
       const taken = info(
         lease,
         "take",
         outcome.overlap.map((other) => other.key),
       );
-      const what = lease.pr === null ? `${lease.key} (${lease.kind})` : `${lease.key} for pull request ${lease.pr}`;
+      const what =
+        lease.key === "review"
+          ? `${lease.key} for pull request ${lease.pr}`
+          : `${lease.key} (${lease.kind})${linkNote(lease)}`;
       write(holder, "all", `${holder} took ${what}`, { kind: "lease", lease: taken });
       // The overlap warning: one line for the new holder and one for each other holder. It is not a refusal.
       if (outcome.overlap.length > 0) {

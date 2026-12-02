@@ -16,6 +16,8 @@ interface Entry {
   pr: number;
   head: string;
   base: string;
+  /** The head branch of the PR, if the agent gave it on enqueue (NeoTech/agent-swarm#188). */
+  branch?: string;
   host: string;
   agent: string;
   state: "waiting" | "reserved" | "active";
@@ -132,6 +134,7 @@ export class WorkflowDesk {
                 pr: e?.pr,
                 head: e?.head,
                 base: e?.base,
+                branch: e?.branch,
                 lease_id: e?.lease_id,
                 actor: caller.actor,
                 reason,
@@ -261,6 +264,7 @@ export class WorkflowDesk {
         agent: c.agent,
         state: "waiting",
         priority: "normal",
+        ...(i.branch === undefined ? {} : { branch: i.branch }),
       };
       // One merge entry for each PR. Retrying cannot create two merges.
       if (i.kind === "merge" && s.entries.some((other) => other.kind === "merge" && other.pr === e.pr))
