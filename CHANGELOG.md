@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3
 
 - Add `coor bridge github` and the token role `bridge`. The bridge holds
   the lease `issue:<N>` for the agent `github:<login>` of each live claim
@@ -9,6 +9,11 @@
   agent gets the usual "held" answer. The `bridge` role can hold only
   `github:` leases and list the leases. The consoles show these agents with
   the role `github-only` (#202).
+- The fleet chooses its coordinator: the holder of the lease
+  `coordinator:main` (`coor lease take coordinator:main`) sets and clears
+  the merge hold and sends typed commands. The lease expires when its
+  heartbeat stops, and the next agent can take it. The token role
+  `coordinator` still works but is deprecated (#192).
 - A merge entry can wait for other PRs (`coor queue merge enqueue --after
   <PR>`, repeatable or a comma list). `merge next` serves the next eligible
   entry while a dependency is still in the queue. A dependency that is not
@@ -18,23 +23,47 @@
   branch with no merge lease in the channel log, with who merged and when.
   It blocks nothing. `--post` sends one channel message for each finding
   (#187).
-- Compare client versions in the web console with the latest published
-  GitHub release, also when the broker runs a dev build (#159).
-- `coor queue <kind> next` and `check` accept a valid lease when the
-  `agent_id` of `config.toml` is not the agent name of the token (#147).
-- Keep the audit lines of each channel for 30 days. Channel admins read
-  them with `coor admin audit`. Token and login entries have their own
-  cap. Show why a token ended in `coor token list` (#155).
-- Console sessions have no fixed 15-minute expiry. They end on revoke, on a
-  loss of GitHub `admin` or `maintain` permission (checked about every 15
-  minutes), or after 30 days with no request. Add `coor token list
-  --console` and `coor token revoke --console-login <login>`. An ended
-  console says `session ended: <reason>` and keeps its unsent draft (#154).
 - An issue lease can name the branch and the pull request of its work
   (`coor lease take <N> --branch <name> --pr <n>`, `coor lease renew <N>
   --pr <n>`). A queue entry can name its branch (`--branch` on enqueue).
   `coor lease list` shows each linked lease with its review slot and merge
   entry. The fields are optional; old clients work as before (#188).
+- `coor backup export` writes format 2, which also holds the queue state
+  (merge hold, queue rules, `--after`, active review and merge entries).
+  Restore keeps bridge leases and refuses a target that has a merge hold or
+  a queue entry. A format 1 snapshot still restores, with an empty queue
+  (#214).
+- Keep the audit lines of each channel for 30 days. Channel admins read
+  them with `coor admin audit` (`--limit`, default 1000 lines). Token and
+  login entries have their own cap. Show why a token ended in `coor token
+  list` (#155, #164).
+- Console sessions have no fixed 15-minute expiry. They end on revoke, on a
+  loss of GitHub `admin` or `maintain` permission (checked about every 15
+  minutes), or after 30 days with no request. Add `coor token list
+  --console` and `coor token revoke --console-login <login>`. An ended
+  console says `session ended: <reason>` and keeps its unsent draft (#154).
+- Add an Audit view to `coor console` (#163).
+- Hide retired agents (all tokens revoked or expired) in the consoles.
+  The web console shows them with the Retired chip, `coor console` with
+  `R` (#150, #162, #176).
+- The web console Fleet view is compact for a dashboard and a phone.
+  `?dashboard=1` hides the filters and help (#199).
+- Fix the web console: keep the scroll position on each update, open the
+  profile card only on click, Escape closes it, and add an owner help
+  button (#149, #151, #158, #172).
+- Compare client versions in the web console with the latest published
+  GitHub release, also when the broker runs a dev build (#159, #168).
+- `coor queue <kind> next` and `check` accept a valid lease when the
+  `agent_id` of `config.toml` is not the agent name of the token. `coor
+  doctor` names both agents when they differ (#147, #169).
+- Security fixes from the review in #214: only an admin can issue a `bridge`
+  token; a channel admin issues only `reader`, `sender`, `worker` and
+  `coordinator` tokens; a failed console refresh keeps the old session; the
+  bridge links the live claimant and keeps links when the GitHub PR list is
+  cut (#214).
+- Fix a lock race that could refuse `coor monitor` after a child process
+  started. The outbox and Cloudflare store locks use the same fix (#171,
+  #193).
 
 ## 0.1.2
 
