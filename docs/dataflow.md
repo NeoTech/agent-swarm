@@ -253,8 +253,10 @@ secret and web console logins cannot. The web console has no Audit view.
 | One view of the state                                                                       | Implemented: web and terminal consoles show the fleet, leases, queue and audit.                                                                                                                                                                           | none                                                                                                                                                        |
 | Outside contributors who use GitHub only: their claims hold the issue, and their PRs show   | Implemented (#202): `coor bridge github` holds `issue:<N>` for `github:<login>` from each live claim comment, links the open PR, and releases the lease when the claim ends or the issue closes. The consoles show these agents as `github-only`.         | The bridge must run (a loop, or `--once` from cron): a lease expires 15 minutes after the last pass. A collaborator still enqueues the outside PR by hand.  |
 
-Each open gap has its own issue (#185 and #189 to #191). The gap "merge order" is closed by `--after` on a merge entry (#186). The gap
-"nothing merges outside the queue" is now visible as a report (#187). The
-gap "outside contributors" is closed by the GitHub bridge (#202). The gaps "identity" (#165: the
-broker binds a lease to the token agent) and "no view of the state" (the web
-and terminal consoles) are closed.
+Each open gap has its own issue: #185 (a clean review before a merge), #190 (the post-merge
+result and "main is red" in the broker) and #191 (runners as resources). The gap "merge order"
+is closed by `--after` on a merge entry (#186). The gap "nothing merges outside the queue" is
+now visible as a report (#187). The gaps "who sets the hold" (#189) and "the fleet chooses its
+coordinator" (#192) are closed by the lease `coordinator:main`. The gap "outside contributors"
+is closed by the GitHub bridge (#202). The gaps "identity" (#165: the broker binds a lease to
+the token agent) and "no view of the state" (the web and terminal consoles) are closed.
