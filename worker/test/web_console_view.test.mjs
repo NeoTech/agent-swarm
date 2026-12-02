@@ -123,11 +123,12 @@ for (const writable of [false, true]) {
 
   test(`sort and filters survive snapshots (${writable ? "full" : "read-only"})`, async () => {
     const view = await page(writable);
-    assert.deepEqual(agents(view), ["a-reader", "m-admin", "z-worker"]);
-    view.el("sort-agent").onclick();
+    // Issue #199: the default order puts agents with live leases first, then the others by last seen.
     assert.deepEqual(agents(view), ["z-worker", "m-admin", "a-reader"]);
     view.el("sort-agent").onclick();
     assert.deepEqual(agents(view), ["a-reader", "m-admin", "z-worker"]);
+    view.el("sort-agent").onclick();
+    assert.deepEqual(agents(view), ["z-worker", "m-admin", "a-reader"]);
     view.el("sort-role").onclick();
     assert.deepEqual(agents(view), ["m-admin", "a-reader", "z-worker"]);
     view.el("sort-last_seen").onclick();
@@ -179,15 +180,16 @@ test("theme selection is stored and minute timer updates relative times", async 
   assert.equal(view.saved.get("theme"), "auto");
   assert.equal(view.root.getAttribute("data-theme"), "auto");
   const first = descendants(view.el("fleet")).find((node) => node.tagName === "TIME");
-  assert.equal(first.title, "2026-11-30T12:00:00.000Z");
-  assert.equal(first.textContent, "6 min ago");
+  assert.equal(first.title, "2026-11-30T12:05:00.000Z");
+  assert.equal(first.textContent, "1m");
+  assert.equal(first.getAttribute("aria-label"), "1 min ago");
   view.context.Date = class extends Date {
     static now() {
       return Date.parse("2026-11-30T12:07:00Z");
     }
   };
   view.timers.find((timer) => timer.delay === 60000).callback();
-  assert.equal(descendants(view.el("fleet")).find((node) => node.tagName === "TIME").textContent, "7 min ago");
+  assert.equal(descendants(view.el("fleet")).find((node) => node.tagName === "TIME").textContent, "2m");
 });
 
 test("fleet hides service roles by default and shows names, hover IDs and agent inspection", async () => {
@@ -209,7 +211,7 @@ test("fleet hides service roles by default and shows names, hover IDs and agent 
   view.el("role-all").onclick();
   view.el("services").checked = true;
   view.el("services").onchange();
-  assert.deepEqual(agents(view), ["a-reader", "m-admin", "Pilot <script>"]);
+  assert.deepEqual(agents(view), ["Pilot <script>", "m-admin", "a-reader"]);
   view.el("services").checked = false;
   view.el("services").onchange();
   assert.deepEqual(agents(view), ["Pilot <script>"]);
@@ -339,7 +341,7 @@ test("retired agents are hidden by default and the Retired chip shows them", asy
   );
   view.setData(data);
   await runInNewContext("refresh()", view.context);
-  assert.deepEqual(agents(view), ["a-reader", "m-admin", "z-worker"]);
+  assert.deepEqual(agents(view), ["z-worker", "m-admin", "a-reader"]);
   assert.equal(view.el("fleet-heading").textContent, "Fleet (3)");
   assert.equal(view.el("jump-fleet").textContent, "Fleet (3)");
   assert.equal(view.el("retired").getAttribute("aria-pressed"), "false");
@@ -347,14 +349,14 @@ test("retired agents are hidden by default and the Retired chip shows them", asy
   assert.equal(view.el("fleet-heading").textContent, "Fleet (1 of 3)");
   view.el("retired").onclick();
   assert.equal(view.el("retired").getAttribute("aria-pressed"), "true");
-  assert.deepEqual(agents(view), ["fleet-dude", "gh-1.console", "z-worker"]);
+  assert.deepEqual(agents(view), ["z-worker", "gh-1.console", "fleet-dude"]);
   assert.equal(view.el("fleet-heading").textContent, "Fleet (3 of 5)");
   assert.equal(JSON.parse(view.saved.get("coor.console.view")).retired, true);
   const reloaded = await page(false);
   reloaded.saved.set("coor.console.view", view.saved.get("coor.console.view"));
   reloaded.setData(data);
   await runInNewContext("loadView(); refresh()", reloaded.context);
-  assert.deepEqual(agents(reloaded), ["fleet-dude", "gh-1.console", "z-worker"]);
+  assert.deepEqual(agents(reloaded), ["z-worker", "gh-1.console", "fleet-dude"]);
   view.el("clear-filters").onclick();
   assert.equal(view.el("retired").getAttribute("aria-pressed"), "false");
   // Clear also hides services; the ended agents leave the total again.

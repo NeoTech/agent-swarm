@@ -69,7 +69,7 @@ fn mock(body: String, status: u16) -> (String, std::thread::JoinHandle<String>) 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let thread = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = crate::test_accept::accept_within_limit(&listener);
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();

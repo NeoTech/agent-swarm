@@ -122,5 +122,18 @@ export const webConsoleFeedbackStyle = String.raw`
 :root{--json-key:#754400;--json-string:#126032;--json-number:#134eaa;--json-boolean:#8126a0;--json-null:#a52935}
 :root[data-theme="dark"]{--json-key:#ffd580;--json-string:#92e6a7;--json-number:#8ab9ff;--json-boolean:#e6a3ff;--json-null:#ffacb4}
 @media(prefers-color-scheme:dark){:root[data-theme="auto"]{--json-key:#ffd580;--json-string:#92e6a7;--json-number:#8ab9ff;--json-boolean:#e6a3ff;--json-null:#ffacb4}}
+/* Issue #199: on a phone each agent is one compact card; the leases are its main content. */
+@media(max-width:700px){
+ #fleet tr.fleet-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,auto);gap:0 8px;align-items:baseline;padding:6px 8px;margin:6px 0}
+ #fleet tr.fleet-row>td{padding:1px 0;min-width:0}
+ #fleet tr.fleet-row>td::before{content:none}
+ #fleet td.col-agent{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #fleet td.col-owner,#fleet td.col-role{color:var(--mut);font-size:12px}
+ #fleet td.col-leases,#fleet td.col-version{grid-column:1/-1;white-space:normal}
+ #fleet td.col-leases:empty,#fleet td.col-version:empty{display:none}
+}
+/* Issue #199: dashboard mode (?dashboard=1) hides the filters and the help. */
+:root[data-dashboard] body{max-width:none}
+:root[data-dashboard] :is(#filter-disclosure,[id$="-help"],[id$="-help-panel"],#owner-filters,.mobile-sort,#help-jump,#jump-send,#jump-admin,#section-send,#section-admin){display:none!important}
 .json-key{color:var(--json-key)}.json-string{color:var(--json-string)}.json-number{color:var(--json-number)}.json-boolean{color:var(--json-boolean)}.json-null{color:var(--json-null)}
 `;

@@ -1,7 +1,7 @@
-// Web console rendering with WHATWG DOM and Web Storage APIs; links and filters from issue #109, display names from issue #111, lease ages and saved views from issue #115, ended-token filter from issue #150.
+// Web console rendering with WHATWG DOM and Web Storage APIs; links and filters from issue #109, display names from issue #111, lease ages and saved views from issue #115, ended-token filter from issue #150, compact fleet from issue #199.
 export const webConsoleView = String.raw`
 const el = id => document.getElementById(id);
-let agents = [], leases = [], messages = [], aliases = [], repository = '', role = 'all', sort = 'agent', direction = 1, brokerTime = null, selectedOwner = '', retired = false;
+let agents = [], leases = [], messages = [], aliases = [], repository = '', role = 'all', sort = 'leases', direction = -1, brokerTime = null, selectedOwner = '', retired = false;
 const roles = ['all', 'worker', 'reader', 'admin', 'console', 'sender', 'coordinator', 'channel-admin'];
 const services = ['reader', 'admin'];
 const sorts = ['agent', 'role', 'last_seen', 'leases'];
@@ -43,13 +43,16 @@ function leaseAge(taken, now, kind) {
   const age = Math.max(0, new Date(now).getTime() - new Date(taken).getTime());
   if (taken === undefined || taken === null || !Number.isFinite(age)) return {text: 'age unknown', tone: ''};
   const minutes = Math.floor(age / 60000);
-  return {text: Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm',
+  return {text: minutes < 60 ? minutes + 'm' : Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm',
     tone: age >= red * 3600000 ? 'lease-age-red' : age >= amber * 3600000 ? 'lease-age-yellow' : ''};
 }
 function agedLease(lease) {
   const age = leaseAge(lease.taken_ms, brokerTime, lease.kind);
   const node = liveLeaseLink(lease);
   if (age.tone) node.className += ' ' + age.tone;
+  // Issue #199: the kind (work, review, fixup) is on the lease line.
+  const kind = text('span', typeof lease.kind === 'string' ? lease.kind : ''); kind.className = 'lease-kind';
+  node.append(kind);
   const ageNode = text('span', (age.tone ? '⏳ ' : '') + age.text); ageNode.className = 'lease-age';
   const limits = LEASE_AGES[lease.kind] || LEASE_AGES.short;
   ageNode.title = 'Held age: amber after ' + limits[0] + ' h; red after ' + limits[1] + ' h.';
@@ -92,12 +95,13 @@ function messageBody(value) {
   node.append(text('span', value.slice(offset)));
   return node;
 }
-function time(value) {
+function time(value, short = false) {
   const date = new Date(value), ms = date.getTime();
   if (!Number.isFinite(ms)) return text('span', String(value ?? 'Unknown'));
   const node = document.createElement('time');
   node.dateTime = date.toISOString(); node.title = date.toISOString();
-  node.textContent = timeLabel(value);
+  node.textContent = short ? shortTime(value) : timeLabel(value);
+  if (short) node.setAttribute('aria-label', timeLabel(value));
   node.tabIndex = 0;
   node.onclick = event => { event.stopPropagation(); el('status').textContent = node.dateTime; };
   node.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); node.onclick(event); } };
@@ -110,6 +114,13 @@ function timeLabel(value) {
   const duration = minutes < 60 ? minutes + ' min' : minutes < 1440 ? Math.floor(minutes / 60) + ' hr' : Math.floor(minutes / 1440) + ' days';
   return minutes < 1 ? 'just now' : delta < 0 ? 'in ' + duration : duration + ' ago';
 }
+// Issue #199: the fleet table uses short ages ("2m", "4h", "3d") to keep its columns narrow.
+function shortTime(value) {
+  const ms = new Date(value).getTime();
+  if (!Number.isFinite(ms)) return String(value ?? 'Unknown');
+  const minutes = Math.floor(Math.abs(Date.now() - ms) / 60000);
+  return minutes < 1 ? 'now' : minutes < 60 ? minutes + 'm' : minutes < 1440 ? Math.floor(minutes / 60) + 'h' : Math.floor(minutes / 1440) + 'd';
+}
 // Issue #149: a section is drawn again only when the text it shows changes.
 const drawn = new Map();
 function sectionChanged(section, key) {
@@ -119,7 +130,7 @@ function sectionChanged(section, key) {
 }
 function leaseShown(lease) {
   const target = leaseTarget(lease);
-  return [lease.key, lease.pr, holder(lease), leaseAge(lease.taken_ms, brokerTime, lease.kind), target && githubCached(target)?.data];
+  return [lease.key, lease.pr, lease.kind, holder(lease), leaseAge(lease.taken_ms, brokerTime, lease.kind), target && githubCached(target)?.data];
 }
 // Issue #149: a redraw that the user did not start keeps the first visible row at the same screen position.
 function scrollAnchor() {
@@ -151,11 +162,16 @@ const held = agent => leases.filter(lease => holder(lease) === agent.agent_id);
 const matches = (value, query) => JSON.stringify(value).toLowerCase().includes(query);
 // Issue #150: an agent whose tokens are all revoked or expired is hidden until Retired is selected.
 const listed = agent => retired || agent.token_state !== 'ended';
+// Issue #199: ?dashboard=1 hides the filters and the help for a screen that stays open; it ignores the saved filters.
+const dashboard = typeof location !== 'undefined' && /(?:^|[?&])dashboard=1(?:&|$)/.test(location.search || '');
+if (dashboard) document.documentElement.setAttribute('data-dashboard', '1');
 function saveView() {
+  if (dashboard) return;
   const view = {search: el('search').value, agent: el('agent-filter').value, role, services: el('services').checked, outdated, retired, sort, direction: direction === 1 ? 'asc' : 'desc'};
   try { localStorage.setItem('coor.console.view', JSON.stringify(view)); } catch { /* The current view still works. */ }
 }
 function loadView() {
+  if (dashboard) return;
   try {
     const saved = JSON.parse(localStorage.getItem('coor.console.view') || '{}');
     if (!saved || typeof saved !== 'object') return;
@@ -177,20 +193,26 @@ function render() {
   const named = agent => (agent.agent_id + '\n' + display(agent.agent_id)).toLowerCase().includes(agentQuery);
   const fleet = agents.filter(listed);
   const filtered = fleet.filter(agent => (!selectedOwner || agent.owner === selectedOwner) && shown(agent) && (!outdated || versionState(agent.client_version).old) && named(agent) && matches([agent, display(agent.agent_id), held(agent)], query));
-  const sortValue = agent => sort === 'leases' ? held(agent).length : sort === 'last_seen' ? Date.parse(agent.last_seen) || 0 : sort === 'role' ? agent.role : display(agent.agent_id);
-  filtered.sort((a, b) => {
+  const seenValue = agent => Date.parse(agent.last_seen) || 0;
+  const sortValue = agent => sort === 'last_seen' ? seenValue(agent) : sort === 'role' ? agent.role : display(agent.agent_id);
+  // Issue #199: the Live leases order puts agents with live leases first, then the others by last seen.
+  const compare = (a, b) => {
+    if (sort === 'leases') return Math.sign(held(a).length) - Math.sign(held(b).length) || seenValue(a) - seenValue(b);
     const av = sortValue(a), bv = sortValue(b);
-    const result = typeof av === 'number' ? av - bv : av.localeCompare(bv);
+    return typeof av === 'number' ? av - bv : av.localeCompare(bv);
+  };
+  filtered.sort((a, b) => {
+    const result = compare(a, b);
     return direction * result || a.agent_id.localeCompare(b.agent_id);
   });
   renderOwners();
   recipients();
   count('fleet-heading', 'Fleet', filtered.length, fleet.length);
-  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, timeLabel(agent.last_seen), agent.client_version, held(agent).map(leaseShown)])];
+  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, shortTime(agent.last_seen), agent.client_version, held(agent).map(leaseShown)])];
   const drawFleet = sectionChanged('fleet', fleetKey);
   if (drawFleet) el('fleet').replaceChildren();
   for (const agent of drawFleet ? filtered : []) {
-    const row = document.createElement('tr');
+    const row = document.createElement('tr'); row.className = 'fleet-row' + (held(agent).length ? ' fleet-busy' : '');
     row.title = agent.agent_id; row.dataset.anchor = agent.agent_id;
     // A kept row shows the newest snapshot of its agent.
     const current = () => agents.find(item => item.agent_id === agent.agent_id) || agent;
@@ -199,10 +221,11 @@ function render() {
     row.append(text('td', display(agent.agent_id)));
     if (fullDetails) row.append(text('td', agent.owner || 'Unknown'));
     const roleCell = text('td', agent.role); roleTip(roleCell, agent.role); row.append(roleCell);
-    const seen = document.createElement('td'); seen.append(time(agent.last_seen)); row.append(seen);
+    const seen = document.createElement('td'); seen.append(time(agent.last_seen, true)); row.append(seen);
     const cell = document.createElement('td');
     for (const lease of held(agent)) cell.append(agedLease(lease));
     row.append(cell, versionCell(agent));
+    (fullDetails ? ['agent', 'owner', 'role', 'seen', 'leases', 'version'] : ['agent', 'role', 'seen', 'leases', 'version']).forEach((name, index) => { row.children[index].className = 'col-' + name; });
     (fullDetails ? ['Agent', 'Owner', 'Role', 'Last seen', 'Live leases', 'Version'] : ['Agent', 'Role', 'Last seen', 'Live leases', 'Version']).forEach((label, index) => row.children[index].setAttribute('data-label', label));
     row.tabIndex = 0;
     row.onkeydown = event => { if (event.target === row && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); row.onclick(); } };
@@ -296,7 +319,7 @@ el('reset-view').onclick = event => {
   if (busy || pending) { el('status').textContent = 'Wait for the request or retry the pending message before reset.'; return; }
   try { for (const key of ['coor.console.view', 'coor.console.channel', 'coor.console.sections', 'theme']) localStorage.removeItem(key); } catch { /* Reset the current view even without storage. */ }
   resetSections(); applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
-  role = 'all'; outdated = false; retired = false; latestRelease = null; sort = 'agent'; direction = 1; selectedOwner = '';
+  role = 'all'; outdated = false; retired = false; latestRelease = null; sort = 'leases'; direction = -1; selectedOwner = '';
   hideProfile();
   base = ''; after = 0; repository = ''; agents = []; leases = []; aliases = []; messages = []; brokerTime = null;
   el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; updatedAt = null; updateClock();

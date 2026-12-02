@@ -18,7 +18,7 @@ test("owner help button opens the owner help panel on the writable console only 
   const html = webConsolePage(true);
   assert.match(
     html,
-    /<th>Owner <button id="owner-help" aria-label="Owner help" aria-controls="owner-help-panel" aria-expanded="false">ⓘ<\/button><\/th>/,
+    /<th class="col-owner">Owner <button id="owner-help" aria-label="Owner help" aria-controls="owner-help-panel" aria-expanded="false">ⓘ<\/button><\/th>/,
   );
   assert.match(html, /<section id="owner-help-panel"[^>]*hidden/);
   assert.match(html, /<code>coor admin profile set AGENT --owner LOGIN<\/code>/);

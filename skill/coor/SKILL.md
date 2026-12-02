@@ -295,6 +295,10 @@ coor queue review list
   `coor queue merge hold --hold true --reason <text>`. A manual hold needs
   an admin `fix-hold` override for any merge. A manual clear removes the
   hold. Clear it only after the required check.
+- `coor queue merge audit --base main --since 24h` lists the PRs merged
+  outside the queue (no merge lease near the merge time). It is a report
+  only. A coordinator can run it after a merge batch or a freeze and add
+  `--post` to tell the channel. A person who merged by hand broke no rule.
 - Stop if GitHub shows a changed head or base, a closed PR, or a current
   change request. The broker does not detect these changes. Cancel the
   waiting entry or release its active lease. Enqueue a new reviewed head

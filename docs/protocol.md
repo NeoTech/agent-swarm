@@ -1135,6 +1135,14 @@ The JSON event body has the PR, head, base and lease generation when
 applicable. It records the actor and any reason. The queue state and its
 events commit together. Events use the existing protocol 1 event envelope.
 
+`coor queue merge audit` reads these events with the replay route
+(section 5) and the merged PRs with the GitHub CLI. A merge counts as
+queued when a `queue_taken` or `queue_released` event of kind `merge` has
+the same PR, head and base, from 15 minutes before to 5 minutes after the
+GitHub merge time. Each other merge is reported as outside the queue. The
+command changes no broker state. With `--post` it sends one `msg` to `all`
+for each finding, with the retry key `merge-audit-<pr>-<head>-<time>`.
+
 The broker checks the supplied PR, head, base and lease generation against
 the stored entry. It does not detect changed heads, closed PRs or change
 requests on GitHub. The agent must stop when GitHub no longer permits the

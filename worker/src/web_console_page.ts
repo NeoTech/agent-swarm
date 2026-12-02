@@ -56,7 +56,7 @@ ${webConsoleInboxPanel}
 <label><input type="checkbox" id="services"> Show services</label>
 
 </div></details>
-<p id="role-tip" role="status" title="Tap to close"></p><details><summary>Role help</summary>${consoleHelp.map((line) => `<p>${line}</p>`).join("")}</details>
+<p id="role-tip" role="status" title="Tap to close"></p><details id="role-help"><summary>Role help</summary>${consoleHelp.map((line) => `<p>${line}</p>`).join("")}</details>
 <details id="section-fleet" class="console-section" open><summary><h2 id="fleet-heading">Fleet (0)</h2></summary>
 ${writable ? '<div id="owner-filters" class="filters" aria-label="Filter by owner"></div>' : ""}
 <section id="agent-help-panel" class="card" hidden aria-label="Agent help">
@@ -82,11 +82,11 @@ ${writable ? '<section id="agent-card" class="card" aria-label="Agent profile" h
     )
     .join(
       "",
-    )}</select></label><div class="table-wrap"><table><thead><tr><th><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? '<th>Owner <button id="owner-help" aria-label="Owner help" aria-controls="owner-help-panel" aria-expanded="false">ⓘ</button></th>' : ""}<th><button id="sort-role">Role</button></th><th><button id="sort-last_seen">Last seen</button></th><th><button id="sort-leases">Live leases</button></th><th>Version</th></tr></thead><tbody id="fleet"></tbody></table></div>
+    )}</select></label><div class="table-wrap"><table><thead><tr><th class="col-agent"><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? '<th class="col-owner">Owner <button id="owner-help" aria-label="Owner help" aria-controls="owner-help-panel" aria-expanded="false">ⓘ</button></th>' : ""}<th class="col-role"><button id="sort-role">Role</button></th><th class="col-seen"><button id="sort-last_seen">Last seen</button></th><th class="col-leases"><button id="sort-leases">Live leases</button></th><th class="col-version">Version</th></tr></thead><tbody id="fleet"></tbody></table></div>
 </details><details id="section-leases" class="console-section" open><summary><h2 id="leases-heading">Leases (0)</h2></summary><div id="leases"></div></details>
 <details id="section-messages" class="console-section"><summary><h2 id="messages-heading">Recent messages (0)</h2></summary><div id="messages"></div></details>
 ${writable ? webConsoleSendPanel + webConsoleHelp : "<p>Read-only access.</p>"}
-<footer><p id="broker-version" class="muted"></p><p id="health-status" role="status"></p><a id="reset-view" href="#" title="Reset filters, sort, open sections, theme and saved channel">Reset view</a><p class="muted">Keys: / Search · g f Fleet · g l Leases · g m Messages · g s Send</p></footer>
+<footer><p id="broker-version" class="muted"></p><p id="health-status" role="status"></p><a id="reset-view" href="#" title="Reset filters, sort, open sections, theme and saved channel">Reset view</a><p id="keys-help" class="muted">Keys: / Search · g f Fleet · g l Leases · g m Messages · g s Send</p></footer>
 <button id="top" hidden>↑ Top</button>
 <script>
 'use strict';
