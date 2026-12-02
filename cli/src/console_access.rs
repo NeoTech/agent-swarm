@@ -2,7 +2,7 @@
 use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAGE};
 use crate::error::CoorError;
 use crate::{credentials, http, settings};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::io::Write;
 
 pub const USAGE: &str = "\
@@ -13,9 +13,13 @@ Usage: coor admin console allow <github-login> [settings]
 The console allow-list of the channel (--channel). A GitHub login on the
 list can open a console session with push (write) permission on the
 repository. GitHub must still report write access at each sign-in, refresh
-and permission check. admin and maintain do not need the list. deny ends
-each session of the login at its next request. Only the admin secret or an
-admin token can change the list; a channel-admin token can list it.
+and permission check. The first sign-in binds the GitHub account id to the
+entry. admin and maintain do not need the list. After deny, the next
+request of each session of the login checks GitHub: a session with only
+push ends, and so does a session when GitHub does not answer. Only the
+admin secret or an admin token can change the list; a channel-admin token
+can list it. list prints: login, GitHub id (- before the first sign-in),
+added at, added by.
 ";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -39,6 +43,15 @@ pub fn is_github_login(text: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
         && bytes.first() != Some(&b'-')
         && bytes.last() != Some(&b'-')
+}
+
+/// True for a UTC time as the broker writes it (`2026-12-02T10:00:00.000Z`): digits, `-`, `:`, `.`, `T` and a final `Z`.
+fn is_utc_time(text: &str) -> bool {
+    (20..=30).contains(&text.len())
+        && text.ends_with('Z')
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b':' | b'.' | b'T' | b'Z'))
 }
 
 fn parse(args: &[String]) -> Result<Option<Options>, CoorError> {
@@ -99,16 +112,21 @@ pub fn run(
             }
             for row in rows {
                 let login = row["login"].as_str().filter(|l| is_github_login(l));
-                let at = row["added_at"].as_str();
+                let at = row["added_at"].as_str().filter(|at| is_utc_time(at));
                 let by = row["added_by"].as_str();
-                let (Some(login), Some(at), Some(by)) = (login, at, by) else {
+                let id = match &row["github_id"] {
+                    Value::Null => Some("-".to_owned()),
+                    Value::Number(n) => n.as_u64().filter(|n| *n > 0).map(|n| n.to_string()),
+                    _ => None,
+                };
+                let (Some(login), Some(at), Some(by), Some(id)) = (login, at, by, id) else {
                     return Err(CoorError::Protocol(
                         "invalid console allow-list entry".into(),
                     ));
                 };
                 // The actor comes from the broker: keep it on one line.
                 let by: String = by.chars().filter(|c| !c.is_control()).collect();
-                write(out, &format!("{login}\t{at}\t{by}\n"))?;
+                write(out, &format!("{login}\t{id}\t{at}\t{by}\n"))?;
             }
             return Ok(());
         }
@@ -121,7 +139,9 @@ pub fn run(
             "the console allow-list answer has no valid saved value".into(),
         ));
     }
-    let changed = answer["changed"].as_bool().unwrap_or(true);
+    let changed = answer["changed"].as_bool().ok_or_else(|| {
+        CoorError::Protocol("the console allow-list answer has no valid changed flag".into())
+    })?;
     let text = match (allow, changed) {
         (true, true) => format!("{login} is on the console allow-list.\n"),
         (true, false) => format!("{login} was already on the console allow-list.\n"),

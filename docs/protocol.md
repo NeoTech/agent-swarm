@@ -1083,7 +1083,8 @@ permission or an account with no access. `admin` and `maintain` do not need
 the list.
 
 - `GET /v1/channels/<owner>/<repo>/login/console` returns
-  `{"logins":[{"login":"ExampleUser","added_at":"<UTC time>","added_by":"<actor>"}]}`.
+  `{"logins":[{"login":"ExampleUser","added_at":"<UTC time>","added_by":"<actor>","github_id":123}]}`.
+  `github_id` is `null` until the first console sign-in of the login.
   Use the broker admin secret or a token with the `admin` or `channel-admin`
   role.
 - `POST` to the same route takes exactly
@@ -1093,13 +1094,18 @@ the list.
   `{"login":"...","allowed":true|false,"changed":true|false}`.
 - A GitHub login does not depend on case. A channel keeps at most 256
   logins (HTTP 409 `allow_limit`).
+- The first admitted console sign-in of a login binds its GitHub account id
+  to the entry. After that, only that account gets a session through the
+  entry. A different account that later owns the login is refused. A new
+  `allow` after a `deny` clears the binding.
 - Each change writes one audit entry in the same transaction: `what` is
   `console_allow` or `console_deny`, `target` is
   `console access for github:<login>`. A request that changes nothing
   writes no entry.
 - `"allow":false` makes each console session of the login check its GitHub
-  permission at its next request. If the permission is `push`, the broker
-  revokes the session before it answers the request.
+  permission at its next request. If the permission is `push`, or GitHub
+  does not answer this check, the broker revokes the session before it
+  answers the request.
 - The broker refuses a console session for any read error of the list.
 
 ## 18. Removed integration routes

@@ -449,13 +449,14 @@ admin can put a GitHub login on the console allow-list of one channel
   `channel-admin` token can read it but cannot change it: a channel-admin
   cannot issue the `console` role either.
 - A removal makes each session of the login check GitHub at its next
-  request. A session with only `push` then ends.
+  request. A session with only `push` then ends. If GitHub does not answer
+  this check, the session ends too (fail closed).
 - Each change writes a `console_allow` or `console_deny` audit entry in
   the same transaction (section 5).
 - Any read error of the list refuses the session (fail closed).
-- A GitHub login can change. The list holds the login, not the account id:
-  after a rename the account gets no session until the admin adds the new
-  login. A new account with an old login still needs `push` permission.
+- A GitHub login can change. The first console sign-in binds the GitHub
+  account id to the entry. A different account that later takes the login
+  is refused. After a rename, the admin adds the new login.
 
 Tests: `worker/test/console_allow.test.mjs` (an allow-listed writer gets a
 session, a writer not on the list is refused, a removed login loses access

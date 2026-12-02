@@ -68,7 +68,11 @@ export class ConsoleSessions {
     ensureConsoleAllow(storage.sql);
   }
 
-  /** Each session of this GitHub login checks its permission at its next request (#121: a removed login). */
+  /**
+   * Each session of this GitHub login checks its permission at its next
+   * request (#121: a removed login). The check time 0 marks this forced
+   * check: if GitHub cannot answer it, the session ends (fail closed).
+   */
   checkSoon(login: string): void {
     this.storage.sql.exec(
       "UPDATE console_session_state SET checked_ms = 0 WHERE token_id IN (SELECT token_id FROM console_sessions WHERE lower(login) = lower(?))",
@@ -127,6 +131,7 @@ export class ConsoleSessions {
         )
         .toArray()[0];
       if (row === undefined || Number(row["checked_ms"]) > now - CONSOLE_CHECK_MS) return;
+      const forced = Number(row["checked_ms"]) === 0;
       if (!this.tokens.check(id, credential.hash, now).ok) return;
       // The claim is in storage before the first await: a parallel request does not start a second check.
       this.storage.sql.exec("UPDATE console_session_state SET checked_ms = ? WHERE token_id = ?", now, id);
@@ -137,6 +142,8 @@ export class ConsoleSessions {
       const answer = await this.verify(github, channel);
       if (!answer.ok) {
         if (answer.refusal.code === "github_unavailable") {
+          if (forced)
+            return this.end(id, channel, "the login left the console allow-list and GitHub did not answer", Date.now());
           if (Number(row["verified_ms"]) <= now - CONSOLE_UNCHECKED_MS)
             return this.end(id, channel, "no permission check for 24 h", Date.now());
           console.warn(
@@ -158,7 +165,7 @@ export class ConsoleSessions {
       const { id: account, login, permission } = answer.value;
       if (account !== Number(row["account"]))
         return this.end(id, channel, "GitHub reports a different account", Date.now());
-      if (!consolePermits(this.storage.sql, permission, login))
+      if (!consolePermits(this.storage.sql, permission, login, account))
         return this.end(id, channel, consoleRefusalText(permission), Date.now());
       this.storage.sql.exec("UPDATE console_sessions SET login = ? WHERE token_id = ?", login, id);
       this.storage.sql.exec("UPDATE console_session_state SET verified_ms = ? WHERE token_id = ?", now, id);

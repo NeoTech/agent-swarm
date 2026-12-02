@@ -521,8 +521,9 @@ coor admin console deny <github-login> --channel <owner/repo>
 
 The list only extends the role rule: GitHub must still report write
 (`push`) access at each sign-in, refresh and permission check, so a login on
-the list without write access gets no session. `deny` ends the sessions of
-the login at their next request. Use the admin secret or an `admin` token;
+the list without write access gets no session. The first sign-in binds the
+GitHub account id to the entry. `deny` ends the write-only sessions of the
+login at their next request, also when GitHub does not answer. Use the admin secret or an `admin` token;
 a `channel-admin` token can only list. Each change is in the audit history
 (`console_allow`, `console_deny`). See the
 [console guide](console.md#console-allow-list).

@@ -9,9 +9,12 @@ import type { Caller } from "./token_rules.js";
 /** The most logins on the allow-list of one channel. */
 export const MAX_CONSOLE_ALLOW = 256;
 
-/** A GitHub login does not depend on case, so the key does not either. */
+/**
+ * A GitHub login does not depend on case, so the key does not either.
+ * `account` is the GitHub account id that first used the entry; null until then.
+ */
 const TABLE =
-  "CREATE TABLE IF NOT EXISTS console_allow (login TEXT PRIMARY KEY COLLATE NOCASE, added_ms INTEGER NOT NULL, added_by TEXT NOT NULL)";
+  "CREATE TABLE IF NOT EXISTS console_allow (login TEXT PRIMARY KEY COLLATE NOCASE, added_ms INTEGER NOT NULL, added_by TEXT NOT NULL, account INTEGER)";
 
 type Sql = LogStorage["sql"];
 
@@ -23,13 +26,22 @@ export function ensureConsoleAllow(sql: Sql): void {
 /**
  * True if a GitHub permission admits a console session. `admin` and
  * `maintain` always do. `push` does only for a login on the allow-list of
- * the channel. `pull` and no access never do. Any error is a refusal.
+ * the channel, and only for the GitHub account that first used the entry:
+ * the first admitted use binds the account id, so a later owner of a freed
+ * login is not admitted. `pull` and no access never do. Any error is a
+ * refusal.
  */
-export function consolePermits(sql: Sql, permission: unknown, login: unknown): boolean {
+export function consolePermits(sql: Sql, permission: unknown, login: unknown, account: unknown): boolean {
   if (permission === "admin" || permission === "maintain") return true;
   if (permission !== "push" || !githubLogin(login)) return false;
+  if (typeof account !== "number" || !Number.isSafeInteger(account) || account <= 0) return false;
   try {
-    return sql.exec("SELECT 1 FROM console_allow WHERE login = ?", login).toArray().length > 0;
+    const found =
+      sql
+        .exec("SELECT 1 FROM console_allow WHERE login = ? AND (account IS NULL OR account = ?)", login, account)
+        .toArray().length > 0;
+    if (found) sql.exec("UPDATE console_allow SET account = ? WHERE login = ? AND account IS NULL", account, login);
+    return found;
   } catch {
     console.error("coor: console allow-list read failed; access refused");
     return false;
@@ -47,6 +59,8 @@ export interface AllowEntry {
   login: string;
   added_at: string;
   added_by: string;
+  /** The GitHub account id that the first use bound, or null. */
+  github_id: number | null;
 }
 
 /** What the channel object does after an allow-list request. */
@@ -67,12 +81,13 @@ export class ConsoleAllowList {
 
   list(): AllowEntry[] {
     return this.storage.sql
-      .exec("SELECT login, added_ms, added_by FROM console_allow ORDER BY login COLLATE NOCASE")
+      .exec("SELECT login, added_ms, added_by, account FROM console_allow ORDER BY login COLLATE NOCASE")
       .toArray()
       .map((row) => ({
         login: String(row["login"]),
         added_at: new Date(Number(row["added_ms"])).toISOString(),
         added_by: String(row["added_by"]),
+        github_id: typeof row["account"] === "number" ? row["account"] : null,
       }));
   }
 
@@ -108,7 +123,7 @@ export class ConsoleAllowList {
               `the console allow-list has at most ${MAX_CONSOLE_ALLOW} logins`,
             ),
           };
-        sql.exec("INSERT INTO console_allow VALUES (?, ?, ?)", login, now, caller.actor);
+        sql.exec("INSERT INTO console_allow VALUES (?, ?, ?, NULL)", login, now, caller.actor);
       } else {
         sql.exec("DELETE FROM console_allow WHERE login = ?", login);
         this.checkSoon(login);

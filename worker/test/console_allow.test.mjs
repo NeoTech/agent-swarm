@@ -38,7 +38,7 @@ function setup() {
 }
 
 /** A console issue as the Worker asks for it after GitHub reported `permission`. */
-async function issue(part, permission, { login = "ExampleUser", now = T0, refresh } = {}) {
+async function issue(part, permission, { login = "ExampleUser", account = 123, now = T0, refresh } = {}) {
   const minted = await mintToken();
   const githubToken = `gho_${randomBytes(18).toString("hex")}`;
   const key = await sealKey(minted.token);
@@ -46,7 +46,7 @@ async function issue(part, permission, { login = "ExampleUser", now = T0, refres
     "/login/issue",
     {
       channel: CHANNEL,
-      account: 123,
+      account,
       login,
       ...(refresh === undefined ? { role: "console" } : { refresh: { id: refresh.id, hash: refresh.hash } }),
       permission,
@@ -93,9 +93,10 @@ test("a non-collaborator or a reader on the list is refused", async () => {
     const refused = await issue(part, permission);
     assert.ok(refused.status === 403 || refused.status === 500, `${permission} must be refused`);
   }
-  assert.equal(consolePermits(part.store.sql, "pull", "ExampleUser"), false);
-  assert.equal(consolePermits(part.store.sql, undefined, "ExampleUser"), false);
-  assert.equal(consolePermits(part.store.sql, "push", "bad/login"), false);
+  assert.equal(consolePermits(part.store.sql, "pull", "ExampleUser", 123), false);
+  assert.equal(consolePermits(part.store.sql, undefined, "ExampleUser", 123), false);
+  assert.equal(consolePermits(part.store.sql, "push", "bad/login", 123), false);
+  assert.equal(consolePermits(part.store.sql, "push", "ExampleUser", undefined), false);
   assert.equal(part.tokens.list(T0).length, 0);
 });
 
@@ -164,7 +165,7 @@ test("a channel-admin can read the list but cannot change it; a bad body is refu
   const read = part.list.serve("GET", null, CHANNEL_ADMIN, T0);
   const listed = await read.response.json();
   assert.deepEqual(listed.logins, [
-    { login: "ExampleUser", added_at: new Date(T0).toISOString(), added_by: "admin secret" },
+    { login: "ExampleUser", added_at: new Date(T0).toISOString(), added_by: "admin secret", github_id: null },
   ]);
   assert.equal(part.change("OtherUser", true, CHANNEL_ADMIN).response.status, 403);
   assert.equal(part.change("ExampleUser", false, CHANNEL_ADMIN).response.status, 403);
@@ -188,4 +189,44 @@ test("the list has a limit", () => {
   for (let i = 0; i < MAX_CONSOLE_ALLOW; i++) assert.equal(part.change(`user-${i}`, true).response.status, 200);
   assert.equal(part.change("one-more", true).response.status, 409);
   assert.equal(part.change("user-0", true).response.status, 200, "a repeat is not a new row");
+});
+
+test("a removed login loses the session also when GitHub does not answer the forced check", async () => {
+  const part = setup();
+  part.change("ExampleUser", true);
+  const session = await issue(part, "push");
+  part.change("ExampleUser", false, ADMIN, T0 + MINUTE);
+  part.github.answer = { ok: false, refusal: { status: 502, code: "github_unavailable", message: "x" } };
+  const ended = await request(part, session, T0 + 2 * MINUTE);
+  assert.equal(ended.ok, false);
+  assert.equal(ended.refusal.message, "session ended: the login left the console allow-list and GitHub did not answer");
+  // An outage still keeps a session that no removal touched.
+  const other = setup();
+  other.change("ExampleUser", true);
+  const kept = await issue(other, "push");
+  other.github.answer = part.github.answer;
+  assert.equal((await request(other, kept, T0 + CONSOLE_CHECK_MS)).ok, true);
+});
+
+test("the first sign-in binds the account id, so a new owner of the login is refused", async () => {
+  const part = setup();
+  part.change("ExampleUser", true);
+  assert.deepEqual(
+    part.list.list().map((row) => row.github_id),
+    [null],
+  );
+  assert.equal((await issue(part, "push", { account: 123 })).status, 201);
+  assert.deepEqual(
+    part.list.list().map((row) => row.github_id),
+    [123],
+  );
+  // The login was renamed and a different account took it; it also has push.
+  const taken = await issue(part, "push", { account: 456 });
+  assert.equal(taken.status, 403);
+  assert.equal(consolePermits(part.store.sql, "push", "ExampleUser", 456), false);
+  assert.equal(consolePermits(part.store.sql, "push", "ExampleUser", 123), true);
+  // A new allow after deny clears the binding: the admin decides again.
+  part.change("ExampleUser", false);
+  part.change("ExampleUser", true);
+  assert.equal(consolePermits(part.store.sql, "push", "ExampleUser", 456), true);
 });

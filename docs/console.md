@@ -25,7 +25,8 @@ these occurs:
   while the session makes requests. The check that finds the loss revokes
   the session before it answers the request.
 - An admin removes the login from the allow-list and GitHub reports only
-  `push`. The next request of the session checks GitHub at once.
+  `push`, or does not answer. The next request of the session checks GitHub
+  at once.
 - The session makes no request for 30 days (the idle limit).
 
 Each login requires fresh GitHub approval and a repository permission
@@ -296,9 +297,13 @@ coor admin console deny ExampleUser --channel example/repo
 - `admin` and `maintain` keep console access without the list.
 - Only the broker admin secret or an `admin` token can change the list. A
   `channel-admin` token can list it.
+- The first console sign-in binds the GitHub account id to the entry
+  (`list` shows it). A different account that later takes the login is
+  refused. To give the login to the new account, run `deny` and `allow`.
 - `deny` makes each session of the login check GitHub at its next request.
   The check ends a session that has only `push`, with the reason
   `GitHub permission is push and the login is not on the console allow-list`.
+  If GitHub does not answer that check, the session also ends.
 - Each change writes a `console_allow` or `console_deny` audit entry
   (`coor admin audit --op console_allow`).
 

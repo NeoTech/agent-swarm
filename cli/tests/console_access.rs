@@ -43,7 +43,7 @@ fn console_allow_list_uses_the_admin_credential_and_the_login_console_route() {
             } else {
                 assert_eq!(request.method, "GET");
                 let logins = if allowed {
-                    json!([{"login": "ExampleUser", "added_at": "2026-12-02T10:00:00.000Z", "added_by": "admin secret"}])
+                    json!([{"login": "ExampleUser", "added_at": "2026-12-02T10:00:00.000Z", "added_by": "admin secret", "github_id": 123}])
                 } else {
                     json!([])
                 };
@@ -60,7 +60,7 @@ fn console_allow_list_uses_the_admin_credential_and_the_login_console_route() {
         ),
         (
             vec!["admin", "console", "list"],
-            "ExampleUser\t2026-12-02T10:00:00.000Z\tadmin secret",
+            "ExampleUser\t123\t2026-12-02T10:00:00.000Z\tadmin secret",
         ),
         (
             vec!["admin", "console", "deny", "ExampleUser"],

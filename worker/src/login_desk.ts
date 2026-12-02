@@ -147,7 +147,7 @@ export class LoginDesk {
       return errorResponse(400, "bad_request", "this agent name is reserved for console sessions");
     if (!isTokenAgent(agent) || !LOGIN_AGENT.test(agent)) return bad();
     // A console issue and a console refresh both check the permission that GitHub reports now (#121).
-    if (cap === "console" && !consolePermits(this.sql, permission, login))
+    if (cap === "console" && !consolePermits(this.sql, permission, login, account))
       return errorResponse(
         403,
         "github_access",
