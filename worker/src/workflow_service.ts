@@ -4,6 +4,7 @@ import { AUTH_HEADER } from "./forward.js";
 import type { MessageLog, LogStorage } from "./log.js";
 import type { WorkflowDesk } from "./workflow_desk.js";
 import { parseWorkflow } from "./workflow_rules.js";
+import { holdsCoordinator } from "./coordinator_lease.js";
 import { BROKER_AGENT, errorResponse, refusalResponse, type Envelope } from "./protocol.js";
 
 export function legacyReviews(storage: LogStorage, now: number): boolean {
@@ -28,7 +29,8 @@ export async function serveQueue(
     i.op === "rules" || i.op === "priority"
       ? "admin"
       : i.op === "hold"
-        ? "force_release"
+        ? // A worker token can hold the coordinator lease; the desk checks the lease or the role (NeoTech/agent-swarm#189).
+          "lease"
         : i.op === "list"
           ? "read"
           : "lease";
@@ -47,9 +49,12 @@ export async function serveQueue(
       storage.sql
         .exec("SELECT key FROM leases WHERE holder = ? AND expires_ms > ?", admitted.value.agent, now)
         .toArray().length,
+      // The lease check and the hold are in one transaction: a lease that expires cannot set a hold after.
+      i.op === "hold" && holdsCoordinator(storage, admitted.value.agent, i.base ?? "main", now),
     );
     return answer;
   });
+  if (result.auditLine !== undefined) console.log(result.auditLine);
   for (const message of result.messages) broadcast(message, now);
   await schedule();
   return Response.json(result.body, { status: result.status });

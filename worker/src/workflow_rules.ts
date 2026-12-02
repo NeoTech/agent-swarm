@@ -1,5 +1,6 @@
 // Queue request validation for issue #82; PR identity fields and the broker protocol.
 import { type Result, refuse } from "./protocol.js";
+import { isBranch } from "./lease_rules.js";
 import { holdsToken, isReason } from "./token_rules.js";
 import { parseObject } from "./validate.js";
 
@@ -26,7 +27,8 @@ const FIELDS: Record<WorkflowInput["op"], string[]> = {
   cancel: ["pr", "head", "base"],
   list: [],
   rules: ["review_limit", "host_limit", "agent_limit", "reason"],
-  hold: ["hold", "reason"],
+  // `base` names the coordinator lease that gives the right to the hold (NeoTech/agent-swarm#189); "main" if absent.
+  hold: ["hold", "reason", "base"],
   priority: ["pr", "head", "base", "priority", "reason"],
 };
 export function parseWorkflow(text: string): Result<WorkflowInput> {
@@ -47,14 +49,7 @@ export function parseWorkflow(text: string): Result<WorkflowInput> {
     )
       return bad();
     if (key === "head" && (typeof value !== "string" || !/^[a-f0-9]{40}$/.test(value))) return bad();
-    if (
-      key === "base" &&
-      (typeof value !== "string" ||
-        !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(value) ||
-        value.includes("..") ||
-        value.includes("//"))
-    )
-      return bad();
+    if (key === "base" && !isBranch(value)) return bad();
     if (key === "host" && (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(value))) return bad();
     if (key === "lease_id" && (typeof value !== "string" || !/^[A-Za-z0-9_-]{16}$/.test(value))) return bad();
     if (key.endsWith("_limit") && (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 32))

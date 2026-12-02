@@ -217,6 +217,36 @@ test("workers cannot set limits, holds or priority, and overrides need a reason"
   good(f.run({ op: "next", kind: "merge", base: "main" }));
 });
 
+test("the holder of the coordinator lease can set and clear a hold; a worker without it cannot (NeoTech/agent-swarm#189)", () => {
+  const f = fixture();
+  const hold = (value, coordinates, base) =>
+    f.desk.run(
+      CHANNEL,
+      { op: "hold", kind: "merge", hold: value, reason: "cut", ...(base ? { base } : {}) },
+      caller("fleet-a"),
+      T0,
+      false,
+      0,
+      coordinates,
+    );
+  const refusedHold = hold(true, false);
+  assert.equal(refusedHold.status, 403);
+  assert.match(refusedHold.body.error.message, /coordinator:main/);
+  assert.match(hold(true, false, "release/v1").body.error.message, /coordinator:release\/v1/);
+  good(hold(true, true));
+  assert.deepEqual(good(f.run({ op: "list", kind: "merge" })).hold, { hold: true, reason: "cut" });
+  good(hold(false, true));
+  assert.deepEqual(good(f.run({ op: "list", kind: "merge" })).hold, { hold: false });
+  assert.equal(
+    parseWorkflow(JSON.stringify({ op: "hold", kind: "merge", hold: true, reason: "x", base: "../x" })).ok,
+    false,
+  );
+  assert.equal(
+    parseWorkflow(JSON.stringify({ op: "hold", kind: "merge", hold: true, reason: "x", base: "main" })).ok,
+    true,
+  );
+});
+
 test("manual holds block both grants and checks until cleared", () => {
   const f = fixture();
   good(f.enqueue(1, "agent-a", "merge"));

@@ -279,3 +279,28 @@ test("the external probe sends and replays the same message through the CLI", { 
   // A lost confirmation can cause a retry after another host sent a message.
   assert.equal(await checkRoundTrip(BIN, first, url, channel, nonce), true);
 });
+
+test(
+  "CLI and Worker: the fleet chooses a coordinator with 'coor lease take coordinator:main', and only it sets the hold",
+  { skip },
+  async () => {
+    const channel = "NeoTech/e2e-coordinator";
+    const homes = [await home("fleet-a", channel), await home("fleet-b", channel)];
+    const runs = await Promise.all(homes.map((folder) => coor(folder, ["lease", "take", "coordinator:main"])));
+    assert.deepEqual(runs.map((run) => run.code).sort(), [0, 4], runs.map((run) => run.stderr).join(" | "));
+    const lead = runs.findIndex((run) => run.code === 0);
+    assert.equal(json(runs[lead]).kind, "coordinator");
+    const other = homes[1 - lead];
+    const hold = (folder, value) =>
+      coor(folder, ["queue", "merge", "hold", "--hold", value, "--reason", "cut v1", "--base", "main"]);
+    const refused = await hold(other, "true");
+    assert.notEqual(refused.code, 0);
+    assert.ok(refused.stderr.includes("coordinator:main"), refused.stderr);
+    assert.equal((await hold(homes[lead], "true")).code, 0);
+    // The lead hands over: the next holder clears the hold.
+    assert.equal((await coor(homes[lead], ["lease", "release", "coordinator:main"])).code, 0);
+    assert.equal((await coor(other, ["lease", "take", "coordinator:main"])).code, 0);
+    const cleared = await hold(other, "false");
+    assert.equal(cleared.code, 0, cleared.stderr);
+  },
+);

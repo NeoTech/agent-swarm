@@ -30,7 +30,7 @@ and channel presence.
 | 10. Read the broker metrics of the channel | no | no | no | no | yes | no |
 | 11. List the review and merge queue (`coor queue ... list`) | yes | yes | yes | yes | yes | no |
 | 12. Enqueue, take, check, release or cancel its own queue entry | no | no | yes | yes | yes | no |
-| 13. Set or clear a manual merge hold | no | no | no | yes, with a reason | yes, with a reason | no |
+| 13. Set or clear a manual merge hold | no | no | only the holder of `coordinator:<base>`, with a reason | yes, with a reason | yes, with a reason | no |
 | 14. Change queue limits or the priority of an entry | no | no | no | no | yes, with a reason | no |
 
 - A "no" is HTTP 403 with the code `forbidden`. The request changes nothing.
@@ -46,6 +46,45 @@ and channel presence.
 - Rows 11 to 14: the queue route (`docs/protocol.md`, section 20). A
   `channel-admin` cannot use it. Row 14 needs the full `admin` role,
   because a priority override can lift a merge hold.
+- Row 13, `worker`: only while it holds the live lease
+  `coordinator:<base>` (section 1a). The base is the field `base` of the
+  hold request, `main` if it is absent. Without the lease the answer is
+  HTTP 403 with the code `forbidden`.
+
+### 1a. The coordinator lease
+
+The fleet chooses its coordinator (NeoTech/agent-swarm#192). The powers
+go with the lease `coordinator:<base>` (kind `coordinator`), not with a
+token role. Each token
+that can take a lease (`worker`, `coordinator`, `admin`) can take it when it
+is free: `coor lease take coordinator:main`. The broker gives it to one
+agent at a time, as each lease. The heartbeat of `coor monitor` keeps it.
+When the heartbeat stops, the lease expires and the next agent takes it.
+
+| Power | Holder of `coordinator:<base>` | `admin` |
+| --- | --- | --- |
+| Set or clear the manual merge hold (row 13) | yes, with a reason | yes, with a reason |
+| Send typed commands (`docs/protocol.md`, section 4) | yes | yes |
+| Release the lease of a different agent (row 6) | no | yes |
+| Change the queue limits or the `fix-hold` priority (row 14) | no | yes |
+| Take the coordinator lease away | no | yes (forced release, row 6) |
+
+- The powers start when the lease is taken. They end when it is released,
+  when it expires or when an admin releases it. The broker checks the lease
+  and does the operation in one transaction, so a lease that expires cannot
+  set a hold after its expiry.
+- A hold stays when its setter loses the lease. The next holder or an admin
+  clears it. A hold is not lost with a coordinator.
+- Each hold change has an audit line (`merge_hold`, section 5) and a
+  `merge_hold` event in the channel log. Both name the actor.
+- **Compatibility.** A token with the old role `coordinator` keeps its
+  powers (rows 6, 8 and 13, and typed commands) without the lease. The role
+  is deprecated. New tokens for coordinating agents use the role `worker`
+  and take the lease. The decision is in
+  [decision record for #192](decisions/192-coordinator-lease.md).
+- Tests: `worker/test/coordinator_lease.test.mjs` (race, failover, hold by
+  the next holder or an admin, 403 without the lease, typed commands, the
+  old role) and the CLI end-to-end test in `worker/test/cli_e2e.test.mjs`.
 
 **The roles of #24 and the roles of the code.** #24 names four roles. The
 original model has five agent roles (decision 6.2). The mapping is:
@@ -168,6 +207,7 @@ The broker writes one audit line to its log for each of these operations:
 | Operation | `what` | `target` |
 | --- | --- | --- |
 | Forced release | `forced_release` | `lease <key> of <holder>` |
+| Merge hold set or cleared | `merge_hold` | `hold on` or `hold off`, then `as holder of coordinator:<base>` or `as <role>` |
 | Token issue | `token_issue` | `token <token id> (<role>) for <agent>` |
 | Token revoke (one token, or each token of an agent) | `token_revoke` | `token <token id>: <n> revoked`, or `each token of <agent>: <n> revoked` |
 | GitHub login token issue | `token_login` | `token <token id> (<role>) for <agent>` |
@@ -274,8 +314,8 @@ The console uses these tips from `worker/src/role_help.json`.
 
 - `reader`: Watches replay, streams, leases, queues and presence. Cannot send or hold leases. Example: a chat bot that posts the channel feed.
 - `sender`: Reads and sends messages. Cannot hold leases or the review lock. Example: a script that posts build or deploy status.
-- `worker`: Sends messages, takes and renews its own leases, and uses the review queue. Example: a coding agent that claims issues and opens PRs.
-- `coordinator`: Has worker access. Can force-release leases with a logged reason, read audit history and set a merge hold. Example: a lead session that assigns work and frees stuck leases.
+- `worker`: Sends messages, takes and renews its own leases, and uses the review queue. Can take the lease coordinator:main to set the merge hold. Example: a coding agent that claims issues and opens PRs.
+- `coordinator`: Deprecated: a worker that takes the lease coordinator:main gets the hold right. Has worker access. Can force-release leases with a logged reason, read audit history and set a merge hold. Example: an old lead session token.
 - `admin`: Controls channel tokens, metrics, queue limits, priorities and forced releases. Example: the person who runs the broker; a metrics reader.
 - `channel-admin`: Manages tokens of one channel: issue, list, revoke and kill switch. Reads the audit history of the channel. Cannot monitor or send. Example: a team lead who issues tokens for one repository.
 - `console`: Reads the board and sends operator messages. Cannot change leases, queues or tokens. Example: a person watching the board in the browser or terminal.

@@ -15,16 +15,20 @@ Usage: coor lease take <key> [--kind <kind>] [--modules <paths>] [--pr <n>] [set
 A lease gives one agent a key. It expires 15 minutes after the last heartbeat,
 by the clock of the broker. 'coor monitor' sends the heartbeats.
 
-  <key>             an issue number (1422 or issue:1422), review, or file:<path>
+  <key>             an issue number (1422 or issue:1422), review, file:<path>,
+                    or coordinator:<base> (the holder is the coordinator of the
+                    base branch: it can set and clear the merge hold)
   take              take a free key, or renew the lease that you hold
   renew             one heartbeat: renew each lease that you hold;
                     with <key>, fail if you do not hold that lease
-  release           release a lease that you hold. A coordinator or an admin
-                    can also release the lease of a different agent
+  release           release a lease that you hold. An admin (or a token with
+                    the old role coordinator) can also release the lease of
+                    a different agent; the coordinator lease does not give this
   --reason <text>   why you release the lease of a different agent (necessary
-                    for a coordinator); it goes into the channel log
+                    for the role coordinator); it goes into the channel log
   list              show the live leases of the channel
-  --kind <kind>     work (default), research, review or fixup for an issue
+  --kind <kind>     work (default), research, review or fixup for an issue;
+                    a coordinator key has only the kind coordinator
   --modules <paths> the paths that the work changes, divided by ','; an overlap
                     with the lease of a different agent gives a warning
   --pr <n>          the pull request under review (necessary for the review lock)
@@ -154,7 +158,12 @@ pub fn parse_lease(words: &[String]) -> Result<LeaseArgs, CoorError> {
                 KeyFamily::Review if pr.is_none() => {
                     return Err(usage("the review lock needs --pr <number>"))
                 }
-                KeyFamily::Review | KeyFamily::File if !modules.is_empty() => {
+                KeyFamily::Coordinator if pr.is_some() => {
+                    return Err(usage("only the review lock has --pr"))
+                }
+                KeyFamily::Review | KeyFamily::File | KeyFamily::Coordinator
+                    if !modules.is_empty() =>
+                {
                     return Err(usage("only an issue lease has --modules"))
                 }
                 _ => {}
@@ -236,6 +245,29 @@ mod tests {
         ));
         let file = parse(&["take", "file:CHANGELOG.md"]).unwrap().action;
         assert!(matches!(file, LeaseAction::Take { kind: "file", .. }));
+    }
+
+    #[test]
+    fn the_coordinator_lease_is_one_plain_take() {
+        let args = parse(&["take", "coordinator:main"]).unwrap();
+        match args.action {
+            LeaseAction::Take {
+                key,
+                kind,
+                modules,
+                pr,
+            } => {
+                assert_eq!(key.as_str(), "coordinator:main");
+                assert_eq!(kind, "coordinator");
+                assert!(modules.is_empty());
+                assert_eq!(pr, None);
+            }
+            other => panic!("not a take: {other:?}"),
+        }
+        assert!(parse(&["take", "coordinator:main", "--kind", "work"]).is_err());
+        assert!(parse(&["take", "coordinator:main", "--pr", "3"]).is_err());
+        assert!(parse(&["take", "coordinator:main", "--modules", "src"]).is_err());
+        assert!(parse(&["release", "coordinator:main"]).is_ok());
     }
 
     #[test]

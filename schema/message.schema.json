@@ -61,8 +61,8 @@
       "required": ["op", "key", "kind", "holder", "lease_id"],
       "properties": {
         "op": { "enum": ["take", "release", "expire"] },
-        "key": { "type": "string", "pattern": "^(issue:[1-9][0-9]{0,9}|review|file:[^\\u0000-\\u001f]{1,256})$" },
-        "kind": { "enum": ["work", "review", "research", "file", "fixup"] },
+        "key": { "type": "string", "pattern": "^(issue:[1-9][0-9]{0,9}|review|file:[^\\u0000-\\u001f]{1,256}|coordinator:[A-Za-z0-9][A-Za-z0-9._/-]{0,199})$" },
+        "kind": { "enum": ["work", "review", "research", "file", "fixup", "coordinator"] },
         "holder": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$" },
         "lease_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },
         "modules": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 256 } },
