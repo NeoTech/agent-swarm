@@ -172,6 +172,7 @@ The table gives the test names in `worker/test/permissions.test.mjs`.
 | 9 | All roles and channel scope in `worker/test/presence.test.mjs` |
 | 10 | `worker/test/metrics.test.mjs` |
 | 11 to 14 | `worker/test/workflow_http.test.mjs` and `worker/test/workflow.test.mjs` |
+| 15 | `worker/test/notify.test.mjs` (each role, over HTTP) and `worker/test/token_rules.test.mjs` |
 
 Other tests of the same rules:
 

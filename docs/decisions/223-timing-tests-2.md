@@ -24,7 +24,9 @@ Status is proposed - waits for the maintainer.
   helps: the system can release the lock of a closed handle some time later.
 - Keep the 200 ms pause of `a_concurrent_send_waits_for_a_brief_outbox_lock`.
   The result does not depend on it: a child that tries the lock in the pause
-  waits for the release, and a slower child finds the lock free. Drop a
+  waits for the release, and a slower child finds the lock free. One limit:
+  a child that stalls for more than 2 s before it tries the lock can use up
+  the 2 s retry loop of `Outbox::open` before the release. Drop a
   helper process that reports the wait: no portable way shows that a process
   waits for an advisory lock.
 - The worker tests wait for each asynchronous `workerd` log line with

@@ -287,8 +287,10 @@ fn a_concurrent_send_waits_for_a_brief_outbox_lock() {
     let child = common::run::coor_command(&home, &["send", "concurrent message"])
         .spawn()
         .unwrap();
-    // The result does not depend on this pause. A child that tries the lock
-    // in the pause waits for the release; a slower child finds the lock free.
+    // The result does not depend on this pause, unless the child stalls for
+    // more than 2 s before it tries the lock: `Outbox::open` stops its retry
+    // loop after 2 s. A child that tries the lock in the pause waits for the
+    // release; a slower child finds the lock free.
     // The release is explicit, so it ends the lock at once, also when a
     // process of a different test has a copy of the descriptor (#223).
     std::thread::sleep(std::time::Duration::from_millis(200));

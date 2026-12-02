@@ -37,7 +37,7 @@ async function broker(t) {
   const { mf, secret } = await startTokenBroker();
   t.after(() => mf.dispose());
   const tokens = {};
-  for (const role of ["reader", "sender", "worker", "coordinator"])
+  for (const role of ["reader", "sender", "worker", "coordinator", "admin", "channel-admin", "bridge"])
     tokens[role] = await issueToken(mf, secret, `agent-${role}`, role);
   const send = (role, body) =>
     mf.dispatchFetch(`${BASE}/messages`, {
@@ -99,6 +99,34 @@ test("worker and up can send notify; sender and reader get 403 and nothing is st
       ["agent-coordinator", true],
       ["agent-worker", null],
     ],
+  );
+});
+
+test("over HTTP: admin sends notify; channel-admin and bridge get 403; a sender retry with the same nonce stays 403", async (t) => {
+  const { send, replay } = await broker(t);
+  const body = { to: "all", body: "Release v0.1.3 is out", notify: true };
+  for (const role of ["channel-admin", "bridge"]) {
+    const refused = await send(role, { ...body, nonce: `notify-${role}-1` });
+    assert.equal(refused.status, 403, role);
+    assert.equal((await refused.json()).error.code, "forbidden", role);
+  }
+  // A refused request stores nothing, so a retry with the same nonce is
+  // refused again and never turns into a stored message.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const refused = await send("sender", { ...body, nonce: "notify-retry-01" });
+    assert.equal(refused.status, 403, `sender attempt ${attempt}`);
+  }
+  assert.deepEqual(await replay(), []);
+  const sent = await send("admin", { ...body, nonce: "notify-admin-01" });
+  assert.equal(sent.status, 201);
+  assert.equal((await sent.json()).notify, true);
+  // The same nonce from the sender, after a stored message of a different
+  // sender, is still refused: the role check comes first.
+  const again = await send("sender", { ...body, nonce: "notify-admin-01" });
+  assert.equal(again.status, 403);
+  assert.deepEqual(
+    (await replay()).map((message) => [message.from, message.notify]),
+    [["agent-admin", true]],
   );
 });
 

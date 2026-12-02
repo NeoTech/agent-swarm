@@ -27,10 +27,22 @@ export async function waitFor(check, what, { timeoutMs = 15_000, everyMs = 20 } 
  * that no log content goes into the test report.
  */
 export async function waitForLog(read, expected, what) {
-  const has = (text) => (typeof expected === "string" ? text.includes(expected) : expected.test(text));
+  // The end of the first match, or -1. A match counts only when its line is
+  // complete (a newline follows it): a line that arrives in chunks must not
+  // reach a negative check with its trailing fields missing.
+  const matchEnd = (text) => {
+    if (typeof expected === "string") {
+      const at = text.indexOf(expected);
+      return at < 0 ? -1 : at + expected.length;
+    }
+    const flags = expected.flags.replace(/[gy]/g, "");
+    const found = new RegExp(expected.source, flags).exec(text);
+    return found ? found.index + found[0].length : -1;
+  };
   const found = await waitFor(() => {
     const text = read();
-    return has(text) ? { text } : null;
+    const end = matchEnd(text);
+    return end >= 0 && text.indexOf("\n", end) >= 0 ? { text } : null;
   }, `the log line: ${what}`);
   return found.text;
 }
