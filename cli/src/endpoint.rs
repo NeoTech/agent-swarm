@@ -115,8 +115,7 @@ impl Endpoint {
     /// (NeoTech/agent-swarm#154, #244). The check reads the full URL: the
     /// endpoint, the channel, the tail and the query.
     fn checked(url: String) -> Result<String, CoorError> {
-        crate::url_check::check_url_text(&url)?;
-        Ok(url)
+        crate::url_check::checked_url(url)
     }
 
     fn route(&self, scheme: &str, channel: &Channel, tail: &str) -> Result<String, CoorError> {

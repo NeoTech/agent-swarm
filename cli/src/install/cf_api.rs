@@ -118,7 +118,7 @@ impl Api {
     /// Make one call and return the envelope result. A successful empty
     /// deletion has a null result. The token goes into the Authorization header.
     pub fn call(&self, method: Method, path: &str, body: Body<'_>) -> Result<Value, CoorError> {
-        let url = format!("{}{path}", self.base);
+        let url = crate::url_check::checked_url(format!("{}{path}", self.base))?;
         let auth = self.token.authorization();
         let answer = match (method, body) {
             (Method::Get, _) => self.agent.get(&url).header("Authorization", auth).call(),

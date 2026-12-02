@@ -62,7 +62,10 @@ export function reviewWarning(records: readonly ReviewRecord[], e: Identity): Re
   return records.some((r) => r.pr === e.pr) ? "stale_review" : "no_review";
 }
 
-/** The review fields of a merge entry for an answer or an event: `review` and `review_warning`. Computed on each read. */
+/**
+ * The review fields of a merge entry for an answer, `list` and the console data: `review` and `review_warning`.
+ * Computed on each read. A queue event body takes only `review_warning` from it (#242): the event stays small.
+ */
 export function reviewFields(
   records: readonly ReviewRecord[],
   e: Identity,

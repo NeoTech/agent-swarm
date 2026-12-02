@@ -265,7 +265,10 @@ export function reviewsHeld(state: Json, now: number): boolean {
 export function workflowIsEmpty(storage: LogStorage): boolean {
   const state = exportWorkflow(storage);
   const rules = state["rules"] as Json;
+  const defaults = emptyWorkflow()["rules"] as Json;
   return (
+    // A queue limit that is not the default is queue state too (#247): a restore would overwrite it.
+    RULES.every((key) => rules[key] === defaults[key]) &&
     (state["entries"] as unknown[]).length === 0 &&
     state["manual"] === null &&
     state["main"] === undefined &&

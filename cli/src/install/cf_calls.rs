@@ -217,7 +217,7 @@ pub fn broker_url(api: &Api, target: &Target) -> Result<String, CoorError> {
         .and_then(Value::as_str)
         .filter(|label| is_subdomain(label))
         .ok_or_else(|| no_subdomain("the answer has no good subdomain label".into()))?;
-    Ok(format!("https://{}.{label}.workers.dev", target.script))
+    crate::url_check::checked_url(format!("https://{}.{label}.workers.dev", target.script))
 }
 
 /// Give all traffic to one version (the rollback).

@@ -44,7 +44,8 @@ on that channel. Public repository access alone gives no channel access.
 
 `coor join` reads
 `https://raw.githubusercontent.com/<owner>/<repo>/HEAD/.coor.toml`.
-It sends no credential to this address. Missing, invalid, or inaccessible
+It sends no credential to this address. A repository name with a token form
+is refused (exit code 2) before any request. Missing, invalid, or inaccessible
 files give an error that names `--worker-url`. For a private repository,
 or to use a different broker, pass the address directly:
 

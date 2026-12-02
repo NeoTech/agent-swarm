@@ -38,7 +38,7 @@ comes later, behind a setting that the maintainer turns on.
 - **The merge entry shows it, computed on each read.** Each merge entry in
   an answer, in `list` and in the console data has `review` (the result
   of its exact head) and `review_warning` when there is no clean result:
-  `no_review`, `stale_review` (a result of a different head only) or
+  `no_review`, `stale_review` (results only for a different head or base) or
   `changes_requested`. The event body has `review_warning` only (#242):
   the event stays small, and a monitor that needs the result reads the
   entry. The broker does not store these fields on the

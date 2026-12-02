@@ -379,7 +379,8 @@ audit entry names the place and, when its Bearer token is live, the sender.
 `worker/test/token_leaks.test.mjs` checks the revoke, the place and that a
 console message leaves no token in a log, an answer, a stream or the audit
 history. The CLI refuses a URL with a token form before any request, on each
-request path (`cli/src/url_paths_tests.rs`, #244).
+request path: the broker, GitHub and Cloudflare (#244, #247,
+`cli/src/url_paths_tests.rs`).
 
 Each channel reader can see the release notice in the channel message log.
 The notice gives the actor, the holder and the reason. An admin can also

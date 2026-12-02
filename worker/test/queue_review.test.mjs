@@ -224,3 +224,18 @@ test("a queue with only review results, or only the clean-review rule, is not em
   good(g.rule(false));
   assert.equal(workflowIsEmpty(g.store), true, "the rule off is the default again");
 });
+
+test("a queue with a queue limit that is not the default is not empty for a restore (#247)", () => {
+  for (const [key, value, base] of [
+    ["review_limit", 5, 2],
+    ["host_limit", 3, 1],
+    ["agent_limit", 4, 32],
+  ]) {
+    const f = fixture();
+    const limit = (v) => f.run({ op: "rules", kind: "merge", [key]: v, reason: "queue limit" }, "admin-a", "admin");
+    good(limit(value));
+    assert.equal(workflowIsEmpty(f.store), false, `${key} ${value} is queue state`);
+    good(limit(base));
+    assert.equal(workflowIsEmpty(f.store), true, `${key} ${base} is the default again`);
+  }
+});
