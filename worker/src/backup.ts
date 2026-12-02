@@ -63,8 +63,10 @@ function isHolder(value: string, lease: Parameters<typeof isBridgeLease>[0]): bo
 }
 
 /**
- * The one reference time of a restore: the export time, or `now` if the export time is later (clock skew).
- * Each liveness and expiry test against the snapshot uses it, so a future-dated snapshot gets no extra life.
+ * The liveness time of a restore: the export time, or `now` if the export time is later (clock skew). Each test
+ * of what is live (two review holds) uses it. The upper time bounds of the rows use the export time instead: the
+ * source broker clock wrote each row time, so a source clock ahead of `now` (at most 5 minutes) does not refuse
+ * a snapshot with recent lease or queue activity (NeoTech/agent-swarm#224).
  */
 function referenceTime(exported: number, now: number): number {
   return Math.min(exported, now);
@@ -111,9 +113,9 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
   if (!parsed.ok || !target.ok || parsed.key !== target.key) return bad();
   const exported = whole(input["exported_ms"]);
   if (exported > now + 5 * 60_000) return bad();
-  // Each time bound and liveness test uses one reference time (review of PR 217): a snapshot can be dated up to
-  // 5 minutes after `now`, and it must not give a lease or a queue entry more life than it has at `now`.
-  const ref = referenceTime(exported, now);
+  // A snapshot can be dated up to 5 minutes after `now` (source clock ahead). Each upper time bound of a row is
+  // checked against the export time, so a restore need not wait for the target clock to catch up (#224). The
+  // liveness tests in `restore` stay at referenceTime.
   const last = whole(input["last_seq"]);
   const lastTs = whole(input["last_ts"]);
   const purged = whole(input["purged_through"]);
@@ -240,7 +242,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
     if (!take.ok) return bad();
     const taken = whole(row["taken_ms"]),
       expires = whole(row["expires_ms"]);
-    if (taken > ref || expires < taken || expires > ref + 4 * 60 * 60_000 + 15 * 60_000) return bad();
+    if (taken > exported || expires < taken || expires > exported + 4 * 60 * 60_000 + 15 * 60_000) return bad();
     if (key === "review") {
       const hard = whole(row["hard_ms"]);
       if (hard > taken + 90 * 60_000 || expires > hard) return bad();
@@ -257,7 +259,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
     purged_through: purged,
     messages,
     leases,
-    ...(format === 1 ? {} : { workflow: parseWorkflowState(input["workflow"], ref) }),
+    ...(format === 1 ? {} : { workflow: parseWorkflowState(input["workflow"], exported) }),
   };
 }
 

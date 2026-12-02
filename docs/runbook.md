@@ -168,6 +168,10 @@ Check GitHub claims before work starts. Confirm replay, the next sequence
 number, duplicate retry, the lease list, and `coor queue merge list`
 (hold and entries).
 
+The export time of the snapshot can be at most 5 minutes after the clock
+of the replacement broker. A snapshot dated later is refused with
+`invalid channel backup`. Wait, and run the restore again.
+
 An older broker writes format 1 snapshots. They have no queue state. The
 restore of a format 1 snapshot clears the merge hold and both queues. If
 the hold was on, set it again with
