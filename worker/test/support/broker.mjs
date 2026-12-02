@@ -1,6 +1,7 @@
 // Test support: starts the built Worker in workerd through Miniflare and gives small HTTP and WebSocket helpers. No Cloudflare account is used.
 
 import { Miniflare } from "miniflare";
+import { bufferAnswers } from "./connections.mjs";
 
 export const BASE = "http://localhost/v1/channels/NeoTech/Camcraft";
 
@@ -40,6 +41,7 @@ export async function startBroker(options = {}) {
     ...(options.stdio ? { handleRuntimeStdio: options.stdio } : {}),
   });
   await mf.ready;
+  bufferAnswers(mf);
   return mf;
 }
 
