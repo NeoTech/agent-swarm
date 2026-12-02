@@ -5,6 +5,7 @@ import type { LogStorage } from "./log.js";
 import { holdsToken, isReason } from "./token_rules.js";
 import { isAgentId, isWellFormed } from "./validate.js";
 import { MAX_AFTER } from "./workflow_rules.js";
+import { MAX_MAIN_BASES } from "./main_result.js";
 import {
   MAX_ENTRIES,
   QUEUE_TTL_MS,
@@ -31,6 +32,7 @@ const ENTRY_OPTIONAL = [
   "expires_at",
 ];
 const RULES = ["review_limit", "host_limit", "agent_limit"];
+const MAIN_FIELDS = ["base", "result", "head", "run", "hold", "at", "by"];
 
 /** The queue state of a fresh channel: the default of WorkflowDesk. */
 export function emptyWorkflow(): Json {
@@ -73,6 +75,7 @@ function prs(value: unknown, min: number): number[] {
 function canonical(stored: Json): Json {
   const state = { ...emptyWorkflow(), ...stored };
   const manual = state["manual"] as Json | null;
+  const main = Array.isArray(state["main"]) ? (state["main"] as Json[]) : [];
   const entries = Array.isArray(state["entries"]) ? (state["entries"] as Json[]) : [];
   return {
     entries: entries.map((entry) => {
@@ -84,6 +87,10 @@ function canonical(stored: Json): Json {
     serial: state["serial"],
     rules: state["rules"],
     manual: manual === null || manual["hold"] !== true ? null : { hold: true, reason: manual["reason"] },
+    // The post-merge results (#190). No result: no field, so an older broker still restores the snapshot.
+    ...(main.length === 0
+      ? {}
+      : { main: main.map((r) => Object.fromEntries(MAIN_FIELDS.map((key) => [key, r[key]]))) }),
   };
 }
 
@@ -160,10 +167,27 @@ function entry(value: unknown, exported: number): Json {
   return e;
 }
 
+/** One stored post-merge result (#190). A hold is only on a red result; its time is not after the export. */
+function mainResult(value: unknown, exported: number): Json {
+  const r = object(value);
+  exact(r, MAIN_FIELDS);
+  if (!isBranch(r["base"]) || (r["result"] !== "green" && r["result"] !== "red")) return bad();
+  if (!/^[a-f0-9]{40}$/.test(text(r["head"])) || whole(r["run"]) < 1 || typeof r["hold"] !== "boolean") return bad();
+  if ((r["hold"] && r["result"] !== "red") || whole(r["at"]) > exported) return bad();
+  const by = text(r["by"]);
+  if (by.length > 200 || [...by].some((c) => c < " ")) return bad();
+  return r;
+}
+
 /** Validate the `workflow` field of a format 2 snapshot. It throws `invalid channel backup` for a bad value. */
 export function parseWorkflowState(value: unknown, exported: number): Json {
   const state = object(value);
-  exact(state, ["entries", "serial", "rules", "manual"]);
+  exact(state, ["entries", "serial", "rules", "manual"], ["main"]);
+  if (state["main"] !== undefined) {
+    if (!Array.isArray(state["main"]) || state["main"].length > MAX_MAIN_BASES) return bad();
+    const bases = state["main"].map((r: unknown) => mainResult(r, exported)["base"]);
+    if (new Set(bases).size !== bases.length) return bad();
+  }
   const serial = whole(state["serial"]);
   // Each enqueue adds 1 to the serial: keep room so that the next ids stay exact integers.
   if (serial >= Number.MAX_SAFE_INTEGER - MAX_ENTRIES) return bad();
@@ -206,7 +230,7 @@ export function reviewsHeld(state: Json, now: number): boolean {
 /** True if the queue of an empty target holds nothing that a restore would overwrite. */
 export function workflowIsEmpty(storage: LogStorage): boolean {
   const state = exportWorkflow(storage);
-  return (state["entries"] as unknown[]).length === 0 && state["manual"] === null;
+  return (state["entries"] as unknown[]).length === 0 && state["manual"] === null && state["main"] === undefined;
 }
 
 /** Write the queue state of a snapshot. Call it inside the restore transaction. */

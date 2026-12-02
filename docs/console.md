@@ -143,7 +143,9 @@ no-store`. Query parameters never hold credentials.
   `leases`, `queue`, `activity`, `metrics`, `http`, `broker_time` and `broker`.
   `broker_time` is milliseconds since the Unix epoch. `broker` gives the
   version, commit and deployment time. `metrics` holds channel counters
-  and gauges. `http` holds HTTP counters with no channel attribution.
+  and gauges. The gauge `hold` shows a manual merge hold or a red-main hold
+  (`source` is `main_red`, NeoTech/agent-swarm#190). After the first post-merge report, `queue` has `main`:
+  the last post-merge result of each base. `http` holds HTTP counters with no channel attribution.
 - The feed uses the existing log for message, lease and queue events.
   `activity` gives connection events with a sequence, agent, event and
   broker timestamp. It keeps at most 1000 events for at most 14 days.

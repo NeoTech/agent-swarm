@@ -25,7 +25,10 @@ A channel-admin manages agent tokens in its own channel.
                     worker (and leases), coordinator (and release the lease
                     of a different agent) or admin (and the tokens of the
                     channel), or channel-admin (token routes only), or
-                    bridge (coor bridge github: github:<login> leases only).
+                    bridge (coor bridge github: github:<login> leases only),
+                    or ci-reporter (the post-merge workflow: it reports the
+                    result of a base with coor queue merge main-result, and
+                    nothing else; only an admin issues it).
                     Give the lowest role that the work needs.
   --owner <login>   profile owner (GitHub login); issue only
   --reason <text>   why you issue or revoke; the audit line of the broker
@@ -46,7 +49,7 @@ A channel-admin manages agent tokens in its own channel.
 ";
 
 /// The roles of docs/protocol.md (section 13).
-pub const ROLES: [&str; 7] = [
+pub const ROLES: [&str; 8] = [
     "reader",
     "sender",
     "worker",
@@ -54,6 +57,7 @@ pub const ROLES: [&str; 7] = [
     "admin",
     "channel-admin",
     "bridge",
+    "ci-reporter",
 ];
 
 /// What `coor token revoke` ends.

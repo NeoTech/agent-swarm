@@ -7,7 +7,7 @@ import { isAgentId, isWellFormed } from "./validate.js";
 
 /** The agent roles inherit permissions in this order. */
 const AGENT_ROLES = ["reader", "sender", "worker", "coordinator", "admin"] as const;
-export const ROLES = [...AGENT_ROLES, "channel-admin", "bridge", "console"] as const;
+export const ROLES = [...AGENT_ROLES, "channel-admin", "bridge", "console", "ci-reporter"] as const;
 export type Role = (typeof ROLES)[number];
 
 /**
@@ -31,7 +31,8 @@ export type Action =
   | "force_release"
   | "audit"
   | "admin"
-  | "recover";
+  | "recover"
+  | "report_main";
 const NEEDS: Record<Exclude<Action, "bridge">, (typeof AGENT_ROLES)[number]> = {
   stream: "reader",
   console: "admin",
@@ -49,6 +50,8 @@ const NEEDS: Record<Exclude<Action, "bridge">, (typeof AGENT_ROLES)[number]> = {
   admin: "admin",
   metrics: "admin",
   recover: "admin",
+  // The post-merge result of a base (NeoTech/agent-swarm#190): the narrow role `ci-reporter`, or an admin.
+  report_main: "admin",
 };
 
 export function isRole(value: unknown): value is Role {
@@ -60,6 +63,9 @@ export function permits(role: Role, action: Action): boolean {
   // The GitHub bridge (NeoTech/agent-swarm#202) holds `github:<login>` leases on its own route, reads the lease list and its role. Nothing else.
   if (role === "bridge") return action === "bridge" || action === "list_leases" || action === "identify";
   if (action === "bridge") return false;
+  // The post-merge workflow (NeoTech/agent-swarm#190) reports the result of a base and reads its role. Nothing else:
+  // a leaked token can hold merges, but it cannot read, send, take a lease or clear a hold.
+  if (role === "ci-reporter") return action === "report_main" || action === "identify";
   if (role === "console")
     return ["console", "identify", "read", "list_leases", "send", "presence", "metrics", "audit"].includes(action);
   if (action === "console") return false;
@@ -88,9 +94,11 @@ const LIMIT_KEYS = ["messages_per_minute", "body_bytes", "streams", "leases"] as
 /** The limits of a new token when the admin gives none. */
 export function defaultLimits(role: Role): Limits {
   const sends = permits(role, "send");
+  // A ci-reporter has no stream (NeoTech/agent-swarm#190). Each other role keeps its old default.
+  const streams = role === "ci-reporter" ? 0 : 4;
   // A bridge holds one lease for each live outside claim of the repository (NeoTech/agent-swarm#202).
   const leases = role === "bridge" ? 64 : permits(role, "force_release") ? 32 : permits(role, "lease") ? 8 : 0;
-  return { messages_per_minute: sends ? 60 : 0, body_bytes: MAX_BODY_BYTES, streams: 4, leases };
+  return { messages_per_minute: sends ? 60 : 0, body_bytes: MAX_BODY_BYTES, streams, leases };
 }
 
 /** A token lives 90 days when the admin gives no time, and never more than 365 days. */

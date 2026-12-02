@@ -311,6 +311,12 @@ coor queue review list
   `coor queue merge hold --hold true --reason <text>`. A manual hold needs
   an admin `fix-hold` override for any merge. A manual clear removes the
   hold. Clear it only after the required check.
+- The post-merge workflow can report its result with a `ci-reporter`
+  token. A red result holds the merges of its base: `merge next` and
+  `merge check` give exit 1 with `merge_hold` and the text
+  `<base> is red: post-merge run <N> ...`. A manual clear does not lift
+  it. Wait for a newer green run, or ask an admin for
+  `coor queue merge main-clear` or a `fix-hold` override of the fix PR.
 - `coor queue merge audit --base main --since 24h` lists the PRs merged
   outside the queue (no merge lease near the merge time). It is a report
   only. A coordinator can run it after a merge batch or a freeze and add

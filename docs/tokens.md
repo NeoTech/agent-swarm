@@ -37,6 +37,12 @@ coor token issue m5-worker-2 --role worker --out ./m5-worker-2.credentials
 
 - The agent roles are `reader`, `sender`, `worker`, `coordinator` and
   `admin`. The token management role is `channel-admin`.
+- The post-merge workflow of a repository needs only the role
+  `ci-reporter` (NeoTech/agent-swarm#190). It reports the result of each run
+  with `coor queue merge main-result` or the `curl` step of
+  `docs/protocol.md`, section 20. It can do nothing else. Only an admin
+  issues it. Keep the token in a repository secret of the workflow. See
+  [The post-merge reporter](permissions.md#1c-the-post-merge-reporter).
 - A coordinating agent needs only the role `worker`. It takes the lease
   `coordinator:main` (`coor lease take coordinator:main`) and gets the
   merge hold and typed commands while it holds the lease. The role

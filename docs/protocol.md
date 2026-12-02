@@ -643,6 +643,7 @@ role has the permissions of the roles before it.
 | `admin` | and the token routes of the channel |
 | `channel-admin` | token routes only, in its channel |
 | `bridge` | the bridge route (section 24), the lease list and the identity route only |
+| `ci-reporter` | the post-merge result of a base (`main_result`, section 20) and the identity route only |
 
 A request that the role does not permit gets HTTP 403, `forbidden`. The
 full table of operations and roles, the channel scope and the audit lines
@@ -657,7 +658,8 @@ Bearer token of a token route. It can use the token routes of each channel,
 and no other route: it is not an agent. A token with the role `admin` can
 use the token routes of its channel. A `channel-admin` can list and revoke
 tokens in its channel. It can issue `reader`, `sender`, `worker` and
-`coordinator` tokens. A request to issue `admin` or `channel-admin` needs the
+`coordinator` tokens. A request to issue `admin`, `channel-admin`, `bridge`
+or `ci-reporter` needs the
 broker admin secret or an `admin` token for that channel.
 
 **Issue.** `POST .../tokens` with
@@ -1002,9 +1004,9 @@ has no counter history.
 | `open_streams` | Open streams with a token that has not expired. Several streams can belong to one agent. |
 | `queues.<kind>.depth` | Waiting and reserved entries for `review` or `merge`. Active leases do not count. |
 | `queues.<kind>.oldest_age_ms` | Age of the oldest pending entry in broker milliseconds. `null` for an empty queue or an entry without an enqueue time. |
-| `hold.hold` | `true` when the channel has a manual merge hold. Otherwise `false`. |
-| `hold.reason` | The manual hold reason, or `null` when no hold is set. |
-| `hold.source` | `"manual"` when a hold is set, or `null`. |
+| `hold.hold` | `true` when the channel has a manual merge hold or a red-main hold (section 20). Otherwise `false`. |
+| `hold.reason` | The manual hold reason, the text of the red-main hold, or `null` when no hold is set. |
+| `hold.source` | `"manual"` for a manual hold (it comes first), `"main_red"` for a red-main hold, or `null`. |
 
 A lease that has expired does not count in a gauge, even before the alarm
 runs. An expired review reservation counts as waiting and does not use a
@@ -1075,6 +1077,8 @@ Each command has `kind` (`review` or `merge`) and `op`:
 | `rules` | optional `review_limit`, `host_limit`, `agent_limit`; `reason` | admin |
 | `hold` | `hold` (boolean), `reason` | holder of `coordinator:main`, coordinator or admin |
 | `priority` | `pr`, `head`, `base`, `priority`, `reason` | admin |
+| `main_result` | `base`, `head`, `run`, `result` (kind `merge`) | `ci-reporter` or admin |
+| `main_clear` | `base`, `reason` (kind `merge`) | admin |
 
 The head is a full lowercase 40 digit SHA. A host is an opaque ID of 1 to
 64 ASCII letters, digits, `_` or `-`. Use the same ID for each agent on one
@@ -1136,6 +1140,48 @@ clear. Each change has the audit line `merge_hold`.
 During a hold, only an admin override of `fix-hold` permits a merge.
 `hold: false` clears the hold. Clear it only after the required result.
 
+**Red main** (#190). The post-merge workflow of the repository reports the
+result of each run on a base with `main_result`: `base`, `head` (the
+tested commit), `run` (the run number of the workflow, a whole number of 1
+or more) and `result` (`green` or `red`). It uses a `ci-reporter` token
+(section 13): that role can do nothing else. `coor queue merge main-result`
+sends it. The broker keeps the last result of each base, for at most 16
+bases (else 413 `queue_full`). The answer is the stored result: `base`,
+`result`, `head`, `run`, `hold`, `at` (broker time) and `by` (the actor).
+
+- A `red` result sets the red-main hold of its base. The hold stops `next`,
+  `check` and a repeated take of a merge entry of that base with 409
+  `merge_hold`. The text names the base, the run and the head. The hold
+  does not stop a different base. An admin `fix-hold` override passes it,
+  as it passes the manual hold.
+- A `green` result of a newer run lifts the hold. An admin lifts it with
+  `main_clear` (`base`, `reason`; `coor queue merge main-clear`). The
+  manual `hold: false` does not lift it. A clear of a base without a hold
+  answers `{"base": "<base>", "hold": false}` and changes nothing.
+- A run older than the stored run, or the stored run at a different head,
+  gets 409 `stale_result` and changes nothing. Thus a late green does not
+  clear a newer red. A re-run of the stored run at the same head can change
+  the result.
+- The same report again changes nothing and writes no event, also after an
+  admin clear. A retry of the workflow step thus does not hold the base
+  again. A newer red run holds it again.
+- Each change writes the event `main_result` or `main_clear` to `all`. The
+  body has the stored result and, for a clear, the reason. Each change of
+  the hold also has the audit line `merge_hold`.
+- The broker does not read GitHub. It trusts the token: check the run on
+  GitHub before you act on a `main_result` event.
+
+A workflow step that reports the result (the token is a repository secret,
+`COOR_CI_TOKEN`; the run number is the run number of the post-merge
+workflow):
+
+```sh
+curl --fail-with-body -sS -X POST \
+  -H "Authorization: Bearer $COOR_CI_TOKEN" -H "Content-Type: application/json" \
+  -d "{\"op\":\"main_result\",\"kind\":\"merge\",\"base\":\"main\",\"head\":\"$GITHUB_SHA\",\"run\":$GITHUB_RUN_NUMBER,\"result\":\"$RESULT\"}" \
+  "$COOR_URL/v1/channels/<owner>/<repo>/queue"
+```
+
 `enqueue` returns HTTP 201 for a new entry and 200 for its repeat.
 `next` returns 201 for a new lease and 200 for a repeated take. Other
 successful commands return 200. A queue entry has `id`, `key`, `kind`, `pr`,
@@ -1156,7 +1202,10 @@ heartbeat expiry and 90 minute hard limit. Merges have a ten minute hard
 limit. The existing HTTP and stream heartbeats renew queue leases. They
 cannot revive an expired lease or pass its hard limit.
 
-The list response has `mode`, `entries`, `rules` and the effective `hold`.
+The list response has `mode`, `entries`, `rules`, the manual `hold` and
+`main`: the stored result of each base (a list, empty without a report).
+`hold` stays the manual hold, as an older client reads it. The red-main
+hold is `hold: true` on its entry of `main`.
 `mode` is always `agent`: the broker does not check GitHub. The
 existing lease list also has `queue` with the stored queue state. Legacy
 leases now include ISO `taken_at` and `hard_limit` (null without a hard
@@ -1165,7 +1214,8 @@ other. Do not use both review command forms for one review.
 
 The broker records `queue_enqueued`, `review_ready`, `queue_taken`,
 `queue_released`, `queue_cancelled`, `queue_expired`, `reservation_expired`,
-`queue_rules`, `queue_priority` and `merge_hold` as event names.
+`queue_rules`, `queue_priority`, `merge_hold`, `main_result` and
+`main_clear` as event names.
 The JSON event body has the PR, head, base, `branch`, `after`, `left_unmerged` and lease
 generation when applicable. It records the actor and any reason. The queue state and its
 events commit together. Events use the existing protocol 1 event envelope.
@@ -1188,6 +1238,7 @@ HTTP 409 `not_holder` means that the agent does not hold the exact PR,
 head and generation. The CLI exits 4. `lease_held` also exits 4.
 `queue_wait` exits 5. A full queue gives 413 `queue_full`.
 A hold gives 409 `merge_hold`. A token lease limit gives 409 `lease_limit`.
+An old post-merge run gives 409 `stale_result`.
 Other failures exit 1.
 
 Run `coor queue review check` immediately before posting a review. Run
@@ -1230,9 +1281,12 @@ clock. It still has one holder.
 
 Export writes format 2. Format 2 adds `workflow`: the queue state. It
 holds the merge hold and its reason, the queue rules, and each review and
-merge entry with its `after` list and its lease times. Restore puts it
-back, so the merge hold and the one active merge for each base stay. A
-target that has a merge hold or a queue entry is not empty. Restore still
+merge entry with its `after` list and its lease times. When a base has a
+post-merge result, it also holds `main`: the stored result of each base
+and its red-main hold. A snapshot without a result has no `main`, so an
+older broker can restore it. Restore puts it back, so the merge hold, the
+red-main hold and the one active merge for each base stay. A target that
+has a merge hold, a post-merge result or a queue entry is not empty. Restore still
 takes a format 1 snapshot. A format 1 snapshot has no queue state: after
 its restore, the merge hold is off and both queues are empty. The operator
 sets the hold again before agents resume.

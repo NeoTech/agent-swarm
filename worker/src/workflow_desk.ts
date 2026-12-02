@@ -8,6 +8,8 @@ import type { Caller } from "./token_rules.js";
 import { isReason, permits } from "./token_rules.js";
 import { BROKER_AGENT, type Envelope } from "./protocol.js";
 import type { WorkflowInput } from "./workflow_rules.js";
+import { type MainOutcome, type MainResult, clearMain, redHold, redHoldText, reportMain } from "./main_result.js";
+import { queueGauges } from "./queue_gauges.js";
 import { type Blocks, clearLeft, dependencyRefusal, noteLeft, waitsFor, withWaits } from "./queue_order.js";
 import {
   MAX_ENTRIES,
@@ -51,6 +53,8 @@ interface State {
   serial: number;
   rules: { review_limit: number; host_limit: number; agent_limit: number };
   manual: { hold: boolean; reason: string } | null;
+  /** The last post-merge result of each base (NeoTech/agent-swarm#190). Absent in the state of an older broker. */
+  main?: MainResult[];
 }
 const empty = (): State => ({
   entries: [],
@@ -94,29 +98,7 @@ export class WorkflowDesk {
     return { ...state, entries: withWaits(state.entries, (e) => this.blocks(state, e)) };
   }
   gauges(now: number) {
-    const state = this.read();
-    const live = state.entries.filter((e) => e.state !== "active" || (e.expires_at ?? 0) > now);
-    const queues = (kind: Entry["kind"]) => {
-      const pending = live.filter((e) => e.kind === kind && e.state !== "active");
-      const times = pending.map((e) => e.enqueued_at);
-      return {
-        depth: pending.length,
-        oldest_age_ms:
-          times.length === 0 || times.some((time) => time === undefined)
-            ? null
-            : Math.max(0, now - Math.min(...(times as number[]))),
-      };
-    };
-    return {
-      review_slots: {
-        used: live.filter((e) => e.kind === "review" && (e.state === "active" || (e.reserved_until ?? 0) > now)).length,
-        limit: state.rules.review_limit,
-      },
-      queues: { review: queues("review"), merge: queues("merge") },
-      hold: state.manual?.hold
-        ? { hold: true, reason: state.manual.reason, source: "manual" }
-        : { hold: false, reason: null, source: null },
-    };
+    return queueGauges(this.read(), now);
   }
   hasReviews(now: number): boolean {
     return this.read().entries.some((e) => (e.kind === "review" && e.state === "waiting") || reviewHeld(e, now));
@@ -133,7 +115,7 @@ export class WorkflowDesk {
     return this.storage.transactionSync(() => {
       const state = this.read();
       const messages: Envelope[] = [];
-      const event = (name: string, e?: Entry, reason?: string) => {
+      const event = (name: string, e?: Entry, reason?: string, extra?: object) => {
         messages.push(
           this.log.append(
             {
@@ -155,6 +137,7 @@ export class WorkflowDesk {
                 lease_id: e?.lease_id,
                 actor: caller.actor,
                 reason,
+                ...extra,
               }),
               nonce: null,
             },
@@ -225,7 +208,25 @@ export class WorkflowDesk {
         entries: withWaits(s.entries, (e) => this.blocks(s, e)),
         rules: s.rules,
         hold: s.manual ?? { hold: false },
+        // The post-merge result of each base (#190). `hold` stays the manual hold, as an old client reads it.
+        main: s.main ?? [],
       });
+    if (i.op === "main_result" || i.op === "main_clear") {
+      // Only the narrow ci-reporter role or an admin reports; only an admin clears (#190). The route checks it too.
+      if (c.role !== "admin" && (i.op === "main_clear" || c.role !== "ci-reporter"))
+        return fail(
+          "forbidden",
+          `the role "${c.role}" cannot ${i.op === "main_clear" ? "clear" : "report"} a result`,
+          403,
+        );
+      const results = (s.main ??= []);
+      const { base = "", head = "", run = 0, result = "red" } = i;
+      const outcome =
+        i.op === "main_clear"
+          ? clearMain(results, base, c.actor, now)
+          : reportMain(results, { base, result, head, run }, c.actor, now);
+      return this.mainChanged(outcome, c, now, event, i.reason);
+    }
     if (i.op === "rules" || i.op === "priority") {
       // A channel-admin manages tokens only (docs/permissions.md). It must not lift a merge hold.
       if (c.role !== "admin") return fail("forbidden", "only an admin can change rules or priority", 403);
@@ -307,8 +308,7 @@ export class WorkflowDesk {
       // A merge entry can be taken by a different agent than its submitter.
       if (!mine || mine.state !== "active" || mine.lease_id !== i.lease_id)
         return fail("not_holder", "you do not hold this PR, head and lease");
-      if (i.op === "check" && mine.kind === "merge" && !this.allowed(s, mine))
-        return fail("merge_hold", "the channel has a merge hold");
+      if (i.op === "check" && mine.kind === "merge" && !this.allowed(s, mine)) return this.holdRefusal(s, mine.base);
       if (i.op === "release") {
         s.entries = s.entries.filter((e) => e !== mine);
         if (mine.kind === "merge") clearLeft(s.entries, mine.pr);
@@ -327,8 +327,7 @@ export class WorkflowDesk {
         (i.kind === "merge" ? e.base === (i.base ?? "main") : i.base === undefined || e.base === i.base),
     );
     if (active) {
-      if (active.kind === "merge" && !this.allowed(s, active))
-        return fail("merge_hold", "the channel has a merge hold");
+      if (active.kind === "merge" && !this.allowed(s, active)) return this.holdRefusal(s, active.base);
       return ok(active);
     }
     let e: Entry | undefined;
@@ -351,7 +350,7 @@ export class WorkflowDesk {
       if (!e && allowed.length > 0)
         return fail("queue_wait", "each merge entry of this base waits for a dependency in the queue");
       if (!e && s.entries.some((entry) => entry.kind === "merge" && entry.base === base))
-        return fail("merge_hold", "the channel has a merge hold");
+        return this.holdRefusal(s, base);
     }
     if (!e) return fail("queue_wait", "no queue entry is ready for you");
     if (i.kind === "merge" && ((i.pr !== undefined && i.pr !== e.pr) || (i.head !== undefined && i.head !== e.head)))
@@ -368,8 +367,19 @@ export class WorkflowDesk {
     event("queue_taken", e);
     return ok(e, 201);
   }
+  /** A manual hold holds each base; a red post-merge result holds its own base (#190). Only `fix-hold` passes. */
   private allowed(s: State, e: Entry): boolean {
-    return !s.manual?.hold || e.override === "fix-hold";
+    return e.override === "fix-hold" || (!s.manual?.hold && redHold(s.main, e.base) === undefined);
+  }
+  private holdRefusal(s: State, base: string): Omit<DeskAnswer, "messages"> {
+    const red = redHold(s.main, base);
+    return fail("merge_hold", s.manual?.hold || red === undefined ? "the channel has a merge hold" : redHoldText(red));
+  }
+  private mainChanged(o: MainOutcome, c: Caller, now: number, event: Event, reason?: string) {
+    if (o.changed === undefined) return { status: o.status, body: o.body };
+    event(o.changed.event, undefined, reason, o.changed.record);
+    const line = o.changed.audit && this.audit?.record(c.actor, "merge_hold", o.changed.audit, reason, now);
+    return { status: o.status, body: o.body, ...(line ? { auditLine: line } : {}) };
   }
   /**
    * The dependencies that block an entry. While the hold is on, a dependency
@@ -378,7 +388,7 @@ export class WorkflowDesk {
    * dependency blocks.
    */
   private blocks(s: State, e: Entry): Blocks {
-    if (!s.manual?.hold || e.override !== "fix-hold") return () => true;
+    if (e.override !== "fix-hold") return () => true;
     return (dependency) => this.allowed(s, dependency as Entry);
   }
   heartbeat(agent: string, now: number): void {
@@ -394,4 +404,4 @@ export class WorkflowDesk {
     });
   }
 }
-type Event = (name: string, entry?: Entry, reason?: string) => void;
+type Event = (name: string, entry?: Entry, reason?: string, extra?: object) => void;

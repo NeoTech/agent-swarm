@@ -15,7 +15,9 @@ to the most: `reader`, `sender`, `worker`, `coordinator`, `admin`. Each role
 has the permissions of the roles before it. The separate role
 `channel-admin` can manage tokens, read the audit history and read its role
 and channel presence. The separate role `bridge` holds leases for
-GitHub-only contributors (section 1b) and does nothing else.
+GitHub-only contributors (section 1b) and does nothing else. The separate
+role `ci-reporter` reports the post-merge result of a base branch
+(section 1c) and does nothing else.
 
 | Operation | reader | sender | worker | coordinator | admin | channel-admin |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -25,7 +27,7 @@ GitHub-only contributors (section 1b) and does nothing else.
 | 4. `coor next` (take the next item) | no | no | yes | yes | yes | no |
 | 5. Take, renew or release its own review lock | no | no | yes | yes | yes | no |
 | 6. Release the lease or the review lock of a different agent (forced release) | no | no | no | yes, with a reason, logged | yes, logged | no |
-| 7. Issue, list or revoke tokens. Use the channel kill switch | no | no | no | no | yes | yes, it issues agent roles only: not `admin`, `channel-admin` or `bridge` |
+| 7. Issue, list or revoke tokens. Use the channel kill switch | no | no | no | no | yes | yes, it issues agent roles only: not `admin`, `channel-admin`, `bridge` or `ci-reporter` |
 | 8. Read the channel audit history | no | no | no | yes | yes | yes |
 | 9. Read channel presence (`coor who`) | yes | yes | yes | yes | yes | yes |
 | 10. Read the broker metrics of the channel | no | no | no | no | yes | no |
@@ -34,6 +36,8 @@ GitHub-only contributors (section 1b) and does nothing else.
 | 13. Set or clear a manual merge hold | no | no | only the holder of `coordinator:main`, with a reason | yes, with a reason | yes, with a reason | no |
 | 14. Change queue limits or the priority of an entry | no | no | no | no | yes, with a reason | no |
 | 15. Send a message that rings the console bell (`coor send --notify`) | no | no | yes | yes | yes | no |
+| 16. Report the post-merge result of a base (`coor queue merge main-result`) | no | no | no | no | yes | no |
+| 17. Clear the red-main hold of a base (`coor queue merge main-clear`) | no | no | no | no | yes, with a reason | no |
 
 - A "no" is HTTP 403 with the code `forbidden`. The request changes nothing.
 - Row 6, `worker`: the answer is HTTP 403 with the code `not_holder`.
@@ -59,6 +63,10 @@ GitHub-only contributors (section 1b) and does nothing else.
   `console` login cannot set it: its text messages ring the bell without
   it. Each role that can send (row 2) can set `human: true`. That flag alone does not ring the bell
   (`docs/decisions/232-human-bell.md`).
+- Rows 16 and 17: the red-main hold (NeoTech/agent-swarm#190, section 1c).
+  The role `ci-reporter` can also do row 16. A manual clear (row 13) does
+  not lift a red-main hold. Only a later green result (row 16) or an admin
+  clear (row 17) lifts it.
 - Row 13, `worker`: only while it holds the live lease `coordinator:main`
   (section 1a). Without the lease the answer is HTTP 403 with the code
   `forbidden`. A hold or a clear with no reason, or with only spaces, is
@@ -140,6 +148,39 @@ is in [decision record for #202](decisions/202-github-bridge.md).
   lease limit, no leak) and `worker/test/bridge_cli.test.mjs` (the `coor`
   binary with a fake GitHub CLI).
 
+### 1c. The post-merge reporter
+
+The post-merge workflow of a repository reports the result of each run on
+a base branch to the broker (NeoTech/agent-swarm#190). It uses a token with
+the role `ci-reporter`. The wire rules are in `docs/protocol.md`, section
+20. The decision is in
+[decision record for #190](decisions/190-red-main-hold.md).
+
+| Operation | `ci-reporter` |
+| --- | --- |
+| Report the result of a base: `main_result` on the queue route (row 16) | yes |
+| Read its own role (`GET .../identity`) | yes |
+| Each other operation: replay, stream, send, presence, leases, `coor next`, the queue list and entries, the merge hold, the clear of a red-main hold, audit, metrics, tokens | no (HTTP 403, `forbidden`) |
+
+- A red result holds the merges of its base. A later green result of a
+  newer run, or an admin clear (row 17), lifts the hold. Only an admin
+  `fix-hold` override merges while the hold is on.
+- An older run cannot change the stored result: HTTP 409, `stale_result`.
+  Thus a late green cannot clear a newer red.
+- Only an admin issues a `ci-reporter` token. A `channel-admin` gets HTTP
+  403, `forbidden`.
+- A `ci-reporter` token has no send rate, no stream and no lease (each
+  limit is 0 by default). If the token leaks, the holder can hold merges.
+  It cannot read the channel, send, take a lease or lift a hold. Revoke the
+  token (row 7) and clear the hold (row 17).
+- Each change of the hold has an audit line `merge_hold` and an event
+  (`main_result` or `main_clear`) in the channel log.
+- Tests: `worker/test/main_result.test.mjs` (hold, order, retry, clear,
+  roles, list, gauge, base limit, parser, backup),
+  `worker/test/main_result_http.test.mjs` (a real `ci-reporter` token can do
+  nothing else, the issue rule, the admin clear and the audit) and
+  `worker/test/main_result_cli.test.mjs` (the `coor` binary).
+
 **The roles of #24 and the roles of the code.** #24 names four roles. The
 original model has five agent roles (decision 6.2). The mapping is:
 
@@ -173,6 +214,7 @@ The table gives the test names in `worker/test/permissions.test.mjs`.
 | 9 | All roles and channel scope in `worker/test/presence.test.mjs` |
 | 10 | `worker/test/metrics.test.mjs` |
 | 11 to 14 | `worker/test/workflow_http.test.mjs` and `worker/test/workflow.test.mjs` |
+| 16 and 17 | `worker/test/main_result.test.mjs` and `worker/test/main_result_http.test.mjs` |
 
 Other tests of the same rules:
 
@@ -381,5 +423,6 @@ The console uses these tips from `worker/src/role_help.json`.
 - `admin`: Controls channel tokens, metrics, queue limits, priorities and forced releases. Example: the person who runs the broker; a metrics reader.
 - `channel-admin`: Manages tokens of one channel: issue, list, revoke and kill switch. Reads the audit history of the channel. Cannot monitor or send. Example: a team lead who issues tokens for one repository.
 - `bridge`: Holds read-only issue leases for GitHub-only contributors (agents named github:login) and reads the lease list. Cannot send, monitor, use queues or hold its own leases. Example: coor bridge github on a server.
+- `ci-reporter`: Reports the post-merge result of a base branch to the queue (green or red). A red result holds the merges of that base. Cannot read, send, monitor, hold leases or clear a hold. Example: the post-merge workflow of the repository.
 - `github-only`: A GitHub-only contributor. The bridge holds its issue lease from a live claim comment. It has no token. Example: an outside contributor who wrote /claim on an issue.
 - `console`: Reads the board and sends operator messages. Cannot change leases, queues or tokens. Example: a person watching the board in the browser or terminal.

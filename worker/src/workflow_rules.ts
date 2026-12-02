@@ -5,7 +5,18 @@ import { holdsToken, isReason } from "./token_rules.js";
 import { parseObject } from "./validate.js";
 
 export interface WorkflowInput {
-  op: "enqueue" | "next" | "check" | "release" | "cancel" | "list" | "rules" | "hold" | "priority";
+  op:
+    | "enqueue"
+    | "next"
+    | "check"
+    | "release"
+    | "cancel"
+    | "list"
+    | "rules"
+    | "hold"
+    | "priority"
+    | "main_result"
+    | "main_clear";
   kind: "review" | "merge";
   pr?: number;
   head?: string;
@@ -22,6 +33,10 @@ export interface WorkflowInput {
   hold?: boolean;
   reason?: string;
   priority?: "normal" | "fix-hold";
+  /** The run number of the post-merge workflow (NeoTech/agent-swarm#190). Only on `main_result`. */
+  run?: number;
+  /** The post-merge result of `head` on `base`. Only on `main_result`. */
+  result?: "green" | "red";
 }
 const FIELDS: Record<WorkflowInput["op"], string[]> = {
   enqueue: ["pr", "head", "base", "host", "branch", "after"],
@@ -33,6 +48,14 @@ const FIELDS: Record<WorkflowInput["op"], string[]> = {
   rules: ["review_limit", "host_limit", "agent_limit", "reason"],
   hold: ["hold", "reason"],
   priority: ["pr", "head", "base", "priority", "reason"],
+  // The post-merge result of a base and its admin clear (NeoTech/agent-swarm#190).
+  main_result: ["base", "head", "run", "result"],
+  main_clear: ["base", "reason"],
+};
+/** The fields that each operation needs. */
+const NEEDED: Partial<Record<WorkflowInput["op"], string[]>> = {
+  main_result: ["base", "head", "run", "result"],
+  main_clear: ["base", "reason"],
 };
 /** The most dependencies of one merge entry: the queue holds at most 10 entries. */
 export const MAX_AFTER = 16;
@@ -73,7 +96,11 @@ export function parseWorkflow(text: string): Result<WorkflowInput> {
     if (key === "hold" && typeof value !== "boolean") return bad();
     if (key === "reason" && !isReason(value)) return bad();
     if (key === "priority" && value !== "normal" && value !== "fix-hold") return bad();
+    if (key === "run" && (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)) return bad();
+    if (key === "result" && value !== "green" && value !== "red") return bad();
   }
+  if ((NEEDED[op as WorkflowInput["op"]] ?? []).some((k) => v[k] === undefined)) return bad();
+  if ((op === "main_result" || op === "main_clear") && v["kind"] !== "merge") return bad();
   if (
     ["enqueue", "check", "release", "cancel", "priority"].includes(op) &&
     (v["pr"] === undefined || v["head"] === undefined || v["base"] === undefined)
