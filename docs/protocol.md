@@ -1215,7 +1215,11 @@ A snapshot includes channel, broker export time, last sequence, last
 message time, retention position, message rows, and lease rows. Its size
 limit is 8 MiB. Restore validates every row and refuses a nonempty target.
 A lease holder is an agent ID or a `github:<login>` holder of the bridge
-(section 24).
+(section 24). The export time can be at most 5 minutes after the time of
+the target broker. Restore checks each lease time and each review hold at
+one reference time: the export time or the target broker time, whichever
+is earlier. Restore refuses a live legacy `review` lease together with a
+live review reservation or active review lease.
 
 Export writes format 2. Format 2 adds `workflow`: the queue state. It
 holds the merge hold and its reason, the queue rules, and each review and

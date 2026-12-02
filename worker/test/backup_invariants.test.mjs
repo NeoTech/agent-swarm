@@ -95,6 +95,48 @@ test("restore refuses two review leases of one PR, equal entries and a review be
   setup().backup.restore({ ...withLease, workflow: waiting }, CHANNEL, T0 + 20);
 });
 
+test("restore checks a future-dated snapshot for two review holds at now, not at the export time", () => {
+  // The restore runs at NOW (refused() and the restores below). The snapshot says it is 5 minutes later.
+  const NOW = T0 + 20;
+  const legacy = setup();
+  good(legacy.desk.take(CHANNEL, "agent-r", { key: "review", kind: "review", modules: [], pr: 9 }, T0));
+  const base = { ...legacy.backup.export(CHANNEL, T0 + 10), workflow: reviews().workflow };
+  const crafted = (lease, entry) =>
+    changed(base, (s) => {
+      s.exported_ms = NOW + 300_000;
+      Object.assign(
+        s.leases.find((l) => l.key === "review"),
+        { expires_ms: lease },
+      );
+      const e = find(s, (e) => e.agent === "agent-a");
+      if (entry.reserved !== undefined) e.reserved_until = entry.reserved;
+      else {
+        delete e.reserved_until;
+        Object.assign(e, { state: "active", taken_at: T0, hard_limit: T0 + 5_400_000, expires_at: entry.active });
+      }
+    });
+  const cases = {
+    "both live until just before the export time (active entry)": [NOW + 299_000, { active: NOW + 299_000 }],
+    "legacy lease live at the export time, active entry live only at now": [NOW + 400_000, { active: NOW + 299_000 }],
+    "active entry live at the export time, legacy lease live only at now": [NOW + 299_000, { active: NOW + 400_000 }],
+    "legacy lease live at the export time, reservation live only at now": [NOW + 400_000, { reserved: NOW + 30_000 }],
+    "both live only at now (reservation)": [NOW + 299_000, { reserved: NOW + 30_000 }],
+  };
+  for (const [why, [lease, entry]] of Object.entries(cases)) refused(crafted(lease, entry), why);
+  // A reservation past now + the reservation window gets no extra life from the future export time.
+  refused(crafted(NOW - 1, { reserved: NOW + 120_000 }), "reservation longer than the window at now");
+
+  // The same future-dated snapshot restores if the legacy lease expired before now: only one review hold is live.
+  setup().backup.restore(crafted(NOW - 1, { active: NOW + 400_000 }), CHANNEL, NOW);
+  setup().backup.restore(crafted(NOW - 1, { reserved: NOW + 30_000 }), CHANNEL, NOW);
+  // A normal snapshot (export time before now) with the legacy lease expired still restores.
+  setup().backup.restore(
+    changed(crafted(T0 + 5, { reserved: T0 + 60_000 }), (s) => (s.exported_ms = T0 + 10)),
+    CHANNEL,
+    NOW + 120_000,
+  );
+});
+
 test("restore refuses a queue entry with an agent that is not an agent id", () => {
   const snapshot = reviews();
   for (const agent of ["", "all", "github:sam", "Agent A"])

@@ -62,6 +62,14 @@ function isHolder(value: string, lease: Parameters<typeof isBridgeLease>[0]): bo
   return isAgentId(value) || (isBridgeHolder(value) && isBridgeLease(lease));
 }
 
+/**
+ * The one reference time of a restore: the export time, or `now` if the export time is later (clock skew).
+ * Each liveness and expiry test against the snapshot uses it, so a future-dated snapshot gets no extra life.
+ */
+function referenceTime(exported: number, now: number): number {
+  return Math.min(exported, now);
+}
+
 function bad(): never {
   throw new Error("invalid channel backup");
 }
@@ -103,6 +111,9 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
   if (!parsed.ok || !target.ok || parsed.key !== target.key) return bad();
   const exported = whole(input["exported_ms"]);
   if (exported > now + 5 * 60_000) return bad();
+  // Each time bound and liveness test uses one reference time (review of PR 217): a snapshot can be dated up to
+  // 5 minutes after `now`, and it must not give a lease or a queue entry more life than it has at `now`.
+  const ref = referenceTime(exported, now);
   const last = whole(input["last_seq"]);
   const lastTs = whole(input["last_ts"]);
   const purged = whole(input["purged_through"]);
@@ -229,7 +240,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
     if (!take.ok) return bad();
     const taken = whole(row["taken_ms"]),
       expires = whole(row["expires_ms"]);
-    if (taken > exported || expires < taken || expires > exported + 4 * 60 * 60_000 + 15 * 60_000) return bad();
+    if (taken > ref || expires < taken || expires > ref + 4 * 60 * 60_000 + 15 * 60_000) return bad();
     if (key === "review") {
       const hard = whole(row["hard_ms"]);
       if (hard > taken + 90 * 60_000 || expires > hard) return bad();
@@ -246,7 +257,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
     purged_through: purged,
     messages,
     leases,
-    ...(format === 1 ? {} : { workflow: parseWorkflowState(input["workflow"], exported) }),
+    ...(format === 1 ? {} : { workflow: parseWorkflowState(input["workflow"], ref) }),
   };
 }
 
@@ -325,9 +336,10 @@ export class ChannelBackup {
       if (snapshot.workflow !== undefined) {
         restoreWorkflow(this.storage, snapshot.workflow);
         // A live legacy `review` lease stops the review reservations (channel_object.ts, workflow_desk.ts reserve):
-        // the two never hold a review at once. A throw here rolls back each write of the restore.
-        if (legacyReviews(this.storage, snapshot.exported_ms) && reviewsHeld(snapshot.workflow, snapshot.exported_ms))
-          bad();
+        // the two never hold a review at once. A throw here rolls back each write of the restore. Both tests fall
+        // with time, so a check at the reference time also covers `now` and each later time.
+        const ref = referenceTime(snapshot.exported_ms, now);
+        if (legacyReviews(this.storage, ref) && reviewsHeld(snapshot.workflow, ref)) bad();
       }
       sql.exec("INSERT INTO meta (key, txt) VALUES ('channel', ?)", snapshot.channel);
       // Restored leases keep their original broker times. Never give a stale lease a new life.
