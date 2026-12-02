@@ -19,7 +19,7 @@ import { loginRoute } from "./login_routes.js";
 import { parseNextBody } from "./next_rules.js";
 import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, errorResponse, refusalResponse } from "./protocol.js";
 import { type Credential, holdsToken } from "./token_rules.js";
-import { checkLeaks } from "./token_leaks.js";
+import { checkBodyLeaks, checkLeaks } from "./token_leaks.js";
 import { tokenRoutes } from "./token_routes.js";
 import { parseReplayQuery, parseSendBody } from "./validate.js";
 
@@ -210,7 +210,16 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if ((resource === "console" || resource === "inbox") && parts.length === 3)
     return consoleRoute(request, url, stub, credential, resource, env, ctx);
   if ((resource === "backup" || resource === "recovery") && parts.length === 4)
-    return operationsRoute(request, url, stub, channel.display, credential, env.COOR_ADMIN_SECRET, parts.slice(2));
+    return operationsRoute(
+      request,
+      url,
+      stub,
+      channel.display,
+      credential,
+      env.COOR_ADMIN_SECRET,
+      parts.slice(2),
+      (text) => checkBodyLeaks(request, stub, channel.key, resource, text),
+    );
   if (loginConfig) {
     if (request.method !== "PUT" && request.method !== "GET")
       return errorResponse(405, "method_not_allowed", "the login config route takes GET and PUT");

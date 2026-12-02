@@ -17,6 +17,7 @@ export async function operationsRoute(
   credential: Credential,
   secret: string | undefined,
   resource: string[],
+  checkBody: (text: string) => Promise<void> = () => Promise.resolve(),
 ): Promise<Response> {
   const name = resource.join("/");
   const expected = name === "backup/export" ? "GET" : "POST";
@@ -25,18 +26,24 @@ export async function operationsRoute(
   if (url.search !== "" || request.method !== expected)
     return errorResponse(400, "bad_request", "invalid operation method or query");
   let value: unknown = null;
+  let text = "";
   if (expected === "POST") {
     const input = await readJsonText(request, name === "backup/restore" ? MAX_BACKUP_BYTES : 1024);
     if (!input.ok) return refusalResponse(input.refusal);
     if (containsAdminSecret(secret, input.value))
       return errorResponse(400, "bad_request", "the operation contains a secret");
+    text = input.value;
     try {
       value = JSON.parse(input.value) as unknown;
     } catch {
       return errorResponse(400, "bad_request", "the operation body must be JSON");
     }
   }
-  return command(stub, `/${name}`, credential, { channel, value });
+  const answer = await command(stub, `/${name}`, credential, { channel, value });
+  // The leak check before authentication reads 16 KiB only. A longer restore body is checked
+  // when the channel object admitted the caller (#154), so no other caller makes the broker scan 8 MiB.
+  if (name === "backup/restore" && answer.status !== 401 && answer.status !== 403) await checkBody(text);
+  return answer;
 }
 
 export class Operations {

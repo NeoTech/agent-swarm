@@ -31,7 +31,7 @@ async function issued(tokens, agent, role) {
   return minted;
 }
 
-test("the scan finds each token text once, also after a JSON escape, and at most MAX_SEEN", async () => {
+test("the scan finds each token text once, also after a JSON escape, with no cap on the count", async () => {
   const a = fakeToken();
   const b = fakeToken();
   assert.deepEqual(tokenTexts(`x ${a} y ${a}`, `${b}`), [a, b]);
@@ -39,21 +39,26 @@ test("the scan finds each token text once, also after a JSON escape, and at most
   const escaped = JSON.stringify({ body: `\\u0063${a.slice(1)}` }).replaceAll("\\\\", "\\");
   assert.deepEqual(tokenTexts(JSON.stringify(JSON.parse(escaped))), [a]);
   const many = Array.from({ length: MAX_SEEN + 3 }, fakeToken).join(" ");
-  assert.equal(tokenTexts(many).length, MAX_SEEN);
+  assert.equal(tokenTexts(many).length, MAX_SEEN + 3);
 });
 
 test("the channel object refuses a leak report of a bad form", async () => {
   const token = await mintToken();
-  const good = { channel: CHANNEL, place: PLACE, sender: null, found: [{ id: token.id, hash: token.hash }] };
+  const found = [{ id: token.id, hash: token.hash }];
+  const part = (place, list = found) => ({ place, found: list });
+  const good = { channel: CHANNEL, sender: null, parts: [part(PLACE), part("the URL of POST /messages")] };
   assert.deepEqual(parseSeenReport(good), good);
   for (const bad of [
     null,
     [],
-    { ...good, place: `the body of POST /messages ${token.token}` },
-    { ...good, place: "anything else" },
-    { ...good, found: [] },
-    { ...good, found: Array(MAX_SEEN + 1).fill(good.found[0]) },
-    { ...good, found: [{ id: "x", hash: token.hash }] },
+    { ...good, parts: [part(`the body of POST /messages ${token.token}`)] },
+    { ...good, parts: [part("anything else")] },
+    { ...good, parts: [] },
+    { ...good, parts: [part(PLACE), part(PLACE), part(PLACE)] },
+    { ...good, parts: [part(PLACE, [])] },
+    { ...good, parts: [part(PLACE, Array(MAX_SEEN + 1).fill(found[0]))] },
+    { ...good, parts: [part(PLACE, Array(MAX_SEEN).fill(found[0])), part(PLACE)] },
+    { ...good, parts: [part(PLACE, [{ id: "x", hash: token.hash }])] },
     { ...good, sender: { id: token.id } },
     { ...good, channel: "no channel" },
   ])
@@ -68,15 +73,14 @@ test("a live token is revoked with the leak actor and the place; a wrong hash ch
   const worker = await issued(tokens, "worker-one", "worker");
   const sender = await issued(tokens, "gh-123.console", "console");
   const forged = { id: worker.id, hash: "0".repeat(64) };
-  const none = gate.seen({ channel: CHANNEL, place: PLACE, sender: null, found: [forged] }, T0);
+  const none = gate.seen({ channel: CHANNEL, sender: null, parts: [{ place: PLACE, found: [forged] }] }, T0);
   assert.deepEqual(await none.response.json(), { revoked: [] });
   assert.equal(none.auditLine, undefined);
   assert.equal(tokens.check(worker.id, worker.hash, T0).ok, true);
   const report = {
     channel: CHANNEL,
-    place: PLACE,
     sender: { id: sender.id, hash: sender.hash },
-    found: [{ id: worker.id, hash: worker.hash }],
+    parts: [{ place: PLACE, found: [{ id: worker.id, hash: worker.hash }] }],
   };
   const done = gate.seen(report, T0 + 1);
   assert.deepEqual(done.closeTokens, [worker.id]);
@@ -89,7 +93,10 @@ test("a live token is revoked with the leak actor and the place; a wrong hash ch
   assert.deepEqual(gate.seen(report, T0 + 3).closeTokens, []);
   // A sender with a wrong hash is not named.
   const other = await issued(tokens, "worker-two", "worker");
-  gate.seen({ ...report, sender: forged, found: [{ id: other.id, hash: other.hash }] }, T0 + 4);
+  gate.seen(
+    { ...report, sender: forged, parts: [{ place: PLACE, found: [{ id: other.id, hash: other.hash }] }] },
+    T0 + 4,
+  );
   assert.equal(audit.entries({ op: "token_revoke" }, T0 + 5)[0].why, `token seen in ${PLACE}`);
 });
 

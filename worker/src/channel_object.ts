@@ -28,7 +28,7 @@ import { subscribe } from "./stream_replay.js";
 import { Metrics } from "./metrics.js";
 import { serveHttpMetrics } from "./http_metrics.js";
 import { WorkflowDesk } from "./workflow_desk.js";
-import { scheduleChannelAlarm } from "./channel_alarm.js";
+import { runAlarmWork, scheduleChannelAlarm } from "./channel_alarm.js";
 import { leaseListBody, serveQueue, queueTick } from "./workflow_service.js";
 
 export class Channel implements DurableObject {
@@ -91,7 +91,7 @@ export class Channel implements DurableObject {
         );
       if (url.pathname === SEEN_PATH && request.method === "POST") {
         // The leak check of the Worker (#154). Only the Worker reaches this path; the token hashes are the proof.
-        const seen = this.gate.seen(await request.json(), Date.now());
+        const seen = this.admin.seen(await request.json(), Date.now());
         if (seen.auditLine !== undefined) console.log(seen.auditLine);
         if (seen.closeTokens.length > 0) this.closeStreams(new Set(seen.closeTokens), "token revoked");
         return seen.response;
@@ -374,27 +374,9 @@ export class Channel implements DurableObject {
   /** The alarm deletes old messages and expires each lease whose heartbeat stopped. No agent has to ask. */
   async alarm(): Promise<void> {
     const now = Date.now();
-    let failed = false;
-    try {
-      this.console.purge(now);
-      const deleted = this.log.purge(now);
-      if (deleted > 0) console.log(`coor: retention deleted ${deleted} messages`);
-    } catch (error) {
-      failed = true;
-      console.error("coor: retention failed:", describe(error));
-    }
-    try {
-      for (const message of this.desk.expire(now)) this.broadcast(message, now);
-    } catch (error) {
-      failed = true;
-      console.error("coor: the lease expiry failed:", describe(error));
-    }
-    try {
-      for (const message of queueTick(this.state.storage, this.log, this.workflow, now)) this.broadcast(message, now);
-    } catch {
-      failed = true;
-      console.error("coor: queue alarm failed");
-    }
+    const failed = runAlarmWork(this.state.storage, this.log, this.desk, this.workflow, this.console, now, (m) =>
+      this.broadcast(m, now),
+    );
     // After a failure the next try is not immediate, so a fault cannot make a busy loop.
     await this.scheduleAlarm(failed ? now + 1000 : 0, true);
   }

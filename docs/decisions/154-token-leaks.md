@@ -38,18 +38,26 @@ The search found these smaller paths. This change closes them:
 ## Chosen
 
 - **Leak check at the edge.** Before each channel route, the Worker reads a
-  copy of the body and the URL. The copy has the limit of the route: 16 KiB,
-  or 8 MiB for a backup restore. The read buffer grows with the body, so a
-  small request does not hold the limit in memory. The check finds each text
-  of the broker token form, also in the parsed JSON when the body has an
-  escape (`coor1` cannot hide one) and in the URL after each run of
-  percent escapes is decoded (one bad escape does not hide a token). It
-  sends the token id and the SHA-256 hash of each text, at most 32 for each
-  part, to the channel object. A method outside the usual set is `OTHER` in
-  the place text. It never sends or logs the text. The `Authorization`
-  and `X-Coor-Refresh` headers carry a token on purpose and are not read.
+  copy of the body (at most 16 KiB) and the URL. This read is before
+  authentication, so it never holds more. A backup restore body (up to
+  8 MiB, admin only) is checked after the channel object answered the
+  restore and did not refuse the caller (`401` or `403`), from the text that
+  the route already read. The read buffer grows with the bytes that arrive,
+  never with the declared `Content-Length`. The check finds each text of the
+  broker token form, also in the parsed JSON when the body has an escape
+  (`\u0063oor1` cannot hide one) and in the URL after each run of percent
+  escapes is decoded byte by byte as `URLSearchParams` does (a bad UTF-8
+  byte such as `%ff` becomes U+FFFD and does not hide an encoded token next
+  to it). The number of texts has no cap. The Worker sends the token id and
+  the SHA-256 hash of each text to the channel object, in reports of at most
+  512. A body of 16 KiB holds at most 248 texts, so the URL and the body of a
+  usual request go in one report and the sender is checked before any
+  revoke. A method outside the usual set is `OTHER` in the place text. It
+  never sends or logs the text. The `Authorization` and `X-Coor-Refresh`
+  headers carry a token on purpose and are not read.
 - **Revoke with a reason.** For each hash that matches a live token, the
-  channel object revokes the token with the actor `broker (leak check)`,
+  channel object revokes the token, in one storage transaction with its
+  audit entry, with the actor `broker (leak check)`,
   writes a `token_revoke` audit entry with the reason
   `token seen in the <URL|body> of <METHOD> /<route>[ sent by <agent>]`, and
   closes the streams of the token (`4401`). The place text is built from
@@ -78,6 +86,15 @@ The search found these smaller paths. This change closes them:
 - **Check only at each refusal site.** Each route refuses token text in its
   own place. One check before the routes covers each route, also a future
   one, with one code path.
+- **A cap on the token texts of a request.** A cap of 8, then of 32, let
+  fake texts hide a live token (reviews of PR #241). Reports of at most 512
+  texts close the class for each body size.
+- **Read 8 MiB before authentication for a backup route.** Any caller could
+  make the Worker hold and scan 8 MiB. Only an admitted restore is read past
+  16 KiB. A refused caller with a body over 16 KiB is not checked: its body
+  is not stored.
+- **`decodeURIComponent` on each run of escapes.** One bad byte in a run
+  threw and left the whole run, with an encoded token, undecoded.
 - **Refuse the request after a revoke.** The route answers as before
   (`400` for a token in a text). The revoke is the new effect.
 - **Move the refresh token out of `X-Coor-Refresh`.** A header is not in a

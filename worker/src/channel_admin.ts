@@ -18,6 +18,11 @@ export class ChannelAdmin {
   ) {
     this.profiles = new Profiles(storage);
   }
+  /** The leak report of the Worker (#154): each revoke and its audit entry change in one transaction, or nothing changes. */
+  seen(report: unknown, now: number): DeskResult {
+    return this.storage.transactionSync(() => this.gate.seen(report, now));
+  }
+
   serve(request: Request, value: unknown, caller: Caller, now: number): DeskResult | null {
     const url = new URL(request.url),
       path = url.pathname;

@@ -2,6 +2,9 @@
 
 import { type Result, refuse } from "./protocol.js";
 
+/** The largest first buffer of a read. A longer body grows it in steps as its bytes arrive. */
+const FIRST_BUFFER_BYTES = 16 * 1024;
+
 /**
  * Read a request body, but never more than `max` bytes. A declared
  * Content-Length over the limit is refused before the read. A body without
@@ -16,8 +19,11 @@ export async function readBounded(request: Request | Response, max: number): Pro
   }
   if (request.body === null) return { ok: true, value: new Uint8Array(0) };
   const reader = request.body.getReader();
-  // The buffer grows with the body: a small request does not hold `max` bytes (#154).
-  let bytes = new Uint8Array(Math.min(max, declared === null ? 16 * 1024 : Number(declared)));
+  // The buffer grows with the bytes that arrive, never with the declared length: a client
+  // that declares a large body and sends a small one does not make the broker hold `max` bytes (#154).
+  let bytes = new Uint8Array(
+    Math.min(max, FIRST_BUFFER_BYTES, declared === null ? FIRST_BUFFER_BYTES : Number(declared)),
+  );
   let length = 0;
   for (;;) {
     const chunk = await reader.read();

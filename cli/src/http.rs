@@ -125,9 +125,12 @@ impl Client {
     /// The URL of a channel route. A URL that holds a token is refused before
     /// the request: a request line goes into the logs of each proxy and of the
     /// broker host (NeoTech/agent-swarm#154).
+    /// The check reads the full URL, not only the tail: the endpoint and the
+    /// channel are in the request line too.
     fn url(&self, tail: &str) -> Result<String, CoorError> {
-        check_url_text(tail)?;
-        Ok(self.endpoint.http_url(&self.channel, tail))
+        let url = self.endpoint.http_url(&self.channel, tail);
+        crate::url_check::check_url_text(&url)?;
+        Ok(url)
     }
 
     fn transport(&self, err: &ureq::Error) -> CoorError {
@@ -232,17 +235,6 @@ impl Client {
     }
 }
 
-/// Refuse a URL part that holds a token form. A lease key and a reason go
-/// into a URL; the broker would revoke a live token there (#154).
-pub fn check_url_text(text: &str) -> Result<(), CoorError> {
-    if crate::message::contains_token(text) {
-        return Err(CoorError::Usage(
-            "the request would put a token in a URL: a token must never be in a lease key or a reason".into(),
-        ));
-    }
-    Ok(())
-}
-
 /// Read one replay answer (docs/protocol.md, section 5).
 pub fn parse_page(value: &Value) -> Result<ReplayPage, CoorError> {
     let messages = match value.get("messages") {
@@ -307,14 +299,11 @@ mod tests {
     #[test]
     fn a_url_with_a_token_is_refused_before_any_request() {
         let coor = format!("coor1.{}.{}", "0123456789abcdef", "A".repeat(43));
-        let github = format!("gho_{}", "a1".repeat(18));
-        for token in [&coor, &github] {
-            let tail = format!("leases/issue%3A7?reason=pasted%20{token}");
-            let err = check_url_text(&tail).unwrap_err();
-            assert_eq!(err.exit_code(), 2);
-            assert!(!err.to_string().contains(token.as_str()));
-        }
-        assert!(check_url_text("leases/issue%3A7?reason=stale%20claim").is_ok());
+        // The full URL is checked: a token in the endpoint path is refused too.
+        let prefixed = Endpoint::parse(&format!("http://127.0.0.1:9/{coor}")).unwrap();
+        let channel = Channel::parse("NeoTech/Camcraft").unwrap();
+        let client = Client::new(&prefixed, &channel, &Token::new("t").unwrap());
+        assert_eq!(client.get_json("messages").unwrap_err().exit_code(), 2);
         // The client refuses it: no request leaves the machine (port 9 has no broker).
         let endpoint = Endpoint::parse("http://127.0.0.1:9").unwrap();
         let channel = Channel::parse("NeoTech/Camcraft").unwrap();

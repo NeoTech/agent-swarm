@@ -707,10 +707,14 @@ token never becomes valid again.
 **Leak check** (#154). Before each route of a channel, the Worker looks for
 the broker token form (`coor1.<token id>.<secret>`) in the request body and
 in the URL path and query. It also looks in the JSON form of the body after a
-parse, and in the percent-decoded URL. It does not read the `Authorization`
-header or the `X-Coor-Refresh` header: these carry a token on purpose. For
-each text (at most 32 in the URL and 32 in the body) whose hash is a live token of the
-channel, the broker:
+parse, and in the percent-decoded URL (decoded as `URLSearchParams` decodes
+it: a bad UTF-8 byte becomes U+FFFD and does not hide its neighbours). Before
+authentication it reads at most 16 KiB of the body. A longer backup restore
+body is checked after the channel object admitted the caller. It does not
+read the `Authorization` header or the `X-Coor-Refresh` header: these carry a
+token on purpose. The number of texts has no cap: fake token texts cannot
+hide a live one. For each text whose hash is a live token of the channel, the
+broker, in one storage transaction for each revoke and its audit entry:
 
 - revokes the token with the actor `broker (leak check)`,
 - writes a `token_revoke` audit entry with the reason

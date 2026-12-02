@@ -52,6 +52,7 @@ pub mod stream;
 mod test_accept;
 pub mod token;
 pub mod token_args;
+pub mod url_check;
 pub mod who;
 
 /// The wire protocol version that this CLI speaks (docs/protocol.md).
