@@ -201,7 +201,7 @@ sequenceDiagram
   P->>G: enter the user code, approve
   C->>B: POST login (role console, GitHub token)
   B->>G: GET repository permission of the user
-  G-->>B: admin or maintain
+  G-->>B: admin or maintain (or push and the login on the allow-list)
   B->>B: write audit console_login
   B-->>C: console token, no fixed expiry (30 days idle)
   C->>C: save in credentials [console_tokens]
@@ -212,7 +212,8 @@ sequenceDiagram
 The broker keeps the GitHub token of a console session only as a seal that
 is bound to that session. Agent login keeps no GitHub token. Push permission
 gives at most a `worker` agent token. A console session needs `admin` or
-`maintain`. The broker checks this again about every 15 minutes, and fails
+`maintain`, or `push` for a login on the console allow-list of the channel
+(`coor admin console allow`, #121). The broker checks this again about every 15 minutes, and fails
 closed after 24 hours without a successful check. `coor token revoke
 --console-login <login>` ends a session. The web console is
 separate: it uses Basic auth with the Worker secrets `COOR_WEB_CONSOLE_AUTH`

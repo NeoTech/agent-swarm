@@ -32,6 +32,8 @@ const ACTIONS: Record<string, Action> = {
   "/recovery/begin": "recover",
   "/recovery/end": "recover",
   "/console": "console",
+  // The console allow-list (#121). A channel-admin can read it; only an admin can change it.
+  "/console/allow": "admin",
   "/inbox": "read",
   "/send": "send",
   "/replay": "read",

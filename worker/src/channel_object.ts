@@ -59,7 +59,7 @@ export class Channel implements DurableObject {
     this.console = new ConsoleDesk(state.storage, this.log);
     const sessions = new ConsoleSessions(state.storage, tokens, this.audit, githubVerifier(env));
     this.gate = new Gate(tokens, this.audit, (c, version, now) => this.console.admitted(c, version, now), sessions);
-    this.admin = new ChannelAdmin(state.storage, this.gate, this.audit, this.aliases);
+    this.admin = new ChannelAdmin(state.storage, this.gate, this.audit, this.aliases, sessions);
     this.login = new LoginDesk(state.storage.sql, tokens, this.audit, this.admin.profiles, sessions);
   }
 

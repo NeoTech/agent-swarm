@@ -1,0 +1,191 @@
+// Unit tests of the console allow-list of NeoTech/agent-swarm#121 (worker/src/console_allow.ts, login_desk.ts, console_sessions.ts) on node:sqlite with a test clock and a fake GitHub check.
+
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { test } from "node:test";
+import { AuditLog } from "../dist/audit.js";
+import { mintToken } from "../dist/auth.js";
+import { seal, sealKey } from "../dist/console_seal.js";
+import { MAX_CONSOLE_ALLOW, ConsoleAllowList, consolePermits } from "../dist/console_allow.js";
+import { CHECK_ACTOR, CONSOLE_CHECK_MS, ConsoleSessions } from "../dist/console_sessions.js";
+import { Gate } from "../dist/gate.js";
+import { LoginDesk } from "../dist/login_desk.js";
+import { TokenTable } from "../dist/token_table.js";
+import { storage } from "./support/sqlite.mjs";
+
+const T0 = Date.UTC(2026, 11, 2);
+const MINUTE = 60_000;
+const CHANNEL = "neotech/camcraft";
+const ADMIN = { agent: "", role: "admin", token: null, expires: null, limits: null, actor: "admin secret" };
+const CHANNEL_ADMIN = { ...ADMIN, agent: "ops", role: "channel-admin", actor: "ops (token 0123456789abcdef)" };
+
+function setup() {
+  const store = storage();
+  const tokens = new TokenTable(store);
+  const audit = new AuditLog(store);
+  const github = { calls: 0, answer: { ok: true, value: { id: 123, login: "ExampleUser", permission: "push" } } };
+  const verify = async () => {
+    github.calls++;
+    return github.answer;
+  };
+  const sessions = new ConsoleSessions(store, tokens, audit, verify);
+  const gate = new Gate(tokens, audit, undefined, sessions);
+  const desk = new LoginDesk(store.sql, tokens, audit, undefined, sessions);
+  assert.equal(desk.configure({ login: "on" }).status, 200);
+  const list = new ConsoleAllowList(store, audit, (login) => sessions.checkSoon(login));
+  const change = (login, allow, caller = ADMIN, now = T0) => list.serve("POST", { login, allow }, caller, now);
+  return { store, tokens, audit, sessions, gate, desk, list, change, github };
+}
+
+/** A console issue as the Worker asks for it after GitHub reported `permission`. */
+async function issue(part, permission, { login = "ExampleUser", now = T0, refresh } = {}) {
+  const minted = await mintToken();
+  const githubToken = `gho_${randomBytes(18).toString("hex")}`;
+  const key = await sealKey(minted.token);
+  const result = part.desk.handle(
+    "/login/issue",
+    {
+      channel: CHANNEL,
+      account: 123,
+      login,
+      ...(refresh === undefined ? { role: "console" } : { refresh: { id: refresh.id, hash: refresh.hash } }),
+      permission,
+      id: minted.id,
+      hash: minted.hash,
+      sealed: await seal(githubToken, key, minted.id),
+    },
+    now,
+  );
+  const header = JSON.stringify({ kind: "token", id: minted.id, hash: minted.hash, seal: key });
+  return { status: result.response.status, body: await result.response.json(), ...minted, header };
+}
+
+async function request(part, session, now) {
+  await part.sessions.recheck(JSON.parse(session.header), now);
+  return part.gate.admit(session.header, "console", now);
+}
+
+test("an allow-listed write collaborator gets a console session", async () => {
+  const part = setup();
+  assert.equal(part.change("ExampleUser", true).response.status, 200);
+  const session = await issue(part, "push");
+  assert.equal(session.status, 201);
+  assert.equal(session.body.role, "console");
+  assert.equal((await request(part, session, T0 + CONSOLE_CHECK_MS)).ok, true, "the check keeps an allowed writer");
+  assert.equal(part.github.calls, 1);
+});
+
+test("a write collaborator that is not on the list is refused", async () => {
+  const part = setup();
+  part.change("OtherUser", true);
+  const refused = await issue(part, "push");
+  assert.equal(refused.status, 403);
+  assert.equal(refused.body.error.code, "github_access");
+  assert.match(refused.body.error.message, /console allow-list/);
+  assert.equal(part.tokens.list(T0).length, 0, "no token row for a refused login");
+});
+
+test("a non-collaborator or a reader on the list is refused", async () => {
+  const part = setup();
+  part.change("ExampleUser", true);
+  // GitHub reports pull for a reader of a private repository. An outsider gets no permission at all (verifyGitHub refuses).
+  for (const permission of ["pull", "none", undefined]) {
+    const refused = await issue(part, permission);
+    assert.ok(refused.status === 403 || refused.status === 500, `${permission} must be refused`);
+  }
+  assert.equal(consolePermits(part.store.sql, "pull", "ExampleUser"), false);
+  assert.equal(consolePermits(part.store.sql, undefined, "ExampleUser"), false);
+  assert.equal(consolePermits(part.store.sql, "push", "bad/login"), false);
+  assert.equal(part.tokens.list(T0).length, 0);
+});
+
+test("admin and maintain keep console access without the list", async () => {
+  const part = setup();
+  for (const permission of ["admin", "maintain"]) assert.equal((await issue(part, permission)).status, 201);
+  part.github.answer = { ok: true, value: { id: 123, login: "ExampleUser", permission: "maintain" } };
+  const session = await issue(part, "admin");
+  assert.equal((await request(part, session, T0 + CONSOLE_CHECK_MS)).ok, true);
+});
+
+test("the list does not depend on the case of the login", async () => {
+  const part = setup();
+  part.change("exampleuser", true);
+  assert.equal((await issue(part, "push")).status, 201);
+  assert.equal(part.change("EXAMPLEUSER", true).response.status, 200);
+  assert.equal(part.list.list().length, 1, "one row for each login");
+});
+
+test("a removed login loses access at the next check and at the next refresh", async () => {
+  const part = setup();
+  part.change("ExampleUser", true);
+  const session = await issue(part, "push");
+  const kept = await issue(part, "push");
+  assert.equal((await request(part, session, T0 + MINUTE)).ok, true);
+  assert.equal(part.github.calls, 0, "no check before 15 minutes");
+  assert.equal(part.change("ExampleUser", false, ADMIN, T0 + 2 * MINUTE).response.status, 200);
+  // The removal makes the next request check GitHub at once, not 15 minutes later.
+  const ended = await request(part, session, T0 + 3 * MINUTE);
+  assert.equal(part.github.calls, 1);
+  assert.equal(ended.ok, false);
+  assert.equal(
+    ended.refusal.message,
+    "session ended: GitHub permission is push and the login is not on the console allow-list",
+  );
+  const [entry] = part.audit.entries({ op: "token_revoke" }, T0 + 3 * MINUTE);
+  assert.equal(entry.who, CHECK_ACTOR);
+  // A refresh of a live session of the removed login is refused too.
+  const refreshed = await issue(part, "push", { now: T0 + 3 * MINUTE, refresh: kept });
+  assert.equal(refreshed.status, 403);
+});
+
+test("each change of the list is audited; a repeat changes nothing and writes no entry", () => {
+  const part = setup();
+  const added = part.change("ExampleUser", true);
+  assert.match(added.auditLine, /^coor: audit /);
+  assert.equal(part.change("ExampleUser", true).auditLine, undefined);
+  part.change("ExampleUser", false, ADMIN, T0 + MINUTE);
+  assert.equal(part.change("ExampleUser", false, ADMIN, T0 + MINUTE).auditLine, undefined);
+  const [allow] = part.audit.entries({ op: "console_allow" }, T0 + MINUTE);
+  const [deny] = part.audit.entries({ op: "console_deny" }, T0 + MINUTE);
+  for (const [entry, what] of [
+    [allow, "console_allow"],
+    [deny, "console_deny"],
+  ]) {
+    assert.equal(entry.who, "admin secret");
+    assert.equal(entry.what, what);
+    assert.equal(entry.target, "console access for github:ExampleUser");
+  }
+  assert.equal(part.audit.entries({}, T0 + MINUTE).length, 2);
+});
+
+test("a channel-admin can read the list but cannot change it; a bad body is refused", async () => {
+  const part = setup();
+  part.change("ExampleUser", true);
+  const read = part.list.serve("GET", null, CHANNEL_ADMIN, T0);
+  const listed = await read.response.json();
+  assert.deepEqual(listed.logins, [
+    { login: "ExampleUser", added_at: new Date(T0).toISOString(), added_by: "admin secret" },
+  ]);
+  assert.equal(part.change("OtherUser", true, CHANNEL_ADMIN).response.status, 403);
+  assert.equal(part.change("ExampleUser", false, CHANNEL_ADMIN).response.status, 403);
+  for (const body of [
+    {},
+    { login: "ExampleUser" },
+    { login: "ExampleUser", allow: "yes" },
+    { login: "-bad", allow: true },
+    { login: "a".repeat(40), allow: true },
+    { login: "ExampleUser", allow: true, extra: 1 },
+    [],
+    null,
+  ])
+    assert.equal(part.list.serve("POST", body, ADMIN, T0).response.status, 400, JSON.stringify(body));
+  assert.equal(part.list.serve("DELETE", null, ADMIN, T0).response.status, 405);
+  assert.equal(part.list.list().length, 1);
+});
+
+test("the list has a limit", () => {
+  const part = setup();
+  for (let i = 0; i < MAX_CONSOLE_ALLOW; i++) assert.equal(part.change(`user-${i}`, true).response.status, 200);
+  assert.equal(part.change("one-more", true).response.status, 409);
+  assert.equal(part.change("user-0", true).response.status, 200, "a repeat is not a new row");
+});

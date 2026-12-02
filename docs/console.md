@@ -11,17 +11,21 @@ coor console --channel example/repo
 
 The broker owner must enable GitHub sign-in first. For a private repository,
 add `--private-repo` to login. GitHub must report `admin` or `maintain`
-permission for the channel repository. `push` permission and manually
+permission for the channel repository, or `push` permission for a login on
+the [console allow-list](#console-allow-list) of the channel. Manually
 issued admin tokens cannot open the console feed.
 
 One session reads one channel. It has no fixed expiry. It ends when one of
 these occurs:
 
 - An admin revokes it (see [Console sessions](#console-sessions)).
-- GitHub no longer reports `admin` or `maintain` permission for the account.
+- GitHub no longer reports `admin` or `maintain` permission for the account,
+  or `push` permission for a login on the allow-list.
   The broker checks this again in the background about every 15 minutes
   while the session makes requests. The check that finds the loss revokes
   the session before it answers the request.
+- An admin removes the login from the allow-list and GitHub reports only
+  `push`. The next request of the session checks GitHub at once.
 - The session makes no request for 30 days (the idle limit).
 
 Each login requires fresh GitHub approval and a repository permission
@@ -272,6 +276,31 @@ A console with a revoked session stops at its next request with
 `session ended: revoked by <actor>: <reason>`. A session that the permission
 check ended shows the actor `broker (GitHub permission check)` and the
 reason. The audit history has a `token_revoke` entry for each revoke.
+
+### Console allow-list
+
+A repository of a personal GitHub account has no `maintain` role, so only
+its owner has `admin`. To give the console to a write collaborator, the
+broker admin puts the GitHub login on the allow-list of the channel (#121):
+
+```sh
+coor admin console allow ExampleUser --channel example/repo
+coor admin console list --channel example/repo
+coor admin console deny ExampleUser --channel example/repo
+```
+
+- The list only extends the role rule. GitHub must still report `push`
+  permission for the login at each console sign-in, each refresh and each
+  permission check. A login on the list with `pull` or no access is
+  refused.
+- `admin` and `maintain` keep console access without the list.
+- Only the broker admin secret or an `admin` token can change the list. A
+  `channel-admin` token can list it.
+- `deny` makes each session of the login check GitHub at its next request.
+  The check ends a session that has only `push`, with the reason
+  `GitHub permission is push and the login is not on the console allow-list`.
+- Each change writes a `console_allow` or `console_deny` audit entry
+  (`coor admin audit --op console_allow`).
 
 ### A token in a request
 

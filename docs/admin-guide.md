@@ -502,11 +502,30 @@ Enable GitHub sign-in for the channel. The operator runs `coor login --console`
 and `coor console`. Release binaries and default source builds include the
 console. A session has no fixed expiry. It ends on revoke, on a loss of
 `admin` or `maintain` permission (checked about every 15 minutes), or after
-30 days with no request. Only repository admins and maintainers can get one.
+30 days with no request. Only repository admins and maintainers can get one,
+and the write collaborators that the broker admin puts on the console
+allow-list of the channel.
 List sessions with `coor token list --console`. End one with
 `coor token revoke <token_id>`, or each session of one GitHub login with
 `coor token revoke --console-login <login>`. See the
 [console guide](console.md#console-sessions).
+
+A repository of a personal account has no `maintain` role. To give the
+console to a write collaborator there, use the allow-list (#121):
+
+```sh
+coor admin console allow <github-login> --channel <owner/repo>
+coor admin console list --channel <owner/repo>
+coor admin console deny <github-login> --channel <owner/repo>
+```
+
+The list only extends the role rule: GitHub must still report write
+(`push`) access at each sign-in, refresh and permission check, so a login on
+the list without write access gets no session. `deny` ends the sessions of
+the login at their next request. Use the admin secret or an `admin` token;
+a `channel-admin` token can only list. Each change is in the audit history
+(`console_allow`, `console_deny`). See the
+[console guide](console.md#console-allow-list).
 
 ## Web console
 

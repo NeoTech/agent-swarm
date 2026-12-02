@@ -296,8 +296,8 @@ an agent token changes only when it is issued, refreshed or revoked. The
 admin must revoke existing agent tokens when a person loses repository
 access. A console session is different: the broker checks the GitHub
 permission again about every 15 minutes, ends the session when the person
-loses `admin` or `maintain`, and fails closed after 24 hours without a
-successful check.
+loses `admin` or `maintain` (or `push` for a login on the console
+allow-list), and fails closed after 24 hours without a successful check.
 
 Test: `an outside token never takes a lease that a collaborator holds: ...`
 (`permissions.test.mjs`).
@@ -336,6 +336,7 @@ The broker writes one audit line to its log for each of these operations:
 | Token revoke by the leak check (#154) | `token_revoke`, `who` is `broker (leak check)`, `why` is `token seen in <place>` | `token <token id> (<role>)` |
 | GitHub login token issue | `token_login` | `token <token id> (<role>) for <agent>` |
 | Kill switch | `kill_switch` | `each token of the channel: <n> revoked` |
+| Console allow-list add or remove (#121) | `console_allow` or `console_deny` | `console access for github:<login>` |
 | Role change | a `token_revoke` line and a `token_issue` line | (section 4) |
 
 The line starts with `coor: audit` and one space, and then has one JSON object:
@@ -360,7 +361,7 @@ coor: audit {"who":"m5-coordinator (token 9f2c41d07a6be385)","what":"forced_rele
 The channel keeps each entry in its storage for 30 days. The entry and the
 operation commit in one transaction. The security entries (`token_issue`,
 `token_revoke`, `kill_switch`, `token_login`, `console_login`,
-`profile_set`) have their own cap of 20,000 entries. The other entries have
+`profile_set`, `console_allow`, `console_deny`) have their own cap of 20,000 entries. The other entries have
 a cap of 5,000 entries. Thus many commands or messages cannot push a token
 entry out within the 30 days. A `coordinator`, an `admin` or a
 `channel-admin` token of the channel, or a GitHub console session (role
@@ -423,13 +424,44 @@ proposed rules for forced release, outside contributors and token expiry.
 ## Console sessions
 
 The Worker issues the separate `console` role only after GitHub OAuth proves
-`admin` or `maintain` permission for the channel repository. The session has
+`admin` or `maintain` permission for the channel repository, or `push`
+permission for a login on the console allow-list of the channel. The session has
 no fixed expiry. The broker checks the permission again about every 15 minutes
 while the session makes requests. A loss ends the session. A session with no
 request for 30 days ends. It can read the feed,
 messages, metrics, audit and presence, and send an operator message. It cannot
 change tokens, leases, queues or settings. Manual token issue cannot give this
 role. See the [console guide](console.md) for revocation and inbox marks.
+
+### Console allow-list
+
+A repository of a personal GitHub account has no `maintain` role. The broker
+admin can put a GitHub login on the console allow-list of one channel
+(issue #121): `coor admin console allow|deny|list <github-login> --channel
+<owner/repo>`. The broker stores the list in the channel.
+
+- The list only extends the role rule. It never admits an outsider: GitHub
+  must report `push` permission for the login at each console issue, each
+  refresh and each permission check. `pull` permission or no access is
+  refused, also for a login on the list.
+- `admin` and `maintain` keep console access without the list.
+- Only the broker admin secret or an `admin` token can change the list. A
+  `channel-admin` token can read it but cannot change it: a channel-admin
+  cannot issue the `console` role either.
+- A removal makes each session of the login check GitHub at its next
+  request. A session with only `push` then ends.
+- Each change writes a `console_allow` or `console_deny` audit entry in
+  the same transaction (section 5).
+- Any read error of the list refuses the session (fail closed).
+- A GitHub login can change. The list holds the login, not the account id:
+  after a rename the account gets no session until the admin adds the new
+  login. A new account with an old login still needs `push` permission.
+
+Tests: `worker/test/console_allow.test.mjs` (an allow-listed writer gets a
+session, a writer not on the list is refused, a removed login loses access
+at the next check and refresh, a reader or an outsider on the list is
+refused, audit entries) and `worker/test/console_allow_routes.test.mjs`
+(the same through the Worker with a fake GitHub API, and the admin rule).
 
 ## Web console credentials
 

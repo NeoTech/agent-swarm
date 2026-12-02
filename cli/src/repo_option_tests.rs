@@ -216,6 +216,17 @@ fn cases() -> Vec<Case> {
             }),
         ),
         (
+            "console_access.rs",
+            Box::new(|e, v| {
+                crate::install::cloudflare_admin::run(
+                    &words(&["console", "list", "--channel", v]),
+                    e,
+                    &mut sink(),
+                    &mut sink(),
+                )
+            }),
+        ),
+        (
             "install/login_options.rs",
             Box::new(|e, v| {
                 crate::install::cloudflare_admin::run(

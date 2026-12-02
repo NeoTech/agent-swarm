@@ -3,10 +3,10 @@
 import { hashToken, mintToken } from "./auth.js";
 import { readJsonText } from "./body.js";
 import { seal, sealKey } from "./console_seal.js";
-import { OBJECT_ORIGIN } from "./forward.js";
+import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { type LoginEnv, record, verifyGitHub } from "./github_login.js";
 import { type Result, errorResponse, refusalResponse, refuse } from "./protocol.js";
-import { TOKEN_RE, isLoginAlias } from "./token_rules.js";
+import { type Credential, TOKEN_RE, isLoginAlias } from "./token_rules.js";
 
 const noStore = { "Cache-Control": "no-store" };
 
@@ -86,4 +86,30 @@ export async function loginRoute(
   if (answer.status !== 201) return answer;
   const stored: unknown = await answer.json();
   return Response.json({ ...record(stored), token }, { status: 201, headers: noStore });
+}
+
+/**
+ * The console allow-list of a channel (#121): GET lists it, POST
+ * `{"login": "<github-login>", "allow": true|false}` changes it. The channel
+ * object checks the caller and the body.
+ */
+export async function consoleAllowRoute(
+  request: Request,
+  url: URL,
+  stub: DurableObjectStub,
+  credential: Credential,
+): Promise<Response> {
+  if (url.search !== "") return errorResponse(400, "bad_request", "the console allow-list route takes no query");
+  if (request.method === "GET")
+    return stub.fetch(`${OBJECT_ORIGIN}/console/allow`, { headers: authHeader(credential) });
+  if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "this route takes GET and POST");
+  const text = await readJsonText(request, 1024);
+  if (!text.ok) return refusalResponse(text.refusal);
+  let value: unknown;
+  try {
+    value = JSON.parse(text.value);
+  } catch {
+    return errorResponse(400, "bad_request", "the request body must be JSON");
+  }
+  return command(stub, "/console/allow", credential, value);
 }

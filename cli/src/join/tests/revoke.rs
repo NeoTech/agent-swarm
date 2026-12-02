@@ -17,8 +17,7 @@ fn join_as(
 ) -> Result<String, CoorError> {
     onboard(
         options(&["example/repo", "--home", home.to_str().unwrap()]),
-        base.into(),
-        channel("example/repo").unwrap(),
+        (base.into(), channel("example/repo").unwrap()),
         &|_| None,
         &mut Vec::new(),
         |settings, _, _, _, _| {
@@ -31,6 +30,8 @@ fn join_as(
             })
         },
         |_, _, _| check,
+        // No stored token to compare: these tests pin the revoke of the new token (#255).
+        |_| None,
     )
 }
 

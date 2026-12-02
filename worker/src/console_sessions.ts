@@ -2,6 +2,7 @@
 
 import type { AuditLog } from "./audit.js";
 import { SEAL_KEY_RE, isSeal, unseal } from "./console_seal.js";
+import { consolePermits, consoleRefusalText, ensureConsoleAllow } from "./console_allow.js";
 import { type GitHubIdentity, type LoginEnv, verifyGitHub } from "./github_login.js";
 import type { LogStorage } from "./log.js";
 import { type Result, refuse } from "./protocol.js";
@@ -63,6 +64,15 @@ export class ConsoleSessions {
     // A new table, not a change of console_sessions: a session from before #154 has no row here and keeps its old life.
     storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS console_session_state (token_id TEXT PRIMARY KEY, channel TEXT NOT NULL, sealed TEXT NOT NULL, last_used_ms INTEGER NOT NULL, checked_ms INTEGER NOT NULL, verified_ms INTEGER NOT NULL, ended TEXT)",
+    );
+    ensureConsoleAllow(storage.sql);
+  }
+
+  /** Each session of this GitHub login checks its permission at its next request (#121: a removed login). */
+  checkSoon(login: string): void {
+    this.storage.sql.exec(
+      "UPDATE console_session_state SET checked_ms = 0 WHERE token_id IN (SELECT token_id FROM console_sessions WHERE lower(login) = lower(?))",
+      login,
     );
   }
 
@@ -148,8 +158,8 @@ export class ConsoleSessions {
       const { id: account, login, permission } = answer.value;
       if (account !== Number(row["account"]))
         return this.end(id, channel, "GitHub reports a different account", Date.now());
-      if (permission !== "admin" && permission !== "maintain")
-        return this.end(id, channel, `GitHub permission is now ${permission}, not admin or maintain`, Date.now());
+      if (!consolePermits(this.storage.sql, permission, login))
+        return this.end(id, channel, consoleRefusalText(permission), Date.now());
       this.storage.sql.exec("UPDATE console_sessions SET login = ? WHERE token_id = ?", login, id);
       this.storage.sql.exec("UPDATE console_session_state SET verified_ms = ? WHERE token_id = ?", now, id);
     } catch (error) {
