@@ -4,7 +4,7 @@ use crate::error::CoorError;
 use crate::{credentials, http, settings};
 use serde_json::{json, Map, Value};
 
-const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --lease-id <ID>         generation from next (check and release)\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n\nCheck the lease immediately before posting a review or merging. Exit 4 means\nyou do not hold the exact PR, head and generation. Check GitHub reviews, head\nand checks before each merge. A queue entry gives no approval.\n";
+const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n       coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --lease-id <ID>         generation from next (check and release)\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n\nCheck the lease immediately before posting a review or merging. Exit 4 means\nyou do not hold the exact PR, head and generation. Check GitHub reviews, head\nand checks before each merge. A queue entry gives no approval.\n";
 
 fn number(text: &str, cap: u64) -> Result<Value, CoorError> {
     text.parse::<u64>()
@@ -185,6 +185,10 @@ fn check_answer(answer: &Value, request: &Value) -> Result<(), CoorError> {
 }
 
 pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<String, CoorError> {
+    // The audit reads GitHub and the log; it is no broker queue operation (#187).
+    if args.len() >= 2 && args[0] == "merge" && args[1] == "audit" {
+        return crate::merge_audit::run(&args[2..], env);
+    }
     let (flags, body, help) = parse(args)?;
     if help {
         return Ok(format!("{USAGE}\n{SETTINGS_USAGE}"));

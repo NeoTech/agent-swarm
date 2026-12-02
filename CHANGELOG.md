@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `coor queue merge audit`: a report of the PRs merged into a base
+  branch with no merge lease in the channel log, with who merged and when.
+  It blocks nothing. `--post` sends one channel message for each finding
+  (#187).
 - Compare client versions in the web console with the latest published
   GitHub release, also when the broker runs a dev build (#159).
 - `coor queue <kind> next` and `check` accept a valid lease when the
