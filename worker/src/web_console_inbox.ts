@@ -1,4 +1,4 @@
-// Person-message alerts and explicit receipts using WHATWG DOM, Web Storage and Notifications APIs; issue #131.
+// Person-message alerts and explicit receipts using WHATWG DOM, Web Storage and Notifications APIs; issues #131 and #228.
 export const webConsoleInboxPanel = `
 <div style="position:absolute;right:16px;top:20px"><button id="bell" aria-expanded="false" aria-controls="inbox">🔔 0</button></div>
 <section id="inbox" hidden aria-label="Person messages"><h2>Person messages</h2>
@@ -11,7 +11,8 @@ let viewer = '';
 let inboxScope = '', readMessages = new Set(), announced = new Set(), dismissed = new Set();
 const receiptRequests = new Map(), replyDrafts = new Map();
 let notificationsEnabled = false;
-const personMessage = message => message.kind === 'msg' && (message.human === true || message.operator || /^web-console[:.-]/.test(message.from));
+// An agent message with notify: true also rings the bell (#228). The broker lets only worker and up set it.
+const personMessage = message => message.kind === 'msg' && (message.human === true || message.notify === true || message.operator || /^web-console[:.-]/.test(message.from));
 // A stored message can still have the legacy colon sender of the same console user (#130).
 const isViewer = id => viewer !== '' && (id === viewer || id === viewer.replace(/^web-console-/, 'web-console:'));
 function inboxKey() { return 'coor.console.unread.' + repository + '.' + viewer; }

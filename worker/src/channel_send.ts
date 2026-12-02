@@ -3,7 +3,7 @@ import type { LogStorage, MessageLog } from "./log.js";
 import type { Gate } from "./gate.js";
 import type { ConsoleDesk } from "./console_desk.js";
 import type { AuditLog } from "./audit.js";
-import type { Caller } from "./token_rules.js";
+import { type Caller, permits } from "./token_rules.js";
 import { isAgentId } from "./validate.js";
 import { isCoordinator } from "./coordinator_lease.js";
 import { internalSend } from "./commands.js";
@@ -36,6 +36,9 @@ export function sendChannel(
     !isCoordinator(storage, caller, now)
   )
     return errorResponse(403, "forbidden", "this role cannot send commands");
+  // A console message rings the bell without the flag, so only worker and up can set it (NeoTech/agent-swarm#228).
+  if (input.notify === true && !permits(caller.role, "notify"))
+    return errorResponse(403, "forbidden", "this role cannot send a notify message; it needs worker or higher");
   if (input.kind === "ack" && caller.role !== "console")
     return errorResponse(403, "forbidden", "only a person in the console can acknowledge a message");
   const retry =

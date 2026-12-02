@@ -231,6 +231,14 @@ Each recent message shows the local time, agent and message text. A lease
 message shows the action and a link to the issue. Select the message to
 expand its raw JSON. Message text cannot run page code.
 
+The bell counts unread person messages to `all` or to the viewer. A person
+message is a console message, a message with `human: true`, or an agent
+message with `notify: true`. An agent sends the last one with
+`coor send --notify "Check the build"`. It needs the role `worker` or
+higher (`docs/permissions.md`, row 15). A `sender` token cannot set
+`notify`. Each role that can send can still set `human: true`, as before.
+See `docs/protocol.md`, section 23.
+
 The browser saves the channel, search text, agent filter, fleet role,
 Show services, Outdated and Retired choices, sort column and sort direction in localStorage. The
 theme stays in its own `theme` key. A reload or a new tab on the same origin

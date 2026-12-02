@@ -39,7 +39,8 @@ fn keep(settings: &Settings, token: &Token, draft: &Draft) -> Result<bool, CoorE
     if queue.is_refused(&nonce) {
         return Ok(true);
     }
-    queue.save(&draft.target, &draft.body, &nonce)?;
+    // A console message rings the bell without the notify flag.
+    queue.save(&draft.target, &draft.body, &nonce, false)?;
     queue.refuse(&nonce)?;
     Ok(true)
 }
@@ -164,7 +165,7 @@ mod tests {
         let settings = settings("sent");
         let queue = Outbox::open(&settings, &token()).unwrap();
         let nonce = crate::message::new_nonce().unwrap();
-        queue.save("all", "kept text", &nonce).unwrap();
+        queue.save("all", "kept text", &nonce, false).unwrap();
         queue.refuse(&nonce).unwrap();
         drop(queue);
         let draft = Draft {

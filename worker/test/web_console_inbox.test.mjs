@@ -70,6 +70,25 @@ test("person messages raise bell, title and persistent toasts; chatter and other
   assert.equal(reopened.el("bell").textContent, "🔔 1");
 });
 
+test("an agent message with notify rings the bell; notify on a lease or to another viewer does not", async () => {
+  const b = await setup({
+    messages: [
+      person(1, { from: "fleet-m5", notify: true, body: "Release v0.1.3 is out" }),
+      person(2, { from: "fleet-m5", to: "web-console-operator", notify: true }),
+      person(3, { from: "fleet-m5", to: "web-console-other", notify: true }),
+      person(4, { from: "fleet-m5", kind: "lease", notify: true }),
+      person(5, { from: "fleet-m5", notify: false }),
+      person(6, { from: "fleet-m5", notify: "true" }),
+    ],
+  });
+  assert.equal(b.el("bell").textContent, "🔔 2");
+  const toasts = b.el("toasts").children.map((toast) => toast.textContent);
+  assert.ok(
+    toasts.some((text) => text.endsWith("Release v0.1.3 is out")),
+    toasts.join("|"),
+  );
+});
+
 test("the inbox treats both console sender forms of the viewer as the viewer", async () => {
   const b = await setup({
     messages: [

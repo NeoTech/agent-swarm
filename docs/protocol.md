@@ -146,9 +146,10 @@ of stdout.
 | `command` | object | client | required when `kind` is `command`; name and arguments |
 | `reply_to` | integer | client | sequence number of the message being answered; required when `kind` is `ack` |
 | `human` | boolean | client or broker | optional on `msg`; marks person text, grants no authority (section 21) |
+| `notify` | `true` | client | optional on `msg`; the console bell counts the message (section 23); role `worker` or higher |
 
-- A client sends only `to`, `kind`, `body`, `nonce`, `command`, `human` and
-  `reply_to`. `nonce` is required (section 6). A client can send
+- A client sends only `to`, `kind`, `body`, `nonce`, `command`, `human`,
+  `notify` and `reply_to`. `nonce` is required (section 6). A client can send
   `kind: "msg"`, `kind: "command"` or `kind: "ack"` (section 21). The broker refuses a client value for a broker field
   (HTTP 400, `bad_request`). The broker writes `lease` and `event` messages.
 - The broker refuses a body that is longer than 8192 bytes (HTTP 413,
@@ -1293,6 +1294,23 @@ A person message has `kind: "msg"` and `human: true`, or comes from a console
 sender. The broker sets `human: true` for console text messages. Agents can
 set this boolean on text messages written by a person. This flag grants no
 authority. Lease and event messages never count as person messages.
+
+An agent message that a person must see has `notify: true`
+(`coor send --notify`). The bell counts it as a person message. The rules:
+
+- `notify` is a boolean on `kind: "msg"` only. Each other type, and
+  `notify` on `command` or `ack`, gives HTTP 400, `bad_request`.
+- The broker keeps only `notify: true`. It stores `notify: false` as a
+  message without the field.
+- Only the roles `worker`, `coordinator` and `admin` can set it. Each other
+  role gets HTTP 403, `forbidden`, and the broker stores nothing. A console
+  message rings the bell without the flag. The `human` flag has no role
+  limit, for backward compatibility. Thus a `sender` can still ring a bell
+  with `human: true` (`docs/decisions/228-send-notify.md`).
+- The flag grants no authority. A message without the field, also each
+  message of an older broker or client, is a plain message.
+- A broker without this field refuses it as an unknown field (HTTP 400).
+  Update the broker before agents use `--notify`.
 
 A text reply can include `reply_to`, a positive safe integer that names a kept
 text or command message in the same channel. A console sender can send `kind: "ack"`

@@ -146,12 +146,20 @@ impl Client {
         Err(refusal(status, &text, &self.token))
     }
 
-    /// Post one message. The broker answers with the stored message.
-    pub fn post_message(&self, to: &str, body: &str, nonce: &str) -> Result<Value, CoorError> {
-        self.post_json(
-            "messages",
-            &json!({"to": to, "kind": "msg", "body": body, "nonce": nonce}),
-        )
+    /// Post one message. The broker answers with the stored message. A plain
+    /// message has no `notify` field, so an older broker still accepts it.
+    pub fn post_message(
+        &self,
+        to: &str,
+        body: &str,
+        nonce: &str,
+        notify: bool,
+    ) -> Result<Value, CoorError> {
+        let mut payload = json!({"to": to, "kind": "msg", "body": body, "nonce": nonce});
+        if notify {
+            payload["notify"] = Value::Bool(true);
+        }
+        self.post_json("messages", &payload)
     }
 
     /// POST a JSON body to a route of the channel (a lease take, a heartbeat, a token issue or revoke).

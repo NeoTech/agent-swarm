@@ -24,6 +24,8 @@ pub struct SendOptions {
     /// caller gives the key of a send that failed, to send that message
     /// again with no duplicate.
     pub nonce: Option<String>,
+    /// `--notify`: the console bell counts the message (NeoTech/agent-swarm#228).
+    pub notify: bool,
 }
 
 impl SendOptions {
@@ -35,6 +37,7 @@ impl SendOptions {
             attempts: 3,
             retry_wait: Duration::from_millis(500),
             nonce: None,
+            notify: false,
         }
     }
 }
@@ -80,7 +83,7 @@ pub fn run(
         None => message::new_nonce().map_err(CoorError::Io)?,
     };
     let queue = crate::outbox::Outbox::open(settings, token)?;
-    queue.save(&options.to, &options.message, &nonce)?;
+    queue.save(&options.to, &options.message, &nonce, options.notify)?;
     let entry = queue
         .entries()?
         .into_iter()
@@ -97,7 +100,8 @@ pub fn run(
         let health = http::compatible_health(&settings.endpoint);
         let may_have_posted = health.is_ok();
         let result = health.and_then(|_| {
-            let stored = client.post_message(&options.to, &options.message, &nonce)?;
+            let stored =
+                client.post_message(&options.to, &options.message, &nonce, options.notify)?;
             if message::seq_of(&stored).is_none() {
                 return Err(CoorError::Protocol(
                     "the answer does not have the 'seq' of the stored message".into(),
@@ -130,14 +134,24 @@ pub fn run(
     // A retry key of the caller can be the key of a different message. Then
     // the broker answers with that message and does not store this one.
     let same = |key: &str, sent: &str| stored.get(key).and_then(|v| v.as_str()) == Some(sent);
-    if options.nonce.is_some() && !(same("to", &options.to) && same("body", &options.message)) {
+    let same_notify =
+        (stored.get("notify").and_then(|v| v.as_bool()) == Some(true)) == options.notify;
+    if options.nonce.is_some()
+        && !(same("to", &options.to) && same("body", &options.message) && same_notify)
+    {
         let err = CoorError::Usage(
             "the broker has a different message with this --nonce and did not store this one; use the key only for the message that it came from".into(),
         );
         queue.refuse(&nonce)?;
         return Err(err);
     }
-    if let Err(err) = crate::outbox::confirm(&stored, &options.to, &options.message, &nonce) {
+    if let Err(err) = crate::outbox::confirm(
+        &stored,
+        &options.to,
+        &options.message,
+        &nonce,
+        options.notify,
+    ) {
         queue.refuse(&nonce)?;
         return Err(err);
     }

@@ -17,7 +17,16 @@ pub(crate) struct Pending {
     pub to: String,
     pub body: String,
     pub nonce: String,
+    /// `coor send --notify` (NeoTech/agent-swarm#228). An entry of an older
+    /// CLI has no field and is a plain message. A plain entry keeps no field,
+    /// so an older CLI can still read it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub notify: bool,
     created_ms: u64,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 pub(crate) fn now_ms() -> Result<u64, CoorError> {
@@ -122,7 +131,7 @@ impl Outbox {
         Ok(pending)
     }
 
-    pub fn save(&self, to: &str, body: &str, nonce: &str) -> Result<(), CoorError> {
+    pub fn save(&self, to: &str, body: &str, nonce: &str, notify: bool) -> Result<(), CoorError> {
         if self.path(nonce).with_extension("refused").exists() {
             return Err(CoorError::Usage(
                 "this nonce has a refused outbox entry; inspect it and the broker log before manual recovery".into(),
@@ -130,7 +139,7 @@ impl Outbox {
         }
         let entries = self.entries()?;
         if let Some(prior) = entries.iter().find(|p| p.nonce == nonce) {
-            if prior.to == to && prior.body == body {
+            if prior.to == to && prior.body == body && prior.notify == notify {
                 return Ok(());
             }
             return Err(CoorError::Usage(
@@ -144,6 +153,7 @@ impl Outbox {
             to: to.into(),
             body: body.into(),
             nonce: nonce.into(),
+            notify,
             created_ms: now_ms()?,
         };
         let text = serde_json::to_string(&entry)
@@ -199,7 +209,7 @@ pub(crate) fn flush_limit(
     let mut refused = None;
     for entry in entries.iter().take(limit) {
         Outbox::check_age(entry, now_ms()?)?;
-        let stored = match client.post_message(&entry.to, &entry.body, &entry.nonce) {
+        let stored = match client.post_message(&entry.to, &entry.body, &entry.nonce, entry.notify) {
             Ok(stored) => stored,
             Err(err) if !err.is_transient() => {
                 queue.refuse(&entry.nonce)?;
@@ -212,7 +222,7 @@ pub(crate) fn flush_limit(
             }
             Err(err) => return Err(err),
         };
-        if let Err(err) = confirm(&stored, &entry.to, &entry.body, &entry.nonce) {
+        if let Err(err) = confirm(&stored, &entry.to, &entry.body, &entry.nonce, entry.notify) {
             queue.refuse(&entry.nonce)?;
             eprintln!(
                 "coor: outbox entry {} kept as .refused for manual recovery: {err}",
@@ -235,17 +245,55 @@ pub(crate) fn confirm(
     to: &str,
     body: &str,
     nonce: &str,
+    notify: bool,
 ) -> Result<(), CoorError> {
+    // The broker keeps only `notify: true`. A stored message with a
+    // different flag is a different message under the same retry key.
     if message::seq_of(stored).is_none()
         || stored["to"].as_str() != Some(to)
         || stored["body"].as_str() != Some(body)
         || stored["nonce"].as_str() != Some(nonce)
+        || (stored["notify"].as_bool() == Some(true)) != notify
     {
         return Err(CoorError::Protocol(
             "the broker did not confirm the pending message; preserve the outbox".into(),
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod notify_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_entry_of_an_older_cli_reads_as_a_plain_message_and_a_plain_entry_has_no_field() {
+        let old = r#"{"to":"all","body":"hello","nonce":"retry-key_0001","created_ms":1}"#;
+        let entry: Pending = serde_json::from_str(old).unwrap();
+        assert!(!entry.notify);
+        assert_eq!(serde_json::to_string(&entry).unwrap(), old);
+        let flagged: Pending = serde_json::from_str(
+            r#"{"to":"all","body":"hello","nonce":"retry-key_0001","notify":true,"created_ms":1}"#,
+        )
+        .unwrap();
+        assert!(flagged.notify);
+        assert!(serde_json::to_string(&flagged)
+            .unwrap()
+            .contains(r#""notify":true"#));
+    }
+
+    #[test]
+    fn confirm_compares_the_notify_flag() {
+        let plain = json!({"seq": 1, "to": "all", "body": "b", "nonce": "retry-key_0001"});
+        let flagged =
+            json!({"seq": 1, "to": "all", "body": "b", "nonce": "retry-key_0001", "notify": true});
+        assert!(confirm(&plain, "all", "b", "retry-key_0001", false).is_ok());
+        assert!(confirm(&flagged, "all", "b", "retry-key_0001", true).is_ok());
+        assert!(confirm(&plain, "all", "b", "retry-key_0001", true).is_err());
+        assert!(confirm(&flagged, "all", "b", "retry-key_0001", false).is_err());
+    }
 }
 
 // The tests copy a descriptor with `try_clone`; the copy that keeps a lock is

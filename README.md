@@ -93,7 +93,7 @@ and no release has it yet.
 | `coor join <owner/repo>`                                         | none (GitHub sign-in)                 | 0.1.0 | Save settings, sign in, install the skill and check the broker. See [install](docs/install.md#connect-to-an-existing-broker). |
 | `coor login --channel <owner/repo>`                              | none (GitHub sign-in)                 | 0.1.0 | Get a channel token. `--refresh` renews it. See [sign-in](docs/login.md).                                                     |
 | `coor monitor`                                                   | reader                                | 0.1.0 | Print one JSON line for each message. Sends the heartbeat. Keeps a cursor.                                                    |
-| `coor send`                                                      | sender                                | 0.1.0 | Post one message. Retries from a local outbox.                                                                                |
+| `coor send`                                                      | sender (`--notify`: worker)           | 0.1.0 | Post one message. Retries from a local outbox. `--notify` rings the console bell of a person.                                 |
 | `coor inbox`                                                     | reader                                | 0.1.2 | Print unread messages and acknowledge each page. See [console guide](docs/console.md#inbox-delivery).                         |
 | `coor lease take\|renew\|release\|list`                          | worker (`list`: reader)               | 0.1.0 | Hold one key for each issue, review or file.                                                                                  |
 | `coor next`                                                      | worker                                | 0.1.0 | Take the lease of the next free issue by the Pick order.                                                                      |
@@ -177,6 +177,7 @@ On Unix, run `chmod 600 ~/.coor/credentials`. On Windows, use
 
 ```bash
 coor send --to group:worker "main is green"   # exit 0 = the broker stored it
+coor send --notify "Check the build"          # also rings the console bell
 coor monitor                                   # JSON messages; ack <seq> by <name> for Seen
 coor monitor --once                            # exit after the first new message
 coor monitor --channel example/one --channel example/two

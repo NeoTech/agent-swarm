@@ -150,8 +150,13 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
         exact(checked, ["github_id", "login"]);
         if (whole(checked["github_id"]) === 0 || !githubLogin(checked["login"])) return bad();
       }
-      if (!legacy && Object.keys(details).some((key) => !["operator", "command", "human", "reply_to"].includes(key)))
+      if (
+        !legacy &&
+        Object.keys(details).some((key) => !["operator", "command", "human", "notify", "reply_to"].includes(key))
+      )
         return bad();
+      // The log keeps only `notify: true` (NeoTech/agent-swarm#228).
+      if (!legacy && details["notify"] !== undefined && details["notify"] !== true) return bad();
       const checked = parseSendBody(
         JSON.stringify({
           to: row["recipient"],
@@ -160,6 +165,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
           kind,
           ...(!legacy && details["command"] !== undefined ? { command: details["command"] } : {}),
           ...(!legacy && details["human"] !== undefined ? { human: details["human"] } : {}),
+          ...(!legacy && details["notify"] !== undefined ? { notify: details["notify"] } : {}),
           ...(!legacy && details["reply_to"] !== undefined ? { reply_to: details["reply_to"] } : {}),
         }),
       );
