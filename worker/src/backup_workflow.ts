@@ -1,0 +1,199 @@
+// The queue state part of a format 2 channel snapshot (NeoTech/agent-swarm#214, finding 5): export, strict validation and restore of the `workflow_state` row of worker/src/workflow_desk.ts; Cloudflare Durable Objects SQLite API.
+
+import { isBranch } from "./lease_rules.js";
+import type { LogStorage } from "./log.js";
+import { holdsToken, isReason } from "./token_rules.js";
+import { isAgentId, isWellFormed } from "./validate.js";
+import { MAX_AFTER } from "./workflow_rules.js";
+
+type Json = Record<string, unknown>;
+
+/** The most entries of the queue: `enqueue` refuses an eleventh entry. */
+const MAX_ENTRIES = 10;
+const REVIEW_HARD_MS = 5_400_000;
+const RESERVE_MS = 60_000;
+const ENTRY_REQUIRED = ["id", "kind", "key", "pr", "head", "base", "host", "agent", "state", "priority"];
+const ENTRY_OPTIONAL = [
+  "branch",
+  "after",
+  "left_unmerged",
+  "override",
+  "lease_id",
+  "reserved_until",
+  "enqueued_at",
+  "taken_at",
+  "hard_limit",
+  "expires_at",
+];
+const RULES = ["review_limit", "host_limit", "agent_limit"];
+
+/** The queue state of a fresh channel: the default of WorkflowDesk. */
+export function emptyWorkflow(): Json {
+  return { entries: [], serial: 0, rules: { review_limit: 2, host_limit: 1, agent_limit: 32 }, manual: null };
+}
+
+function bad(): never {
+  throw new Error("invalid channel backup");
+}
+function object(value: unknown): Json {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return bad();
+  return value as Json;
+}
+function whole(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) return bad();
+  return value;
+}
+function text(value: unknown): string {
+  if (typeof value !== "string" || !isWellFormed(value) || holdsToken(value)) return bad();
+  return value;
+}
+function exact(row: Json, required: string[], optional: string[] = []): void {
+  const keys = Object.keys(row);
+  if (!required.every((k) => Object.hasOwn(row, k)) || keys.some((k) => !required.includes(k) && !optional.includes(k)))
+    bad();
+}
+function pr(value: unknown): number {
+  const n = whole(value);
+  if (n < 1 || n > 9_999_999_999) return bad();
+  return n;
+}
+function prs(value: unknown, min: number): number[] {
+  if (!Array.isArray(value) || value.length < min || value.length > MAX_AFTER) return bad();
+  const list = value.map(pr);
+  if (new Set(list).size !== list.length) return bad();
+  return list;
+}
+
+/** Copy only the known fields of the stored state, with the normalization of WorkflowDesk.read. */
+function canonical(stored: Json): Json {
+  const state = { ...emptyWorkflow(), ...stored };
+  const manual = state["manual"] as Json | null;
+  const entries = Array.isArray(state["entries"]) ? (state["entries"] as Json[]) : [];
+  return {
+    entries: entries.map((entry) => {
+      const copy: Json = {};
+      for (const key of [...ENTRY_REQUIRED, ...ENTRY_OPTIONAL]) if (entry[key] !== undefined) copy[key] = entry[key];
+      copy["priority"] = entry["override"] ?? "normal";
+      return copy;
+    }),
+    serial: state["serial"],
+    rules: state["rules"],
+    manual: manual === null || manual["hold"] !== true ? null : { hold: true, reason: manual["reason"] },
+  };
+}
+
+function hasTable(storage: LogStorage): boolean {
+  return (
+    storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'workflow_state'").toArray()
+      .length > 0
+  );
+}
+
+/** The queue state of the channel for a snapshot: merge hold, rules, entries, `--after` and active leases. */
+export function exportWorkflow(storage: LogStorage): Json {
+  if (!hasTable(storage)) return emptyWorkflow();
+  const row = storage.sql.exec("SELECT body FROM workflow_state WHERE id = 1").toArray()[0];
+  return row === undefined ? emptyWorkflow() : canonical(object(JSON.parse(String(row["body"])) as unknown));
+}
+
+function entry(value: unknown, exported: number): Json {
+  const e = object(value);
+  exact(e, ENTRY_REQUIRED, ENTRY_OPTIONAL);
+  for (const v of Object.values(e)) if (typeof v === "string") text(v);
+  whole(e["id"]);
+  const kind = e["kind"];
+  if (kind !== "review" && kind !== "merge") return bad();
+  const number = pr(e["pr"]);
+  if (!isBranch(e["base"]) || (e["branch"] !== undefined && !isBranch(e["branch"]))) return bad();
+  if (e["key"] !== (kind === "review" ? `review:${number}` : `merge:${String(e["base"])}`)) return bad();
+  if (!/^[a-f0-9]{40}$/.test(text(e["head"]))) return bad();
+  const host = text(e["host"]);
+  if ((host !== "" || kind === "review") && !/^[A-Za-z0-9_-]{1,64}$/.test(host)) return bad();
+  // The admin secret enqueues with the empty agent id.
+  const agent = text(e["agent"]);
+  if (agent !== "" && !isAgentId(agent)) return bad();
+  const priorities = ["normal", "fix-hold"];
+  if (!priorities.includes(text(e["priority"]))) return bad();
+  if (e["override"] !== undefined && !priorities.includes(text(e["override"]))) return bad();
+  if (e["priority"] !== (e["override"] ?? "normal")) return bad();
+  if (e["after"] !== undefined && (kind !== "merge" || prs(e["after"], 1).includes(number))) return bad();
+  if (e["left_unmerged"] !== undefined) {
+    const after = e["after"] as number[] | undefined;
+    if (!prs(e["left_unmerged"], 1).every((n) => after?.includes(n) === true)) return bad();
+  }
+  const state = e["state"];
+  const lease = e["lease_id"];
+  if (lease !== undefined && !/^[A-Za-z0-9_-]{16}$/.test(text(lease))) return bad();
+  const time = (key: string): number | undefined => (e[key] === undefined ? undefined : whole(e[key]));
+  const enqueued = time("enqueued_at");
+  const reserved = time("reserved_until");
+  const taken = time("taken_at");
+  const hard = time("hard_limit");
+  const expires = time("expires_at");
+  if (enqueued !== undefined && enqueued > exported) return bad();
+  if (state === "waiting") {
+    if ([lease, reserved, taken, hard, expires].some((v) => v !== undefined)) return bad();
+  } else if (state === "reserved") {
+    if (kind !== "review" || lease === undefined || reserved === undefined || reserved > exported + RESERVE_MS)
+      return bad();
+    if ([taken, hard, expires].some((v) => v !== undefined)) return bad();
+  } else if (state === "active") {
+    if (lease === undefined || reserved !== undefined) return bad();
+    if (taken === undefined || hard === undefined || expires === undefined) return bad();
+    if (taken > exported || hard > taken + REVIEW_HARD_MS || expires > hard) return bad();
+  } else return bad();
+  return e;
+}
+
+/** Validate the `workflow` field of a format 2 snapshot. It throws `invalid channel backup` for a bad value. */
+export function parseWorkflowState(value: unknown, exported: number): Json {
+  const state = object(value);
+  exact(state, ["entries", "serial", "rules", "manual"]);
+  const serial = whole(state["serial"]);
+  const rules = object(state["rules"]);
+  exact(rules, RULES);
+  for (const key of RULES) {
+    const n = whole(rules[key]);
+    if (n < 1 || n > 32) return bad();
+  }
+  const manual = state["manual"];
+  if (manual !== null) {
+    const hold = object(manual);
+    exact(hold, ["hold", "reason"]);
+    if (hold["hold"] !== true || !isReason(hold["reason"]) || holdsToken(text(hold["reason"]))) return bad();
+  }
+  if (!Array.isArray(state["entries"]) || state["entries"].length > MAX_ENTRIES) return bad();
+  const entries = state["entries"].map((e: unknown) => entry(e, exported));
+  const ids = new Set<number>();
+  const leases = new Set<string>();
+  for (const e of entries) {
+    const id = e["id"] as number;
+    if (id > serial || ids.has(id)) return bad();
+    ids.add(id);
+    if (typeof e["lease_id"] === "string") {
+      if (leases.has(e["lease_id"])) return bad();
+      leases.add(e["lease_id"]);
+    }
+  }
+  const merges = entries.filter((e) => e["kind"] === "merge");
+  // One merge entry for each PR, and one active merge for each base: the one-merge-per-base slot.
+  if (new Set(merges.map((e) => e["pr"])).size !== merges.length) return bad();
+  const active = merges.filter((e) => e["state"] === "active").map((e) => e["base"]);
+  if (new Set(active).size !== active.length) return bad();
+  return state;
+}
+
+/** True if the queue of an empty target holds nothing that a restore would overwrite. */
+export function workflowIsEmpty(storage: LogStorage): boolean {
+  const state = exportWorkflow(storage);
+  return (state["entries"] as unknown[]).length === 0 && state["manual"] === null;
+}
+
+/** Write the queue state of a snapshot. Call it inside the restore transaction. */
+export function restoreWorkflow(storage: LogStorage, state: Json): void {
+  storage.sql.exec("CREATE TABLE IF NOT EXISTS workflow_state (id INTEGER PRIMARY KEY, body TEXT NOT NULL)");
+  storage.sql.exec(
+    "INSERT INTO workflow_state VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body",
+    JSON.stringify(state),
+  );
+}

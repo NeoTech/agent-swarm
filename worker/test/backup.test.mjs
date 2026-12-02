@@ -42,7 +42,9 @@ test("snapshot restore preserves messages, nonce deduplication, sequence and ori
     "leases",
     "messages",
     "purged_through",
+    "workflow",
   ]);
+  assert.equal(snapshot.format, 2);
   const target = setup();
   target.backup.restore(snapshot, "EXAMPLE/TEST", T0 + 20);
   assert.deepEqual(target.log.replay(0, 100, T0 + 20).messages, [original]);
@@ -87,7 +89,7 @@ test("invalid snapshots fail before any restore write", () => {
       copy.channel = "other/test";
     },
     (copy) => {
-      copy.format = 2;
+      copy.format = 3;
     },
     (copy) => {
       copy.secret = "unexpected";

@@ -161,10 +161,19 @@ coor backup restore /private/coor-backups/manual.json --home /private/replacemen
 ```
 
 Restore refuses a used channel. It preserves sequences, nonce records,
-and lease times. It excludes tokens and sign-in configuration. Issue new
-credentials and configure sign-in separately. Check GitHub claims before
-work starts. Confirm replay, the next sequence number, duplicate retry,
-and the lease list. A snapshot can lose messages accepted after its export;
+lease times, bridge leases of `github:<login>` holders, the merge hold,
+and the review and merge queues. It excludes tokens and sign-in
+configuration. Issue new credentials and configure sign-in separately.
+Check GitHub claims before work starts. Confirm replay, the next sequence
+number, duplicate retry, the lease list, and `coor queue merge list`
+(hold and entries).
+
+An older broker writes format 1 snapshots. They have no queue state. The
+restore of a format 1 snapshot clears the merge hold and both queues. If
+the hold was on, set it again with
+`coor queue merge hold --hold true --reason <text>` before agents resume. Check
+on GitHub that no merge is still in progress before an agent takes the
+next merge lease. A snapshot can lose messages accepted after its export;
 report this interval. Keep the old disk and backup for inspection.
 
 A pending send older than 13 days, or one dated after the local clock,

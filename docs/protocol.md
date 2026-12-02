@@ -1207,13 +1207,24 @@ All routes refuse query parameters.
 | Route after `/v1/channels/<owner>/<repo>/` | Method | Body |
 | --- | --- | --- |
 | `backup/export` | GET | None |
-| `backup/restore` | POST | The complete format 1 snapshot |
+| `backup/restore` | POST | The complete format 2 (or format 1) snapshot |
 | `recovery/begin` | POST | `{"id":"outage-2026-001"}` |
 | `recovery/end` | POST | The same ID |
 
 A snapshot includes channel, broker export time, last sequence, last
 message time, retention position, message rows, and lease rows. Its size
 limit is 8 MiB. Restore validates every row and refuses a nonempty target.
+A lease holder is an agent ID or a `github:<login>` holder of the bridge
+(section 24).
+
+Export writes format 2. Format 2 adds `workflow`: the queue state. It
+holds the merge hold and its reason, the queue rules, and each review and
+merge entry with its `after` list and its lease times. Restore puts it
+back, so the merge hold and the one active merge for each base stay. A
+target that has a merge hold or a queue entry is not empty. Restore still
+takes a format 1 snapshot. A format 1 snapshot has no queue state: after
+its restore, the merge hold is off and both queues are empty. The operator
+sets the hold again before agents resume.
 An invalid operation returns `operation_refused`. An active outage marker
 refuses lease changes with `outage_active`. The marker uses broker times
 and permits at most four hours of grace. The review hard limit stays.
