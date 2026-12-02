@@ -22,6 +22,7 @@ pub mod http;
 pub mod inbox;
 pub mod install;
 pub mod issue_source;
+mod issued;
 pub mod join;
 pub mod lease;
 pub mod lease_args;

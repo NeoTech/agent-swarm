@@ -46,6 +46,8 @@ export class ChannelAdmin {
         closeTokens: [],
         closeAll: false,
       };
+    if (path === "/identity/revoke" && request.method === "POST")
+      return this.storage.transactionSync(() => this.gate.revokeOwn(value, caller, now));
     if (actionOf(path) !== "admin") return null;
     return this.storage.transactionSync(() => {
       if (path === "/tokens/issue") {

@@ -26,7 +26,10 @@ these occurs:
 
 Each login requires fresh GitHub approval and a repository permission
 check. `coor login --console --refresh` still rotates a live session, but a
-session no longer needs it. A session issued before this change keeps its
+session no longer needs it. If the CLI cannot write the new session to the
+`credentials` file, it revokes the new token and says so on stderr (#254).
+The refresh already ended the old session, so run `coor login --console`
+again. A session issued before this change keeps its
 15-minute life until it expires.
 
 The broker keeps the GitHub OAuth token of a session only in a sealed form.

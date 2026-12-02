@@ -239,6 +239,16 @@ pub fn run(
         options.private_repo,
         output,
     )?;
+    save(&settings, console, &identity)
+}
+
+/// Store the new credential of `coor login` and `coor login --refresh`. On an
+/// error the caller drops `identity`, and the drop revokes the token (#254).
+fn save(
+    settings: &settings::Settings,
+    console: bool,
+    identity: &Identity,
+) -> Result<String, CoorError> {
     if console {
         credentials::store_console(&settings.home, &settings.channel, &identity.token)?;
     } else {
@@ -251,10 +261,20 @@ pub fn run(
 }
 
 /// The broker-assigned identity and its protected channel credential.
+///
+/// The drop revokes the token if no credentials file holds it (#254). So
+/// each refusal or error after the sign-in, in `coor login` and in
+/// `coor join`, ends the new token on the broker.
 pub(crate) struct Identity {
     pub agent: String,
     pub role: String,
     pub token: Token,
+}
+
+impl Drop for Identity {
+    fn drop(&mut self) {
+        crate::issued::settle_to_stderr(&self.token);
+    }
 }
 
 /// Share the existing device flow with join without parsing its display text.
@@ -292,6 +312,20 @@ fn sign_in_with_scope(
     let github = |path: &str, form: &[(&str, &str)]| github_request(&agent, GITHUB, path, form);
     let scope = if private_repo { "repo" } else { "" };
     let github_token = device_flow(github, client_id, scope, output, std::thread::sleep)?;
+    exchange(&agent, settings, &url, github_token, alias, role, previous)
+}
+
+/// Trade the GitHub token for a coor token. The new token is tracked at once:
+/// an answer that is not complete revokes it before the error (#254).
+fn exchange(
+    agent: &ureq::Agent,
+    settings: &settings::Settings,
+    url: &str,
+    github_token: Token,
+    alias: Option<String>,
+    role: Option<String>,
+    previous: Option<Token>,
+) -> Result<Identity, CoorError> {
     let mut payload = json!({});
     if let Some(alias) = alias {
         payload["agent"] = json!(alias);
@@ -300,7 +334,7 @@ fn sign_in_with_scope(
         payload["role"] = json!(role);
     }
     let mut exchange = agent
-        .post(&url)
+        .post(url)
         .header("Authorization", github_token.authorization())
         .header("Content-Type", "application/json");
     if let Some(previous) = previous {
@@ -315,14 +349,17 @@ fn sign_in_with_scope(
         .as_str()
         .and_then(broker_token)
         .ok_or_else(|| bad_answer("broker"))?;
+    crate::issued::track(&settings.endpoint, &settings.channel, &token);
     let name = answer["agent"]
         .as_str()
-        .filter(|name| name.starts_with("gh-") && crate::message::is_agent_id(name))
-        .ok_or_else(|| bad_answer("broker"))?;
+        .filter(|name| name.starts_with("gh-") && crate::message::is_agent_id(name));
     let role = answer["role"]
         .as_str()
-        .filter(|role| matches!(*role, "reader" | "sender" | "worker" | "console"))
-        .ok_or_else(|| bad_answer("broker"))?;
+        .filter(|role| matches!(*role, "reader" | "sender" | "worker" | "console"));
+    let (Some(name), Some(role)) = (name, role) else {
+        crate::issued::settle_to_stderr(&token);
+        return Err(bad_answer("broker"));
+    };
     Ok(Identity {
         agent: name.into(),
         role: role.into(),

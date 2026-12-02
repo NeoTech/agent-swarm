@@ -238,3 +238,79 @@ fn invalid_error_bodies_keep_the_http_status_and_broker_errors_stay_private() {
     assert!(error.contains("HTTP 403"));
     assert!(!error.contains("private broker data"));
 }
+
+use crate::issued::tests::{assert_self_revoke, broker, new_token, revoked, settings};
+
+/// `coor login` and `coor login --refresh` (#254): a credentials file that
+/// cannot be written revokes the new token, for an agent and a console.
+#[test]
+fn a_login_that_cannot_store_its_token_revokes_it() {
+    for console in [false, true] {
+        let token = new_token();
+        let (base, server) = broker(vec![revoked(&token)]);
+        let settings = settings(&base);
+        // A file where the home folder must be: the store fails.
+        std::fs::write(&settings.home, "").unwrap();
+        crate::issued::track(&settings.endpoint, &settings.channel, &token);
+        let identity = Identity {
+            agent: "gh-1".into(),
+            role: if console { "console" } else { "worker" }.into(),
+            token: token.clone(),
+        };
+        assert!(save(&settings, console, &identity).is_err());
+        drop(identity);
+        assert_self_revoke(&server.join().unwrap()[0], &token);
+        std::fs::remove_file(&settings.home).unwrap();
+    }
+}
+
+/// The broker answer of the login exchange, with the token of the test.
+fn login_answer(token: &Token, agent: &str, role: &str) -> (u16, String) {
+    let text = &token.authorization()[7..];
+    (
+        201,
+        json!({"token": text, "agent": agent, "role": role}).to_string(),
+    )
+}
+
+/// A broker answer with a token but no valid agent or role revokes the token
+/// before the error (#254). A complete answer is revoked when it is dropped.
+#[test]
+fn an_incomplete_or_dropped_login_answer_revokes_its_token() {
+    for (agent, role, complete) in [
+        ("not-github", "worker", false),
+        ("gh-1", "admin", false),
+        ("gh-1", "worker", true),
+    ] {
+        let token = new_token();
+        let (base, server) = broker(vec![login_answer(&token, agent, role), revoked(&token)]);
+        let settings = settings(&base);
+        let url = settings
+            .endpoint
+            .http_url(&settings.channel, "login")
+            .unwrap();
+        let github = Token::new("gho_test-only-github-token").unwrap();
+        let result = exchange(
+            &crate::http::agent(),
+            &settings,
+            &url,
+            github,
+            None,
+            None,
+            None,
+        );
+        match result {
+            Ok(identity) => {
+                assert!(complete);
+                assert_eq!(
+                    (identity.agent.as_str(), identity.role.as_str()),
+                    (agent, role)
+                );
+            }
+            Err(err) => assert!(!complete && matches!(err, CoorError::Protocol(_))),
+        }
+        let requests = server.join().unwrap();
+        assert!(requests[0].starts_with("POST /v1/channels/example/repo/login HTTP/1.1"));
+        assert_self_revoke(&requests[1], &token);
+    }
+}

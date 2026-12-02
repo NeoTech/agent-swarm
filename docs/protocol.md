@@ -25,6 +25,7 @@ version 1.
 | `GET /health` | readiness of a fixed probe object, with no token | 1 |
 | `GET /v1/channels/<owner>/<repo>/health` | readiness of a channel, with a read token | 1 |
 | `GET /v1/channels/<owner>/<repo>/identity` | role of the caller | 1 |
+| `POST /v1/channels/<owner>/<repo>/identity/revoke` | the caller revokes its own token | 13 |
 | `GET /v1/channels/<owner>/<repo>/audit` | recent channel audit entries | 15 |
 | `GET /v1/channels/<owner>/<repo>/presence` | list open streams in the channel | 16 |
 | `POST /v1/channels/<owner>/<repo>/messages` | send one message | 4, 6 |
@@ -706,6 +707,27 @@ session, the message is `session ended: <reason>`. The broker closes each open
 stream of a revoked token with the WebSocket close code `4401`. A revoked
 token never becomes valid again.
 
+**Revoke of the own token** (#254). `POST .../identity/revoke` with an
+empty body or `{}` revokes the token in the `Authorization` header, and no
+other token. Each token role can use it. A body with a field, a query or a
+different method gets `400` or `405`. The admin secret and a web console
+login are not tokens: they get `401` or `403`. The answer is `200` with
+`{"revoked": ["<token id>"]}`. The broker closes the streams of the token
+with the code `4401` and writes a `token_revoke` audit entry with the
+reason `revoked by its holder`. A revoked or expired token gets `401`.
+
+**A new token that the CLI does not store** (#254). `coor join`,
+`coor login`, `coor login --refresh` and `coor token issue` get a new token
+from the broker. From the answer to the write of the token, each refusal
+and each error revokes the new token with the route above (one helper,
+`cli/src/issued.rs`). Examples: `coor join` refuses a changed `agent_id`,
+the credentials file or the `--out` file cannot be written, or the answer
+has no valid agent, role or token id. The CLI writes one stderr line: the
+token id and `coor revoked it`, or why the revoke failed and the command
+for an admin (`coor token revoke <token id>`). A broker before this route
+answers `404`: the CLI reports the failed revoke. An answer that the CLI
+cannot read has no token that it can revoke.
+
 **Leak check** (#154). Before each route of a channel, the Worker looks for
 the broker token form (`coor1.<token id>.<secret>`) in the request body and
 in the URL path and query. It also looks in the JSON form of the body after a
@@ -1040,6 +1062,11 @@ JSON object. The broker requires a live login credential for the same
 GitHub account. It keeps the agent ID and limits the new role to the
 previous role and current repository access. A previous token remains
 valid until expiry or revocation.
+
+When the CLI cannot store the new token of a login or a refresh, it revokes
+the new token (section 13, "A new token that the CLI does not store"). A
+console refresh revokes the old session when the broker issues the new
+token, so the user then runs `coor login --console` again.
 
 ## 18. Removed integration routes
 

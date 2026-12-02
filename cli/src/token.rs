@@ -68,43 +68,60 @@ fn issue_payload(
     payload
 }
 
+/// Write the token line and flush it to the disk.
+fn write_line(file: &mut std::fs::File, line: &[u8]) -> std::io::Result<()> {
+    file.write_all(line).and_then(|()| file.sync_all())
+}
+
 fn issue(
     client: &Client,
+    settings: &Settings,
     payload: &Value,
     out_path: &Path,
     out: &mut dyn Write,
+    write: impl FnOnce(&mut std::fs::File, &[u8]) -> std::io::Result<()>,
 ) -> Result<(), CoorError> {
     let mut file = reserve(out_path)?;
     let drop_file = |err: CoorError| {
-        // The file is empty: no token is lost with it.
+        // The file is empty, or its token is revoked: no live token is lost with it.
         let _ = std::fs::remove_file(out_path);
         err
     };
     let mut answer = client.post_json("tokens", payload).map_err(drop_file)?;
-    let token = answer
+    let text = answer
         .as_object_mut()
         .and_then(|object| object.remove("token"))
         .and_then(|value| value.as_str().map(str::to_string))
         .filter(|text| is_token_text(text));
-    let id = answer
-        .get("token_id")
-        .and_then(Value::as_str)
-        .filter(|id| is_token_id(id))
-        .map(str::to_string);
-    let (Some(token), Some(id)) = (token, id) else {
+    let Some((text, token)) = text.and_then(|text| Token::new(&text).map(|token| (text, token)))
+    else {
         return Err(drop_file(CoorError::Protocol(
             "the answer has no token; look at 'coor token list' and revoke a token that you do not know".into(),
         )));
     };
-    file.write_all(format!("token = \"{token}\"\n").as_bytes())
-        .and_then(|()| file.sync_all())
-        .map_err(|err| {
-            CoorError::Io(format!(
-                "the broker made the token {id}, but coor could not write {}: {}; run 'coor token revoke {id}' and issue again",
-                out_path.display(),
-                err.kind()
-            ))
-        })?;
+    // From here, each error revokes the new token: no file holds it (#254).
+    crate::issued::track(&settings.endpoint, &settings.channel, &token);
+    let Some(id) = answer
+        .get("token_id")
+        .and_then(Value::as_str)
+        .filter(|id| is_token_id(id))
+        .map(str::to_string)
+    else {
+        crate::issued::settle_to_stderr(&token);
+        return Err(drop_file(CoorError::Protocol(
+            "the answer has no token id; the line before tells if coor revoked the token".into(),
+        )));
+    };
+    if let Err(err) = write(&mut file, format!("token = \"{text}\"\n").as_bytes()) {
+        drop(file);
+        crate::issued::settle_to_stderr(&token);
+        return Err(drop_file(CoorError::Io(format!(
+            "the broker made the token {id}, but coor could not write {}: {}; the line before tells if coor revoked the token",
+            out_path.display(),
+            err.kind()
+        ))));
+    }
+    crate::issued::stored(&token);
     // The line has the token id and no token.
     print(out, &answer)
 }
@@ -152,7 +169,14 @@ pub fn run(
             if let Some(owner) = owner {
                 payload["owner"] = json!(owner);
             }
-            issue(&client, &payload, Path::new(path), out)
+            issue(
+                &client,
+                settings,
+                &payload,
+                Path::new(path),
+                out,
+                write_line,
+            )
         }
         TokenAction::List => list(&client, false, out),
         TokenAction::ListConsole => list(&client, true, out),
@@ -224,5 +248,57 @@ mod tests {
         let again = reserve(&path).unwrap_err();
         assert_eq!(again.exit_code(), 2);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `coor token issue` (#254): a token that does not reach the --out file
+    /// revokes itself; a token in the file is kept.
+    #[test]
+    fn an_issued_token_that_is_not_written_is_revoked() {
+        use crate::issued::tests::{assert_self_revoke, broker, new_token, revoked, settings};
+        for case in ["write fails", "no token id", "written"] {
+            let token = new_token();
+            let text = &token.authorization()[7..];
+            let id = if case == "no token id" {
+                Value::Null
+            } else {
+                json!(token.id().unwrap())
+            };
+            let mut answers = vec![(201, json!({"token": text, "token_id": id}).to_string())];
+            if case != "written" {
+                answers.push(revoked(&token));
+            }
+            let (base, server) = broker(answers);
+            let settings = settings(&base);
+            std::fs::create_dir_all(&settings.home).unwrap();
+            let path = settings.home.join("credentials");
+            let admin = Token::new("test-only-admin-credential").unwrap();
+            let client = Client::new(&settings.endpoint, &settings.channel, &admin);
+            let mut out = Vec::new();
+            let result = issue(
+                &client,
+                &settings,
+                &json!({"agent": "a"}),
+                &path,
+                &mut out,
+                |file: &mut std::fs::File, line: &[u8]| match case {
+                    "write fails" => Err(std::io::Error::other("disk full")),
+                    _ => write_line(file, line),
+                },
+            );
+            let requests = server.join().unwrap();
+            assert!(requests[0].starts_with("POST /v1/channels/example/repo/tokens HTTP/1.1"));
+            if case == "written" {
+                result.unwrap();
+                assert_eq!(requests.len(), 1);
+                assert!(std::fs::read_to_string(&path).unwrap().contains(text));
+                assert!(!String::from_utf8(out).unwrap().contains(text));
+            } else {
+                assert!(result.is_err(), "{case}");
+                assert_self_revoke(&requests[1], &token);
+                assert!(!path.exists(), "{case}");
+            }
+            assert_eq!(crate::issued::settle(&token), None);
+            std::fs::remove_dir_all(&settings.home).unwrap();
+        }
     }
 }
