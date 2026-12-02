@@ -84,6 +84,36 @@ test("a declared length over the limit is refused before the read", async () => 
   assert.ok((await readBounded(declared(String(MAX_REQUEST_BYTES)).like, MAX_REQUEST_BYTES)).ok);
 });
 
+test("a small body under a large limit does not hold a buffer of the limit (#154)", async () => {
+  const max = 8 * 1024 * 1024;
+  for (const request of [
+    new Request("http://localhost/x", { method: "POST", body: "small" }),
+    chunked([3, 2]).request,
+  ]) {
+    const result = await readBounded(request, max);
+    assert.ok(result.ok);
+    assert.equal(result.value.length, 5);
+    assert.ok(result.value.buffer.byteLength <= 16 * 1024, `buffer of ${result.value.buffer.byteLength} bytes`);
+  }
+  const grown = await readBounded(chunked([20_000, 20_000]).request, max);
+  assert.equal(grown.value.length, 40_000);
+});
+
+test("a large declared length with a short body does not make a buffer of the declared length (#154)", async () => {
+  const max = 8 * 1024 * 1024;
+  for (const declared of [String(max), String(max - 1), String(64 * 1024)]) {
+    // The Request constructor does not let a caller set Content-Length. Give the reader a request-like value.
+    const like = { headers: new Headers({ "Content-Length": declared }), body: chunked([5]).request.body };
+    const result = await readBounded(like, max);
+    assert.ok(result.ok, `Content-Length ${declared}`);
+    assert.equal(result.value.length, 5);
+    assert.ok(result.value.buffer.byteLength <= 16 * 1024, `buffer of ${result.value.buffer.byteLength} bytes`);
+  }
+  // A body of the declared length still reads in full: the buffer grows with the bytes.
+  const full = { headers: new Headers({ "Content-Length": "40000" }), body: chunked([20_000, 20_000]).request.body };
+  assert.equal((await readBounded(full, max)).value.length, 40_000);
+});
+
 test("a request without a body gives zero bytes", async () => {
   const result = await readBounded(new Request("http://localhost/x", { method: "POST" }), MAX_REQUEST_BYTES);
   assert.ok(result.ok);

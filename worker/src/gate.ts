@@ -17,6 +17,7 @@ import {
 } from "./token_rules.js";
 import type { TokenInfo, TokenTable } from "./token_table.js";
 import type { ConsoleSessions, SessionInfo } from "./console_sessions.js";
+import { LEAK_ACTOR, parseSeenReport } from "./token_leaks.js";
 
 /** The only roles that a channel-admin can issue (#214). */
 const CHANNEL_ADMIN_ISSUES: readonly Role[] = ["reader", "sender", "worker", "coordinator"];
@@ -207,6 +208,44 @@ export class Gate {
         ...(reason === undefined ? {} : { revoke_reason: reason }),
       };
     });
+  }
+
+  /**
+   * The leak check of the Worker found token texts in a request (#154). Each
+   * one whose hash matches a live token is revoked now, with the place in the
+   * reason of the audit entry. A text that is not a live token of this
+   * channel changes nothing and is not named. Call it inside one storage
+   * transaction (ChannelAdmin.seen), so that each revoke has its audit entry.
+   */
+  seen(report: unknown, now: number): DeskResult {
+    const parsed = parseSeenReport(report);
+    if (parsed === null) {
+      console.error("coor: the Worker sent a bad leak report");
+      return { response: errorResponse(500, "internal", "bad leak report"), closeTokens: [], closeAll: false };
+    }
+    const { channel, sender, parts } = parsed;
+    // The sender is named only if its token is live: a request cannot put a false name in the audit history.
+    // It is checked once, before any revoke, so a leak of its own token in one part keeps its name on each part.
+    const from = sender === null ? undefined : this.tokens.check(sender.id, sender.hash, now);
+    const by = from?.ok === true ? ` sent by ${from.value.agent}` : "";
+    const ids: string[] = [];
+    const lines: string[] = [];
+    for (const { place, found } of parts) {
+      for (const token of found) {
+        const live = this.tokens.check(token.id, token.hash, now);
+        if (!live.ok) continue;
+        ids.push(...(this.tokens.revoke({ token_id: token.id }, LEAK_ACTOR, now) ?? []));
+        const what = `token ${token.id} (${live.value.role})`;
+        const why = `token seen in ${place}${by}`;
+        lines.push(this.audit.record(LEAK_ACTOR, "token_revoke", what, why, now, { channel, token_ids: [token.id] }));
+      }
+    }
+    return {
+      response: Response.json({ revoked: ids }),
+      closeTokens: ids,
+      closeAll: false,
+      ...(lines.length === 0 ? {} : { auditLine: lines.join("\n") }),
+    };
   }
 
   /** Serve one token route. The Worker validated the input; the object checks its form again. */

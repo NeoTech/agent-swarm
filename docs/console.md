@@ -222,6 +222,30 @@ A console with a revoked session stops at its next request with
 check ended shows the actor `broker (GitHub permission check)` and the
 reason. The audit history has a `token_revoke` entry for each revoke.
 
+### A token in a request
+
+The broker revokes a live token that it finds in the body or the URL of a
+request (docs/protocol.md, section 13, "Leak check"). This applies to console
+sessions and agent tokens. The console then stops with:
+
+```text
+session ended: revoked by broker (leak check): token seen in the body of POST /messages sent by worker-one
+```
+
+The text after `token seen in` is the place: the part of the request, the
+method, the route and the sender. Read the same text in the `token_revoke`
+entry of `coor admin audit --op token_revoke`. Sign in again with
+`coor login --console`.
+
+The console itself never sends its token in a message, a URL or a log line:
+
+- `coor send` and the console refuse a message with a token form before it
+  goes to the broker.
+- The CLI refuses a URL with a token form (a lease key or a `--reason`) with
+  exit code 2. No request leaves the machine.
+- Each error text from the broker is scrubbed of the caller's token.
+- A search text with a token form is not saved in `console.toml`.
+
 The web console Basic logins are separate. They do not use these sessions.
 
 ## Web console view

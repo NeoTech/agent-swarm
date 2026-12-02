@@ -706,6 +706,32 @@ session, the message is `session ended: <reason>`. The broker closes each open
 stream of a revoked token with the WebSocket close code `4401`. A revoked
 token never becomes valid again.
 
+**Leak check** (#154). Before each route of a channel, the Worker looks for
+the broker token form (`coor1.<token id>.<secret>`) in the request body and
+in the URL path and query. It also looks in the JSON form of the body after a
+parse, and in the percent-decoded URL (decoded as `URLSearchParams` decodes
+it: a bad UTF-8 byte becomes U+FFFD and does not hide its neighbours). Before
+authentication it reads at most 16 KiB of the body. A longer backup restore
+body is checked after the channel object admitted the caller. It does not
+read the `Authorization` header or the `X-Coor-Refresh` header: these carry a
+token on purpose. The number of texts has no cap: fake token texts cannot
+hide a live one. For each text whose hash is a live token of the channel, the
+broker, in one storage transaction for each revoke and its audit entry:
+
+- revokes the token with the actor `broker (leak check)`,
+- writes a `token_revoke` audit entry with the reason
+  `token seen in <place>`, where `<place>` is
+  `the <URL|body> of <METHOD> /<route>`, followed by `sent by <agent>` when
+  the Bearer token of the request is live,
+- closes each stream of the token with the code `4401`.
+
+A console session that the check ends gets
+`session ended: revoked by broker (leak check): token seen in <place>`. A
+text of the token form that is not a live token of the channel changes
+nothing. The route then answers as before: a request with a token in its
+text gets `400`. The check runs only on channel routes (`/v1/channels/...`).
+It does not find a GitHub token: the broker cannot revoke one.
+
 **Limits for each token** (#19, item 4):
 
 | Limit | Default | Largest | Above it |

@@ -1,8 +1,48 @@
-// Durable Object alarm scheduling for retained messages, lease expiry, review reservations; Cloudflare alarms API.
+// Durable Object alarm scheduling and alarm work for retained messages, lease expiry, review reservations; Cloudflare alarms API.
+import type { ConsoleDesk } from "./console_desk.js";
 import type { LeaseDesk } from "./lease_desk.js";
-import type { MessageLog } from "./log.js";
+import type { LogStorage, MessageLog } from "./log.js";
 import type { WorkflowDesk } from "./workflow_desk.js";
-import { RETENTION_MS } from "./protocol.js";
+import { type Envelope, RETENTION_MS } from "./protocol.js";
+import { describe } from "./socket_output.js";
+import { queueTick } from "./workflow_service.js";
+
+/**
+ * The work of one alarm: retention, lease expiry and the queue tick. Each
+ * step runs also when an earlier one fails. Returns true if a step failed.
+ */
+export function runAlarmWork(
+  storage: LogStorage,
+  log: MessageLog,
+  desk: LeaseDesk,
+  workflow: WorkflowDesk,
+  consoleDesk: ConsoleDesk,
+  now: number,
+  publish: (message: Envelope) => void,
+): boolean {
+  let failed = false;
+  try {
+    consoleDesk.purge(now);
+    const deleted = log.purge(now);
+    if (deleted > 0) console.log(`coor: retention deleted ${deleted} messages`);
+  } catch (error) {
+    failed = true;
+    console.error("coor: retention failed:", describe(error));
+  }
+  try {
+    for (const message of desk.expire(now)) publish(message);
+  } catch (error) {
+    failed = true;
+    console.error("coor: the lease expiry failed:", describe(error));
+  }
+  try {
+    for (const message of queueTick(storage, log, workflow, now)) publish(message);
+  } catch {
+    failed = true;
+    console.error("coor: queue alarm failed");
+  }
+  return failed;
+}
 export async function scheduleChannelAlarm(
   storage: DurableObjectStorage,
   log: MessageLog,

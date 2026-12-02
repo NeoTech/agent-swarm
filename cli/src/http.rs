@@ -122,6 +122,17 @@ impl Client {
         }
     }
 
+    /// The URL of a channel route. A URL that holds a token is refused before
+    /// the request: a request line goes into the logs of each proxy and of the
+    /// broker host (NeoTech/agent-swarm#154).
+    /// The check reads the full URL, not only the tail: the endpoint and the
+    /// channel are in the request line too.
+    fn url(&self, tail: &str) -> Result<String, CoorError> {
+        let url = self.endpoint.http_url(&self.channel, tail);
+        crate::url_check::check_url_text(&url)?;
+        Ok(url)
+    }
+
     fn transport(&self, err: &ureq::Error) -> CoorError {
         CoorError::BrokerUnreachable(self.token.scrub(&err.to_string()))
     }
@@ -166,7 +177,7 @@ impl Client {
     pub fn post_json(&self, tail: &str, payload: &Value) -> Result<Value, CoorError> {
         let answer = self
             .agent
-            .post(self.endpoint.http_url(&self.channel, tail))
+            .post(self.url(tail)?)
             .header(PROTOCOL_HEADER, PROTOCOL_VERSION.to_string())
             .header("Authorization", self.token.authorization())
             .header("Content-Type", "application/json")
@@ -178,7 +189,7 @@ impl Client {
     pub fn put_json(&self, tail: &str, payload: &Value) -> Result<Value, CoorError> {
         self.finish(
             self.agent
-                .put(self.endpoint.http_url(&self.channel, tail))
+                .put(self.url(tail)?)
                 .header(PROTOCOL_HEADER, PROTOCOL_VERSION.to_string())
                 .header("Authorization", self.token.authorization())
                 .header("Content-Type", "application/json")
@@ -190,7 +201,7 @@ impl Client {
     pub fn get_json(&self, tail: &str) -> Result<Value, CoorError> {
         let answer = self
             .agent
-            .get(self.endpoint.http_url(&self.channel, tail))
+            .get(self.url(tail)?)
             .header(PROTOCOL_HEADER, PROTOCOL_VERSION.to_string())
             .header("Authorization", self.token.authorization())
             .call();
@@ -201,7 +212,7 @@ impl Client {
     pub fn delete_json(&self, tail: &str) -> Result<Value, CoorError> {
         let answer = self
             .agent
-            .delete(self.endpoint.http_url(&self.channel, tail))
+            .delete(self.url(tail)?)
             .header(PROTOCOL_HEADER, PROTOCOL_VERSION.to_string())
             .header("Authorization", self.token.authorization())
             .call();
@@ -284,6 +295,22 @@ pub fn refusal(status: u16, body: &str, token: &Token) -> CoorError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_url_with_a_token_is_refused_before_any_request() {
+        let coor = format!("coor1.{}.{}", "0123456789abcdef", "A".repeat(43));
+        // The full URL is checked: a token in the endpoint path is refused too.
+        let prefixed = Endpoint::parse(&format!("http://127.0.0.1:9/{coor}")).unwrap();
+        let channel = Channel::parse("NeoTech/Camcraft").unwrap();
+        let client = Client::new(&prefixed, &channel, &Token::new("t").unwrap());
+        assert_eq!(client.get_json("messages").unwrap_err().exit_code(), 2);
+        // The client refuses it: no request leaves the machine (port 9 has no broker).
+        let endpoint = Endpoint::parse("http://127.0.0.1:9").unwrap();
+        let channel = Channel::parse("NeoTech/Camcraft").unwrap();
+        let client = Client::new(&endpoint, &channel, &Token::new("t").unwrap());
+        let tail = format!("leases/issue%3A7?reason={coor}");
+        assert_eq!(client.delete_json(&tail).unwrap_err().exit_code(), 2);
+    }
 
     #[test]
     fn refusal_reads_the_protocol_error_form() {

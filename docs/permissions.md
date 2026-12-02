@@ -328,6 +328,7 @@ The broker writes one audit line to its log for each of these operations:
 | Merge hold set or cleared | `merge_hold` | `hold on` or `hold off`, then `as holder of coordinator:main` or `as <role>` |
 | Token issue | `token_issue` | `token <token id> (<role>) for <agent>` |
 | Token revoke (one token, or each token of an agent) | `token_revoke` | `token <token id>: <n> revoked`, or `each token of <agent>: <n> revoked` |
+| Token revoke by the leak check (#154) | `token_revoke`, `who` is `broker (leak check)`, `why` is `token seen in <place>` | `token <token id> (<role>)` |
 | GitHub login token issue | `token_login` | `token <token id> (<role>) for <agent>` |
 | Kill switch | `kill_switch` | `each token of the channel: <n> revoked` |
 | Role change | a `token_revoke` line and a `token_issue` line | (section 4) |
@@ -369,6 +370,15 @@ The broker replaces each text of the agent token form or the GitHub token
 form in `who`, `target` and `why` with `<token>` before it stores or writes
 the entry (`scrubTokens`, `worker/src/token_rules.ts`). The CLI also removes
 its own credential from each printed line.
+
+The broker revokes a live token of the channel that it finds in the body or
+the URL of a request (`docs/protocol.md`, section 13, "Leak check"). Any
+caller can cause this revoke, also one with no token, but only with the full
+text of a live token. A holder of that text can already use the token. The
+audit entry names the place and, when its Bearer token is live, the sender.
+`worker/test/token_leaks.test.mjs` checks the revoke, the place and that a
+console message leaves no token in a log, an answer, a stream or the audit
+history.
 
 Each channel reader can see the release notice in the channel message log.
 The notice gives the actor, the holder and the reason. An admin can also

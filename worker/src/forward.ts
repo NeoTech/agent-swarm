@@ -7,7 +7,7 @@ export const OBJECT_ORIGIN = "https://channel.internal";
 /** The header that carries the credential from the Worker to the object. A client cannot set it: the Worker makes a new request. */
 export const AUTH_HEADER = "x-coor-auth";
 
-/** The internal header for a credential. Only the hash of a token is in it. */
+/** The internal header for a credential. It has the hash of a token and, for a token, the seal key of a console session (#154); never the token. It is not logged. */
 export function authHeader(credential: Credential): Record<string, string> {
   return { [AUTH_HEADER]: JSON.stringify(credential) };
 }

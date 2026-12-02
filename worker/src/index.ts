@@ -19,6 +19,7 @@ import { loginRoute } from "./login_routes.js";
 import { parseNextBody } from "./next_rules.js";
 import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, errorResponse, refusalResponse } from "./protocol.js";
 import { type Credential, holdsToken } from "./token_rules.js";
+import { checkBodyLeaks, checkLeaks } from "./token_leaks.js";
 import { tokenRoutes } from "./token_routes.js";
 import { parseReplayQuery, parseSendBody } from "./validate.js";
 
@@ -174,6 +175,8 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     return errorResponse(400, "bad_channel", "the channel name holds a token");
   const resource = parts[2] ?? "";
   const stub = env.CHANNEL.get(env.CHANNEL.idFromName(channel.key));
+  // Before each route and its refusals: a live token in the body or the URL is revoked at once (#154).
+  await checkLeaks(request, url, stub, channel.key, resource);
   if (resource === "login" && parts.length === 3) return loginRoute(request, url, env, stub, channel.key);
   const loginConfig = resource === "login" && parts.length === 4 && parts[3] === "config";
   const basic =
@@ -207,7 +210,16 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if ((resource === "console" || resource === "inbox") && parts.length === 3)
     return consoleRoute(request, url, stub, credential, resource, env, ctx);
   if ((resource === "backup" || resource === "recovery") && parts.length === 4)
-    return operationsRoute(request, url, stub, channel.display, credential, env.COOR_ADMIN_SECRET, parts.slice(2));
+    return operationsRoute(
+      request,
+      url,
+      stub,
+      channel.display,
+      credential,
+      env.COOR_ADMIN_SECRET,
+      parts.slice(2),
+      (text) => checkBodyLeaks(request, stub, channel.key, resource, text),
+    );
   if (loginConfig) {
     if (request.method !== "PUT" && request.method !== "GET")
       return errorResponse(405, "method_not_allowed", "the login config route takes GET and PUT");

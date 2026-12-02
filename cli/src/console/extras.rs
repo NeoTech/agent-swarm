@@ -169,7 +169,13 @@ impl Model {
         Ok(())
     }
     pub fn save_filters(&self, home: &Path) -> Result<(), CoorError> {
-        let filters = serde_json::json!({"search":self.search,"agent":if self.filter_agent { self.agent_filter.as_str() } else { "" },"role":self.role,"services":self.show_services,"kind":self.kind});
+        // A search text with a token form is not kept on disk: the file is not private (#154).
+        let search = if crate::message::contains_token(&self.search) {
+            ""
+        } else {
+            self.search.as_str()
+        };
+        let filters = serde_json::json!({"search":search,"agent":if self.filter_agent { self.agent_filter.as_str() } else { "" },"role":self.role,"services":self.show_services,"kind":self.kind});
         let text = format!(
             "search = {}\nagent = {}\nrole = {}\nservices = {}\nkind = {}\n",
             filters["search"],

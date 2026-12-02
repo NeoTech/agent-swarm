@@ -219,13 +219,17 @@ async function filesOf(folder) {
 
 test("no token and no admin secret is in the storage of the object or in a log line", async () => {
   const persist = await mkdtemp(join(tmpdir(), "coor-token-test-"));
+  const secretsToo = [];
   try {
     const broker = await startTokenBroker({ persist });
     const base = channel("at-rest");
     const admin = await issueToken(broker.mf, broker.secret, "m5-coordinator", "admin", {}, { base });
     const worker = await issueToken(broker.mf, admin.token, "m5-worker-1", "worker", {}, { base });
     assert.equal((await send(broker.mf, { body: "stored" }, { token: worker.token, base })).status, 201);
-    assert.equal((await send(broker.mf, { body: `leak ${worker.token}` }, { token: worker.token, base })).status, 400);
+    // A pasted live token of a different agent is refused and revoked (#154); the worker token stays live.
+    const victim = await issueToken(broker.mf, admin.token, "m5-victim", "reader", {}, { base });
+    assert.equal((await send(broker.mf, { body: `leak ${victim.token}` }, { token: worker.token, base })).status, 400);
+    secretsToo.push(victim.token, victim.token.split(".")[2]);
     assert.equal((await send(broker.mf, { body: "x" }, { token: `${worker.token.slice(0, -1)}_`, base })).status, 401);
     assert.equal((await tokenCall(broker.mf, `${broker.secret}x`, { base, method: "GET" })).status, 401);
     await revoke(broker.mf, broker.secret, { token_id: worker.token_id }, { base });
@@ -246,7 +250,15 @@ test("no token and no admin secret is in the storage of the object or in a log l
       await broker.mf.dispose();
     }
 
-    const secrets = [broker.secret, admin.token, worker.token, admin.token.split(".")[2], worker.token.split(".")[2]];
+    const secrets = [
+      broker.secret,
+      admin.token,
+      worker.token,
+      admin.token.split(".")[2],
+      worker.token.split(".")[2],
+      ...secretsToo,
+    ];
+    assert.equal(secrets.length, 7);
     const files = await filesOf(persist);
     assert.ok(files.length > 0, "the object wrote its storage");
     const stored = Buffer.concat(files);
