@@ -34,7 +34,7 @@ role `ci-reporter` reports the post-merge result of a base branch
 | 11. List the review and merge queue (`coor queue ... list`) | yes | yes | yes | yes | yes | no |
 | 12. Enqueue, take, check, release or cancel its own queue entry | no | no | yes | yes | yes | no |
 | 13. Set or clear a manual merge hold | no | no | only the holder of `coordinator:main`, with a reason | yes, with a reason | yes, with a reason | no |
-| 14. Change queue limits or the priority of an entry | no | no | no | no | yes, with a reason | no |
+| 14. Change queue limits, the rule `require_clean_review` or the priority of an entry | no | no | no | no | yes, with a reason | no |
 | 15. Send a message that rings the console bell (`coor send --notify`) | no | no | yes | yes | yes | no |
 | 16. Report the post-merge result of a base (`coor queue merge main-result`) | no | no | no | no | yes | no |
 | 17. Clear the red-main hold of a base (`coor queue merge main-clear`) | no | no | no | no | yes, with a reason | no |
@@ -58,7 +58,13 @@ role `ci-reporter` reports the post-merge result of a base branch
   section 19).
 - Rows 11 to 14: the queue route (`docs/protocol.md`, section 20). A
   `channel-admin` cannot use it. Row 14 needs the full `admin` role,
-  because a priority override can lift a merge hold.
+  because a priority override can lift a merge hold, and the rule
+  `require_clean_review` decides if a merge entry needs a clean review.
+- Row 12 includes the optional `verdict` (`clean` or `changes`) of a
+  review release (NeoTech/agent-swarm#185). Only the agent that holds the
+  active review lease, with its `lease_id`, gives a verdict. A different
+  agent gets HTTP 409 with the code `not_holder`, and the broker records
+  nothing.
 - Row 15: the `notify` field of `docs/protocol.md`, section 23. A
   `console` login cannot set it: its text messages ring the bell without
   it. Each role that can send (row 2) can set `human: true`. That flag alone does not ring the bell
@@ -90,7 +96,7 @@ When the heartbeat stops, the lease expires and the next agent takes it.
 | Set or clear the manual merge hold (row 13) | yes, with a reason | yes, with a reason |
 | Send typed commands (`docs/protocol.md`, section 4) | yes | yes |
 | Release the lease of a different agent (row 6) | no | yes |
-| Change the queue limits or the `fix-hold` priority (row 14) | no | yes |
+| Change the queue limits, `require_clean_review` or the `fix-hold` priority (row 14) | no | yes |
 | Take the coordinator lease away | no | yes (forced release, row 6) |
 
 - The holder needs a token that can hold a lease. A `sender`, `reader` or
@@ -221,6 +227,7 @@ The table gives the test names in `worker/test/permissions.test.mjs`.
 | 9 | All roles and channel scope in `worker/test/presence.test.mjs` |
 | 10 | `worker/test/metrics.test.mjs` |
 | 11 to 14 | `worker/test/workflow_http.test.mjs` and `worker/test/workflow.test.mjs` |
+| 15 | `worker/test/notify.test.mjs` (each token role, over HTTP) and `worker/test/token_rules.test.mjs` (each role, also `console`) |
 | 16 and 17 | `worker/test/main_result.test.mjs` and `worker/test/main_result_http.test.mjs` |
 
 Other tests of the same rules:

@@ -1,20 +1,12 @@
-// The queue gauges of the broker metrics (docs/protocol.md, section 19; NeoTech/agent-swarm#99), with the red-main hold of NeoTech/agent-swarm#190; broker clock only.
-import { type MainResult, redHoldText } from "./main_result.js";
-import type { QueueEntry } from "./queue_invariants.js";
+// The queue gauges of the broker metrics (NeoTech/agent-swarm#86) from the queue state of worker/src/workflow_desk.ts, with the red-main hold of NeoTech/agent-swarm#190; broker clock only.
+import { redHoldText } from "./main_result.js";
+import type { Entry, State } from "./workflow_state.js";
 
-/** The queue state that the gauges read. */
-export interface GaugeState {
-  entries: (QueueEntry & { enqueued_at?: number })[];
-  rules: { review_limit: number };
-  manual: { hold: boolean; reason: string } | null;
-  main?: MainResult[];
-}
-
-/** Review slots, queue depth and age, and the effective merge hold: the manual hold first, then a red base. */
-export function queueGauges(state: GaugeState, now: number) {
+/** Review slots, queue depth and age, and the effective merge hold at `now`: the manual hold first, then a red base. */
+export function queueGauges(state: State, now: number) {
   const red = state.main?.find((r) => r.hold);
   const live = state.entries.filter((e) => e.state !== "active" || (e.expires_at ?? 0) > now);
-  const queues = (kind: QueueEntry["kind"]) => {
+  const queues = (kind: Entry["kind"]) => {
     const pending = live.filter((e) => e.kind === kind && e.state !== "active");
     const times = pending.map((e) => e.enqueued_at);
     return {

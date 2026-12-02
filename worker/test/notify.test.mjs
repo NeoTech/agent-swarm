@@ -37,7 +37,7 @@ async function broker(t) {
   const { mf, secret } = await startTokenBroker();
   t.after(() => mf.dispose());
   const tokens = {};
-  for (const role of ["reader", "sender", "worker", "coordinator"])
+  for (const role of ["reader", "sender", "worker", "coordinator", "admin", "channel-admin", "bridge"])
     tokens[role] = await issueToken(mf, secret, `agent-${role}`, role);
   const send = (role, body) =>
     mf.dispatchFetch(`${BASE}/messages`, {
@@ -98,6 +98,41 @@ test("worker and up can send notify; sender and reader get 403 and nothing is st
       ["agent-worker", true],
       ["agent-coordinator", true],
       ["agent-worker", null],
+    ],
+  );
+});
+
+test("over HTTP: admin sends notify; channel-admin and bridge get 403; a sender retry with the same nonce stays 403", async (t) => {
+  const { send, replay } = await broker(t);
+  const body = { to: "all", body: "Release v0.1.3 is out", notify: true };
+  for (const role of ["channel-admin", "bridge"]) {
+    const refused = await send(role, { ...body, nonce: `notify-${role}-1` });
+    assert.equal(refused.status, 403, role);
+    assert.equal((await refused.json()).error.code, "forbidden", role);
+  }
+  // A refused request stores nothing, so the same request again is refused
+  // again and stores nothing.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const refused = await send("sender", { ...body, nonce: "notify-retry-01" });
+    assert.equal(refused.status, 403, `sender attempt ${attempt}`);
+  }
+  assert.deepEqual(await replay(), []);
+  const sent = await send("admin", { ...body, nonce: "notify-admin-01" });
+  assert.equal(sent.status, 201);
+  assert.equal((await sent.json()).notify, true);
+  // Nonces are kept for each sender. The sender stores a plain message, then
+  // sends the same nonce with notify. The role check comes before the retry
+  // lookup, so the answer is 403 and not the stored message.
+  const plain = await send("sender", { to: "all", body: body.body, nonce: "notify-plain-01" });
+  assert.equal(plain.status, 201);
+  const again = await send("sender", { ...body, nonce: "notify-plain-01" });
+  assert.equal(again.status, 403);
+  assert.equal((await again.json()).error.code, "forbidden");
+  assert.deepEqual(
+    (await replay()).map((message) => [message.from, message.notify ?? null]),
+    [
+      ["agent-admin", true],
+      ["agent-sender", null],
     ],
   );
 });

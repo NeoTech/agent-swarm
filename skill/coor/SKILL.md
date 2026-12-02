@@ -273,7 +273,7 @@ from GitHub. A head in these commands must be the full 40 digit SHA.
 coor queue review enqueue --pr 4410 --head <full-sha> --base main --host <opaque-id>
 coor queue review next --pr 4410 --head <full-sha> --base main
 coor queue review check --pr 4410 --head <full-sha> --base main --lease-id <id>
-coor queue review release --pr 4410 --head <full-sha> --base main --lease-id <id>
+coor queue review release --pr 4410 --head <full-sha> --base main --lease-id <id> --verdict clean  # or changes
 coor queue merge enqueue --pr 4410 --head <reviewed-sha> --base main
 coor queue merge enqueue --pr 4411 --head <reviewed-sha> --base main --after 4410  # stacked PR
 coor queue merge next --base main
@@ -295,6 +295,14 @@ coor queue review list
 - Immediately before each merge, run the exact merge `check`. Check the
   GitHub head, reviews, checks and repository merge rules. Merge only the
   entry selected by `next`. Merges that need a human stay with the human.
+- After you post the review on GitHub, release the review lease with
+  `--verdict clean` or `--verdict changes`: the result that you posted.
+  Each merge entry then shows `review` for its exact head, or a
+  `review_warning` (`no_review`, `stale_review`, `changes_requested`). Do
+  not merge an entry with a warning before you check the GitHub reviews of
+  that head. When an admin turns on `require_clean_review`, the broker
+  refuses such an entry with `review_required` (409). Then stop: do not
+  merge, and release the merge lease.
 - A stacked PR waits for the PR below it: enqueue it with `--after <PR>`
   (repeatable or a comma list). `next` serves it after each `after` PR left
   the queue; `list` shows `waits_for`. A PR that is not in the queue does

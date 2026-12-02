@@ -3,6 +3,7 @@ import { type Result, refuse } from "./protocol.js";
 import { isBranch } from "./lease_rules.js";
 import { holdsToken, isReason } from "./token_rules.js";
 import { parseObject } from "./validate.js";
+import { VERDICTS, type Verdict } from "./review_record.js";
 
 export interface WorkflowInput {
   op:
@@ -39,15 +40,19 @@ export interface WorkflowInput {
   result?: "green" | "red";
   /** `main_clear` only: also forget the stored result of the base (#190). */
   reset?: boolean;
+  /** The result of the review: only on the release of a review lease (NeoTech/agent-swarm#185). */
+  verdict?: Verdict;
+  /** The channel rule that refuses a merge without a clean review of its head (#185). Only on `rules`. */
+  require_clean_review?: boolean;
 }
 const FIELDS: Record<WorkflowInput["op"], string[]> = {
   enqueue: ["pr", "head", "base", "host", "branch", "after"],
   next: ["pr", "head", "base"],
   check: ["pr", "head", "base", "lease_id"],
-  release: ["pr", "head", "base", "lease_id"],
+  release: ["pr", "head", "base", "lease_id", "verdict"],
   cancel: ["pr", "head", "base"],
   list: [],
-  rules: ["review_limit", "host_limit", "agent_limit", "reason"],
+  rules: ["review_limit", "host_limit", "agent_limit", "require_clean_review", "reason"],
   hold: ["hold", "reason"],
   priority: ["pr", "head", "base", "priority", "reason"],
   // The post-merge result of a base and its admin clear (NeoTech/agent-swarm#190).
@@ -95,7 +100,8 @@ export function parseWorkflow(text: string): Result<WorkflowInput> {
     if (key === "lease_id" && (typeof value !== "string" || !/^[A-Za-z0-9_-]{16}$/.test(value))) return bad();
     if (key.endsWith("_limit") && (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 32))
       return bad();
-    if (key === "hold" && typeof value !== "boolean") return bad();
+    if ((key === "hold" || key === "require_clean_review") && typeof value !== "boolean") return bad();
+    if (key === "verdict" && !VERDICTS.includes(value as Verdict)) return bad();
     if (key === "reason" && !isReason(value)) return bad();
     if (key === "priority" && value !== "normal" && value !== "fix-hold") return bad();
     if (key === "run" && (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)) return bad();
@@ -111,6 +117,7 @@ export function parseWorkflow(text: string): Result<WorkflowInput> {
     return bad();
   if (op === "enqueue" && v["kind"] === "review" && v["host"] === undefined) return bad();
   if (v["after"] !== undefined && v["kind"] !== "merge") return bad();
+  if (v["verdict"] !== undefined && v["kind"] !== "review") return bad();
   if ((op === "release" || op === "check") && v["lease_id"] === undefined) return bad();
   if (["hold", "rules", "priority"].includes(op) && v["reason"] === undefined) return bad();
   if (op === "hold" && v["hold"] === undefined) return bad();
