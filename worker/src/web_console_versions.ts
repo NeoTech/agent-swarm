@@ -16,9 +16,12 @@ function versionState(value) {
   return {label: old ? 'update: v' + value + ' → v' + latestRelease : 'v' + value,
     tone: old ? current[1] !== latest[1] || current[2] !== latest[2] ? 'version-red' : 'version-amber' : '', old};
 }
+// Issue #199: a current, dev or unknown version shows nothing; only an outdated client gets the update mark.
 function versionCell(agent) {
   const state = versionState(agent.client_version);
-  const cell = document.createElement('td'), chip = text('span', state.label);
+  const cell = document.createElement('td');
+  if (!state.old) return cell;
+  const chip = text('span', state.label);
   chip.className = 'chip ' + state.tone;
   if (state.old) chip.title = 'Run ' + String.fromCharCode(96) + 'coor self-update' + String.fromCharCode(96) + ' on that machine.';
   cell.append(chip); return cell;
