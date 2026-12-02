@@ -14,6 +14,8 @@ alone (Contributor Trust). The maintainer can change them.
 - `main_result` has `base`, `head`, `run` (the run number of the workflow)
   and `result` (`green` or `red`). `coor queue merge main-result` sends it.
   A workflow can also send it with `curl` (`docs/protocol.md`, section 20).
+  `main_clear` with `reset: true` (`--reset`) also forgets the stored result
+  of a base.
 - A red result sets a red-main hold on its base. The hold stops `next`,
   `check` and a repeated take of a merge entry of that base with 409
   `merge_hold`, as the manual hold does. An admin `fix-hold` override passes
@@ -40,8 +42,19 @@ alone (Contributor Trust). The maintainer can change them.
   duplicate event, Prime Directive).
 - **Only an admin issues a `ci-reporter` token.** The allowlist of a
   `channel-admin` does not have the role. A leaked token can hold merges, so
-  its issue stays with the admin. A `ci-reporter` cannot clear a hold, so a
-  leaked token cannot lift a red main.
+  its issue stays with the admin.
+- **A leaked token can also lift a red main.** A green result of a newer
+  run lifts the hold, as the recommendation says, and the broker cannot
+  check the run on GitHub. A false green with a high run number also makes
+  the broker refuse each real run as `stale_result`. The repair is an admin
+  `main_clear` with `reset: true`: it forgets the stored result, so the
+  next real run counts. Revoke the token first. The reset also repairs a
+  workflow that starts its run numbers again and frees a slot of the 16
+  bases. A cap on the jump of the run number was dropped: a long pause of
+  the workflow would trip it, and the reset is enough.
+- **A late report does not fail the workflow step.** The example step of
+  `docs/protocol.md` accepts 409 `stale_result`. Each other error fails
+  the step.
 - **The list answer keeps `hold`** as the manual hold. An older `coor queue`
   and console read it as before. The new field `main` has the result of each
   base. The gauge `hold` shows the red-main hold with `source: "main_red"`

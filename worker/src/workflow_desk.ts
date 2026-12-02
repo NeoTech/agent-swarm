@@ -8,7 +8,7 @@ import type { Caller } from "./token_rules.js";
 import { isReason, permits } from "./token_rules.js";
 import { BROKER_AGENT, type Envelope } from "./protocol.js";
 import type { WorkflowInput } from "./workflow_rules.js";
-import { type MainOutcome, type MainResult, clearMain, redHold, redHoldText, reportMain } from "./main_result.js";
+import { type MainOutcome, type MainResult, holdText, mainCommand, redHold } from "./main_result.js";
 import { queueGauges } from "./queue_gauges.js";
 import { type Blocks, clearLeft, dependencyRefusal, noteLeft, waitsFor, withWaits } from "./queue_order.js";
 import {
@@ -211,22 +211,8 @@ export class WorkflowDesk {
         // The post-merge result of each base (#190). `hold` stays the manual hold, as an old client reads it.
         main: s.main ?? [],
       });
-    if (i.op === "main_result" || i.op === "main_clear") {
-      // Only the narrow ci-reporter role or an admin reports; only an admin clears (#190). The route checks it too.
-      if (c.role !== "admin" && (i.op === "main_clear" || c.role !== "ci-reporter"))
-        return fail(
-          "forbidden",
-          `the role "${c.role}" cannot ${i.op === "main_clear" ? "clear" : "report"} a result`,
-          403,
-        );
-      const results = (s.main ??= []);
-      const { base = "", head = "", run = 0, result = "red" } = i;
-      const outcome =
-        i.op === "main_clear"
-          ? clearMain(results, base, c.actor, now)
-          : reportMain(results, { base, result, head, run }, c.actor, now);
-      return this.mainChanged(outcome, c, now, event, i.reason);
-    }
+    if (i.op === "main_result" || i.op === "main_clear")
+      return this.mainChanged(mainCommand((s.main ??= []), i, c, now), c, now, event, i.reason);
     if (i.op === "rules" || i.op === "priority") {
       // A channel-admin manages tokens only (docs/permissions.md). It must not lift a merge hold.
       if (c.role !== "admin") return fail("forbidden", "only an admin can change rules or priority", 403);
@@ -372,8 +358,7 @@ export class WorkflowDesk {
     return e.override === "fix-hold" || (!s.manual?.hold && redHold(s.main, e.base) === undefined);
   }
   private holdRefusal(s: State, base: string): Omit<DeskAnswer, "messages"> {
-    const red = redHold(s.main, base);
-    return fail("merge_hold", s.manual?.hold || red === undefined ? "the channel has a merge hold" : redHoldText(red));
+    return fail("merge_hold", holdText(s.manual?.hold === true, s.main, base));
   }
   private mainChanged(o: MainOutcome, c: Caller, now: number, event: Event, reason?: string) {
     if (o.changed === undefined) return { status: o.status, body: o.body };

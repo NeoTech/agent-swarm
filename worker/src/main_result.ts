@@ -1,4 +1,6 @@
 // The post-merge result of a base branch and the red-main merge hold (NeoTech/agent-swarm#190); broker clock and the queue state of worker/src/workflow_desk.ts.
+import type { Role } from "./token_rules.js";
+import type { WorkflowInput } from "./workflow_rules.js";
 
 /** The last post-merge result that the broker knows for one base branch. */
 export interface MainResult {
@@ -78,11 +80,45 @@ export function reportMain(results: MainResult[], input: MainReport, actor: stri
   return { status: 200, body: record, changed: { event: "main_result", record, ...(audit ? { audit } : {}) } };
 }
 
-/** Lift the red hold of `base` (an admin only; the desk checks the role). A base without a hold answers `{ base, hold: false }`. */
-export function clearMain(results: MainResult[], base: string, actor: string, now: number): MainOutcome {
-  const old = redHold(results, base);
-  if (old === undefined) return { status: 200, body: { base, hold: false } };
+/**
+ * Lift the red hold of `base` (an admin only; the desk checks the role). With `reset`, also forget the stored result:
+ * the next report of any run number is accepted. It repairs a base after the workflow starts its run numbers again,
+ * or after a false run number, and frees a slot of MAX_MAIN_BASES. A base with nothing to change answers
+ * `{ base, hold: false }` and changes nothing.
+ */
+export function clearMain(results: MainResult[], base: string, actor: string, now: number, reset = false): MainOutcome {
+  const index = results.findIndex((r) => r.base === base);
+  const old = results[index];
+  if (old === undefined || (!old.hold && !reset)) return { status: 200, body: { base, hold: false } };
   const record: MainResult = { ...old, hold: false, at: now, by: actor };
-  results[results.indexOf(old)] = record;
-  return { status: 200, body: record, changed: { event: "main_clear", record, audit: auditText(record) } };
+  if (reset) results.splice(index, 1);
+  else results[index] = record;
+  const audit = reset ? `main result reset for ${base}: ${auditText(record)}` : auditText(record);
+  const body = reset ? { base, hold: false, reset: true } : record;
+  return { status: 200, body, changed: { event: "main_clear", record: { ...record, ...body }, audit } };
+}
+
+/** The text of a 409 `merge_hold` for `base`: the manual hold first, as the gauge orders them. */
+export function holdText(manual: boolean, results: readonly MainResult[] | undefined, base: string): string {
+  const red = redHold(results, base);
+  return manual || red === undefined ? "the channel has a merge hold" : redHoldText(red);
+}
+
+/**
+ * Run `main_result` or `main_clear` on the stored results. Only the narrow role `ci-reporter` or an admin reports;
+ * only an admin clears. The route checks the role first; this check stays so that no other path skips it.
+ */
+export function mainCommand(
+  results: MainResult[],
+  i: WorkflowInput,
+  c: { role: Role; actor: string },
+  now: number,
+): MainOutcome {
+  const clear = i.op === "main_clear";
+  if (c.role !== "admin" && (clear || c.role !== "ci-reporter"))
+    return refusal(403, "forbidden", `the role "${c.role}" cannot ${clear ? "clear" : "report"} a post-merge result`);
+  const { base = "", head = "", run = 0, result = "red" } = i;
+  return clear
+    ? clearMain(results, base, c.actor, now, i.reset === true)
+    : reportMain(results, { base, result, head, run }, c.actor, now);
 }

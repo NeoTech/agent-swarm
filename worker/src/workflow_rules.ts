@@ -37,6 +37,8 @@ export interface WorkflowInput {
   run?: number;
   /** The post-merge result of `head` on `base`. Only on `main_result`. */
   result?: "green" | "red";
+  /** `main_clear` only: also forget the stored result of the base (#190). */
+  reset?: boolean;
 }
 const FIELDS: Record<WorkflowInput["op"], string[]> = {
   enqueue: ["pr", "head", "base", "host", "branch", "after"],
@@ -50,7 +52,7 @@ const FIELDS: Record<WorkflowInput["op"], string[]> = {
   priority: ["pr", "head", "base", "priority", "reason"],
   // The post-merge result of a base and its admin clear (NeoTech/agent-swarm#190).
   main_result: ["base", "head", "run", "result"],
-  main_clear: ["base", "reason"],
+  main_clear: ["base", "reason", "reset"],
 };
 /** The fields that each operation needs. */
 const NEEDED: Partial<Record<WorkflowInput["op"], string[]>> = {
@@ -98,6 +100,7 @@ export function parseWorkflow(text: string): Result<WorkflowInput> {
     if (key === "priority" && value !== "normal" && value !== "fix-hold") return bad();
     if (key === "run" && (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)) return bad();
     if (key === "result" && value !== "green" && value !== "red") return bad();
+    if (key === "reset" && typeof value !== "boolean") return bad();
   }
   if ((NEEDED[op as WorkflowInput["op"]] ?? []).some((k) => v[k] === undefined)) return bad();
   if ((op === "main_result" || op === "main_clear") && v["kind"] !== "merge") return bad();

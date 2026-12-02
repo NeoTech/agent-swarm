@@ -170,9 +170,16 @@ the role `ci-reporter`. The wire rules are in `docs/protocol.md`, section
 - Only an admin issues a `ci-reporter` token. A `channel-admin` gets HTTP
   403, `forbidden`.
 - A `ci-reporter` token has no send rate, no stream and no lease (each
-  limit is 0 by default). If the token leaks, the holder can hold merges.
-  It cannot read the channel, send, take a lease or lift a hold. Revoke the
-  token (row 7) and clear the hold (row 17).
+  limit is 0 by default). It cannot read the channel, send, take a lease or
+  use `main_clear`.
+- If the token leaks, its holder can hold the merges of a base with a false
+  red result. It can also send a false green result with a high run
+  number: that lifts a red hold, and the broker then refuses each real run
+  as `stale_result`. Revoke the token (row 7), then clear with reset
+  (`coor queue merge main-clear --base <b> --reason <text> --reset`, row
+  17). The reset forgets the stored run, so the next real run counts. Use
+  it also when the workflow starts its run numbers again (a new workflow
+  file), and to free a slot of the 16 bases.
 - Each change of the hold has an audit line `merge_hold` and an event
   (`main_result` or `main_clear`) in the channel log.
 - Tests: `worker/test/main_result.test.mjs` (hold, order, retry, clear,

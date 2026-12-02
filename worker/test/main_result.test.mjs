@@ -132,6 +132,32 @@ test("a repeated report changes nothing and writes no second event; a retry afte
   assert.equal(f.desk.gauges(T0).hold.source, "main_red");
 });
 
+test("a false or restarted run number cannot lock a base: an admin reset forgets the stored result", () => {
+  const f = fixture();
+  f.enqueue(10);
+  // A leaked token, or a workflow that starts its run numbers again, stores a run far ahead of the real runs.
+  assert.equal(f.report("green", Number.MAX_SAFE_INTEGER, FIX_HEAD).status, 200);
+  assert.equal(f.report("red", 7).body.error.code, "stale_result", "the real red run is refused");
+  const clear = { op: "main_clear", kind: "merge", base: "main", reason: "run numbers restarted" };
+  assert.deepEqual(f.run(clear, "boss", "admin").body, { base: "main", hold: false }, "a plain clear changes nothing");
+  assert.equal(f.run({ ...clear, reset: true }, "ci-main", "ci-reporter").status, 403, "only an admin resets");
+  const reset = f.run({ ...clear, reset: true }, "boss", "admin");
+  assert.deepEqual([reset.status, reset.body], [200, { base: "main", hold: false, reset: true }]);
+  assert.deepEqual(f.run({ op: "list", kind: "merge" }, "r", "reader").body.main, [], "the record is gone");
+  assert.equal(f.events("main_clear").at(-1).reset, true);
+  assert.ok(f.auditLines().some((line) => /main result reset for main/.test(line.target)));
+  assert.equal(f.report("red", 7).status, 200, "the next real run is taken");
+  assert.equal(f.next().body.error.code, "merge_hold");
+});
+
+test("an admin reset frees a slot of the base limit", () => {
+  const f = fixture();
+  for (let n = 0; n < MAX_MAIN_BASES; n++) f.report("green", 1, RED_HEAD, `b${n}`);
+  assert.equal(f.report("red", 1, RED_HEAD, "main").status, 413);
+  f.run({ op: "main_clear", kind: "merge", base: "b0", reason: "old branch", reset: true }, "boss", "admin");
+  assert.equal(f.report("red", 1, RED_HEAD, "main").status, 200);
+});
+
 test("only an admin clears the red hold; a coordinator or the holder of a manual hold cannot", () => {
   const f = fixture();
   f.report("red", 5);
@@ -201,9 +227,14 @@ test("the parser takes only a well-formed result report and admin clear", () => 
     { op: "main_clear", kind: "merge", base: "main" },
     { op: "main_clear", kind: "merge", reason: "ok" },
     { op: "main_clear", kind: "merge", base: "main", reason: "ok", hold: false },
+    { op: "main_clear", kind: "merge", base: "main", reason: "ok", reset: "yes" },
+    { ...good, reset: true },
   ])
     assert.ok(!parseWorkflow(JSON.stringify(bad)).ok, JSON.stringify(bad));
   assert.ok(parseWorkflow(JSON.stringify({ op: "main_clear", kind: "merge", base: "main", reason: "ok" })).ok);
+  assert.ok(
+    parseWorkflow(JSON.stringify({ op: "main_clear", kind: "merge", base: "main", reason: "ok", reset: true })).ok,
+  );
 });
 
 test("a backup keeps the red hold; an old backup without it still restores; a red hold makes a target not empty", () => {

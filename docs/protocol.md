@@ -1078,7 +1078,7 @@ Each command has `kind` (`review` or `merge`) and `op`:
 | `hold` | `hold` (boolean), `reason` | holder of `coordinator:main`, coordinator or admin |
 | `priority` | `pr`, `head`, `base`, `priority`, `reason` | admin |
 | `main_result` | `base`, `head`, `run`, `result` (kind `merge`) | `ci-reporter` or admin |
-| `main_clear` | `base`, `reason` (kind `merge`) | admin |
+| `main_clear` | `base`, `reason`, optional `reset` (kind `merge`) | admin |
 
 The head is a full lowercase 40 digit SHA. A host is an opaque ID of 1 to
 64 ASCII letters, digits, `_` or `-`. Use the same ID for each agent on one
@@ -1158,6 +1158,11 @@ bases (else 413 `queue_full`). The answer is the stored result: `base`,
   `main_clear` (`base`, `reason`; `coor queue merge main-clear`). The
   manual `hold: false` does not lift it. A clear of a base without a hold
   answers `{"base": "<base>", "hold": false}` and changes nothing.
+- `main_clear` with `reset: true` (`--reset`) also forgets the stored
+  result of the base and answers `{"base": "<base>", "hold": false,
+  "reset": true}`. The next report of any run number counts. Use it when
+  the workflow starts its run numbers again, after a false run number (a
+  leaked token), and to free a slot of the 16 bases.
 - A run older than the stored run, or the stored run at a different head,
   gets 409 `stale_result` and changes nothing. Thus a late green does not
   clear a newer red. A re-run of the stored run at the same head can change
@@ -1173,13 +1178,16 @@ bases (else 413 `queue_full`). The answer is the stored result: `base`,
 
 A workflow step that reports the result (the token is a repository secret,
 `COOR_CI_TOKEN`; the run number is the run number of the post-merge
-workflow):
+workflow). A 409 `stale_result` means that a newer run already reported:
+the step does not fail for it. Each other error fails the step, so a lost
+report is visible:
 
 ```sh
-curl --fail-with-body -sS -X POST \
+code=$(curl -sS -o coor-answer.json -w '%{http_code}' -X POST \
   -H "Authorization: Bearer $COOR_CI_TOKEN" -H "Content-Type: application/json" \
   -d "{\"op\":\"main_result\",\"kind\":\"merge\",\"base\":\"main\",\"head\":\"$GITHUB_SHA\",\"run\":$GITHUB_RUN_NUMBER,\"result\":\"$RESULT\"}" \
-  "$COOR_URL/v1/channels/<owner>/<repo>/queue"
+  "$COOR_URL/v1/channels/<owner>/<repo>/queue")
+[ "$code" = 200 ] || { [ "$code" = 409 ] && grep -q stale_result coor-answer.json; }
 ```
 
 `enqueue` returns HTTP 201 for a new entry and 200 for its repeat.

@@ -4,7 +4,7 @@ use crate::error::CoorError;
 use crate::{credentials, http, settings};
 use serde_json::{json, Map, Value};
 
-const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n       coor queue merge main-result --base <branch> --head <SHA> --run <N> --result <green|red> [settings]\n       coor queue merge main-clear --base <branch> --reason <text> [settings]\n       coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --branch <name>         head branch of the PR (enqueue only, optional): links\n                          the entry to the issue lease of that branch\n  --after <PR[,PR]>       merge enqueue only, optional, repeatable: serve this\n                          entry only after each named PR left the merge queue;\n                          a PR that is not in the queue does not block\n  --lease-id <ID>         generation from next (check and release)\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n  main-result             the post-merge result of --head on --base (role\n                          ci-reporter or admin); --run is the run number. A red\n                          result holds the merges of the base until a later\n                          green run or an admin main-clear\n  main-clear              lift the red hold of --base (admin)\n\nCheck the lease immediately before posting a review or merging. Exit 4 means\nyou do not hold the exact PR, head and generation. Check GitHub reviews, head\nand checks before each merge. A queue entry gives no approval.\n";
+const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n       coor queue merge main-result --base <branch> --head <SHA> --run <N> --result <green|red> [settings]\n       coor queue merge main-clear --base <branch> --reason <text> [--reset] [settings]\n       coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --branch <name>         head branch of the PR (enqueue only, optional): links\n                          the entry to the issue lease of that branch\n  --after <PR[,PR]>       merge enqueue only, optional, repeatable: serve this\n                          entry only after each named PR left the merge queue;\n                          a PR that is not in the queue does not block\n  --lease-id <ID>         generation from next (check and release)\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n  main-result             the post-merge result of --head on --base (role\n                          ci-reporter or admin); --run is the run number. A red\n                          result holds the merges of the base until a later\n                          green run or an admin main-clear\n  main-clear              lift the red hold of --base (admin); --reset also\n                          forgets the stored run, so any run number counts again\n\nCheck the lease immediately before posting a review or merging. Exit 4 means\nyou do not hold the exact PR, head and generation. Check GitHub reviews, head\nand checks before each merge. A queue entry gives no approval.\n";
 
 fn number(text: &str, cap: u64) -> Result<Value, CoorError> {
     text.parse::<u64>()
@@ -50,6 +50,12 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
                     help = true;
                 }
                 "after" => after(&mut body, &words.value(&name, inline)?)?,
+                "reset" => {
+                    no_value(&name, &inline)?;
+                    if body.insert("reset".into(), json!(true)).is_some() {
+                        return Err(CoorError::Usage("repeated queue option".into()));
+                    }
+                }
                 "pr" | "head" | "base" | "branch" | "host" | "lease-id" | "hold" | "reason"
                 | "priority" | "review-limit" | "host-limit" | "agent-limit" | "run" | "result" => {
                     let value = words.value(&name, inline)?;
@@ -111,7 +117,7 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
         "hold" => &["hold", "reason"],
         "priority" => &["pr", "head", "base", "priority", "reason"],
         "main_result" => &["base", "head", "run", "result"],
-        "main_clear" => &["base", "reason"],
+        "main_clear" => &["base", "reason", "reset"],
         _ => return Err(CoorError::Usage("unknown queue operation".into())),
     };
     if body.keys().any(|k| !allowed.contains(&k.as_str())) {
@@ -420,6 +426,11 @@ mod tests {
         );
         let clear = ["merge", "main-clear", "--base", "main", "--reason", "flaky"];
         assert_eq!(parse(&args(&clear)).unwrap().1["op"], "main_clear");
+        assert!(parse(&args(&clear)).unwrap().1.get("reset").is_none());
+        let mut reset = clear.to_vec();
+        reset.push("--reset");
+        assert_eq!(parse(&args(&reset)).unwrap().1["reset"], true);
+        assert!(parse(&args(&[&report[..], &["--reset"]].concat())).is_err());
         let mut review = report.to_vec();
         review[0] = "review";
         let bad: [&[&str]; 7] = [
