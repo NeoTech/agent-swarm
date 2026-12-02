@@ -25,6 +25,18 @@ project. The broker did not know it.
   only its queue. A PR that merged, was cancelled or was never queued does
   not block. So no entry waits forever. A dependency that enters the queue
   later blocks the entry again until it leaves the queue.
+- **A hold does not lock a fix** (review of PR #210). While the merge hold
+  is on, a dependency that the hold stops (no `fix-hold`) does not block a
+  `fix-hold` entry. Else the fix waits forever behind an entry that cannot
+  merge during the hold. A `fix-hold` dependency still blocks. Without a
+  hold the order does not change.
+- **A dependency that left unmerged is reported.** A `cancel` or an expiry
+  of a dependency adds its PR to `left_unmerged` on the waiting entries. It
+  is in the `next` answer and the event body. The agent confirms on GitHub
+  that each `after` PR merged before it merges the child. A `release` adds
+  no note.
+- **A waiting entry does not expire.** A dependency on a different base
+  blocks the child until it leaves its own queue.
 - **`waits_for` is visible.** The `list` answer and the console queue data
   add `waits_for` (the PRs of `after` that are still queued) to each entry
   that has `after`. The terminal console shows `waits for #N`. The broker

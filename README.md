@@ -279,6 +279,7 @@ coor queue review next                        # exit 0 = you hold the slot; exit
 coor queue review check --pr 4410 --head <SHA> --base main --lease-id <ID>
 coor queue review release --pr 4410 --head <SHA> --base main --lease-id <ID>
 coor queue merge enqueue --pr 4410 --head <SHA> --base main
+coor queue merge enqueue --pr 4411 --head <SHA> --base main --after 4410   # stacked on 4410
 coor queue merge next                         # takes merge:main for the first entry
 coor queue merge check --pr 4410 --head <SHA> --base main --lease-id <ID>
 coor queue merge release --pr 4410 --head <SHA> --base main --lease-id <ID>
@@ -294,6 +295,12 @@ coor queue merge audit --since 24h             # report merges with no merge lea
   one agent holds `merge:<base>`. A merge lease has a hard limit of 10
   minutes. A review lease expires 15 minutes after the last heartbeat and has a
   hard limit of 90 minutes.
+- A stacked PR is enqueued with `--after <PR>` (repeatable or a comma list).
+  `next` skips it while a PR of `after` is still in the merge queue, and
+  serves the next entry. A PR that is not in the queue does not block.
+  `list` shows `waits_for`. A cancelled or expired dependency shows in
+  `left_unmerged`: confirm on GitHub that each `after` PR merged before the
+  merge. A self-dependency or a cycle is refused (400).
 - Limits: the defaults are two reviews for each channel and one for each
   host. An admin changes them with `coor queue review rules --review-limit N
 --host-limit N --agent-limit N --reason <text>`. The queue holds at most 10

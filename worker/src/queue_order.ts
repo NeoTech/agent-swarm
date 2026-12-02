@@ -5,7 +5,12 @@ export interface OrderEntry {
   kind: "review" | "merge";
   pr: number;
   after?: number[];
+  /** The PRs of `after` that left the queue with no release: cancelled or expired, so probably not merged. */
+  left_unmerged?: number[];
 }
+
+/** Which queued dependency entries block a given entry. The default: each one. */
+export type Blocks = (dependency: OrderEntry) => boolean;
 
 /**
  * The PRs of `after` that still have a merge entry in the queue (waiting or
@@ -13,11 +18,22 @@ export interface OrderEntry {
  * satisfied: it merged and released its lease, it was cancelled, or it was
  * never queued. So an entry is never blocked by a PR that the broker cannot see.
  */
-export function waitsFor(entries: readonly OrderEntry[], entry: OrderEntry): number[] {
+export function waitsFor(entries: readonly OrderEntry[], entry: OrderEntry, blocks: Blocks = () => true): number[] {
   if (entry.kind !== "merge" || entry.after === undefined) return [];
   return entry.after.filter((pr) =>
-    entries.some((other) => other !== entry && other.kind === "merge" && other.pr === pr),
+    entries.some((other) => other !== entry && other.kind === "merge" && other.pr === pr && blocks(other)),
   );
+}
+
+/**
+ * Note on each merge entry that waits for `pr` that this dependency left the
+ * queue with no release (cancel or expiry). The child then reports
+ * `left_unmerged`, and its agent checks GitHub before it merges.
+ */
+export function noteLeft(entries: readonly OrderEntry[], pr: number): void {
+  for (const entry of entries)
+    if (entry.kind === "merge" && entry.after?.includes(pr) === true && entry.left_unmerged?.includes(pr) !== true)
+      entry.left_unmerged = [...(entry.left_unmerged ?? []), pr];
 }
 
 /**
@@ -42,8 +58,11 @@ export function dependencyRefusal(entries: readonly OrderEntry[], pr: number, af
 }
 
 /** The entries with `waits_for` added to each merge entry that has `after`. An entry without `after` is unchanged. */
-export function withWaits<T extends OrderEntry>(entries: readonly T[]): (T & { waits_for?: number[] })[] {
+export function withWaits<T extends OrderEntry>(
+  entries: readonly T[],
+  blocks: (entry: T) => Blocks = () => () => true,
+): (T & { waits_for?: number[] })[] {
   return entries.map((entry) =>
-    entry.after === undefined ? entry : { ...entry, waits_for: waitsFor(entries, entry) },
+    entry.after === undefined ? entry : { ...entry, waits_for: waitsFor(entries, entry, blocks(entry)) },
   );
 }

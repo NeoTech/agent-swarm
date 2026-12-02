@@ -8,7 +8,7 @@ import type { Caller } from "./token_rules.js";
 import { isReason, permits } from "./token_rules.js";
 import { BROKER_AGENT, type Envelope } from "./protocol.js";
 import type { WorkflowInput } from "./workflow_rules.js";
-import { dependencyRefusal, waitsFor, withWaits } from "./queue_order.js";
+import { type Blocks, dependencyRefusal, noteLeft, waitsFor, withWaits } from "./queue_order.js";
 
 interface Entry {
   id: number;
@@ -21,6 +21,8 @@ interface Entry {
   branch?: string;
   /** The PRs that must leave the merge queue first (NeoTech/agent-swarm#186). Absent on an entry without a dependency. */
   after?: number[];
+  /** The PRs of `after` that were cancelled or expired in the queue: probably not merged (#186). */
+  left_unmerged?: number[];
   host: string;
   agent: string;
   state: "waiting" | "reserved" | "active";
@@ -78,7 +80,7 @@ export class WorkflowDesk {
   }
   snapshot(): unknown {
     const state = this.read();
-    return { ...state, entries: withWaits(state.entries) };
+    return { ...state, entries: withWaits(state.entries, (e) => this.blocks(state, e)) };
   }
   gauges(now: number) {
     const state = this.read();
@@ -140,6 +142,7 @@ export class WorkflowDesk {
                 base: e?.base,
                 branch: e?.branch,
                 after: e?.after,
+                left_unmerged: e?.left_unmerged,
                 lease_id: e?.lease_id,
                 actor: caller.actor,
                 reason,
@@ -163,6 +166,7 @@ export class WorkflowDesk {
   private refresh(s: State, now: number, event: Event): void {
     s.entries = s.entries.filter((e) => {
       if ((e.expires_at ?? Infinity) <= now) {
+        if (e.kind === "merge") noteLeft(s.entries, e.pr);
         event("queue_expired", e);
         return false;
       }
@@ -209,7 +213,7 @@ export class WorkflowDesk {
       return ok({
         // Kept from decision 94: the broker does only agent-mode checks (decision 96).
         mode: "agent",
-        entries: withWaits(s.entries),
+        entries: withWaits(s.entries, (e) => this.blocks(s, e)),
         rules: s.rules,
         hold: s.manual ?? { hold: false },
       });
@@ -286,6 +290,7 @@ export class WorkflowDesk {
       if (!mine) return fail("not_holder", "you have no queue entry for this PR and head");
       if (mine.state === "active") return fail("not_holder", "an active lease needs its lease_id for release");
       s.entries = s.entries.filter((e) => e !== mine);
+      if (mine.kind === "merge") noteLeft(s.entries, mine.pr);
       event("queue_cancelled", mine);
       return ok(mine);
     }
@@ -333,7 +338,7 @@ export class WorkflowDesk {
         return fail("lease_held", "the merge lease of this base is held");
       const allowed = s.entries.filter((e) => e.kind === "merge" && e.base === base && this.allowed(s, e));
       // An entry whose dependency is still queued is skipped; the next eligible entry is served (#186).
-      e = allowed.find((e) => waitsFor(s.entries, e).length === 0);
+      e = allowed.find((e) => waitsFor(s.entries, e, this.blocks(s, e)).length === 0);
       if (!e && allowed.length > 0)
         return fail("queue_wait", "each merge entry of this base waits for a dependency in the queue");
       if (!e && s.entries.some((entry) => entry.kind === "merge" && entry.base === base))
@@ -356,6 +361,16 @@ export class WorkflowDesk {
   }
   private allowed(s: State, e: Entry): boolean {
     return !s.manual?.hold || e.override === "fix-hold";
+  }
+  /**
+   * The dependencies that block an entry. While the hold is on, a dependency
+   * that the hold itself stops does not block a `fix-hold` entry: else the
+   * fix could never merge (#186, review of PR 210). Otherwise each queued
+   * dependency blocks.
+   */
+  private blocks(s: State, e: Entry): Blocks {
+    if (!s.manual?.hold || e.override !== "fix-hold") return () => true;
+    return (dependency) => this.allowed(s, dependency as Entry);
   }
   heartbeat(agent: string, now: number): void {
     this.storage.transactionSync(() => {

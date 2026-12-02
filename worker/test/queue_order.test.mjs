@@ -16,7 +16,7 @@ const caller = (agent, role = "worker") => ({ agent, role, actor: agent, limits:
 function fixture() {
   const store = storage();
   const desk = new WorkflowDesk(store, new MessageLog(store));
-  const run = (input, agent = "agent-a") => desk.run(CHANNEL, input, caller(agent), T0);
+  const run = (input, agent = "agent-a", role = "worker") => desk.run(CHANNEL, input, caller(agent, role), T0);
   const enqueue = (pr, extra = {}, agent = "agent-a") =>
     run({ op: "enqueue", kind: "merge", pr, head: HEAD, base: "main", ...extra }, agent);
   const next = (agent = "agent-a", extra = {}) => run({ op: "next", kind: "merge", base: "main", ...extra }, agent);
@@ -123,6 +123,76 @@ test("an entry stored before #186 has no after and is served in its old place", 
   assert.deepEqual(listed[1].waits_for, [7]);
   assert.deepEqual(desk.snapshot().entries[1].waits_for, [7], "the console data has waits_for too");
   assert.equal(good(run({ op: "next", kind: "merge", base: "main" })).pr, 7);
+});
+
+/** Give PR `pr` the admin priority fix-hold, and set or clear the channel hold, as an admin. */
+function admin(f, pr, hold) {
+  if (pr !== null)
+    good(
+      f.run(
+        {
+          op: "priority",
+          kind: "merge",
+          pr,
+          head: HEAD,
+          base: "main",
+          priority: "fix-hold",
+          reason: "fix for red main",
+        },
+        "admin",
+        "admin",
+      ),
+    );
+  if (hold !== null) good(f.run({ op: "hold", kind: "merge", hold, reason: "main is red" }, "admin", "admin"));
+}
+
+test("under a hold, a fix-hold entry is not blocked by a dependency that the hold stops", () => {
+  const f = fixture();
+  good(f.enqueue(10));
+  good(f.enqueue(20, { after: [10] }));
+  admin(f, 20, true);
+  assert.deepEqual(f.entries().find((e) => e.pr === 20).waits_for, []);
+  assert.equal(good(f.next()).pr, 20, "the fix merges during the hold");
+});
+
+test("under a hold, a fix-hold dependency still blocks a fix-hold child", () => {
+  const f = fixture();
+  good(f.enqueue(10));
+  good(f.enqueue(20, { after: [10] }));
+  admin(f, 10, null);
+  admin(f, 20, true);
+  assert.deepEqual(f.entries().find((e) => e.pr === 20).waits_for, [10]);
+  assert.equal(good(f.next()).pr, 10);
+});
+
+test("without a hold, a fix-hold child still waits for its normal parent", () => {
+  const f = fixture();
+  good(f.enqueue(10));
+  good(f.enqueue(20, { after: [10] }));
+  admin(f, 20, null);
+  assert.deepEqual(f.entries().find((e) => e.pr === 20).waits_for, [10]);
+  assert.equal(good(f.next()).pr, 10);
+  admin(f, null, true);
+  admin(f, null, false);
+  assert.deepEqual(f.entries().find((e) => e.pr === 20).waits_for, [10], "a cleared hold changes nothing");
+});
+
+test("a dependency that is cancelled is noted on the child as left_unmerged", () => {
+  const f = fixture();
+  good(f.enqueue(10));
+  good(f.enqueue(20, { after: [10, 11] }));
+  good(f.run({ op: "cancel", kind: "merge", pr: 10, head: HEAD, base: "main" }));
+  const taken = good(f.next());
+  assert.equal(taken.pr, 20);
+  assert.deepEqual(taken.left_unmerged, [10], "the agent checks on GitHub that PR 10 merged");
+});
+
+test("a released dependency gives no note", () => {
+  const f = fixture();
+  good(f.enqueue(10));
+  good(f.enqueue(20, { after: [10] }));
+  good(f.release(good(f.next())));
+  assert.equal("left_unmerged" in good(f.next()), false);
 });
 
 test("the parser takes after only on a merge enqueue with distinct PR numbers", () => {

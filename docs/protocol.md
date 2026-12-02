@@ -1109,7 +1109,15 @@ with HTTP 400 `bad_dependency` an entry that names its own PR, or whose
 dependencies lead back to its PR through the `after` lists of the queued
 merge entries (a cycle). A review entry, and each other operation, refuses
 `after`. When each permitted entry of the base waits for a dependency,
-`next` gives 409 `queue_wait`. A repeated enqueue of the same entry returns
+`next` gives 409 `queue_wait`. A waiting entry does not expire, so a
+dependency that waits on a different base also blocks the child until it
+leaves its queue. While the merge hold is on, a dependency that the hold
+stops (an entry without `fix-hold`) does not block a `fix-hold` entry; a
+`fix-hold` dependency still blocks it. When a dependency leaves the queue
+by `cancel` or by expiry, and not by `release`, the broker adds its PR to
+`left_unmerged` on each entry that waits for it. The field is in the
+entry, in the `next` answer and in the event body. Before a merge, the
+agent confirms on GitHub that each PR of `after` merged. A repeated enqueue of the same entry returns
 the stored entry and does not change its `after`. An entry without `after`
 is served as before. The one merge lease of each base does not change.
 
