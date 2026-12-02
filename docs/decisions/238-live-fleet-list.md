@@ -20,12 +20,23 @@
   `To` list and owner chips. An agent that holds a live lease stays in the
   list. `g` (TUI) or the `Gone` chip (web) shows the hidden agents. The
   fleet title shows the count (`12 gone, 14 days: g`, `Gone (12)`).
+- A retired agent (#150, all tokens ended) has no live stream, so it is
+  always `gone`. The gone rule does not apply to it: only `R` or the
+  `Retired` chip shows it, and it is not in the gone count. Each filter
+  adds its own agents, and the services, role, owner and search filters
+  then apply. `schema/fleet-list-cases.json` holds each combination of
+  `R`, `g`, Show services and the role filter, and the tests of both
+  consoles read it, so the TUI and the web console cannot disagree.
+- A lease keeps a gone agent in the list only while it is live
+  (`expires_ms` after `broker_time`), in both consoles.
 - A gone agent keeps its record, last seen time and messages. The record
   ages out after 14 days, as before.
 - `coor console` reads a new snapshot each 5 seconds (it was 30 seconds),
   as the web console does. The health request stays at 30 seconds.
-- The fleet row shows `alias [agent-id]` and, for two or more live streams
-  of one agent, `N sessions use this name`.
+- The `coor console` fleet row shows `alias [agent-id]`. The web fleet row
+  shows the alias and keeps the agent ID in the row title and the profile
+  card. In both consoles, a row with two or more live streams of one
+  agent says `N sessions use this name`.
 - `coor who` has a `STATE` column and `--live`, which omits gone agents.
 - A web `To` choice that turns gone stays chosen after a refresh, so a
   5-second refresh does not clear the address of a draft.
@@ -64,6 +75,9 @@
   each open socket, dead or not. They measure sockets, not agents. The
   `coor who` `streams` field counts open sockets for the same reason. Its
   `stale` column marks the dead ones.
+- The 5-second snapshot poll of `coor console` costs six times the
+  requests and rows of the 30-second poll (`docs/console.md`, Cost and
+  limits). No test proves it against the account budgets.
 
 ## Dropped
 

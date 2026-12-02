@@ -101,6 +101,26 @@ test("a stream turns dead at two heartbeat intervals and an agent turns idle at 
   assert.equal(state(NOW + 27 * MIN, NOW + 28 * MIN), "idle");
 });
 
+test("a disconnect of a second stream is not activity: the agent with one live stream stays idle", async () => {
+  const store = storage();
+  new TokenTable(store);
+  new LeaseTable(store, {}, () => "unused");
+  const desk = new ConsoleDesk(store, new MessageLog(store));
+  desk.seen("twin", "worker", NOW - 45 * MIN, "connect");
+  desk.seen("twin", "worker", NOW - 44 * MIN, "connect");
+  // The second stream closes now; the first stream stays open with a recent heartbeat.
+  desk.seen("twin", "worker", NOW - MIN, "disconnect");
+  const sockets = [socket("twin", NOW - MIN)];
+  assert.equal(desk.activityTimes().get("twin"), NOW - 44 * MIN);
+  const [twin] = desk.snapshot(0, sockets, NOW).agents;
+  assert.deepEqual([twin.agent_id, twin.live_state, twin.streams], ["twin", "idle", 1]);
+  const rows = (await presence(sockets, NOW, undefined, undefined, () => desk.activityTimes()).json()).streams;
+  assert.deepEqual(
+    rows.map((row) => row.state),
+    ["idle"],
+  );
+});
+
 test("a github-only lease holder is gone: it has no stream", () => {
   const store = storage();
   new TokenTable(store);

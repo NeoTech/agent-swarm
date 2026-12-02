@@ -1,5 +1,6 @@
 // Web console live-state filter of issue #238, from WHATWG DOM and Web Storage APIs; all requests use local stubs.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import { browser } from "./helpers/web_console_browser.mjs";
@@ -89,6 +90,52 @@ test("a worker that stops leaves the list on the next snapshot", async () => {
   await runInNewContext("refresh()", ui.context);
   assert.ok(!names(ui).includes("live-one"));
   assert.equal(ui.el("gone").textContent, "Gone (3)");
+});
+
+// The TUI tests the same cases (cli/src/console/live.rs): one fleet list rule for both consoles.
+const shared = JSON.parse(await readFile(new URL("../../schema/fleet-list-cases.json", import.meta.url), "utf8"));
+test("every filter combination agrees with the shared cases of the TUI", async () => {
+  assert.equal(shared.cases.length, 16);
+  const ids = new Set(shared.agents.map((agent) => agent.agent_id));
+  for (const { retired, gone, services, role, fleet: want, to, gone_count } of shared.cases) {
+    const data = {
+      agents: shared.agents,
+      leases: shared.leases,
+      broker_time: shared.broker_time,
+      messages: [],
+      last_seq: 0,
+    };
+    const ui = await setup({
+      savedView: { retired, gone, services, role },
+      snapshot: async () => ({ ok: true, json: async () => structuredClone(data) }),
+    });
+    const label = JSON.stringify({ retired, gone, services, role });
+    assert.deepEqual(names(ui), want, "fleet of " + label);
+    assert.deepEqual(
+      recipients(ui)
+        .filter((id) => ids.has(id))
+        .sort(),
+      to,
+      "To of " + label,
+    );
+    assert.equal(ui.el("gone").textContent, `Gone (${gone_count})`, label);
+  }
+});
+
+test("the Retired chip alone shows a retired agent of each broker and leaves the Gone count", async () => {
+  const data = fleet();
+  data.agents.push(
+    { agent_id: "retired-now", role: "worker", live_state: "gone", streams: 0, token_state: "ended" },
+    { agent_id: "retired-old", role: "worker", connected: false, token_state: "ended" },
+  );
+  const ui = await setup({ snapshot: async () => ({ ok: true, json: async () => data }) });
+  assert.ok(!names(ui).includes("retired-now"));
+  assert.equal(ui.el("gone").textContent, "Gone (2)");
+  ui.el("retired").onclick();
+  assert.ok(names(ui).includes("retired-now") && names(ui).includes("retired-old"));
+  assert.ok(recipients(ui).includes("retired-now"));
+  assert.ok(!names(ui).includes("gone-one"));
+  assert.equal(ui.el("gone").textContent, "Gone (2)");
 });
 
 test("a chosen recipient that turns gone stays chosen after a refresh", async () => {

@@ -166,11 +166,13 @@ const held = agent => leases.filter(lease => holder(lease) === agent.agent_id);
 const matches = (value, query) => JSON.stringify(value).toLowerCase().includes(query);
 // Issue #238: the live state of the broker; an older broker sends only "connected", and no field means unknown.
 const stateOf = agent => ['live', 'idle', 'gone'].includes(agent.live_state) ? agent.live_state : agent.connected === true ? 'live' : agent.connected === false ? 'gone' : '';
-// Issue #150: an agent whose tokens are all revoked or expired is hidden until Retired is selected.
-const unretired = agent => retired || agent.token_state !== 'ended';
-// Issue #238: a gone agent is hidden until Gone is selected, unless it holds a live lease. Every agent list uses this rule.
-const goneHidden = agent => unretired(agent) && stateOf(agent) === 'gone' && !held(agent).length;
-const listed = agent => unretired(agent) && (gone || !goneHidden(agent));
+// Issue #150: an agent whose tokens are all revoked or expired is retired; it is hidden until Retired is selected.
+const isRetired = agent => agent.token_state === 'ended';
+const holdsLiveLease = agent => held(agent).some(lease => typeof lease.expires_ms === 'number' && lease.expires_ms > (brokerTime ?? 0));
+// Issue #238: a gone agent that is not retired is hidden until Gone is selected, unless it holds a live lease.
+// A retired agent is always gone, so only Retired decides on it. Every agent list uses this rule (schema/fleet-list-cases.json).
+const goneHidden = agent => !isRetired(agent) && stateOf(agent) === 'gone' && !holdsLiveLease(agent);
+const listed = agent => isRetired(agent) ? retired : gone || !goneHidden(agent);
 // Issue #199: ?dashboard=1 hides the filters and the help for a screen that stays open; it ignores the saved filters.
 const dashboard = typeof location !== 'undefined' && /(?:^|[?&])dashboard=1(?:&|$)/.test(location.search || '');
 if (dashboard) document.documentElement.setAttribute('data-dashboard', '1');

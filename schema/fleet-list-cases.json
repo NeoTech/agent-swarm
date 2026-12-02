@@ -1,0 +1,403 @@
+{
+  "_comment": "Shared cases of the fleet list rule (issue #238, docs/console.md). The TUI (cli/src/console/live.rs) and the web console (worker/src/web_console_view.ts) must agree on each case. A retired agent (token_state \"ended\") follows only the Retired filter (R). A gone agent that is not retired follows only the Gone filter (g), unless it holds a live lease. fleet: the fleet rows. to: the To list (services and role do not apply). gone_count: the gone agents that the rule hides.",
+  "broker_time": 1000,
+  "agents": [
+    {
+      "agent_id": "live",
+      "role": "worker",
+      "live_state": "live",
+      "streams": 1
+    },
+    {
+      "agent_id": "idle",
+      "role": "worker",
+      "live_state": "idle",
+      "streams": 1
+    },
+    {
+      "agent_id": "gone",
+      "role": "worker",
+      "live_state": "gone",
+      "streams": 0
+    },
+    {
+      "agent_id": "holder",
+      "role": "worker",
+      "live_state": "gone",
+      "streams": 0
+    },
+    {
+      "agent_id": "expired-holder",
+      "role": "worker",
+      "live_state": "gone",
+      "streams": 0
+    },
+    {
+      "agent_id": "legacy-closed",
+      "role": "worker",
+      "connected": false
+    },
+    {
+      "agent_id": "unknown",
+      "role": "worker"
+    },
+    {
+      "agent_id": "retired",
+      "role": "worker",
+      "live_state": "gone",
+      "streams": 0,
+      "token_state": "ended"
+    },
+    {
+      "agent_id": "retired-legacy",
+      "role": "worker",
+      "connected": false,
+      "token_state": "ended"
+    },
+    {
+      "agent_id": "retired-plain",
+      "role": "worker",
+      "token_state": "ended"
+    },
+    {
+      "agent_id": "retired-live",
+      "role": "worker",
+      "live_state": "live",
+      "streams": 1,
+      "token_state": "ended"
+    },
+    {
+      "agent_id": "reader",
+      "role": "reader",
+      "live_state": "live",
+      "streams": 1
+    },
+    {
+      "agent_id": "reader-gone",
+      "role": "reader",
+      "live_state": "gone",
+      "streams": 0
+    },
+    {
+      "agent_id": "reader-retired",
+      "role": "reader",
+      "live_state": "gone",
+      "streams": 0,
+      "token_state": "ended"
+    }
+  ],
+  "leases": [
+    {
+      "key": "issue:9",
+      "kind": "work",
+      "holder": "holder",
+      "taken_ms": 500,
+      "expires_ms": 2000
+    },
+    {
+      "key": "issue:10",
+      "kind": "work",
+      "holder": "expired-holder",
+      "taken_ms": 100,
+      "expires_ms": 900
+    }
+  ],
+  "cases": [
+    {
+      "retired": false,
+      "gone": false,
+      "services": false,
+      "role": "all",
+      "fleet": ["holder", "idle", "live", "unknown"],
+      "to": ["holder", "idle", "live", "reader", "unknown"],
+      "gone_count": 4
+    },
+    {
+      "retired": false,
+      "gone": true,
+      "services": false,
+      "role": "all",
+      "fleet": ["expired-holder", "gone", "holder", "idle", "legacy-closed", "live", "unknown"],
+      "to": ["expired-holder", "gone", "holder", "idle", "legacy-closed", "live", "reader", "reader-gone", "unknown"],
+      "gone_count": 4
+    },
+    {
+      "retired": true,
+      "gone": false,
+      "services": false,
+      "role": "all",
+      "fleet": ["holder", "idle", "live", "retired", "retired-legacy", "retired-live", "retired-plain", "unknown"],
+      "to": [
+        "holder",
+        "idle",
+        "live",
+        "reader",
+        "reader-retired",
+        "retired",
+        "retired-legacy",
+        "retired-live",
+        "retired-plain",
+        "unknown"
+      ],
+      "gone_count": 4
+    },
+    {
+      "retired": true,
+      "gone": true,
+      "services": false,
+      "role": "all",
+      "fleet": [
+        "expired-holder",
+        "gone",
+        "holder",
+        "idle",
+        "legacy-closed",
+        "live",
+        "retired",
+        "retired-legacy",
+        "retired-live",
+        "retired-plain",
+        "unknown"
+      ],
+      "to": [
+        "expired-holder",
+        "gone",
+        "holder",
+        "idle",
+        "legacy-closed",
+        "live",
+        "reader",
+        "reader-gone",
+        "reader-retired",
+        "retired",
+        "retired-legacy",
+        "retired-live",
+        "retired-plain",
+        "unknown"
+      ],
+      "gone_count": 4
+    },
+    {
+      "retired": false,
+      "gone": false,
+      "services": true,
+      "role": "all",
+      "fleet": ["holder", "idle", "live", "reader", "unknown"],
+      "to": ["holder", "idle", "live", "reader", "unknown"],
+      "gone_count": 4
+    },
+    {
+      "retired": false,
+      "gone": true,
+      "services": true,
+      "role": "all",
+      "fleet": [
+        "expired-holder",
+        "gone",
+        "holder",
+        "idle",
+        "legacy-closed",
+        "live",
+        "reader",
+        "reader-gone",
+        "unknown"
+      ],
+      "to": ["expired-holder", "gone", "holder", "idle", "legacy-closed", "live", "reader", "reader-gone", "unknown"],
+      "gone_count": 4
+    },
+    {
+      "retired": true,
+      "gone": false,
+      "services": true,
+      "role": "all",
+      "fleet": [
+        "holder",
+        "idle",
+        "live",
+        "reader",
+        "reader-retired",
+        "retired",
+        "retired-legacy",
+        "retired-live",
+        "retired-plain",
+        "unknown"
+      ],
+      "to": [
+        "holder",
+        "idle",
+        "live",
+        "reader",
+        "reader-retired",
+        "retired",
+        "retired-legacy",
+        "retired-live",
+        "retired-plain",
+        "unknown"
+      ],
+      "gone_count": 4
+    },
+    {
+      "retired": true,
+      "gone": true,
+      "services": true,
+      "role": "all",
+      "fleet": [
+        "expired-holder",
+        "gone",
+        "holder",
+        "idle",
+        "legacy-closed",
+        "live",
+        "reader",
+        "reader-gone",
+        "reader-retired",
+        "retired",
+        "retired-legacy",
+        "retired-live",
+        "retired-plain",
+        "unknown"
+      ],
+      "to": [
+        "expired-holder",
+        "gone",
+        "holder",
+        "idle",
+        "legacy-closed",
+        "live",
+        "reader",
+        "reader-gone",
+        "reader-retired",
+        "retired",
+        "retired-legacy",
+        "retired-live",
+        "retired-plain",
+        "unknown"
+      ],
+      "gone_count": 4
+    },
+    {
+      "retired": false,
+      "gone": false,
+      "services": false,
+      "role": "reader",
+      "fleet": ["reader"],
+      "to": ["holder", "idle", "live", "reader", "unknown"],
+      "gone_count": 4
+    },
+    {
+      "retired": false,
+      "gone": true,
+      "services": false,
+      "role": "reader",
+      "fleet": ["reader", "reader-gone"],
+      "to": ["expired-holder", "gone", "holder", "idle", "legacy-closed", "live", "reader", "reader-gone", "unknown"],
+      "gone_count": 4
+    },
+    {
+      "retired": true,
+      "gone": false,
+      "services": false,
+      "role": "reader",
+      "fleet": ["reader", "reader-retired"],
+      "to": [
+        "holder",
+        "idle",
+        "live",
+        "reader",
+        "reader-retired",
+        "retired",
+        "retired-legacy",
+        "retired-live",
+        "retired-plain",
+        "unknown"
+      ],
+      "gone_count": 4
+    },
+    {
+      "retired": true,
+      "gone": true,
+      "services": false,
+      "role": "reader",
+      "fleet": ["reader", "reader-gone", "reader-retired"],
+      "to": [
+        "expired-holder",
+        "gone",
+        "holder",
+        "idle",
+        "legacy-closed",
+        "live",
+        "reader",
+        "reader-gone",
+        "reader-retired",
+        "retired",
+        "retired-legacy",
+        "retired-live",
+        "retired-plain",
+        "unknown"
+      ],
+      "gone_count": 4
+    },
+    {
+      "retired": false,
+      "gone": false,
+      "services": true,
+      "role": "reader",
+      "fleet": ["reader"],
+      "to": ["holder", "idle", "live", "reader", "unknown"],
+      "gone_count": 4
+    },
+    {
+      "retired": false,
+      "gone": true,
+      "services": true,
+      "role": "reader",
+      "fleet": ["reader", "reader-gone"],
+      "to": ["expired-holder", "gone", "holder", "idle", "legacy-closed", "live", "reader", "reader-gone", "unknown"],
+      "gone_count": 4
+    },
+    {
+      "retired": true,
+      "gone": false,
+      "services": true,
+      "role": "reader",
+      "fleet": ["reader", "reader-retired"],
+      "to": [
+        "holder",
+        "idle",
+        "live",
+        "reader",
+        "reader-retired",
+        "retired",
+        "retired-legacy",
+        "retired-live",
+        "retired-plain",
+        "unknown"
+      ],
+      "gone_count": 4
+    },
+    {
+      "retired": true,
+      "gone": true,
+      "services": true,
+      "role": "reader",
+      "fleet": ["reader", "reader-gone", "reader-retired"],
+      "to": [
+        "expired-holder",
+        "gone",
+        "holder",
+        "idle",
+        "legacy-closed",
+        "live",
+        "reader",
+        "reader-gone",
+        "reader-retired",
+        "retired",
+        "retired-legacy",
+        "retired-live",
+        "retired-plain",
+        "unknown"
+      ],
+      "gone_count": 4
+    }
+  ]
+}

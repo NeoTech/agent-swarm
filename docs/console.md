@@ -130,8 +130,18 @@ the agent has a live stream.
 - With an older broker that sends no `live_state`, the consoles use
   `connected`: `false` is `gone`. An agent without either field is not
   hidden.
-- `coor who --live` and the default fleet list show the same agents,
-  except a gone agent that holds a live lease.
+- A retired agent (#150) has no live stream, so it is always `gone`. Only
+  `R` (TUI) or `Retired` (web) shows it. `g` or `Gone` does not show it,
+  and it is not in the gone count. Each filter adds its agents: `R` and
+  `g` together show both groups. `s` (Show services), the role filter,
+  the owner chip and the search then filter the fleet rows.
+  `schema/fleet-list-cases.json` holds each filter combination; the tests
+  of both consoles use it.
+- `coor who` lists open streams, not agent records. `coor who --live`
+  omits the streams of each gone agent and keeps the services. The default
+  fleet list is different in three ways: it also shows a gone agent that
+  holds a live lease, it hides retired agents, and it hides the `reader`
+  and `admin` services until `s` (Show services) is selected.
 
 ## Inbox delivery
 
@@ -201,21 +211,26 @@ Issue new console credentials on a replacement broker.
 
 ## Cost and limits
 
-The console polls every 30 seconds. It drains a backlog in pages of 100,
-with 250 ms between pages. It has no idle WebSocket. Each 15 minutes of an
-open console with no backlog use about 30 feed requests and 90 Durable
+Both consoles read a snapshot every 5 seconds (`coor console` since #238;
+it was 30 seconds). A console drains a backlog in pages of 100, with
+250 ms between pages. It has no idle WebSocket. Each 15 minutes of an
+open console with no backlog use about 180 feed requests and 540 Durable
 Object calls, including metric reads and writes, and one GitHub permission
 check (two GitHub API calls with the user's OAuth token). The last-use time
-and the idle limit are written at most once a minute. The terminal console also reads public
-health at each update. This adds about 30 health requests per idle session
-and one at startup. The initial check adds one feed request.
+and the idle limit are written at most once a minute. Both consoles also
+read public health every 30 seconds, not at each snapshot. This adds about
+30 health requests for each 15 minutes of an idle session and one at
+startup. The initial check adds one feed request.
 Sends, sign-in and backlog pages add requests.
 
 The fleet has at most 512 entries. Unread counts stop at 100 plus a flag.
-The target remains about 10 agents. At 10 agents, 30 snapshots examine at
-most about 31,000 matching rows for unread counts, plus state, log and
-metric rows. These estimates fit the daily request and row budgets in
-[the broker decision](decisions/2-broker-worker.md). Other broker use
+The target remains about 10 agents. At 10 agents, the 180 snapshots of
+15 minutes examine at most about 186,000 matching rows for unread counts,
+plus state, log and metric rows. This is six times the earlier estimate
+for a 30-second poll, which fit the daily request and row budgets in
+[the broker decision](decisions/2-broker-worker.md). The 5-second poll is
+not proven against those budgets
+(`docs/decisions/238-live-fleet-list.md`, Known limits). Other broker use
 consumes the same account budget. A large backlog, many console sessions,
 or a full 512-agent fleet needs a separate cost estimate. This change does
 not prove production billing for every possible workload.

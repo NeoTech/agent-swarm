@@ -206,7 +206,7 @@ sequenceDiagram
   B-->>C: console token, no fixed expiry (30 days idle)
   C->>C: save in credentials [console_tokens]
   P->>T: run coor console
-  T->>B: GET console (every 30 s), POST messages
+  T->>B: GET console (every 5 s), GET health (every 30 s), POST messages
 ```
 
 The broker keeps the GitHub token of a console session only as a seal that

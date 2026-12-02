@@ -116,6 +116,29 @@ fn gone_agents_are_hidden_until_g_shows_them() {
     assert!(targets(&m).contains(&"gone".to_owned()));
     m.key(KeyCode::Char('R')).unwrap();
     assert_eq!(ids(&m).len(), 7);
+    // R alone still shows the retired agent, which is always gone; it is not in the gone count.
     m.key(KeyCode::Char('g')).unwrap();
+    assert_eq!(ids(&m), ["live", "idle", "holder", "unknown", "retired"]);
+    assert!(targets(&m).contains(&"retired".to_owned()));
+    assert_eq!(m.gone_count(), 2);
+    m.key(KeyCode::Char('R')).unwrap();
     assert_eq!(ids(&m), ["live", "idle", "holder", "unknown"]);
+}
+// Review of PR #250: a retired agent of a current broker (live_state "gone") or an older broker
+// (connected false) shows with R alone, the same as a retired agent with no live field.
+#[test]
+fn r_alone_shows_retired_agents_of_every_broker() {
+    let mut m = Model::new("example/repo");
+    m.snapshot(serde_json::json!({"agents":[
+            {"agent_id":"now","role":"worker","live_state":"gone","streams":0,"token_state":"ended"},
+            {"agent_id":"old","role":"worker","connected":false,"token_state":"ended"},
+            {"agent_id":"plain","role":"worker","token_state":"ended"}
+        ],"last_seq":0,"messages":[]}))
+        .unwrap();
+    assert!(m.agents().is_empty());
+    assert_eq!(m.gone_count(), 0);
+    m.key(KeyCode::Char('R')).unwrap();
+    assert_eq!(m.agents().len(), 3);
+    assert_eq!(m.targets().len(), 4);
+    assert_eq!(m.gone_count(), 0);
 }
