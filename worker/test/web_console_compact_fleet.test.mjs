@@ -28,7 +28,9 @@ const fleet = () => ({
 });
 const setup = async (options = {}) => {
   let data = fleet();
+  // Issue #219: the page reads the fixture time, so its ages and an equal snapshot do not depend on the runner speed.
   const ui = await browser({
+    now,
     channels: ["example/repo"],
     snapshot: async (path) => ({
       ok: true,
@@ -87,7 +89,7 @@ test("a fleet lease line shows the full key, the cached title, the kind and a sh
   assert.match(ui.html, /\.lease-key\{[^}]*overflow-wrap:anywhere/);
   assert.doesNotMatch(ui.html, /\.lease-key\{[^}]*text-overflow/);
   assert.match(ui.html, /\.github-title\{[^}]*text-overflow:ellipsis/);
-  assert.match(descendants(cell(busyOld, "seen"), "time")[0].textContent, /^(now|[1-9][0-9]*[mhd])$/);
+  assert.equal(descendants(cell(busyOld, "seen"), "time")[0].textContent, "1h");
 });
 
 test("a new lease kind redraws the fleet and an equal snapshot keeps the rows", async () => {

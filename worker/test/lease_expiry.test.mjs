@@ -54,7 +54,13 @@ test("a lease expires by the alarm when the heartbeat stops, and a heartbeat kee
         const other = await take(fast, "m5-worker-3", work(100 + attempt), { base });
         if (other.status === 409) {
           assert.equal(other.body.lease.lease_id, held.body.lease_id, "the lease with heartbeats is live");
-          assert.equal(expiry(held.body.lease_id), undefined);
+          // The refusal proves the lease live at the broker. A stall after it can let the alarm end the
+          // lease later, so an expire message is a fault only before the expiry in the refusal.
+          const ended = expiry(held.body.lease_id);
+          assert.ok(
+            ended === undefined || Date.parse(ended.ts) >= Date.parse(other.body.lease.expires_at),
+            `expired at ${ended?.ts}, before ${other.body.lease.expires_at}`,
+          );
           break;
         }
         // Only a stall after the last heartbeat can free the key, and only after its expiry.

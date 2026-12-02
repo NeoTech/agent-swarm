@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { BASE, replay, send } from "./support/broker.mjs";
 import { BIN, skip } from "./support/cli_bin.mjs";
 import { issueToken, startTokenBroker } from "./support/tokens.mjs";
+import { waitFor } from "./support/wait.mjs";
 
 async function home(root, url, token) {
   const folder = await mkdtemp(join(root, "home-"));
@@ -86,12 +87,15 @@ test("CLI export, restore, hourly watch and outage markers use a local broker", 
   const watchFolder = join(root, "watch");
   const watching = launch(sourceHome, ["backup", "watch", watchFolder]);
   t.after(() => watching.child.kill());
-  const deadline = Date.now() + 10_000;
-  let files = [];
-  while (files.length === 0 && Date.now() < deadline) {
-    files = await readdir(watchFolder).catch(() => []);
-    await delay(20);
-  }
+  // Issue #219: an awaited condition with a deadline; the last check is at or after the deadline.
+  const files = await waitFor(
+    async () => {
+      const found = await readdir(watchFolder).catch(() => []);
+      return found.length > 0 ? found : null;
+    },
+    "watch writes its first private snapshot",
+    { timeoutMs: 10_000 },
+  );
   assert.equal(files.length, 1, "watch writes its first private snapshot");
   await delay(100);
   assert.equal((await readdir(watchFolder)).length, 1, "watch waits after the first snapshot");

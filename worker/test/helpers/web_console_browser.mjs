@@ -104,7 +104,7 @@ export async function browser({
     confirm: () => true,
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     ...(location ? { location } : {}),
-    // Issue #219: a test clock. With `now`, the page reads this fixed time, so its relative times do not depend on the runner speed.
+    // Issue #219: a test clock. With `now` (a time, or a function of the test), the page reads the test time, so its relative times do not depend on the runner speed.
     ...(now === undefined ? {} : { Date: fixedDate(now) }),
   };
   const html = webConsolePage(writable);
@@ -114,14 +114,18 @@ export async function browser({
   return { el, root, requests, intervals, timeouts, stored, storage, settle, html, context };
 }
 
-/** A Date whose clock stays at `now` (ms). A date with an explicit value is a normal Date. */
+/**
+ * A Date whose clock is `now`: a fixed time (ms), or a function that gives the time, so that a test
+ * can move the clock explicitly. A date with an explicit value is a normal Date.
+ */
 function fixedDate(now) {
+  const read = typeof now === "function" ? now : () => now;
   return class extends Date {
     constructor(...value) {
-      super(...(value.length === 0 ? [now] : value));
+      super(...(value.length === 0 ? [read()] : value));
     }
     static now() {
-      return now;
+      return read();
     }
   };
 }

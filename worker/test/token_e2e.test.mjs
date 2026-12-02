@@ -135,10 +135,10 @@ test(
     assert.equal(forced.code, 0, forced.stderr);
     assert.deepEqual([JSON.parse(forced.stdout).op, JSON.parse(forced.stdout).holder], ["release", "m5-worker-1"]);
     assert.deepEqual(JSON.parse((await run(worker, ["lease", "list"])).stdout).leases, []);
-    assert.match(
-      broker.console(),
-      /"what":"forced_release","target":"lease issue:7 of m5-worker-1","why":"the session of m5-worker-1 ended"/,
-    );
+    // The Worker writes its log line asynchronously: wait for it with a deadline (issue #219).
+    const audit =
+      /"what":"forced_release","target":"lease issue:7 of m5-worker-1","why":"the session of m5-worker-1 ended"/;
+    await waitFor(() => audit.test(broker.console()), "the forced_release log line");
 
     // The reader monitors. It sees a message, then the admin revokes it.
     const monitor = start(agents["m5-scout-1"].folder, ["monitor", "--all"]);

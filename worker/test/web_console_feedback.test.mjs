@@ -136,16 +136,23 @@ test("refresh shows only errors and update time has a local hover tip", async ()
 });
 
 test("navigation keys ignore input, open mobile filters and top follows scroll", async () => {
-  const ui = await setup();
+  // Issue #219: the `g` prefix has a 1500 ms window. The test clock moves only when the test moves it.
+  let clock = Date.parse("2026-01-01T12:00:00Z");
+  const ui = await setup({ now: () => clock });
   const key = (value, target = {}) => ui.context.document.onkeydown({ key: value, target, preventDefault() {} });
   ui.el("filter-disclosure").open = false;
   key("/");
   assert.equal(ui.el("filter-disclosure").open, true);
   assert.equal(ui.el("search").focused, true);
   key("g");
+  clock += 1499;
   key("m");
   assert.equal(ui.el("section-messages").open, true);
   ui.el("section-messages").open = false;
+  key("g");
+  clock += 1500;
+  key("m");
+  assert.equal(ui.el("section-messages").open, false, "the g prefix ends after 1500 ms");
   key("g", { tagName: "TEXTAREA" });
   key("m", { tagName: "TEXTAREA" });
   assert.equal(ui.el("section-messages").open, false);

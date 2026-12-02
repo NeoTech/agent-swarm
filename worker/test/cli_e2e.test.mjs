@@ -7,8 +7,9 @@ import { randomUUID } from "node:crypto";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { checkRoundTrip } from "../scripts/probe.mjs";
-import { startBroker } from "./support/broker.mjs";
+import { heartbeat, startBroker } from "./support/broker.mjs";
 import { BIN, skip } from "./support/cli_bin.mjs";
 import { waitFor } from "./support/wait.mjs";
 
@@ -161,37 +162,68 @@ test(
       const silent = await home("m5-worker-1", channel, fastUrl);
       const busy = await home("m5-worker-2", channel, fastUrl);
       const waiting = await home("m5-worker-3", channel, fastUrl);
-      assert.equal((await coor(silent, ["lease", "take", "1"])).code, 0);
-      const taken = await coor(busy, ["lease", "take", "2"]);
-      assert.equal(taken.code, 0);
-      const firstExpiry = Date.parse(json(taken).expires_at);
-      // Agent 2 renews. Agent 1 sends nothing. Agent 3 tries the key of agent 1 until the broker clock
-      // frees it, and agent 2 renews until the broker clock is past the first expiry of its lease.
-      // No fixed sleep: between two renewals there are only two CLI runs (issue #219).
-      let renewals = 0;
-      let renewedPast = false;
-      let free = false;
-      await waitFor(
+      const base = `http://localhost/v1/channels/${channel}`;
+      // Agent 1 takes a lease and sends nothing. Agent 3 tries the key until the broker clock frees it.
+      // Each verdict uses the broker clock in the answers, not the test clock (issue #219).
+      const lost = await coor(silent, ["lease", "take", "1"]);
+      assert.equal(lost.code, 0, lost.stderr);
+      const freed = await waitFor(
         async () => {
-          const renewed = await coor(busy, ["lease", "renew", "2"]);
-          assert.equal(renewed.code, 0, `renew ${++renewals}: ${renewed.stderr}`);
-          if (Date.parse(json(renewed).now) > firstExpiry) {
-            assert.ok(
-              json(renewed).leases.some((lease) => lease.key === "issue:2"),
-              "live after its first expiry",
-            );
-            renewedPast = true;
-          }
           const tried = await coor(waiting, ["lease", "take", "1"]);
           assert.ok([0, 4].includes(tried.code), tried.stderr);
-          free ||= tried.code === 0;
-          return free && renewedPast;
+          return tried.code === 0 ? json(tried) : null;
         },
-        "the key of the silent agent is free, and the renewed lease is live after its first expiry",
-        { timeoutMs: 30_000, everyMs: 0 },
+        "the key of the silent agent is free",
+        { timeoutMs: 30_000, everyMs: 100 },
       );
+      assert.ok(Date.parse(freed.taken_at) >= Date.parse(json(lost).expires_at), "not before the limit");
       assert.equal((await coor(silent, ["lease", "renew", "1"])).code, 4, "the lease of the silent agent is gone");
-      assert.equal((await coor(waiting, ["lease", "take", "2"])).code, 4, "the renewed lease is live");
+
+      // Agent 2 renews until the broker clock is past the first expiry of its lease; then agent 3
+      // cannot take the key. A runner that stalls longer than the limit ends the lease correctly:
+      // the broker clock proves the stall, and the check starts again with a new key.
+      for (let attempt = 1; ; attempt++) {
+        const key = String(1 + attempt);
+        const taken = await coor(busy, ["lease", "take", key]);
+        assert.equal(taken.code, 0, taken.stderr);
+        const firstExpiry = Date.parse(json(taken).expires_at);
+        let last = json(taken);
+        let live = true;
+        for (;;) {
+          const renewed = await coor(busy, ["lease", "renew", key]);
+          if (renewed.code !== 0) {
+            assert.equal(renewed.code, 4, renewed.stderr);
+            // The refusal is correct only if the lease ended: the broker no longer has it, and its clock is past the expiry.
+            const beat = await heartbeat(fast, "m5-worker-2", { base });
+            assert.ok(
+              !beat.body.leases.some((lease) => lease.key === `issue:${key}`),
+              "refused, but the lease is live",
+            );
+            assert.ok(Date.parse(beat.body.now) >= Date.parse(last.expires_at), `issue:${key} ended before its expiry`);
+            live = false;
+            break;
+          }
+          const now = Date.parse(json(renewed).now);
+          const lease = json(renewed).leases.find((item) => item.key === `issue:${key}`);
+          assert.ok(lease !== undefined, renewed.stdout);
+          assert.ok(now < Date.parse(last.expires_at), `issue:${key} is live at ${now}, after ${last.expires_at}`);
+          last = lease;
+          if (now > firstExpiry) break;
+          // Only a pace for the request rate. The verdict does not depend on it.
+          await delay(100);
+        }
+        if (live) {
+          const other = await coor(waiting, ["lease", "take", key]);
+          if (other.code === 4) {
+            assert.ok(other.stderr.includes(`m5-worker-2 holds issue:${key}`), other.stderr);
+            break;
+          }
+          // Only a stall after the last renewal can free the key, and only after its expiry.
+          assert.equal(other.code, 0, other.stderr);
+          assert.ok(Date.parse(json(other).taken_at) >= Date.parse(last.expires_at), "two holders of one lease");
+        }
+        assert.ok(attempt < 5, "the runner stalled longer than 2000 ms in each of 5 attempts");
+      }
     } finally {
       await fast.dispose();
     }

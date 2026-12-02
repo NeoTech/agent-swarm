@@ -148,13 +148,14 @@ test("a heartbeat renews only the leases of its caller, and writes nothing into 
   const base = channel();
   const mine = await take(mf, "m5-worker-1", work(1), { base });
   const theirs = await take(mf, "m5-worker-2", work(2), { base });
-  // Issue #219: wait until the broker clock is past the take (an awaited condition, not a fixed sleep),
-  // so that a renewal must move the expiry.
+  // Issue #219: wait until the broker clock is past both takes (an awaited condition, not a fixed sleep),
+  // so that a renewal of either lease must move its expiry, also when the two takes have different times.
+  const both = Math.max(Date.parse(mine.body.taken_at), Date.parse(theirs.body.taken_at));
   const beat = await waitFor(async () => {
     const answer = await heartbeat(mf, "m5-worker-1", { base });
     assert.equal(answer.status, 200);
-    return Date.parse(answer.body.now) > Date.parse(mine.body.taken_at) ? answer : null;
-  }, "the broker clock moves past the take");
+    return Date.parse(answer.body.now) > both ? answer : null;
+  }, "the broker clock moves past both takes");
   assert.deepEqual(
     beat.body.leases.map((item) => item.key),
     ["issue:1"],
@@ -178,6 +179,9 @@ test("a heartbeat renews only the leases of its caller, and writes nothing into 
     frame.leases.map((item) => [item.key, item.holder]),
     [["issue:2", "m5-worker-2"]],
   );
+  // The stream heartbeat comes after `beat`, so its broker clock is past the take of issue:2 too.
+  assert.ok(Date.parse(frame.now) >= Date.parse(beat.body.now), JSON.stringify(frame));
+  assert.equal(Date.parse(frame.leases[0].expires_at), Date.parse(frame.now) + 15 * 60_000);
   assert.ok(Date.parse(frame.leases[0].expires_at) > Date.parse(theirs.body.expires_at));
   assert.equal((await replay(mf, "", { base })).body.last_seq, 2, "only the two take messages");
   reader.close();

@@ -2,7 +2,18 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BASE, auth, listLeases, next, release, replay, send, startBroker, take } from "./support/broker.mjs";
+import {
+  BASE,
+  auth,
+  heartbeat,
+  listLeases,
+  next,
+  release,
+  replay,
+  send,
+  startBroker,
+  take,
+} from "./support/broker.mjs";
 import { keepAlive } from "./support/leases.mjs";
 import { issueToken, startTokenBroker } from "./support/tokens.mjs";
 import { waitFor } from "./support/wait.mjs";
@@ -92,7 +103,9 @@ test("failover: when the holder stops its heartbeat, the lease expires and the n
       }
       assert.equal(refused.status, 201, JSON.stringify(refused.body));
       assert.ok(Date.parse(refused.body.taken_at) >= Date.parse(kept.lease.expires_at), "two holders of one lease");
-      assert.equal((await release(mf, "fleet-b", LEASE.key, { base })).status, 200);
+      // A second stall can end the lease of fleet-b before the release: then there is nothing to release.
+      const freed = await release(mf, "fleet-b", LEASE.key, { base });
+      assert.ok([200, 404].includes(freed.status), JSON.stringify(freed.body));
     }
     assert.ok(attempt < 5, "the runner stalled longer than 600 ms in each of 5 attempts");
   }
@@ -107,7 +120,26 @@ test("failover: when the holder stops its heartbeat, the lease expires and the n
   assert.ok(log.body.messages.some((m) => m.lease?.op === "expire" && m.lease.key === "coordinator:main"));
   // The old holder lost the powers with the lease.
   assert.equal((await hold(mf, base, "fleet-a", true)).status, 403);
-  assert.equal((await hold(mf, base, "fleet-b", true)).status, 200);
+  // The new holder has them. Its lease has a 600 ms limit, so a refusal is a verdict only while the
+  // broker clock says the lease is live; after a stall, fleet-b renews (or takes again) and tries again.
+  for (let attempt = 1; ; attempt++) {
+    const own = await take(mf, "fleet-b", LEASE, { base });
+    assert.ok([200, 201].includes(own.status), JSON.stringify(own.body));
+    const set = await hold(mf, base, "fleet-b", true);
+    if (set.status === 200) break;
+    assert.equal(set.status, 403, JSON.stringify(set.body));
+    // The refusal is correct only if the lease ended: the broker no longer has it, and its clock is past the expiry.
+    const beat = await heartbeat(mf, "fleet-b", { base });
+    assert.ok(
+      !beat.body.leases.some((lease) => lease.lease_id === own.body.lease_id),
+      "the holder was refused, but its lease is live",
+    );
+    assert.ok(
+      Date.parse(beat.body.now) >= Date.parse(own.body.expires_at),
+      `the holder was refused at ${beat.body.now}, before its expiry ${own.body.expires_at}`,
+    );
+    assert.ok(attempt < 5, "the runner stalled longer than 600 ms in each of 5 attempts");
+  }
 });
 
 test("a hold set by one holder is cleared by the next holder or by an admin", async (t) => {
