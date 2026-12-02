@@ -57,7 +57,8 @@ GitHub-only contributors (section 1b) and does nothing else.
   because a priority override can lift a merge hold.
 - Row 15: the `notify` field of `docs/protocol.md`, section 23. A
   `console` login cannot set it: its text messages ring the bell without
-  it.
+  it. Each role that can send (row 2) can set `human: true`. That flag alone does not ring the bell
+  (`docs/decisions/232-human-bell.md`).
 - Row 13, `worker`: only while it holds the live lease `coordinator:main`
   (section 1a). Without the lease the answer is HTTP 403 with the code
   `forbidden`. A hold or a clear with no reason, or with only spaces, is

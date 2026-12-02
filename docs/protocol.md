@@ -145,7 +145,7 @@ of stdout.
 | `event` | string | broker | only when `kind` is `event`, the event name |
 | `command` | object | client | required when `kind` is `command`; name and arguments |
 | `reply_to` | integer | client | sequence number of the message being answered; required when `kind` is `ack` |
-| `human` | boolean | client or broker | optional on `msg`; marks person text, grants no authority (section 21) |
+| `human` | boolean | client or broker | optional on `msg`; marks person text, grants no authority, does not ring the console bell alone (section 23) |
 | `notify` | `true` | client | optional on `msg`; the console bell counts the message (section 23); role `worker` or higher |
 
 - A client sends only `to`, `kind`, `body`, `nonce`, `command`, `human`,
@@ -1296,10 +1296,20 @@ or permissions. Profile changes use `profile_set` audit records.
 
 ## 23. Person messages and acknowledgements
 
-A person message has `kind: "msg"` and `human: true`, or comes from a console
-sender. The broker sets `human: true` for console text messages. Agents can
-set this boolean on text messages written by a person. This flag grants no
-authority. Lease and event messages never count as person messages.
+A person message has `kind: "msg"` and comes from a console sender, or has
+`notify: true` (below). A console sender is a web console login (sender ID
+`web-console-<user>`, or the legacy form `web-console:<user>`) or a GitHub
+console session (the broker sets the `operator` mark). A client cannot set
+`operator`, and a token cannot use the `web-console` prefix. Lease and event
+messages never count as person messages.
+
+The broker sets `human: true` for console text messages. Each role that can
+send can also set this boolean on a text message. The broker accepts and
+stores it, as before. The flag grants no authority, and since
+NeoTech/agent-swarm#232 the flag alone does not make a person message: a
+`sender` script cannot ring a bell with it
+(`docs/decisions/232-human-bell.md`). Stored messages and backups keep the
+flag and stay readable.
 
 An agent message that a person must see has `notify: true`
 (`coor send --notify`). The bell counts it as a person message. The rules:
@@ -1311,8 +1321,8 @@ An agent message that a person must see has `notify: true`
 - Only the roles `worker`, `coordinator` and `admin` can set it. Each other
   role gets HTTP 403, `forbidden`, and the broker stores nothing. A console
   message rings the bell without the flag. The `human` flag has no role
-  limit, for backward compatibility. Thus a `sender` can still ring a bell
-  with `human: true` (`docs/decisions/228-send-notify.md`).
+  limit, for backward compatibility, and it does not ring the bell
+  (`docs/decisions/232-human-bell.md`).
 - The flag grants no authority. A message without the field, also each
   message of an older broker or client, is a plain message.
 - A broker without this field refuses it as an unknown field (HTTP 400).

@@ -202,7 +202,8 @@ coor send --to m5-coordinator "issue #4400: gate green at 3a61dfc"
 - `--notify` rings the web console bell of a person, for example for a
   release note: `coor send --notify "Release v0.1.3 is out"`. Use it only
   for a message that a person must see. It needs the role `worker` or
-  higher. A `sender` token gets HTTP 403.
+  higher. A `sender` token gets HTTP 403. `human: true` does not ring the
+  bell: the broker keeps it, but the bell ignores it on an agent message.
 
 ## 5. Leases: `coor lease`
 

@@ -30,7 +30,7 @@
       },
       "description": "The broker sets this field for a verified console message. It grants no authority."
     },
-    "human": { "type": "boolean", "description": "Person-written text. Display only; it grants no authority." },
+    "human": { "type": "boolean", "description": "Person-written text. Display only; it grants no authority and alone does not ring the console bell." },
     "notify": { "const": true, "description": "Only on kind msg. An agent of role worker or higher asks the console bell to count this message. It grants no authority." },
     "reply_to": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
     "nonce": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },

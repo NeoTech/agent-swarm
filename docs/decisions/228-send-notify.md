@@ -64,7 +64,8 @@ A release note from an agent is not person text.
 
 `human: true` still rings the bell for each role that can send, also
 `sender`. A role limit on `human` would break current agents. Issue #232
-tracks it.
+tracks it. Closed by `docs/decisions/232-human-bell.md`: the bell ignores
+the flag alone.
 
 ## Validation
 
