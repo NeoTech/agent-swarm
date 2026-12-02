@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use super::*;
 use crate::bridge_plan::{actions, holds, parse_held, Held, Hold, Why};
 use crate::claim::{Sign, Signs};
+use crate::claim_signs::Live;
 use crate::pick_issue::{parse_issues, parse_time};
 
 const NOW: &str = "2026-12-01T12:00:00Z";
@@ -39,10 +40,14 @@ fn pr(number: u64, login: &str, head: &str, body: &str) -> Value {
 }
 
 fn plan(list: Value, prs: Value, skip: &[&str], signs: Signs) -> Vec<Hold> {
+    plan_live(list, prs, skip, signs, Live::new())
+}
+
+fn plan_live(list: Value, prs: Value, skip: &[&str], signs: Signs, live: Live) -> Vec<Hold> {
     let issues = parse_issues(&list.to_string()).unwrap();
     let prs = crate::claim::parse_prs(&prs.to_string()).unwrap();
     holds(&rules(), &issues, &prs, &words(skip), now(), &mut |_| {
-        signs.clone()
+        (signs.clone(), live.clone())
     })
 }
 
@@ -208,6 +213,35 @@ fn an_old_claim_lives_by_its_pull_request_or_branch_and_else_is_stale() {
 }
 
 #[test]
+fn an_old_claim_is_held_for_the_claimant_whose_own_branch_is_live() {
+    const FIVE_DAYS_AGO: &str = "2026-11-26T12:00:00Z";
+    let both = |n| {
+        issue(
+            n,
+            vec![
+                comment("alice", "NONE", "/claim", FIVE_DAYS_AGO),
+                comment("bob", "NONE", "/claim", THREE_DAYS_AGO),
+            ],
+        )
+    };
+    let list = json!([both(1), both(2), both(3)]);
+    // 1: bob's branch is live, alice's is stale. 2: the reader names no claimant.
+    // 3: not read. Only a live sign moves the hold off the earliest claimant.
+    let signs = Signs::from([(1, Sign::Branch), (2, Sign::Branch)]);
+    let live = Live::from([(1, "bob".to_string())]);
+    let found = plan_live(list, json!([]), &[], signs, live);
+    let shown: Vec<_> = found.iter().map(|h| (h.issue, h.holder(), h.why)).collect();
+    assert_eq!(
+        shown,
+        vec![
+            (1, "github:bob".to_string(), Why::Branch),
+            (2, "github:alice".to_string(), Why::Branch),
+            (3, "github:alice".to_string(), Why::NotRead),
+        ]
+    );
+}
+
+#[test]
 fn the_earliest_live_claim_wins_and_a_skipped_login_is_not_mirrored() {
     let list = json!([
         issue(
@@ -236,7 +270,48 @@ fn held(issue: u64, holder: &str) -> Held {
     Held {
         issue,
         holder: holder.into(),
+        pr: None,
+        branch: None,
     }
+}
+
+#[test]
+fn a_cut_pull_request_list_keeps_the_link_of_the_same_holder_only() {
+    let hold = |issue, login: &str, pr: Option<u64>| Hold {
+        issue,
+        login: login.into(),
+        pr,
+        branch: pr.map(|n| format!("{login}/{n}")),
+        why: Why::Comment,
+    };
+    let linked = |issue, holder: &str, pr: u64, branch: &str| Held {
+        pr: Some(pr),
+        branch: Some(branch.into()),
+        ..held(issue, holder)
+    };
+    let mut wanted = vec![
+        hold(1, "sam", None),
+        hold(2, "kim", Some(20)),
+        hold(3, "lee", None),
+    ];
+    let have = vec![
+        linked(1, "github:sam", 10, "sam/fix"),
+        linked(2, "github:kim", 21, "kim/old"),
+        linked(3, "github:other", 30, "other/fix"),
+    ];
+    bridge_plan::keep_links(&mut wanted, &have);
+    let links: Vec<_> = wanted.iter().map(|h| (h.pr, h.branch.clone())).collect();
+    assert_eq!(
+        links,
+        vec![
+            // No pull request in the list: the stored link stays.
+            (Some(10), Some("sam/fix".to_string())),
+            // A pull request in the list: it is the link.
+            (Some(20), Some("kim/20".to_string())),
+            // A lease of a different holder gives no link.
+            (None, None),
+        ]
+    );
 }
 
 #[test]
@@ -281,6 +356,15 @@ fn the_lease_list_gives_only_github_issue_leases() {
         {"key": "coordinator:main", "holder": "lead"},
     ]});
     assert_eq!(parse_held(&list).unwrap(), vec![held(7, "github:sam")]);
+    let linked = json!({"leases": [{"key": "issue:7", "holder": "github:sam", "pr": 70, "branch": "sam/fix-7"}]});
+    assert_eq!(
+        parse_held(&linked).unwrap(),
+        vec![Held {
+            pr: Some(70),
+            branch: Some("sam/fix-7".into()),
+            ..held(7, "github:sam")
+        }]
+    );
     assert!(parse_held(&json!({})).is_err());
 }
 

@@ -230,8 +230,9 @@ export class Gate {
         return done(errorResponse(400, "bad_request", "this agent name is reserved for GitHub login"));
       if (
         caller.role === "channel-admin" &&
-        (checked.value.role === "admin" || checked.value.role === "channel-admin")
+        (checked.value.role === "admin" || checked.value.role === "channel-admin" || checked.value.role === "bridge")
       ) {
+        // A bridge token takes leases for any GitHub login, so only an admin issues it (#214).
         return done(errorResponse(403, "forbidden", "a channel-admin can issue agent roles only"));
       }
       const issued = this.tokens.issue(id, hash, checked.value, caller.actor, now);
