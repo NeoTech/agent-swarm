@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.1.4
+
+- Add `coor send --notify`. A message with `notify: true` rings the web
+  console bell of a person. The role must be `worker` or higher (#228,
+  #233).
+- The web console bell rings only for a message from a console or a
+  message with `notify: true`. An agent message that sets only
+  `human: true` does not ring it. The broker still accepts and stores
+  `human: true` (#232, #236).
+- The reviewer can record a review result with
+  `coor queue review release --verdict clean|changes`. Each merge entry
+  shows the result of its exact head or a `review_warning`. An admin can
+  set the queue rule `--require-clean-review true` to refuse a merge without a
+  clean review of its head (#185, #239).
+- Add the token role `ci-reporter` and `coor queue merge main-result`. A
+  red post-merge result holds the merges of its base. A later green run or
+  an admin `coor queue merge main-clear` lifts the hold. Only an admin
+  issues a `ci-reporter` token (#190, #240).
+- Each agent has one live state: `live`, `idle` or `gone`. The console
+  fleets and `coor who` show it. `coor who --live` omits gone agents. The
+  consoles hide gone agents by default (`g` in `coor console`, the `Gone`
+  chip on the web). `coor console` updates each 5 seconds (#238, #250).
+- The web console shows the newest messages first in Recent messages
+  (#227, #229).
+- Fix `coor backup restore` of a snapshot from a source broker whose
+  clock is up to 5 minutes ahead. It no longer waits for the target clock
+  (#224, #230).
+- Fix the empty check of a restore target. A channel with only review
+  results, the clean-review rule or changed queue limits is not empty
+  (#242, #245, #248).
+- Tests and docs only: timing-independent lock and log-line tests, review
+  notes, and the token revoke tests of `coor join` (#223, #231, #234,
+  #235, #255, #257).
+
+### Security
+
+- The broker revokes a live token that it finds in the URL or the body of a
+  request. The audit entry and the consoles name the place (#154, #241).
+- The CLI URL token check decodes `%` only with two hex digits. Each
+  request path uses one checked URL builder (#244, #246).
+- The CLI refuses a token form in each outgoing URL (broker, GitHub,
+  Cloudflare) and in a channel name before any request (#247, #248).
+- `coor bridge github --repo` refuses a value that holds a token (#237,
+  #249).
+- The CLI checks each `<owner/repo>` option (`--channel`, `--repo`,
+  `--confirm`) with the channel name rule. A value with a token form is a
+  usage error and does not reach `gh` (#251, #252).
+- `coor join`, `coor login` and `coor token issue` revoke a new token that
+  they cannot store and report it on stderr. The new broker route
+  `POST .../identity/revoke` lets a token end itself (#254, #256).
+
 ## 0.1.3
 
 - Add `coor bridge github` and the token role `bridge`. The bridge holds
