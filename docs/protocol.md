@@ -1117,8 +1117,10 @@ stops (an entry without `fix-hold`) does not block a `fix-hold` entry; a
 `fix-hold` dependency still blocks it. When a dependency leaves the queue
 by `cancel` or by expiry, and not by `release`, the broker adds its PR to
 `left_unmerged` on each entry that waits for it. The field is in the
-entry, in the `next` answer and in the event body. Before a merge, the
-agent confirms on GitHub that each PR of `after` merged. A repeated enqueue of the same entry returns
+entry, in the `next` answer and in the event body. When that PR is queued
+again, merged and released, the broker removes it from `left_unmerged`.
+Before a merge, the agent confirms on GitHub that each PR of `after`
+merged. A repeated enqueue of the same entry returns
 the stored entry and does not change its `after`. An entry without `after`
 is served as before. The one merge lease of each base does not change.
 
@@ -1143,8 +1145,9 @@ of that branch (section 7, **Links**). `coor queue <kind> enqueue --branch
 <name>` sends it. A broker of an older version refuses the field. A merge
 entry that was enqueued with `after` also has `after`. In the `list`
 answer and in the console queue data, such an entry also has `waits_for`:
-the PRs of `after` that are still in the merge queue. The broker computes
-`waits_for` for each read; it does not store it. State is `waiting`,
+the PRs of `after` that are still in the merge queue, except a dependency
+that the merge hold stops and a `fix-hold` entry skips (see above). The
+broker computes `waits_for` for each read; it does not store it. State is `waiting`,
 `reserved` or `active`. A reserved entry has `lease_id` and `reserved_until`.
 An active entry has `lease_id`, `taken_at`, `hard_limit` and `expires_at`.
 Queue times are broker Unix milliseconds. Reviews have a 15 minute
@@ -1162,7 +1165,7 @@ other. Do not use both review command forms for one review.
 The broker records `queue_enqueued`, `review_ready`, `queue_taken`,
 `queue_released`, `queue_cancelled`, `queue_expired`, `reservation_expired`,
 `queue_rules`, `queue_priority` and `merge_hold` as event names.
-The JSON event body has the PR, head, base, `branch`, `after` and lease
+The JSON event body has the PR, head, base, `branch`, `after`, `left_unmerged` and lease
 generation when applicable. It records the actor and any reason. The queue state and its
 events commit together. Events use the existing protocol 1 event envelope.
 

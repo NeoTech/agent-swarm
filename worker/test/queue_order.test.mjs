@@ -195,6 +195,34 @@ test("a released dependency gives no note", () => {
   assert.equal("left_unmerged" in good(f.next()), false);
 });
 
+test("a dependency that expires is noted on the child, and queue_taken carries the note", () => {
+  const f = fixture();
+  good(f.enqueue(10));
+  good(f.enqueue(20, { after: [10] }));
+  good(f.next());
+  const later = T0 + 11 * 60_000; // past the ten minute hard limit of a merge lease
+  const taken = f.desk.run(CHANNEL, { op: "next", kind: "merge", base: "main" }, caller("agent-b"), later);
+  assert.equal(taken.body.pr, 20);
+  assert.deepEqual(taken.body.left_unmerged, [10]);
+  const names = taken.messages.map((m) => m.event);
+  assert.ok(names.includes("queue_expired"));
+  const event = taken.messages.find((m) => m.event === "queue_taken");
+  assert.deepEqual(JSON.parse(event.body).left_unmerged, [10], "the event body has left_unmerged");
+});
+
+test("a dependency that was queued again, merged and released clears the note", () => {
+  const f = fixture();
+  good(f.enqueue(10));
+  good(f.enqueue(20, { after: [10] }));
+  good(f.enqueue(30, { after: [10, 11] }));
+  good(f.run({ op: "cancel", kind: "merge", pr: 10, head: HEAD, base: "main" }));
+  assert.deepEqual(f.entries().find((e) => e.pr === 20).left_unmerged, [10]);
+  good(f.enqueue(10));
+  good(f.release(good(f.next())));
+  for (const pr of [20, 30]) assert.equal("left_unmerged" in f.entries().find((e) => e.pr === pr), false);
+  assert.equal("left_unmerged" in good(f.next()), false);
+});
+
 test("the parser takes after only on a merge enqueue with distinct PR numbers", () => {
   const base = { op: "enqueue", kind: "merge", pr: 2, head: HEAD, base: "main" };
   assert.ok(parseWorkflow(JSON.stringify({ ...base, after: [1, 3] })).ok);

@@ -8,7 +8,7 @@ import type { Caller } from "./token_rules.js";
 import { isReason, permits } from "./token_rules.js";
 import { BROKER_AGENT, type Envelope } from "./protocol.js";
 import type { WorkflowInput } from "./workflow_rules.js";
-import { type Blocks, dependencyRefusal, noteLeft, waitsFor, withWaits } from "./queue_order.js";
+import { type Blocks, clearLeft, dependencyRefusal, noteLeft, waitsFor, withWaits } from "./queue_order.js";
 
 interface Entry {
   id: number;
@@ -302,6 +302,7 @@ export class WorkflowDesk {
         return fail("merge_hold", "the channel has a merge hold");
       if (i.op === "release") {
         s.entries = s.entries.filter((e) => e !== mine);
+        if (mine.kind === "merge") clearLeft(s.entries, mine.pr);
         event("queue_released", mine);
       }
       return ok(mine);

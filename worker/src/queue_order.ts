@@ -37,6 +37,19 @@ export function noteLeft(entries: readonly OrderEntry[], pr: number): void {
 }
 
 /**
+ * Remove `pr` from `left_unmerged` on each merge entry. A dependency that was
+ * queued again, merged and released is no longer a PR that left unmerged.
+ */
+export function clearLeft(entries: readonly OrderEntry[], pr: number): void {
+  for (const entry of entries) {
+    if (entry.kind !== "merge" || entry.left_unmerged?.includes(pr) !== true) continue;
+    const rest = entry.left_unmerged.filter((other) => other !== pr);
+    if (rest.length > 0) entry.left_unmerged = rest;
+    else delete entry.left_unmerged;
+  }
+}
+
+/**
  * The reason to refuse a new merge entry of `pr` that waits for `after`, or
  * null. A PR cannot wait for itself. A new entry cannot close a cycle: an
  * entry in the queue can name a PR that was not queued then, so the check
