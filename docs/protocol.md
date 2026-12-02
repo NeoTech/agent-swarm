@@ -1184,10 +1184,12 @@ it does not stop an agent that reviews its own PR: the result names the
 reviewer agent. The old review lock (section 9) records no verdict. A
 channel that turns on `require_clean_review` must use the review queue.
 
-Each merge entry in an answer, in `list`, in the console queue data and
-in the event body shows the result of its exact head. `review` is
+Each merge entry in an answer, in `list` and in the console queue data
+shows the result of its exact head. `review` is
 `{"verdict", "agent", "at"}` when a result of that PR, head and base
-exists. `review_warning` is present when there is no clean result:
+exists. The event body of a merge entry has `review_warning` only, never
+`review`: the review result is in the queue state, and the event stays
+small. `review_warning` is present when there is no clean result:
 `no_review` (no result for the PR), `stale_review` (results only for a
 different head or base) or `changes_requested` (the result of this head is
 `changes`). The broker computes both fields on each read; it does not
@@ -1389,7 +1391,8 @@ a bad value, a token form in a text field or a time after the export time.
 A snapshot without a result has no `main`, so an older broker can restore
 it. Restore puts it back, so the merge hold, the red-main hold and the one
 active merge for each base stay. A target that has a merge hold, a
-post-merge result or a queue entry is not empty. Restore still
+post-merge result, a queue entry, a review result or the
+`require_clean_review` rule is not empty (#242). Restore still
 takes a format 1 snapshot. A format 1 snapshot has no queue state: after
 its restore, the merge hold is off and both queues are empty. The operator
 sets the hold again before agents resume.

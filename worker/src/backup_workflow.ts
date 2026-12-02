@@ -264,7 +264,15 @@ export function reviewsHeld(state: Json, now: number): boolean {
 /** True if the queue of an empty target holds nothing that a restore would overwrite. */
 export function workflowIsEmpty(storage: LogStorage): boolean {
   const state = exportWorkflow(storage);
-  return (state["entries"] as unknown[]).length === 0 && state["manual"] === null && state["main"] === undefined;
+  const rules = state["rules"] as Json;
+  return (
+    (state["entries"] as unknown[]).length === 0 &&
+    state["manual"] === null &&
+    state["main"] === undefined &&
+    // Review results and the clean-review rule are queue state too (#185): a restore would overwrite them.
+    state["reviews"] === undefined &&
+    rules["require_clean_review"] !== true
+  );
 }
 
 /** Write the queue state of a snapshot. Call it inside the restore transaction. */
