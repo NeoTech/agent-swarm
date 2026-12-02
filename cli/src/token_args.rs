@@ -170,7 +170,11 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
             "role" => role = Some(reader.value(&name, inline)?),
             "out" => out = Some(reader.value(&name, inline)?),
             "agent" => agent = Some(reader.value(&name, inline)?),
-            "confirm" => confirm = Some(reader.value(&name, inline)?),
+            "confirm" => {
+                let value = reader.value(&name, inline)?;
+                crate::channel::Channel::option(&name, &value)?;
+                confirm = Some(value);
+            }
             "reason" => reason = Some(args::reason(reader.value(&name, inline)?)?),
             "ttl-days" => ttl_days = Some(number(&mut reader, inline)?),
             "all" => {

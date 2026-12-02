@@ -42,6 +42,8 @@ pub mod profile;
 pub mod queue;
 pub mod recovery;
 pub mod release;
+#[cfg(test)]
+mod repo_option_tests;
 mod secret_permissions;
 pub mod send;
 pub mod settings;

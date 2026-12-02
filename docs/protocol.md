@@ -744,7 +744,14 @@ GitHub release check and the Cloudflare API calls of `coor install` (#247).
 A source test (`cli/src/url_paths_tests.rs`) refuses new code that builds a
 request URL in a different way. The CLI also refuses a channel or
 repository name with a token form, as the broker does (`bad_channel`), so
-`coor join` does not put it in a GitHub URL.
+`coor join` does not put it in a GitHub URL. Each command line value of the
+form `<owner/repo>` goes through this one channel rule (`Channel::parse`)
+when the CLI reads its options: `--channel` of each command, `--repo` of
+`coor bridge github` and `coor queue merge audit`, `--confirm` of
+`coor token revoke --all`, and the repository word of `coor join` and
+`coor admin login`. A bad value is a usage error (exit code 2) that does not
+repeat the value. It comes before the CLI reads a setting, sends a request
+or starts `gh` (#251, `cli/src/repo_option_tests.rs`).
 
 **Limits for each token** (#19, item 4):
 
@@ -1350,6 +1357,8 @@ the same PR, head and base, from 15 minutes before to 5 minutes after the
 GitHub merge time. Each other merge is reported as outside the queue. The
 command changes no broker state. With `--post` it sends one `msg` to `all`
 for each finding, with the retry key `merge-audit-<pr>-<head>-<time>`.
+`--repo` takes only a valid channel name (`Channel::parse`): a value of the
+token form is a usage error (exit 2) before the `gh` call (#251).
 
 The broker checks the supplied PR, head, base and lease generation against
 the stored entry. It does not detect changed heads, closed PRs or change

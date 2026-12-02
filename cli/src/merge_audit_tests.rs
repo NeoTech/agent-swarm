@@ -49,7 +49,7 @@ fn options_have_defaults_and_refuse_bad_values() {
         "--post",
     ]))
     .unwrap();
-    assert_eq!(a.repo.as_deref(), Some("o/r"));
+    assert_eq!(a.repo.as_ref().map(Channel::as_str), Some("o/r"));
     assert_eq!(
         (a.base.as_str(), a.since_secs, a.post),
         ("release/1", 7 * 86_400, true)

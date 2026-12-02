@@ -83,8 +83,10 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     let token = credentials::load_channel(&settings.home, &settings.channel)?;
     let repo = parsed
         .repo
-        .clone()
-        .unwrap_or_else(|| settings.channel.as_str().to_string());
+        .as_ref()
+        .unwrap_or(&settings.channel)
+        .as_str()
+        .to_string();
     let base = parsed.base.as_str();
     let now = next::system_now();
     let since = now.saturating_sub(parsed.since_secs);

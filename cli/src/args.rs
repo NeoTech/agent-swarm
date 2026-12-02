@@ -1,5 +1,6 @@
 //! Options of `coor monitor` and `coor send`, and the word reader that `coor lease` and `coor token` share; command forms from NeoTech/agent-swarm#11 (Research 3/7).
 
+use crate::channel::Channel;
 use crate::error::CoorError;
 use crate::message::MAX_SEQ;
 use crate::settings::Overrides;
@@ -153,7 +154,11 @@ pub(crate) fn settings_option(
     if name == "channel" && slot.is_some() {
         return Err(CoorError::Usage("this command takes one --channel".into()));
     }
-    *slot = Some(words.value(name, inline)?);
+    let value = words.value(name, inline)?;
+    if name == "channel" {
+        Channel::option(name, &value)?;
+    }
+    *slot = Some(value);
     Ok(true)
 }
 
@@ -179,7 +184,11 @@ pub fn parse_monitor(args: &[String]) -> Result<MonitorArgs, CoorError> {
         };
         match name.as_str() {
             "help" => parsed.help = true,
-            "channel" => parsed.channels.push(words.value(&name, inline)?),
+            "channel" => {
+                let value = words.value(&name, inline)?;
+                Channel::option(&name, &value)?;
+                parsed.channels.push(value);
+            }
             "once" => {
                 no_value(&name, &inline)?;
                 parsed.once = true;

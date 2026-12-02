@@ -380,7 +380,10 @@ audit entry names the place and, when its Bearer token is live, the sender.
 console message leaves no token in a log, an answer, a stream or the audit
 history. The CLI refuses a URL with a token form before any request, on each
 request path: the broker, GitHub and Cloudflare (#244, #247,
-`cli/src/url_paths_tests.rs`).
+`cli/src/url_paths_tests.rs`). It also refuses a repository or channel
+option with a token form (`--channel`, `--repo`, `--confirm`) before it
+reads a setting, sends a request or starts `gh` (#251,
+`cli/src/repo_option_tests.rs`).
 
 Each channel reader can see the release notice in the channel message log.
 The notice gives the actor, the holder and the reason. An admin can also

@@ -80,6 +80,16 @@ impl Channel {
         })
     }
 
+    /// Validate the value of a command line option that takes `<owner/repo>`
+    /// (`--repo`, `--channel`, `--confirm`). This is the one check for each such
+    /// value (#251): the value goes into URLs, the `gh` argv and the output.
+    /// The usage error names the option, never the value: it can hold a token.
+    pub fn option(name: &str, value: &str) -> Result<Channel, crate::error::CoorError> {
+        Channel::parse(value).map_err(|err| {
+            crate::error::CoorError::Usage(format!("--{name} needs <owner>/<repo>: {err}"))
+        })
+    }
+
     /// The name as the user wrote it.
     pub fn as_str(&self) -> &str {
         &self.display

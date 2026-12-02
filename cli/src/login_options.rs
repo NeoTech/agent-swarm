@@ -40,12 +40,14 @@ pub(crate) fn parse(words: &[String]) -> Result<Options, CoorError> {
         if slot.is_some() {
             return Err(CoorError::Usage("a login option was given twice".into()));
         }
-        *slot = Some(
-            args.next()
-                .filter(|arg| !arg.is_empty() && !arg.starts_with("--"))
-                .ok_or_else(|| CoorError::Usage("a login option needs a value".into()))?
-                .clone(),
-        );
+        let value = args
+            .next()
+            .filter(|arg| !arg.is_empty() && !arg.starts_with("--"))
+            .ok_or_else(|| CoorError::Usage("a login option needs a value".into()))?;
+        if flag == "--channel" {
+            crate::channel::Channel::option("channel", value)?;
+        }
+        *slot = Some(value.clone());
     }
     if options.agent.as_deref().is_some_and(|name| {
         name.len() > 44 || name == "broker" || !crate::message::is_agent_id(name)
