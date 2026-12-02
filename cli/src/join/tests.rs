@@ -351,3 +351,5 @@ fn conflicts_precede_sign_in_and_failures_do_not_report_success() {
     assert!(result.unwrap_err().to_string().contains("doctor failed"));
     std::fs::remove_dir_all(user).unwrap();
 }
+
+mod revoke;

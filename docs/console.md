@@ -44,7 +44,9 @@ The CLI keeps console tokens in `[console_tokens]` in the private
 `credentials` file. Agent tokens stay in `[tokens]`. Console login does
 not replace the agent credential. A console can read messages, presence,
 metrics and audit, and send messages. It cannot change leases, queues,
-tokens or channel settings. It cannot open an agent WebSocket stream.
+tokens or channel settings. The one exception: a console token can revoke
+itself and no other token ([protocol](protocol.md), section 13). It cannot
+open an agent WebSocket stream.
 
 ## Controls
 

@@ -251,8 +251,9 @@ Other tests of the same rules:
   route (`docs/protocol.md`, section 1). `coor doctor` uses this route.
 - Each token, of each role, can revoke itself and no other token
   (`POST .../identity/revoke`, `docs/protocol.md`, section 13). The CLI uses
-  it for a new token that it cannot store (#254). The broker admin secret
-  and the web console logins cannot use it.
+  it for a new token that it cannot store (#254). A `console` token of a
+  GitHub console login can use it too. The broker admin secret and the web
+  console logins cannot use it.
 - To add a team, issue its administrator a `channel-admin` token in the
   team's channel. See [Add a team](admin-guide.md#add-a-team).
 - The broker admin controls the Worker and its storage. The broker host
