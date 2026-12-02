@@ -88,6 +88,48 @@ pub fn write_secret_fixture(path: &std::path::Path, text: &str, _mode: u32) {
     }
 }
 
+/// An advisory lock that the test holds on a file, as a different command
+/// holds it. A process that another test thread starts holds a copy of each
+/// open descriptor until its exec, and a plain close leaves the lock with
+/// that copy (#171, #193, #223). `release` unlocks explicitly, so the lock
+/// ends at a known point. The product `cursor::Lock` does the same.
+pub struct HeldLock {
+    file: std::fs::File,
+}
+
+/// Take the lock of `path` (the file is made if it is missing). Panics if a
+/// different holder has the lock.
+pub fn hold_lock(path: &std::path::Path) -> HeldLock {
+    let file = std::fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .unwrap();
+    file.try_lock().unwrap();
+    HeldLock { file }
+}
+
+impl HeldLock {
+    /// End the lock now, also while a copy of the descriptor is open.
+    pub fn release(self) {
+        self.file.unlock().unwrap();
+    }
+
+    /// A second descriptor of the same open file, as a process that another
+    /// thread starts gets one. Only for the test of `release`.
+    pub fn copy(&self) -> std::fs::File {
+        self.file.try_clone().unwrap()
+    }
+}
+
+impl Drop for HeldLock {
+    fn drop(&mut self) {
+        // A failed test must not leave the lock to a copy either.
+        let _ = self.file.unlock();
+    }
+}
+
 /// Wait until `done` is true. Panics after 10 seconds.
 pub fn wait_for(what: &str, done: impl Fn() -> bool) {
     let start = Instant::now();

@@ -12,6 +12,7 @@ import {
   startTokenBroker,
   tokenCall,
 } from "./support/tokens.mjs";
+import { waitForLog } from "./support/wait.mjs";
 
 let broker;
 let mf;
@@ -102,11 +103,11 @@ test("only the holder, a coordinator or an admin can release a lease, and a forc
     ["lease", "m5-coordinator", "release", "m5-worker-1"],
   );
   assert.equal(last.body, "m5-coordinator released issue:7 of m5-worker-1 (forced release: the worker session ended)");
-  assert.match(
-    broker.console(),
-    new RegExp(
-      `coor: audit \\{"who":"m5-coordinator \\(token ${coordinator.token_id}\\)","what":"forced_release","target":"lease issue:7 of m5-worker-1","why":"the worker session ended","when":"`,
-    ),
+  // The Worker writes its log line asynchronously: wait for it with a deadline (issue #223).
+  await waitForLog(
+    broker.console,
+    `coor: audit {"who":"m5-coordinator (token ${coordinator.token_id})","what":"forced_release","target":"lease issue:7 of m5-worker-1","why":"the worker session ended","when":"`,
+    "the forced_release audit line",
   );
   assert.deepEqual((await listLeases(mf, undefined, { token: holder.token, base })).body.leases, []);
   // The key is free: the other worker can take it.

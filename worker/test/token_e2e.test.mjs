@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTokenBroker } from "./support/tokens.mjs";
 import { BIN, skip } from "./support/cli_bin.mjs";
-import { waitFor } from "./support/wait.mjs";
+import { waitFor, waitForLog } from "./support/wait.mjs";
 
 const CHANNEL = "NeoTech/e2e-tokens";
 
@@ -61,7 +61,6 @@ function start(folder, args) {
 }
 
 const coor = (folder, args) => start(folder, args).done;
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test(
   "CLI and Worker: an admin issues tokens, each role does only its work, and a revoked agent can no longer send or monitor",
@@ -190,8 +189,10 @@ test(
     }
 
     // No output of the CLI and no log line of the Worker holds a token or the admin secret.
-    await sleep(200);
-    const text = outputs.join("\n") + broker.console();
+    // Wait for the audit line of the kill switch, the last line that the steps above
+    // write, not a fixed time (issue #223).
+    const logged = await waitForLog(broker.console, '"what":"kill_switch"', "the kill_switch audit line");
+    const text = outputs.join("\n") + logged;
     for (const secret of [broker.secret, ...Object.values(agents).map((agent) => agent.token)]) {
       assert.ok(!text.includes(secret), "a secret is in an output");
       assert.ok(!text.includes(secret.split(".")[2] ?? secret), "a part of a secret is in an output");
