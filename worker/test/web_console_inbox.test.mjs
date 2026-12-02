@@ -54,20 +54,38 @@ test("person messages raise bell, title and persistent toasts; chatter and other
       person(6, { from: "web-console:operator" }),
     ],
   });
-  assert.equal(b.el("bell").textContent, "🔔 2");
-  assert.equal(b.context.document.title, "(2) coor console");
-  assert.equal(b.el("toasts").children.length, 2);
+  // Message 2 has human: true from an agent: it does not ring the bell (#232).
+  assert.equal(b.el("bell").textContent, "🔔 1");
+  assert.equal(b.context.document.title, "(1) coor console");
+  assert.equal(b.el("toasts").children.length, 1);
   assert.equal(b.sent.length, 0);
   b.el("bell").onclick();
   assert.equal(b.el("inbox").hidden, true); // Fake DOM does not parse the initial hidden attribute.
   b.el("toasts").children[0].onclick();
-  assert.equal(b.el("bell").textContent, "🔔 1");
+  assert.equal(b.el("bell").textContent, "🔔 0");
   assert.equal(b.sent.length, 0);
   const reopened = await setup({
     storage: b.storage,
-    messages: [person(1), person(2, { from: "agent", human: true })],
+    messages: [person(1), person(2, { from: "agent", human: true }), person(7)],
   });
+  // The read state of message 1 survives a reload; the new message 7 is unread.
   assert.equal(reopened.el("bell").textContent, "🔔 1");
+});
+
+test("human: true alone does not ring the bell; console senders, the operator mark and notify do (#232)", async () => {
+  const b = await setup({
+    messages: [
+      person(1, { from: "agent-sender", human: true, body: "spoofed person text" }),
+      person(2, { from: "agent-worker", human: true, to: "web-console-operator" }),
+      person(3, { from: "web-console-sender", human: true, body: "web login" }),
+      person(4, { from: "web-console:sender", body: "legacy web login" }),
+      person(5, { from: "gh-123", human: true, operator: { github_id: 123, login: "ExampleUser" }, body: "session" }),
+      person(6, { from: "agent-worker", human: true, notify: true, body: "notice" }),
+    ],
+  });
+  assert.equal(b.el("bell").textContent, "🔔 4");
+  const toasts = b.el("toasts").children.map((toast) => toast.textContent.split(": ").at(-1));
+  assert.deepEqual(toasts, ["notice", "session", "legacy web login", "web login"]);
 });
 
 test("an agent message with notify rings the bell; notify on a lease or to another viewer does not", async () => {
