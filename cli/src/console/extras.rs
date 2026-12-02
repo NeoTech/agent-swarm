@@ -71,6 +71,32 @@ pub(super) fn lease_text(lease: &Value, now: i64) -> String {
         / 60_000;
     format!("{} | {age} min", lease["key"].as_str().unwrap_or("unknown"))
 }
+/// One queue line: kind, PR and state, the PRs that a merge entry waits for
+/// (#186) and its review state (#185). The broker computes both on each read.
+pub(super) fn queue_text(queue: &Value) -> String {
+    let waits: Vec<String> = queue["waits_for"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|pr| format!("#{pr}"))
+        .collect();
+    let waits = if waits.is_empty() {
+        String::new()
+    } else {
+        format!(" waits for {}", waits.join(","))
+    };
+    let review = match (queue["review_warning"].as_str(), queue["kind"].as_str()) {
+        (Some(warning), _) => format!(" no clean review ({warning})"),
+        (None, Some("merge")) if queue["review"]["verdict"] == "clean" => " clean review".into(),
+        _ => String::new(),
+    };
+    format!(
+        "Queue {} PR {} {}{waits}{review}",
+        super::view::field(queue, "kind"),
+        queue["pr"],
+        super::view::field(queue, "state")
+    )
+}
 pub(super) fn help_text() -> String {
     let roles: Vec<String> = serde_json::from_str(include_str!(
         "../../../worker/src/console_help.json"
@@ -154,5 +180,32 @@ impl Model {
         );
         std::fs::write(home.join("console.toml"), text)
             .map_err(|_| CoorError::Io("cannot save console filters".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::queue_text;
+    use serde_json::json;
+
+    #[test]
+    fn a_queue_line_shows_the_dependencies_and_the_review_state() {
+        let merge = json!({"kind": "merge", "pr": 7, "state": "waiting", "waits_for": [5],
+            "review_warning": "no_review"});
+        assert_eq!(
+            queue_text(&merge),
+            "Queue merge PR 7 waiting waits for #5 no clean review (no_review)"
+        );
+        let clean = json!({"kind": "merge", "pr": 8, "state": "active",
+            "review": {"verdict": "clean", "agent": "reviewer", "at": 1}});
+        assert_eq!(queue_text(&clean), "Queue merge PR 8 active clean review");
+        let old = json!({"kind": "merge", "pr": 9, "state": "waiting"});
+        assert_eq!(
+            queue_text(&old),
+            "Queue merge PR 9 waiting",
+            "an older broker sends no review fields"
+        );
+        let review = json!({"kind": "review", "pr": 9, "state": "reserved"});
+        assert_eq!(queue_text(&review), "Queue review PR 9 reserved");
     }
 }
