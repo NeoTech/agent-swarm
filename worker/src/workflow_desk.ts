@@ -9,6 +9,17 @@ import { isReason, permits } from "./token_rules.js";
 import { BROKER_AGENT, type Envelope } from "./protocol.js";
 import type { WorkflowInput } from "./workflow_rules.js";
 import { type Blocks, clearLeft, dependencyRefusal, noteLeft, waitsFor, withWaits } from "./queue_order.js";
+import {
+  MAX_ENTRIES,
+  QUEUE_TTL_MS,
+  RESERVE_MS,
+  hardLimitMs,
+  mergeQueued,
+  mergeSlotHeld,
+  reviewHeld,
+  reviewSlotHeld,
+  sameEntry,
+} from "./queue_invariants.js";
 
 interface Entry {
   id: number;
@@ -108,9 +119,7 @@ export class WorkflowDesk {
     };
   }
   hasReviews(now: number): boolean {
-    return this.read().entries.some(
-      (e) => e.kind === "review" && (e.state === "waiting" || (e.expires_at ?? e.reserved_until ?? 0) > now),
-    );
+    return this.read().entries.some((e) => (e.kind === "review" && e.state === "waiting") || reviewHeld(e, now));
   }
   run(
     channel: string,
@@ -187,11 +196,11 @@ export class WorkflowDesk {
     const used = s.entries.filter((e) => e.kind === "review" && e.state !== "waiting");
     for (const e of s.entries.filter((e) => e.kind === "review" && e.state === "waiting")) {
       if (used.length >= s.rules.review_limit) break;
-      if (used.some((other) => other.pr === e.pr)) continue;
+      if (reviewSlotHeld(used, e.pr)) continue;
       if (used.filter((other) => other.host === e.host).length >= s.rules.host_limit) continue;
       if (used.filter((other) => other.agent === e.agent).length >= s.rules.agent_limit) continue;
       e.state = "reserved";
-      e.reserved_until = now + 60_000;
+      e.reserved_until = now + RESERVE_MS;
       e.lease_id = randomLeaseId();
       used.push(e);
       event("review_ready", e);
@@ -208,7 +217,7 @@ export class WorkflowDesk {
   ): Omit<DeskAnswer, "messages"> {
     const ok = (body: unknown, status = 200) => ({ status, body });
     const match = (e: Entry) => e.kind === i.kind && e.pr === i.pr && e.head === i.head && e.base === i.base;
-    const mine = s.entries.find((e) => match(e) && e.agent === c.agent);
+    const mine = s.entries.find((e) => sameEntry(e, { ...i, agent: c.agent }));
     if (i.op === "list")
       return ok({
         // Kept from decision 94: the broker does only agent-mode checks (decision 96).
@@ -260,7 +269,7 @@ export class WorkflowDesk {
     }
     if (i.op === "enqueue") {
       if (mine !== undefined) return ok(mine);
-      if (s.entries.length >= 10) return fail("queue_full", "the channel queue is full", 413);
+      if (s.entries.length >= MAX_ENTRIES) return fail("queue_full", "the channel queue is full", 413);
       const refusal = i.after === undefined ? null : dependencyRefusal(s.entries, i.pr ?? 0, i.after);
       if (refusal !== null) return fail("bad_dependency", refusal, 400);
       const e: Entry = {
@@ -279,7 +288,7 @@ export class WorkflowDesk {
         ...(i.after === undefined ? {} : { after: i.after }),
       };
       // One merge entry for each PR. Retrying cannot create two merges.
-      if (i.kind === "merge" && s.entries.some((other) => other.kind === "merge" && other.pr === e.pr))
+      if (i.kind === "merge" && mergeQueued(s.entries, e.pr))
         return fail("queue_held", "this PR is already in the merge queue");
       s.entries.push(e);
       s.entries.sort((a, b) => Number(b.priority === "fix-hold") - Number(a.priority === "fix-hold") || a.id - b.id);
@@ -335,8 +344,7 @@ export class WorkflowDesk {
       );
     else {
       const base = i.base ?? "main";
-      if (s.entries.some((e) => e.kind === "merge" && e.base === base && e.state === "active"))
-        return fail("lease_held", "the merge lease of this base is held");
+      if (mergeSlotHeld(s.entries, base)) return fail("lease_held", "the merge lease of this base is held");
       const allowed = s.entries.filter((e) => e.kind === "merge" && e.base === base && this.allowed(s, e));
       // An entry whose dependency is still queued is skipped; the next eligible entry is served (#186).
       e = allowed.find((e) => waitsFor(s.entries, e, this.blocks(s, e)).length === 0);
@@ -355,8 +363,8 @@ export class WorkflowDesk {
     e.lease_id ??= randomLeaseId();
     delete e.reserved_until;
     e.taken_at = now;
-    e.hard_limit = now + (e.kind === "merge" ? 600_000 : 5_400_000);
-    e.expires_at = Math.min(now + 900_000, e.hard_limit);
+    e.hard_limit = now + hardLimitMs(e.kind);
+    e.expires_at = Math.min(now + QUEUE_TTL_MS, e.hard_limit);
     event("queue_taken", e);
     return ok(e, 201);
   }
@@ -378,7 +386,7 @@ export class WorkflowDesk {
       const s = this.read();
       for (const e of s.entries)
         if (e.agent === agent && e.state === "active" && (e.expires_at ?? 0) > now)
-          e.expires_at = Math.min(Math.max(e.expires_at ?? now, now + 900_000), e.hard_limit ?? now);
+          e.expires_at = Math.min(Math.max(e.expires_at ?? now, now + QUEUE_TTL_MS), e.hard_limit ?? now);
       this.storage.sql.exec(
         "INSERT INTO workflow_state VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body",
         JSON.stringify(s),

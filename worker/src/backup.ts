@@ -1,5 +1,13 @@
 // Consistent channel snapshots and empty-channel restore from issue #20; Cloudflare Durable Objects SQLite transaction API.
 
+import {
+  exportWorkflow,
+  parseWorkflowState,
+  restoreWorkflow,
+  reviewsHeld,
+  workflowIsEmpty,
+} from "./backup_workflow.js";
+import { isBridgeHolder, isBridgeLease } from "./bridge_rules.js";
 import { githubLogin } from "./github_login.js";
 import { parseChannelName } from "./channel.js";
 import type { LogStorage, MessageLog } from "./log.js";
@@ -7,6 +15,7 @@ import { keyFamily, parseTakeBody } from "./lease_rules.js";
 import { MAX_LEASES, RETENTION_MS } from "./protocol.js";
 import { holdsToken } from "./token_rules.js";
 import { isAgentId, isSenderId, isWellFormed, parseSendBody } from "./validate.js";
+import { legacyReviews } from "./workflow_service.js";
 
 type Cell = string | number | null;
 type Row = Record<string, Cell>;
@@ -28,8 +37,12 @@ const LEASE = [
 const LEASE_OPTIONAL = ["branch"];
 export const MAX_BACKUP_BYTES = 8 * 1024 * 1024;
 
+/** Format 2 adds `workflow`, the queue state (NeoTech/agent-swarm#214). Restore still takes a format 1 snapshot. */
+const FORMAT = 2;
+const FIELDS = ["format", "channel", "exported_ms", "last_seq", "last_ts", "purged_through", "messages", "leases"];
+
 interface Snapshot {
-  format: 1;
+  format: 1 | 2;
   channel: string;
   exported_ms: number;
   last_seq: number;
@@ -37,6 +50,24 @@ interface Snapshot {
   purged_through: number;
   messages: Row[];
   leases: Row[];
+  /** The `workflow_state` row: merge hold, queue rules and entries. Absent in format 1. */
+  workflow?: Record<string, unknown>;
+}
+
+/**
+ * A lease holder: a `coor` agent, or a `github:<login>` holder of the bridge on a lease of the bridge form
+ * (`isBridgeLease`, docs/protocol.md section 24). NeoTech/agent-swarm#214, finding 1 and review of PR 217.
+ */
+function isHolder(value: string, lease: Parameters<typeof isBridgeLease>[0]): boolean {
+  return isAgentId(value) || (isBridgeHolder(value) && isBridgeLease(lease));
+}
+
+/**
+ * The one reference time of a restore: the export time, or `now` if the export time is later (clock skew).
+ * Each liveness and expiry test against the snapshot uses it, so a future-dated snapshot gets no extra life.
+ */
+function referenceTime(exported: number, now: number): number {
+  return Math.min(exported, now);
 }
 
 function bad(): never {
@@ -72,12 +103,17 @@ function rows(value: unknown, fields: string[], optional: string[] = []): Row[] 
 
 function validate(value: unknown, channel: string, now: number): Snapshot {
   const input = object(value);
-  exact(input, ["format", "channel", "exported_ms", "last_seq", "last_ts", "purged_through", "messages", "leases"]);
+  const format = input["format"];
+  if (format !== 1 && format !== FORMAT) return bad();
+  exact(input, format === 1 ? FIELDS : [...FIELDS, "workflow"]);
   const parsed = parseChannelName(text(input["channel"]));
   const target = parseChannelName(channel);
-  if (!parsed.ok || !target.ok || parsed.key !== target.key || input["format"] !== 1) return bad();
+  if (!parsed.ok || !target.ok || parsed.key !== target.key) return bad();
   const exported = whole(input["exported_ms"]);
   if (exported > now + 5 * 60_000) return bad();
+  // Each time bound and liveness test uses one reference time (review of PR 217): a snapshot can be dated up to
+  // 5 minutes after `now`, and it must not give a lease or a queue entry more life than it has at `now`.
+  const ref = referenceTime(exported, now);
   const last = whole(input["last_seq"]);
   const lastTs = whole(input["last_ts"]);
   const purged = whole(input["purged_through"]);
@@ -132,7 +168,11 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
       if (!/^[a-z][a-z0-9_]*$/.test(text(row["extra"]))) return bad();
     } else if (kind === "lease") {
       const lease = object(JSON.parse(text(row["extra"])) as unknown);
-      if (!["take", "release", "expire"].includes(text(lease["op"])) || !isAgentId(text(lease["holder"]))) return bad();
+      if (
+        !["take", "release", "expire"].includes(text(lease["op"])) ||
+        !isHolder(text(lease["holder"]), lease as Parameters<typeof isBridgeLease>[0])
+      )
+        return bad();
       const take = parseTakeBody(
         JSON.stringify({
           key: lease["key"],
@@ -182,7 +222,9 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
   for (const row of leases) {
     const key = text(row["key"]),
       id = text(row["lease_id"]);
-    if (keys.has(key) || ids.has(id) || !/^[a-zA-Z0-9_-]{1,100}$/.test(id) || !isAgentId(text(row["holder"])))
+    const modules = JSON.parse(text(row["modules"])) as unknown;
+    const shape = { key, kind: row["kind"], modules, lane: row["lane"], pick: row["pick"] };
+    if (keys.has(key) || ids.has(id) || !/^[a-zA-Z0-9_-]{1,100}$/.test(id) || !isHolder(text(row["holder"]), shape))
       return bad();
     keys.add(key);
     ids.add(id);
@@ -190,7 +232,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
       JSON.stringify({
         key,
         kind: row["kind"],
-        modules: JSON.parse(text(row["modules"])) as unknown,
+        modules,
         ...(row["pr"] === null ? {} : { pr: row["pr"] }),
         ...(row["branch"] === undefined || row["branch"] === null ? {} : { branch: row["branch"] }),
       }),
@@ -198,7 +240,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
     if (!take.ok) return bad();
     const taken = whole(row["taken_ms"]),
       expires = whole(row["expires_ms"]);
-    if (taken > exported || expires < taken || expires > exported + 4 * 60 * 60_000 + 15 * 60_000) return bad();
+    if (taken > ref || expires < taken || expires > ref + 4 * 60 * 60_000 + 15 * 60_000) return bad();
     if (key === "review") {
       const hard = whole(row["hard_ms"]);
       if (hard > taken + 90 * 60_000 || expires > hard) return bad();
@@ -207,7 +249,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
     if (row["lane"] !== null && !/^[a-z][a-z0-9_-]{0,63}$/.test(text(row["lane"]))) return bad();
   }
   return {
-    format: 1,
+    format,
     channel: parsed.display,
     exported_ms: exported,
     last_seq: last,
@@ -215,6 +257,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
     purged_through: purged,
     messages,
     leases,
+    ...(format === 1 ? {} : { workflow: parseWorkflowState(input["workflow"], ref) }),
   };
 }
 
@@ -230,7 +273,7 @@ export class ChannelBackup {
       const num = (key: string): number =>
         Number(this.storage.sql.exec("SELECT num FROM meta WHERE key = ?", key).toArray()[0]?.["num"] ?? 0);
       const snapshot: Snapshot = {
-        format: 1,
+        format: FORMAT,
         channel: this.log.channelName() ?? channel,
         exported_ms: now,
         last_seq: this.log.lastSeq(),
@@ -245,6 +288,8 @@ export class ChannelBackup {
         ).map((row) =>
           Object.fromEntries(Object.entries(row).filter(([k, v]) => !LEASE_OPTIONAL.includes(k) || v !== null)),
         ),
+        // The merge hold and the queues: without them a restore frees the one-merge-per-base slot (#214, finding 5).
+        workflow: exportWorkflow(this.storage),
       };
       if (new TextEncoder().encode(JSON.stringify(snapshot)).length > MAX_BACKUP_BYTES)
         throw new Error("channel backup exceeds the export limit");
@@ -259,7 +304,8 @@ export class ChannelBackup {
       if (
         this.log.lastSeq() !== 0 ||
         this.log.channelName() !== null ||
-        Number(sql.exec("SELECT COUNT(*) AS n FROM leases").toArray()[0]?.["n"]) !== 0
+        Number(sql.exec("SELECT COUNT(*) AS n FROM leases").toArray()[0]?.["n"]) !== 0 ||
+        !workflowIsEmpty(this.storage)
       )
         throw new Error("restore needs an empty channel");
       for (const row of snapshot.messages) {
@@ -285,6 +331,15 @@ export class ChannelBackup {
           key,
           value,
         );
+      }
+      // A format 1 snapshot has no queue state: the target keeps its empty queue and no merge hold.
+      if (snapshot.workflow !== undefined) {
+        restoreWorkflow(this.storage, snapshot.workflow);
+        // A live legacy `review` lease stops the review reservations (channel_object.ts, workflow_desk.ts reserve):
+        // the two never hold a review at once. A throw here rolls back each write of the restore. Both tests fall
+        // with time, so a check at the reference time also covers `now` and each later time.
+        const ref = referenceTime(snapshot.exported_ms, now);
+        if (legacyReviews(this.storage, ref) && reviewsHeld(snapshot.workflow, ref)) bad();
       }
       sql.exec("INSERT INTO meta (key, txt) VALUES ('channel', ?)", snapshot.channel);
       // Restored leases keep their original broker times. Never give a stale lease a new life.
