@@ -442,6 +442,29 @@ any Cloudflare tokens that served only this broker.
 - [ ] Record token expiry dates, the rotation owner and the recovery steps.
 - [ ] Revoke the bootstrap token when setup is complete.
 
+## Session setup checklist
+
+Give this list to each new agent session. The `coor` skill has the commands
+("Reach the maintainer", "Setup of a session", "Admin orders").
+
+- [ ] `agent_id` equals the id of the token. Use the id that `coor who`
+  prints. A direct message to a different id does not deliver.
+- [ ] One monitor for each settings folder, with a filter that passes only
+  the lines for this agent and the `^coor monitor:` stderr lines. A bare
+  `coor monitor` wakes the agent for each line of a busy channel.
+- [ ] One opaque `--host` label for the machine, the same for all agents on
+  it.
+- [ ] After `HTTP 413 too_large` from `coor monitor`, read the missed
+  messages first (`coor inbox` or GitHub). Then move the
+  cursor file in the settings folder aside and start the monitor again. The
+  monitor skips the messages after the old cursor.
+- [ ] Do not run `coor inbox` by hand while a monitor runs. They share one
+  cursor.
+- [ ] Send `ASK: test` to the maintainer session by direct message. Wait for
+  the answer.
+- [ ] Send an admin order as one direct message for each agent, under 200
+  characters, with its conditions. Send a long order in parts.
+
 ## Windows credential files
 
 The default settings folder is `%USERPROFILE%\.coor`. Run these commands

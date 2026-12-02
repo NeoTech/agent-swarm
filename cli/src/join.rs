@@ -9,6 +9,8 @@ use crate::endpoint::Endpoint;
 use crate::error::CoorError;
 use crate::{doctor, login, settings, skill};
 
+#[cfg(test)]
+mod agent_tests;
 mod config;
 #[cfg(test)]
 mod tests;
@@ -156,22 +158,34 @@ pub fn run(
         return Ok(USAGE.into());
     }
     let options = parse(words)?;
-    let (worker, target) = discover(&options, fetch)?;
+    let found = discover(&options, fetch)?;
     onboard(
         options,
-        worker,
-        target,
+        found,
         env,
         diag,
         login::sign_in,
         |args, env, diag| doctor::run(args, env, diag).map(|_| ()),
+        stored_agent,
     )
+}
+
+/// The agent id of the stored channel token, from the identity route of the
+/// broker (docs/protocol.md). `None` when the token or the id is unknown.
+fn stored_agent(settings: &settings::Settings) -> Option<String> {
+    let token = crate::credentials::load_channel(&settings.home, &settings.channel).ok()?;
+    let identity = crate::http::Client::new(&settings.endpoint, &settings.channel, &token)
+        .get_json("identity")
+        .ok()?;
+    identity["agent"]
+        .as_str()
+        .filter(|agent| crate::message::is_agent_id(agent))
+        .map(str::to_owned)
 }
 
 fn onboard(
     options: Options,
-    worker: String,
-    target: Channel,
+    (worker, target): (String, Channel),
     env: &dyn Fn(&str) -> Option<String>,
     diag: &mut dyn Write,
     sign_in: impl FnOnce(
@@ -186,6 +200,7 @@ fn onboard(
         &dyn Fn(&str) -> Option<String>,
         &mut dyn Write,
     ) -> Result<(), CoorError>,
+    stored_agent: impl FnOnce(&settings::Settings) -> Option<String>,
 ) -> Result<String, CoorError> {
     let home = settings::home_dir(
         &settings::Overrides {
@@ -206,17 +221,20 @@ fn onboard(
         previous.as_deref(),
         &worker,
         settings.channel.as_str(),
-        None,
         options.force,
     )?;
     let identity = sign_in(&settings, options.agent, options.role, None, diag)?;
-    config::check(
-        previous.as_deref(),
-        &worker,
-        settings.channel.as_str(),
-        Some(&identity.agent),
-        options.force,
-    )?;
+    let old = config::old_agent(previous.as_deref());
+    if let Some(old) = old
+        .as_deref()
+        .filter(|old| !options.force && *old != identity.agent)
+    {
+        // A changed id keeps the account of the stored channel token, or needs
+        // --force. The refusal comes before each write (#243).
+        if !config::same_account(&identity.agent, stored_agent(&settings).as_deref()) {
+            return Err(config::agent_conflict(old, &identity.agent));
+        }
+    }
     config::save(
         &settings.home,
         previous.as_deref(),
@@ -226,6 +244,14 @@ fn onboard(
         options.force,
     )?;
     crate::credentials::store_channel(&settings.home, &settings.channel, &identity.token)?;
+    if let Some(old) = old.filter(|old| *old != identity.agent) {
+        // A failed write to stderr must not stop the join after the files are written.
+        let _ = writeln!(
+            diag,
+            "coor join: agent_id {old} in config.toml becomes {}, the id of the new token",
+            identity.agent
+        );
+    }
     skill::install(std::path::Path::new(skill::DEFAULT_FOLDER), options.force)?;
     let args = vec![
         "--home".into(),

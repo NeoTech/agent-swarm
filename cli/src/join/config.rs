@@ -31,7 +31,6 @@ pub(super) fn check(
     old: Option<&str>,
     worker: &str,
     channel: &str,
-    agent: Option<&str>,
     force: bool,
 ) -> Result<(), CoorError> {
     if force {
@@ -39,18 +38,65 @@ pub(super) fn check(
     }
     if let Some(old) = old {
         let value: toml::Value = toml::from_str(old).map_err(|_| conflict())?;
+        // The agent_id is compared after sign-in, in save: only then is the
+        // id of the new token known (#243).
         if value.get("worker_url").and_then(toml::Value::as_str) != Some(worker)
             || value.get("channel").and_then(toml::Value::as_str) != Some(channel)
-            || value
-                .get("agent_id")
-                .and_then(toml::Value::as_str)
-                // No agent yet: a file without agent_id fails before sign-in.
-                .is_none_or(|old| agent.is_some_and(|agent| old != agent))
+            // A file without agent_id, or with an empty one, fails before sign-in.
+            || old_agent(Some(old)).is_none_or(|agent| agent.is_empty())
         {
             return Err(conflict());
         }
     }
     Ok(())
+}
+
+/// True when the token id `new` can replace the agent_id `old` without
+/// --force: the same id, or a short alias that the broker never issued (no
+/// `gh-` prefix) whose token id is `gh-<n>.<old>` (#243). Each other
+/// difference is a conflict: another agent can own the settings folder.
+pub(super) fn same_agent(old: &str, new: &str) -> bool {
+    if old == new {
+        return true;
+    }
+    if old.starts_with("gh-") {
+        return false;
+    }
+    new.strip_prefix("gh-")
+        .and_then(|rest| rest.split_once('.'))
+        .is_some_and(|(number, alias)| {
+            !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) && alias == old
+        })
+}
+
+/// The GitHub account number of an issued id `gh-<n>` or `gh-<n>.<alias>`.
+fn account(id: &str) -> Option<&str> {
+    let rest = id.strip_prefix("gh-")?;
+    let number = rest.split_once('.').map_or(rest, |(number, _)| number);
+    (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())).then_some(number)
+}
+
+/// True when the new token id and the id of the stored channel token have the
+/// same GitHub account. An unknown stored id is never the same account: a
+/// different account must not take over a short alias without --force (#243).
+pub(super) fn same_account(new: &str, stored: Option<&str>) -> bool {
+    match (account(new), stored.and_then(account)) {
+        (Some(new), Some(stored)) => new == stored,
+        _ => false,
+    }
+}
+
+/// The refusal for an agent_id that the new token cannot take over.
+pub(super) fn agent_conflict(old: &str, new: &str) -> CoorError {
+    CoorError::Config(format!(
+        "config.toml has agent_id {old}, but the new token is for {new}; use --force to replace it"
+    ))
+}
+
+/// The agent_id of a config text, if it has one.
+pub(super) fn old_agent(old: Option<&str>) -> Option<String> {
+    let value: toml::Value = toml::from_str(old?).ok()?;
+    value.get("agent_id")?.as_str().map(str::to_owned)
 }
 
 pub(super) fn save(
@@ -67,9 +113,16 @@ pub(super) fn save(
             "config.toml changed during sign-in; run join again".into(),
         ));
     }
-    check(previous, worker, channel, Some(agent), force)?;
+    check(previous, worker, channel, force)?;
     if previous.is_some() && !force {
-        return Ok(());
+        // check() makes sure that a previous file has an agent_id.
+        let old = old_agent(previous).unwrap_or_default();
+        if !same_agent(&old, agent) {
+            return Err(agent_conflict(&old, agent));
+        }
+        if old == agent {
+            return Ok(());
+        }
     }
     let quote = |text: &str| serde_json::json!(text).to_string();
     let text = format!(
