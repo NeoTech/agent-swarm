@@ -1,6 +1,8 @@
 //! Private Cloudflare credential entries and rotation state for issue #40; JSON per RFC 8259 and Unix file modes per POSIX.
 
-use std::fs::{File, OpenOptions};
+#[cfg(unix)]
+use std::fs::File;
+use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -56,7 +58,7 @@ fn bad_file() -> CoorError {
 pub struct Store {
     path: PathBuf,
     pub entries: Vec<Entry>,
-    _lock: Option<File>,
+    _lock: Option<crate::cursor::Lock>,
 }
 
 #[cfg(unix)]
@@ -85,7 +87,7 @@ fn check_permissions(_home: &Path, _path: &Path) -> Result<(), CoorError> {
     Ok(())
 }
 
-fn lock(home: &Path) -> Result<File, CoorError> {
+fn lock(home: &Path) -> Result<crate::cursor::Lock, CoorError> {
     let path = home.join("cloudflare.lock");
     let file = match secret_file::open_new_private(&path) {
         Ok(file) => Ok(file),
@@ -105,7 +107,7 @@ fn lock(home: &Path) -> Result<File, CoorError> {
             "cannot lock the Cloudflare credentials; retry after the other command finishes".into(),
         )
     })?;
-    Ok(file)
+    Ok(crate::cursor::Lock { file })
 }
 
 impl Store {
@@ -218,5 +220,27 @@ impl Store {
                 }
                 text
             })
+    }
+}
+
+// The tests copy a descriptor with `try_clone`; the copy that keeps a lock is
+// a Unix behaviour.
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    // A copy of the descriptor must not keep the lock after the lock ends (#193).
+    #[test]
+    fn a_copy_of_the_lock_descriptor_does_not_keep_the_lock_after_the_store_ends() {
+        let home = std::env::temp_dir().join(format!("coor-cf-store-{}-copy", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let held = lock(&home).unwrap();
+        let copy = held.file.try_clone().unwrap();
+        drop(held);
+        let again = lock(&home);
+        drop(copy);
+        assert!(again.is_ok(), "{:?}", again.err());
     }
 }
