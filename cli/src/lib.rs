@@ -4,6 +4,8 @@ pub mod alias;
 pub mod args;
 pub mod audit;
 pub mod backup;
+pub mod bridge;
+pub mod bridge_plan;
 pub mod channel;
 pub mod claim;
 pub mod claim_signs;

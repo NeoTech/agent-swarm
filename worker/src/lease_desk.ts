@@ -129,14 +129,27 @@ export class LeaseDesk {
     }
   }
 
-  /** `maxHeld` is the lease limit of the token of the holder (docs/protocol.md, section 13), or null for no limit. */
-  take(channel: string, holder: string, input: TakeInput, now: number, maxHeld: number | null = null): DeskAnswer {
+  /**
+   * `maxHeld` is the lease limit of the token of the holder (docs/protocol.md, section 13), or null for no limit.
+   * `by`: the bridge takes for a `github:<login>` holder (NeoTech/agent-swarm#202). Its agent sends the messages,
+   * and its limit counts each lease that `counts` names.
+   */
+  take(
+    channel: string,
+    holder: string,
+    input: TakeInput,
+    now: number,
+    maxHeld: number | null = null,
+    by?: { actor: string; counts: (holder: string) => boolean },
+  ): DeskAnswer {
+    const from = by?.actor ?? holder;
+    const counted = by?.counts ?? ((other: string) => other === holder);
     return this.call(channel, now, (write) => {
       if (maxHeld !== null) {
         // The count and the take are in one transaction.
         const live = this.table.list(now);
         this.writeExpired(write, live.expired);
-        const mine = live.leases.filter((lease) => lease.holder === holder && lease.key !== COORDINATOR_KEY);
+        const mine = live.leases.filter((lease) => counted(lease.holder) && lease.key !== COORDINATOR_KEY);
         // A key that has a holder gets the usual answer of the take: a renewal, or `lease_held`.
         // The coordinator lease is outside the limit: the coordinator also works issues (NeoTech/agent-swarm#192).
         if (
@@ -168,7 +181,7 @@ export class LeaseDesk {
       if (outcome.status === "linked") {
         // A new link is in the log, so that the next agent finds it when this one stops (NeoTech/agent-swarm#188).
         const linked = info(lease, "take");
-        write(holder, "all", `${holder} linked ${lease.key} to ${linkText(lease)}`, { kind: "lease", lease: linked });
+        write(from, "all", `${holder} linked ${lease.key} to ${linkText(lease)}`, { kind: "lease", lease: linked });
         return { status: 200, body: linked };
       }
       const taken = info(
@@ -180,7 +193,7 @@ export class LeaseDesk {
         lease.key === "review"
           ? `${lease.key} for pull request ${lease.pr}`
           : `${lease.key} (${lease.kind})${linkNote(lease)}`;
-      write(holder, "all", `${holder} took ${what}`, { kind: "lease", lease: taken });
+      write(from, "all", `${holder} took ${what}`, { kind: "lease", lease: taken });
       // The overlap warning: one line for the new holder and one for each other holder. It is not a refusal.
       if (outcome.overlap.length > 0) {
         const theirs = outcome.overlap.map((other) => `${other.key} (${other.holder})`);
@@ -257,7 +270,17 @@ export class LeaseDesk {
    * agent (null: it has not). The message names the two agents and the
    * reason. A role that needs a reason and gives none releases nothing.
    */
-  release(channel: string, caller: string, key: string, now: number, force: ForcedRelease | null = null): DeskAnswer {
+  release(
+    channel: string,
+    caller: string,
+    key: string,
+    now: number,
+    force: ForcedRelease | null = null,
+    by?: { actor: string; reason: string | null },
+  ): DeskAnswer {
+    // `by`: the bridge ends the lease of its `github:<login>` holder (NeoTech/agent-swarm#202). `caller` is that holder.
+    const from = by?.actor ?? caller;
+    const note = by?.reason == null ? "" : ` (${by.reason})`;
     return this.call(channel, now, (write) => {
       const outcome = this.table.release(
         key,
@@ -298,9 +321,9 @@ export class LeaseDesk {
         : undefined;
       const how = why === null ? "(forced release)" : `(forced release: ${why})`;
       write(
-        caller,
+        from,
         "all",
-        forced ? `${caller} released ${key} of ${outcome.lease.holder} ${how}` : `${caller} released ${key}`,
+        forced ? `${caller} released ${key} of ${outcome.lease.holder} ${how}` : `${caller} released ${key}${note}`,
         { kind: "lease", lease: released },
       );
       return { status: 200, body: released, auditLine };

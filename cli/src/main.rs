@@ -294,6 +294,16 @@ fn main() -> ExitCode {
                     .map(|()| ExitCode::SUCCESS),
             ),
             Subcommand::Admin => finish(name, run_admin(&args)),
+            Subcommand::Bridge => finish(
+                name,
+                coor::bridge::run(
+                    &args,
+                    &env,
+                    &mut std::io::stdout().lock(),
+                    &mut std::io::stderr(),
+                )
+                .map(|()| ExitCode::SUCCESS),
+            ),
             Subcommand::Skill => finish(name, run_skill(&args)),
             Subcommand::Token => finish(name, run_token(&args)),
         },

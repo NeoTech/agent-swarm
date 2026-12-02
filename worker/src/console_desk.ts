@@ -276,13 +276,32 @@ export class ConsoleDesk {
           delivered_through: receipt.delivered,
         };
       });
+    // NeoTech/agent-swarm#202: a `github:<login>` lease holder works on GitHub only. It has no token and no stream.
+    const githubOnly = sql
+      .exec(
+        "SELECT holder, MIN(taken_ms) AS seen FROM leases WHERE holder LIKE 'github:%' AND expires_ms > ? GROUP BY holder ORDER BY holder LIMIT 256",
+        now,
+      )
+      .toArray()
+      .map((row) => ({
+        agent_id: String(row["holder"]),
+        role: "github-only",
+        github_only: true,
+        token_state: "none",
+        last_seen: new Date(Number(row["seen"])).toISOString(),
+        streams: 0,
+        connected: false,
+        groups: [],
+        unread: 0,
+        unread_more: false,
+      }));
     const replay = this.log.replay(after, 100, now);
     return {
       broker_time: now,
       ...replay,
       messages: replay.messages.map((m) => this.aliases.message(m)),
       aliases: this.aliases.list(),
-      agents,
+      agents: [...agents, ...githubOnly],
       activity: sql.exec("SELECT * FROM console_activity ORDER BY seq DESC LIMIT 100").toArray(),
       leases: sql.exec("SELECT * FROM leases WHERE expires_ms > ? ORDER BY taken_ms LIMIT 1000", now).toArray(),
     };

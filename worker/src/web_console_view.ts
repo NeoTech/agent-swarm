@@ -2,7 +2,7 @@
 export const webConsoleView = String.raw`
 const el = id => document.getElementById(id);
 let agents = [], leases = [], messages = [], aliases = [], repository = '', role = 'all', sort = 'leases', direction = -1, brokerTime = null, selectedOwner = '', retired = false;
-const roles = ['all', 'worker', 'reader', 'admin', 'console', 'sender', 'coordinator', 'channel-admin'];
+const roles = ['all', 'worker', 'reader', 'admin', 'console', 'sender', 'coordinator', 'channel-admin', 'bridge', 'github-only'];
 const services = ['reader', 'admin'];
 const sorts = ['agent', 'role', 'last_seen', 'leases'];
 function display(agent) {

@@ -14,7 +14,8 @@ A token has one role. The roles are in one line, from the least permission
 to the most: `reader`, `sender`, `worker`, `coordinator`, `admin`. Each role
 has the permissions of the roles before it. The separate role
 `channel-admin` can manage tokens, read the audit history and read its role
-and channel presence.
+and channel presence. The separate role `bridge` holds leases for
+GitHub-only contributors (section 1b) and does nothing else.
 
 | Operation | reader | sender | worker | coordinator | admin | channel-admin |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -102,6 +103,38 @@ When the heartbeat stops, the lease expires and the next agent takes it.
   key, same agent name with a different role, reason, lease limit, typed
   commands, the old role) and the CLI end-to-end test in `worker/test/cli_e2e.test.mjs`.
 
+### 1b. The GitHub bridge
+
+`coor bridge github` (NeoTech/agent-swarm#202) mirrors the live claim
+comments and open PRs of GitHub-only contributors into leases
+`issue:<N>` for the agents `github:<login>`. It uses a token with the role
+`bridge`. The wire rules are in `docs/protocol.md`, section 24. The decision
+is in [decision record for #202](decisions/202-github-bridge.md).
+
+| Operation | `bridge` |
+| --- | --- |
+| Take, renew or release an `issue:<N>` lease for a `github:<login>` holder (the bridge route) | yes |
+| List the leases (row 1, the lease list only) | yes |
+| Read its own role (`GET .../identity`) | yes |
+| Each other operation: send, replay, stream, presence, its own lease, `coor next`, the review lock, queues, forced release, audit, metrics, tokens | no (HTTP 403, `forbidden`) |
+
+- Only the role `bridge` can use the bridge route. Each other role gets
+  HTTP 403, also `admin`.
+- The bridge cannot take, renew or release the lease of a `coor` agent: the
+  holder of a bridge request is always `github:<login>`, and no token has
+  such an agent name. A take of a held key gets `409`, `lease_held`. A
+  release gets `403`, `not_holder`.
+- A `coor` agent that takes an issue that a `github:` agent holds gets the
+  usual `409`, `lease_held`. A coordinator or an admin can release the lease
+  with a reason (row 6), as each lease.
+- A `bridge` token has no send rate (0) and a lease limit of 64 by default.
+  The limit counts each `github:` lease.
+- The `lease` message of a bridge request has the bridge agent as `from`.
+- Tests: `worker/test/bridge.test.mjs` (held answer, `coor next`, link and
+  release, no lease of a `coor` agent, input, roles, "nothing else", console,
+  lease limit, no leak) and `worker/test/bridge_cli.test.mjs` (the `coor`
+  binary with a fake GitHub CLI).
+
 **The roles of #24 and the roles of the code.** #24 names four roles. The
 original model has five agent roles (decision 6.2). The mapping is:
 
@@ -185,6 +218,9 @@ for the admin:
   `worker` token in that channel only if the contributor must take leases.
   Check GitHub claims before assigning an issue in the outside channel.
   The broker keeps leases in the two channels separate.
+- An outside contributor who works on GitHub only needs no token. Run
+  `coor bridge github` with a `bridge` token (section 1b): the claim of the
+  contributor then holds the issue in the main channel.
 - When a person loses the repository access, the admin revokes the tokens of
   that person: `coor token revoke --agent <agent_id>`.
 
@@ -334,4 +370,6 @@ The console uses these tips from `worker/src/role_help.json`.
 - `coordinator`: Deprecated: a worker that takes the lease coordinator:main gets the hold right. Has worker access. Can force-release leases with a logged reason, read audit history and set a merge hold. Example: an old lead session token.
 - `admin`: Controls channel tokens, metrics, queue limits, priorities and forced releases. Example: the person who runs the broker; a metrics reader.
 - `channel-admin`: Manages tokens of one channel: issue, list, revoke and kill switch. Reads the audit history of the channel. Cannot monitor or send. Example: a team lead who issues tokens for one repository.
+- `bridge`: Holds read-only issue leases for GitHub-only contributors (agents named github:login) and reads the lease list. Cannot send, monitor, use queues or hold its own leases. Example: coor bridge github on a server.
+- `github-only`: A GitHub-only contributor. The bridge holds its issue lease from a live claim comment. It has no token. Example: an outside contributor who wrote /claim on an issue.
 - `console`: Reads the board and sends operator messages. Cannot change leases, queues or tokens. Example: a person watching the board in the browser or terminal.

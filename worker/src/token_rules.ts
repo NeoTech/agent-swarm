@@ -7,7 +7,7 @@ import { isAgentId, isWellFormed } from "./validate.js";
 
 /** The agent roles inherit permissions in this order. */
 const AGENT_ROLES = ["reader", "sender", "worker", "coordinator", "admin"] as const;
-export const ROLES = [...AGENT_ROLES, "channel-admin", "console"] as const;
+export const ROLES = [...AGENT_ROLES, "channel-admin", "bridge", "console"] as const;
 export type Role = (typeof ROLES)[number];
 
 /**
@@ -23,19 +23,22 @@ export type Action =
   | "profile"
   | "presence"
   | "read"
+  | "list_leases"
   | "send"
   | "lease"
+  | "bridge"
   | "force_release"
   | "audit"
   | "admin"
   | "recover";
-const NEEDS: Record<Action, (typeof AGENT_ROLES)[number]> = {
+const NEEDS: Record<Exclude<Action, "bridge">, (typeof AGENT_ROLES)[number]> = {
   stream: "reader",
   console: "admin",
   identify: "reader",
   profile: "reader",
   presence: "reader",
   read: "reader",
+  list_leases: "reader",
   send: "sender",
   lease: "worker",
   force_release: "coordinator",
@@ -51,8 +54,11 @@ export function isRole(value: unknown): value is Role {
 
 /** True if a caller with `role` can do `action`. */
 export function permits(role: Role, action: Action): boolean {
+  // The GitHub bridge (NeoTech/agent-swarm#202) holds `github:<login>` leases on its own route, reads the lease list and its role. Nothing else.
+  if (role === "bridge") return action === "bridge" || action === "list_leases" || action === "identify";
+  if (action === "bridge") return false;
   if (role === "console")
-    return ["console", "identify", "read", "send", "presence", "metrics", "audit"].includes(action);
+    return ["console", "identify", "read", "list_leases", "send", "presence", "metrics", "audit"].includes(action);
   if (action === "console") return false;
   // A channel-admin reads the audit lines of its own channel (NeoTech/agent-swarm#155).
   if (role === "channel-admin")
@@ -79,7 +85,8 @@ const LIMIT_KEYS = ["messages_per_minute", "body_bytes", "streams", "leases"] as
 /** The limits of a new token when the admin gives none. */
 export function defaultLimits(role: Role): Limits {
   const sends = permits(role, "send");
-  const leases = permits(role, "force_release") ? 32 : permits(role, "lease") ? 8 : 0;
+  // A bridge holds one lease for each live outside claim of the repository (NeoTech/agent-swarm#202).
+  const leases = role === "bridge" ? 64 : permits(role, "force_release") ? 32 : permits(role, "lease") ? 8 : 0;
   return { messages_per_minute: sends ? 60 : 0, body_bytes: MAX_BODY_BYTES, streams: 4, leases };
 }
 
