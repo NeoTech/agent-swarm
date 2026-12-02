@@ -197,3 +197,30 @@ fn acknowledgement_prints_one_human_readable_line_and_advances_the_cursor() {
     assert_eq!(std::fs::read_to_string(home.join(CURSOR)).unwrap(), "2\n");
     assert!(!run.stdout.contains(broker.token()));
 }
+
+#[test]
+fn a_too_large_refusal_names_the_cursor_file_and_the_recovery() {
+    let broker = Broker::start();
+    let home = broker.home("m5-worker-2");
+    broker
+        .state
+        .raw_frames
+        .lock()
+        .unwrap()
+        .push(r#"{"error":{"code":"too_large","message":"the replay is too large"}}"#.into());
+    let run = coor(&home, &["monitor", "--once"]);
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    assert!(run.stderr.contains("HTTP 413 too_large"), "{}", run.stderr);
+    let path = home.join(CURSOR);
+    assert!(
+        run.stderr
+            .contains(&format!("move {} aside", path.display())),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        run.stderr.contains("start coor monitor again"),
+        "{}",
+        run.stderr
+    );
+}

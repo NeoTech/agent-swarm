@@ -181,6 +181,20 @@ pub fn folder_warning(home: &Path) -> Option<String> {
     None
 }
 
+/// A recovery hint for an HTTP 413 `too_large` refusal: a stale cursor
+/// file can ask for more than the broker sends (NeoTech/agent-swarm#243).
+/// `None` for each other error.
+pub fn too_large_hint(err: &CoorError, cursor: &Path) -> Option<String> {
+    match err {
+        CoorError::Refused { status: 413, .. } => Some(format!(
+            "HTTP 413 too_large: the cursor file can be stale; stop this monitor, move {} aside (for example to {}.old) and start coor monitor again",
+            cursor.display(),
+            cursor.display()
+        )),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

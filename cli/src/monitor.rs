@@ -116,6 +116,9 @@ pub fn run(
             Err(err) => err,
         };
         if !err.is_transient() {
+            if let Some(hint) = cursor::too_large_hint(&err, session.cursor.path()) {
+                session.note(&hint);
+            }
             return Err(err);
         }
         if session.healthy {
