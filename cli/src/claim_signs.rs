@@ -1,5 +1,7 @@
 //! Reads the second and third sign of an old contributor claim from GitHub: an open pull request of the claimant for the issue, and a commit in the live window on the claimant's branch for it (NeoTech/Camcraft AGENTS.md "A claim must be live"). The GitHub CLI is the child process (`gh pr list`, `gh api graphql`, GitHub CLI manual); it holds the GitHub login.
 
+use std::collections::BTreeMap;
+
 use crate::claim::{self, ClaimState, Sign, Signs, BRANCH_QUERY};
 use crate::error::CoorError;
 use crate::issue_source::GH_LIMIT;
@@ -71,6 +73,10 @@ pub fn is_login(login: &str) -> bool {
         && !login.starts_with('-')
 }
 
+/// The claimant whose own sign keeps an old claim live, for each issue with
+/// the sign `OpenPr` or `Branch`: the earliest such claimant.
+pub type Live = BTreeMap<u64, String>;
+
 /// Read the signs of the old claims. `run` starts the GitHub CLI with the
 /// given arguments and gives its stdout. A read that fails gives no sign for
 /// its issues (they are held as live) and one note.
@@ -81,34 +87,44 @@ pub fn gather(
     run: &dyn Fn(Vec<String>) -> Result<String, CoorError>,
     notes: &mut Vec<String>,
 ) -> Signs {
-    let mut signs = Signs::new();
+    gather_live(old, repo, cutoff, run, notes).0
+}
+
+/// As `gather`, and also the claimant that each live sign belongs to.
+pub fn gather_live(
+    old: &[(u64, Vec<String>)],
+    repo: &str,
+    cutoff: i64,
+    run: &dyn Fn(Vec<String>) -> Result<String, CoorError>,
+    notes: &mut Vec<String>,
+) -> (Signs, Live) {
+    let (mut signs, mut owners) = (Signs::new(), Live::new());
     if old.is_empty() {
-        return signs;
+        return (signs, owners);
     }
     let prs = match run(pr_args(repo)).and_then(|text| claim::parse_prs(&text)) {
         Ok(prs) => prs,
         Err(err) => {
             notes.push(format!("cannot read the open pull requests, so {} issue(s) with an old claim comment are held: {err}", old.len()));
-            return signs;
+            return (signs, owners);
         }
     };
     let cut = prs.len() >= GH_LIMIT;
     let (mut reads, mut not_read) = (0u32, 0u32);
     for (issue, claimants) in old {
-        if claimants
+        if let Some(claimant) = claimants
             .iter()
-            .any(|claimant| prs.iter().any(|pr| pr.is_for(*issue, claimant)))
+            .find(|claimant| prs.iter().any(|pr| pr.is_for(*issue, claimant)))
         {
             signs.insert(*issue, Sign::OpenPr);
+            owners.insert(*issue, claimant.clone());
             continue;
         }
         // A cut pull request list cannot prove "no open PR".
         let mut complete = !cut;
-        let mut live = false;
+        // The first claimant (in claim order) whose own branch is live.
+        let mut live = None;
         for claimant in claimants {
-            if live {
-                break;
-            }
             if !is_login(claimant) || reads >= MAX_BRANCH_READS {
                 complete = false;
                 continue;
@@ -117,12 +133,17 @@ pub fn gather(
             match run(branch_args(claimant, *issue))
                 .and_then(|text| claim::parse_branches(&text, repo, cutoff))
             {
-                Ok(list) => live = claim::branch_is_live(&list, *issue, cutoff),
+                Ok(list) if claim::branch_is_live(&list, *issue, cutoff) => {
+                    live = Some(claimant);
+                    break;
+                }
+                Ok(_) => {}
                 Err(_) => complete = false,
             }
         }
-        if live {
+        if let Some(claimant) = live {
             signs.insert(*issue, Sign::Branch);
+            owners.insert(*issue, claimant.clone());
         } else if complete {
             signs.insert(*issue, Sign::Stale);
         } else {
@@ -132,7 +153,7 @@ pub fn gather(
     if not_read > 0 {
         notes.push(format!("cannot read the pull requests or the branches of each claimant, so {not_read} issue(s) with an old claim comment are held"));
     }
-    signs
+    (signs, owners)
 }
 
 #[cfg(test)]
@@ -234,6 +255,34 @@ mod tests {
         assert_eq!(
             gather(&old, "a/b", 0, &other, &mut Vec::new()),
             Signs::from([(104, Sign::Stale)])
+        );
+    }
+
+    #[test]
+    fn the_live_sign_names_the_claimant_whose_own_branch_or_pull_request_is_live() {
+        // alice claimed first; her branch is stale. bob claimed later; his branch is live.
+        let old = vec![
+            (7, vec!["alice".to_string(), "bob".to_string()]),
+            (8, vec!["kim".to_string(), "lee".to_string()]),
+        ];
+        let run = |args: Vec<String>| -> Result<String, CoorError> {
+            if args[0] == "pr" {
+                return Ok(json!([{"author": {"login": "lee"}, "headRefName": "lee/8", "title": "t", "body": "Fixes #8"}]).to_string());
+            }
+            match args.get(5).map(String::as_str) {
+                Some("login=alice") => {
+                    Ok(branch_answer("a/b", "issue/7-a", "2026-11-20T00:00:00Z"))
+                }
+                Some("login=bob") => Ok(branch_answer("a/b", "issue/7-b", "2026-11-29T00:00:00Z")),
+                _ => Err(CoorError::Transport("down".into())),
+            }
+        };
+        let cutoff = crate::pick_issue::parse_time("2026-11-27T12:00:00Z").unwrap();
+        let (signs, live) = gather_live(&old, "a/b", cutoff, &run, &mut Vec::new());
+        assert_eq!(signs, Signs::from([(7, Sign::Branch), (8, Sign::OpenPr)]));
+        assert_eq!(
+            live,
+            Live::from([(7, "bob".to_string()), (8, "lee".to_string())])
         );
     }
 
