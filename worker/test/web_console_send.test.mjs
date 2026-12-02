@@ -186,3 +186,22 @@ test("Recent messages keeps invalid stored senders visible with a plain warning"
   assert.equal(descendants(ui.el("messages"), "img").length, 0);
   assert.match(descendants(ui.el("messages"), "pre")[1].textContent, /Stored message <script>/);
 });
+
+// Issue #227: Recent messages lists the newest thread first and keeps each thread in order.
+test("Recent messages shows the newest thread first and keeps thread order", async () => {
+  const messages = [
+    { seq: 1, from: "worker-one", to: "all", body: "old root" },
+    { seq: 2, from: "worker-one", to: "all", body: "middle root" },
+    { seq: 3, from: "worker-one", to: "all", body: "old reply", reply_to: 1 },
+    { seq: 4, from: "worker-one", to: "all", body: "newest root" },
+  ];
+  const ui = await setup({
+    snapshot: async () => ({ ok: true, json: async () => ({ ...data, messages, last_seq: 4 }) }),
+  });
+  const top = ui.el("messages").children.map((card) => card.dataset.anchor);
+  // Thread 1 has the reply 3, so it ranks above thread 2 and below thread 4.
+  assert.deepEqual(top, ["4", "1", "2"]);
+  const thread = ui.el("messages").children[1];
+  const seqs = [thread, ...descendants(thread, "details")].map((card) => card.dataset.seq);
+  assert.deepEqual(seqs, ["1", "3"]);
+});
