@@ -1,0 +1,49 @@
+// Merge order by dependency for NeoTech/agent-swarm#186; a directed graph of queued PRs with a depth-first cycle check.
+
+/** The fields of a queue entry that the dependency order reads. */
+export interface OrderEntry {
+  kind: "review" | "merge";
+  pr: number;
+  after?: number[];
+}
+
+/**
+ * The PRs of `after` that still have a merge entry in the queue (waiting or
+ * active, on any base). A dependency that is not in the queue counts as
+ * satisfied: it merged and released its lease, it was cancelled, or it was
+ * never queued. So an entry is never blocked by a PR that the broker cannot see.
+ */
+export function waitsFor(entries: readonly OrderEntry[], entry: OrderEntry): number[] {
+  if (entry.kind !== "merge" || entry.after === undefined) return [];
+  return entry.after.filter((pr) =>
+    entries.some((other) => other !== entry && other.kind === "merge" && other.pr === pr),
+  );
+}
+
+/**
+ * The reason to refuse a new merge entry of `pr` that waits for `after`, or
+ * null. A PR cannot wait for itself. A new entry cannot close a cycle: an
+ * entry in the queue can name a PR that was not queued then, so the check
+ * follows the `after` lists of the queued merge entries back to `pr`.
+ */
+export function dependencyRefusal(entries: readonly OrderEntry[], pr: number, after: readonly number[]): string | null {
+  if (after.includes(pr)) return "a merge entry cannot wait for its own PR";
+  const seen = new Set<number>();
+  const stack = [...after];
+  while (stack.length > 0) {
+    const next = stack.pop();
+    if (next === undefined || seen.has(next)) continue;
+    if (next === pr) return `the dependencies close a cycle back to PR ${pr}`;
+    seen.add(next);
+    for (const other of entries)
+      if (other.kind === "merge" && other.pr === next && other.after !== undefined) stack.push(...other.after);
+  }
+  return null;
+}
+
+/** The entries with `waits_for` added to each merge entry that has `after`. An entry without `after` is unchanged. */
+export function withWaits<T extends OrderEntry>(entries: readonly T[]): (T & { waits_for?: number[] })[] {
+  return entries.map((entry) =>
+    entry.after === undefined ? entry : { ...entry, waits_for: waitsFor(entries, entry) },
+  );
+}

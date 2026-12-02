@@ -1065,7 +1065,7 @@ Each command has `kind` (`review` or `merge`) and `op`:
 
 | Operation | Other fields | Permission |
 | --- | --- | --- |
-| `enqueue` | `pr`, `head`, `base`; review also needs `host`; optional `branch` | worker |
+| `enqueue` | `pr`, `head`, `base`; review also needs `host`; optional `branch`; merge only: optional `after` | worker |
 | `next` | optional `pr`, `head`, `base` (merge base defaults to `main`) | worker |
 | `check`, `release` | `pr`, `head`, `base`, `lease_id` | worker |
 | `cancel` | `pr`, `head`, `base` (waiting or reserved entry only) | worker |
@@ -1095,6 +1095,24 @@ transaction. A different agent can take the entry. At most one agent holds
 that base lease. A retry by the holder returns its same active entry.
 Release that entry after its merge; the next take covers one new entry.
 
+**Dependency order** (#186). A merge `enqueue` can have `after`: a list of
+1 to 16 different PR numbers. `coor queue merge enqueue --after <PR>` sends
+it; the option is repeatable and takes a comma list. The entry then waits
+until each of these PRs has no merge entry in the queue. A dependency
+entry that is waiting or active, on any base, blocks the entry. `next`
+skips a blocked entry and serves the first eligible entry of the base. A
+dependency that is not in the queue counts as satisfied: it merged and was
+released, it was cancelled, or it was never queued. Thus no entry waits
+forever for a PR that the broker cannot see. A dependency that enters the
+queue later blocks the entry again until it leaves. The broker refuses
+with HTTP 400 `bad_dependency` an entry that names its own PR, or whose
+dependencies lead back to its PR through the `after` lists of the queued
+merge entries (a cycle). A review entry, and each other operation, refuses
+`after`. When each permitted entry of the base waits for a dependency,
+`next` gives 409 `queue_wait`. A repeated enqueue of the same entry returns
+the stored entry and does not change its `after`. An entry without `after`
+is served as before. The one merge lease of each base does not change.
+
 Priority is `normal` or `fix-hold`. New entries use `normal`. Only an admin
 can change priority, with a stored reason. The holder of the lease
 `coordinator:main` (section 7), a `coordinator` token or an admin can set
@@ -1113,7 +1131,11 @@ successful commands return 200. A queue entry has `id`, `key`, `kind`, `pr`,
 enqueued with `branch` (the head branch of the PR, with the branch rule of
 section 7) also has `branch`. The branch links the entry to the issue lease
 of that branch (section 7, **Links**). `coor queue <kind> enqueue --branch
-<name>` sends it. A broker of an older version refuses the field. State is `waiting`,
+<name>` sends it. A broker of an older version refuses the field. A merge
+entry that was enqueued with `after` also has `after`. In the `list`
+answer and in the console queue data, such an entry also has `waits_for`:
+the PRs of `after` that are still in the merge queue. The broker computes
+`waits_for` for each read; it does not store it. State is `waiting`,
 `reserved` or `active`. A reserved entry has `lease_id` and `reserved_until`.
 An active entry has `lease_id`, `taken_at`, `hard_limit` and `expires_at`.
 Queue times are broker Unix milliseconds. Reviews have a 15 minute
@@ -1131,8 +1153,8 @@ other. Do not use both review command forms for one review.
 The broker records `queue_enqueued`, `review_ready`, `queue_taken`,
 `queue_released`, `queue_cancelled`, `queue_expired`, `reservation_expired`,
 `queue_rules`, `queue_priority` and `merge_hold` as event names.
-The JSON event body has the PR, head, base and lease generation when
-applicable. It records the actor and any reason. The queue state and its
+The JSON event body has the PR, head, base, `branch`, `after` and lease
+generation when applicable. It records the actor and any reason. The queue state and its
 events commit together. Events use the existing protocol 1 event envelope.
 
 `coor queue merge audit` reads these events with the replay route

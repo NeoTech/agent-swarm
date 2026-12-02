@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A merge entry can wait for other PRs (`coor queue merge enqueue --after
+  <PR>`, repeatable or a comma list). `merge next` serves the next eligible
+  entry while a dependency is still in the queue. A dependency that is not
+  in the queue does not block. `coor queue merge list` shows `after` and
+  `waits_for`. A self-dependency or a cycle is refused with 400 (#186).
 - Add `coor queue merge audit`: a report of the PRs merged into a base
   branch with no merge lease in the channel log, with who merged and when.
   It blocks nothing. `--post` sends one channel message for each finding

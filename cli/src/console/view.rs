@@ -242,8 +242,20 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
                     .flatten()
                     .filter(|q| model.matches(q))
                 {
+                    // A merge entry that waits for a queued PR says which (#186).
+                    let waits: Vec<String> = queue["waits_for"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|pr| format!("#{pr}"))
+                        .collect();
+                    let waits = if waits.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" waits for {}", waits.join(","))
+                    };
                     lines.push(Line::from(safe(&format!(
-                        "Queue {} PR {} {}",
+                        "Queue {} PR {} {}{waits}",
                         field(queue, "kind"),
                         queue["pr"],
                         field(queue, "state")

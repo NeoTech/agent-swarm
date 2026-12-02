@@ -8,6 +8,7 @@ import type { Caller } from "./token_rules.js";
 import { isReason, permits } from "./token_rules.js";
 import { BROKER_AGENT, type Envelope } from "./protocol.js";
 import type { WorkflowInput } from "./workflow_rules.js";
+import { dependencyRefusal, waitsFor, withWaits } from "./queue_order.js";
 
 interface Entry {
   id: number;
@@ -18,6 +19,8 @@ interface Entry {
   base: string;
   /** The head branch of the PR, if the agent gave it on enqueue (NeoTech/agent-swarm#188). */
   branch?: string;
+  /** The PRs that must leave the merge queue first (NeoTech/agent-swarm#186). Absent on an entry without a dependency. */
+  after?: number[];
   host: string;
   agent: string;
   state: "waiting" | "reserved" | "active";
@@ -74,7 +77,8 @@ export class WorkflowDesk {
       .length;
   }
   snapshot(): unknown {
-    return this.read();
+    const state = this.read();
+    return { ...state, entries: withWaits(state.entries) };
   }
   gauges(now: number) {
     const state = this.read();
@@ -135,6 +139,7 @@ export class WorkflowDesk {
                 head: e?.head,
                 base: e?.base,
                 branch: e?.branch,
+                after: e?.after,
                 lease_id: e?.lease_id,
                 actor: caller.actor,
                 reason,
@@ -204,7 +209,7 @@ export class WorkflowDesk {
       return ok({
         // Kept from decision 94: the broker does only agent-mode checks (decision 96).
         mode: "agent",
-        entries: s.entries,
+        entries: withWaits(s.entries),
         rules: s.rules,
         hold: s.manual ?? { hold: false },
       });
@@ -252,6 +257,8 @@ export class WorkflowDesk {
     if (i.op === "enqueue") {
       if (mine !== undefined) return ok(mine);
       if (s.entries.length >= 10) return fail("queue_full", "the channel queue is full", 413);
+      const refusal = i.after === undefined ? null : dependencyRefusal(s.entries, i.pr ?? 0, i.after);
+      if (refusal !== null) return fail("bad_dependency", refusal, 400);
       const e: Entry = {
         id: ++s.serial,
         enqueued_at: now,
@@ -265,6 +272,7 @@ export class WorkflowDesk {
         state: "waiting",
         priority: "normal",
         ...(i.branch === undefined ? {} : { branch: i.branch }),
+        ...(i.after === undefined ? {} : { after: i.after }),
       };
       // One merge entry for each PR. Retrying cannot create two merges.
       if (i.kind === "merge" && s.entries.some((other) => other.kind === "merge" && other.pr === e.pr))
@@ -323,7 +331,11 @@ export class WorkflowDesk {
       const base = i.base ?? "main";
       if (s.entries.some((e) => e.kind === "merge" && e.base === base && e.state === "active"))
         return fail("lease_held", "the merge lease of this base is held");
-      e = s.entries.find((e) => e.kind === "merge" && e.base === base && this.allowed(s, e));
+      const allowed = s.entries.filter((e) => e.kind === "merge" && e.base === base && this.allowed(s, e));
+      // An entry whose dependency is still queued is skipped; the next eligible entry is served (#186).
+      e = allowed.find((e) => waitsFor(s.entries, e).length === 0);
+      if (!e && allowed.length > 0)
+        return fail("queue_wait", "each merge entry of this base waits for a dependency in the queue");
       if (!e && s.entries.some((entry) => entry.kind === "merge" && entry.base === base))
         return fail("merge_hold", "the channel has a merge hold");
     }
