@@ -16,7 +16,7 @@ const SEQ_RE = /^(0|[1-9][0-9]{0,15})$/;
 
 /** The fields that only the broker sets. A client value for one of them is refused. */
 const BROKER_FIELDS = new Set(["v", "seq", "ts", "channel", "from", "lease", "event", "operator"]);
-const CLIENT_FIELDS = new Set(["to", "kind", "body", "nonce", "command", "human", "reply_to"]);
+const CLIENT_FIELDS = new Set(["to", "kind", "body", "nonce", "command", "human", "notify", "reply_to"]);
 
 /** A validated send request of a client. */
 export interface SendInput {
@@ -26,6 +26,8 @@ export interface SendInput {
   kind?: "command" | "ack";
   command?: { cmd: string; args: string[] };
   human?: boolean;
+  /** Ask the console bell to count this text message (NeoTech/agent-swarm#228). Only `true` is kept. */
+  notify?: true;
   reply_to?: number;
 }
 
@@ -139,6 +141,8 @@ export function parseSendBody(text: string): Result<SendInput> {
     return refuse(400, "bad_request", "reply_to must be a positive safe integer; ack requires it");
   if (input["human"] !== undefined && (typeof input["human"] !== "boolean" || kind !== "msg"))
     return refuse(400, "bad_request", "human must be a boolean on a msg");
+  if (input["notify"] !== undefined && (typeof input["notify"] !== "boolean" || kind !== "msg"))
+    return refuse(400, "bad_request", "notify must be a boolean on a msg");
   return {
     ok: true,
     value: {
@@ -149,6 +153,8 @@ export function parseSendBody(text: string): Result<SendInput> {
       ...(kind === "ack" ? { kind } : {}),
       ...(typeof reply === "number" ? { reply_to: reply } : {}),
       ...(input["human"] === undefined ? {} : { human: input["human"] }),
+      // `notify: false` is the same as no field, so the log never keeps it.
+      ...(input["notify"] === true ? { notify: true as const } : {}),
     },
   };
 }

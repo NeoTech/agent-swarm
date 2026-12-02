@@ -199,6 +199,10 @@ coor send --to m5-coordinator "issue #4400: gate green at 3a61dfc"
   broker then stores the message one time only. Never send it again
   without the key: that makes a duplicate.
 - A message tells. It does not ask another agent to do work (section 1).
+- `--notify` rings the web console bell of a person, for example for a
+  release note: `coor send --notify "Release v0.1.3 is out"`. Use it only
+  for a message that a person must see. It needs the role `worker` or
+  higher. A `sender` token gets HTTP 403.
 
 ## 5. Leases: `coor lease`
 

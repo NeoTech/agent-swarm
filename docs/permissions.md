@@ -33,6 +33,7 @@ GitHub-only contributors (section 1b) and does nothing else.
 | 12. Enqueue, take, check, release or cancel its own queue entry | no | no | yes | yes | yes | no |
 | 13. Set or clear a manual merge hold | no | no | only the holder of `coordinator:main`, with a reason | yes, with a reason | yes, with a reason | no |
 | 14. Change queue limits or the priority of an entry | no | no | no | no | yes, with a reason | no |
+| 15. Send a message that rings the console bell (`coor send --notify`) | no | no | yes | yes | yes | no |
 
 - A "no" is HTTP 403 with the code `forbidden`. The request changes nothing.
 - Row 6, `worker`: the answer is HTTP 403 with the code `not_holder`.
@@ -54,6 +55,9 @@ GitHub-only contributors (section 1b) and does nothing else.
 - Rows 11 to 14: the queue route (`docs/protocol.md`, section 20). A
   `channel-admin` cannot use it. Row 14 needs the full `admin` role,
   because a priority override can lift a merge hold.
+- Row 15: the `notify` field of `docs/protocol.md`, section 23. A
+  `console` login cannot set it: its text messages ring the bell without
+  it.
 - Row 13, `worker`: only while it holds the live lease `coordinator:main`
   (section 1a). Without the lease the answer is HTTP 403 with the code
   `forbidden`. A hold or a clear with no reason, or with only spaces, is

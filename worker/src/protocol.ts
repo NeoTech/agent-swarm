@@ -81,6 +81,8 @@ export interface Envelope {
   operator?: { github_id: number; login: string };
   nonce?: string;
   human?: boolean;
+  /** An agent asks the console bell to count this text message (section 23). It grants no authority. */
+  notify?: true;
   reply_to?: number;
   lease?: LeaseInfo;
   event?: string;

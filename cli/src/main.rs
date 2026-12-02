@@ -74,6 +74,7 @@ fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
     }
     let mut options = SendOptions::new(parsed.to.as_deref().unwrap_or("all"), &parsed.message);
     options.nonce = parsed.nonce;
+    options.notify = parsed.notify;
     if !parsed.flush {
         send::check(&options)?;
     }

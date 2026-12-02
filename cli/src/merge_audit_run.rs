@@ -121,7 +121,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
         out.push('\n');
         if parsed.post && found != Verdict::NotCovered {
             let body = format!("merge audit, report only: {line}");
-            client.post_message("all", &body, &finding_nonce(merge))?;
+            client.post_message("all", &body, &finding_nonce(merge), false)?;
             posted += 1;
         }
     }

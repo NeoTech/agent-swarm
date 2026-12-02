@@ -18,13 +18,16 @@ to monitor multiple channels. Each channel keeps its own position.
 
 /// The usage text of `coor send`.
 pub const SEND_USAGE: &str = "\
-Usage: coor send [--to <address>] [--nonce <key>] [settings] [--] <message>
+Usage: coor send [--to <address>] [--nonce <key>] [--notify] [settings] [--] <message>
 
 Post one message. Exit code 0 means that the broker stored it.
 
   --to <address>  all (default), group:<name> or an agent id
   --nonce <key>   the retry key: 8 to 64 characters of A-Z a-z 0-9 _ -
                   (default: a new random key)
+  --notify        ring the console bell of each person that the message is
+                  for (to all or to web-console-<user>). Needs the role
+                  worker or higher
 
 --flush retries pending sends from the local outbox. Exit code 6 means the
 broker is unreachable. Pending sends keep their retry key. The stderr line shows
@@ -60,6 +63,8 @@ pub struct SendArgs {
     pub overrides: Overrides,
     pub to: Option<String>,
     pub nonce: Option<String>,
+    /// `--notify`: the console bell counts the message (NeoTech/agent-swarm#228).
+    pub notify: bool,
     pub message: String,
     pub flush: bool,
     pub help: bool,
@@ -222,6 +227,10 @@ pub fn parse_send(args: &[String]) -> Result<SendArgs, CoorError> {
                 no_value(&name, &inline)?;
                 parsed.flush = true;
             }
+            "notify" => {
+                no_value(&name, &inline)?;
+                parsed.notify = true;
+            }
             _ => {
                 if !settings_option(&mut parsed.overrides, &mut words, &name, inline)? {
                     return Err(unknown("send", &name));
@@ -230,10 +239,14 @@ pub fn parse_send(args: &[String]) -> Result<SendArgs, CoorError> {
         }
     }
     parsed.message = text.join(" ");
-    if parsed.flush && (!parsed.message.is_empty() || parsed.to.is_some() || parsed.nonce.is_some())
+    if parsed.flush
+        && (!parsed.message.is_empty()
+            || parsed.to.is_some()
+            || parsed.nonce.is_some()
+            || parsed.notify)
     {
         return Err(CoorError::Usage(
-            "--flush takes no message, --to or --nonce".into(),
+            "--flush takes no message, --to, --nonce or --notify".into(),
         ));
     }
     if parsed.message.is_empty() && !parsed.help && !parsed.flush {
@@ -341,5 +354,28 @@ mod tests {
             2
         );
         assert!(parse_send(&words(&["--help"])).unwrap().help);
+    }
+
+    #[test]
+    fn send_notify_is_a_flag_without_a_value_and_not_for_flush() {
+        assert!(!parse_send(&words(&["hello"])).unwrap().notify);
+        let args = parse_send(&words(&["--notify", "--to", "all", "release", "out"])).unwrap();
+        assert!(args.notify);
+        assert_eq!(args.message, "release out");
+        for bad in [
+            vec!["--notify=yes", "hello"],
+            vec!["--flush", "--notify"],
+            vec!["--notify"],
+        ] {
+            let err = parse_send(&words(&bad)).unwrap_err();
+            assert_eq!(err.exit_code(), 2, "{bad:?}");
+        }
+        assert_eq!(
+            parse_send(&words(&["--", "--notify"])).unwrap(),
+            SendArgs {
+                message: "--notify".into(),
+                ..SendArgs::default()
+            }
+        );
     }
 }

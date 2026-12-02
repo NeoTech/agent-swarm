@@ -25,6 +25,7 @@ export type Action =
   | "read"
   | "list_leases"
   | "send"
+  | "notify"
   | "lease"
   | "bridge"
   | "force_release"
@@ -40,6 +41,8 @@ const NEEDS: Record<Exclude<Action, "bridge">, (typeof AGENT_ROLES)[number]> = {
   read: "reader",
   list_leases: "reader",
   send: "sender",
+  // A message that rings the console bell of a person (NeoTech/agent-swarm#228): a sender script cannot flood a bell.
+  notify: "worker",
   lease: "worker",
   force_release: "coordinator",
   audit: "coordinator",
