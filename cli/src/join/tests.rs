@@ -14,9 +14,11 @@ fn mock(status: u16, body: &str) -> (String, std::thread::JoinHandle<()>) {
     let url = format!("http://{}/file", listener.local_addr().unwrap());
     let body = body.to_string();
     let task = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = crate::test_accept::accept_within_limit(&listener);
         let mut request = [0; 4096];
-        let size = stream.read(&mut request).unwrap();
+        let size = stream
+            .read(&mut request)
+            .expect("mock server: read failed or timed out");
         let request = String::from_utf8_lossy(&request[..size]);
         assert!(!request.to_ascii_lowercase().contains("authorization:"));
         write!(

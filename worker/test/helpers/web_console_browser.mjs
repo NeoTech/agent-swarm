@@ -15,6 +15,7 @@ export async function browser({
   clipboard,
   notification,
   health,
+  location,
 } = {}) {
   if (saved) storage.set("coor.console.channel", saved);
   if (savedView !== undefined)
@@ -101,6 +102,7 @@ export async function browser({
     crypto: { randomUUID: () => "test-browser-nonce" },
     confirm: () => true,
     matchMedia: () => ({ matches: false, addEventListener() {} }),
+    ...(location ? { location } : {}),
   };
   const html = webConsolePage(writable);
   runInNewContext(html.match(/<script>([\s\S]*)<\/script>/)[1], context);

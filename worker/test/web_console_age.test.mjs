@@ -20,7 +20,8 @@ test("lease age uses the short-kind boundaries", async () => {
   assert.equal(age(3 * hour - 1).tone, "lease-age-yellow");
   assert.equal(age(3 * hour).tone, "lease-age-red");
   assert.equal(age(2 * hour + 24 * 60_000).text, "2h 24m");
-  assert.equal(age(-hour).text, "0h 0m");
+  assert.equal(age(-hour).text, "0m");
+  assert.equal(age(59 * 60_000).text, "59m");
   assert.equal(runInNewContext("leaseAge(undefined, 0).text", ui.context), "age unknown");
 });
 
@@ -184,6 +185,8 @@ test("sort controls order each fleet column and service choice changes visible r
   const names = () => ui.el("fleet").children.map((row) => row.children[0].textContent);
   assert.deepEqual(names(), ["Alpha", "Zulu"]);
   assert.match(descendants(ui.el("messages"), "summary")[0].textContent, /Alpha.*Ready/);
+  ui.el("sort-agent").onclick();
+  assert.deepEqual(names(), ["Alpha", "Zulu"]);
   ui.el("sort-agent").onclick();
   assert.deepEqual(names(), ["Zulu", "Alpha"]);
   ui.el("sort-role").onclick();

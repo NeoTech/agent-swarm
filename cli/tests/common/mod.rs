@@ -29,9 +29,16 @@ use serde_json::{json, Value};
 pub const CHANNEL: &str = "NeoTech/Camcraft";
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-fn unique() -> String {
+/// A name that no earlier run used. The process id and the counter alone
+/// are not enough: the system uses a process id again, and a folder of an
+/// earlier run stays in the temp folder (a failed test keeps it). A reused
+/// folder holds old outbox entries and read-only credentials (#196).
+pub fn unique() -> String {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).unwrap();
+    let random: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     format!(
-        "{}-{}",
+        "{}-{}-{random}",
         std::process::id(),
         COUNTER.fetch_add(1, Ordering::SeqCst)
     )
@@ -196,7 +203,8 @@ impl Broker {
     /// Make a settings folder for this broker: config.toml and credentials (0600).
     pub fn home(&self, agent_id: &str) -> PathBuf {
         let home = std::env::temp_dir().join(format!("coor-test-{}", unique()));
-        std::fs::create_dir_all(&home).unwrap();
+        // `create_dir`, not `create_dir_all`: the folder must be new.
+        std::fs::create_dir(&home).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

@@ -72,3 +72,34 @@ test("a lease links its branch and PR, the log keeps the link, and the list show
   assert.equal(Object.hasOwn(theirs, "review_slot"), false, "a lease with no link gets no chain");
   assert.ok(Array.isArray(listed.queue.entries), "the queue snapshot stays in the answer");
 });
+
+test("a branch that holds a token form is refused on a lease take and on an enqueue, and nothing is stored", async (t) => {
+  const mf = await startBroker();
+  t.after(() => mf.dispose());
+  const base = "http://localhost/v1/channels/example/link-tokens";
+  // Fixed test texts of the token forms (worker/src/token_rules.ts). They are not secrets. Each one also obeys the branch rule.
+  const branches = [
+    `issue/coor1.${"0123456789abcdef"}.${"A".repeat(43)}`,
+    `ghp_${"a".repeat(36)}`,
+    `fix/github_pat_${"B1".repeat(20)}`,
+  ];
+  for (const branch of branches) {
+    const answer = await take(mf, "agent-a", { key: "issue:188", kind: "work", branch }, { base });
+    assert.equal(answer.status, 400, branch);
+    const response = await mf.dispatchFetch(`${base}/queue`, {
+      method: "POST",
+      headers: { ...auth("agent-a"), "Content-Type": "application/json" },
+      body: JSON.stringify({ op: "enqueue", kind: "merge", pr: 202, head: HEAD, base: "main", branch }),
+    });
+    assert.equal(response.status, 400, branch);
+    assert.equal(JSON.stringify(await response.json()).includes(branch), false, "the answer does not repeat the text");
+  }
+  const listed = (await listLeases(mf, "agent-a", { base })).body;
+  assert.deepEqual(listed.leases, []);
+  assert.deepEqual(listed.queue.entries, []);
+  const messages = (await replay(mf, "", { base })).body.messages;
+  assert.equal(
+    messages.some((m) => branches.some((branch) => JSON.stringify(m).includes(branch))),
+    false,
+  );
+});
