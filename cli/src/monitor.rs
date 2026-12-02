@@ -117,7 +117,9 @@ pub fn run(
         };
         if !err.is_transient() {
             if let Some(hint) = cursor::too_large_hint(&err, session.cursor.path()) {
-                session.note(&hint);
+                for line in hint.lines() {
+                    session.note(line);
+                }
             }
             return Err(err);
         }

@@ -214,13 +214,18 @@ fn a_too_large_refusal_names_the_cursor_file_and_the_recovery() {
     let path = home.join(CURSOR);
     assert!(
         run.stderr
-            .contains(&format!("move {} aside", path.display())),
+            .contains(&format!("the cursor file {} can be stale", path.display())),
         "{}",
         run.stderr
     );
-    assert!(
-        run.stderr.contains("start coor monitor again"),
-        "{}",
-        run.stderr
-    );
+    for words in [
+        "start coor monitor again",
+        "the messages after the old cursor are skipped",
+        "coor inbox",
+        "--from <seq>",
+        "GitHub",
+    ] {
+        assert!(run.stderr.contains(words), "{words}: {}", run.stderr);
+    }
+    assert!(!run.stderr.contains("stop this monitor"), "{}", run.stderr);
 }
