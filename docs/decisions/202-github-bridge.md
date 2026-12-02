@@ -52,8 +52,12 @@ the Autonomous Work Law and Contributor Trust.
   not take (git allows `fix+4`) is left out of the link; the lease stays.
   The login rule is the real GitHub form, also the legacy logins
   `old-user-` and `a--b`. Each take and release is independent: a `4xx` is
-  one "refused" line, and only `401` or `403` stops the run. Dropped: skip
-  the whole issue for a bad branch (the issue would go to a `coor` agent).
+  one "refused" line, and only `401` or `403` with `forbidden` (the role
+  check) stops the run. A `403` with `not_holder` is one refused line: the
+  holder can change between the lease list and the release (two bridge
+  runs, a forced release, an expiry). Dropped: skip the whole issue for a
+  bad branch (the issue would go to a `coor` agent); stop on each `403`
+  (re-review of PR #212: one lost race stopped the mirror).
 - **Release.** Each pass releases a `github:` lease when the claim ended
   (withdrawn, released, stale), a different contributor holds the earlier
   live claim, or the issue is closed. The release message has the reason.

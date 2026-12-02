@@ -412,8 +412,8 @@ the review slot and the merge entry of the issue.
   with the same `lease_id`. The broker then writes one `lease` message with
   `op: "take"`. Its body is `<holder> linked issue:<N> to branch <name> and
   pull request <n>`. A take with no `branch` and no `pr` keeps the link, as
-  an empty `modules` keeps the modules. No call clears a link: the release
-  of the lease ends it.
+  an empty `modules` keeps the modules. A client take does not clear a link.
+  Only a bridge take (section 24) and the release of the lease clear it.
 - The lease object, the `lease` messages and the backup have `branch` and
   `pr` only when they are set. A lease with no link looks as before.
 - `coor lease take <N> --branch <name> --pr <n>` sets the link at the take.
@@ -1355,5 +1355,7 @@ message body is `github:<login> released issue:<N> (<reason>)`.
   lease links the pull request only, and the pass prints a `note:` line. A
   claim by a login that the broker does not take is not mirrored, with a
   `note:` line. Each take and release is independent: a `4xx` answer to one
-  step is a `refused` line, and the pass goes on. Only `401` and `403` stop
-  the run. The lines of the steps before an error are printed.
+  step is a `refused` line, and the pass goes on. This includes `403` with
+  `not_holder`: the holder of the key changed after the lease list. Only
+  `401` and `403` with `forbidden` (the role check) stop the run. The lines
+  of the steps before an error are printed.

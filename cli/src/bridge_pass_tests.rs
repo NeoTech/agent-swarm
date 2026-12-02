@@ -143,15 +143,57 @@ fn a_refused_step_is_reported_and_the_next_steps_run() {
         .last()
         .unwrap()
         .ends_with("1 held, 1 released, 1 refused"));
-    // Only a bad token (401) or a wrong role (403) stops: the run ends with it.
-    for status in [401, 403] {
-        let stopped = fake(vec![Err(refused(status, "forbidden"))]);
+    // Only a bad token (401) or a wrong role (403 `forbidden`) stops: the run ends with it.
+    for (status, code) in [(401, "unauthorized"), (403, "forbidden")] {
+        let stopped = fake(vec![Err(refused(status, code))]);
         let err = stopped.pass(false).unwrap_err();
-        assert!(stops_run(&err), "{status}");
-        assert_eq!(stopped.posts.borrow().len(), 1, "{status}");
+        assert!(stops_run(&err), "{status} {code}");
+        assert_eq!(stopped.posts.borrow().len(), 1, "{status} {code}");
     }
-    assert!(!stops_run(&refused(400, "bad_request")));
-    assert!(!stops_run(&refused(409, "lease_held")));
+    for (status, code) in [
+        (400, "bad_request"),
+        (403, "not_holder"),
+        (403, "login_disabled"),
+        (404, "not_found"),
+        (409, "lease_held"),
+        (409, "lease_limit"),
+    ] {
+        assert!(!stops_run(&refused(status, code)), "{status} {code}");
+    }
+}
+
+#[test]
+fn a_release_refused_with_not_holder_does_not_stop_the_pass() {
+    // The holder of issue:9 changed after the list (another bridge run, a
+    // forced release and a take, or expiry and `coor next`): the broker
+    // answers 403 not_holder. The takes of 7 and 8 must still run.
+    let lost = CoorError::Refused {
+        status: 403,
+        code: "not_holder".into(),
+        message: "m5-worker-1 holds issue:9".into(),
+    };
+    let fake = fake(vec![Err(lost)]);
+    let (lines, result) = fake.run(false);
+    assert!(result.is_ok(), "{result:?}");
+    let posts = fake.posts.borrow();
+    assert_eq!(posts.len(), 3, "each step ran");
+    assert_eq!(posts[0]["op"], "release");
+    assert_eq!(
+        (posts[1]["key"].as_str(), posts[2]["key"].as_str()),
+        (Some("issue:7"), Some("issue:8"))
+    );
+    assert!(lines.iter().any(|l| l.starts_with("release issue:9")
+        && l.contains("refused (not_holder: m5-worker-1 holds issue:9)")));
+    assert!(lines
+        .iter()
+        .any(|l| l.starts_with("hold issue:7 for github:sam")));
+    assert!(lines
+        .iter()
+        .any(|l| l.starts_with("hold issue:8 for github:kim")));
+    assert!(lines
+        .last()
+        .unwrap()
+        .ends_with("2 held, 0 released, 1 refused"));
 }
 
 #[test]

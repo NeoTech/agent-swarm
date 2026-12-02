@@ -161,21 +161,24 @@ pub struct Ends<'a> {
     pub post: &'a dyn Fn(&Value) -> Result<Value, CoorError>,
 }
 
-/// True for an error that stops the run: a bad token or a wrong role does not get better.
+/// True for an error that stops the run: a bad token (401) or a wrong role
+/// (403 `forbidden`, the role check of the gate) does not get better. Each
+/// other 403 (for example `not_holder`: the lease changed holder after the
+/// list) is a refusal of one step only.
 pub fn stops_run(err: &CoorError) -> bool {
-    matches!(
-        err,
+    match err {
+        CoorError::Refused { status: 401, .. } => true,
         CoorError::Refused {
-            status: 401 | 403,
-            ..
-        }
-    )
+            status: 403, code, ..
+        } => code == "forbidden",
+        _ => false,
+    }
 }
 
 /// One pass: read GitHub and the leases, then release and take. Each step
 /// is independent: a broker refusal (4xx) of one step is one "refused" line,
-/// and the pass goes on. Only 401 or 403, or an error that is not a refusal,
-/// ends the pass. `lines` gets the output lines, also those before an error.
+/// and the pass goes on. Only 401, 403 `forbidden`, or an error that is not a
+/// refusal, ends the pass. `lines` gets the output lines, also those before an error.
 pub fn pass(
     repo: &str,
     rules: &ClaimRules,
@@ -299,7 +302,7 @@ pub fn run(
         out.flush().map_err(io)?;
         match result {
             Ok(()) => {}
-            // A bad token or a wrong role does not get better: stop.
+            // A bad token (401) or a wrong role (403 `forbidden`) does not get better: stop.
             Err(err) if parsed.once || stops_run(&err) => return Err(err),
             Err(err) => writeln!(
                 diag,
