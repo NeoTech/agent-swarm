@@ -76,3 +76,19 @@ test("only the admin secret or an admin token can issue a bridge token", async (
   assert.equal((await issueToken(mf, secret, "secret-bridge", "bridge")).role, "bridge");
   assert.equal((await issueToken(mf, admin.token, "admin-bridge", "bridge")).role, "bridge");
 });
+
+// #214 review note: a channel-admin issues from an allowlist, so a new role is refused until it is listed.
+test("a channel admin issues only reader, sender, worker and coordinator tokens", async (t) => {
+  const { mf, secret } = await startTokenBroker();
+  t.after(() => mf.dispose());
+  const team = await issueToken(mf, secret, "team-admin", "channel-admin");
+  for (const role of ["reader", "sender", "worker", "coordinator"]) {
+    assert.equal((await issueToken(mf, team.token, `team-${role}`, role)).role, role);
+  }
+  for (const role of ["admin", "channel-admin", "bridge", "console", "owner", "Admin", ""]) {
+    const denied = await tokenCall(mf, team.token, { body: { agent: "team-other", role } });
+    assert.ok([400, 403].includes(denied.status), `a channel-admin must not issue "${role}": ${denied.status}`);
+  }
+  const listed = await listTokens(mf, secret);
+  assert.ok(!listed.body.tokens.some((row) => row.agent === "team-other"), "a refused issue stores no token");
+});

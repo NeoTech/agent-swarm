@@ -166,14 +166,15 @@ export class LoginDesk {
         .toArray().length > 0
     )
       return errorResponse(409, "agent_conflict", "revoke the old agent credential or choose a console alias");
-    // Existing manually issued agent names can predate the reserved namespace. A revoked row no
-    // longer holds the name (#214).
+    // Existing manually issued agent names can predate the reserved namespace. A revoked or
+    // expired row no longer holds the name (#214).
     const actor = `github:${login}`;
     if (
       this.sql
         .exec(
-          "SELECT 1 FROM tokens WHERE agent = ? AND issued_by NOT LIKE 'github:%' AND revoked_ms IS NULL LIMIT 1",
+          "SELECT 1 FROM tokens WHERE agent = ? AND issued_by NOT LIKE 'github:%' AND revoked_ms IS NULL AND expires_ms > ? LIMIT 1",
           agent,
+          now,
         )
         .toArray().length
     )
