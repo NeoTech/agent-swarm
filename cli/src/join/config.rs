@@ -38,8 +38,8 @@ pub(super) fn check(
     }
     if let Some(old) = old {
         let value: toml::Value = toml::from_str(old).map_err(|_| conflict())?;
-        // A different agent_id is no conflict: join writes the id of the new
-        // token, because the broker uses that id (#243).
+        // The agent_id is compared after sign-in, in save: only then is the
+        // id of the new token known (#243).
         if value.get("worker_url").and_then(toml::Value::as_str) != Some(worker)
             || value.get("channel").and_then(toml::Value::as_str) != Some(channel)
             // A file without agent_id fails before sign-in.
@@ -49,6 +49,24 @@ pub(super) fn check(
         }
     }
     Ok(())
+}
+
+/// True when the token id `new` can replace the agent_id `old` without
+/// --force: the same id, or a short alias that the broker never issued (no
+/// `gh-` prefix) whose token id is `gh-<n>.<old>` (#243). Each other
+/// difference is a conflict: another agent can own the settings folder.
+pub(super) fn same_agent(old: &str, new: &str) -> bool {
+    if old == new {
+        return true;
+    }
+    if old.starts_with("gh-") {
+        return false;
+    }
+    new.strip_prefix("gh-")
+        .and_then(|rest| rest.split_once('.'))
+        .is_some_and(|(number, alias)| {
+            !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) && alias == old
+        })
 }
 
 /// The agent_id of a config text, if it has one.
@@ -72,8 +90,17 @@ pub(super) fn save(
         ));
     }
     check(previous, worker, channel, force)?;
-    if previous.is_some() && !force && old_agent(previous).as_deref() == Some(agent) {
-        return Ok(());
+    if previous.is_some() && !force {
+        // check() makes sure that a previous file has an agent_id.
+        let old = old_agent(previous).unwrap_or_default();
+        if !same_agent(&old, agent) {
+            return Err(CoorError::Config(format!(
+                "config.toml has agent_id {old}, but the new token is for {agent}; use --force to replace it"
+            )));
+        }
+        if old == agent {
+            return Ok(());
+        }
     }
     let quote = |text: &str| serde_json::json!(text).to_string();
     let text = format!(

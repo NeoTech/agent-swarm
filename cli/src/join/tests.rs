@@ -130,7 +130,7 @@ fn explicit_address_skips_discovery_and_refuses_insecure_urls() {
     }
 }
 
-fn temp() -> PathBuf {
+pub(super) fn temp() -> PathBuf {
     let mut random = [0; 8];
     getrandom::fill(&mut random).unwrap();
     let path = std::env::temp_dir().join(format!("coor-join-{:x}", u64::from_ne_bytes(random)));

@@ -9,6 +9,8 @@ use crate::endpoint::Endpoint;
 use crate::error::CoorError;
 use crate::{doctor, login, settings, skill};
 
+#[cfg(test)]
+mod agent_tests;
 mod config;
 #[cfg(test)]
 mod tests;
