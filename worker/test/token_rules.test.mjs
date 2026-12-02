@@ -22,13 +22,14 @@ import { fakeToken } from "./support/tokens.mjs";
 
 test("each role has only its actions", () => {
   const table = {
-    reader: ["identify", "read", "presence", "stream"],
-    sender: ["identify", "read", "presence", "stream", "send"],
-    worker: ["identify", "read", "presence", "stream", "send", "lease"],
-    coordinator: ["identify", "read", "presence", "stream", "send", "lease", "force_release", "audit"],
+    reader: ["identify", "read", "list_leases", "presence", "stream"],
+    sender: ["identify", "read", "list_leases", "presence", "stream", "send"],
+    worker: ["identify", "read", "list_leases", "presence", "stream", "send", "lease"],
+    coordinator: ["identify", "read", "list_leases", "presence", "stream", "send", "lease", "force_release", "audit"],
     admin: [
       "identify",
       "read",
+      "list_leases",
       "presence",
       "stream",
       "send",
@@ -40,13 +41,17 @@ test("each role has only its actions", () => {
       "recover",
     ],
     "channel-admin": ["identify", "audit", "admin", "presence"],
-    console: ["identify", "read", "send", "audit", "metrics", "presence", "console"],
+    // The GitHub bridge (NeoTech/agent-swarm#202): its own route, the lease list and its role. Nothing else.
+    bridge: ["identify", "list_leases", "bridge"],
+    console: ["identify", "read", "list_leases", "send", "audit", "metrics", "presence", "console"],
   };
   assert.deepEqual(Object.keys(table), [...ROLES]);
   for (const role of ROLES) {
     for (const action of [
       "identify",
       "read",
+      "list_leases",
+      "bridge",
       "presence",
       "stream",
       "send",

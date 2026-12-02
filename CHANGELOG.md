@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `coor bridge github` and the token role `bridge`. The bridge holds
+  the lease `issue:<N>` for the agent `github:<login>` of each live claim
+  comment of a GitHub-only contributor, links the open PR of that person,
+  and releases the lease when the claim ends or the issue closes. A `coor`
+  agent gets the usual "held" answer. The `bridge` role can hold only
+  `github:` leases and list the leases. The consoles show these agents with
+  the role `github-only` (#202).
 - A merge entry can wait for other PRs (`coor queue merge enqueue --after
   <PR>`, repeatable or a comma list). `merge next` serves the next eligible
   entry while a dependency is still in the queue. A dependency that is not

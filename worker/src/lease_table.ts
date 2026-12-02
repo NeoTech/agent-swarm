@@ -24,6 +24,8 @@ export interface TakeRequest {
   pr: number | null;
   /** An issue lease: the linked branch, or null for "no change" (NeoTech/agent-swarm#188). Absent from an older caller. */
   branch?: string | null;
+  /** True: a renewal sets `pr` and `branch` as given, so null clears the link (the GitHub bridge, NeoTech/agent-swarm#202). */
+  exactLink?: boolean;
 }
 
 /** Each answer lists the leases that the call found expired and deleted. */
@@ -150,8 +152,9 @@ export class LeaseTable {
         if (held.kind !== request.kind || !samePr || !sameModules) {
           return { expired, status: "differs", lease: held };
         }
-        const branch = request.branch ?? held.branch;
-        const pr = held.key === "review" ? held.pr : (request.pr ?? held.pr);
+        const exact = request.exactLink === true;
+        const branch = exact ? (request.branch ?? null) : (request.branch ?? held.branch);
+        const pr = held.key === "review" ? held.pr : exact ? request.pr : (request.pr ?? held.pr);
         const lease = { ...held, branch, pr, expires_ms: this.renewed(held, now) };
         const linked = branch !== held.branch || pr !== held.pr;
         sql.exec(

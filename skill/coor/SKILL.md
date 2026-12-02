@@ -235,6 +235,10 @@ line or setting.
   never a claim.
 - **Exit code 4 on `take`:** a different agent holds the key. Do not work
   the issue. Do not ask the holder to release it.
+- **A holder `github:<login>`** is a contributor who works on GitHub only.
+  `coor bridge github` holds the lease from the live claim comment of that
+  person. Treat it as each held lease: do not work the issue. The bridge
+  ends the lease when the claim ends.
 - **Keep the lease alive.** A lease expires 15 minutes after the last
   heartbeat (broker clock). A running `coor monitor` sends the heartbeat.
   Without a monitor, run `coor lease renew` at least each 10 minutes.

@@ -46,6 +46,7 @@ impl Stream {
                     | "coordinator"
                     | "admin"
                     | "channel-admin"
+                    | "bridge"
                     | "console"
             )
             && self.streams > 0

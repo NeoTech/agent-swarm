@@ -6,6 +6,7 @@ import { userAgentVersion } from "./client_versions.js";
 import { aliasRoute } from "./alias_routes.js";
 import { type AuthEnv, containsAdminSecret, readCredential } from "./auth.js";
 import { readJsonText } from "./body.js";
+import { bridgeRoute } from "./bridge_desk.js";
 import { httpMetricsStub, metricsAlias, recordHttp } from "./http_metrics.js";
 import { operationsRoute } from "./operations.js";
 import { health, publicHealth } from "./health.js";
@@ -262,6 +263,8 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     return leases(request, url, stub, channel.display, credential, parts.slice(2), env.COOR_ADMIN_SECRET);
   }
   if (resource === "next" && parts.length === 3) return next(request, url, stub, channel.display, credential);
+  if (resource === "bridge" && parts.length === 4 && parts[3] === "leases")
+    return bridgeRoute(request, url, stub, channel.display, credential, env.COOR_ADMIN_SECRET);
   if (parts.length !== 3 || (resource !== "messages" && resource !== "stream")) {
     return errorResponse(404, "not_found", "unknown route");
   }

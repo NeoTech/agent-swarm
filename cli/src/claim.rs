@@ -36,14 +36,27 @@ pub enum Sign {
 /// the map was not read: its claim is held as live (the safe side).
 pub type Signs = BTreeMap<u64, Sign>;
 
-/// Read the claim comments of one issue. The comments are in time order.
-pub fn claim_state(rules: &ClaimRules, comments: &[Comment], now: i64) -> ClaimState {
+/// One claim that has not ended: a contributor who cannot set labels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenClaim {
+    /// The login in lower case.
+    pub login: String,
+    /// The time of the claim line that started the claim. `None` if the list gave no time.
+    pub claimed: Option<i64>,
+    /// The time of the last comment of the claimant (each comment counts). `None` if a comment has no time.
+    pub last: Option<i64>,
+}
+
+/// The claims of one issue that have not ended, the earliest claim first.
+/// A comment of a label setter is never a claim: that person can set the
+/// `claimed` label, and the label is the record. The comments are in time order.
+pub fn open_claims(rules: &ClaimRules, comments: &[Comment]) -> Vec<OpenClaim> {
     let starts = |comment: &Comment, list: &[String]| {
         list.iter()
             .any(|prefix| comment.start.starts_with(&prefix.to_lowercase()))
     };
-    // author (lower case) -> (holds a claim, the time of the last comment)
-    let mut authors: BTreeMap<String, (bool, Option<i64>)> = BTreeMap::new();
+    // author (lower case) -> (the start of an open claim, the time of the last comment)
+    let mut authors: BTreeMap<String, (Option<Option<i64>>, Option<i64>)> = BTreeMap::new();
     for comment in comments {
         if rules
             .label_setters
@@ -57,39 +70,52 @@ pub fn claim_state(rules: &ClaimRules, comments: &[Comment], now: i64) -> ClaimS
                     .strip_prefix(&prefix.to_lowercase())
                     .and_then(|rest| rest.split_whitespace().next());
                 if let Some(state) = login.and_then(|login| authors.get_mut(login)) {
-                    state.0 = false;
+                    state.0 = None;
                 }
             }
             continue;
         }
         let state = authors
             .entry(comment.author.to_lowercase())
-            .or_insert((false, Some(i64::MIN)));
+            .or_insert((None, Some(i64::MIN)));
         if starts(comment, &rules.end_prefixes) {
-            state.0 = false;
-        } else if starts(comment, &rules.prefixes) {
-            state.0 = true;
+            state.0 = None;
+        } else if starts(comment, &rules.prefixes) && state.0.is_none() {
+            state.0 = Some(comment.created);
         }
         state.1 = match (state.1, comment.created) {
             (Some(last), Some(at)) => Some(last.max(at)),
             _ => None,
         };
     }
-    let edge = cutoff(rules, now);
-    let claims: Vec<(&String, &Option<i64>)> = authors
-        .iter()
-        .filter(|(_, state)| state.0)
-        .map(|(login, state)| (login, &state.1))
+    let mut claims: Vec<OpenClaim> = authors
+        .into_iter()
+        .filter_map(|(login, (claimed, last))| {
+            claimed.map(|claimed| OpenClaim {
+                login,
+                claimed,
+                last,
+            })
+        })
         .collect();
+    claims.sort_by_key(|claim| claim.claimed.unwrap_or(i64::MIN));
+    claims
+}
+
+/// Read the claim comments of one issue. The comments are in time order.
+pub fn claim_state(rules: &ClaimRules, comments: &[Comment], now: i64) -> ClaimState {
+    let edge = cutoff(rules, now);
+    let mut claims = open_claims(rules, comments);
     if claims
         .iter()
-        .any(|(_, last)| last.is_none_or(|at| at > edge))
+        .any(|claim| claim.last.is_none_or(|at| at > edge))
     {
         ClaimState::Live
     } else if claims.is_empty() {
         ClaimState::Free
     } else {
-        ClaimState::Old(claims.into_iter().map(|(login, _)| login.clone()).collect())
+        claims.sort_by(|a, b| a.login.cmp(&b.login));
+        ClaimState::Old(claims.into_iter().map(|claim| claim.login).collect())
     }
 }
 
@@ -125,6 +151,8 @@ pub fn has_number(text: &str, issue: u64, marked: bool) -> bool {
 /// One open pull request. The text is kept only for the issue reference.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenPr {
+    /// The pull request number, if the list has the field `number`.
+    pub number: Option<u64>,
     pub author: String,
     pub head: String,
     /// The title and the body.
@@ -160,6 +188,7 @@ pub fn parse_prs(text: &str) -> Result<Vec<OpenPr>, CoorError> {
             let head = item.get("headRefName").and_then(Value::as_str);
             match (item.is_object(), author, head) {
                 (true, Some(author), Some(head)) => Ok(OpenPr {
+                    number: item.get("number").and_then(Value::as_u64),
                     author: author.into(),
                     head: head.into(),
                     text: format!("{}\n{}", field("title"), field("body")),

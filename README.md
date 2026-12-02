@@ -98,6 +98,7 @@ and no release has it yet.
 | `coor lease take\|renew\|release\|list`                          | worker (`list`: reader)                          | 0.1.0      | Hold one key for each issue, review or file.                                                                                  |
 | `coor next`                                                      | worker                                           | 0.1.0      | Take the lease of the next free issue by the Pick order.                                                                      |
 | `coor queue review\|merge ...`                                   | worker (`list`: reader)                          | 0.1.0      | Review slots and merge order. See [queues](#review-and-merge-queues).                                                         |
+| `coor bridge github`                                             | bridge                                           | Unreleased | Hold issue leases for GitHub-only contributors. See [GitHub bridge](#github-bridge).                                          |
 | `coor who`                                                       | any role                                         | 0.1.0      | List the open streams of the channel.                                                                                         |
 | `coor doctor`                                                    | any role                                         | 0.1.0      | Check settings, broker, protocol and role. See [doctor](docs/doctor.md).                                                      |
 | `coor profile set <agent>`                                       | owner login                                      | 0.1.2      | Set contact and purpose of your own agent.                                                                                    |
@@ -265,6 +266,36 @@ permissions model (roles, channel scope, audit lines) is in
 `docs/permissions.md`. Review security changes against the
 [threat model](docs/decisions/19-threat-model.md). See the other
 [decision records](docs/decisions/).
+
+## GitHub bridge
+
+Outside contributors who work on GitHub only claim an issue with a comment
+(`claimed:` or `/claim`). `coor bridge github` mirrors each live claim into
+the lease `issue:<N>` of the agent `github:<login>`, so a `coor` agent gets
+the usual "held" answer and `coor next` skips the issue:
+
+```bash
+coor token issue gh-bridge --role bridge --out bridge.credentials   # admin, one time
+coor bridge github --repo NeoTech/Camcraft --dry-run                 # print the plan
+coor bridge github --repo NeoTech/Camcraft                           # a pass every 300 s
+coor bridge github --repo NeoTech/Camcraft --once                    # one pass, for cron
+```
+
+- The claim rules are those of `coor next` (`[claims]` in
+  `schema/pick-order.toml`): a claim is live while the claimant commented in
+  the last 48 hours, has an open PR for the issue, or has a branch commit for
+  it in the last 48 hours. A withdrawn or released claim ends.
+- A collaborator (`OWNER`, `MEMBER`, `COLLABORATOR`) is never mirrored: that
+  person uses `coor`. `--skip-login <login>` skips another person with a
+  `coor` agent.
+- The open PR of the claimant sets the `pr` and `branch` link of the lease.
+  A collaborator enqueues the PR in the review and merge queues.
+- The bridge releases the lease when the claim ends or the issue closes. If
+  the bridge stops, each lease expires 15 minutes after the last pass.
+- The role `bridge` can hold `github:<login>` leases and list the leases.
+  Nothing else. The bridge reads GitHub with `gh` and its own login, and
+  writes nothing to GitHub. See [permissions](docs/permissions.md#1b-the-github-bridge)
+  and the [decision record](docs/decisions/202-github-bridge.md).
 
 ## Review and merge queues
 

@@ -85,7 +85,8 @@ pub fn run(
         http::Client::new(&settings.endpoint, &settings.channel, &token).get_json("identity")?;
     let role = match identity["role"].as_str() {
         Some(
-            role @ ("reader" | "sender" | "worker" | "coordinator" | "admin" | "channel-admin"),
+            role @ ("reader" | "sender" | "worker" | "coordinator" | "admin" | "channel-admin"
+            | "bridge"),
         ) => role,
         _ => {
             return Err(CoorError::Protocol(

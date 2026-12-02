@@ -412,8 +412,8 @@ the review slot and the merge entry of the issue.
   with the same `lease_id`. The broker then writes one `lease` message with
   `op: "take"`. Its body is `<holder> linked issue:<N> to branch <name> and
   pull request <n>`. A take with no `branch` and no `pr` keeps the link, as
-  an empty `modules` keeps the modules. No call clears a link: the release
-  of the lease ends it.
+  an empty `modules` keeps the modules. A client take does not clear a link.
+  Only a bridge take (section 24) and the release of the lease clear it.
 - The lease object, the `lease` messages and the backup have `branch` and
   `pr` only when they are set. A lease with no link looks as before.
 - `coor lease take <N> --branch <name> --pr <n>` sets the link at the take.
@@ -641,6 +641,7 @@ role has the permissions of the roles before it.
 | `coordinator` | and read the audit history or release a lease that a different agent holds, with a reason |
 | `admin` | and the token routes of the channel |
 | `channel-admin` | token routes only, in its channel |
+| `bridge` | the bridge route (section 24), the lease list and the identity route only |
 
 A request that the role does not permit gets HTTP 403, `forbidden`. The
 full table of operations and roles, the channel scope and the audit lines
@@ -1294,3 +1295,67 @@ browser. This action does not send an ack. Seen sends an ack. All readers see
 only the sender sees `not seen yet`. Browser notifications are off until the
 user enables them for the current page. Use generic text such as
 `Check the build` in message examples.
+
+## 24. GitHub bridge
+
+Issue #202 implements this section. The decision is in
+[decision record for #202](decisions/202-github-bridge.md).
+
+A token with the role `bridge` holds issue leases for contributors who work
+on GitHub only. Their agent name is `github:<login>`: the prefix `github:`
+and the GitHub login in lower case (1 to 39 characters of `a-z 0-9 -`, no
+`-` at the start). Legacy GitHub logins such as `old-user-` and `a--b`
+have this form. No `/`, `:`, space or control character. No token can have
+such a name, because an agent id has no `:` (section 3).
+`schema/bridge-values.json` holds the login and branch cases that the
+broker and the CLI both test.
+
+**Take or renew.** `POST .../bridge/leases` with
+`{"op": "take", "key": "issue:<N>", "holder": "github:<login>"}`. Optional
+fields: `pr` and `branch`, the link of the open pull request of the
+contributor (section 7). `null` or an absent field means "no value". A
+bridge take sets the full link: on a renewal, "no value" clears the old
+`pr` or `branch` (a client take of section 7 keeps it). Thus a closed pull
+request leaves the lease on the next pass. The answers are those of
+a lease take (section 7): `201` for a new lease, `200` for a renewal, `409`
+with `lease_held` when a different holder (a `coor` agent or a different
+contributor) has the key, and `409` with `lease_limit`. The kind of the
+lease is always `work`, and it has no modules. The `lease` message has the
+bridge agent as `from` and names the holder in `body`.
+
+**Release.** `POST .../bridge/leases` with
+`{"op": "release", "key": "issue:<N>", "holder": "github:<login>", "reason": "<text>"}`.
+`reason` is optional (one line of 1 to 200 characters). The answers are
+those of a release: `200`, `404` with `not_found`, and `403` with
+`not_holder` when the holder of the key is a different agent. The `lease`
+message body is `github:<login> released issue:<N> (<reason>)`.
+
+**Rules.**
+
+- Only the role `bridge` can use the route. Each other role gets `403`.
+- The `bridge` role can use the bridge route, `GET .../leases` and
+  `GET .../identity`. Each other route gets `403`: it cannot send, read the
+  log, stream, take a lease for its own agent, use `coor next`, the queues,
+  the presence, the audit or the token routes.
+- A key other than `issue:<N>`, a holder that is not `github:<login>`, an
+  unknown field and a text with the token form get `400`.
+- The lease limit of a bridge token (default 64) counts each live lease of a
+  `github:` holder.
+- A `github:` lease expires 15 minutes after its last take, as each lease.
+  The bridge takes again on each pass. A heartbeat does not renew it.
+- A `coordinator` or an `admin` can release a `github:` lease, with a
+  reason, as each lease (section 7).
+- A `coor` agent that takes the issue gets `409` with `lease_held`, and
+  `coor next` skips the issue.
+- The console snapshot lists each `github:` holder of a live lease as an
+  agent with the role `github-only`, `github_only: true` and
+  `token_state: "none"`.
+- `coor bridge github` checks each value with the rules of the broker before
+  it sends it. A head branch that the broker does not take is left out: the
+  lease links the pull request only, and the pass prints a `note:` line. A
+  claim by a login that the broker does not take is not mirrored, with a
+  `note:` line. Each take and release is independent: a `4xx` answer to one
+  step is a `refused` line, and the pass goes on. This includes `403` with
+  `not_holder`: the holder of the key changed after the lease list. Only
+  `401` and `403` with `forbidden` (the role check) stop the run. The lines
+  of the steps before an error are printed.
