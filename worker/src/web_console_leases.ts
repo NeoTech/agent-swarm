@@ -7,7 +7,7 @@ table{table-layout:fixed}
 th{white-space:nowrap}
 th.col-agent{width:11rem}th.col-owner{width:5.5rem}th.col-role{width:6.5rem}th.col-seen{width:5.5rem}
 th.col-version{width:0;padding:0;overflow:hidden}table:has(.version-amber,.version-red) th.col-version{width:12.5rem;padding:3px 8px}
-#fleet td{padding:3px 8px;vertical-align:baseline}
+#fleet td{padding:3px 8px;line-height:20px;vertical-align:baseline}
 #fleet td:not(.col-leases){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #fleet td.col-version:empty{padding:0}
 #fleet a,#fleet time[tabindex]{min-height:24px}
