@@ -34,12 +34,14 @@ project. The broker did not know it.
   of a dependency adds its PR to `left_unmerged` on the waiting entries. It
   is in the `next` answer and the event body. The agent confirms on GitHub
   that each `after` PR merged before it merges the child. A `release` adds
-  no note.
+  no note. When that PR is queued again, merged and released, the release
+  removes it from `left_unmerged` (NeoTech/agent-swarm#211).
 - **A waiting entry does not expire.** A dependency on a different base
   blocks the child until it leaves its own queue.
 - **`waits_for` is visible.** The `list` answer and the console queue data
-  add `waits_for` (the PRs of `after` that are still queued) to each entry
-  that has `after`. The terminal console shows `waits for #N`. The broker
+  add `waits_for` (the PRs of `after` that are still queued, except a
+  dependency that a merge hold stops and a `fix-hold` entry skips) to each
+  entry that has `after`. The event body has `left_unmerged`. The terminal console shows `waits for #N`. The broker
   computes it on each read and does not store it.
 - **Cycles are refused.** An entry that names its own PR, or whose `after`
   lists lead back to its PR through the queued merge entries, gets 400
