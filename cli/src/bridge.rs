@@ -9,6 +9,7 @@ use serde_json::Value;
 use crate::args::{no_value, settings_option, unknown, Word, Words};
 use crate::bridge_plan::{self, Action};
 use crate::bridge_rules::is_bridge_login;
+use crate::channel::Channel;
 use crate::claim::OpenPr;
 use crate::claim_signs;
 use crate::error::{one_line, CoorError};
@@ -58,15 +59,11 @@ pub struct BridgeArgs {
     pub help: bool,
 }
 
-/// True for `<owner>/<repo>`.
+/// True for a valid `<owner>/<repo>` that holds no token (`Channel::parse`, the
+/// rule of the channel name; NeoTech/agent-swarm#237). The value goes to the
+/// `gh` argv and to the output, so a token-shaped value is refused.
 fn is_repo(text: &str) -> bool {
-    let part = |p: &str| {
-        !p.is_empty()
-            && p.len() <= 100
-            && p.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
-    };
-    matches!(text.split_once('/'), Some((owner, repo)) if part(owner) && part(repo))
+    Channel::parse(text).is_ok()
 }
 
 /// Parse the words after `coor bridge`.

@@ -102,6 +102,32 @@ fn the_options() {
     }
 }
 
+/// A token-shaped `--repo` is refused before it reaches the `gh` argv or the
+/// output, and the error does not repeat it (#237).
+#[test]
+fn a_token_shaped_repo_is_refused() {
+    let coor = format!("coor1.{}.{}", "0123456789abcdef", "A".repeat(43));
+    let github = format!("gho_{}", "a1".repeat(18));
+    for value in [
+        format!("o/{coor}"),
+        format!("o/{github}"),
+        format!("o/x-{github}"),
+        "o/..".to_string(),
+        "-o/r".to_string(),
+    ] {
+        for args in [
+            words(&["github", "--repo", &value]),
+            words(&["github", &format!("--repo={value}")]),
+        ] {
+            let err = parse(&args).unwrap_err();
+            assert_eq!(err.exit_code(), 2, "{value}");
+            let text = err.to_string();
+            assert!(!text.contains("coor1.") && !text.contains("gho_"), "{text}");
+        }
+    }
+    assert!(parse(&words(&["github", "--repo", "o/gho_short"])).is_ok());
+}
+
 #[test]
 fn a_live_claim_comment_of_an_outside_contributor_is_held() {
     let list = json!([

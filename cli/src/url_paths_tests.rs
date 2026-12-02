@@ -178,12 +178,30 @@ fn scan(root: &std::path::Path, dir: &std::path::Path, found: &mut Vec<String>) 
 
 /// The problem of one source line, if it has one. `lines[at - 2..=at]` is
 /// the statement window: a builder call may open on an earlier line.
+/// The code of a line without its `//` comment. A `//` after `:` (a URL scheme) is no comment.
+fn strip_comment(line: &str) -> &str {
+    let mut from = 0;
+    while let Some(found) = line[from..].find("//") {
+        let at = from + found;
+        if !line[..at].ends_with(':') {
+            return line[..at].trim_end();
+        }
+        from = at + 2;
+    }
+    line
+}
+
 fn check_line(lines: &[&str], at: usize) -> Option<&'static str> {
-    let code = lines[at].split(" // ").next().unwrap_or("").trim();
-    if code.starts_with("//") {
+    let code = strip_comment(lines[at]).trim();
+    if code.is_empty() {
         return None;
     }
-    let window = lines[at.saturating_sub(2)..=at].join(" ");
+    // A builder name in a comment is no builder: strip comments from the window too.
+    let window = lines[at.saturating_sub(2)..=at]
+        .iter()
+        .map(|line| strip_comment(line))
+        .collect::<Vec<_>>()
+        .join(" ");
     let built = BUILDERS.iter().any(|builder| window.contains(builder));
     if code.contains("://") && code.contains('"') && !built {
         return Some("URL text outside the builder");
@@ -225,6 +243,29 @@ fn the_source_rule_finds_each_unchecked_form() {
         assert!(check_line(&[line], 0).is_none(), "{line}");
     }
     assert!(check_line(&["checked_url(format!(", "    \"https://{}.x\",", "))"], 1).is_none());
+}
+
+/// A builder name in a `//` comment does not excuse a raw URL (#237).
+#[test]
+fn a_builder_name_in_a_comment_is_no_builder() {
+    let name = BUILDERS[0];
+    let raw = "let text = \"https://example.com/{}\";";
+    let spaced = format!("// {name}");
+    let tight = format!("//{name}");
+    let trailing = format!("let a = 1; //{name}");
+    for comment in [&spaced, &tight, &trailing] {
+        assert!(
+            check_line(&[comment, raw], 1).is_some(),
+            "comment hides raw URL: {comment}"
+        );
+    }
+    // The same text as code still counts as a builder.
+    let code = format!("{name}(x);");
+    assert!(check_line(&[&code, raw], 1).is_none());
+    // A trailing comment after code, without a space, is cut.
+    let line = format!("let a = 1;//{name}");
+    assert_eq!(strip_comment(&line), "let a = 1;");
+    assert_eq!(strip_comment("get(\"https://x\")"), "get(\"https://x\")");
 }
 
 /// A token in the query of a route is refused also on the paths that
