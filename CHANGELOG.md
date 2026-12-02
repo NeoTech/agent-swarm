@@ -18,6 +18,11 @@
   minutes), or after 30 days with no request. Add `coor token list
   --console` and `coor token revoke --console-login <login>`. An ended
   console says `session ended: <reason>` and keeps its unsent draft (#154).
+- An issue lease can name the branch and the pull request of its work
+  (`coor lease take <N> --branch <name> --pr <n>`, `coor lease renew <N>
+  --pr <n>`). A queue entry can name its branch (`--branch` on enqueue).
+  `coor lease list` shows each linked lease with its review slot and merge
+  entry. The fields are optional; old clients work as before (#188).
 
 ## 0.1.2
 

@@ -27,7 +27,7 @@ import { Metrics } from "./metrics.js";
 import { serveHttpMetrics } from "./http_metrics.js";
 import { WorkflowDesk } from "./workflow_desk.js";
 import { scheduleChannelAlarm } from "./channel_alarm.js";
-import { serveQueue, queueTick } from "./workflow_service.js";
+import { leaseListBody, serveQueue, queueTick } from "./workflow_service.js";
 
 export class Channel implements DurableObject {
   private readonly admin: ChannelAdmin;
@@ -240,7 +240,7 @@ export class Channel implements DurableObject {
     } else if (path === "/lease/list") {
       answer = this.desk.list(command.channel, now);
       answer.messages.push(...queueTick(this.state.storage, this.log, this.workflow, now));
-      answer.body = { ...(answer.body as object), queue: this.workflow.snapshot() };
+      answer.body = leaseListBody(answer.body, this.workflow.snapshot());
     }
     if (answer === null) return errorResponse(500, "internal", "the broker could not complete the request");
     if (path === "/lease/release") answer.messages.push(...queueTick(this.state.storage, this.log, this.workflow, now));

@@ -39,6 +39,13 @@ and channel presence.
   code `bad_request`. The lease stays. An `admin` can give a reason, and the
   broker does not require one.
 - Row 4 uses the dispatcher route (`docs/protocol.md`, section 14).
+- Row 3 includes the link of an issue lease: its `branch` and `pr`
+  (NeoTech/agent-swarm#188, `docs/protocol.md`, section 7). Only the holder
+  sets or changes the link, with a take or `coor lease renew <N> --branch
+  --pr`. A take by a different agent gets `409`, `lease_held`, and the link
+  stays. No role clears the link of a different agent: a forced release
+  (row 6) ends the lease and its link. Row 1 reads the link and the chain
+  in the lease list. Row 12 includes the optional `branch` of an enqueue.
 - Row 5: the review lock is the lease with the key `review`
   (`docs/protocol.md`, section 9).
 - Row 10: the admin secret cannot read metrics (`docs/protocol.md`,

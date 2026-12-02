@@ -25,7 +25,9 @@ test("accepted issue kinds and key restrictions", () => {
     assert.equal(parsed.ok, true, kind);
     assert.equal(parsed.value.kind, kind);
     assert.equal(parsed.value.pr, null);
-    assert.equal(parseTakeBody(JSON.stringify({ key: "issue:104", kind, pr: 1 })).ok, false);
+    // An issue lease can name its pull request as a link (NeoTech/agent-swarm#188). It must be a pull request number.
+    assert.equal(parseTakeBody(JSON.stringify({ key: "issue:104", kind, pr: 1 })).value.pr, 1);
+    assert.equal(parseTakeBody(JSON.stringify({ key: "issue:104", kind, pr: 0 })).ok, false);
   }
   for (const value of [
     { key: "issue:104", kind: "file" },

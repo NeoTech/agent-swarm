@@ -352,16 +352,18 @@ does not change GitHub claims.
 **Take.** `POST .../leases` with
 `{"key": "issue:1422", "kind": "work", "modules": ["crates/post"]}`.
 
-- The fields are `key`, `kind`, `modules` and `pr`. The broker refuses each
-  other field. A client cannot send a time, a holder or a `lease_id`: the
+- The fields are `key`, `kind`, `modules`, `pr` and `branch`. The broker
+  refuses each other field. A client cannot send a time, a holder or a `lease_id`: the
   token gives the holder and the broker clock gives the times.
 - If no live lease holds the key, the broker makes a lease. It answers
   `201` with the lease object and writes a `lease` message with `op: "take"`.
 - If the caller already holds the key, the broker renews the lease and
   answers `200` with the same `lease_id`. No message is written. The `kind`
-  and `pr` must be those of the lease. `modules` must be empty or the list
-  of the lease. If not, the broker answers `409`, code `lease_differs`: the
-  caller releases the lease first.
+  must be that of the lease, and the `pr` of the review lock must be that
+  of the lock. `modules` must be empty or the list of the lease. If not,
+  the broker answers `409`, code `lease_differs`: the caller releases the
+  lease first. A new `branch` or `pr` of an issue lease is not a
+  difference: it changes the link (see **Links**).
 - If a different agent holds the key, the broker answers `409`, code
   `lease_held`. The text names the holder and the expiry time. The answer
   also has the lease object of the holder in the field `lease`, next to
@@ -392,6 +394,35 @@ normal form of `<path>` above. Only an `issue:` lease has modules.
   body is one warning line. Thus `coor monitor` shows the warning to the two
   agents.
 
+**Links** (NeoTech/agent-swarm#188). An `issue:` lease can name the
+branch and the pull request of its work. Then the link stays in the broker
+when the agent stops: the next agent finds the branch, the pull request,
+the review slot and the merge entry of the issue.
+
+- `branch` is optional, and only an `issue:` lease has it. It is 1 to 200
+  characters of `A-Z a-z 0-9 . _ / -`, the first one a letter or a digit,
+  with no `..` and no `//` (the rule of a queue `base`). Else `400`,
+  `bad_request`.
+- `pr` is optional on an `issue:` lease: a whole number from 1 to 10
+  digits. Else `400`, `bad_request`. On the review lock `pr` stays
+  necessary, and it is the identity of the lock (section 9). A `file:` or
+  `coordinator:main` lease has no `branch` and no `pr`.
+- A take of a free key stores the link. A take by the holder with a new
+  `branch` or `pr` changes that field, renews the lease and answers `200`
+  with the same `lease_id`. The broker then writes one `lease` message with
+  `op: "take"`. Its body is `<holder> linked issue:<N> to branch <name> and
+  pull request <n>`. A take with no `branch` and no `pr` keeps the link, as
+  an empty `modules` keeps the modules. No call clears a link: the release
+  of the lease ends it.
+- The lease object, the `lease` messages and the backup have `branch` and
+  `pr` only when they are set. A lease with no link looks as before.
+- `coor lease take <N> --branch <name> --pr <n>` sets the link at the take.
+  `coor lease renew <N> --branch <name>` or `--pr <n>` sets it later: the
+  CLI sends one heartbeat, then a take of the held key with its kind.
+- A broker of an older version refuses the field `branch` and the `pr` of
+  an issue lease (`400`). A client of an older version sends neither, and
+  the broker answers as before.
+
 **Release.** `DELETE .../leases/<key>`. The key is one URL-encoded path part
 (`issue%3A7`, `file%3Adocs%2Fprotocol.md`). Only the holder can release
 (else `403`, `not_holder`). If no live lease has the key, the answer is
@@ -413,7 +444,7 @@ give it. A release by the holder ignores it. The release takes no other
 query parameter.
 
 **No token in a stored text.** The broker refuses a lease key, a module, a
-reason or a channel name that holds a text of the token form (`400`), as it
+branch, a reason or a channel name that holds a text of the token form (`400`), as it
 refuses such a message body (section 13). Each reader gets these texts in
 the `lease` message.
 
@@ -423,8 +454,17 @@ or more. The list needs the role `reader`. A different role gets `403`,
 lease renews nothing and gets the answer with an empty `leases` list.
 
 **List.** `GET .../leases` answers
-`{"leases": [<lease object>, ...], "now": "<broker time>"}`, in key order.
-`now` lets a reader compare `expires_at` without its own clock. A list is a
+`{"leases": [<lease object>, ...], "now": "<broker time>", "queue": <queue snapshot>}`,
+in key order. `now` lets a reader compare `expires_at` without its own
+clock. `queue` is the state of section 20.
+
+A lease with a link (`branch` or `pr`) also has the chain to the queue
+(NeoTech/agent-swarm#188): `review_slot` and `merge_entry`. Each is the
+first queue entry of that kind for the `pr` of the lease, or, for a lease
+with a `branch` and no `pr`, for the `branch` of the entry. The value has
+`key`, `state`, `agent`, `pr`, `head`, `base` and `branch` (if set), or is
+`null` when no entry matches. A lease with no link has neither field. The
+chain is a view: the broker computes it for each list and stores nothing. A list is a
 lease request (section 8): it deletes the expired leases first, so it can
 write `expire` messages into the log.
 
@@ -436,8 +476,10 @@ write `expire` messages into the log.
 
 `op` is `take`, `release` or `expire`. `lease_id` is random, 8 to 64
 characters of `A-Z a-z 0-9 _ -`. A new take of a key gets a new `lease_id`.
-`pr` is present only on the review lock. `lane` is present only on a lease
-that the dispatcher gave (section 13).
+`pr` is present on the review lock and on an issue lease with a linked
+pull request. `branch` is present only on an issue lease with a linked
+branch. `lane` is present only on a lease that the dispatcher gave
+(section 13).
 
 **Lease messages.** Each lease change is one message with `kind: "lease"`
 and `to: "all"`: a take, a release and an expiry. A renew and a refused call
@@ -539,7 +581,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 405 | `method_not_allowed` | the route does not take this HTTP method |
 | 409 | `lease_held` | a different agent holds the key |
 | 409 | `token_limit` | the agent or the channel has too many live tokens |
-| 409 | `lease_differs` | the caller holds the key with a different kind, `pr` or module list |
+| 409 | `lease_differs` | the caller holds the key with a different kind, module list or review lock `pr` |
 | 409 | `no_candidate` | the dispatcher: each candidate has a lease or is in a full lane |
 | 409 | `lease_limit` | the agent holds as many leases as its token permits |
 | 413 | `too_large` | a limit of section 10 |
@@ -1023,7 +1065,7 @@ Each command has `kind` (`review` or `merge`) and `op`:
 
 | Operation | Other fields | Permission |
 | --- | --- | --- |
-| `enqueue` | `pr`, `head`, `base`; review also needs `host` | worker |
+| `enqueue` | `pr`, `head`, `base`; review also needs `host`; optional `branch` | worker |
 | `next` | optional `pr`, `head`, `base` (merge base defaults to `main`) | worker |
 | `check`, `release` | `pr`, `head`, `base`, `lease_id` | worker |
 | `cancel` | `pr`, `head`, `base` (waiting or reserved entry only) | worker |
@@ -1067,7 +1109,11 @@ During a hold, only an admin override of `fix-hold` permits a merge.
 `enqueue` returns HTTP 201 for a new entry and 200 for its repeat.
 `next` returns 201 for a new lease and 200 for a repeated take. Other
 successful commands return 200. A queue entry has `id`, `key`, `kind`, `pr`,
-`head`, `base`, `host`, `agent`, `state` and `priority`. State is `waiting`,
+`head`, `base`, `host`, `agent`, `state` and `priority`. An entry that was
+enqueued with `branch` (the head branch of the PR, with the branch rule of
+section 7) also has `branch`. The branch links the entry to the issue lease
+of that branch (section 7, **Links**). `coor queue <kind> enqueue --branch
+<name>` sends it. A broker of an older version refuses the field. State is `waiting`,
 `reserved` or `active`. A reserved entry has `lease_id` and `reserved_until`.
 An active entry has `lease_id`, `taken_at`, `hard_limit` and `expires_at`.
 Queue times are broker Unix milliseconds. Reviews have a 15 minute

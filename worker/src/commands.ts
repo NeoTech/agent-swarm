@@ -2,7 +2,7 @@
 
 import { parseSendBody, type SendInput } from "./validate.js";
 import { DEV_AUTH_MODE } from "./auth.js";
-import { type TakeInput, keyFamily } from "./lease_rules.js";
+import { type TakeInput, isBranch, keyFamily } from "./lease_rules.js";
 import type { LeaseTimes } from "./lease_table.js";
 import { LEASE_KINDS, LEASE_TTL_MS, REVIEW_LIMIT_MS } from "./protocol.js";
 import { type Role, isReason, isRole } from "./token_rules.js";
@@ -54,7 +54,7 @@ export function internalLease(
 ): { channel: string; key: string | null; take: TakeInput | null; reason: string | null } | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
-  const { channel, key, kind, modules, pr, reason } = record;
+  const { channel, key, kind, modules, pr, reason, branch } = record;
   if (typeof channel !== "string") return null;
   if (key === undefined) return { channel, key: null, take: null, reason: null };
   if (typeof key !== "string" || keyFamily(key) === null) return null;
@@ -69,7 +69,9 @@ export function internalLease(
   )
     return null;
   if (pr !== null && typeof pr !== "number") return null;
-  return { channel, key, take: { key, kind: known, modules, pr }, reason: null };
+  // A Worker of an older version sends no branch.
+  if (branch !== undefined && branch !== null && !isBranch(branch)) return null;
+  return { channel, key, take: { key, kind: known, modules, pr, branch: branch ?? null }, reason: null };
 }
 
 /**

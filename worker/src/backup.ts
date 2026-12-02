@@ -24,6 +24,8 @@ const LEASE = [
   "lane",
   "pick",
 ];
+/** A lease column that a snapshot has only when it is set: a snapshot of an older broker has no branch (NeoTech/agent-swarm#188). */
+const LEASE_OPTIONAL = ["branch"];
 export const MAX_BACKUP_BYTES = 8 * 1024 * 1024;
 
 interface Snapshot {
@@ -55,11 +57,11 @@ function text(value: unknown): string {
 function exact(row: Record<string, unknown>, keys: string[]): void {
   if (Object.keys(row).length !== keys.length || !keys.every((k) => Object.hasOwn(row, k))) bad();
 }
-function rows(value: unknown, fields: string[]): Row[] {
+function rows(value: unknown, fields: string[], optional: string[] = []): Row[] {
   if (!Array.isArray(value)) return bad();
   return value.map((item: unknown) => {
     const row = object(item);
-    exact(row, fields);
+    exact(row, [...fields, ...optional.filter((k) => Object.hasOwn(row, k))]);
     for (const value of Object.values(row)) {
       if (typeof value === "string") text(value);
       else if (value !== null) whole(value);
@@ -137,11 +139,13 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
           kind: lease["kind"],
           modules: lease["modules"],
           ...(lease["pr"] === undefined ? {} : { pr: lease["pr"] }),
+          ...(lease["branch"] === undefined ? {} : { branch: lease["branch"] }),
         }),
       );
       if (!take.ok) return bad();
       const fields = ["op", "key", "kind", "holder", "lease_id", "modules", "expires_at", "overlap"];
       if (lease["pr"] !== undefined) fields.push("pr");
+      if (lease["branch"] !== undefined) fields.push("branch");
       if (lease["lane"] !== undefined) fields.push("lane");
       // Lease events from #82 also carry the take time and the hard limit.
       if (lease["taken_at"] !== undefined) fields.push("taken_at");
@@ -171,7 +175,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
     previousTime = time;
   }
   if (previous !== last) return bad();
-  const leases = rows(input["leases"], LEASE);
+  const leases = rows(input["leases"], LEASE, LEASE_OPTIONAL);
   if (leases.length > MAX_LEASES) return bad();
   const keys = new Set<string>(),
     ids = new Set<string>();
@@ -188,6 +192,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
         kind: row["kind"],
         modules: JSON.parse(text(row["modules"])) as unknown,
         ...(row["pr"] === null ? {} : { pr: row["pr"] }),
+        ...(row["branch"] === undefined || row["branch"] === null ? {} : { branch: row["branch"] }),
       }),
     );
     if (!take.ok) return bad();
@@ -232,7 +237,14 @@ export class ChannelBackup {
         last_ts: num("last_ts"),
         purged_through: num("purged_through"),
         messages: this.storage.sql.exec(`SELECT ${MESSAGE.join(",")} FROM messages ORDER BY seq`).toArray() as Row[],
-        leases: this.storage.sql.exec(`SELECT ${LEASE.join(",")} FROM leases ORDER BY key`).toArray() as Row[],
+        // A lease with no branch has no branch field, so that the snapshot of a lease with no link stays as before.
+        leases: (
+          this.storage.sql
+            .exec(`SELECT ${[...LEASE, ...LEASE_OPTIONAL].join(",")} FROM leases ORDER BY key`)
+            .toArray() as Row[]
+        ).map((row) =>
+          Object.fromEntries(Object.entries(row).filter(([k, v]) => !LEASE_OPTIONAL.includes(k) || v !== null)),
+        ),
       };
       if (new TextEncoder().encode(JSON.stringify(snapshot)).length > MAX_BACKUP_BYTES)
         throw new Error("channel backup exceeds the export limit");
@@ -257,9 +269,10 @@ export class ChannelBackup {
         );
       }
       for (const row of snapshot.leases) {
+        const columns = [...LEASE, ...LEASE_OPTIONAL];
         sql.exec(
-          `INSERT INTO leases (${LEASE.join(",")}) VALUES (${LEASE.map(() => "?").join(",")})`,
-          ...LEASE.map((k) => row[k] ?? null),
+          `INSERT INTO leases (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`,
+          ...columns.map((k) => row[k] ?? null),
         );
       }
       for (const [key, value] of [

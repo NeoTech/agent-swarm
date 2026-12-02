@@ -3,26 +3,10 @@
 import { Metrics } from "./metrics.js";
 import type { LogStorage } from "./log.js";
 import { overlappingModules } from "./lease_rules.js";
-import { LEASE_KINDS, type LeaseKind, MAX_LEASES } from "./protocol.js";
+import { LEASE_COLUMNS, type LeaseRow, createLeaseTable, toLease, whole, wholeOrNull } from "./lease_row.js";
+import { type LeaseKind, MAX_LEASES } from "./protocol.js";
 
-/** One live lease. All times are broker times in milliseconds. */
-export interface LeaseRow {
-  key: string;
-  kind: LeaseKind;
-  holder: string;
-  lease_id: string;
-  modules: string[];
-  pr: number | null;
-  taken_ms: number;
-  /** The lease is live while the broker time is less than this. */
-  expires_ms: number;
-  /** A time that no heartbeat can pass (the review lock), or null. */
-  hard_ms: number | null;
-  /** The lane of a lease that the dispatcher gave, or null. */
-  lane: string | null;
-  /** The retry key of the dispatcher request that gave the lease, or null. It is never in an answer. */
-  pick: string | null;
-}
+export type { LeaseRow } from "./lease_row.js";
 
 export interface LeaseTimes {
   /** A lease lives this long after its take or its last heartbeat. */
@@ -36,13 +20,18 @@ export interface TakeRequest {
   kind: LeaseKind;
   holder: string;
   modules: string[];
+  /** The review lock: its pull request. An issue lease: the linked pull request, or null for "no change". */
   pr: number | null;
+  /** An issue lease: the linked branch, or null for "no change" (NeoTech/agent-swarm#188). Absent from an older caller. */
+  branch?: string | null;
 }
 
 /** Each answer lists the leases that the call found expired and deleted. */
 export type TakeOutcome = { expired: LeaseRow[] } & (
   | { status: "taken"; lease: LeaseRow; overlap: LeaseRow[] }
   | { status: "renewed"; lease: LeaseRow }
+  /** The holder renewed its issue lease and set a new branch or pull request link. */
+  | { status: "linked"; lease: LeaseRow }
   /** A different agent holds the key. */
   | { status: "held"; lease: LeaseRow }
   /** The caller holds the key with a different kind, pull request or module list. */
@@ -78,50 +67,6 @@ export type ReleaseOutcome = { expired: LeaseRow[] } & (
 /** How a release can end the lease of a different agent: not at all, always, or only with a reason (and the caller gave none). */
 export type Force = false | true | "needs_reason";
 
-function text(row: Record<string, unknown>, column: string): string {
-  const value = row[column];
-  if (typeof value !== "string") throw new Error(`lease storage: column ${column} is not text`);
-  return value;
-}
-
-function whole(row: Record<string, unknown>, column: string): number {
-  const value = row[column];
-  if (typeof value !== "number" || !Number.isSafeInteger(value)) {
-    throw new Error(`lease storage: column ${column} is not a whole number`);
-  }
-  return value;
-}
-
-function textOrNull(row: Record<string, unknown>, column: string): string | null {
-  return row[column] === null ? null : text(row, column);
-}
-
-function wholeOrNull(row: Record<string, unknown>, column: string): number | null {
-  return row[column] === null ? null : whole(row, column);
-}
-
-function toLease(row: Record<string, unknown>): LeaseRow {
-  const kind = LEASE_KINDS.find((known) => known === row["kind"]);
-  if (kind === undefined) throw new Error("lease storage: unknown lease kind");
-  const modules: unknown = JSON.parse(text(row, "modules"));
-  if (!Array.isArray(modules) || !modules.every((item): item is string => typeof item === "string")) {
-    throw new Error("lease storage: the modules are not a list of text");
-  }
-  return {
-    key: text(row, "key"),
-    kind,
-    holder: text(row, "holder"),
-    lease_id: text(row, "lease_id"),
-    modules,
-    pr: wholeOrNull(row, "pr"),
-    taken_ms: whole(row, "taken_ms"),
-    expires_ms: whole(row, "expires_ms"),
-    hard_ms: wholeOrNull(row, "hard_ms"),
-    lane: textOrNull(row, "lane"),
-    pick: textOrNull(row, "pick"),
-  };
-}
-
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((item, index) => item === b[index]);
 }
@@ -140,11 +85,7 @@ export class LeaseTable {
     private readonly newId: () => string,
   ) {
     this.metrics = new Metrics(storage);
-    storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS leases (key TEXT PRIMARY KEY, kind TEXT NOT NULL, holder TEXT NOT NULL, lease_id TEXT NOT NULL, modules TEXT NOT NULL, pr INTEGER, taken_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, hard_ms INTEGER, lane TEXT, pick TEXT)",
-    );
-    storage.sql.exec("CREATE INDEX IF NOT EXISTS leases_expiry ON leases (expires_ms)");
-    storage.sql.exec("CREATE INDEX IF NOT EXISTS leases_holder ON leases (holder)");
+    createLeaseTable(storage);
   }
 
   private rows(query: string, ...bindings: (string | number | null)[]): LeaseRow[] {
@@ -204,13 +145,24 @@ export class LeaseTable {
         }
         // An empty module list on a second take means "no change".
         const sameModules = request.modules.length === 0 || sameList(request.modules, held.modules);
-        if (held.kind !== request.kind || held.pr !== request.pr || !sameModules) {
+        // The pull request of the review lock is its identity. That of an issue lease is a link that the holder can change.
+        const samePr = held.key !== "review" || held.pr === request.pr;
+        if (held.kind !== request.kind || !samePr || !sameModules) {
           return { expired, status: "differs", lease: held };
         }
-        const lease = { ...held, expires_ms: this.renewed(held, now) };
-        sql.exec("UPDATE leases SET expires_ms = ? WHERE key = ?", lease.expires_ms, lease.key);
+        const branch = request.branch ?? held.branch;
+        const pr = held.key === "review" ? held.pr : (request.pr ?? held.pr);
+        const lease = { ...held, branch, pr, expires_ms: this.renewed(held, now) };
+        const linked = branch !== held.branch || pr !== held.pr;
+        sql.exec(
+          "UPDATE leases SET expires_ms = ?, branch = ?, pr = ? WHERE key = ?",
+          lease.expires_ms,
+          lease.branch,
+          lease.pr,
+          lease.key,
+        );
         this.metrics.count("lease.renew", now);
-        return { expired, status: "renewed", lease };
+        return { expired, status: linked ? "linked" : "renewed", lease };
       }
       const count = sql.exec("SELECT COUNT(*) AS n FROM leases").toArray()[0];
       if (count === undefined || whole(count, "n") >= MAX_LEASES) return { expired, status: "full" };
@@ -222,6 +174,7 @@ export class LeaseTable {
         lease_id: this.newId(),
         modules: request.modules,
         pr: request.pr,
+        branch: request.branch ?? null,
         taken_ms: now,
         expires_ms: hard === null ? now + this.times.ttlMs : Math.min(now + this.times.ttlMs, hard),
         hard_ms: hard,
@@ -245,7 +198,7 @@ export class LeaseTable {
   /** A plain INSERT: if a lease of this key were in the table, the primary key refuses the write. */
   private insert(lease: LeaseRow): void {
     this.storage.sql.exec(
-      "INSERT INTO leases (key, kind, holder, lease_id, modules, pr, taken_ms, expires_ms, hard_ms, lane, pick) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      `INSERT INTO leases (${LEASE_COLUMNS.join(", ")}) VALUES (${LEASE_COLUMNS.map(() => "?").join(", ")})`,
       lease.key,
       lease.kind,
       lease.holder,
@@ -257,6 +210,7 @@ export class LeaseTable {
       lease.hard_ms,
       lease.lane,
       lease.pick,
+      lease.branch,
     );
   }
 
@@ -304,6 +258,7 @@ export class LeaseTable {
           lease_id: this.newId(),
           modules: [],
           pr: null,
+          branch: null,
           taken_ms: now,
           expires_ms: now + this.times.ttlMs,
           hard_ms: null,

@@ -4,7 +4,7 @@ use crate::error::CoorError;
 use crate::{credentials, http, settings};
 use serde_json::{json, Map, Value};
 
-const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n       coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --lease-id <ID>         generation from next (check and release)\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n\nCheck the lease immediately before posting a review or merging. Exit 4 means\nyou do not hold the exact PR, head and generation. Check GitHub reviews, head\nand checks before each merge. A queue entry gives no approval.\n";
+const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n       coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --branch <name>         head branch of the PR (enqueue only, optional): links\n                          the entry to the issue lease of that branch\n  --lease-id <ID>         generation from next (check and release)\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n\nCheck the lease immediately before posting a review or merging. Exit 4 means\nyou do not hold the exact PR, head and generation. Check GitHub reviews, head\nand checks before each merge. A queue entry gives no approval.\n";
 
 fn number(text: &str, cap: u64) -> Result<Value, CoorError> {
     text.parse::<u64>()
@@ -27,11 +27,16 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
                     no_value(&name, &inline)?;
                     help = true;
                 }
-                "pr" | "head" | "base" | "host" | "lease-id" | "hold" | "reason" | "priority"
-                | "review-limit" | "host-limit" | "agent-limit" => {
+                "pr" | "head" | "base" | "branch" | "host" | "lease-id" | "hold" | "reason"
+                | "priority" | "review-limit" | "host-limit" | "agent-limit" => {
                     let value = words.value(&name, inline)?;
                     let value = match name.as_str() {
                         "pr" => number(&value, crate::lease_key::MAX_NUMBER)?,
+                        "branch" => {
+                            json!(crate::lease_args::parse_branch(&value).ok_or_else(|| {
+                                CoorError::Usage("--branch needs a branch name".into())
+                            })?)
+                        }
                         "review-limit" | "host-limit" | "agent-limit" => number(&value, 32)?,
                         "hold" => match value.as_str() {
                             "true" => json!(true),
@@ -62,7 +67,7 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
     }
     let op = plain[1].as_str();
     let allowed: &[&str] = match op {
-        "enqueue" => &["pr", "head", "base", "host"],
+        "enqueue" => &["pr", "head", "base", "host", "branch"],
         "next" => &["pr", "head", "base"],
         "check" | "release" => &["pr", "head", "base", "lease_id"],
         "cancel" => &["pr", "head", "base"],
@@ -275,6 +280,35 @@ mod tests {
         ] {
             assert!(parse(&args(&v)).is_err());
         }
+    }
+    #[test]
+    fn enqueue_takes_an_optional_branch_link() {
+        let base = [
+            "review",
+            "enqueue",
+            "--pr",
+            "202",
+            "--head",
+            &"a".repeat(40),
+            "--base",
+            "main",
+            "--host",
+            "h",
+        ];
+        let (_, body, _) = parse(&args(&base)).unwrap();
+        assert!(
+            body.get("branch").is_none(),
+            "no branch: the request of an old client"
+        );
+        let mut linked = base.to_vec();
+        linked.extend(["--branch", "issue/188-link"]);
+        let (_, body, _) = parse(&args(&linked)).unwrap();
+        assert_eq!(body["branch"], "issue/188-link");
+        let mut bad = base.to_vec();
+        bad.extend(["--branch", "a..b"]);
+        assert!(parse(&args(&bad)).is_err());
+        let next = ["review", "next", "--branch", "issue/188-link"];
+        assert!(parse(&args(&next)).is_err(), "only enqueue takes --branch");
     }
     #[test]
     fn exit_codes_refuse_posting_without_ownership() {

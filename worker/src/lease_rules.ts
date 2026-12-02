@@ -13,7 +13,7 @@ const FILE_PREFIX = "file:";
 export const COORDINATOR_KEY = "coordinator:main";
 /** The largest pull request number: 10 digits, as an issue number. */
 const MAX_PR = 9_999_999_999;
-const TAKE_FIELDS = new Set(["key", "kind", "modules", "pr"]);
+const TAKE_FIELDS = new Set(["key", "kind", "modules", "pr", "branch"]);
 
 export type KeyFamily = "issue" | "review" | "file" | "coordinator";
 
@@ -33,8 +33,15 @@ export interface TakeInput {
   kind: LeaseKind;
   /** Sorted, with no repeat. Only an `issue:` lease has modules. */
   modules: string[];
-  /** Only the review lock has a pull request number. */
+  /** The review lock: its pull request (necessary). An issue lease: the linked pull request, or null. */
   pr: number | null;
+  /** Only an issue lease has a linked branch (NeoTech/agent-swarm#188), or null. */
+  branch: string | null;
+}
+
+/** True for a pull request number of the protocol: a whole number from 1 to 10 digits. */
+export function isPrNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 && value <= MAX_PR;
 }
 
 /**
@@ -139,14 +146,40 @@ export function parseTakeBody(text: string): Result<TakeInput> {
     return refuse(400, "bad_request", "only an issue lease has modules");
   }
   const pr = input["pr"];
+  const branch = input["branch"];
+  if (branch !== undefined && family !== "issue") {
+    return refuse(400, "bad_request", 'only an issue lease has "branch"');
+  }
+  if (branch !== undefined && !isBranch(branch)) {
+    return refuse(
+      400,
+      "bad_request",
+      'the field "branch" must be a branch name: 1 to 200 characters of A-Z a-z 0-9 . _ / -, no ".." and no "//"',
+    );
+  }
   if (family === "review") {
-    if (typeof pr !== "number" || !Number.isSafeInteger(pr) || pr < 1 || pr > MAX_PR) {
+    if (!isPrNumber(pr)) {
       return refuse(400, "bad_request", 'the review lock needs "pr": the number of the pull request');
     }
-    return { ok: true, value: { key, kind, modules: [], pr } };
+    return { ok: true, value: { key, kind, modules: [], pr, branch: null } };
   }
-  if (pr !== undefined) return refuse(400, "bad_request", 'only the review lock has "pr"');
-  return { ok: true, value: { key, kind, modules: modules.value, pr: null } };
+  // An issue lease can name its pull request (NeoTech/agent-swarm#188). It is a link, not the identity of the lease.
+  if (family === "issue" && pr !== undefined && !isPrNumber(pr)) {
+    return refuse(400, "bad_request", 'the field "pr" must be the number of a pull request');
+  }
+  if (family !== "issue" && pr !== undefined) {
+    return refuse(400, "bad_request", 'only the review lock and an issue lease have "pr"');
+  }
+  return {
+    ok: true,
+    value: {
+      key,
+      kind,
+      modules: modules.value,
+      pr: isPrNumber(pr) ? pr : null,
+      branch: typeof branch === "string" ? branch : null,
+    },
+  };
 }
 
 /** Validate the body of `POST .../heartbeat`: nothing, or an empty JSON object. It never throws. */

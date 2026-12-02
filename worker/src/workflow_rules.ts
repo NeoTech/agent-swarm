@@ -10,6 +10,8 @@ export interface WorkflowInput {
   pr?: number;
   head?: string;
   base?: string;
+  /** The head branch of the PR: an optional link to the issue lease (NeoTech/agent-swarm#188). Only on enqueue. */
+  branch?: string;
   host?: string;
   lease_id?: string;
   review_limit?: number;
@@ -20,7 +22,7 @@ export interface WorkflowInput {
   priority?: "normal" | "fix-hold";
 }
 const FIELDS: Record<WorkflowInput["op"], string[]> = {
-  enqueue: ["pr", "head", "base", "host"],
+  enqueue: ["pr", "head", "base", "host", "branch"],
   next: ["pr", "head", "base"],
   check: ["pr", "head", "base", "lease_id"],
   release: ["pr", "head", "base", "lease_id"],
@@ -48,7 +50,7 @@ export function parseWorkflow(text: string): Result<WorkflowInput> {
     )
       return bad();
     if (key === "head" && (typeof value !== "string" || !/^[a-f0-9]{40}$/.test(value))) return bad();
-    if (key === "base" && !isBranch(value)) return bad();
+    if ((key === "base" || key === "branch") && !isBranch(value)) return bad();
     if (key === "host" && (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(value))) return bad();
     if (key === "lease_id" && (typeof value !== "string" || !/^[A-Za-z0-9_-]{16}$/.test(value))) return bad();
     if (key.endsWith("_limit") && (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 32))
