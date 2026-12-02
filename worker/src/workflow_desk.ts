@@ -20,44 +20,10 @@ import {
   reviewSlotHeld,
   sameEntry,
 } from "./queue_invariants.js";
+import { queueGauges } from "./queue_gauges.js";
+import { recordReview, reviewFields, reviewRefusal, withReviews } from "./review_record.js";
+import { type Entry, type Event, type State, emptyState as empty } from "./workflow_state.js";
 
-interface Entry {
-  id: number;
-  kind: "review" | "merge";
-  key: string;
-  pr: number;
-  head: string;
-  base: string;
-  /** The head branch of the PR, if the agent gave it on enqueue (NeoTech/agent-swarm#188). */
-  branch?: string;
-  /** The PRs that must leave the merge queue first (NeoTech/agent-swarm#186). Absent on an entry without a dependency. */
-  after?: number[];
-  /** The PRs of `after` that were cancelled or expired in the queue: probably not merged (#186). */
-  left_unmerged?: number[];
-  host: string;
-  agent: string;
-  state: "waiting" | "reserved" | "active";
-  priority: "normal" | "fix-hold";
-  override?: "normal" | "fix-hold";
-  lease_id?: string;
-  reserved_until?: number;
-  enqueued_at?: number;
-  taken_at?: number;
-  hard_limit?: number;
-  expires_at?: number;
-}
-interface State {
-  entries: Entry[];
-  serial: number;
-  rules: { review_limit: number; host_limit: number; agent_limit: number };
-  manual: { hold: boolean; reason: string } | null;
-}
-const empty = (): State => ({
-  entries: [],
-  serial: 0,
-  rules: { review_limit: 2, host_limit: 1, agent_limit: 32 },
-  manual: null,
-});
 const fail = (code: string, message: string, status = 409): Omit<DeskAnswer, "messages"> => ({
   status,
   body: { error: { code, message } },
@@ -91,32 +57,17 @@ export class WorkflowDesk {
   }
   snapshot(): unknown {
     const state = this.read();
-    return { ...state, entries: withWaits(state.entries, (e) => this.blocks(state, e)) };
+    return { ...state, entries: this.view(state) };
   }
   gauges(now: number) {
-    const state = this.read();
-    const live = state.entries.filter((e) => e.state !== "active" || (e.expires_at ?? 0) > now);
-    const queues = (kind: Entry["kind"]) => {
-      const pending = live.filter((e) => e.kind === kind && e.state !== "active");
-      const times = pending.map((e) => e.enqueued_at);
-      return {
-        depth: pending.length,
-        oldest_age_ms:
-          times.length === 0 || times.some((time) => time === undefined)
-            ? null
-            : Math.max(0, now - Math.min(...(times as number[]))),
-      };
-    };
-    return {
-      review_slots: {
-        used: live.filter((e) => e.kind === "review" && (e.state === "active" || (e.reserved_until ?? 0) > now)).length,
-        limit: state.rules.review_limit,
-      },
-      queues: { review: queues("review"), merge: queues("merge") },
-      hold: state.manual?.hold
-        ? { hold: true, reason: state.manual.reason, source: "manual" }
-        : { hold: false, reason: null, source: null },
-    };
+    return queueGauges(this.read(), now);
+  }
+  /** The entries for a read: `waits_for` (#186) and the review fields of each merge entry (#185), computed now. */
+  private view(s: State) {
+    return withReviews(
+      s.reviews ?? [],
+      withWaits(s.entries, (e) => this.blocks(s, e)),
+    );
   }
   hasReviews(now: number): boolean {
     return this.read().entries.some((e) => (e.kind === "review" && e.state === "waiting") || reviewHeld(e, now));
@@ -153,6 +104,8 @@ export class WorkflowDesk {
                 after: e?.after,
                 left_unmerged: e?.left_unmerged,
                 lease_id: e?.lease_id,
+                verdict: e?.verdict,
+                review_warning: e === undefined ? undefined : reviewFields(state.reviews ?? [], e).review_warning,
                 actor: caller.actor,
                 reason,
               }),
@@ -163,8 +116,9 @@ export class WorkflowDesk {
         );
       };
       this.refresh(state, now, event);
-      const result = this.command(state, input, caller, now, event, legacyHeld, coordinates);
+      const { entry, ...result } = this.command(state, input, caller, now, event, legacyHeld, coordinates);
       this.reserve(state, now, event, legacyReview);
+      if (entry !== undefined) result.body = { ...entry, ...reviewFields(state.reviews ?? [], entry) };
       this.storage.sql.exec(
         "INSERT INTO workflow_state VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body",
         JSON.stringify(state),
@@ -214,15 +168,18 @@ export class WorkflowDesk {
     event: Event,
     legacyHeld: number,
     coordinates: boolean,
-  ): Omit<DeskAnswer, "messages"> {
+  ): Omit<DeskAnswer, "messages"> & { entry?: Entry } {
     const ok = (body: unknown, status = 200) => ({ status, body });
+    // An answer with one entry: `run` adds the review fields of a merge entry (#185) after the reservation step.
+    const entry = (e: Entry, status = 200) => ({ status, body: e, entry: e });
+    const unreviewed = (e: Entry) => reviewRefusal(s.rules.require_clean_review === true, s.reviews ?? [], e);
     const match = (e: Entry) => e.kind === i.kind && e.pr === i.pr && e.head === i.head && e.base === i.base;
     const mine = s.entries.find((e) => sameEntry(e, { ...i, agent: c.agent }));
     if (i.op === "list")
       return ok({
         // Kept from decision 94: the broker does only agent-mode checks (decision 96).
         mode: "agent",
-        entries: withWaits(s.entries, (e) => this.blocks(s, e)),
+        entries: this.view(s),
         rules: s.rules,
         hold: s.manual ?? { hold: false },
       });
@@ -232,6 +189,9 @@ export class WorkflowDesk {
       if (i.op === "rules") {
         for (const key of ["review_limit", "host_limit", "agent_limit"] as const)
           if (i[key] !== undefined) s.rules[key] = i[key];
+        // Stored only when on, so the state of a channel that never turns it on stays as before (#185).
+        if (i.require_clean_review === true) s.rules.require_clean_review = true;
+        if (i.require_clean_review === false) delete s.rules.require_clean_review;
         event("queue_rules", undefined, i.reason);
         return ok(s.rules);
       }
@@ -241,7 +201,7 @@ export class WorkflowDesk {
       e.priority = i.priority ?? "normal";
       s.entries.sort((a, b) => Number(b.priority === "fix-hold") - Number(a.priority === "fix-hold") || a.id - b.id);
       event("queue_priority", e, i.reason);
-      return ok(e);
+      return entry(e);
     }
     if (i.op === "hold") {
       // The hold is channel-wide, so only the holder of the one channel key coordinator:main sets and clears it;
@@ -268,7 +228,7 @@ export class WorkflowDesk {
       return { ...ok(s.manual ?? { hold: false }), ...(auditLine === undefined ? {} : { auditLine }) };
     }
     if (i.op === "enqueue") {
-      if (mine !== undefined) return ok(mine);
+      if (mine !== undefined) return entry(mine);
       if (s.entries.length >= MAX_ENTRIES) return fail("queue_full", "the channel queue is full", 413);
       const refusal = i.after === undefined ? null : dependencyRefusal(s.entries, i.pr ?? 0, i.after);
       if (refusal !== null) return fail("bad_dependency", refusal, 400);
@@ -290,10 +250,12 @@ export class WorkflowDesk {
       // One merge entry for each PR. Retrying cannot create two merges.
       if (i.kind === "merge" && mergeQueued(s.entries, e.pr))
         return fail("queue_held", "this PR is already in the merge queue");
+      const missing = unreviewed(e);
+      if (missing !== null) return fail("review_required", missing);
       s.entries.push(e);
       s.entries.sort((a, b) => Number(b.priority === "fix-hold") - Number(a.priority === "fix-hold") || a.id - b.id);
       event("queue_enqueued", e);
-      return ok(e, 201);
+      return entry(e, 201);
     }
     if (i.op === "cancel") {
       if (!mine) return fail("not_holder", "you have no queue entry for this PR and head");
@@ -301,7 +263,7 @@ export class WorkflowDesk {
       s.entries = s.entries.filter((e) => e !== mine);
       if (mine.kind === "merge") noteLeft(s.entries, mine.pr);
       event("queue_cancelled", mine);
-      return ok(mine);
+      return entry(mine);
     }
     if (i.op === "check" || i.op === "release") {
       // A merge entry can be taken by a different agent than its submitter.
@@ -309,12 +271,21 @@ export class WorkflowDesk {
         return fail("not_holder", "you do not hold this PR, head and lease");
       if (i.op === "check" && mine.kind === "merge" && !this.allowed(s, mine))
         return fail("merge_hold", "the channel has a merge hold");
-      if (i.op === "release") {
-        s.entries = s.entries.filter((e) => e !== mine);
-        if (mine.kind === "merge") clearLeft(s.entries, mine.pr);
-        event("queue_released", mine);
+      // Fail closed: a changes verdict on the head after the take stops the merge too (#185).
+      const missing = i.op === "check" ? unreviewed(mine) : null;
+      if (missing !== null) return fail("review_required", missing);
+      if (i.op !== "release") return entry(mine);
+      s.entries = s.entries.filter((e) => e !== mine);
+      if (mine.kind === "merge") clearLeft(s.entries, mine.pr);
+      // Only the holder of the active review lease gets here: it records the result of its review (#185).
+      if (mine.kind === "review" && i.verdict !== undefined) {
+        mine.verdict = i.verdict;
+        const record = { pr: mine.pr, head: mine.head, base: mine.base, verdict: i.verdict, agent: c.agent, at: now };
+        s.reviews = recordReview(s.reviews ?? [], record, s.entries);
       }
-      return ok(mine);
+      event("queue_released", mine);
+      // A merge release is not always a merge: the result stays, so the same head can queue again.
+      return ok({ ...mine, ...reviewFields(s.reviews ?? [], mine) });
     }
     // A next call returns an existing active lease before it takes another entry.
     const active = s.entries.find(
@@ -329,7 +300,9 @@ export class WorkflowDesk {
     if (active) {
       if (active.kind === "merge" && !this.allowed(s, active))
         return fail("merge_hold", "the channel has a merge hold");
-      return ok(active);
+      const missing = unreviewed(active);
+      if (missing !== null) return fail("review_required", missing);
+      return entry(active);
     }
     let e: Entry | undefined;
     if (i.kind === "review")
@@ -347,7 +320,11 @@ export class WorkflowDesk {
       if (mergeSlotHeld(s.entries, base)) return fail("lease_held", "the merge lease of this base is held");
       const allowed = s.entries.filter((e) => e.kind === "merge" && e.base === base && this.allowed(s, e));
       // An entry whose dependency is still queued is skipped; the next eligible entry is served (#186).
-      e = allowed.find((e) => waitsFor(s.entries, e, this.blocks(s, e)).length === 0);
+      const ready = allowed.filter((e) => waitsFor(s.entries, e, this.blocks(s, e)).length === 0);
+      // With the rule on, an entry without a clean review of its head is skipped too (#185).
+      e = ready.find((e) => unreviewed(e) === null);
+      if (!e && ready.length > 0)
+        return fail("review_required", "no merge entry of this base has a clean review of its head");
       if (!e && allowed.length > 0)
         return fail("queue_wait", "each merge entry of this base waits for a dependency in the queue");
       if (!e && s.entries.some((entry) => entry.kind === "merge" && entry.base === base))
@@ -366,7 +343,7 @@ export class WorkflowDesk {
     e.hard_limit = now + hardLimitMs(e.kind);
     e.expires_at = Math.min(now + QUEUE_TTL_MS, e.hard_limit);
     event("queue_taken", e);
-    return ok(e, 201);
+    return entry(e, 201);
   }
   private allowed(s: State, e: Entry): boolean {
     return !s.manual?.hold || e.override === "fix-hold";
@@ -394,4 +371,3 @@ export class WorkflowDesk {
     });
   }
 }
-type Event = (name: string, entry?: Entry, reason?: string) => void;

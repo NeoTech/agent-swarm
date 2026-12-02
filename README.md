@@ -312,7 +312,7 @@ the head, the reviews and the checks on GitHub.
 coor queue review enqueue --pr 4410 --head <40 hex SHA> --base main --host m5
 coor queue review next                        # exit 0 = you hold the slot; exit 5 = wait
 coor queue review check --pr 4410 --head <SHA> --base main --lease-id <ID>
-coor queue review release --pr 4410 --head <SHA> --base main --lease-id <ID>
+coor queue review release --pr 4410 --head <SHA> --base main --lease-id <ID> --verdict clean
 coor queue merge enqueue --pr 4410 --head <SHA> --base main
 coor queue merge enqueue --pr 4411 --head <SHA> --base main --after 4410   # stacked on 4410
 coor queue merge next                         # takes merge:main for the first entry
@@ -330,6 +330,13 @@ coor queue merge audit --since 24h             # report merges with no merge lea
   one agent holds `merge:<base>`. A merge lease has a hard limit of 10
   minutes. A review lease expires 15 minutes after the last heartbeat and has a
   hard limit of 90 minutes.
+- The reviewer releases the review lease with `--verdict clean` or
+  `--verdict changes` after it posts the review on GitHub. A merge entry
+  then shows `review` for its exact head, or a `review_warning`
+  (`no_review`, `stale_review`, `changes_requested`). The warning does not
+  block. An admin can make it block: `coor queue merge rules
+--require-clean-review true --reason <text>`. Then a merge entry without a
+  clean review of its head gets `review_required` (409) (#185).
 - A stacked PR is enqueued with `--after <PR>` (repeatable or a comma list).
   `next` skips it while a PR of `after` is still in the merge queue, and
   serves the next entry. A PR that is not in the queue does not block.

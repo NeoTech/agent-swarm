@@ -1069,10 +1069,10 @@ Each command has `kind` (`review` or `merge`) and `op`:
 | --- | --- | --- |
 | `enqueue` | `pr`, `head`, `base`; review also needs `host`; optional `branch`; merge only: optional `after` | worker |
 | `next` | optional `pr`, `head`, `base` (merge base defaults to `main`) | worker |
-| `check`, `release` | `pr`, `head`, `base`, `lease_id` | worker |
+| `check`, `release` | `pr`, `head`, `base`, `lease_id`; review `release` only: optional `verdict` | worker |
 | `cancel` | `pr`, `head`, `base` (waiting or reserved entry only) | worker |
 | `list` | none | reader |
-| `rules` | optional `review_limit`, `host_limit`, `agent_limit`; `reason` | admin |
+| `rules` | optional `review_limit`, `host_limit`, `agent_limit`, `require_clean_review`; `reason` | admin |
 | `hold` | `hold` (boolean), `reason` | holder of `coordinator:main`, coordinator or admin |
 | `priority` | `pr`, `head`, `base`, `priority`, `reason` | admin |
 
@@ -1125,6 +1125,56 @@ merged. A repeated enqueue of the same entry returns
 the stored entry and does not change its `after`. An entry without `after`
 is served as before. The one merge lease of each base does not change.
 
+**Review result** (#185). The release of a review lease can have
+`verdict`: `clean` or `changes`. `coor queue review release --verdict
+<clean|changes>` sends it. Only the holder of the active review lease
+gives it: the release needs the agent, PR, head, base and `lease_id` of
+that lease. The broker then records the result for that exact PR, head
+and base: the verdict, the reviewer agent and the broker time. A new
+result of the same PR, head and base replaces the old one. The channel
+keeps at most 32 results. Above that, the oldest result that no queued
+merge entry needs goes first. The release of a merge lease keeps the
+result: a release is not always a merge, so the same head can queue
+again. A release without `verdict` (an old client) records nothing. A
+merge release, each other operation and an unknown value refuse `verdict`
+with HTTP 400.
+
+The broker does not read GitHub. The verdict is the word of the reviewer
+agent, not a GitHub review. Post the review on GitHub first, then release
+with the verdict that it gives. The broker does not know the PR author, so
+it does not stop an agent that reviews its own PR: the result names the
+reviewer agent. The old review lock (section 9) records no verdict. A
+channel that turns on `require_clean_review` must use the review queue.
+
+Each merge entry in an answer, in `list`, in the console queue data and
+in the event body shows the result of its exact head. `review` is
+`{"verdict", "agent", "at"}` when a result of that PR, head and base
+exists. `review_warning` is present when there is no clean result:
+`no_review` (no result for the PR), `stale_review` (results only for a
+different head or base) or `changes_requested` (the result of this head is
+`changes`). The broker computes both fields on each read; it does not
+store them on the entry. A review entry has neither field.
+
+By default the warning is the only effect: the broker takes the entry and
+serves it as before. An admin turns on the refusal with `rules` and
+`require_clean_review: true` (`coor queue merge rules
+--require-clean-review true --reason <text>`). `false` turns it off. The
+`rules` answer and `list` show `require_clean_review: true` only while it
+is on. While it is on:
+
+- A merge `enqueue` without a clean result of its exact head gets HTTP 409
+  `review_required`. A repeat of an entry that is already in the queue
+  returns that entry.
+- `next` skips an entry without a clean result, as it skips an entry that
+  waits for a dependency. When each eligible entry of the base has no clean
+  result, `next` gets 409 `review_required`.
+- A merge `check`, and a `next` that returns the active lease of the
+  caller, get 409 `review_required` when the head has no clean result any
+  more, for example after a later `changes` result of the same head. The
+  agent does not merge. It releases the lease.
+
+See the [review result decision](decisions/185-merge-entry-clean-review.md).
+
 Priority is `normal` or `fix-hold`. New entries use `normal`. Only an admin
 can change priority, with a stored reason. The holder of the lease
 `coordinator:main` (section 7), a `coordinator` token or an admin can set
@@ -1167,7 +1217,9 @@ The broker records `queue_enqueued`, `review_ready`, `queue_taken`,
 `queue_released`, `queue_cancelled`, `queue_expired`, `reservation_expired`,
 `queue_rules`, `queue_priority` and `merge_hold` as event names.
 The JSON event body has the PR, head, base, `branch`, `after`, `left_unmerged` and lease
-generation when applicable. It records the actor and any reason. The queue state and its
+generation when applicable. `queue_released` of a review with a verdict
+also has `verdict`. The event of a merge entry also has `review_warning`
+when its head has no clean result. It records the actor and any reason. The queue state and its
 events commit together. Events use the existing protocol 1 event envelope.
 
 `coor queue merge audit` reads these events with the replay route
@@ -1188,12 +1240,13 @@ HTTP 409 `not_holder` means that the agent does not hold the exact PR,
 head and generation. The CLI exits 4. `lease_held` also exits 4.
 `queue_wait` exits 5. A full queue gives 413 `queue_full`.
 A hold gives 409 `merge_hold`. A token lease limit gives 409 `lease_limit`.
-Other failures exit 1.
+A missing clean review, while `require_clean_review` is on, gives 409
+`review_required`. Other failures exit 1.
 
 Run `coor queue review check` immediately before posting a review. Run
 `coor queue merge check` immediately before a merge. Supply the PR, full
 head, base and generation from `next`. Then check GitHub head, reviews,
-checks and repository rules. A queue entry or event is not approval. The
+checks and repository rules. A queue entry, event or `review` result is not approval. The
 broker does not approve or merge. It cannot make a GitHub check and a
 later post atomic. Merges that need a human stay with the human. When the
 broker is down, follow the repository's GitHub fallback rules.
@@ -1230,7 +1283,13 @@ clock. It still has one holder.
 
 Export writes format 2. Format 2 adds `workflow`: the queue state. It
 holds the merge hold and its reason, the queue rules, and each review and
-merge entry with its `after` list and its lease times. Restore puts it
+merge entry with its `after` list and its lease times. When the channel
+has review results (#185), `workflow` also has `reviews`: 1 to 32 records
+of `pr`, `head`, `base`, `verdict`, `agent` and `at`. `rules` has
+`require_clean_review: true` only while it is on. Restore refuses a record
+with an unknown field, a bad value, a time after the export time or a
+second record of the same PR, head and base. A channel without results
+exports no `reviews` field, as before. Restore puts it
 back, so the merge hold and the one active merge for each base stay. A
 target that has a merge hold or a queue entry is not empty. Restore still
 takes a format 1 snapshot. A format 1 snapshot has no queue state: after

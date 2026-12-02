@@ -5,6 +5,7 @@ import type { LogStorage } from "./log.js";
 import { holdsToken, isReason } from "./token_rules.js";
 import { isAgentId, isWellFormed } from "./validate.js";
 import { MAX_AFTER } from "./workflow_rules.js";
+import { MAX_REVIEWS, VERDICTS, type Verdict } from "./review_record.js";
 import {
   MAX_ENTRIES,
   QUEUE_TTL_MS,
@@ -31,6 +32,9 @@ const ENTRY_OPTIONAL = [
   "expires_at",
 ];
 const RULES = ["review_limit", "host_limit", "agent_limit"];
+/** The rule of #185: stored only when on, so its only valid value is true. */
+const RULE_OPTIONAL = ["require_clean_review"];
+const REVIEW_FIELDS = ["pr", "head", "base", "verdict", "agent", "at"];
 
 /** The queue state of a fresh channel: the default of WorkflowDesk. */
 export function emptyWorkflow(): Json {
@@ -74,7 +78,12 @@ function canonical(stored: Json): Json {
   const state = { ...emptyWorkflow(), ...stored };
   const manual = state["manual"] as Json | null;
   const entries = Array.isArray(state["entries"]) ? (state["entries"] as Json[]) : [];
+  const reviews = Array.isArray(state["reviews"]) ? (state["reviews"] as Json[]) : [];
   return {
+    // The review results of #185 appear only when the channel has one: an old snapshot reader sees no new field.
+    ...(reviews.length === 0
+      ? {}
+      : { reviews: reviews.map((r) => Object.fromEntries(REVIEW_FIELDS.map((key) => [key, r[key]]))) }),
     entries: entries.map((entry) => {
       const copy: Json = {};
       for (const key of [...ENTRY_REQUIRED, ...ENTRY_OPTIONAL]) if (entry[key] !== undefined) copy[key] = entry[key];
@@ -160,19 +169,39 @@ function entry(value: unknown, exported: number): Json {
   return e;
 }
 
+/**
+ * The review results of #185: 1 to MAX_REVIEWS records, each an exact PR, head and base with a known verdict, the
+ * agent of the review lease (an agent id) and a broker time at most the export time. One record for each PR, head and base.
+ */
+function reviewRecords(value: unknown, exported: number): void {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_REVIEWS) return bad();
+  const seen = new Set<string>();
+  for (const item of value) {
+    const r = object(item);
+    exact(r, REVIEW_FIELDS);
+    const id = `${pr(r["pr"])} ${text(r["head"])} ${text(r["base"])}`;
+    if (!/^[a-f0-9]{40}$/.test(String(r["head"])) || !isBranch(r["base"])) return bad();
+    if (!VERDICTS.includes(text(r["verdict"]) as Verdict) || !isAgentId(text(r["agent"]))) return bad();
+    if (whole(r["at"]) > exported || seen.has(id)) return bad();
+    seen.add(id);
+  }
+}
+
 /** Validate the `workflow` field of a format 2 snapshot. It throws `invalid channel backup` for a bad value. */
 export function parseWorkflowState(value: unknown, exported: number): Json {
   const state = object(value);
-  exact(state, ["entries", "serial", "rules", "manual"]);
+  exact(state, ["entries", "serial", "rules", "manual"], ["reviews"]);
   const serial = whole(state["serial"]);
   // Each enqueue adds 1 to the serial: keep room so that the next ids stay exact integers.
   if (serial >= Number.MAX_SAFE_INTEGER - MAX_ENTRIES) return bad();
   const rules = object(state["rules"]);
-  exact(rules, RULES);
+  exact(rules, RULES, RULE_OPTIONAL);
   for (const key of RULES) {
     const n = whole(rules[key]);
     if (n < 1 || n > 32) return bad();
   }
+  if (rules["require_clean_review"] !== undefined && rules["require_clean_review"] !== true) return bad();
+  if (state["reviews"] !== undefined) reviewRecords(state["reviews"], exported);
   const manual = state["manual"];
   if (manual !== null) {
     const hold = object(manual);

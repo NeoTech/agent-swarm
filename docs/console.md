@@ -52,7 +52,10 @@ tokens or channel settings. It cannot open an agent WebSocket stream.
   include reader and admin services. The headings show counts. `100+` means more than 100 unread messages.
 - Press `v` to change the view: timeline, leases and queue, traffic,
   connections, or audit. Lease and queue ages use the broker clock at the
-  last update.
+  last update. A queue line shows the kind, PR and state. A merge entry
+  also shows `waits for #N` while a dependency is queued, `clean review`
+  when its exact head has a clean review result, or `no clean review
+  (<warning>)` with the `review_warning` of `docs/protocol.md`, section 20.
 - Press Space to filter to the selected agent. Press `f` to filter the
   message kind. Press `r` to change the role filter. Press `/` to search
   the screen, including aliases and lease keys. Enter ends the search.
