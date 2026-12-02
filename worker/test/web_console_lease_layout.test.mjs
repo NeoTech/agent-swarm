@@ -18,7 +18,7 @@ const snapshot = {
   broker_time: now,
 };
 
-test("three leases use separate four-part rows with bounded chips and full hover text", async () => {
+test("three leases use separate five-part rows with bounded chips and full hover text", async () => {
   for (const writable of [false, true]) {
     const ui = await browser({
       channels: ["example/repo"],
@@ -33,7 +33,7 @@ test("three leases use separate four-part rows with bounded chips and full hover
       const rows = descendants(ui.el(id), "span").filter((node) => node.className.includes("lease-line"));
       assert.equal(rows.length, 3);
       for (const row of rows) {
-        assert.equal(row.children.length, 4);
+        assert.equal(row.children.length, 5);
         assert.equal(row.children[1].title, metadata.title);
         const chips = descendants(row, "span").filter((node) => node.className === "github-label");
         assert.deepEqual(
@@ -42,7 +42,8 @@ test("three leases use separate four-part rows with bounded chips and full hover
         );
         assert.match(row.title, /effort:high/);
         assert.match(row.title, /blocked/);
-        assert.match(row.children[3].textContent, /⏳/);
+        assert.equal(row.children[3].className, "lease-kind");
+        assert.match(row.children[4].textContent, /⏳/);
       }
     }
     // The full login adds an Owner column, and the Version cell follows the lease cell.

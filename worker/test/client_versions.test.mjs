@@ -68,9 +68,9 @@ test("viewer fleet displays versions and filters outdated clients", async () => 
   assert.equal(rows[0].children[4].children[0].title, "Run `coor self-update` on that machine.");
   assert.match(rows[0].children[4].children[0].className, /version-amber/);
   assert.match(rows[2].children[4].children[0].className, /version-red/);
-  assert.equal(rows[3].children[4].textContent, "dev");
-  assert.equal(rows[4].children[4].textContent, "unknown");
-  assert.equal(rows[5].children[4].textContent, "v0.1.10");
+  // Issue #199: a current, dev, unknown or newer version shows nothing.
+  for (const index of [1, 3, 4, 5]) assert.deepEqual(rows[index].children[4].children, []);
+  assert.equal(rows[1].children[4].textContent, "");
   ui.el("outdated").onclick();
   assert.equal(ui.el("fleet").children.length, 2);
   ui.el("clear-filters").onclick();
