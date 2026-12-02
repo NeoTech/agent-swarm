@@ -266,6 +266,7 @@ coor queue review next --pr 4410 --head <full-sha> --base main
 coor queue review check --pr 4410 --head <full-sha> --base main --lease-id <id>
 coor queue review release --pr 4410 --head <full-sha> --base main --lease-id <id>
 coor queue merge enqueue --pr 4410 --head <reviewed-sha> --base main
+coor queue merge enqueue --pr 4411 --head <reviewed-sha> --base main --after 4410  # stacked PR
 coor queue merge next --base main
 coor queue merge check --pr 4410 --head <reviewed-sha> --base main --lease-id <id>
 coor queue merge release --pr 4410 --head <reviewed-sha> --base main --lease-id <id>
@@ -285,6 +286,12 @@ coor queue review list
 - Immediately before each merge, run the exact merge `check`. Check the
   GitHub head, reviews, checks and repository merge rules. Merge only the
   entry selected by `next`. Merges that need a human stay with the human.
+- A stacked PR waits for the PR below it: enqueue it with `--after <PR>`
+  (repeatable or a comma list). `next` serves it after each `after` PR left
+  the queue; `list` shows `waits_for`. A PR that is not in the queue does
+  not block. If `next` answers with `left_unmerged`, that dependency was
+  cancelled or expired. Before you merge the child, confirm on GitHub that
+  each `after` PR merged.
 - Release that exact lease after the action. Release of one review does
   not release a different one. Use `cancel` with the PR, head and base to
   remove a waiting entry. Keep `coor monitor` running for heartbeats.

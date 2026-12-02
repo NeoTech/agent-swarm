@@ -12,6 +12,8 @@ export interface WorkflowInput {
   base?: string;
   /** The head branch of the PR: an optional link to the issue lease (NeoTech/agent-swarm#188). Only on enqueue. */
   branch?: string;
+  /** The PRs that must leave the merge queue before this entry is served (NeoTech/agent-swarm#186). Only on a merge enqueue. */
+  after?: number[];
   host?: string;
   lease_id?: string;
   review_limit?: number;
@@ -22,7 +24,7 @@ export interface WorkflowInput {
   priority?: "normal" | "fix-hold";
 }
 const FIELDS: Record<WorkflowInput["op"], string[]> = {
-  enqueue: ["pr", "head", "base", "host", "branch"],
+  enqueue: ["pr", "head", "base", "host", "branch", "after"],
   next: ["pr", "head", "base"],
   check: ["pr", "head", "base", "lease_id"],
   release: ["pr", "head", "base", "lease_id"],
@@ -32,6 +34,18 @@ const FIELDS: Record<WorkflowInput["op"], string[]> = {
   hold: ["hold", "reason"],
   priority: ["pr", "head", "base", "priority", "reason"],
 };
+/** The most dependencies of one merge entry: the queue holds at most 10 entries. */
+export const MAX_AFTER = 16;
+/** A list of 1 to MAX_AFTER distinct PR numbers. */
+function isAfter(value: unknown): value is number[] {
+  return (
+    Array.isArray(value) &&
+    value.length >= 1 &&
+    value.length <= MAX_AFTER &&
+    new Set(value).size === value.length &&
+    value.every((pr) => typeof pr === "number" && Number.isSafeInteger(pr) && pr >= 1 && pr <= 9_999_999_999)
+  );
+}
 export function parseWorkflow(text: string): Result<WorkflowInput> {
   const parsed = parseObject(text);
   if (!parsed.ok) return parsed;
@@ -49,6 +63,7 @@ export function parseWorkflow(text: string): Result<WorkflowInput> {
       (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > 9_999_999_999)
     )
       return bad();
+    if (key === "after" && !isAfter(value)) return bad();
     if (key === "head" && (typeof value !== "string" || !/^[a-f0-9]{40}$/.test(value))) return bad();
     if ((key === "base" || key === "branch") && !isBranch(value)) return bad();
     if (key === "host" && (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(value))) return bad();
@@ -65,6 +80,7 @@ export function parseWorkflow(text: string): Result<WorkflowInput> {
   )
     return bad();
   if (op === "enqueue" && v["kind"] === "review" && v["host"] === undefined) return bad();
+  if (v["after"] !== undefined && v["kind"] !== "merge") return bad();
   if ((op === "release" || op === "check") && v["lease_id"] === undefined) return bad();
   if (["hold", "rules", "priority"].includes(op) && v["reason"] === undefined) return bad();
   if (op === "hold" && v["hold"] === undefined) return bad();
