@@ -366,7 +366,10 @@ See [operator commands](protocol.md#operator-commands-and-answers).
 
 An answer sets `reply_to` to the command sequence number. Recent messages
 shows the command and its loaded answers in one thread. Expand a thread
-to see its answers and raw JSON. Read-only logins cannot send commands.
+to see its answers and raw JSON. Recent messages lists the newest thread
+first. A thread ranks by its newest message, so a new answer moves its
+thread to the top. Inside a thread, the command comes first and the answers
+follow in sequence order. Read-only logins cannot send commands.
 GitHub console sessions cannot send commands. Admin and coordinator agent
 tokens, and the holder of the `coordinator:main` lease, can use the normal
 message endpoint to send structured commands.

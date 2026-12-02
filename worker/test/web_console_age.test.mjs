@@ -98,15 +98,16 @@ test("recent messages have local time, agent, readable lease events and raw deta
     const feed = ui.el("messages");
     assert.equal(descendants(feed, "details").length, 3);
     const summaries = descendants(feed, "summary");
-    assert.match(summaries[0].textContent, /worker.*<img src=x onerror=alert\(1\)>/);
-    assert.ok(summaries[0].textContent.includes(new Date(messages[0].ts).toLocaleTimeString()));
+    // Issue #227: the newest message is first.
+    assert.match(summaries[2].textContent, /worker.*<img src=x onerror=alert\(1\)>/);
+    assert.ok(summaries[2].textContent.includes(new Date(messages[0].ts).toLocaleTimeString()));
     assert.match(summaries[1].textContent, /took issue:4/);
-    assert.match(summaries[2].textContent, /released issue:4/);
+    assert.match(summaries[0].textContent, /released issue:4/);
     assert.equal(descendants(feed, "img").length, 0);
     const raw = descendants(feed, "pre");
     assert.deepEqual(
       raw.map((node) => JSON.parse(node.textContent)),
-      messages,
+      [...messages].reverse(),
     );
     assert.deepEqual(
       descendants(feed, "a").map((node) => node.href),

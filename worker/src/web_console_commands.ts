@@ -31,6 +31,10 @@ function messageThreads(query) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(message);
   }
-  return [...groups.values()].filter(thread => thread.some(message => matches([message, display(message.from), display(message.to)], query)));
+  // Issue #227: the newest thread is first; a thread ranks by its newest message. A thread keeps its own order (parent first, then replies).
+  const newest = thread => Math.max(...thread.map(message => message.seq));
+  return [...groups.values()]
+    .filter(thread => thread.some(message => matches([message, display(message.from), display(message.to)], query)))
+    .sort((a, b) => newest(b) - newest(a));
 }
 `;
