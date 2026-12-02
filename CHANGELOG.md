@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3
 
 - Add `coor bridge github` and the token role `bridge`. The bridge holds
   the lease `issue:<N>` for the agent `github:<login>` of each live claim
@@ -9,32 +9,76 @@
   agent gets the usual "held" answer. The `bridge` role can hold only
   `github:` leases and list the leases. The consoles show these agents with
   the role `github-only` (#202).
+- The fleet chooses its coordinator: the holder of the lease
+  `coordinator:main` (`coor lease take coordinator:main`) sets and clears
+  the merge hold and sends typed commands. The lease expires when its
+  heartbeat stops, and the next agent can take it. The token role
+  `coordinator` still works but is deprecated (#192). The lease does not
+  give forced release of the lease of a different agent or `coor admin
+audit`. A `worker` token that holds `coordinator:main` cannot do these.
+  Keep an `admin` token for forced release, and an `admin` or
+  `channel-admin` token for the audit.
 - A merge entry can wait for other PRs (`coor queue merge enqueue --after
-  <PR>`, repeatable or a comma list). `merge next` serves the next eligible
+<PR>`, repeatable or a comma list). `merge next` serves the next eligible
   entry while a dependency is still in the queue. A dependency that is not
   in the queue does not block. `coor queue merge list` shows `after` and
   `waits_for`. A self-dependency or a cycle is refused with 400 (#186).
+  When a dependency leaves the queue by cancel or by expiry, the broker
+  adds its PR to `left_unmerged` on each entry that waits for it. When that
+  PR is queued again, merged and released, the broker removes it. Before a
+  merge, the agent checks on GitHub that each PR of `after` merged (#211).
 - Add `coor queue merge audit`: a report of the PRs merged into a base
   branch with no merge lease in the channel log, with who merged and when.
   It blocks nothing. `--post` sends one channel message for each finding
   (#187).
-- Compare client versions in the web console with the latest published
-  GitHub release, also when the broker runs a dev build (#159).
-- `coor queue <kind> next` and `check` accept a valid lease when the
-  `agent_id` of `config.toml` is not the agent name of the token (#147).
+- An issue lease can name the branch and the pull request of its work
+  (`coor lease take <N> --branch <name> --pr <n>`, `coor lease renew <N>
+--pr <n>`). A queue entry can name its branch (`--branch` on enqueue).
+  `coor lease list` shows each linked lease with its review slot and merge
+  entry. The fields are optional; old clients work as before (#188).
+- `coor backup export` and `coor backup watch` write format 2, which also
+  holds the queue state: the merge hold, the queue rules, and each waiting,
+  reserved and active review and merge entry with its `after` list. Restore
+  keeps bridge leases and refuses a target that has a merge hold or a queue
+  entry. A format 1 snapshot still restores. After that restore, both
+  queues are empty and the merge hold is off: set the hold again before
+  agents resume. A broker older than 0.1.3 refuses a format 2 snapshot
+  (0.1.2 accepts format 1 only) (#214).
 - Keep the audit lines of each channel for 30 days. Channel admins read
-  them with `coor admin audit`. Token and login entries have their own
-  cap. Show why a token ended in `coor token list` (#155).
+  them with `coor admin audit` (`--limit`, default 1000 lines). Token and
+  login entries have their own cap. Show why a token ended in `coor token
+list` (#155, #164).
 - Console sessions have no fixed 15-minute expiry. They end on revoke, on a
   loss of GitHub `admin` or `maintain` permission (checked about every 15
   minutes), or after 30 days with no request. Add `coor token list
-  --console` and `coor token revoke --console-login <login>`. An ended
+--console` and `coor token revoke --console-login <login>`. An ended
   console says `session ended: <reason>` and keeps its unsent draft (#154).
-- An issue lease can name the branch and the pull request of its work
-  (`coor lease take <N> --branch <name> --pr <n>`, `coor lease renew <N>
-  --pr <n>`). A queue entry can name its branch (`--branch` on enqueue).
-  `coor lease list` shows each linked lease with its review slot and merge
-  entry. The fields are optional; old clients work as before (#188).
+- Add an Audit view to `coor console` (#163).
+- Hide retired agents (all tokens revoked or expired) in the consoles.
+  The web console shows them with the Retired chip, `coor console` with
+  `R` (#150, #162, #176).
+- The web console Fleet view is compact for a dashboard and a phone.
+  `?dashboard=1` hides the filters and help (#199).
+- Fix the web console: keep the scroll position on each update, open the
+  profile card only on click, Escape closes it, and add an owner help
+  button (#149, #151, #158, #172).
+- Compare client versions in the web console with the latest published
+  GitHub release, also when the broker runs a dev build (#159, #168). By
+  default, the broker now sends an HTTPS request to GitHub at most one time
+  each hour while a console reads the fleet. Set the Worker variable
+  `COOR_RELEASE_REPO=off` to stop the lookup, for example on a private or
+  offline broker.
+- `coor queue <kind> next` and `check` accept a valid lease when the
+  `agent_id` of `config.toml` is not the agent name of the token. `coor
+doctor` names both agents when they differ (#147, #169).
+- Security fixes from the review in #214: only an admin can issue a `bridge`
+  token; a channel admin issues only `reader`, `sender`, `worker` and
+  `coordinator` tokens; a failed console refresh keeps the old session; the
+  bridge links the live claimant and keeps links when the GitHub PR list is
+  cut (#214).
+- Fix a lock race that could refuse `coor monitor` after a child process
+  started. The outbox and Cloudflare store locks use the same fix (#171,
+  #193).
 
 ## 0.1.2
 
