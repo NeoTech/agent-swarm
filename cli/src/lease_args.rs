@@ -16,8 +16,9 @@ A lease gives one agent a key. It expires 15 minutes after the last heartbeat,
 by the clock of the broker. 'coor monitor' sends the heartbeats.
 
   <key>             an issue number (1422 or issue:1422), review, file:<path>,
-                    or coordinator:<base> (the holder is the coordinator of the
-                    base branch: it can set and clear the merge hold)
+                    or coordinator:main (the holder is the coordinator of the
+                    channel: it sets and clears the merge hold and sends typed
+                    commands; this lease does not count against the limit)
   take              take a free key, or renew the lease that you hold
   renew             one heartbeat: renew each lease that you hold;
                     with <key>, fail if you do not hold that lease
@@ -28,7 +29,7 @@ by the clock of the broker. 'coor monitor' sends the heartbeats.
                     for the role coordinator); it goes into the channel log
   list              show the live leases of the channel
   --kind <kind>     work (default), research, review or fixup for an issue;
-                    a coordinator key has only the kind coordinator
+                    coordinator:main has only the kind coordinator
   --modules <paths> the paths that the work changes, divided by ','; an overlap
                     with the lease of a different agent gives a warning
   --pr <n>          the pull request under review (necessary for the review lock)

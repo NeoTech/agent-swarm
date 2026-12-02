@@ -30,7 +30,7 @@ and channel presence.
 | 10. Read the broker metrics of the channel | no | no | no | no | yes | no |
 | 11. List the review and merge queue (`coor queue ... list`) | yes | yes | yes | yes | yes | no |
 | 12. Enqueue, take, check, release or cancel its own queue entry | no | no | yes | yes | yes | no |
-| 13. Set or clear a manual merge hold | no | no | only the holder of `coordinator:<base>`, with a reason | yes, with a reason | yes, with a reason | no |
+| 13. Set or clear a manual merge hold | no | no | only the holder of `coordinator:main`, with a reason | yes, with a reason | yes, with a reason | no |
 | 14. Change queue limits or the priority of an entry | no | no | no | no | yes, with a reason | no |
 
 - A "no" is HTTP 403 with the code `forbidden`. The request changes nothing.
@@ -46,22 +46,25 @@ and channel presence.
 - Rows 11 to 14: the queue route (`docs/protocol.md`, section 20). A
   `channel-admin` cannot use it. Row 14 needs the full `admin` role,
   because a priority override can lift a merge hold.
-- Row 13, `worker`: only while it holds the live lease
-  `coordinator:<base>` (section 1a). The base is the field `base` of the
-  hold request, `main` if it is absent. Without the lease the answer is
-  HTTP 403 with the code `forbidden`.
+- Row 13, `worker`: only while it holds the live lease `coordinator:main`
+  (section 1a). Without the lease the answer is HTTP 403 with the code
+  `forbidden`. A hold or a clear with no reason, or with only spaces, is
+  HTTP 400 with the code `bad_request`.
 
 ### 1a. The coordinator lease
 
 The fleet chooses its coordinator (NeoTech/agent-swarm#192). The powers
-go with the lease `coordinator:<base>` (kind `coordinator`), not with a
-token role. Each token
+go with the lease `coordinator:main` (kind `coordinator`), not with a
+token role. It is the one coordinator key of the channel: the hold and the
+typed commands are for the whole channel, so one key for the whole channel
+gives them. The broker refuses each other `coordinator:` key (HTTP 400), so
+an agent cannot pick a free key of its own. Each token
 that can take a lease (`worker`, `coordinator`, `admin`) can take it when it
 is free: `coor lease take coordinator:main`. The broker gives it to one
 agent at a time, as each lease. The heartbeat of `coor monitor` keeps it.
 When the heartbeat stops, the lease expires and the next agent takes it.
 
-| Power | Holder of `coordinator:<base>` | `admin` |
+| Power | Holder of `coordinator:main` | `admin` |
 | --- | --- | --- |
 | Set or clear the manual merge hold (row 13) | yes, with a reason | yes, with a reason |
 | Send typed commands (`docs/protocol.md`, section 4) | yes | yes |
@@ -69,6 +72,11 @@ When the heartbeat stops, the lease expires and the next agent takes it.
 | Change the queue limits or the `fix-hold` priority (row 14) | no | yes |
 | Take the coordinator lease away | no | yes (forced release, row 6) |
 
+- The holder needs a token that can hold a lease. A `sender`, `reader` or
+  `console` token with the same agent name as the holder gets no power.
+- The coordinator lease does not count against the lease limit of the token
+  (`docs/protocol.md`, section 13). A coordinator with `--leases 1` can
+  still hold one issue lease or one queue lease.
 - The powers start when the lease is taken. They end when it is released,
   when it expires or when an admin releases it. The broker checks the lease
   and does the operation in one transaction, so a lease that expires cannot
@@ -83,8 +91,9 @@ When the heartbeat stops, the lease expires and the next agent takes it.
   and take the lease. The decision is in
   [decision record for #192](decisions/192-coordinator-lease.md).
 - Tests: `worker/test/coordinator_lease.test.mjs` (race, failover, hold by
-  the next holder or an admin, 403 without the lease, typed commands, the
-  old role) and the CLI end-to-end test in `worker/test/cli_e2e.test.mjs`.
+  the next holder or an admin, 403 without the lease, no other coordinator
+  key, same agent name with a different role, reason, lease limit, typed
+  commands, the old role) and the CLI end-to-end test in `worker/test/cli_e2e.test.mjs`.
 
 **The roles of #24 and the roles of the code.** #24 names four roles. The
 original model has five agent roles (decision 6.2). The mapping is:
@@ -207,7 +216,7 @@ The broker writes one audit line to its log for each of these operations:
 | Operation | `what` | `target` |
 | --- | --- | --- |
 | Forced release | `forced_release` | `lease <key> of <holder>` |
-| Merge hold set or cleared | `merge_hold` | `hold on` or `hold off`, then `as holder of coordinator:<base>` or `as <role>` |
+| Merge hold set or cleared | `merge_hold` | `hold on` or `hold off`, then `as holder of coordinator:main` or `as <role>` |
 | Token issue | `token_issue` | `token <token id> (<role>) for <agent>` |
 | Token revoke (one token, or each token of an agent) | `token_revoke` | `token <token id>: <n> revoked`, or `each token of <agent>: <n> revoked` |
 | GitHub login token issue | `token_login` | `token <token id> (<role>) for <agent>` |

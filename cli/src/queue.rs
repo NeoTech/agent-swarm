@@ -4,7 +4,7 @@ use crate::error::CoorError;
 use crate::{credentials, http, settings};
 use serde_json::{json, Map, Value};
 
-const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --lease-id <ID>         generation from next (check and release)\n  --hold <true|false> --reason <text> [--base <branch>]  manual hold: the holder of\n                          coordinator:<base> (default main) or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n\nCheck the lease immediately before posting a review or merging. Exit 4 means\nyou do not hold the exact PR, head and generation. Check GitHub reviews, head\nand checks before each merge. A queue entry gives no approval.\n";
+const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --lease-id <ID>         generation from next (check and release)\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n\nCheck the lease immediately before posting a review or merging. Exit 4 means\nyou do not hold the exact PR, head and generation. Check GitHub reviews, head\nand checks before each merge. A queue entry gives no approval.\n";
 
 fn number(text: &str, cap: u64) -> Result<Value, CoorError> {
     text.parse::<u64>()
@@ -68,7 +68,7 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
         "cancel" => &["pr", "head", "base"],
         "list" => &[],
         "rules" => &["review_limit", "host_limit", "agent_limit", "reason"],
-        "hold" => &["hold", "reason", "base"],
+        "hold" => &["hold", "reason"],
         "priority" => &["pr", "head", "base", "priority", "reason"],
         _ => return Err(CoorError::Usage("unknown queue operation".into())),
     };
@@ -243,27 +243,14 @@ mod tests {
         assert!(v.get("home").is_none());
     }
     #[test]
-    fn hold_names_the_base_of_the_coordinator_lease() {
-        let (_, v, _) = parse(&args(&[
-            "merge",
-            "hold",
-            "--hold",
-            "true",
-            "--reason",
-            "cut",
-            "--base",
-            "release/v1",
-        ]))
-        .unwrap();
-        assert_eq!(v["base"], "release/v1");
-        assert_eq!(v["hold"], true);
-        let (_, v, _) = parse(&args(&[
-            "merge", "hold", "--hold", "false", "--reason", "go",
-        ]))
-        .unwrap();
+    fn hold_takes_no_base() {
+        let hold = ["merge", "hold", "--hold", "true", "--reason", "cut"];
+        assert!(parse(&args(&hold)).is_ok());
+        let mut with_base = hold.to_vec();
+        with_base.extend(["--base", "main"]);
         assert!(
-            v.get("base").is_none(),
-            "the broker takes main when --base is absent"
+            parse(&args(&with_base)).is_err(),
+            "the hold is channel-wide"
         );
     }
     #[test]

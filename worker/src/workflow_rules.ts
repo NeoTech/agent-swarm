@@ -27,8 +27,7 @@ const FIELDS: Record<WorkflowInput["op"], string[]> = {
   cancel: ["pr", "head", "base"],
   list: [],
   rules: ["review_limit", "host_limit", "agent_limit", "reason"],
-  // `base` names the coordinator lease that gives the right to the hold (NeoTech/agent-swarm#189); "main" if absent.
-  hold: ["hold", "reason", "base"],
+  hold: ["hold", "reason"],
   priority: ["pr", "head", "base", "priority", "reason"],
 };
 export function parseWorkflow(text: string): Result<WorkflowInput> {

@@ -4,7 +4,8 @@ import { AUTH_HEADER } from "./forward.js";
 import type { MessageLog, LogStorage } from "./log.js";
 import type { WorkflowDesk } from "./workflow_desk.js";
 import { parseWorkflow } from "./workflow_rules.js";
-import { holdsCoordinator } from "./coordinator_lease.js";
+import { COORDINATOR_KEY } from "./lease_rules.js";
+import { isCoordinator } from "./coordinator_lease.js";
 import { BROKER_AGENT, errorResponse, refusalResponse, type Envelope } from "./protocol.js";
 
 export function legacyReviews(storage: LogStorage, now: number): boolean {
@@ -47,10 +48,16 @@ export async function serveQueue(
       now,
       legacy,
       storage.sql
-        .exec("SELECT key FROM leases WHERE holder = ? AND expires_ms > ?", admitted.value.agent, now)
+        // The coordinator lease does not count against the token lease limit (NeoTech/agent-swarm#192).
+        .exec(
+          "SELECT key FROM leases WHERE holder = ? AND key <> ? AND expires_ms > ?",
+          admitted.value.agent,
+          COORDINATOR_KEY,
+          now,
+        )
         .toArray().length,
       // The lease check and the hold are in one transaction: a lease that expires cannot set a hold after.
-      i.op === "hold" && holdsCoordinator(storage, admitted.value.agent, i.base ?? "main", now),
+      i.op === "hold" && isCoordinator(storage, admitted.value, now),
     );
     return answer;
   });

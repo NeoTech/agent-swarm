@@ -219,10 +219,11 @@ test("workers cannot set limits, holds or priority, and overrides need a reason"
 
 test("the holder of the coordinator lease can set and clear a hold; a worker without it cannot (NeoTech/agent-swarm#189)", () => {
   const f = fixture();
-  const hold = (value, coordinates, base) =>
+  // `reason` absent from the arguments means "cut"; an explicit undefined sends no reason.
+  const hold = (value, coordinates, ...given) =>
     f.desk.run(
       CHANNEL,
-      { op: "hold", kind: "merge", hold: value, reason: "cut", ...(base ? { base } : {}) },
+      { op: "hold", kind: "merge", hold: value, reason: given.length > 0 ? given[0] : "cut" },
       caller("fleet-a"),
       T0,
       false,
@@ -232,19 +233,19 @@ test("the holder of the coordinator lease can set and clear a hold; a worker wit
   const refusedHold = hold(true, false);
   assert.equal(refusedHold.status, 403);
   assert.match(refusedHold.body.error.message, /coordinator:main/);
-  assert.match(hold(true, false, "release/v1").body.error.message, /coordinator:release\/v1/);
+  // The desk refuses an empty reason also when a caller skips the parser (N3).
+  for (const reason of ["", "  ", undefined]) assert.equal(hold(true, true, reason).status, 400);
+  assert.deepEqual(good(f.run({ op: "list", kind: "merge" })).hold, { hold: false });
   good(hold(true, true));
   assert.deepEqual(good(f.run({ op: "list", kind: "merge" })).hold, { hold: true, reason: "cut" });
   good(hold(false, true));
   assert.deepEqual(good(f.run({ op: "list", kind: "merge" })).hold, { hold: false });
-  assert.equal(
-    parseWorkflow(JSON.stringify({ op: "hold", kind: "merge", hold: true, reason: "x", base: "../x" })).ok,
-    false,
-  );
+  // The hold is channel-wide: the request has no base.
   assert.equal(
     parseWorkflow(JSON.stringify({ op: "hold", kind: "merge", hold: true, reason: "x", base: "main" })).ok,
-    true,
+    false,
   );
+  assert.equal(parseWorkflow(JSON.stringify({ op: "hold", kind: "merge", hold: true, reason: " " })).ok, false);
 });
 
 test("manual holds block both grants and checks until cleared", () => {

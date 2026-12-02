@@ -2,10 +2,10 @@
 import type { AuditLog } from "./audit.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import type { DeskAnswer } from "./lease_desk.js";
-import { coordinatorKey } from "./lease_rules.js";
+import { COORDINATOR_KEY } from "./lease_rules.js";
 import { randomLeaseId } from "./lease_desk.js";
 import type { Caller } from "./token_rules.js";
-import { permits } from "./token_rules.js";
+import { isReason, permits } from "./token_rules.js";
 import { BROKER_AGENT, type Envelope } from "./protocol.js";
 import type { WorkflowInput } from "./workflow_rules.js";
 
@@ -223,14 +223,19 @@ export class WorkflowDesk {
       return ok(e);
     }
     if (i.op === "hold") {
-      // The holder of coordinator:<base> sets and clears the hold; an admin always can (NeoTech/agent-swarm#189, #192).
-      // The role `coordinator` keeps the right for a time (docs/decisions/192-coordinator-lease.md).
-      const key = coordinatorKey(i.base ?? "main");
+      // The hold is channel-wide, so only the holder of the one channel key coordinator:main sets and clears it;
+      // an admin always can. The role `coordinator` keeps the right for a time (docs/decisions/192-coordinator-lease.md).
       if (!coordinates && !permits(c.role, "force_release"))
-        return fail("forbidden", `only the holder of the lease ${key} or an admin can set or clear a merge hold`, 403);
-      s.manual = i.hold === false ? null : { hold: true, reason: i.reason ?? "" };
+        return fail(
+          "forbidden",
+          `only the holder of the lease ${COORDINATOR_KEY} or an admin can set or clear a merge hold`,
+          403,
+        );
+      // A hold and its clear always say why (docs/permissions.md, row 13). The parser checks it too.
+      if (!isReason(i.reason)) return fail("bad_request", "a merge hold needs a reason", 400);
+      s.manual = i.hold === false ? null : { hold: true, reason: i.reason };
       event("merge_hold", undefined, i.reason);
-      const how = coordinates ? `as holder of ${key}` : `as ${c.role}`;
+      const how = coordinates ? `as holder of ${COORDINATOR_KEY}` : `as ${c.role}`;
       const auditLine = this.audit?.record(
         c.actor,
         "merge_hold",

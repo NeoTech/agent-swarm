@@ -6,15 +6,18 @@ import { isWellFormed, parseObject } from "./validate.js";
 
 const ISSUE_KEY_RE = /^issue:[1-9][0-9]{0,9}$/;
 const FILE_PREFIX = "file:";
-/** The key of the coordinator lease of one base branch (NeoTech/agent-swarm#192). */
-export const COORDINATOR_PREFIX = "coordinator:";
+/**
+ * The one coordinator key of a channel (NeoTech/agent-swarm#192). The hold and typed commands are channel-wide,
+ * so one channel-wide key gives them. No other `coordinator:` key exists: a client cannot pick a free one.
+ */
+export const COORDINATOR_KEY = "coordinator:main";
 /** The largest pull request number: 10 digits, as an issue number. */
 const MAX_PR = 9_999_999_999;
 const TAKE_FIELDS = new Set(["key", "kind", "modules", "pr"]);
 
 export type KeyFamily = "issue" | "review" | "file" | "coordinator";
 
-/** True for a base branch name of the queue and of a `coordinator:<base>` key: one form, no `..` and no `//`. */
+/** True for a base branch name of the queue: one form, no `..` and no `//`. */
 export function isBranch(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -22,11 +25,6 @@ export function isBranch(value: unknown): value is string {
     !value.includes("..") &&
     !value.includes("//")
   );
-}
-
-/** The lease key whose holder has the coordinator powers for `base`. */
-export function coordinatorKey(base: string): string {
-  return `${COORDINATOR_PREFIX}${base}`;
 }
 
 /** A validated take request of a client. */
@@ -59,7 +57,7 @@ export function keyFamily(key: string): KeyFamily | null {
   if (key === "review") return "review";
   if (ISSUE_KEY_RE.test(key)) return "issue";
   if (key.startsWith(FILE_PREFIX) && isRepoPath(key.slice(FILE_PREFIX.length))) return "file";
-  if (key.startsWith(COORDINATOR_PREFIX) && isBranch(key.slice(COORDINATOR_PREFIX.length))) return "coordinator";
+  if (key === COORDINATOR_KEY) return "coordinator";
   return null;
 }
 
@@ -109,7 +107,7 @@ export function parseTakeBody(text: string): Result<TakeInput> {
     return refuse(
       400,
       "bad_request",
-      'the field "key" must be "issue:<N>", "review", "file:<path>" or "coordinator:<base>"',
+      'the field "key" must be "issue:<N>", "review", "file:<path>" or "coordinator:main"',
     );
   }
   const kind = LEASE_KINDS.find((known) => known === input["kind"]);
@@ -132,7 +130,7 @@ export function parseTakeBody(text: string): Result<TakeInput> {
     return refuse(
       400,
       "bad_request",
-      "the kind does not fit the key: issue:<N> is work, research, review or fixup, review is review, file:<path> is file, coordinator:<base> is coordinator",
+      "the kind does not fit the key: issue:<N> is work, research, review or fixup, review is review, file:<path> is file, coordinator:main is coordinator",
     );
   }
   const modules = parseModules(input["modules"]);

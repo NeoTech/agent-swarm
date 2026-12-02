@@ -5,7 +5,7 @@ import type { ConsoleDesk } from "./console_desk.js";
 import type { AuditLog } from "./audit.js";
 import type { Caller } from "./token_rules.js";
 import { isAgentId } from "./validate.js";
-import { holdsAnyCoordinator } from "./coordinator_lease.js";
+import { isCoordinator } from "./coordinator_lease.js";
 import { internalSend } from "./commands.js";
 import { type Envelope, errorResponse, refusalResponse } from "./protocol.js";
 
@@ -32,8 +32,8 @@ export function sendChannel(
     caller.role !== "admin" &&
     caller.role !== "coordinator" &&
     !(caller.role === "console" && caller.legacySender !== undefined) &&
-    // The holder of a coordinator lease sends orders as the coordinator (NeoTech/agent-swarm#192).
-    !holdsAnyCoordinator(storage, caller.agent, now)
+    // The holder of coordinator:main sends orders as the coordinator (NeoTech/agent-swarm#192).
+    !isCoordinator(storage, caller, now)
   )
     return errorResponse(403, "forbidden", "this role cannot send commands");
   if (input.kind === "ack" && caller.role !== "console")

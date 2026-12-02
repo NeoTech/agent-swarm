@@ -291,8 +291,7 @@ test(
     const lead = runs.findIndex((run) => run.code === 0);
     assert.equal(json(runs[lead]).kind, "coordinator");
     const other = homes[1 - lead];
-    const hold = (folder, value) =>
-      coor(folder, ["queue", "merge", "hold", "--hold", value, "--reason", "cut v1", "--base", "main"]);
+    const hold = (folder, value) => coor(folder, ["queue", "merge", "hold", "--hold", value, "--reason", "cut v1"]);
     const refused = await hold(other, "true");
     assert.notEqual(refused.code, 0);
     assert.ok(refused.stderr.includes("coordinator:main"), refused.stderr);

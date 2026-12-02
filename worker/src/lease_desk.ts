@@ -1,7 +1,7 @@
 // Lease service of one channel: each lease change and its `lease` message are one transaction; answers and messages by docs/protocol.md (sections 7 to 9, 11); design from NeoTech/agent-swarm#11 (Research 4/7).
 
 import type { LogStorage, MessageLog } from "./log.js";
-import { type TakeInput } from "./lease_rules.js";
+import { COORDINATOR_KEY, type TakeInput } from "./lease_rules.js";
 import type { AuditLog } from "./audit.js";
 import { type LeaseRow, LeaseTable, type LeaseTimes } from "./lease_table.js";
 import type { NextInput } from "./next_rules.js";
@@ -121,9 +121,14 @@ export class LeaseDesk {
         // The count and the take are in one transaction.
         const live = this.table.list(now);
         this.writeExpired(write, live.expired);
-        const mine = live.leases.filter((lease) => lease.holder === holder);
+        const mine = live.leases.filter((lease) => lease.holder === holder && lease.key !== COORDINATOR_KEY);
         // A key that has a holder gets the usual answer of the take: a renewal, or `lease_held`.
-        if (mine.length >= maxHeld && !live.leases.some((lease) => lease.key === input.key)) {
+        // The coordinator lease is outside the limit: the coordinator also works issues (NeoTech/agent-swarm#192).
+        if (
+          input.key !== COORDINATOR_KEY &&
+          mine.length >= maxHeld &&
+          !live.leases.some((lease) => lease.key === input.key)
+        ) {
           return {
             status: 409,
             body: refusal("lease_limit", `the token of ${holder} can hold ${maxHeld} leases: release one first`),
@@ -190,7 +195,7 @@ export class LeaseDesk {
         // The count and the pick are in one transaction.
         const live = this.table.list(now);
         this.writeExpired(write, live.expired);
-        const mine = live.leases.filter((lease) => lease.holder === holder);
+        const mine = live.leases.filter((lease) => lease.holder === holder && lease.key !== COORDINATOR_KEY);
         if (mine.length >= maxHeld && !mine.some((lease) => lease.pick === input.nonce)) {
           return {
             status: 409,

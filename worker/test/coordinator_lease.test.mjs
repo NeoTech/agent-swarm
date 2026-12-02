@@ -1,8 +1,20 @@
-// The coordinator lease `coordinator:<base>` (NeoTech/agent-swarm#192) and the merge hold (NeoTech/agent-swarm#189): race, failover, hold rights and refusals, in local workerd through Miniflare. No Cloudflare account and no GitHub.
+// The coordinator lease `coordinator:main` (NeoTech/agent-swarm#192) and the merge hold (NeoTech/agent-swarm#189): race, failover, hold rights and refusals, in local workerd through Miniflare. No Cloudflare account and no GitHub.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BASE, auth, heartbeat, listLeases, release, replay, send, startBroker, take } from "./support/broker.mjs";
+import {
+  BASE,
+  auth,
+  heartbeat,
+  listLeases,
+  next,
+  release,
+  replay,
+  send,
+  startBroker,
+  take,
+} from "./support/broker.mjs";
+import { issueToken, startTokenBroker } from "./support/tokens.mjs";
 
 const HEAD = "a".repeat(40);
 const LEASE = { key: "coordinator:main", kind: "coordinator" };
@@ -49,11 +61,9 @@ test("two workers race for coordinator:main: exactly one wins, the other gets le
     listed.body.leases.map((lease) => [lease.key, lease.holder]),
     [["coordinator:main", won[0].body.holder]],
   );
-  // One lease for each base: a second base is a different key.
-  assert.equal(
-    (await take(mf, "fleet-b", { key: "coordinator:release/v1", kind: "coordinator" }, { base })).status,
-    201,
-  );
+  // One key for the channel: no other coordinator key exists, so a loser cannot pick a free one.
+  for (const key of ["coordinator:release/v1", "coordinator:x"])
+    assert.equal((await take(mf, "fleet-b", { key, kind: "coordinator" }, { base })).status, 400, key);
 });
 
 test("the coordinator lease has its own kind: a bad key or a different kind is refused", async (t) => {
@@ -64,6 +74,8 @@ test("the coordinator lease has its own kind: a bad key or a different kind is r
     { key: "issue:1", kind: "coordinator" },
     { key: "coordinator:", kind: "coordinator" },
     { key: "coordinator:../main", kind: "coordinator" },
+    { key: "coordinator:x", kind: "coordinator" },
+    { key: "coordinator:release/v1", kind: "coordinator" },
     { key: "coordinator:main", kind: "coordinator", modules: ["src"] },
     { key: "coordinator:main", kind: "coordinator", pr: 3 },
   ])
@@ -149,9 +161,9 @@ test("403 for the coordinator powers without the lease; the lease gives no admin
   assert.equal((await hold(mf, base, "reader-1", true, "reader")).status, 403);
   assert.equal((await hold(mf, base, "sender-1", true, "sender")).status, 403);
   assert.equal((await take(mf, "fleet-a", LEASE, { base })).status, 201);
-  // The lease of one base gives no right with a different base.
-  assert.equal((await hold(mf, base, "fleet-a", true, "worker", { base: "release/v1" })).status, 403);
-  assert.equal((await hold(mf, base, "fleet-a", true, "worker", { base: "main" })).status, 200);
+  // The hold is channel-wide: the request names no base.
+  assert.equal((await hold(mf, base, "fleet-a", true, "worker", { base: "main" })).status, 400);
+  assert.equal((await hold(mf, base, "fleet-a", true)).status, 200);
   // A different worker still has no right while fleet-a holds the lease.
   assert.equal((await hold(mf, base, "fleet-b", false)).status, 403);
   // Forced release of a different agent and the fix-hold priority stay admin only.
@@ -207,7 +219,7 @@ test("a held merge queue gives no merge lease until the next coordinator clears 
   assert.equal((await queue(mf, base, { op: "next", kind: "merge", base: "main" }, "w-1")).status, 201);
 });
 
-test("the holder of a coordinator lease sends typed orders; without the lease a worker cannot", async (t) => {
+test("the holder of coordinator:main sends typed orders; without the lease a worker cannot", async (t) => {
   const mf = await broker(t);
   const base = channel("orders");
   const order = (agent) =>
@@ -219,13 +231,101 @@ test("the holder of a coordinator lease sends typed orders; without the lease a 
   const before = await order("fleet-a");
   assert.equal(before.status, 403);
   assert.equal((await before.json()).error.code, "forbidden");
-  assert.equal(
-    (await take(mf, "fleet-a", { key: "coordinator:release/v1", kind: "coordinator" }, { base })).status,
-    201,
-  );
+  assert.equal((await take(mf, "fleet-a", LEASE, { base })).status, 201);
   const sent = await order("fleet-a");
   assert.ok(sent.status >= 200 && sent.status < 300, await sent.text());
   assert.equal((await order("fleet-b")).status, 403);
-  assert.equal((await release(mf, "fleet-a", "coordinator:release/v1", { base })).status, 200);
+  assert.equal((await release(mf, "fleet-a", "coordinator:main", { base })).status, 200);
   assert.equal((await order("fleet-a")).status, 403);
+});
+
+test("B1: a worker cannot get a coordinator power from any other coordinator key while the lead holds coordinator:main", async (t) => {
+  const mf = await broker(t);
+  const base = channel("rogue");
+  assert.equal((await take(mf, "lead", LEASE, { base })).status, 201);
+  assert.equal((await hold(mf, base, "lead", true)).status, 200);
+  // The rogue cannot take a free coordinator key of its own choice.
+  for (const key of ["coordinator:x", "coordinator:release/v1", "coordinator:main2"])
+    assert.equal((await take(mf, "rogue", { key, kind: "coordinator" }, { base })).status, 400, key);
+  // It cannot clear the hold, with or without a base, and it cannot send a typed command.
+  assert.equal((await hold(mf, base, "rogue", false)).status, 403);
+  assert.equal((await hold(mf, base, "rogue", false, "worker", { base: "x" })).status, 400);
+  const order = await send(
+    mf,
+    { kind: "command", command: { cmd: "go", args: [] }, body: "GO", to: "all" },
+    { agent: "rogue", base },
+  );
+  assert.equal(order.status, 403);
+  // The cut hold is still on: no merge lease passes.
+  assert.deepEqual(await holdState(mf, base), { hold: true, reason: "cut v1" });
+  assert.equal(
+    (await queue(mf, base, { op: "enqueue", kind: "merge", pr: 4, head: HEAD, base: "main" }, "w-1")).status,
+    201,
+  );
+  assert.equal((await queue(mf, base, { op: "next", kind: "merge", base: "main" }, "w-1")).status, 409);
+});
+
+test("N2: a sender or reader token with the agent name of the holder gets no coordinator power", async (t) => {
+  const mf = await broker(t);
+  const base = channel("same-name");
+  assert.equal((await take(mf, "fleet-a", LEASE, { base })).status, 201);
+  const order = await send(
+    mf,
+    { kind: "command", command: { cmd: "go", args: [] }, body: "GO", to: "all" },
+    { agent: "fleet-a:sender", base },
+  );
+  assert.equal(order.status, 403);
+  assert.equal((await hold(mf, base, "fleet-a", true, "sender")).status, 403);
+  assert.equal((await hold(mf, base, "fleet-a", true, "reader")).status, 403);
+  // The worker token of the holder has the power.
+  assert.equal((await hold(mf, base, "fleet-a", true)).status, 200);
+});
+
+test("N3: a hold or a clear without a real reason is refused and changes nothing", async (t) => {
+  const mf = await broker(t);
+  const base = channel("reason");
+  assert.equal((await take(mf, "fleet-a", LEASE, { base })).status, 201);
+  for (const reason of ["", "   ", undefined]) {
+    const body = { op: "hold", kind: "merge", hold: true, ...(reason === undefined ? {} : { reason }) };
+    assert.equal((await queue(mf, base, body, "fleet-a")).status, 400, JSON.stringify(reason));
+  }
+  assert.deepEqual(await holdState(mf, base), { hold: false });
+});
+
+test("N1: the coordinator lease does not count against the token lease limit", async () => {
+  const { mf, secret } = await startTokenBroker();
+  try {
+    const base = channel("limit");
+    const one = await issueToken(mf, secret, "lead-1", "worker", { limits: { leases: 1 } }, { base });
+    const call = async (body) => {
+      const response = await mf.dispatchFetch(`${base}/queue`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${one.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    assert.equal((await take(mf, undefined, LEASE, { token: one.token, base })).status, 201);
+    // The coordinator still takes one issue lease.
+    assert.equal((await take(mf, undefined, { key: "issue:7", kind: "work" }, { token: one.token, base })).status, 201);
+    // The limit still holds for the other leases.
+    const second = await take(mf, undefined, { key: "issue:8", kind: "work" }, { token: one.token, base });
+    assert.equal(second.status, 409);
+    assert.equal(second.body.error.code, "lease_limit");
+    // The dispatcher and the merge queue see the same count.
+    assert.equal((await release(mf, undefined, "issue:7", { token: one.token, base })).status, 200);
+    const picked = await next(
+      mf,
+      undefined,
+      { candidates: [{ issue: 9, lane: "bug" }], limits: {}, used: {} },
+      { token: one.token, base },
+    );
+    assert.equal(picked.status, 201, JSON.stringify(picked.body));
+    assert.equal((await release(mf, undefined, "issue:9", { token: one.token, base })).status, 200);
+    assert.equal((await call({ op: "enqueue", kind: "merge", pr: 5, head: HEAD, base: "main" })).status, 201);
+    const merge = await call({ op: "next", kind: "merge", base: "main" });
+    assert.equal(merge.status, 201, JSON.stringify(merge.body));
+  } finally {
+    await mf.dispose();
+  }
 });

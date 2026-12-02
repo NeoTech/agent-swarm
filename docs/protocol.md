@@ -179,7 +179,7 @@ A command uses the normal message endpoint and retry key. It has a plain
 ```
 
 Only a full web console login (`COOR_WEB_CONSOLE_AUTH`), an `admin` token,
-a `coordinator` token, or the holder of a live `coordinator:<base>` lease
+a `coordinator` token, or the holder of the live `coordinator:main` lease
 (section 7) can send commands. Other roles, read-only web
 logins and GitHub console sessions get HTTP 403. The broker sets `from`.
 Each new command has an audit entry with `what: "command"`. Its `who` is
@@ -323,7 +323,7 @@ does not change GitHub claims.
 | `issue:<N>` | `work`, `research`, `review` or `fixup` | an agent works issue N |
 | `review` | `review` | the review lock, section 9 |
 | `file:<path>` | `file` | a hot file, for example `file:CHANGELOG.md` |
-| `coordinator:<base>` | `coordinator` | the coordinator of one base branch, for example `coordinator:main` |
+| `coordinator:main` | `coordinator` | the coordinator of the channel |
 
 - `<N>` is 1 to 10 digits without a leading zero.
 - `<path>` is 1 to 256 characters, relative to the repository root, in one
@@ -334,14 +334,14 @@ does not change GitHub claims.
   differ only in letter case (`README.md`, `readme.md`) or in Unicode form
   (NFC, NFD) are two keys, also where a file system reads them as one file.
   This is a known limit: write a path as `git ls-files` shows it.
-- `<base>` is a branch name in the form of the queue field `base`
-  (section 20): 1 to 200 characters of `A-Z a-z 0-9 . _ / -`, the first one
-  a letter or a digit, no `..` and no `//`.
-- The holder of `coordinator:<base>` has the coordinator powers: it can set
-  and clear the merge hold with `base` (section 20) and send typed commands
-  (section 4). It cannot release the lease of a different agent. The lease
-  has no hard limit: the heartbeat keeps it, and it expires as each lease
-  when the heartbeat stops. `docs/permissions.md` (section 1a) has the
+- `coordinator:main` is the one coordinator key of a channel. Each other
+  `coordinator:` key is refused (`400`, `bad_request`).
+- The holder of `coordinator:main` (with a token that can hold a lease) has
+  the coordinator powers: it can set and clear the merge hold (section 20)
+  and send typed commands (section 4). It cannot release the lease of a
+  different agent. The lease has no hard limit: the heartbeat keeps it, and
+  it expires as each lease when the heartbeat stops. It does not count
+  against the lease limit of the token (section 13). `docs/permissions.md` (section 1a) has the
   rules (NeoTech/agent-swarm#192).
 - The kind must fit the key (else `400`, `bad_request`).
 - An issue kind is a label for the log, feed and metrics. For example,
@@ -667,7 +667,7 @@ token never becomes valid again.
 | `messages_per_minute` | 60 (`reader`: 0) | 6000 | `429`, `rate_limited`, with the header `Retry-After` in seconds |
 | `body_bytes` | 8192 | 8192 | `413`, `too_large` |
 | `streams` | 4 | 32 | `429`, `rate_limited` |
-| `leases` | `worker` 8, `coordinator` and `admin` 32, others 0 | 256 | `409`, `lease_limit` (section 7) |
+| `leases` | `worker` 8, `coordinator` and `admin` 32, others 0 | 256 | `409`, `lease_limit` (section 7); the lease `coordinator:main` does not count |
 
 The message rate counts stored messages in a window of one minute of broker
 time. A retry with a known `nonce` (section 6) stores nothing and is not
@@ -1029,7 +1029,7 @@ Each command has `kind` (`review` or `merge`) and `op`:
 | `cancel` | `pr`, `head`, `base` (waiting or reserved entry only) | worker |
 | `list` | none | reader |
 | `rules` | optional `review_limit`, `host_limit`, `agent_limit`; `reason` | admin |
-| `hold` | `hold` (boolean), `reason`, optional `base` (default `main`) | holder of `coordinator:<base>`, coordinator or admin |
+| `hold` | `hold` (boolean), `reason` | holder of `coordinator:main`, coordinator or admin |
 | `priority` | `pr`, `head`, `base`, `priority`, `reason` | admin |
 
 The head is a full lowercase 40 digit SHA. A host is an opaque ID of 1 to
@@ -1055,11 +1055,10 @@ Release that entry after its merge; the next take covers one new entry.
 
 Priority is `normal` or `fix-hold`. New entries use `normal`. Only an admin
 can change priority, with a stored reason. The holder of the lease
-`coordinator:<base>` (section 7), a `coordinator` token or an admin can set
+`coordinator:main` (section 7), a `coordinator` token or an admin can set
 a manual hold while main is red or a required post-merge run is pending.
-The hold holds the merges of each base. The field `base` only names the
-lease that gives the right. A worker without that lease gets HTTP 403
-`forbidden`. The hold stays when its setter loses the lease: the next holder
+The hold holds the merges of each base. A worker without that lease gets
+HTTP 403 `forbidden`. A hold or a clear needs a reason that is not empty. The hold stays when its setter loses the lease: the next holder
 or an admin clears it. The answer is the hold, `{"hold": false}` after a
 clear. Each change has the audit line `merge_hold`.
 During a hold, only an admin override of `fix-hold` permits a merge.

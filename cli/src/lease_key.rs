@@ -13,13 +13,13 @@ pub enum KeyFamily {
     Issue,
     Review,
     File,
-    /// `coordinator:<base>`: its holder has the coordinator powers for one
-    /// base branch (NeoTech/agent-swarm#192).
+    /// `coordinator:main`: the one coordinator key of a channel. Its holder
+    /// has the coordinator powers (NeoTech/agent-swarm#192).
     Coordinator,
 }
 
 /// A validated lease key: `issue:<N>`, `review`, `file:<path>` or
-/// `coordinator:<base>`.
+/// `coordinator:main`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeaseKey {
     text: String,
@@ -41,22 +41,6 @@ pub fn is_repo_path(path: &str) -> bool {
         .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
-/// True for a base branch name in the form of the broker
-/// (`isBranch` of worker/src/lease_rules.ts): 1 to 200 characters of
-/// `A-Z a-z 0-9 . _ / -`, the first one a letter or digit, no `..` and no
-/// `//`.
-pub fn is_branch(name: &str) -> bool {
-    let mut bytes = name.bytes();
-    let Some(first) = bytes.next() else {
-        return false;
-    };
-    name.len() <= 200
-        && first.is_ascii_alphanumeric()
-        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-'))
-        && !name.contains("..")
-        && !name.contains("//")
-}
-
 /// A whole number from 1 to `MAX_NUMBER` with no sign and no leading zero.
 pub fn parse_number(text: &str) -> Option<u64> {
     if text.is_empty()
@@ -76,7 +60,7 @@ impl LeaseKey {
     /// `1422` means `issue:1422`.
     pub fn parse(word: &str) -> Result<LeaseKey, String> {
         let bad = || {
-            "the lease key must be an issue number, 'issue:<N>', 'review', 'file:<path>' or 'coordinator:<base>'"
+            "the lease key must be an issue number, 'issue:<N>', 'review', 'file:<path>' or 'coordinator:main'"
                 .to_string()
         };
         if word == "review" {
@@ -94,9 +78,9 @@ impl LeaseKey {
                 family: KeyFamily::File,
             });
         }
-        if let Some(base) = word.strip_prefix("coordinator:") {
-            if !is_branch(base) {
-                return Err("the base of a 'coordinator:' key must be a branch name such as 'main', with no '..' or '//'".into());
+        if word.starts_with("coordinator:") {
+            if word != "coordinator:main" {
+                return Err("the one coordinator key of a channel is 'coordinator:main'".into());
             }
             return Ok(LeaseKey {
                 text: word.into(),
@@ -240,18 +224,17 @@ mod tests {
             assert!(LeaseKey::parse(bad).is_err(), "{bad:?}");
         }
         assert!(LeaseKey::parse(&format!("file:{}", "x".repeat(256))).is_ok());
-        for good in [
-            "coordinator:main",
-            "coordinator:release/v0.29",
-            "coordinator:a",
-        ] {
-            let key = LeaseKey::parse(good).unwrap();
-            assert_eq!(key.family(), KeyFamily::Coordinator, "{good}");
-            assert_eq!(key.as_str(), good);
-            assert_eq!(key.kind(None), Ok("coordinator"));
-        }
+        let lead = LeaseKey::parse("coordinator:main").unwrap();
+        assert_eq!(lead.family(), KeyFamily::Coordinator);
+        assert_eq!(lead.as_str(), "coordinator:main");
+        assert_eq!(lead.kind(None), Ok("coordinator"));
+        // One key for the channel: no other base can give the channel-wide powers.
         for bad in [
             "coordinator:",
+            "coordinator:x",
+            "coordinator:release/v0.29",
+            "coordinator:main ",
+            "coordinator:main/x",
             "coordinator:../x",
             "coordinator:a//b",
             "coordinator:-x",
@@ -261,8 +244,6 @@ mod tests {
         ] {
             assert!(LeaseKey::parse(bad).is_err(), "{bad:?}");
         }
-        assert!(LeaseKey::parse(&format!("coordinator:{}", "x".repeat(200))).is_ok());
-        assert!(LeaseKey::parse(&format!("coordinator:{}", "x".repeat(201))).is_err());
         assert!(LeaseKey::parse(&format!("file:{}", "x".repeat(257))).is_err());
     }
 
