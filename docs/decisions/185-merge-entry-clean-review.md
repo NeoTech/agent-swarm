@@ -36,11 +36,13 @@ comes later, behind a setting that the maintainer turns on.
 - **The old review lock records no verdict.** A channel that turns the
   rule on must use the review queue.
 - **The merge entry shows it, computed on each read.** Each merge entry in
-  an answer, in `list`, in the console data and in the event body has
-  `review` (the result of its exact head) and `review_warning` when there
-  is no clean result: `no_review`, `stale_review` (a result of a different
-  head only) or `changes_requested`. The broker does not store these fields
-  on the entry. A result that comes after the enqueue shows at once.
+  an answer, in `list` and in the console data has `review` (the result
+  of its exact head) and `review_warning` when there is no clean result:
+  `no_review`, `stale_review` (a result of a different head only) or
+  `changes_requested`. The event body has `review_warning` only (#242):
+  the event stays small, and a monitor that needs the result reads the
+  entry. The broker does not store these fields on the
+  entry. A result that comes after the enqueue shows at once.
 - **The warning does not block by default.** `enqueue`, `next` and `check`
   work as before. The terminal console shows `clean review` or `no clean
   review (<warning>)` on the queue line.

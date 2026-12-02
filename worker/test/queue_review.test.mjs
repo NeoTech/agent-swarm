@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MessageLog } from "../dist/log.js";
+import { exportWorkflow, workflowIsEmpty } from "../dist/backup_workflow.js";
 import { WorkflowDesk } from "../dist/workflow_desk.js";
 import { parseWorkflow } from "../dist/workflow_rules.js";
 import { MAX_REVIEWS } from "../dist/review_record.js";
@@ -197,4 +198,29 @@ test("a stored queue state of an older broker, with no review results and no rul
   f.store.sql.exec("UPDATE workflow_state SET body = ? WHERE id = 1", JSON.stringify(state));
   assert.equal(f.list()[0].review_warning, "no_review");
   assert.equal(f.desk.snapshot().entries[0].review_warning, "no_review", "the console data has the warning too");
+});
+
+test("a merge event body has review_warning and never the review record (docs and code agree, #242)", () => {
+  const f = fixture();
+  f.review(7, "clean");
+  const clean = JSON.parse(f.merge(7).messages.find((m) => m.event === "queue_enqueued").body);
+  assert.equal("review" in clean, false, "the event body carries no review record");
+  assert.equal("review_warning" in clean, false, "a clean head has no warning");
+  const warned = JSON.parse(f.merge(8).messages.find((m) => m.event === "queue_enqueued").body);
+  assert.equal(warned.review_warning, "no_review");
+  assert.equal("review" in warned, false);
+});
+
+test("a queue with only review results, or only the clean-review rule, is not empty for a restore (#242)", () => {
+  const f = fixture();
+  assert.equal(workflowIsEmpty(f.store), true);
+  f.review(7, "clean");
+  assert.equal(good(f.run({ op: "list", kind: "merge" })).entries.length, 0, "no queued merge entry is left");
+  assert.equal(exportWorkflow(f.store).reviews.length, 1);
+  assert.equal(workflowIsEmpty(f.store), false, "a review result is queue state");
+  const g = fixture();
+  good(g.rule(true));
+  assert.equal(workflowIsEmpty(g.store), false, "the rule is queue state");
+  good(g.rule(false));
+  assert.equal(workflowIsEmpty(g.store), true, "the rule off is the default again");
 });
