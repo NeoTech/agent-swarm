@@ -11,6 +11,7 @@ import { RETENTION_MS, errorResponse } from "./protocol.js";
 import { record } from "./github_login.js";
 import { socketState } from "./commands.js";
 import { liveState, liveStreams } from "./live_state.js";
+import { AgentStatus } from "./agent_status.js";
 import { type ChurnRules, LeaseCycles, churnRules, churning } from "./lease_churn.js";
 const isGroupName = (value: string): boolean => /^[a-z][a-z0-9-]{0,31}$/.test(value);
 /** The activity event of a lease route; a heartbeat updates Last seen only (docs/console.md). */
@@ -22,12 +23,14 @@ export class ConsoleDesk {
   readonly preflight: PreflightDesk;
   private readonly aliases: Aliases;
   private profiles?: Profiles;
+  private readonly statuses: AgentStatus;
   constructor(
     private readonly storage: LogStorage,
     private readonly log: MessageLog,
   ) {
     this.aliases = new Aliases(storage);
     this.versions = new ClientVersions(storage);
+    this.statuses = new AgentStatus(storage);
     this.preflight = new PreflightDesk(storage);
     storage.sql.exec("CREATE INDEX IF NOT EXISTS messages_recipient ON messages (recipient, seq)");
     storage.sql.exec(
@@ -45,6 +48,7 @@ export class ConsoleDesk {
   }
 
   purge(now: number): void {
+    this.statuses.purge(now);
     this.storage.sql.exec("DELETE FROM console_agents WHERE seen < ?", now - RETENTION_MS);
     this.storage.sql.exec("DELETE FROM console_activity WHERE ts < ?", now - RETENTION_MS);
     this.preflight.purge(now);
@@ -104,6 +108,12 @@ export class ConsoleDesk {
         );
       }
     });
+  }
+
+  /** The status route (#268): the caller changes its own status. It updates Last seen and adds no activity event. */
+  status(caller: Caller, value: unknown, now: number): Response {
+    this.seen(caller.agent, caller.role, now);
+    return this.statuses.serve(caller.agent, value, now);
   }
 
   /** The newest activity event of each agent (#238); a disconnect is not activity. */
@@ -239,7 +249,8 @@ export class ConsoleDesk {
     this.purge(now);
     // Issue #238: every agent list uses one live-state rule; a dead stream does not count.
     const alive = liveStreams(sockets, now),
-      activity = this.activityTimes();
+      activity = this.activityTimes(),
+      statuses = this.statuses.views(now);
     const agents = sql
       .exec(
         "SELECT agent, role, seen FROM console_agents UNION SELECT agent, role, MAX(issued_ms) AS seen FROM tokens WHERE expires_ms > ? AND revoked_ms IS NULL AND role != 'console' AND agent NOT IN (SELECT agent FROM console_agents) GROUP BY agent ORDER BY seen DESC LIMIT 512",
@@ -290,6 +301,8 @@ export class ConsoleDesk {
           token_state: tokenState,
           last_seen: new Date(Number(row["seen"])).toISOString(),
           live_state: liveState(alive.get(agent) ?? 0, activity.get(agent) ?? null, now),
+          // Issue #268: the loop status and the last session result; null for an agent that never set one.
+          status: statuses.get(agent) ?? null,
           streams: alive.get(agent) ?? 0,
           connected: alive.has(agent),
           unread: Math.min(unread, 100),

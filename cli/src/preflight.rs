@@ -349,13 +349,36 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
         outcome = combine(&[outcome, check.outcome]);
     }
     if let Some(settings) = broker {
-        let answer =
-            credentials::load_channel(&settings.home, &settings.channel).and_then(|token| {
-                http::Client::new(&settings.endpoint, &settings.channel, &token)
-                    .post_json("preflight", &outcome.report())
-            });
-        outcome = broker_outcome(answer, &outcome)?;
+        outcome = report_to_broker(&settings, &outcome)?;
     }
     println!("{}", outcome.line());
     Ok(outcome.exit_code())
+}
+
+/// The reason of a WAIT, `None` for a READY.
+pub fn wait_reason(outcome: &Outcome) -> Option<&str> {
+    match outcome {
+        Outcome::Wait { reason, .. } => Some(reason),
+        Outcome::Ready(_) => None,
+    }
+}
+
+/// Send the result to the broker and read the final result. Issue #268: when the broker accepted the report,
+/// the final result also sets the agent status (`waiting` on a WAIT; a READY clears only `waiting`). A failed
+/// status change is one diagnostic line: the result and the exit code stay.
+fn report_to_broker(settings: &settings::Settings, local: &Outcome) -> Result<Outcome, CoorError> {
+    let token = match credentials::load_channel(&settings.home, &settings.channel) {
+        Ok(token) => token,
+        Err(err) => return broker_outcome(Err(err), local),
+    };
+    let client = http::Client::new(&settings.endpoint, &settings.channel, &token);
+    let answer = client.post_json("preflight", &local.report());
+    let accepted = answer.is_ok();
+    let outcome = broker_outcome(answer, local)?;
+    if accepted {
+        if let Some(line) = crate::status::report_preflight(&client, wait_reason(&outcome)) {
+            eprintln!("preflight: {line}");
+        }
+    }
+    Ok(outcome)
 }

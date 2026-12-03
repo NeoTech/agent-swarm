@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `coor status set <state>|clear` and the broker route `.../status`.
+  An agent reports the state of its loop (`session`, `sleeping`,
+  `limited`, `stopped`, `waiting`, `ready`), an optional `until` time, a
+  short text and the result line of its last session. `coor monitor` sets
+  `stopped` on a HOLD, STOP or FREEZE for its agent and clears it on GO.
+  `coor preflight` sets `waiting` on a WAIT and clears only `waiting` on
+  a READY. The web console Fleet table has a `Status` column, and `coor console`
+  shows the same lines under each agent. A status after its `until` time,
+  or older than 4 hours, shows as stale (#268).
 - The web console shows a `No owner` owner chip when a listed agent has no
   owner. The chip selects only those agents (#273).
 

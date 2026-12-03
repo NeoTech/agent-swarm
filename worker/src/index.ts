@@ -1,6 +1,7 @@
 // coor broker Worker entry: validates each request at the edge, then routes /v1/channels/<owner>/<repo>/... to one Durable Object for each channel; Cloudflare Workers and Durable Objects docs, NeoTech/agent-swarm#11 (Research 2/7).
 
 import { profileRoute } from "./profile_routes.js";
+import { statusRoute } from "./status_routes.js";
 import { auditQueryText, parseAuditQuery } from "./audit.js";
 import { userAgentVersion } from "./client_versions.js";
 import { aliasRoute } from "./alias_routes.js";
@@ -208,6 +209,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     return errorResponse(403, "forbidden", "read-only web console cannot send");
   if ((resource === "profiles" || resource === "profile") && parts.length === 3)
     return profileRoute(request, stub, credential, env, resource === "profile");
+  if (resource === "status" && parts.length === 3) return statusRoute(request, url, stub, credential, env);
   if ((resource === "console" || resource === "inbox") && parts.length === 3)
     return consoleRoute(request, url, stub, credential, resource, env, ctx);
   if ((resource === "backup" || resource === "recovery") && parts.length === 4)

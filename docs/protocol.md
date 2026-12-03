@@ -1827,3 +1827,79 @@ The report is the agent status, not a message: it adds no message to the
 log. It moves the agent's Last seen; it is not an activity event (section
 21). The console snapshot has `preflight` (the stored result, or `null`)
 for each agent. The broker keeps a result for 14 days.
+The CLI also sets the agent status (section 26) from the result.
+
+## 26. Agent status
+
+Issue #268 implements this section. The decision is in
+[decision record for #268](decisions/268-agent-status.md).
+
+An agent reports the state of its loop and the result line of its last
+session. The broker keeps one status for each agent. The holder is always
+the agent of the token: the body has no agent field. Each role that can
+change its own profile can set its status (`reader` and higher). The roles
+`console`, `channel-admin`, `bridge` and `ci-reporter` get `403`.
+
+**Set.** `POST .../status` with
+`{"state": "<state>", "until": "<time>", "text": "<text>", "last_result": "<line>"}`.
+Only `state` is necessary.
+
+| Field         | Rule                                                                                                   |
+|---------------|--------------------------------------------------------------------------------------------------------|
+| `state`       | `session`, `sleeping`, `limited`, `stopped`, `waiting` or `ready`.                                     |
+| `until`       | An RFC 3339 time with a time zone, at most 30 days after the broker time. A past time is accepted.     |
+| `text`        | One line of 1 to 200 characters, no control character, no token.                                       |
+| `last_result` | The same rule as `text`. An absent field keeps the stored result.                                      |
+
+A new status replaces the old one: `until` and `text` are cleared when the
+body does not have them. The answer is `200` with `{"status": {...}}`.
+
+**Clear.** `DELETE .../status` clears `state`, `until` and `text`, and keeps
+`last_result`. `DELETE .../status?only=<state>` clears only when the stored
+state is `<state>`. The answer is `200` with
+`{"cleared": true|false, "status": {...}|null}`.
+
+**Console field.** Each agent of the console snapshot (section 21) has
+`status`: `null` for an agent that never set one, or
+
+```json
+{"state": "stopped", "since": "2026-12-03T00:15:00.000Z", "until": null,
+ "text": "HOLD from coordinator", "last_result": "RESULT: DONE draft PR #5333",
+ "stale": false}
+```
+
+`since` is the broker time of the last change. `state` is `null` after a
+clear. With `until`, `stale` is `true` when the broker time is after
+`until`. Without `until`, it is `true` more than 4 hours after `since`. Thus
+a usage limit of 5 hours with its `until` time is not stale. Only the broker
+clock decides it.
+
+**Errors.** A bad body, a bad field or a bad query gets `400 bad_request`.
+A body larger than 2048 bytes gets `413`. A status with the admin secret or
+a web console password gets `400`. Another method gets `405`.
+
+**The listener.** `coor monitor` changes the status of its own agent when it
+reads a message for that agent from a different sender:
+
+- A direct text message (`to` is the agent id) whose first word is `HOLD`,
+  `STOP` or `FREEZE` (capitals; one of `:` `.` `,` `!` `;` after the word is
+  allowed), or a typed command `hold`, `stop`, `freeze` or `pause`, sets
+  `stopped` with the text `<WORD> from <sender>`.
+- A direct text message whose first word is `GO`, or a typed command `go` or
+  `resume`, clears the state only when it is `stopped`.
+- A typed command can be direct, to `all` or to a group of the agent. With
+  arguments, it counts only when an argument is the agent id of the monitor.
+- A text message to `all` or to a group does not count. Its text can name a
+  different agent (`HOLD worker-3: rebase first`).
+
+The monitor sends the change after it moves its cursor. A failed change is
+one `coor monitor:` line on stderr. It never stops delivery. The monitor
+reports what it read. It does not obey the message.
+
+**Preflight.** `coor preflight` (section 25) sets the status from its final
+result, after the broker answer. A `WAIT` sets `waiting` with the text
+`preflight WAIT: <reason>`. A `READY` sends `DELETE .../status?only=waiting`,
+so it does not clear `stopped`, `limited` or `session`. The CLI sends this
+change only when the broker accepted the preflight report (not with
+`--no-report`). A failed change is one `preflight:` line on stderr. It does
+not change the result or the exit code.

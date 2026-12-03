@@ -2,6 +2,7 @@
 use super::{
     extras, live,
     model::{Mode, Model, ROLES},
+    status,
 };
 use ratatui::{
     layout::{Constraint, Direction, Layout},
@@ -170,6 +171,7 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
             if let Some(line) = super::version_view::line(agent, &model.data["broker"]) {
                 lines.insert(1, line);
             }
+            lines.extend(status::lines(agent, now));
             for lease in held(model, id) {
                 lines.push(model.lease_line(
                     extras::lease_text(lease, now),
