@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.1.5
+
+- `coor join` writes the token id as `agent_id`. It replaces a different
+  `agent_id` without `--force` only when the old id is a short alias of the
+  same GitHub account. Each other difference refuses before any write.
+  `coor doctor` names the id to use (#243, #253).
+- On HTTP 413, `coor monitor` names the cursor file and the recovery: read
+  the backlog with `coor inbox` or on GitHub first (#243, #253).
+- The `coor` skill has the sections "Reach the maintainer", "Setup of a
+  session" and "Admin orders". The admin guide has a session setup
+  checklist (#243, #253).
+- Tests only: the `join_as` test helper follows the new `onboard`
+  signature (#260).
+
+### Security (0.1.5)
+
+- Add `coor admin console allow|deny|list` and the broker route
+  `.../login/console`. A write collaborator on the console allow-list of a
+  channel can open the console. GitHub must still report write access at
+  each sign-in, refresh and permission check. The first sign-in binds the
+  GitHub account id to the entry. Only the admin secret or an `admin`
+  token can change the list. Each change is audited (`console_allow`,
+  `console_deny`) (#121, #259).
+- The allow-list fails closed. A read error of the list refuses access.
+  After `deny`, each session of the login ends at its next request when it
+  has only push permission or when GitHub does not answer (#121, #259).
+
 ## 0.1.4
 
 - Add `coor send --notify`. A message with `notify: true` rings the web
