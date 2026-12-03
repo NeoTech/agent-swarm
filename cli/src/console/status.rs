@@ -37,7 +37,11 @@ fn age(ms: i64) -> String {
 }
 
 /// The status line and the result line of one agent status; empty texts for no status.
-pub(super) fn texts(status: &Value, now: i64, clock: &dyn Fn(i64) -> String) -> (String, String) {
+pub(super) fn texts(
+    status: &Value,
+    now: i64,
+    clock: &dyn Fn(i64, i64) -> String,
+) -> (String, String) {
     let line = match (
         status["state"].as_str().and_then(label),
         millis(&status["since"]),
@@ -48,8 +52,8 @@ pub(super) fn texts(status: &Value, now: i64, clock: &dyn Fn(i64) -> String) -> 
                 _ => String::new(),
             };
             let time = match millis(&status["until"]) {
-                Some(until) => format!(" until {}", clock(until)),
-                None => format!(" since {}", clock(since)),
+                Some(until) => format!(" until {}", clock(until, now)),
+                None => format!(" since {}", clock(since, now)),
             };
             let stale = if status["stale"] == true {
                 "stale: "
@@ -67,11 +71,16 @@ pub(super) fn texts(status: &Value, now: i64, clock: &dyn Fn(i64) -> String) -> 
     (line, result)
 }
 
-/// HH:MM in the time zone of this machine.
-fn local_clock(ms: i64) -> String {
-    Timestamp::from_millisecond(ms)
-        .map(|t| t.to_zoned(TimeZone::system()).strftime("%H:%M").to_string())
-        .unwrap_or_else(|_| "unknown".into())
+/// HH:MM in the time zone of this machine, with the date when the day is not the day of `now`.
+fn local_clock(ms: i64, now: i64) -> String {
+    let zone = |ms: i64| Timestamp::from_millisecond(ms).map(|t| t.to_zoned(TimeZone::system()));
+    match (zone(ms), zone(now)) {
+        (Ok(time), Ok(today)) if time.date() != today.date() => {
+            time.strftime("%b %d %H:%M").to_string()
+        }
+        (Ok(time), _) => time.strftime("%H:%M").to_string(),
+        (Err(_), _) => "unknown".into(),
+    }
 }
 
 /// The Fleet lines of an agent status. An agent with no status (an old client) gets no line.
@@ -109,8 +118,15 @@ mod tests {
     fn shared() -> Value {
         serde_json::from_str(include_str!("../../../schema/agent-status-cases.json")).unwrap()
     }
-    fn utc(ms: i64) -> String {
-        Timestamp::from_millisecond(ms).unwrap().to_string()[11..16].to_owned()
+    /// The test clock of the shared cases: HH:MM in UTC, with MM-DD first on a different day.
+    fn utc(ms: i64, now: i64) -> String {
+        let text = |ms: i64| Timestamp::from_millisecond(ms).unwrap().to_string();
+        let (time, today) = (text(ms), text(now));
+        if time[..10] == today[..10] {
+            time[11..16].to_owned()
+        } else {
+            format!("{} {}", &time[5..10], &time[11..16])
+        }
     }
 
     /// The web console tests the same cases (worker/test/web_console_status.test.mjs): one rule for both.
@@ -119,7 +135,7 @@ mod tests {
         let shared = shared();
         let now = millis(&shared["broker_time"]).unwrap();
         let cases = shared["cases"].as_array().unwrap();
-        assert_eq!(cases.len(), 11);
+        assert_eq!(cases.len(), 12);
         for case in cases {
             let (line, result) = texts(&case["status"], now, &utc);
             assert_eq!(line, case["line"].as_str().unwrap(), "{case}");

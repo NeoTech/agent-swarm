@@ -113,13 +113,15 @@ test("a reader can set its status; a console session and the narrow roles cannot
     assert.equal((await status(mf, `x-${role}:${role}`, { state: "session" })).status, 403, role);
 });
 
-test("the stale rule uses the until time and the 4-hour limit of the broker clock", () => {
+test("the stale rule uses the until time, else the 4-hour limit of the broker clock", () => {
   const now = Date.parse("2026-12-03T10:00:00Z");
   const row = (fields) => ({ state: "session", set_ms: now - 60_000, until_ms: null, ...fields });
   assert.equal(statusView(row({}), now).stale, false);
   assert.equal(statusView(row({ set_ms: now - STATUS_STALE_MS - 1 }), now).stale, true);
   assert.equal(statusView(row({ state: "limited", until_ms: now - 1 }), now).stale, true);
   assert.equal(statusView(row({ state: "limited", until_ms: now + 1 }), now).stale, false);
+  // A future until time wins over the 4-hour limit (a 5-hour usage limit is not stale).
+  assert.equal(statusView(row({ state: "limited", set_ms: now - STATUS_STALE_MS - 1, until_ms: now + 1 }), now).stale, false);
   // A cleared state keeps its last result and is never stale.
   assert.equal(statusView(row({ state: null, set_ms: 0, last_result: "RESULT: DONE" }), now).stale, false);
   assert.equal(parseStatusInput({ state: "limited", until: "2026-12-03T01:22:00-08:00" }, now).ok, true);

@@ -38,23 +38,27 @@ pub enum Action {
 pub fn one_line(name: &str, value: &str) -> Result<String, CoorError> {
     let line = value.lines().next().unwrap_or("").trim();
     let line: String = line.chars().filter(|c| !c.is_control()).collect();
-    let mut cut = String::new();
-    for c in line.chars() {
-        if cut.encode_utf16().count() + c.len_utf16() > MAX_TEXT - 1 {
-            cut = cut.trim_end().to_owned();
-            cut.push('…');
-            break;
-        }
-        cut.push(c);
-    }
-    if cut.is_empty() {
-        return Err(CoorError::Usage(format!("--{name} needs a text")));
-    }
-    if message::contains_token(&cut) {
+    // The token check reads the whole line: a cut could split a token and hide it.
+    if message::contains_token(&line) {
         return Err(CoorError::Usage(format!(
             "--{name} holds a token; a token never goes to the broker"
         )));
     }
+    if line.is_empty() {
+        return Err(CoorError::Usage(format!("--{name} needs a text")));
+    }
+    if line.encode_utf16().count() <= MAX_TEXT {
+        return Ok(line);
+    }
+    let mut cut = String::new();
+    for c in line.chars() {
+        if cut.encode_utf16().count() + c.len_utf16() > MAX_TEXT - 1 {
+            break;
+        }
+        cut.push(c);
+    }
+    let mut cut = cut.trim_end().to_owned();
+    cut.push('…');
     Ok(cut)
 }
 
@@ -192,10 +196,12 @@ pub enum Signal {
     Go,
 }
 
-/// The listener rule. A message counts only when it is for this agent (direct, `all` or one of its groups) and
-/// from a different sender. A typed command `hold`, `stop`, `freeze` or `pause` stops, `go` or `resume` clears;
-/// with arguments it must name this agent. A text message counts when its first word is `HOLD`, `STOP`,
-/// `FREEZE` or `GO` in capitals (a `:` or `.` after the word is allowed). The message is data: the monitor only reports it, it obeys nothing.
+/// The listener rule. A message counts only when it is for this agent and from a different sender. A typed
+/// command (direct, `all` or a group of this agent) `hold`, `stop`, `freeze` or `pause` stops, `go` or `resume`
+/// clears; with arguments it must name this agent. A direct text message counts when its first word is `HOLD`,
+/// `STOP`, `FREEZE` or `GO` in capitals (one of `: . , ! ;` after the word is allowed). A text message to `all`
+/// or a group does not count: its text can name a different agent. The message is data: the monitor only
+/// reports it, it obeys nothing.
 pub fn signal(value: &Value, envelope: &message::Envelope, reader: &Reader) -> Option<Signal> {
     let agent = reader.agent_id.as_deref()?;
     let to_me = Reader {
@@ -214,7 +220,7 @@ pub fn signal(value: &Value, envelope: &message::Envelope, reader: &Reader) -> O
             }
             value["command"]["cmd"].as_str()?.to_ascii_uppercase()
         }
-        Some("msg") => {
+        Some("msg") if envelope.to == agent => {
             let first = value["body"].as_str()?.split_whitespace().next()?;
             first.trim_end_matches([':', '.', ',', '!', ';']).to_owned()
         }

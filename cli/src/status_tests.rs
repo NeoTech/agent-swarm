@@ -90,6 +90,10 @@ fn a_text_is_one_line_cut_at_200_characters_and_never_a_token() {
     assert!(long.ends_with('…'));
     let token = format!("coor1.0123456789abcdef.{}", "a".repeat(43));
     assert!(one_line("last-result", &format!("RESULT: {token}")).is_err());
+    // A token that the cut would split is still refused.
+    assert!(one_line("last-result", &format!("{}{token}", "x".repeat(170))).is_err());
+    // A line of exactly 200 characters is not cut.
+    assert_eq!(one_line("text", &"x".repeat(200)).unwrap(), "x".repeat(200));
 }
 
 fn envelope(value: &Value) -> Envelope {
@@ -138,9 +142,9 @@ fn hold_stop_and_freeze_set_stopped_with_the_sender_and_go_clears() {
         signal_action(&Signal::Go),
         Action::Clear(Some("stopped".into()))
     );
-    // To all and to a group of this agent also count.
-    assert!(signal_of(&message("maintainer", "all", "HOLD")).is_some());
-    assert!(signal_of(&message("maintainer", "group:build", "FREEZE")).is_some());
+    // A typed command to all or to a group of this agent also counts.
+    assert!(signal_of(&command("all", "hold", &[])).is_some());
+    assert!(signal_of(&command("group:build", "freeze", &[])).is_some());
 }
 
 #[test]
@@ -148,6 +152,9 @@ fn other_messages_do_not_change_the_status() {
     for value in [
         message("maintainer", "worker-2", "HOLD"),
         message("maintainer", "group:docs", "HOLD"),
+        // A text HOLD to all or a group can name a different agent: it does not count.
+        message("maintainer", "all", "HOLD worker-3: rebase first"),
+        message("maintainer", "group:build", "FREEZE"),
         message("worker-1", "all", "HOLD"),
         message("maintainer", "worker-1", "hold on, a question"),
         message("maintainer", "worker-1", "Please HOLD"),
@@ -161,7 +168,7 @@ fn other_messages_do_not_change_the_status() {
     let other = message("maintainer", "worker-2", "HOLD");
     assert_eq!(signal(&other, &envelope(&other), &reader(true)), None);
     let anonymous = Reader::default();
-    let mine = message("maintainer", "all", "HOLD");
+    let mine = message("maintainer", "worker-1", "HOLD");
     assert_eq!(signal(&mine, &envelope(&mine), &anonymous), None);
 }
 

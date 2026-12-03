@@ -26,13 +26,16 @@ listener of an agent can run with a `reader` token.
 Dropped: a new action. It would add a new row to each permission table for
 the same rule.
 
-## 268.3 Stale after `until` or 4 hours
+## 268.3 Stale after `until`, else after 4 hours
 
-Chosen: the broker sets `stale` from its own clock: after `until`, or more
-than 4 hours after the last change. The 4 hours are the stale-claim time of
-AGENTS.md.
+Chosen: the broker sets `stale` from its own clock. A status with `until`
+is stale after that time. A status without `until` is stale more than
+4 hours after the last change. The 4 hours are the stale-claim time of
+AGENTS.md. A usage limit of 5 hours with its `until` time is not stale.
 
 Dropped: a stale rule in each console. Two clocks could give two answers.
+Dropped: both rules at once. A long `until` time would show as stale
+before it ends.
 
 ## 268.4 Clear keeps the last result; GO clears only `stopped`
 
@@ -43,13 +46,16 @@ HOLD.
 
 ## 268.5 What the listener reads
 
-Chosen: `coor monitor` reads a message for its agent (direct, `all` or a
-group) from a different sender. The first word `HOLD`, `STOP` or `FREEZE`
-in capitals, or a typed command `hold`, `stop`, `freeze` or `pause`, sets
-`stopped` with `<WORD> from <sender>`. `GO`, or the command `go` or
-`resume`, clears it. A typed command with arguments must name the agent.
+Chosen: `coor monitor` reads a message for its agent from a different
+sender. A direct text message whose first word is `HOLD`, `STOP` or
+`FREEZE` in capitals, or a typed command `hold`, `stop`, `freeze` or
+`pause` (direct, to `all` or to a group of the agent), sets `stopped` with
+`<WORD> from <sender>`. `GO`, or the command `go` or `resume`, clears it. A
+typed command with arguments must name the agent. A text message to `all`
+or to a group does not count: its text can name a different agent, as in
+`HOLD worker-3: rebase first`.
 
-Why: Camcraft sends HOLD and GO as text messages to each agent
+Why: Camcraft sends HOLD and GO as a direct text message to each agent
 (`skill/coor/SKILL.md`). The web console sends `pause <agent>` and
 `resume <agent>` as typed commands.
 
@@ -62,8 +68,10 @@ listener, and a text HOLD is not a typed command.
 
 ## 268.6 Text fields are cut, not refused, by the CLI
 
-Chosen: `coor status` sends the first line of `--text` and `--last-result`,
-cut at 200 characters with `…`. A token in the text is a usage error. The
+Chosen: `coor status` sends the first line of `--text` and `--last-result`.
+A line longer than 200 characters is cut to 199 characters and `…`. A
+token in the full line is a usage error; the CLI checks before the cut, so
+a cut cannot hide part of a token. The
 broker still refuses a field longer than 200 characters.
 
 Why: a loop passes the result line of a session as it is. A long line must

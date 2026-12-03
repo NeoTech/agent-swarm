@@ -1730,24 +1730,28 @@ state is `<state>`. The answer is `200` with
 ```
 
 `since` is the broker time of the last change. `state` is `null` after a
-clear. `stale` is `true` when the broker time is after `until`, or more than
-4 hours after `since`. Only the broker clock decides it.
+clear. With `until`, `stale` is `true` when the broker time is after
+`until`. Without `until`, it is `true` more than 4 hours after `since`. Thus
+a usage limit of 5 hours with its `until` time is not stale. Only the broker
+clock decides it.
 
 **Errors.** A bad body, a bad field or a bad query gets `400 bad_request`.
 A body larger than 2048 bytes gets `413`. A status with the admin secret or
 a web console password gets `400`. Another method gets `405`.
 
 **The listener.** `coor monitor` changes the status of its own agent when it
-reads a message for that agent (direct, `all` or one of its groups) from a
-different sender:
+reads a message for that agent from a different sender:
 
-- A text message whose first word is `HOLD`, `STOP` or `FREEZE` (capitals;
-  a `:` or `.` after the word is allowed), or a typed command `hold`, `stop`,
-  `freeze` or `pause`, sets `stopped` with the text `<WORD> from <sender>`.
-- A text message whose first word is `GO`, or a typed command `go` or
+- A direct text message (`to` is the agent id) whose first word is `HOLD`,
+  `STOP` or `FREEZE` (capitals; one of `:` `.` `,` `!` `;` after the word is
+  allowed), or a typed command `hold`, `stop`, `freeze` or `pause`, sets
+  `stopped` with the text `<WORD> from <sender>`.
+- A direct text message whose first word is `GO`, or a typed command `go` or
   `resume`, clears the state only when it is `stopped`.
-- A typed command with arguments counts only when an argument is the agent
-  id of the monitor.
+- A typed command can be direct, to `all` or to a group of the agent. With
+  arguments, it counts only when an argument is the agent id of the monitor.
+- A text message to `all` or to a group does not count. Its text can name a
+  different agent (`HOLD worker-3: rebase first`).
 
 The monitor sends the change after it moves its cursor. A failed change is
 one `coor monitor:` line on stderr. It never stops delivery. The monitor

@@ -7,7 +7,7 @@ import { isReason } from "./token_rules.js";
 export const STATUS_STATES = ["session", "sleeping", "limited", "stopped", "waiting", "ready"] as const;
 export type StatusState = (typeof STATUS_STATES)[number];
 
-/** A status older than this, or older than its `until` time, is stale (the 4-hour claim rule of AGENTS.md). */
+/** A status without an `until` time is stale after this; one with `until` is stale after that time (the 4-hour claim rule of AGENTS.md). */
 export const STATUS_STALE_MS = 4 * 60 * 60 * 1000;
 /** The latest `until` time that the broker accepts: 30 days after the broker clock. */
 export const MAX_UNTIL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -129,6 +129,7 @@ export function statusView(row: Record<string, unknown>, now: number): StatusVie
     until: until === null ? null : new Date(until).toISOString(),
     text: text(row["text"]),
     last_result: text(row["last_result"]),
-    stale: state !== null && ((until !== null && now > until) || now - set > STATUS_STALE_MS),
+    // A status with an until time is stale after it; a status without one is stale after the 4-hour limit.
+    stale: state !== null && (until !== null ? now > until : now - set > STATUS_STALE_MS),
   };
 }

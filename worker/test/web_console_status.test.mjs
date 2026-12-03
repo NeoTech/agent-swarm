@@ -10,13 +10,18 @@ const descendants = (node, tag) => all(node).filter((child) => child.tagName ===
 import { webConsoleStatus } from "../dist/web_console_status.js";
 
 const shared = JSON.parse(await readFile(new URL("../../schema/agent-status-cases.json", import.meta.url), "utf8"));
-const utcClock = (ms) => new Date(ms).toISOString().slice(11, 16);
+// The test clock of the shared cases: HH:MM in UTC, with MM-DD first on a different day.
+const utcClock = (ms, now) => {
+  const time = new Date(ms).toISOString(),
+    today = new Date(now).toISOString();
+  return time.slice(0, 10) === today.slice(0, 10) ? time.slice(11, 16) : `${time.slice(5, 10)} ${time.slice(11, 16)}`;
+};
 
 test("each shared status case gives the same line and result as the TUI", () => {
   const context = {};
   runInNewContext(`${webConsoleStatus}\nthis.statusTexts = statusTexts;`, context);
   const now = Date.parse(shared.broker_time);
-  assert.equal(shared.cases.length, 11);
+  assert.equal(shared.cases.length, 12);
   for (const item of shared.cases)
     assert.deepEqual(
       { ...context.statusTexts(item.status, now, utcClock) },
@@ -42,7 +47,7 @@ const snapshot = async () => ({
         role: "worker",
         last_seen: shared.broker_time,
         live_state: "live",
-        status: shared.cases[9].status,
+        status: shared.cases[10].status,
       },
       // An old client: the broker sends status null. An older broker sends no field.
       { agent_id: "old-null", role: "worker", last_seen: shared.broker_time, live_state: "live", status: null },
@@ -74,7 +79,7 @@ test("the Fleet table has a Status column with the state, its age and the last r
     assert.equal(stopped.title, `${state.textContent}\n${result.textContent}`);
     assert.match(statusCell(ui, "agent-0").textContent, /^in session since \d\d:\d\d \(11 min\)$/);
     assert.match(statusCell(ui, "agent-1").textContent, /^sleeping: idle x5 until \d\d:\d\d \(3 min\)/);
-    assert.match(statusCell(ui, "agent-2").textContent, /^usage limit until \d\d:\d\d \(1 h 33 min\)$/);
+    assert.match(statusCell(ui, "agent-2").textContent, /^usage limit until \D*\d\d\D+\d\d:\d\d \(1 h 33 min\)$/);
   }
 });
 

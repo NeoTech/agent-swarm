@@ -162,8 +162,8 @@ the agent has a live stream.
 
 The Fleet list of both consoles shows the loop status of each agent and
 the result line of its last session. An agent sets it with `coor status`
-(`docs/protocol.md`, section 25). `coor monitor` sets `stopped` on a HOLD,
-STOP or FREEZE and clears it on GO.
+(`docs/protocol.md`, section 25). `coor monitor` sets `stopped` on a direct
+HOLD, STOP or FREEZE and clears it on GO.
 
 | State      | Example text                                                 |
 |------------|--------------------------------------------------------------|
@@ -174,12 +174,13 @@ STOP or FREEZE and clears it on GO.
 | `waiting`  | `waiting: preflight WAIT: no build slot since 09:30 (3 min)` |
 | `ready`    | `ready since 09:32 (1 min)`                                  |
 
-- The time after `until` or `since` is in the time zone of the viewer. The
+- The time after `until` or `since` is in the time zone of the viewer. A
+  time on a different day also shows the date (`until Dec 04 01:22`). The
   value in brackets is the age of the status.
 - A second line shows `last: <result line>`. Both consoles show it as
   text. The web console puts the full text in the tooltip of the cell.
-- A stale status (after its `until` time, or older than 4 hours) starts
-  with `stale:`. The broker decides it.
+- A stale status starts with `stale:`: after its `until` time, or, without
+  `until`, older than 4 hours. The broker decides it.
 - An agent that never set a status, or an older broker, shows no status.
 - The web console has the column `Status` after `Last seen`. The TUI shows
   the lines under the agent, above its leases.

@@ -24,14 +24,19 @@ function statusTexts(status, now, clock) {
   let line = '';
   if (Object.prototype.hasOwnProperty.call(STATUS_LABELS, status.state) && Number.isFinite(since)) {
     const note = typeof status.text === 'string' && status.text ? ': ' + status.text : '';
-    const time = Number.isFinite(until) ? ' until ' + clock(until) : ' since ' + clock(since);
+    const time = Number.isFinite(until) ? ' until ' + clock(until, now) : ' since ' + clock(since, now);
     line = (status.stale === true ? 'stale: ' : '') + STATUS_LABELS[status.state] + note + time + ' (' + statusAge(now - since) + ')';
   }
   const result = typeof status.last_result === 'string' && status.last_result ? 'last: ' + status.last_result : '';
   return {line, result};
 }
 // The time zone of the viewer.
-const statusClock = ms => new Date(ms).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+// A time on a different local day than the broker time also shows the date.
+function statusClock(ms, now) {
+  const date = new Date(ms), options = {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'};
+  if (date.toDateString() !== new Date(now).toDateString()) Object.assign(options, {month: 'short', day: '2-digit'});
+  return date.toLocaleString([], options);
+}
 function statusKey(agent) {
   const {line, result} = statusTexts(agent.status, brokerTime ?? 0, statusClock);
   return line + '\n' + result;
