@@ -44,6 +44,7 @@ const PROBES = {
   presence: ["GET", "presence"],
   profiles: ["GET", "profiles"],
   recovery: ["GET", "backup/export"],
+  "remote-update": ["POST", "messages"],
   workflow: ["POST", "queue"],
 };
 

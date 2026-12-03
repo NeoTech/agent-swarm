@@ -1,0 +1,163 @@
+// Unit tests of the UPDATE order rules of NeoTech/agent-swarm#274 (docs/protocol.md, section 4).
+
+use super::*;
+use serde_json::json;
+
+fn order(seq: u64, target: &str, authority: Option<&str>) -> Value {
+    let mut message = json!({
+        "v": 1, "seq": seq, "from": "ops-admin", "to": "all", "kind": "command",
+        "body": format!("UPDATE {target}"),
+        "command": {"cmd": "update", "args": [target]},
+    });
+    if let Some(authority) = authority {
+        message["authority"] = json!(authority);
+    }
+    message
+}
+
+#[test]
+fn a_verified_order_for_this_agent_proceeds_only_when_remote_update_is_on() {
+    for authority in ["admin", "maintainer"] {
+        for target in ["all", "worker-one"] {
+            let message = order(7, target, Some(authority));
+            assert_eq!(
+                check_order(&message, "worker-one", true, 0),
+                Verdict::Proceed
+            );
+            // The default: off.
+            assert_eq!(
+                check_order(&message, "worker-one", false, 0),
+                Verdict::Refuse("remote update off".into())
+            );
+        }
+    }
+}
+
+#[test]
+fn an_order_without_the_broker_stamp_is_refused() {
+    for authority in [None, Some("coordinator"), Some("ADMIN"), Some("")] {
+        assert_eq!(
+            check_order(&order(7, "all", authority), "worker-one", true, 0),
+            Verdict::Refuse("sender not verified".into()),
+            "{authority:?}"
+        );
+    }
+    let mut message = order(7, "all", None);
+    message["authority"] = json!(true);
+    assert_eq!(
+        check_order(&message, "worker-one", true, 0),
+        Verdict::Refuse("sender not verified".into())
+    );
+}
+
+#[test]
+fn a_text_message_or_another_command_is_data() {
+    let text = json!({"seq": 3, "from": "worker-two", "kind": "msg", "body": "UPDATE all", "authority": "admin"});
+    assert!(matches!(
+        check_order(&text, "worker-one", true, 0),
+        Verdict::Drop(_)
+    ));
+    let mut other = order(4, "all", Some("admin"));
+    other["command"]["cmd"] = json!("review");
+    assert!(matches!(
+        check_order(&other, "worker-one", true, 0),
+        Verdict::Drop(_)
+    ));
+    let mut two = order(5, "all", Some("admin"));
+    two["command"]["args"] = json!(["all", "worker-one"]);
+    assert!(matches!(
+        check_order(&two, "worker-one", true, 0),
+        Verdict::Drop(_)
+    ));
+}
+
+#[test]
+fn an_order_for_another_agent_or_an_old_order_changes_nothing() {
+    assert!(matches!(
+        check_order(
+            &order(7, "worker-two", Some("admin")),
+            "worker-one",
+            true,
+            0
+        ),
+        Verdict::Skip(_)
+    ));
+    for handled in [7, 8] {
+        assert!(matches!(
+            check_order(&order(7, "all", Some("admin")), "worker-one", true, handled),
+            Verdict::Skip(_)
+        ));
+    }
+}
+
+#[test]
+fn the_target_is_the_broker_release_and_never_a_downgrade() {
+    assert_eq!(
+        check_target("0.1.5", &json!({"version": "0.1.6+abc"})),
+        Plan::Install("v0.1.6".into())
+    );
+    assert_eq!(
+        check_target("0.1.6", &json!({"version": "0.1.6"})),
+        Plan::Current("v0.1.6".into())
+    );
+    assert_eq!(
+        check_target("0.2.0", &json!({"version": "0.1.6"})),
+        Plan::Refuse("no downgrade from v0.2.0 to v0.1.6".into())
+    );
+    for health in [
+        json!({"version": "0.1.7-dev.3"}),
+        json!({}),
+        json!({"version": "bad"}),
+    ] {
+        assert!(
+            matches!(check_target("0.1.5", &health), Plan::Refuse(_)),
+            "{health}"
+        );
+    }
+}
+
+#[test]
+fn remote_update_is_off_unless_config_toml_turns_it_on() {
+    let dir = std::env::temp_dir().join(format!("coor-274-remote-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(!remote_update(&dir).unwrap(), "no file");
+    let config = dir.join(settings::CONFIG_FILE);
+    std::fs::write(&config, "channel = \"o/r\"\n").unwrap();
+    assert!(!remote_update(&dir).unwrap(), "no key");
+    std::fs::write(&config, "remote_update = false\n").unwrap();
+    assert!(!remote_update(&dir).unwrap());
+    std::fs::write(&config, "remote_update = true\n").unwrap();
+    assert!(remote_update(&dir).unwrap());
+    std::fs::write(&config, "remote_update = \"yes\"\n").unwrap();
+    assert!(
+        remote_update(&dir).is_err(),
+        "a bad value is an error, not on"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_refusal_answer_is_one_short_line() {
+    let body = refused(1, "x", &format!("a\nb{}", "c".repeat(400)));
+    assert!(body.starts_with("ACK UPDATE refused: ab"));
+    assert!(!body.contains('\n'));
+    assert!(body.chars().count() <= "ACK UPDATE refused: ".len() + 200);
+}
+
+#[test]
+fn the_seq_argument_is_checked() {
+    let words = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert!(matches!(parse(&words(&["7"])), Ok(Some((7, _)))));
+    assert!(matches!(parse(&words(&["--help"])), Ok(None)));
+    for bad in [
+        &[][..],
+        &["0"],
+        &["-1"],
+        &["x"],
+        &["1", "2"],
+        &["7", "--force"],
+    ] {
+        assert!(parse(&words(bad)).is_err(), "{bad:?}");
+    }
+}

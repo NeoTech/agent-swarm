@@ -1,6 +1,6 @@
 // Command templates and reply threads from docs/protocol.md; WHATWG DOM APIs render all input as text.
 export const webConsoleCommands = String.raw`
-const commandTemplates = ['review #<N>', 'pause <agent>', 'resume <agent>', 'status'];
+const commandTemplates = ['review #<N>', 'pause <agent>', 'resume <agent>', 'status', 'update all'];
 function composerCommand(body) {
   const parts = body.trim().split(/\s+/), cmd = parts.shift();
   if (cmd === 'status' && parts.length === 0) return {cmd, args: []};
@@ -8,6 +8,9 @@ function composerCommand(body) {
     return {cmd, args: [parts[0].replace(/^#/, '')]};
   if (['pause', 'resume'].includes(cmd) && parts.length === 1 && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(parts[0]))
     return {cmd, args: parts};
+  // The update order (#274): the broker accepts it only from the full console login or an admin token.
+  if (['update', 'UPDATE'].includes(cmd) && parts.length === 1 && /^(all|[a-z0-9][a-z0-9._-]{0,63})$/.test(parts[0]))
+    return {cmd: 'update', args: parts};
   return null;
 }
 function expandedMessages(parent) {

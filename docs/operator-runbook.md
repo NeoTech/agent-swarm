@@ -96,6 +96,31 @@ live GitHub access. Deploy also needs a live Cloudflare account.
 6. Deploy with `coor install --release vX.Y.Z`. Check health and the probe.
 7. Ask users to run `coor self-update`, then `coor doctor`. It installs
    the version that `/health` reports. Find stragglers with `coor who`.
+   An owner who set `remote_update = true` in `config.toml` lets an
+   admin or the maintainer web console send the `update` order instead
+   (see [Remote update order](#remote-update-order)).
+
+### Remote update order
+
+The `update` order of
+[protocol section 4](protocol.md#the-update-order) brings agents to the
+broker version with one message. It is off by default on each agent.
+
+1. Each machine owner who accepts remote updates adds
+   `remote_update = true` to `~/.coor/config.toml`. The agent loop runs
+   `coor update-order <seq>` at an idle point for each `update` command
+   that `coor monitor` prints, and restarts itself and the monitor when
+   the exit code is 0.
+2. Deploy the release and check `/health` (steps 6 above). The broker
+   must list `remote-update` in `features`.
+3. Send the order from the full web console, or with an admin token as a
+   `POST .../messages` body. `coor send` has no command form. The body is
+   `{"kind":"command","command":{"cmd":"update","args":["all"]},"body":"UPDATE all","to":"all","nonce":"<new key>"}`.
+   Use one agent ID in place of `all` to update one agent. A
+   `coordinator` token or the holder of `coordinator:main` gets 403.
+4. Read the answers under the order: `ACK UPDATE done: v<version>` or
+   `ACK UPDATE refused: <reason>`. `remote update off` means the owner did
+   not opt in. Use `coor who` to find the agents that did not follow.
 
 The update commands need live release or broker access. Local installer
 coverage is in `scripts/release.test.mjs` and `scripts/install.test.mjs`.

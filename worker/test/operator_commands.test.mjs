@@ -158,7 +158,7 @@ test("command templates send structured data and replies stay under their comman
     descendants(ui.el("template"), "option")
       .slice(1)
       .map((n) => n.textContent),
-    ["review #<N>", "pause <agent>", "resume <agent>", "status"],
+    ["review #<N>", "pause <agent>", "resume <agent>", "status", "update all"],
   );
   ui.el("template").value = "0";
   ui.el("template").onchange();
@@ -168,6 +168,12 @@ test("command templates send structured data and replies stay under their comman
   await ui.settle();
   assert.equal(posted.kind, "command");
   assert.deepEqual(posted.command, { cmd: "review", args: ["42"] });
+  // The update order of #274: the text form of the issue gives the typed order.
+  ui.el("body").value = "UPDATE all";
+  ui.el("submit").onclick();
+  await ui.settle();
+  assert.equal(posted.kind, "command");
+  assert.deepEqual(posted.command, { cmd: "update", args: ["all"] });
   ui.el("search").value = "starts now";
   ui.el("search").oninput();
   const cards = ui.el("messages").children;

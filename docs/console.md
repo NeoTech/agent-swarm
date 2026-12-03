@@ -572,9 +572,11 @@ private backups do not include them. Recreate profiles after a restore.
 
 A full web console user can select Command beside Message in the send
 panel. Select a template and replace its placeholders. The templates are
-`review #42`, `pause worker-one`, `resume worker-one` and `status`.
-Pause permits running work to finish before the agent stops taking new
-work. Resume permits new work. Status asks for a one-line answer.
+`review #42`, `pause worker-one`, `resume worker-one`, `status` and
+`update all`. Pause permits running work to finish before the agent stops
+taking new work. Resume permits new work. Status asks for a one-line answer.
+Update asks agents to install the broker version; each agent does it only
+when its owner turned it on (see [the update order](protocol.md#the-update-order)).
 The broker does not run commands. Each team defines its fleet behavior.
 See [operator commands](protocol.md#operator-commands-and-answers).
 

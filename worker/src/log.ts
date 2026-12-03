@@ -35,6 +35,8 @@ export interface AppendInput {
   notify?: true;
   kind?: MessageKind;
   command?: Envelope["command"];
+  /** The verified sender role of an update order (#274). Only the broker writes it. */
+  authority?: Envelope["authority"];
   reply_to?: number;
   /** The lease object of a `lease` message. */
   lease?: LeaseInfo;
@@ -125,7 +127,7 @@ export class MessageLog {
     if ((kind === "msg" || kind === "command" || kind === "ack") && typeof row["extra"] === "string") {
       const details = JSON.parse(row["extra"]) as Pick<
         Envelope,
-        "operator" | "command" | "human" | "notify" | "reply_to"
+        "operator" | "command" | "authority" | "human" | "notify" | "reply_to"
       > & {
         github_id?: number;
       };
@@ -221,6 +223,7 @@ export class MessageLog {
         extra = JSON.stringify({
           ...(input.operator ? { operator: input.operator } : {}),
           ...(input.command ? { command: input.command } : {}),
+          ...(input.authority !== undefined ? { authority: input.authority } : {}),
           ...(input.human !== undefined ? { human: input.human } : {}),
           ...(input.notify === true ? { notify: true } : {}),
           ...(input.reply_to !== undefined ? { reply_to: input.reply_to } : {}),
@@ -269,6 +272,7 @@ export class MessageLog {
       if (kind === "lease" && input.lease !== undefined) message.lease = input.lease;
       if (kind === "event" && input.event !== undefined) message.event = input.event;
       if (input.command !== undefined) message.command = input.command;
+      if (input.authority !== undefined) message.authority = input.authority;
       if (input.reply_to !== undefined) message.reply_to = input.reply_to;
       if (kind === "msg" || kind === "command") this.metrics.count("messages.accepted", now);
       return { message, created: true };

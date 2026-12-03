@@ -96,6 +96,7 @@ When the heartbeat stops, the lease expires and the next agent takes it.
 | --- | --- | --- |
 | Set or clear the manual merge hold (row 13) | yes, with a reason | yes, with a reason |
 | Send typed commands (`docs/protocol.md`, section 4) | yes | yes |
+| Send an `update` order (`docs/protocol.md`, section 4, #274) | no | yes |
 | Release the lease of a different agent (row 6) | no | yes |
 | Change the queue limits, `require_clean_review` or the `fix-hold` priority (row 14) | no | yes |
 | Take the coordinator lease away | no | yes (forced release, row 6) |

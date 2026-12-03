@@ -58,6 +58,9 @@ pub(crate) struct ConfigFile {
     preflight_hook: Option<String>,
     #[allow(dead_code)]
     preflight: Option<toml::Table>,
+    /// Read by `coor update-order` (#274).
+    #[allow(dead_code)]
+    remote_update: Option<bool>,
 }
 
 /// Find the settings folder: `--home`, then `COOR_HOME`, then `~/.coor`
