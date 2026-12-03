@@ -112,8 +112,8 @@ test("fleet cells carry column classes for the compact phone card", async () => 
     assert.deepEqual(
       row.children.map((node) => node.className),
       writable
-        ? ["col-agent", "col-owner", "col-role", "col-seen", "col-leases", "col-version"]
-        : ["col-agent", "col-role", "col-seen", "col-leases", "col-version"],
+        ? ["col-agent", "col-owner", "col-role", "col-seen", "col-status", "col-leases", "col-version"]
+        : ["col-agent", "col-role", "col-seen", "col-status", "col-leases", "col-version"],
     );
     const phone = ui.html.match(/@media\(max-width:700px\)\{\n #fleet tr\.fleet-row\{([^}]*)\}/);
     assert.ok(phone, "the phone card rule exists");

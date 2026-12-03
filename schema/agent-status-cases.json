@@ -1,0 +1,61 @@
+{
+  "_comment": "Shared cases of the agent status text (issue #268, docs/console.md). The TUI (cli/src/console/status.rs) and the web console (worker/src/web_console_status.ts) must give the same line and result for each case. The tests show times as HH:MM in UTC; the consoles use the time zone of the viewer. stale comes from the broker. A null status (an old client) and a cleared state show no status line.",
+  "broker_time": "2026-12-03T09:33:00Z",
+  "cases": [
+    {
+      "status": { "state": "session", "since": "2026-12-03T09:22:00Z", "until": null, "text": null, "last_result": null, "stale": false },
+      "line": "in session since 09:22 (11 min)",
+      "result": ""
+    },
+    {
+      "status": { "state": "sleeping", "since": "2026-12-03T09:30:00Z", "until": "2026-12-03T09:43:00Z", "text": "idle x5", "last_result": "RESULT: IDLE build slots full", "stale": false },
+      "line": "sleeping: idle x5 until 09:43 (3 min)",
+      "result": "last: RESULT: IDLE build slots full"
+    },
+    {
+      "status": { "state": "limited", "since": "2026-12-03T08:00:00Z", "until": "2026-12-04T01:22:00Z", "text": null, "last_result": null, "stale": false },
+      "line": "usage limit until 01:22 (1 h 33 min)",
+      "result": ""
+    },
+    {
+      "status": { "state": "stopped", "since": "2026-12-03T09:15:00Z", "until": null, "text": "HOLD from coordinator", "last_result": "RESULT: DONE draft PR #5333", "stale": false },
+      "line": "stopped: HOLD from coordinator since 09:15 (18 min)",
+      "result": "last: RESULT: DONE draft PR #5333"
+    },
+    {
+      "status": { "state": "waiting", "since": "2026-12-03T09:30:00Z", "until": null, "text": "preflight WAIT: no build slot", "last_result": null, "stale": false },
+      "line": "waiting: preflight WAIT: no build slot since 09:30 (3 min)",
+      "result": ""
+    },
+    {
+      "status": { "state": "ready", "since": "2026-12-03T09:32:00Z", "until": null, "text": null, "last_result": null, "stale": false },
+      "line": "ready since 09:32 (1 min)",
+      "result": ""
+    },
+    {
+      "status": { "state": "session", "since": "2026-12-03T05:00:00Z", "until": null, "text": null, "last_result": null, "stale": true },
+      "line": "stale: in session since 05:00 (4 h 33 min)",
+      "result": ""
+    },
+    {
+      "status": { "state": "limited", "since": "2026-12-03T07:33:00Z", "until": "2026-12-03T09:00:00Z", "text": null, "last_result": null, "stale": true },
+      "line": "stale: usage limit until 09:00 (2 h 0 min)",
+      "result": ""
+    },
+    {
+      "status": { "state": null, "since": "2026-12-03T09:20:00Z", "until": null, "text": null, "last_result": "RESULT: DONE draft PR #5333", "stale": false },
+      "line": "",
+      "result": "last: RESULT: DONE draft PR #5333"
+    },
+    {
+      "status": { "state": "session", "since": "2026-12-03T09:33:00Z", "until": null, "text": "<b>bold</b> & co", "last_result": "<img src=x onerror=alert(1)>", "stale": false },
+      "line": "in session: <b>bold</b> & co since 09:33 (0 min)",
+      "result": "last: <img src=x onerror=alert(1)>"
+    },
+    {
+      "status": null,
+      "line": "",
+      "result": ""
+    }
+  ]
+}

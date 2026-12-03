@@ -8,6 +8,7 @@ import { webConsoleInbox, webConsoleInboxPanel } from "./web_console_inbox.js";
 import { webConsoleGithub } from "./web_console_github.js";
 import { webConsoleHelp, webConsoleHelpScript, ownerHelpPanel } from "./web_console_help.js";
 import { webConsoleLeases } from "./web_console_leases.js";
+import { webConsoleStatus, webConsoleStatusStyle } from "./web_console_status.js";
 import { webConsoleMobile } from "./web_console_mobile.js";
 import { webConsoleProfiles } from "./web_console_profiles.js";
 import { webConsoleSend, webConsoleSendPanel } from "./web_console_send.js";
@@ -30,6 +31,7 @@ table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{text-align:
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 10px;margin:6px 0;overflow-wrap:anywhere}.message-body{white-space:pre-wrap}textarea{display:block;width:100%;margin:8px 0}
 summary{cursor:pointer;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 ${webConsoleLeases}
+${webConsoleStatusStyle}
 ${webConsoleMobile}
 ${webConsoleFeedbackStyle}
 .version-amber{color:var(--lease-amber);border:1px solid currentColor;padding:2px 6px}.version-red{color:var(--lease-red);border:1px solid currentColor;padding:2px 6px}
@@ -84,7 +86,7 @@ ${writable ? '<section id="agent-card" class="card" aria-label="Agent profile" h
     )
     .join(
       "",
-    )}</select></label><div class="table-wrap"><table><thead><tr><th class="col-agent"><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? '<th class="col-owner">Owner <button id="owner-help" aria-label="Owner help" aria-controls="owner-help-panel" aria-expanded="false">ⓘ</button></th>' : ""}<th class="col-role"><button id="sort-role">Role</button></th><th class="col-seen"><button id="sort-last_seen">Last seen</button></th><th class="col-leases"><button id="sort-leases">Live leases</button></th><th class="col-version">Version</th></tr></thead><tbody id="fleet"></tbody></table></div>
+    )}</select></label><div class="table-wrap"><table><thead><tr><th class="col-agent"><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? '<th class="col-owner">Owner <button id="owner-help" aria-label="Owner help" aria-controls="owner-help-panel" aria-expanded="false">ⓘ</button></th>' : ""}<th class="col-role"><button id="sort-role">Role</button></th><th class="col-seen"><button id="sort-last_seen">Last seen</button></th><th class="col-status">Status</th><th class="col-leases"><button id="sort-leases">Live leases</button></th><th class="col-version">Version</th></tr></thead><tbody id="fleet"></tbody></table></div>
 </details><details id="section-leases" class="console-section" open><summary><h2 id="leases-heading">Leases (0)</h2></summary><div id="leases"></div></details>
 <details id="section-messages" class="console-section"><summary><h2 id="messages-heading">Recent messages (0)</h2></summary><div id="messages"></div></details>
 ${writable ? webConsoleSendPanel + webConsoleHelp : "<p>Read-only access.</p>"}
@@ -100,6 +102,7 @@ const inboxWritable = ${writable};
 ${webConsoleInbox}
 ${webConsoleVersions}
 ${webConsoleView}
+${webConsoleStatus}
 ${webConsoleProfiles}
 ${webConsoleCommands}
 ${webConsoleFeedback}

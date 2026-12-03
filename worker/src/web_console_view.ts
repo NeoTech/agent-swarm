@@ -220,7 +220,7 @@ function render() {
   renderOwners();
   recipients();
   count('fleet-heading', 'Fleet', filtered.length, fleet.length);
-  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, shortTime(agent.last_seen), stateOf(agent), agent.streams, agent.client_version, held(agent).map(leaseShown)])];
+  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, shortTime(agent.last_seen), stateOf(agent), statusKey(agent), agent.streams, agent.client_version, held(agent).map(leaseShown)])];
   const drawFleet = sectionChanged('fleet', fleetKey);
   if (drawFleet) el('fleet').replaceChildren();
   for (const agent of drawFleet ? filtered : []) {
@@ -240,11 +240,12 @@ function render() {
     const roleCell = text('td', agent.role); roleTip(roleCell, agent.role); row.append(roleCell);
     const seen = document.createElement('td'); seen.append(time(agent.last_seen, true)); row.append(seen);
     if (stateOf(agent)) { const state = text('span', stateOf(agent)); state.className = 'live-state live-' + stateOf(agent); seen.append(state); }
+    row.append(statusCell(agent));
     const cell = document.createElement('td');
     for (const lease of held(agent)) cell.append(agedLease(lease));
     row.append(cell, versionCell(agent));
-    (fullDetails ? ['agent', 'owner', 'role', 'seen', 'leases', 'version'] : ['agent', 'role', 'seen', 'leases', 'version']).forEach((name, index) => { row.children[index].className = 'col-' + name; });
-    (fullDetails ? ['Agent', 'Owner', 'Role', 'Last seen', 'Live leases', 'Version'] : ['Agent', 'Role', 'Last seen', 'Live leases', 'Version']).forEach((label, index) => row.children[index].setAttribute('data-label', label));
+    (fullDetails ? ['agent', 'owner', 'role', 'seen', 'status', 'leases', 'version'] : ['agent', 'role', 'seen', 'status', 'leases', 'version']).forEach((name, index) => { row.children[index].className = 'col-' + name; });
+    (fullDetails ? ['Agent', 'Owner', 'Role', 'Last seen', 'Status', 'Live leases', 'Version'] : ['Agent', 'Role', 'Last seen', 'Status', 'Live leases', 'Version']).forEach((label, index) => row.children[index].setAttribute('data-label', label));
     row.tabIndex = 0;
     row.onkeydown = event => { if (event.target === row && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); row.onclick(); } };
     el('fleet').append(row);
