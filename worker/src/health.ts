@@ -2,6 +2,7 @@
 
 import { OBJECT_ORIGIN, authHeader } from "./forward.js";
 import { readBounded } from "./body.js";
+import { BROKER_FEATURES } from "./features.js";
 import type { Env } from "./index.js";
 import { PROTOCOL_VERSION, errorResponse } from "./protocol.js";
 import type { Credential } from "./token_rules.js";
@@ -151,6 +152,7 @@ async function probe(env: Env, getStub: () => DurableObjectStub, credential?: Cr
         ok: true,
         service: "coor",
         protocol: PROTOCOL_VERSION,
+        features: BROKER_FEATURES,
         version: BUILD_VERSION,
         commit: BUILD_COMMIT,
         deployed_at: typeof deployedAt === "string" && UTC_SECONDS.test(deployedAt) ? deployedAt : null,

@@ -12,6 +12,9 @@ pub const EXIT_NOT_HOLDER: u8 = 4;
 /// Exit code of `coor next` when no issue is free. The broker and GitHub
 /// answered: this is not a failure.
 pub const EXIT_NO_WORK: u8 = 5;
+/// Exit code when the broker does not list a feature that the command needs
+/// (docs/protocol.md, section 12). The command was skipped: a loop can go on.
+pub const EXIT_UNSUPPORTED: u8 = 3;
 
 /// Each way a coor command can fail. No variant holds a secret.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +41,9 @@ pub enum CoorError {
     NotHolder(String),
     /// `coor next` found no free issue (docs/protocol.md, section 14).
     NoWork(String),
+    /// The broker does not list a feature in `/health`, so the command was
+    /// skipped (docs/protocol.md, section 12).
+    Unsupported(String),
     /// The broker sent a message of a protocol that this build does not
     /// read. Only a newer coor can read it, so the monitor stops.
     Version(String),
@@ -60,6 +66,7 @@ impl CoorError {
             CoorError::Usage(_) | CoorError::Config(_) => EXIT_USAGE,
             CoorError::NotHolder(_) => EXIT_NOT_HOLDER,
             CoorError::NoWork(_) => EXIT_NO_WORK,
+            CoorError::Unsupported(_) => EXIT_UNSUPPORTED,
             CoorError::BrokerUnreachable(_) | CoorError::Unconfirmed { .. } => 6,
             CoorError::Refused {
                 status: 502..=504, ..
@@ -84,7 +91,8 @@ impl CoorError {
             | CoorError::Io(_)
             | CoorError::Version(_)
             | CoorError::NotHolder(_)
-            | CoorError::NoWork(_) => false,
+            | CoorError::NoWork(_)
+            | CoorError::Unsupported(_) => false,
         }
     }
 }
@@ -97,7 +105,8 @@ impl fmt::Display for CoorError {
             | CoorError::Io(m)
             | CoorError::Version(m)
             | CoorError::NotHolder(m)
-            | CoorError::NoWork(m) => m.clone(),
+            | CoorError::NoWork(m)
+            | CoorError::Unsupported(m) => m.clone(),
             // The retry key comes first: the 300-character limit of the
             // line can cut the cause, but not the key.
             CoorError::Unconfirmed { nonce, cause } => format!(

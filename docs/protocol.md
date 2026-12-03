@@ -48,9 +48,12 @@ version 1.
 - The Worker validates the channel name before it routes the request. One
   Durable Object holds each channel (section 2).
 - `GET /health` answers `{"ok": true, "service": "coor", "protocol": 1,
-  "version": "0.1.0-dev.41+0a1b2c3", "commit": "0a1b2c3", "deployed_at":
+  "features": ["aliases", "audit", "preflight"], "version":
+  "0.1.0-dev.41+0a1b2c3", "commit": "0a1b2c3", "deployed_at":
   "2026-11-29T12:34:56Z", "last_seq": 0, "broker_time":
-  "2026-11-29T12:35:00.000Z"}` (#20, #23).
+  "2026-11-29T12:35:00.000Z"}` (#20, #23, #276).
+  - `features` is the sorted list of the optional features of the broker
+    (section 12, "Broker features"). The channel route gives the same list.
   - `version` is the rolling version of the Worker build, and `commit` is
     the first 7 characters of its commit ID (`unknown` for a build with no
     git data).
@@ -623,6 +626,51 @@ An error answer has the form `{"error": {"code": "<code>", "message":
   release, keep the old protocol in the public health `protocol` field
   for legacy CLIs. Advertise both protocol numbers in the optional
   `protocols` array so newer CLIs can check for their protocol.
+- When the protocol version goes up, the broker accepts the old and the
+  new version for one release. `protocols` lists both. The CLI checks
+  that `protocols`, or else `protocol`, has the version of the CLI.
+  `coor version` and `coor doctor` print the protocol that the CLI uses.
+
+### Broker features
+
+A change that an old reader can ignore keeps protocol 1, but a newer CLI
+can call a route that an older broker does not have (#276). So `/health`
+lists the optional features of the broker in `features`:
+
+- A name has 1 to 32 characters: `a` to `z` first, then `a` to `z`, `0`
+  to `9` or `-`. The broker sorts the list and repeats no name. A reader
+  checks membership only and does not rely on the order.
+- A broker adds a name when the routes of the feature ship. A broker
+  never removes a name in protocol 1.
+- A CLI command that uses a feature of the table below reads public
+  health first (`coor::features::require_on`). No command uses the check
+  yet; the first is `status` (#268). If `features` is there and does not
+  have the name, the CLI does not call the feature. It prints one line,
+  for example
+  `coor <command>: broker v0.1.4 has no 'status': skipped`, and exits with
+  code 3. An agent loop can treat code 3 as "skip this step" and
+  continue.
+- A broker built before #276 has no `features` field. The CLI then calls
+  the feature, and the route answer decides (for example `404`). A
+  `features` field that is not a list of names is bad broker data (exit
+  code 1).
+- `coor preflight` does not read the list. An older broker without the
+  route answers `404`, and the CLI keeps the local result (section 25).
+
+| Name | Feature | Section |
+| --- | --- | --- |
+| `aliases` | the channel alias routes | 22 |
+| `audit` | `GET .../audit` | 15 |
+| `bridge` | `POST .../bridge/leases` | 24 |
+| `inbox` | the console inbox | 21 |
+| `login` | the GitHub device login | 17 |
+| `metrics` | `GET /metrics` | 19 |
+| `next` | `POST .../next` | 14 |
+| `preflight` | `POST .../preflight` | 25 |
+| `presence` | `GET .../presence` | 16 |
+| `profiles` | the agent profile routes | 22 |
+| `recovery` | the `backup` and `recovery` routes | Recovery and backup operations |
+| `workflow` | `POST .../queue` | 20 |
 
 ## 13. Tokens, roles and limits
 

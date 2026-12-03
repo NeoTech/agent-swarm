@@ -19,6 +19,7 @@ pub mod cursor;
 pub mod doctor;
 pub mod endpoint;
 pub mod error;
+pub mod features;
 pub mod http;
 pub mod inbox;
 pub mod install;

@@ -171,8 +171,9 @@ test("coor install uploads a Worker that runs: health answers and each caller is
     const health = await mf.dispatchFetch("http://localhost/health");
     assert.equal(health.status, 200);
     const text = await health.text();
-    const { last_seq, broker_time, ...build } = JSON.parse(text);
+    const { last_seq, broker_time, features, ...build } = JSON.parse(text);
     assert.equal(last_seq, 0);
+    assert.ok(Array.isArray(features) && features.includes("preflight"), "health lists the broker features (#276)");
     assert.ok(Number.isFinite(Date.parse(broker_time)));
     assert.deepEqual(build, {
       ok: true,
