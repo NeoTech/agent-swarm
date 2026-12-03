@@ -1,6 +1,7 @@
 # 265: `coor preflight` before an agent session
 
-- **Status**: proposed
+- **Status**: proposed. The hook (`preflight_hook`, `hook_timeout`) is
+  removed by #286: see `286-preflight-tool.md`.
 
 ## Chosen
 

@@ -23,6 +23,18 @@
   `remote_update = false` to `config.toml`, above the first `[table]` line
   (#287).
 
+- `coor preflight --tool claude|agy|codex|grok` checks the usage of the AI
+  subscription. `claude -p /usage` and `agy usage` are read: 85 % used gives
+  `READY review-only`, 95 % gives `WAIT` until the reset, and a usage
+  command that hangs, fails or prints no used-percent line gives `WAIT`.
+  claude: the `Current session` line is optional, `Current week (all models)`
+  is required, and the worst line decides. agy without `--model` checks the Gemini pool. codex and
+  grok are not checked yet. Environment markers (`CLAUDECODE`) win over the
+  default `claude`; a contradicting `--tool` gives `WAIT tool mismatch`.
+  Each profile field can change in `[preflight.usage.<tool>]`. **Breaking:**
+  `preflight_hook` and `hook_timeout` are removed; a `config.toml` that
+  still has one is refused (#286).
+
 ## 0.1.5
 
 - `coor join` writes the token id as `agent_id`. It replaces a different

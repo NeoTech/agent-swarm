@@ -1,4 +1,4 @@
-// End-to-end test of NeoTech/agent-swarm#268 with #265: the real `coor preflight` sets the agent status `waiting` on a WAIT and a READY clears only `waiting`; real Worker in workerd (Miniflare) on 127.0.0.1, no Cloudflare account. Skipped when the binary is not built; the hooks are shell scripts, so Windows skips it.
+// End-to-end test of NeoTech/agent-swarm#268 with #265: the real `coor preflight` sets the agent status `waiting` on a WAIT and a READY clears only `waiting`; real Worker in workerd (Miniflare) on 127.0.0.1, no Cloudflare account. Skipped when the binary is not built. The usage command is a node script (#286), no shell.
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { startBroker } from "./support/broker.mjs";
 import { BIN, skip as noBinary } from "./support/cli_bin.mjs";
 
-const skip = noBinary || (process.platform === "win32" ? "the hooks are shell scripts" : false);
+const skip = noBinary;
 const CHANNEL = "NeoTech/e2e-preflight-status";
 const PASSWORD = randomBytes(32).toString("base64url");
 let mf, url, dir;
@@ -28,22 +28,21 @@ after(async () => {
   if (dir) await rm(dir, { recursive: true, force: true });
 });
 
-/** A settings folder whose host limits always pass. `hook(line)` makes the project hook print `line`. */
+/** A settings folder whose host limits always pass. `usage(line)` makes the claude usage command print `line`. */
 async function home(agent) {
   const folder = await mkdtemp(join(dir, `${agent}-`));
-  const script = join(folder, "hook.sh");
+  const script = join(folder, "usage.mjs");
+  // A JSON array of plain strings is a TOML array too.
   await writeFile(
     join(folder, "config.toml"),
-    `worker_url = "${url}"\nchannel = "${CHANNEL}"\nagent_id = "${agent}"\npreflight_hook = "${script}"\n\n` +
-      "[preflight]\nmin_disk_gb = 0\nmax_load = 1e9\nmin_memory_mb = 0\nmax_swap_percent = 100\n",
+    `worker_url = "${url}"\nchannel = "${CHANNEL}"\nagent_id = "${agent}"\n\n` +
+      "[preflight]\nmin_disk_gb = 0\nmax_load = 1e9\nmin_memory_mb = 0\nmax_swap_percent = 100\n\n" +
+      `[preflight.usage.claude]\ncommand = ${JSON.stringify([process.execPath, script])}\nlimits = ["Current session"]\nrequired = ["Current session"]\n`,
   );
   await writeFile(join(folder, "credentials"), `token = "dev:${agent}"\n`);
   await chmod(join(folder, "credentials"), 0o600);
-  const hook = async (line) => {
-    await writeFile(script, `#!/bin/sh\necho '${line}'\n`);
-    await chmod(script, 0o700);
-  };
-  return { folder, hook };
+  const usage = (line) => writeFile(script, `console.log(${JSON.stringify(line)});\n`);
+  return { folder, usage };
 }
 
 function coor(folder, args) {
@@ -74,17 +73,17 @@ async function statusOf(agent) {
 }
 
 test("coor preflight sets waiting while it blocks and clears it on READY", { skip }, async () => {
-  const { folder, hook } = await home("pfs-loop");
-  await hook("WAIT no build slot retry=600");
+  const { folder, usage } = await home("pfs-loop");
+  await usage("Current session: 99% used");
   const waiting = await coor(folder, ["preflight"]);
   assert.equal(waiting.code, 20, waiting.stderr);
-  assert.equal(waiting.stdout, "WAIT no build slot retry=600\n");
+  assert.equal(waiting.stdout, "WAIT usage: Current session 99% used retry=600\n");
   assert.doesNotMatch(waiting.stderr, /could not report/);
   let status = await statusOf("pfs-loop");
   assert.equal(status.state, "waiting");
-  assert.equal(status.text, "preflight WAIT: no build slot");
+  assert.equal(status.text, "preflight WAIT: usage: Current session 99% used");
 
-  await hook("READY review-only");
+  await usage("Current session: 90% used");
   const ready = await coor(folder, ["preflight"]);
   assert.equal(ready.code, 10, ready.stderr);
   assert.doesNotMatch(ready.stderr, /could not report/);
@@ -94,9 +93,9 @@ test("coor preflight sets waiting while it blocks and clears it on READY", { ski
 });
 
 test("a READY preflight does not clear a status that is not waiting", { skip }, async () => {
-  const { folder, hook } = await home("pfs-held");
+  const { folder, usage } = await home("pfs-held");
   assert.equal((await coor(folder, ["status", "set", "stopped", "--text", "HOLD from maintainer"])).code, 0);
-  await hook("READY full");
+  await usage("Current session: 10% used");
   const ready = await coor(folder, ["preflight"]);
   assert.equal(ready.code, 0, ready.stderr);
   const status = await statusOf("pfs-held");
@@ -105,8 +104,8 @@ test("a READY preflight does not clear a status that is not waiting", { skip }, 
 });
 
 test("coor preflight --no-report does not change the status", { skip }, async () => {
-  const { folder, hook } = await home("pfs-local");
-  await hook("WAIT no build slot");
+  const { folder, usage } = await home("pfs-local");
+  await usage("Current session: 99% used");
   const local = await coor(folder, ["preflight", "--no-report"]);
   assert.equal(local.code, 20, local.stderr);
   assert.equal(await statusOf("pfs-local"), null);
