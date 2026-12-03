@@ -3,6 +3,7 @@
 import type { LogStorage, MessageLog } from "./log.js";
 import { COORDINATOR_KEY, type TakeInput } from "./lease_rules.js";
 import type { AuditLog } from "./audit.js";
+import { LeaseCycles } from "./lease_churn.js";
 import { type LeaseRow, LeaseTable, type LeaseTimes } from "./lease_table.js";
 import type { NextInput } from "./next_rules.js";
 import {
@@ -77,6 +78,7 @@ function names(list: string[]): string {
 
 export class LeaseDesk {
   private readonly table: LeaseTable;
+  private readonly cycles: LeaseCycles;
 
   constructor(
     private readonly storage: LogStorage,
@@ -86,6 +88,7 @@ export class LeaseDesk {
     newId: () => string = randomLeaseId,
   ) {
     this.table = new LeaseTable(storage, times, newId);
+    this.cycles = new LeaseCycles(storage);
   }
 
   /** The earliest expiry time of a lease, or null. The channel sets its alarm from this. */
@@ -269,6 +272,7 @@ export class LeaseDesk {
    * `force`: the caller has a role that can release the lease of a different
    * agent (null: it has not). The message names the two agents and the
    * reason. A role that needs a reason and gives none releases nothing.
+   * `reason`: why the holder releases its own lease (issue #264), or null. An old client sends none.
    */
   release(
     channel: string,
@@ -277,10 +281,12 @@ export class LeaseDesk {
     now: number,
     force: ForcedRelease | null = null,
     by?: { actor: string; reason: string | null },
+    reason: string | null = null,
   ): DeskAnswer {
     // `by`: the bridge ends the lease of its `github:<login>` holder (NeoTech/agent-swarm#202). `caller` is that holder.
     const from = by?.actor ?? caller;
-    const note = by?.reason == null ? "" : ` (${by.reason})`;
+    const own = by?.reason ?? reason;
+    const note = own == null ? "" : ` (${own})`;
     return this.call(channel, now, (write) => {
       const outcome = this.table.release(
         key,
@@ -309,6 +315,10 @@ export class LeaseDesk {
       const released = info(outcome.lease, "release");
       const forced = outcome.lease.holder !== caller;
       const why = force?.reason ?? null;
+      // Issue #264: the release reason is in the event, and each hold is one cycle of the churn record.
+      const stated = forced ? why : own;
+      if (stated !== null) released.reason = stated;
+      this.cycles.record(key, outcome.lease.holder, outcome.lease.taken_ms, now, stated);
       // A forced release is in the channel log and in the broker log with the actor and the reason (NeoTech/agent-swarm#19, item 3; docs/permissions.md, section 5).
       const auditLine = forced
         ? this.audit.record(

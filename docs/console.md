@@ -420,6 +420,26 @@ credential, as the web page does: one read for each issue or PR, an answer
 kept for 10 minutes (also an error), and no read during a rate limit pause
 (at least 1 minute, at most 1 hour).
 
+A lease can churn: agents take it and release it again and again, each
+time after a short hold (#264). The broker finds this pattern (see
+[protocol](protocol.md), section 7, "Churn"). The web console then shows:
+
+- a `churn` badge on the lease in the Leases list, and on the Fleet row of
+  the agent that holds it;
+- a "Churning" box above the Fleet table: the lease key with its link, the
+  count of short holds, the agents, the time of the last release, the last
+  release reason, and the count of each distinct reason. The box is hidden
+  when no lease churns.
+
+An agent can say why it releases a lease:
+`coor lease release 2646 --reason "needs a person: test evidence"`. The
+reason has at most 200 characters. Recent messages show it after the lease
+key, for example `released issue:2646 - needs a person: test evidence`. A
+release without `--reason` shows no reason. An admin changes the three
+churn numbers with `coor queue review rules --churn-cycles <N>
+--churn-window-min <minutes> --churn-short-min <minutes> --reason <text>`.
+The defaults are 3 holds, 120 minutes and 5 minutes.
+
 Select the "?" next to "Fleet role" to show the role help. It opens as a
 panel over the page and does not move the Fleet table. Close or Escape
 closes it. The Admin help section of a full login also has the role help.

@@ -53,6 +53,9 @@ function agedLease(lease) {
   const node = liveLeaseLink(lease);
   if (age.tone) node.className += ' ' + age.tone;
   // Issue #199: the kind (work, review, fixup) is on the lease line.
+  // Issue #264: a churning key has a badge beside its label chips.
+  const badge = churnBadge(lease.key), chips = Array.from(node.children).find(child => child.className === 'lease-chips');
+  if (badge && chips) chips.replaceChildren(badge, ...Array.from(chips.children));
   const kind = text('span', typeof lease.kind === 'string' ? lease.kind : ''); kind.className = 'lease-kind';
   node.append(kind);
   const ageNode = text('span', (age.tone ? '⏳ ' : '') + age.text); ageNode.className = 'lease-age';
@@ -134,7 +137,7 @@ function sectionChanged(section, key) {
 }
 function leaseShown(lease) {
   const target = leaseTarget(lease);
-  return [lease.key, lease.pr, lease.kind, holder(lease), leaseAge(lease.taken_ms, brokerTime, lease.kind), target && githubCached(target)?.data];
+  return [lease.key, lease.pr, lease.kind, holder(lease), leaseAge(lease.taken_ms, brokerTime, lease.kind), target && githubCached(target)?.data, churnOf(lease.key)];
 }
 // Issue #149: a redraw that the user did not start keeps the first visible row at the same screen position.
 function scrollAnchor() {
@@ -200,6 +203,7 @@ function loadView() {
 }
 function render() {
   if (typeof renderInbox === 'function') renderInbox();
+  renderChurn();
   renderFilterSummary();
   void loadLeaseMetadata();
   const query = el('search').value.trim().toLowerCase(), agentQuery = el('agent-filter').value.trim().toLowerCase();
@@ -286,6 +290,7 @@ function render() {
     if (message.kind === 'lease' && message.lease && typeof message.lease.key === 'string') {
       const verbs = {take: 'took', release: 'released', expire: 'expired', renew: 'renewed'};
       body.append(text('span', (verbs[message.lease.op] || String(message.lease.op)) + ' '), leaseLink(message.lease.key, typeof message.channel === 'string' ? message.channel : repository));
+      if (typeof message.lease.reason === 'string') body.append(text('span', ' - ' + message.lease.reason));
     } else body.append(messageBody(String(message.body ?? '')));
     if (typeof message.from !== 'string' || message.from === 'all' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(message.from)) {
       summary.append(text('p', 'Warning: the stored sender is not a valid agent id.'));
@@ -346,7 +351,7 @@ el('reset-view').onclick = event => {
   resetSections(); setFilterDisclosure(); applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
   role = 'all'; doing = 'all'; outdated = false; retired = false; gone = false; latestRelease = null; sort = 'leases'; direction = -1; selectedOwner = '';
   hideProfile();
-  base = ''; after = 0; repository = ''; agents = []; leases = []; queueEntries = []; aliases = []; messages = []; brokerTime = null;
+  base = ''; after = 0; repository = ''; agents = []; leases = []; queueEntries = []; churn = []; aliases = []; messages = []; brokerTime = null;
   el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; updatedAt = null; updateClock();
   el('status').textContent = 'Select a channel.'; render();
 };
