@@ -2,20 +2,49 @@
 // Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::io::{ErrorKind, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use coor::endpoint::Endpoint;
 use coor::error::{CoorError, EXIT_UNSUPPORTED};
 use coor::features::require_on;
+
+/// The longest time the test server waits for the client.
+const SERVER_WAIT: Duration = Duration::from_secs(10);
+
+/// Accept one connection, or panic after `SERVER_WAIT`, so a client that
+/// never connects fails the test and does not hang it.
+fn accept_within(listener: &TcpListener) -> TcpStream {
+    listener.set_nonblocking(true).unwrap();
+    let deadline = Instant::now() + SERVER_WAIT;
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                stream.set_nonblocking(false).unwrap();
+                stream.set_read_timeout(Some(SERVER_WAIT)).unwrap();
+                stream.set_write_timeout(Some(SERVER_WAIT)).unwrap();
+                return stream;
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                assert!(
+                    Instant::now() < deadline,
+                    "the client did not connect in {SERVER_WAIT:?}"
+                );
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => panic!("accept failed: {e}"),
+        }
+    }
+}
 
 /// Answer one `GET /health` with `body`, and give back the request line.
 fn serve_health(body: &'static str) -> (Endpoint, thread::JoinHandle<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = accept_within(&listener);
         let mut request = Vec::new();
         let mut buf = [0u8; 1024];
         while !request.windows(4).any(|w| w == b"\r\n\r\n") {
