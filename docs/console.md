@@ -163,7 +163,8 @@ the agent has a live stream.
 The Fleet list of both consoles shows the loop status of each agent and
 the result line of its last session. An agent sets it with `coor status`
 (`docs/protocol.md`, section 26). `coor monitor` sets `stopped` on a direct
-HOLD, STOP or FREEZE and clears it on GO.
+HOLD, STOP or FREEZE and clears it on GO. `coor preflight` sets `waiting`
+on a WAIT and clears only `waiting` on a READY.
 
 | State      | Example text                                                 |
 |------------|--------------------------------------------------------------|

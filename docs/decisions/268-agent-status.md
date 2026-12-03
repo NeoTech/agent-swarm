@@ -109,11 +109,17 @@ Why: the issue asks for one Status column. A loop that waits shows
 remove `stopped`, `limited` or `session`: other parts of the loop own those
 states.
 
-Not yet connected: `coor preflight` is in PR #269 and is not on `main` when
-this PR is written. When both are on `main`, `preflight::run` calls
-`status::report_preflight` after the broker answer, with the reason of a
-`WAIT` or `None` for a `READY`, and only when the report to the broker is on
-(not `--no-report`). The PR that merges last adds that call.
+Connected (agent coor277-mkinney, after #269 merged to `main`):
+`preflight::run` calls `status::report_preflight` with the final result,
+after the broker answer. The final result includes the broker checks, so an
+operator pause sets `waiting` with `preflight WAIT: paused by operator`.
+The call runs only when the broker accepted the preflight report. Thus
+`--no-report`, a missing or refused token, an unreachable broker and an
+older broker without the `/preflight` route (`404`) do not change the
+status: in these cases the status route also has no useful answer, and a
+second diagnostic line adds nothing. Test:
+`worker/test/preflight_status_cli.test.mjs` (the real binary against local
+workerd) and `each_final_preflight_result_gives_its_status_action`.
 
 Kept: the preflight line of #265 under Last seen. It does not duplicate the
 Status column. It shows the level of a `READY` (`full` or `review-only`),

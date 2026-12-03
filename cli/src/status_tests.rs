@@ -120,6 +120,28 @@ fn a_preflight_wait_sets_waiting_and_a_ready_clears_only_waiting() {
     );
 }
 
+#[test]
+fn each_final_preflight_result_gives_its_status_action() {
+    use crate::preflight::{wait_reason, Level, Outcome};
+    // `coor preflight` sends the action of its final result (after the broker checks).
+    let wait = Outcome::wait("no build slot", Some(600));
+    assert_eq!(
+        preflight_action(wait_reason(&wait)),
+        Action::Set(json!({ "state": "waiting", "text": "preflight WAIT: no build slot" }))
+    );
+    let paused = Outcome::wait("paused by operator", Some(600));
+    assert_eq!(
+        preflight_action(wait_reason(&paused)),
+        Action::Set(json!({ "state": "waiting", "text": "preflight WAIT: paused by operator" }))
+    );
+    for level in [Level::Full, Level::ReviewOnly] {
+        assert_eq!(
+            preflight_action(wait_reason(&Outcome::Ready(level))),
+            Action::Clear(Some("waiting".into()))
+        );
+    }
+}
+
 fn envelope(value: &Value) -> Envelope {
     parse_envelope(value, &Channel::parse("NeoTech/Camcraft").unwrap()).unwrap()
 }

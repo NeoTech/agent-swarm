@@ -1775,6 +1775,7 @@ The report is the agent status, not a message: it adds no message to the
 log. It moves the agent's Last seen; it is not an activity event (section
 21). The console snapshot has `preflight` (the stored result, or `null`)
 for each agent. The broker keeps a result for 14 days.
+The CLI also sets the agent status (section 26) from the result.
 
 ## 26. Agent status
 
@@ -1842,3 +1843,11 @@ reads a message for that agent from a different sender:
 The monitor sends the change after it moves its cursor. A failed change is
 one `coor monitor:` line on stderr. It never stops delivery. The monitor
 reports what it read. It does not obey the message.
+
+**Preflight.** `coor preflight` (section 25) sets the status from its final
+result, after the broker answer. A `WAIT` sets `waiting` with the text
+`preflight WAIT: <reason>`. A `READY` sends `DELETE .../status?only=waiting`,
+so it does not clear `stopped`, `limited` or `session`. The CLI sends this
+change only when the broker accepted the preflight report (not with
+`--no-report`). A failed change is one `preflight:` line on stderr. It does
+not change the result or the exit code.
