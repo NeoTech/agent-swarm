@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The web console shows a `No owner` owner chip when a listed agent has no
+  owner. The chip selects only those agents (#273).
+
 ## 0.1.5
 
 - `coor join` writes the token id as `agent_id`. It replaces a different

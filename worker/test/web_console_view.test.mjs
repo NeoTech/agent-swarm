@@ -376,17 +376,17 @@ test("retired agents leave the To list and the owner chips until Retired is sele
   const chips = () => view.el("owner-filters").children.map((chip) => chip.textContent);
   assert.ok(options().includes("z-worker"));
   assert.ok(!options().includes("fleet-dude"));
-  assert.deepEqual(chips(), ["All owners", "LiveOwner"]);
+  assert.deepEqual(chips(), ["All owners", "LiveOwner", "No owner"]);
   view.el("retired").onclick();
   assert.ok(options().includes("fleet-dude"));
-  assert.deepEqual(chips(), ["All owners", "GoneOwner", "LiveOwner"]);
+  assert.deepEqual(chips(), ["All owners", "GoneOwner", "LiveOwner", "No owner"]);
   // A selected owner keeps its chip after Retired is cleared, so the operator can clear it.
   view
     .el("owner-filters")
     .children.find((chip) => chip.textContent === "GoneOwner")
     .onclick();
   view.el("retired").onclick();
-  assert.deepEqual(chips(), ["All owners", "GoneOwner", "LiveOwner"]);
+  assert.deepEqual(chips(), ["All owners", "GoneOwner", "LiveOwner", "No owner"]);
   view.el("owner-filters").children[0].onclick();
-  assert.deepEqual(chips(), ["All owners", "LiveOwner"]);
+  assert.deepEqual(chips(), ["All owners", "LiveOwner", "No owner"]);
 });

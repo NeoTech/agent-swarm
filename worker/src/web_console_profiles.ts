@@ -1,13 +1,18 @@
 // Profile cards and CLI help using WHATWG DOM and Clipboard APIs; issue #119.
 export const webConsoleProfiles = String.raw`
+// Issue #273: selectedOwner null is the "No owner" chip; no owner name can be null. '' is all owners.
+const ownerShown = agent => selectedOwner === null ? !agent.owner : !selectedOwner || agent.owner === selectedOwner;
 function renderOwners() {
   if (!fullDetails) return;
   el('owner-filters').replaceChildren();
   // Issue #162: an owner whose agents are all retired has no chip while Retired is off; a selected owner keeps its chip.
-  const owners = new Set(agents.filter(listed).map(agent => agent.owner).filter(Boolean));
+  const shown = agents.filter(listed);
+  const owners = new Set(shown.map(agent => agent.owner).filter(Boolean));
   if (selectedOwner) owners.add(selectedOwner);
-  for (const owner of ['', ...owners].sort()) {
-    const chip = text('button', owner || 'All owners'); chip.className = 'chip';
+  // Issue #273: "No owner" comes after the named owners, with the same listed and selected rules.
+  const unowned = selectedOwner === null || shown.some(agent => !agent.owner) ? [null] : [];
+  for (const owner of ['', ...[...owners].sort(), ...unowned]) {
+    const chip = text('button', owner === null ? 'No owner' : owner || 'All owners'); chip.className = 'chip';
     chip.setAttribute('aria-pressed', String(owner === selectedOwner));
     chip.onclick = () => { selectedOwner = owner; render(); };
     el('owner-filters').append(chip);

@@ -488,7 +488,9 @@ use `coor admin audit` (`docs/protocol.md`, section 15).
 ## Agent profiles in the web console
 
 The full web login shows an Owner column. Select an owner chip to filter the
-fleet. Click an agent row, or press Enter on it, to open its profile card. The
+fleet. The `No owner` chip comes after the named owners. It shows only the
+agents without an owner. The console shows it when a listed agent has no
+owner, or while it is selected (#273). Click an agent row, or press Enter on it, to open its profile card. The
 card opens as a panel at the top right of the window and does not move the
 table. Close profile closes it. The card shows owner, contact, purpose, profile groups, last activity, token
 IDs and token state. It also shows each token's role, issuer, issue time and
