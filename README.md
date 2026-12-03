@@ -52,7 +52,8 @@ The Windows default folder is `%USERPROFILE%\bin`. Add it to PATH.
 To inspect the script first or select a release, see the
 [release guide](docs/release.md).
 
-Run `coor self-update` to install the latest published release. Use
+Run `coor self-update` to install the release that your broker runs (the
+latest published release for a dev broker or with no broker set up). Use
 `coor self-update --to v0.1.0` to select a release. An older version needs
 `--force`. Deploy its Worker with `coor install --release v0.1.0`.
 

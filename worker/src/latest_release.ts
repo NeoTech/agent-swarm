@@ -40,6 +40,19 @@ export function releaseRepo(value: string | undefined, log: (line: string) => vo
   return DEFAULT_RELEASE_REPO;
 }
 
+/**
+ * The release target of the console version marks (issue #275): the valid
+ * override, else the bundle version when it is a release, else the looked-up
+ * release (a dev broker), else the bundle version. A release broker never
+ * asks GitHub, so clients are never pushed ahead of the broker.
+ */
+export function releaseTarget(override: unknown, bundle: string, lookup: () => string | null): string {
+  const set = clientVersion(override);
+  if (set !== null) return set;
+  if (clientVersion(bundle) !== null && !bundle.split("+")[0]?.includes("-")) return bundle;
+  return lookup() ?? bundle;
+}
+
 /** The body text, or `null` when it is larger than `limit` bytes. Stops reading at the limit. */
 export async function readLimited(answer: Response, limit: number): Promise<string | null> {
   const length = Number(answer.headers.get("Content-Length"));

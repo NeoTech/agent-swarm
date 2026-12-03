@@ -12,8 +12,10 @@ import {
   ReleaseCache,
   readLimited,
   releaseRepo,
+  releaseTarget,
   releaseVersion,
 } from "../dist/latest_release.js";
+import { BUILD_VERSION } from "../dist/version.js";
 
 test("authenticated HTTP and stream requests update the reported version", async (t) => {
   const password = randomBytes(32).toString("base64url");
@@ -71,6 +73,21 @@ test("viewer fleet displays versions and filters outdated clients", async () => 
   assert.match(rows[2].children.at(-1).children[0].className, /version-red/);
   // Issue #199: a current, dev, unknown or newer version shows nothing.
   for (const index of [1, 3, 4, 5]) assert.deepEqual(rows[index].children.at(-1).children, []);
+  // Issue #275: the label drops the build metadata of the target.
+  const tagged = await browser({
+    channels: ["example/repo"],
+    snapshot: async () => ({
+      ok: true,
+      json: async () => ({
+        agents: [{ agent_id: "agent-0", role: "worker", client_version: "0.1.1" }],
+        leases: [],
+        messages: [],
+        last_seq: 0,
+        broker: { version: "0.1.2+abc1234" },
+      }),
+    }),
+  });
+  assert.equal(tagged.el("fleet").children[0].children.at(-1).textContent, "update: v0.1.1 → v0.1.2");
   assert.equal(rows[1].children.at(-1).textContent, "");
   ui.el("outdated").onclick();
   assert.equal(ui.el("fleet").children.length, 2);
@@ -199,6 +216,25 @@ test("a console snapshot reports the latest release and does not wait for the lo
   assert.equal(lookups.length, 1);
   assert.equal(lookups[0].path, "/repos/NeoTech/agent-swarm/releases/latest");
   assert.match(lookups[0].agent, /^coor-broker\//);
+});
+
+// Issue #275: a release broker is the target and asks no one; a dev broker keeps the lookup of #159.
+test("the release target is the broker version unless the broker is a dev build", () => {
+  let lookups = 0;
+  const lookup = (value) => () => {
+    lookups++;
+    return value;
+  };
+  assert.equal(releaseTarget(undefined, "0.3.0", lookup("0.4.0")), "0.3.0");
+  assert.equal(releaseTarget("", "0.3.0+abc1234", lookup("0.4.0")), "0.3.0+abc1234");
+  assert.equal(lookups, 0);
+  assert.equal(releaseTarget("0.2.9", "0.3.0", lookup("0.4.0")), "0.2.9");
+  assert.equal(releaseTarget("not a version", "0.3.0", lookup("0.4.0")), "0.3.0");
+  assert.equal(lookups, 0);
+  assert.equal(releaseTarget(undefined, "0.3.1-dev.4+abc1234", lookup("0.3.0")), "0.3.0");
+  assert.equal(releaseTarget(undefined, "0.3.1-dev.4+abc1234", lookup(null)), "0.3.1-dev.4+abc1234");
+  assert.equal(releaseTarget(undefined, "0.3.1-rc.1", lookup("0.3.0")), "0.3.0");
+  assert.equal(lookups, 3);
 });
 
 test("COOR_LATEST_RELEASE overrides the lookup", async (t) => {
