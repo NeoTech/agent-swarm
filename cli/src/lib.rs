@@ -51,6 +51,7 @@ pub mod send;
 pub mod settings;
 pub mod skill;
 pub mod skill_guard;
+pub mod status;
 pub mod stream;
 #[cfg(test)]
 mod test_accept;

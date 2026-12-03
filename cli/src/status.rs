@@ -1,0 +1,253 @@
+//! `coor status` and the listener rule of NeoTech/agent-swarm#268: an agent reports its loop state, and `coor monitor` sets `stopped` on HOLD, STOP or FREEZE and clears it on GO; wire format in docs/protocol.md ("Agent status"), RFC 3339 times.
+use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAGE};
+use crate::error::CoorError;
+use crate::http::Client;
+use crate::install::clock::utc_text;
+use crate::message::{self, Reader};
+use crate::{credentials, settings};
+use serde_json::{json, Map, Value};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub const USAGE: &str = "\
+Usage: coor status set <state> [--until <time>] [--text <short text>] [--last-result <line>] [settings]
+       coor status clear [--only <state>] [settings]
+<state>: session, sleeping, limited, stopped, waiting or ready.
+--until: an RFC 3339 time (2026-12-03T09:43:00Z) or a time from now (+20m, +2h).
+--text and --last-result: the first line, at most 200 characters; a longer line is cut.
+--last-result stays on the broker until a new one replaces it.
+clear --only <state>: clear only when the state is <state>.
+";
+
+/// Each state of the broker (worker/src/agent_status.ts).
+pub const STATES: [&str; 6] = [
+    "session", "sleeping", "limited", "stopped", "waiting", "ready",
+];
+/// The most characters of a text field (UTF-16 units, as the broker counts them).
+const MAX_TEXT: usize = 200;
+
+/// One parsed `coor status` command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// POST the status body.
+    Set(Value),
+    /// DELETE the state, optionally only from one state.
+    Clear(Option<String>),
+}
+
+/// The first line of `value`, trimmed and cut to 200 characters. A token or an empty line is a usage error.
+pub fn one_line(name: &str, value: &str) -> Result<String, CoorError> {
+    let line = value.lines().next().unwrap_or("").trim();
+    let line: String = line.chars().filter(|c| !c.is_control()).collect();
+    let mut cut = String::new();
+    for c in line.chars() {
+        if cut.encode_utf16().count() + c.len_utf16() > MAX_TEXT - 1 {
+            cut = cut.trim_end().to_owned();
+            cut.push('…');
+            break;
+        }
+        cut.push(c);
+    }
+    if cut.is_empty() {
+        return Err(CoorError::Usage(format!("--{name} needs a text")));
+    }
+    if message::contains_token(&cut) {
+        return Err(CoorError::Usage(format!(
+            "--{name} holds a token; a token never goes to the broker"
+        )));
+    }
+    Ok(cut)
+}
+
+/// The `--until` time: RFC 3339 text as given (the broker checks it), or `+<n>m` / `+<n>h` from the clock of this machine.
+pub fn until(value: &str, now_seconds: u64) -> Result<String, CoorError> {
+    let bad =
+        || CoorError::Usage("--until needs an RFC 3339 time or +<minutes>m or +<hours>h".into());
+    if let Some(rest) = value.strip_prefix('+') {
+        let (number, unit) = match (rest.strip_suffix('m'), rest.strip_suffix('h')) {
+            (Some(number), _) => (number, 60),
+            (_, Some(number)) => (number, 3_600),
+            _ => return Err(bad()),
+        };
+        let count: u64 = number.parse().map_err(|_| bad())?;
+        let seconds = count
+            .checked_mul(unit)
+            .filter(|s| *s <= 30 * 86_400)
+            .ok_or_else(bad)?;
+        return Ok(utc_text(now_seconds.saturating_add(seconds)));
+    }
+    let shape = value.len() <= 40
+        && value.is_ascii()
+        && value.as_bytes().get(10) == Some(&b'T')
+        && (value.ends_with('Z') || value.rfind(['+', '-']).is_some_and(|i| i > 10));
+    if shape {
+        Ok(value.to_owned())
+    } else {
+        Err(bad())
+    }
+}
+
+fn state(value: &str) -> Result<String, CoorError> {
+    if STATES.contains(&value) {
+        Ok(value.to_owned())
+    } else {
+        Err(CoorError::Usage(format!(
+            "unknown state '{}'; use one of {}",
+            message_safe(value),
+            STATES.join(", ")
+        )))
+    }
+}
+
+fn message_safe(value: &str) -> String {
+    value.chars().filter(|c| !c.is_control()).take(32).collect()
+}
+
+/// Parse the words after `coor status`. `None` means: print the help.
+pub fn parse(
+    args: &[String],
+    now_seconds: u64,
+) -> Result<Option<(Action, settings::Overrides)>, CoorError> {
+    let mut overrides = settings::Overrides::default();
+    let mut plain = Vec::new();
+    let mut fields = Map::new();
+    let mut only = None;
+    let mut words = Words::new(args);
+    while let Some(word) = words.next() {
+        match word {
+            Word::Plain(value) => plain.push(value),
+            Word::Option(name, inline) if name == "help" => {
+                no_value(&name, &inline)?;
+                return Ok(None);
+            }
+            Word::Option(name, inline) => match name.as_str() {
+                "until" => {
+                    let value = words.value(&name, inline)?;
+                    fields.insert("until".into(), json!(until(&value, now_seconds)?));
+                }
+                "text" | "last-result" => {
+                    let value = words.value(&name, inline)?;
+                    let key = if name == "text" {
+                        "text"
+                    } else {
+                        "last_result"
+                    };
+                    fields.insert(key.into(), json!(one_line(&name, &value)?));
+                }
+                "only" => only = Some(state(&words.value(&name, inline)?)?),
+                _ if settings_option(&mut overrides, &mut words, &name, inline.clone())? => {}
+                _ => return Err(unknown("status", &name)),
+            },
+        }
+    }
+    let action = match plain.as_slice() {
+        [] => return Ok(None),
+        [verb, value] if verb == "set" && only.is_none() => {
+            fields.insert("state".into(), json!(state(value)?));
+            Action::Set(Value::Object(fields))
+        }
+        [verb] if verb == "clear" && fields.is_empty() => Action::Clear(only),
+        _ => return Err(CoorError::Usage(USAGE.into())),
+    };
+    Ok(Some((action, overrides)))
+}
+
+/// Send one action to the broker. The answer is the status that the broker stored.
+pub fn apply(client: &Client, action: &Action) -> Result<Value, CoorError> {
+    match action {
+        Action::Set(body) => client.post_json("status", body),
+        Action::Clear(None) => client.delete_json("status"),
+        Action::Clear(Some(only)) => client.delete_json(&format!("status?only={only}")),
+    }
+}
+
+/// Run `coor status`.
+pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<String, CoorError> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let Some((action, overrides)) = parse(args, now)? else {
+        return Ok(format!("{USAGE}\n{SETTINGS_USAGE}"));
+    };
+    let settings = settings::load(&overrides, env)?;
+    let token = credentials::load_channel(&settings.home, &settings.channel)?;
+    let client = Client::new(&settings.endpoint, &settings.channel, &token);
+    let answer = apply(&client, &action)?;
+    Ok(match (&action, answer["cleared"].as_bool()) {
+        (Action::Clear(_), Some(false)) => "Status not changed.\n".into(),
+        (Action::Clear(_), _) => "Status cleared.\n".into(),
+        (Action::Set(_), _) => format!(
+            "Status: {}\n",
+            answer["status"]["state"].as_str().unwrap_or("set")
+        ),
+    })
+}
+
+/// What a message to this agent does to its status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Signal {
+    /// HOLD, STOP, FREEZE or pause: set `stopped` with this text (`HOLD from <sender>`).
+    Stop(String),
+    /// GO or resume: clear the state if it is `stopped`.
+    Go,
+}
+
+/// The listener rule. A message counts only when it is for this agent (direct, `all` or one of its groups) and
+/// from a different sender. A typed command `hold`, `stop`, `freeze` or `pause` stops, `go` or `resume` clears;
+/// with arguments it must name this agent. A text message counts when its first word is `HOLD`, `STOP`,
+/// `FREEZE` or `GO` in capitals (a `:` or `.` after the word is allowed). The message is data: the monitor only reports it, it obeys nothing.
+pub fn signal(value: &Value, envelope: &message::Envelope, reader: &Reader) -> Option<Signal> {
+    let agent = reader.agent_id.as_deref()?;
+    let to_me = Reader {
+        all: false,
+        ..reader.clone()
+    };
+    if !to_me.wants(envelope) {
+        return None;
+    }
+    let command = value["kind"] == "command";
+    let word = match value["kind"].as_str() {
+        Some("command") => {
+            let args = value["command"]["args"].as_array()?;
+            if !args.is_empty() && !args.iter().any(|a| a.as_str() == Some(agent)) {
+                return None;
+            }
+            value["command"]["cmd"].as_str()?.to_ascii_uppercase()
+        }
+        Some("msg") => {
+            let first = value["body"].as_str()?.split_whitespace().next()?;
+            first.trim_end_matches([':', '.', ',', '!', ';']).to_owned()
+        }
+        _ => return None,
+    };
+    match word.as_str() {
+        "HOLD" | "STOP" | "FREEZE" => Some(Signal::Stop(format!("{word} from {}", envelope.from))),
+        "PAUSE" if command => Some(Signal::Stop(format!("{word} from {}", envelope.from))),
+        "GO" => Some(Signal::Go),
+        "RESUME" if command => Some(Signal::Go),
+        _ => None,
+    }
+}
+
+/// The broker action of a signal.
+pub fn signal_action(signal: &Signal) -> Action {
+    match signal {
+        Signal::Stop(text) => Action::Set(json!({ "state": "stopped", "text": text })),
+        Signal::Go => Action::Clear(Some("stopped".into())),
+    }
+}
+
+/// Send the action of a signal. A failure is one diagnostic line for `coor monitor`, never an error.
+pub fn report(client: &Client, signal: &Signal) -> Option<String> {
+    let what = match signal {
+        Signal::Stop(text) => format!("set the status stopped ({text})"),
+        Signal::Go => "clear the status stopped".into(),
+    };
+    apply(client, &signal_action(signal))
+        .err()
+        .map(|err| format!("could not {what}: {err}"))
+}
+
+#[cfg(test)]
+#[path = "status_tests.rs"]
+mod tests;

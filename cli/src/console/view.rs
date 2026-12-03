@@ -2,6 +2,7 @@
 use super::{
     extras, live,
     model::{Mode, Model, ROLES},
+    status,
 };
 use ratatui::{
     layout::{Constraint, Direction, Layout},
@@ -155,6 +156,7 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
                     }
                 )),
             ];
+            lines.extend(status::lines(agent, now));
             for lease in held(model, id) {
                 lines.push(Line::styled(
                     safe(&extras::lease_text(lease, now)),

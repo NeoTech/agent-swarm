@@ -194,6 +194,12 @@ fn cases() -> Vec<Case> {
             }),
         ),
         (
+            "status.rs",
+            Box::new(|e, v| {
+                crate::status::run(&words(&["set", "session", "--channel", v]), e).map(|_| ())
+            }),
+        ),
+        (
             "alias.rs",
             Box::new(|e, v| {
                 crate::install::cloudflare_admin::run(
