@@ -296,3 +296,32 @@ fn help_needs_no_home_or_credential() {
     assert!(help.contains("--verdict"));
     assert!(help.contains("--require-clean-review"));
 }
+#[test]
+fn rules_take_the_lease_churn_rules() {
+    let rules = |extra: &[&str]| {
+        let mut v = vec!["review", "rules", "--reason", "churn"];
+        v.extend_from_slice(extra);
+        parse(&args(&v))
+    };
+    let body = rules(&[
+        "--churn-cycles",
+        "4",
+        "--churn-window-min",
+        "60",
+        "--churn-short-min",
+        "10",
+    ])
+    .unwrap()
+    .1;
+    assert_eq!(body["churn_cycles"], json!(4));
+    assert_eq!(body["churn_window_min"], json!(60));
+    assert_eq!(body["churn_short_min"], json!(10));
+    for bad in [
+        ["--churn-cycles", "33"],
+        ["--churn-window-min", "1441"],
+        ["--churn-short-min", "0"],
+    ] {
+        assert!(rules(&bad).is_err(), "{bad:?}");
+    }
+    assert!(parse(&args(&["merge", "next", "--churn-cycles", "3"])).is_err());
+}

@@ -63,7 +63,10 @@ test("both logins show lease ages and issue links using broker time", async () =
     assert.ok(tones.includes("lease-age-yellow"));
     assert.ok(tones.includes("lease-age-red"));
     assert.deepEqual(
-      descendants(fleet, "a").map((link) => link.href),
+      // Issue #263: the Doing cell links the same issues; this test checks the lease links.
+      descendants(fleet, "a")
+        .filter((link) => !link.className.includes("doing"))
+        .map((link) => link.href),
       [
         "https://github.com/example/repo/issues/1",
         "https://github.com/example/repo/issues/2",

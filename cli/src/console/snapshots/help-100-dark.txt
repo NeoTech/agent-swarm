@@ -1,12 +1,12 @@
 ┌coor console──────────────────────────────────────────────────────────────────────────────────────┐
 │example/repo | broker 0.0.0 abcdef0                                                               │
-│Search:  | role all | agent all                                                                   │
+│Search:  | role all | doing all | agent all                                                       │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌Help | ? or Esc closes────────────────────────────────────────────────────────────────────────────┐
 │Keys                                                                                              │
 │Up/Down select agent | s services | v view | R show or hide retired agents                        │
 │g show or hide gone agents (no live stream; kept 14 days)                                         │
-│Space agent filter | r role | f kind | / search | c clear                                         │
+│Space agent filter | r role | d doing | f kind | / search | c clear                               │
 │PgUp/PgDn select older/newer message | Enter JSON | Esc close                                     │
 │m send | b broadcast | To: Up/Down picker | Tab field | F2 template                               │
 │Enter send | y confirm broadcast | ? help | q quit                                                │

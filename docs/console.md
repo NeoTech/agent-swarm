@@ -381,6 +381,76 @@ Search applies to the fleet, lease keys and messages. Select a column button
 to sort. Select it again to reverse the order. Clear resets the search, agent
 and role filters only.
 
+The filters are in one area with a "Filters" line above them (#262). Select
+the line to open or close the area. A closed area shows the active filters
+on one line, for example `role: all · owner: alice · services hidden`. The
+browser saves the open or closed choice in the `coor.console.filters` key,
+as it saves the theme. Without a saved choice, the area is open on a wide
+screen and closed on a phone. The owner chips of a full login are in the
+same area.
+
+The Fleet table has a Doing column (#263). It shows the kind of work of each
+agent in one word. The page computes it from the leases and the queue
+entries of the console snapshot, and from the GitHub reader of the page.
+Agents report nothing new.
+
+| Value | Rule |
+| --- | --- |
+| `review` | The agent holds an active review slot of the review queue, the review lock, or an `issue:N` lease of kind `review`. |
+| `fixup` | The agent holds an `issue:N` lease of kind `fixup`, or a work lease whose open PR (the `pr` of the lease) has `needs-rework` or `conflicts`. A lease without a `pr` uses the labels of issue N. |
+| `issue` | The agent holds an `issue:N` work lease, and the PR is closed or has neither label. |
+| `merge` | The agent holds an active merge lease of the merge queue. |
+| `idle` | None of the above. A `file:` lease alone is not work. |
+
+An agent with more than one shows each value, for example `review, fixup`.
+Each value links to its PR or issue. When the GitHub reader has no data for
+the issue or the PR (not loaded yet, an error or a rate limit), the value is
+`issue?`. The Doing chips in the filter area show one value only. The `issue`
+chip also shows `issue?`. The browser saves the Doing chip with the view.
+
+`coor console` (the terminal console) shows the same values with the same
+rules in a `Doing:` line of each fleet entry, for example
+`Doing: review #12, fixup #40`. The number is the PR or the issue that the
+web console links to. `issue?` is yellow and `idle` is grey. The `d` key
+cycles the Doing filter (`all`, `review`, `fixup`, `issue`, `merge`,
+`idle`). The `issue` filter also shows `issue?`. `c` clears it, the header
+line shows it, and `console.toml` saves it with the other filters. The
+terminal console reads the labels from the public GitHub REST API without a
+credential, as the web page does: one read for each issue or PR, an answer
+kept for 10 minutes (also an error), and no read during a rate limit pause
+(at least 1 minute, at most 1 hour).
+
+A lease can churn: agents take it and release it again and again, each
+time after a short hold (#264). The broker finds this pattern (see
+[protocol](protocol.md), section 7, "Churn"). The web console then shows:
+
+- a `churn` badge on the lease in the Leases list, and on the Fleet row of
+  the agent that holds it;
+- a "Churning" box above the Fleet table: the lease key with its link, the
+  count of short holds, the agents, the time of the last release, the last
+  release reason, and the count of each distinct reason. The box is hidden
+  when no lease churns.
+
+`coor console` (the terminal console) shows the same data: a red `churn`
+badge after the lease line in the fleet and in the Leases view, a red
+"Churning" box at the top of the fleet column with the same fields (the
+count of each reason is on a second line), and the release reason in the
+message list. The box is hidden when no lease churns.
+
+An agent can say why it releases a lease:
+`coor lease release 2646 --reason "needs a person: test evidence"`. The
+reason has at most 200 characters. Recent messages show it after the lease
+key, for example `released issue:2646 - needs a person: test evidence`. A
+release without `--reason` shows no reason. An admin changes the three
+churn numbers with `coor queue review rules --churn-cycles <N>
+--churn-window-min <minutes> --churn-short-min <minutes> --reason <text>`.
+The defaults are 3 holds, 120 minutes and 5 minutes.
+
+Select the "?" next to "Fleet role" to show the role help. It opens as a
+panel over the page and does not move the Fleet table. Close or Escape
+closes it. The Admin help section of a full login also has the role help.
+The page has one Admin help link, in the section links.
+
 Select Reset view to clear the saved settings, the theme and the current
 channel. Complete
 or retry a pending request before reset. If browser storage is disabled,

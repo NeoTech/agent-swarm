@@ -11,6 +11,7 @@ import { RETENTION_MS, errorResponse } from "./protocol.js";
 import { record } from "./github_login.js";
 import { socketState } from "./commands.js";
 import { liveState, liveStreams } from "./live_state.js";
+import { type ChurnRules, LeaseCycles, churnRules, churning } from "./lease_churn.js";
 const isGroupName = (value: string): boolean => /^[a-z][a-z0-9-]{0,31}$/.test(value);
 /** The activity event of a lease route; a heartbeat updates Last seen only (docs/console.md). */
 export const leaseEvent = (path: string): string | undefined =>
@@ -215,10 +216,16 @@ export class ConsoleDesk {
         ? [{ agent_id: s.agent }]
         : [];
     });
+    const snapshot = this.snapshot(after, sockets, now, fullDetails) as {
+      leases: { key: unknown; taken_ms: unknown }[];
+    };
+    const queue = workflow.snapshot() as { rules?: Partial<ChurnRules> };
     return Response.json(
       {
-        ...this.snapshot(after, sockets, now, fullDetails),
-        queue: workflow.snapshot(),
+        ...snapshot,
+        queue,
+        // Issue #264: the lease keys that agents take and release again and again.
+        churn: churning(new LeaseCycles(this.storage).list(), snapshot.leases, churnRules(queue.rules), now),
         metrics: { ...metrics.snapshot(now), gauges: metrics.gauges(streams, now, workflow) },
       },
       { headers: { "Cache-Control": "no-store" } },

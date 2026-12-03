@@ -102,7 +102,7 @@ pub(super) fn help_text() -> String {
         "../../../worker/src/console_help.json"
     ))
     .unwrap_or_else(|_| vec!["Role help is unavailable: invalid embedded help text.".into()]);
-    format!("Keys\nUp/Down select agent | s services | v view | R show or hide retired agents\ng show or hide gone agents (no live stream; kept 14 days)\nSpace agent filter | r role | f kind | / search | c clear\nPgUp/PgDn select older/newer message | Enter JSON | Esc close\nm send | b broadcast | To: Up/Down picker | Tab field | F2 template\nEnter send | y confirm broadcast | ? help | q quit\nAudit view (v): f operation | t since | Space agent | / search | u reload\n\n{}", roles.join("\n"))
+    format!("Keys\nUp/Down select agent | s services | v view | R show or hide retired agents\ng show or hide gone agents (no live stream; kept 14 days)\nSpace agent filter | r role | d doing | f kind | / search | c clear\nPgUp/PgDn select older/newer message | Enter JSON | Esc close\nm send | b broadcast | To: Up/Down picker | Tab field | F2 template\nEnter send | y confirm broadcast | ? help | q quit\nAudit view (v): f operation | t since | Space agent | / search | u reload\n\n{}", roles.join("\n"))
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -113,6 +113,7 @@ struct Filters {
     role: usize,
     services: bool,
     kind: usize,
+    doing: usize,
 }
 impl Model {
     pub fn matches(&self, value: &Value) -> bool {
@@ -155,6 +156,7 @@ impl Model {
         if filters.search.len() > 256
             || filters.role >= ROLES.len()
             || filters.kind > 3
+            || filters.doing >= super::doing::FILTERS.len()
             || (!filters.agent.is_empty() && !crate::message::is_agent_id(&filters.agent))
         {
             return Err(CoorError::Config("invalid console filters".into()));
@@ -162,6 +164,7 @@ impl Model {
         self.search = filters.search;
         self.role = filters.role;
         self.kind = filters.kind;
+        self.doing.filter = filters.doing;
         self.show_services = filters.services;
         // Resolve against the unfiltered snapshot, then use an independent ID for the filter.
         self.agent_filter = filters.agent;
@@ -175,14 +178,15 @@ impl Model {
         } else {
             self.search.as_str()
         };
-        let filters = serde_json::json!({"search":search,"agent":if self.filter_agent { self.agent_filter.as_str() } else { "" },"role":self.role,"services":self.show_services,"kind":self.kind});
+        let filters = serde_json::json!({"search":search,"agent":if self.filter_agent { self.agent_filter.as_str() } else { "" },"role":self.role,"services":self.show_services,"kind":self.kind,"doing":self.doing.filter});
         let text = format!(
-            "search = {}\nagent = {}\nrole = {}\nservices = {}\nkind = {}\n",
+            "search = {}\nagent = {}\nrole = {}\nservices = {}\nkind = {}\ndoing = {}\n",
             filters["search"],
             filters["agent"],
             filters["role"],
             filters["services"],
-            filters["kind"]
+            filters["kind"],
+            filters["doing"]
         );
         std::fs::write(home.join("console.toml"), text)
             .map_err(|_| CoorError::Io("cannot save console filters".into()))

@@ -1,14 +1,14 @@
 ┌coor console──────────────────────────────────────────────────────────────────────────────────────┐
 │example/repo | broker 0.0.0 abcdef0                                                               │
-│Search: Pilot | role all | agent all                                                              │
+│Search: Pilot | role all | doing all | agent all                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌Fleet (1) | s services | R retired─────────┐┌Messages (2) | Enter JSON────────────────────────────┐
 │> Pilot [one] (worker)                     ││1 · <local> · Pilot → two · hello fleet             │
 │  <local time> (5 min ago)   ││2 · <local> · Pilot → all · took issue:5075         │
 │  1 streams | 2 unread                     ││                                                     │
+│  Doing: issue? #5075, issue? #5076        ││                                                     │
 │  issue:5075 | 120 min                     ││                                                     │
 │  issue:5076 | 240 min                     ││                                                     │
-│                                           ││                                                     │
 │                                           ││                                                     │
 │                                           ││                                                     │
 │                                           ││                                                     │

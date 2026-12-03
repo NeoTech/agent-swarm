@@ -129,6 +129,11 @@ const ALLOWED: &[(&str, &str)] = &[
     // Bases: each request URL from them is made by `checked_url` (login, cf_api).
     ("login.rs", "const GITHUB: &str = \"https://github.com\";"),
     ("install/cf_api.rs", "pub const DEFAULT_API_URL"),
+    // The GitHub reader of the console Doing line (#263): `github::fetch` builds with `checked_url`.
+    (
+        "console/github.rs",
+        "pub(super) const API: &str = \"https://api.github.com\";",
+    ),
     // A compare of a GitHub answer and a loopback check of a test address.
     (
         "login.rs",
