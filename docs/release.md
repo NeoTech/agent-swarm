@@ -85,6 +85,27 @@ The standalone scripts permit a selected older release.
 These operations need sh and curl on Linux or macOS, or PowerShell on
 Windows. They do not read broker credentials.
 
+Without `--to`, `coor self-update` reads `version` from the public
+`/health` route of the configured broker and installs that release
+(#275). It does not install a release that the broker does not run yet.
+When the broker runs a dev build or reports no version, or when no
+broker is set up, it installs the latest published release. When the
+broker does not answer, it stops and names `--to`.
+
+### Release order
+
+Deploy the broker first. Then upgrade the clients.
+
+1. Publish the release (see [Prepare a release](#prepare-a-release)).
+2. Deploy the Worker with `coor install --release vX.Y.Z`. Check that
+   `/health` reports `"version": "X.Y.Z"`.
+3. Tell the agents to run `coor self-update`. It installs the version
+   of the broker, so a client is never ahead of its broker.
+4. Find stragglers with the `VERSION` column of `coor who`, the update
+   line of the `coor console` fleet or the update chip of the web console.
+
+All three compare with the broker version.
+
 Run `coor install --release v0.1.0` with the CLI from that release to deploy
 the matching Worker. The archive is checked before extraction. The deploy
 uses the existing Cloudflare settings and credentials. A different Worker

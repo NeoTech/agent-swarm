@@ -1,5 +1,4 @@
 // Console HTTP boundary per RFC 9110 and Cloudflare Durable Objects docs; docs/console.md.
-import { clientVersion } from "./client_versions.js";
 import { readJsonText } from "./body.js";
 import { authHeader, OBJECT_ORIGIN } from "./forward.js";
 import { errorResponse, refusalResponse } from "./protocol.js";
@@ -7,7 +6,7 @@ import { httpMetricsStub } from "./http_metrics.js";
 import type { Env } from "./index.js";
 import type { Credential } from "./token_rules.js";
 import { BUILD_COMMIT, BUILD_VERSION } from "./version.js";
-import { ReleaseCache, releaseRepo } from "./latest_release.js";
+import { ReleaseCache, releaseRepo, releaseTarget } from "./latest_release.js";
 
 /** The latest published release, one cache for each isolate (issue #159). */
 const releases = new ReleaseCache({
@@ -18,18 +17,18 @@ const releases = new ReleaseCache({
 });
 
 /**
- * The release target of the console version marks: the valid
- * `COOR_LATEST_RELEASE`, else the latest published release, else the bundle
- * version. The lookup never delays the snapshot.
+ * The release target of the console version marks (issues #159, #275): see
+ * `releaseTarget`. The lookup runs only for a dev broker and never delays the
+ * snapshot.
  */
 function latestRelease(env: Env, ctx?: ExecutionContext): string {
-  const set = clientVersion(env.COOR_LATEST_RELEASE);
-  if (set !== null) return set;
-  const repo = releaseRepo(env.COOR_RELEASE_REPO);
-  if (repo === null) return BUILD_VERSION;
-  const { value, refresh } = releases.read(repo);
-  if (refresh !== null) ctx?.waitUntil(refresh);
-  return value ?? BUILD_VERSION;
+  return releaseTarget(env.COOR_LATEST_RELEASE, BUILD_VERSION, () => {
+    const repo = releaseRepo(env.COOR_RELEASE_REPO);
+    if (repo === null) return null;
+    const { value, refresh } = releases.read(repo);
+    if (refresh !== null) ctx?.waitUntil(refresh);
+    return value;
+  });
 }
 
 export async function consoleRoute(

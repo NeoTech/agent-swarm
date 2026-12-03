@@ -12,8 +12,10 @@ import {
   ReleaseCache,
   readLimited,
   releaseRepo,
+  releaseTarget,
   releaseVersion,
 } from "../dist/latest_release.js";
+import { BUILD_VERSION } from "../dist/version.js";
 
 test("authenticated HTTP and stream requests update the reported version", async (t) => {
   const password = randomBytes(32).toString("base64url");
@@ -199,6 +201,25 @@ test("a console snapshot reports the latest release and does not wait for the lo
   assert.equal(lookups.length, 1);
   assert.equal(lookups[0].path, "/repos/NeoTech/agent-swarm/releases/latest");
   assert.match(lookups[0].agent, /^coor-broker\//);
+});
+
+// Issue #275: a release broker is the target and asks no one; a dev broker keeps the lookup of #159.
+test("the release target is the broker version unless the broker is a dev build", () => {
+  let lookups = 0;
+  const lookup = (value) => () => {
+    lookups++;
+    return value;
+  };
+  assert.equal(releaseTarget(undefined, "0.3.0", lookup("0.4.0")), "0.3.0");
+  assert.equal(releaseTarget("", "0.3.0+abc1234", lookup("0.4.0")), "0.3.0+abc1234");
+  assert.equal(lookups, 0);
+  assert.equal(releaseTarget("0.2.9", "0.3.0", lookup("0.4.0")), "0.2.9");
+  assert.equal(releaseTarget("not a version", "0.3.0", lookup("0.4.0")), "0.3.0");
+  assert.equal(lookups, 0);
+  assert.equal(releaseTarget(undefined, "0.3.1-dev.4+abc1234", lookup("0.3.0")), "0.3.0");
+  assert.equal(releaseTarget(undefined, "0.3.1-dev.4+abc1234", lookup(null)), "0.3.1-dev.4+abc1234");
+  assert.equal(releaseTarget(undefined, "0.3.1-rc.1", lookup("0.3.0")), "0.3.0");
+  assert.equal(lookups, 3);
 });
 
 test("COOR_LATEST_RELEASE overrides the lookup", async (t) => {

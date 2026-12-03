@@ -23,7 +23,8 @@ fn who_reads_channel_presence_as_a_table_or_json() {
             "LAST_SEEN",
             "STREAMS",
             "STATUS",
-            "STATE"
+            "STATE",
+            "VERSION"
         ]
     );
     assert_eq!(
@@ -35,7 +36,8 @@ fn who_reads_channel_presence_as_a_table_or_json() {
             "2026-11-30T00:05:00.000Z",
             "1",
             "stale",
-            "gone"
+            "gone",
+            "unknown"
         ]
     );
     assert_eq!(lines.next(), None);

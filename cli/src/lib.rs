@@ -50,6 +50,7 @@ pub mod profile;
 pub mod queue;
 pub mod recovery;
 pub mod release;
+pub mod release_target;
 #[cfg(test)]
 mod repo_option_tests;
 mod secret_permissions;
@@ -63,6 +64,7 @@ mod test_accept;
 pub mod token;
 pub mod token_args;
 pub mod url_check;
+pub mod version_mark;
 pub mod who;
 
 /// The wire protocol version that this CLI speaks (docs/protocol.md).

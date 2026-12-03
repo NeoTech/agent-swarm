@@ -7,7 +7,7 @@ use std::time::Duration;
 use crate::error::CoorError;
 use crate::install::version;
 
-pub const USAGE: &str = "Usage: coor self-update [--to <vX.Y.Z>] [--force]\n\nInstall the latest release, or the selected tag, over this executable.\nRefuse a downgrade unless --force is set. Requires sh and curl on Unix,\nor PowerShell on Windows. If gh is present, require its attestation check.\n";
+pub const USAGE: &str = "Usage: coor self-update [--to <vX.Y.Z>] [--force]\n\nInstall the release that the configured broker runs, or the selected tag,\nover this executable. A dev broker or no broker settings: the latest release.\nRefuse a downgrade unless --force is set. Requires sh and curl on Unix,\nor PowerShell on Windows. If gh is present, require its attestation check.\n";
 
 pub fn check_tag(tag: &str) -> Result<(), CoorError> {
     let valid = tag.strip_prefix('v').is_some_and(|text| {
@@ -132,7 +132,10 @@ pub fn install_asset(tag: &str, destination: &Path, worker: bool) -> Result<(), 
     Ok(())
 }
 
-pub fn self_update(words: &[String]) -> Result<(), CoorError> {
+pub fn self_update(
+    words: &[String],
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<(), CoorError> {
     let mut tag = None;
     let mut force = false;
     let mut args = words.iter();
@@ -155,9 +158,23 @@ pub fn self_update(words: &[String]) -> Result<(), CoorError> {
             _ => return Err(CoorError::Usage(USAGE.into())),
         }
     }
+    // Issue #275: the default target is the broker version, not the newest release.
     let tag = match tag {
         Some(tag) => tag,
-        None => latest()?,
+        None => {
+            use crate::release_target::{note, resolve, Target};
+            let diag = &mut std::io::stderr();
+            match resolve(env, diag)? {
+                Target::Broker(tag) => {
+                    note(diag, &format!("the broker runs {tag}"))?;
+                    tag
+                }
+                Target::Latest(reason) => {
+                    note(diag, &format!("{reason}; using the latest release"))?;
+                    latest()?
+                }
+            }
+        }
     };
     check_upgrade(crate::VERSION, &tag, force)?;
     let executable =

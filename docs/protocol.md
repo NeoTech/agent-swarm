@@ -1026,7 +1026,11 @@ presence route and the console snapshot use the same rule:
 - `live`: the agent has a live stream and an activity event in the last
   30 minutes.
 
-`coor who` shows the state in the `STATE` column. `coor who --live` omits
+`coor who` shows the state in the `STATE` column. The `VERSION` column
+(#275) shows the client version that the broker saw, with the marks of the
+web console: `unknown`, `dev`, `vX.Y.Z`, or `update: vX.Y.Z → vA.B.C` when
+the client is older than the version in `/health`. `--json` gives the
+`client_version` field. `coor who --live` omits
 `gone` agents. With an older broker that sends no `state`, the CLI uses
 `stale`: `true` gives `gone`, `false` gives `live`.
 
