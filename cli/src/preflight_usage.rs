@@ -1,5 +1,6 @@
 //! The usage check of `coor preflight --tool` (NeoTech/agent-swarm#286): run the usage command of the tool, read the used percent and the reset time of each limit, fail closed; format in docs/protocol.md, section 25.
 
+use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
@@ -31,7 +32,13 @@ pub fn run_command(argv: &[String], limit: Duration) -> Result<String, String> {
     command.args(args);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let ran = run_limited(&mut command, limit).map_err(|_| format!("cannot start {program}"))?;
+    // The file name only: a long path would push the reason past the limit (#289).
+    let ran = run_limited(&mut command, limit).map_err(|err| {
+        let name = Path::new(program)
+            .file_name()
+            .and_then(|name| name.to_str());
+        format!("cannot start {}: {err}", name.unwrap_or(program))
+    })?;
     match ran.status {
         None => Err(format!("{program} timeout after {} s", limit.as_secs())),
         Some(status) if !status.success() => Err(match status.code() {

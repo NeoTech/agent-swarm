@@ -1928,7 +1928,9 @@ A percent that is not a number from 0 to 100, a `review_percent` above
 `wait_percent`, or a `timeout` outside 1 to 3600 is a preflight error. On
 Windows a program that npm installs is a `.cmd` file, and the command does
 not go through a shell: give `command = ["claude.cmd", "-p", "/usage"]`.
-Else the result is `WAIT usage: cannot start claude`.
+Else the result is `WAIT usage: cannot start claude: <reason>`. `<reason>`
+is the text of the system for the start error. The line gives the file name
+of the program, without its directory (#289).
 
 The old keys `preflight_hook` and `hook_timeout` are removed. A
 `config.toml` that still has one gives a preflight error, never a READY.

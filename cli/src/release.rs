@@ -123,7 +123,7 @@ pub fn install_asset(tag: &str, destination: &Path, worker: bool) -> Result<(), 
         .arg(destination)
         .arg(if worker { "worker" } else { "cli" })
         .status()
-        .map_err(|_| CoorError::Io("cannot start the release installer".into()))?;
+        .map_err(|err| CoorError::Io(format!("cannot start the release installer: {err}")))?;
     if !status.success() {
         return Err(CoorError::Io(
             "release installation failed; see diagnostics".into(),

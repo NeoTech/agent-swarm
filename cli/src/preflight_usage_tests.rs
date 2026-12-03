@@ -246,10 +246,6 @@ fn the_real_command_runs_as_argv_with_its_time_limit() {
         Ok("Current session: 5% used".into())
     );
     assert_eq!(run_command(&[], limit), Err("no usage command".into()));
-    assert_eq!(
-        run_command(&["coor-no-such-program-286".into()], limit),
-        Err("cannot start coor-no-such-program-286".into())
-    );
     let exit: Vec<String> = if cfg!(windows) {
         vec!["cmd".into(), "/C".into(), "exit 3".into()]
     } else {
@@ -269,6 +265,25 @@ fn the_real_command_runs_as_argv_with_its_time_limit() {
         "{:?}",
         started.elapsed()
     );
+}
+
+#[test]
+fn a_program_that_cannot_start_gives_a_wait_with_the_os_reason() {
+    let name = "coor-no-such-program-289";
+    // A long path must not push the reason of the system out of the line.
+    let long = std::env::temp_dir().join("d".repeat(220)).join(name);
+    for program in [name.to_string(), long.display().to_string()] {
+        let profile = Profile {
+            command: vec![program],
+            ..builtin(Tool::Claude)
+        };
+        let wait = usage_check(&profile, None, now(), &run_command).outcome;
+        let reason = wait_reason(&wait);
+        // The text of the system differs: only its presence is checked.
+        let why = reason.strip_prefix(&format!("usage: cannot start {name}: "));
+        assert!(why.is_some_and(|why| !why.is_empty()), "{reason}");
+        assert!(reason.chars().count() <= MAX_REASON, "{reason}");
+    }
 }
 
 #[cfg(unix)]
