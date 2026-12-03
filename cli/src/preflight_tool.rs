@@ -172,6 +172,27 @@ pub struct UsageTable {
 }
 
 impl UsageTable {
+    /// Refuse a profile that could turn the gate off or panic (review of
+    /// #286): a percent that is not a number from 0 to 100, a review limit
+    /// above the wait limit, a timeout outside 1 to 3600 s.
+    pub fn check(&self) -> Result<(), String> {
+        for tool in Tool::ALL {
+            let p = self.profile(tool);
+            let name = tool.name();
+            let fine = |n: f64| n.is_finite() && (0.0..=100.0).contains(&n);
+            if !fine(p.review_percent) || !fine(p.wait_percent) {
+                return Err(format!("{name}: a percent must be a number from 0 to 100"));
+            }
+            if p.review_percent > p.wait_percent {
+                return Err(format!("{name}: review_percent is above wait_percent"));
+            }
+            if !(1..=3600).contains(&p.timeout) {
+                return Err(format!("{name}: timeout must be 1 to 3600 seconds"));
+            }
+        }
+        Ok(())
+    }
+
     /// The profile of a tool: the built-in one with the overrides.
     pub fn profile(&self, tool: Tool) -> Profile {
         let patch = match tool {

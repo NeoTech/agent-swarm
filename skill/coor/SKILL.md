@@ -398,7 +398,8 @@ coor send --to <long agent id> "ASK: #N <question> | recommend: <option> | why"
      `grok -p /usage` calls the model, and coor never reads the credential
      of a different program.
    - Change a profile in `[preflight.usage.<tool>]` of `config.toml`
-     (docs/protocol.md, section 25). There is no hook script.
+     (docs/protocol.md, section 25). There is no hook script. On Windows
+     an npm install needs `command = ["claude.cmd", "-p", "/usage"]`.
 
 ## Admin orders
 

@@ -67,7 +67,8 @@ pub fn run_limited(command: &mut Command, limit: Duration) -> std::io::Result<Ra
             let _ = send.send(kept);
         });
     }
-    let deadline = Instant::now() + limit;
+    // A huge limit must not overflow the clock (review of #286): wait without an end.
+    let deadline = Instant::now().checked_add(limit);
     loop {
         if let Some(status) = child.try_wait()? {
             // A child process of the command can keep the output open: wait a short time only.
@@ -79,7 +80,7 @@ pub fn run_limited(command: &mut Command, limit: Duration) -> std::io::Result<Ra
                 stdout: String::from_utf8_lossy(&out).into_owned(),
             });
         }
-        if Instant::now() >= deadline {
+        if deadline.is_some_and(|end| Instant::now() >= end) {
             kill_tree(&mut child);
             return Ok(Ran {
                 status: None,

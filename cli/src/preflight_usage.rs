@@ -80,8 +80,9 @@ pub fn parse_used_lines(
             let used = trailing_number(number.trim_end())
                 .ok_or_else(|| format!("no used percent for '{label}'"))?;
             let reset = after
-                .split_once("resets")
-                .and_then(|(_, when)| parse_claude_reset(when, now));
+                .to_ascii_lowercase()
+                .find("resets")
+                .and_then(|at| parse_claude_reset(&after[at + "resets".len()..], now));
             Ok(Reading {
                 label: label.clone(),
                 used,
@@ -234,11 +235,20 @@ fn retry_of(reading: &Reading, profile: &Profile, now: Timestamp) -> u64 {
     seconds.clamp(1, MAX_RETRY)
 }
 
+/// A percent as the output gave it: `95`, or `94.6` (never rounded up to a limit).
+fn percent(used: f64) -> String {
+    if used.fract() == 0.0 {
+        format!("{used:.0}")
+    } else {
+        format!("{used:.1}")
+    }
+}
+
 /// Compare the readings with the limits of the profile.
 pub fn judge(readings: &[Reading], profile: &Profile, now: Timestamp) -> Check {
     let detail = readings
         .iter()
-        .map(|r| format!("{} {:.0}% used", r.label, r.used))
+        .map(|r| format!("{} {}% used", r.label, percent(r.used)))
         .collect::<Vec<_>>()
         .join(", ");
     let waits = readings.iter().filter(|r| r.used >= profile.wait_percent);
@@ -247,7 +257,7 @@ pub fn judge(readings: &[Reading], profile: &Profile, now: Timestamp) -> Check {
         return Check {
             name: "usage".into(),
             outcome: Outcome::wait(
-                &format!("usage: {} {:.0}% used", worst.label, worst.used),
+                &format!("usage: {} {}% used", worst.label, percent(worst.used)),
                 Some(retry_of(worst, profile, now)),
             ),
             detail,

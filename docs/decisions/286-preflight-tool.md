@@ -42,6 +42,14 @@
   The retry is the time to the reset, at most 86400 (the broker limit),
   else 600 s. With more than one full limit, the latest reset gives the
   retry, because each full limit must reset first.
+- A profile that could turn the gate off or panic is refused when
+  `config.toml` loads (review of #286): a percent that is NaN, infinite or
+  outside 0 to 100, `review_percent` above `wait_percent`, a `timeout`
+  outside 1 to 3600 s. The shown percent is not rounded up to a limit
+  (`94.6%`, not `95%`).
+- On Windows, `Command` does not find an npm `.cmd` shim. No shell is used,
+  so the operator gives `claude.cmd` in `command`. The failure is a WAIT
+  (fail closed).
 - Each failure (timeout 30 s, exit code not 0, a command that cannot
   start, a missing limit line, a percent outside 0 to 100) is
   `WAIT usage: <why> retry=600`.

@@ -250,6 +250,10 @@ pub fn load_config(home: &Path) -> Result<Limits, CoorError> {
             path.display()
         )));
     }
+    file.preflight
+        .usage
+        .check()
+        .map_err(|why| CoorError::Config(format!("{}: [preflight.usage] {why}", path.display())))?;
     Ok(file.preflight)
 }
 

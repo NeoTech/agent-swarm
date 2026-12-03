@@ -1887,7 +1887,8 @@ than one tool without `--tool` give `WAIT tool unclear: ...`.
 
 The command runs as an argument list, with no shell, in a process group
 of its own. For `claude` and `agy` the check fails closed. Each of these
-gives a WAIT with a `usage:` reason and `retry=600`: a timeout (30 s), an
+gives a WAIT with a `usage:` reason and the profile `retry` (default 600 s):
+a timeout (30 s), an
 exit code that is not 0, a command that cannot start, and output with no
 match for a limit. The highest used percent decides: from 85 % it gives
 `READY review-only`, from 95 % `WAIT usage: <limit> <n>% used`. The retry
@@ -1910,6 +1911,12 @@ Each field of a profile can change in `[preflight.usage.<tool>]` of
 | `limits` | the two limits above | The limit names; each one must be in the output. |
 | `pools` | agy only | Pool name -> words of its model names. |
 | `skip` | codex, grok: the reason | A text skips the check. `""` runs it (set `command` too). |
+
+A percent that is not a number from 0 to 100, a `review_percent` above
+`wait_percent`, or a `timeout` outside 1 to 3600 is a preflight error. On
+Windows a program that npm installs is a `.cmd` file, and the command does
+not go through a shell: give `command = ["claude.cmd", "-p", "/usage"]`.
+Else the result is `WAIT usage: cannot start claude`.
 
 The old keys `preflight_hook` and `hook_timeout` are removed. A
 `config.toml` that still has one gives a preflight error, never a READY.
