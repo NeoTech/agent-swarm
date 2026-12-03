@@ -103,6 +103,11 @@ When the heartbeat stops, the lease expires and the next agent takes it.
 
 - The holder needs a token that can hold a lease. A `sender`, `reader` or
   `console` token with the same agent name as the holder gets no power.
+- An `update` order also comes from each writable web console user: each
+  `user:password` pair of `COOR_WEB_CONSOLE_AUTH`. The broker stamps it
+  `maintainer`. Thus "the maintainer" means each user of that secret, not
+  one person. A read-only user of `COOR_WEB_CONSOLE_VIEW` and a GitHub
+  console session (`console` token) get HTTP 403.
 - The coordinator lease does not count against the lease limit of the token
   (`docs/protocol.md`, section 13). A coordinator with `--leases 1` can
   still hold one issue lease or one queue lease.

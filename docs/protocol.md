@@ -234,7 +234,9 @@ release that the broker runs. It is off on each agent by default.
 ```
 
 - **Sender.** Only an `admin` token and a full web console login (the
-  maintainer, `COOR_WEB_CONSOLE_AUTH`) can send it. A `coordinator`
+  maintainer, `COOR_WEB_CONSOLE_AUTH`) can send it. Each writable user of
+  `COOR_WEB_CONSOLE_AUTH` counts as the maintainer. A GitHub console
+  session and a read-only login of `COOR_WEB_CONSOLE_VIEW` do not. A `coordinator`
   token, the holder of `coordinator:main` and each other caller get
   HTTP 403, `forbidden`. Other commands keep the rules above.
 - **Target.** `args` has exactly one value: `all` or one agent ID. Each
@@ -286,7 +288,11 @@ command logs it and does not record the order, so a later run answers.
 A later run of an installed order finds the same version and exits with
 code 3. The first run already exited with code 0, so the loop restarts
 one time. A run that gets a stored answer back prints the stored text.
-The state file is written to a temporary file and renamed. A failed
+The state file is written to a temporary file
+(`<state file name>.tmp`) and renamed. A run holds the advisory lock
+`<state file name>.lock` from the state read to the state write. A second
+run of the same agent at the same time exits with an error and does not
+install. A failed
 write after an install is logged, and the exit code stays 0.
 
 ## 5. Sequence numbers, replay and the cursor
