@@ -285,6 +285,52 @@ test("a parallel request waits for the forced check after deny and is refused", 
   for (const result of results) assert.equal(result.ok, false);
 });
 
+test("a request with a wrong hash cannot start a check that a correct request then shares", async () => {
+  const part = setup();
+  part.change("ExampleUser", true);
+  const session = await issue(part, "push");
+  part.change("ExampleUser", false, ADMIN, T0 + MINUTE);
+  const now = T0 + 2 * MINUTE;
+  const wrong = { ...JSON.parse(session.header), hash: "0".repeat(64) };
+  // The same tick: the wrong request is not awaited before the correct one starts.
+  const first = part.sessions.recheck(wrong, now);
+  const second = part.sessions.recheck(JSON.parse(session.header), now);
+  await Promise.all([first, second]);
+  assert.equal(part.github.calls, 1, "the correct request makes its own forced check");
+  const result = part.gate.admit(session.header, "console", now);
+  assert.equal(result.ok, false);
+  assert.match(result.refusal.message, /^session ended: .*console allow-list/);
+});
+
+test("the check time stays 0 until a good answer, so a check lost with its object runs again", async () => {
+  const part = setup();
+  part.change("ExampleUser", true);
+  const session = await issue(part, "push");
+  part.change("ExampleUser", false, ADMIN, T0 + MINUTE);
+  // The channel object stops while GitHub does not answer: this check never ends.
+  const lost = new ConsoleSessions(part.store, part.tokens, part.audit, () => new Promise(() => {}));
+  void lost.recheck(JSON.parse(session.header), T0 + 2 * MINUTE);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  // The new object finds the forced mark and checks at the next request, also within 15 minutes.
+  const result = await request(part, session, T0 + 3 * MINUTE);
+  assert.equal(part.github.calls, 1, "the next request checks again");
+  assert.equal(result.ok, false);
+  assert.match(result.refusal.message, /^session ended: .*console allow-list/);
+});
+
+test("the gate refuses a session whose check is due when no recheck ran", async () => {
+  const part = setup();
+  part.change("ExampleUser", true);
+  const session = await issue(part, "push");
+  assert.equal(part.gate.admit(session.header, "read", T0 + CONSOLE_CHECK_MS).ok, true, "a one-minute margin");
+  const due = part.gate.admit(session.header, "read", T0 + CONSOLE_CHECK_MS + MINUTE);
+  assert.equal(due.ok, false, "15 minutes and the margin with no check");
+  assert.equal(due.refusal.status, 401);
+  part.change("ExampleUser", false, ADMIN, T0 + 2 * MINUTE);
+  assert.equal(part.gate.admit(session.header, "read", T0 + 2 * MINUTE).ok, false, "a forced check is due at once");
+  assert.equal(part.github.calls, 0, "admit never calls GitHub");
+});
+
 test("an exception in a forced check or in the check of a list-only session ends the session", async () => {
   for (const [permission, deny] of [
     ["admin", true],

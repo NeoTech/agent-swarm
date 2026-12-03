@@ -16,6 +16,8 @@ export const CONSOLE_IDLE_MS = CONSOLE_IDLE_DAYS * DAY_MS;
 export const CONSOLE_CHECK_MS = 15 * 60_000;
 /** A session with no successful permission check for this time ends: a long outage fails closed. */
 export const CONSOLE_UNCHECKED_MS = 24 * 60 * 60_000;
+/** The margin of `checkDue` after the 15 minutes (see there). */
+const ADMIT_MARGIN_MS = 60_000;
 /** The last-use time and the idle limit move at most once in this time, to limit storage writes. */
 const USE_STEP_MS = 60_000;
 /** The actor of a revoke that the permission check makes. */
@@ -136,6 +138,8 @@ export class ConsoleSessions {
    */
   async recheck(credential: Credential | null, now: number): Promise<void> {
     if (credential?.kind !== "token" || credential.seal === undefined || !SEAL_KEY_RE.test(credential.seal)) return;
+    // The token check comes before the map: a wrong hash cannot start the check that a correct request then shares.
+    if (!this.tokens.check(credential.id, credential.hash, now).ok) return;
     const running = this.pending.get(credential.id);
     if (running !== undefined) return running;
     // No await before the set: a parallel request finds the check in the map.
@@ -214,6 +218,23 @@ export class ConsoleSessions {
       // A forced check or a list-only session fails closed also on an exception.
       if (failClosed) this.endQuietly(id, channel, "the console permission check failed");
     }
+  }
+
+  /**
+   * True when the GitHub check of this session is due: a forced check after
+   * `deny` (check time 0) or a last check 15 minutes old. The Gate refuses
+   * such a session, so a route that does not run `recheck` first cannot serve
+   * it (#121). False for a token that is not a session from #154 or later.
+   * The 15-minute limit has a margin of one minute: `recheck` and the
+   * admission of one request do not read the clock at the same time.
+   */
+  checkDue(id: string, now: number): boolean {
+    const row = this.storage.sql
+      .exec("SELECT checked_ms FROM console_session_state WHERE token_id = ?", id)
+      .toArray()[0];
+    if (row === undefined) return false;
+    const checked = Number(row["checked_ms"]);
+    return checked === 0 || checked <= now - CONSOLE_CHECK_MS - ADMIT_MARGIN_MS;
   }
 
   /** `end` for the error path: it logs a failure and never throws. */

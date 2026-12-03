@@ -1110,7 +1110,10 @@ the list.
   answers the request. This is also true for an `admin` or `maintain`
   session when GitHub does not answer. Other requests of the same session
   that come while the check runs wait for it and get the same result. An
-  exception in this check also revokes the session.
+  exception in this check also revokes the session. Each route that a
+  console session can use runs this check, also `health` and `queue`. The
+  broker refuses a session whose check is due and did not run with HTTP
+  `401`.
 - The broker refuses a console session for any read error of the list.
 
 ## 18. Removed integration routes

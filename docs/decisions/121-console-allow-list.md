@@ -40,6 +40,16 @@ console there.
   that session runs waits for that check (one promise for each session in
   the channel object). Thus no request of the session is admitted before
   the check ends.
+- **One admission point.** The channel object runs the check once, before
+  each route, also `health` and `queue`. `Gate.admit` is the one place that
+  admits a console session. It refuses a session whose check is due (check
+  time 0, or older than 15 minutes and a one-minute margin) with HTTP 401.
+  Thus a route that does not run the check cannot serve the session. A
+  per-route check was dropped: a new route could forget it. A test walks
+  each route that a console session can reach, and a second test fails when
+  the action table gets a console route that the walk does not cover. A
+  check is shared only after the token hash is correct, so a request with
+  a wrong hash cannot start a check that a correct request then skips.
 - **No grace for list sessions.** A table `console_list_sessions` marks
   each session whose last good check (or issue) reported `push`. If GitHub
   gives no answer to the 15-minute check of such a session (an error, a

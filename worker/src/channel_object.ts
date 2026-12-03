@@ -72,8 +72,11 @@ export class Channel implements DurableObject {
       if (telemetry !== null) return telemetry;
       const login = await this.login.serve(url.pathname, request, this.state.storage);
       if (login !== undefined) return login;
+      // The GitHub check of a console session runs once here, before each route that admits a caller (#121).
+      // Gate.admit refuses a session whose check is still due, so no route can skip this.
+      const header = request.headers.get(AUTH_HEADER);
+      await this.gate.recheck(header, Date.now());
       if (url.pathname === "/health" && request.method === "GET") {
-        const header = request.headers.get(AUTH_HEADER);
         if (header !== null) {
           const admitted = this.gate.admit(header, "read", Date.now());
           if (!admitted.ok) return refusalResponse(admitted.refusal);
@@ -98,11 +101,10 @@ export class Channel implements DurableObject {
       }
       const action = actionOf(url.pathname);
       if (action === undefined) return errorResponse(404, "not_found", "unknown route");
-      await this.gate.recheck(request.headers.get(AUTH_HEADER), Date.now());
       const command: unknown = request.method === "POST" ? await request.json() : null;
       // No await from here to the work: a revocation cannot go between the check of the token and the work.
       const now = Date.now();
-      const admitted = this.gate.admit(request.headers.get(AUTH_HEADER), action, now);
+      const admitted = this.gate.admit(header, action, now);
       if (!admitted.ok) return refusalResponse(admitted.refusal);
       const caller = admitted.value;
       if (url.pathname === "/inbox") {
@@ -147,7 +149,7 @@ export class Channel implements DurableObject {
           command,
           now,
           (m) => this.broadcast(m, Date.now()),
-          () => this.gate.admit(request.headers.get(AUTH_HEADER), action, Date.now()).ok,
+          () => this.gate.admit(header, action, Date.now()).ok,
         );
         await this.scheduleAlarm();
         return answer;
