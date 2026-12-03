@@ -17,6 +17,8 @@ pub(crate) fn temp() -> PathBuf {
     path
 }
 
+// Used only by preflight_hook_tests, which is Unix only: on Windows the helper is dead code and clippy -D warnings fails.
+#[cfg(unix)]
 pub(crate) fn wait_reason(outcome: &Outcome) -> &str {
     match outcome {
         Outcome::Wait { reason, .. } => reason,
