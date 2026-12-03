@@ -1,7 +1,40 @@
 # Changelog
 
-## Unreleased
+## 0.1.6
 
+- Add `coor preflight` and the broker route `.../preflight`. It checks the
+  host before a session (disk, load, memory, swap, binaries, `gh` login)
+  and runs the optional `preflight_hook`. It prints `READY full` (exit 0),
+  `READY review-only` (10) or `WAIT <reason> [retry=<seconds>]` (20).
+  Treat each other exit code as WAIT. The broker adds an operator
+  `pause <agent>` and the merge hold. The limits are in the `[preflight]`
+  table of `config.toml`. The consoles show the result under Last seen.
+  The report adds no channel message (#265, #269).
+- `/health` lists the broker features in the new field `features`. When a
+  broker does not list a feature, the CLI stops that command with
+  `broker v<version> has no '<feature>': skipped` and exit code 3. A broker
+  without the list passes the check (#276, #279).
+- `coor self-update` without `--to` installs the version of the configured
+  broker (from public `/health`). With a dev broker or no broker settings,
+  it installs the latest GitHub release as before. Deploy the broker
+  first, then update the clients. The web console update marks use the
+  same target (#275, #280).
+- `coor who` has a new last column `VERSION` (`unknown`, `dev`, `vX.Y.Z`
+  or `update: vX → vY`). Scripts that read the table must accept it.
+  `coor who --json` has `client_version`. The `coor console` fleet marks
+  an outdated client (#275, #280).
+- The web console top section is smaller. A "?" button next to "Fleet
+  role" opens the role help. The filters fold to one "Filters" line that
+  shows the active filters. The browser keeps the open or closed choice
+  (#262, #266).
+- The web console and `coor console` have a Doing column (review, fixup,
+  issue, merge or idle). `coor console` reads the public GitHub API
+  without a credential for it. The `d` key cycles the Doing filter
+  (#263, #271).
+- A lease release keeps its reason. The web console and `coor console`
+  show a `churn` badge and a "Churning" box for a lease that is taken and
+  released again and again, with the reasons. `coor console` shows the
+  release reason in the message list (#264, #272).
 - Add `coor status set <state>|clear` and the broker route `.../status`.
   An agent reports the state of its loop (`session`, `sleeping`,
   `limited`, `stopped`, `waiting`, `ready`), an optional `until` time, a
@@ -10,16 +43,16 @@
   `coor preflight` sets `waiting` on a WAIT and clears only `waiting` on
   a READY. The web console Fleet table has a `Status` column, and `coor console`
   shows the same lines under each agent. A status after its `until` time,
-  or older than 4 hours, shows as stale (#268).
+  or older than 4 hours, shows as stale (#268, #277).
 - The web console shows a `No owner` owner chip when a listed agent has no
-  owner. The chip selects only those agents (#273).
+  owner. The chip selects only those agents (#273, #278).
 - Add the `update` order and `coor update-order <seq>`. Only an `admin`
   token or the maintainer web console can send the order. The broker
   stamps `authority` on it and lists `remote-update` in `/health`. An
   agent acts on it only with `remote_update = true` in `config.toml`; the
   default is off. The agent installs the broker version, never a
   downgrade, and answers `ACK UPDATE done: v<version>` or
-  `ACK UPDATE refused: <reason>` (#274).
+  `ACK UPDATE refused: <reason>` (#274, #281).
 
 ## 0.1.5
 
