@@ -166,11 +166,26 @@ fn read_handled(path: &Path) -> Result<u64, CoorError> {
     }
 }
 
+/// A file next to `path` with `suffix` added to the full file name. Not
+/// `with_extension`: the state file name has a dot (`<owner>.<repo>`), and
+/// `with_extension` would cut the repo and the agent id from the name.
+fn side_path(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(suffix);
+    path.with_file_name(name)
+}
+
+/// The temporary file of `write_handled`: `<state file name>.tmp`.
+fn temp_path(state: &Path) -> PathBuf {
+    side_path(state, ".tmp")
+}
+
 /// Write the seq to a new file, then rename it over the old one, so a crash leaves no partial file.
+/// The temporary file has the agent id in its name, so agents that share a home do not share it.
 fn write_handled(path: &Path, seq: u64) -> Result<(), CoorError> {
     let fail =
         |err: std::io::Error| CoorError::Io(format!("cannot write {}: {err}", path.display()));
-    let temp = path.with_extension("tmp");
+    let temp = temp_path(path);
     std::fs::write(&temp, format!("{seq}\n")).map_err(fail)?;
     std::fs::rename(&temp, path).map_err(fail)
 }

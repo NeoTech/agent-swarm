@@ -161,3 +161,30 @@ fn the_seq_argument_is_checked() {
         assert!(parse(&words(bad)).is_err(), "{bad:?}");
     }
 }
+
+#[test]
+fn two_agents_in_one_home_use_their_own_temporary_file() {
+    let dir = std::env::temp_dir().join(format!("coor-274-state-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let channel = Channel::parse("NeoTech/agent-swarm").unwrap();
+    let one = state_path(&dir, &channel, "worker-one");
+    let two = state_path(&dir, &channel, "worker-two");
+    let (temp_one, temp_two) = (temp_path(&one), temp_path(&two));
+    assert_ne!(temp_one, temp_two, "a shared temporary file mixes the seqs");
+    assert!(temp_one
+        .to_string_lossy()
+        .ends_with("agent-swarm-worker-one.tmp"));
+    assert!(temp_two
+        .to_string_lossy()
+        .ends_with("agent-swarm-worker-two.tmp"));
+    write_handled(&one, 7).unwrap();
+    write_handled(&two, 9).unwrap();
+    assert_eq!(read_handled(&one).unwrap(), 7);
+    assert_eq!(read_handled(&two).unwrap(), 9);
+    assert!(
+        !temp_one.exists() && !temp_two.exists(),
+        "no temporary file stays"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
