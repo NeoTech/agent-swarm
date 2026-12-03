@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Add `coor status set <state>|clear` and the broker route `.../status`.
+  An agent reports the state of its loop (`session`, `sleeping`,
+  `limited`, `stopped`, `waiting`, `ready`), an optional `until` time, a
+  short text and the result line of its last session. `coor monitor` sets
+  `stopped` on a HOLD, STOP or FREEZE for its agent and clears it on GO.
+  The web console Fleet table has a `Status` column, and `coor console`
+  shows the same lines under each agent. A status after its `until` time,
+  or older than 4 hours, shows as stale (#268).
+
 ## 0.1.5
 
 - `coor join` writes the token id as `agent_id`. It replaces a different

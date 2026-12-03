@@ -1689,3 +1689,66 @@ message body is `github:<login> released issue:<N> (<reason>)`.
   `not_holder`: the holder of the key changed after the lease list. Only
   `401` and `403` with `forbidden` (the role check) stop the run. The lines
   of the steps before an error are printed.
+
+## 25. Agent status
+
+Issue #268 implements this section. The decision is in
+[decision record for #268](decisions/268-agent-status.md).
+
+An agent reports the state of its loop and the result line of its last
+session. The broker keeps one status for each agent. The holder is always
+the agent of the token: the body has no agent field. Each role that can
+change its own profile can set its status (`reader` and higher). The roles
+`console`, `channel-admin`, `bridge` and `ci-reporter` get `403`.
+
+**Set.** `POST .../status` with
+`{"state": "<state>", "until": "<time>", "text": "<text>", "last_result": "<line>"}`.
+Only `state` is necessary.
+
+| Field         | Rule                                                                                                   |
+|---------------|--------------------------------------------------------------------------------------------------------|
+| `state`       | `session`, `sleeping`, `limited`, `stopped`, `waiting` or `ready`.                                     |
+| `until`       | An RFC 3339 time with a time zone, at most 30 days after the broker time. A past time is accepted.     |
+| `text`        | One line of 1 to 200 characters, no control character, no token.                                       |
+| `last_result` | The same rule as `text`. An absent field keeps the stored result.                                      |
+
+A new status replaces the old one: `until` and `text` are cleared when the
+body does not have them. The answer is `200` with `{"status": {...}}`.
+
+**Clear.** `DELETE .../status` clears `state`, `until` and `text`, and keeps
+`last_result`. `DELETE .../status?only=<state>` clears only when the stored
+state is `<state>`. The answer is `200` with
+`{"cleared": true|false, "status": {...}|null}`.
+
+**Console field.** Each agent of the console snapshot (section 21) has
+`status`: `null` for an agent that never set one, or
+
+```json
+{"state": "stopped", "since": "2026-12-03T00:15:00.000Z", "until": null,
+ "text": "HOLD from coordinator", "last_result": "RESULT: DONE draft PR #5333",
+ "stale": false}
+```
+
+`since` is the broker time of the last change. `state` is `null` after a
+clear. `stale` is `true` when the broker time is after `until`, or more than
+4 hours after `since`. Only the broker clock decides it.
+
+**Errors.** A bad body, a bad field or a bad query gets `400 bad_request`.
+A body larger than 2048 bytes gets `413`. A status with the admin secret or
+a web console password gets `400`. Another method gets `405`.
+
+**The listener.** `coor monitor` changes the status of its own agent when it
+reads a message for that agent (direct, `all` or one of its groups) from a
+different sender:
+
+- A text message whose first word is `HOLD`, `STOP` or `FREEZE` (capitals;
+  a `:` or `.` after the word is allowed), or a typed command `hold`, `stop`,
+  `freeze` or `pause`, sets `stopped` with the text `<WORD> from <sender>`.
+- A text message whose first word is `GO`, or a typed command `go` or
+  `resume`, clears the state only when it is `stopped`.
+- A typed command with arguments counts only when an argument is the agent
+  id of the monitor.
+
+The monitor sends the change after it moves its cursor. A failed change is
+one `coor monitor:` line on stderr. It never stops delivery. The monitor
+reports what it read. It does not obey the message.
