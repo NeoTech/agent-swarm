@@ -629,8 +629,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 - When the protocol version goes up, the broker accepts the old and the
   new version for one release. `protocols` lists both. The CLI checks
   that `protocols`, or else `protocol`, has the version of the CLI.
-  `coor version` prints the protocol that the CLI uses, and `coor doctor`
-  prints the broker protocol.
+  `coor version` and `coor doctor` print the protocol that the CLI uses.
 
 ### Broker features
 
@@ -639,12 +638,15 @@ can call a route that an older broker does not have (#276). So `/health`
 lists the optional features of the broker in `features`:
 
 - A name has 1 to 32 characters: `a` to `z` first, then `a` to `z`, `0`
-  to `9` or `-`. The list is sorted and has no repeated name.
+  to `9` or `-`. The broker sorts the list and repeats no name. A reader
+  checks membership only and does not rely on the order.
 - A broker adds a name when the routes of the feature ship. A broker
   never removes a name in protocol 1.
-- Before the CLI calls a feature of the table below, it reads public
-  health. If `features` is there and does not have the name, the CLI does
-  not call the feature. It prints one line, for example
+- A CLI command that uses a feature of the table below reads public
+  health first (`coor::features::require_on`). No command uses the check
+  yet; the first is `status` (#268). If `features` is there and does not
+  have the name, the CLI does not call the feature. It prints one line,
+  for example
   `coor <command>: broker v0.1.4 has no 'status': skipped`, and exits with
   code 3. An agent loop can treat code 3 as "skip this step" and
   continue.

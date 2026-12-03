@@ -31,7 +31,7 @@
 - The protocol rule (issue item 3) is in section 12: the broker accepts
   the old and the new version for one release, and the CLI checks
   `protocols`, or else `protocol`. `coor version` and `coor doctor`
-  already print the protocol numbers.
+  already print the protocol of the CLI.
 
 ## Dropped
 

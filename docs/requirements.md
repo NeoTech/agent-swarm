@@ -9,7 +9,9 @@ Status of the parts (read this first):
 
 - `coor monitor`, `coor send` and `coor lease` work.
 - `coor install`, `coor token`, `coor next` and `coor skill` are not
-  implemented. They exit with code 3 (`cli/src/main.rs`).
+  implemented in old builds. Those builds exit with code 3. In a current
+  build, code 3 means that the broker does not list a feature that the
+  command needs (docs/protocol.md, section 12).
 - The broker accepts no real token yet (#6). It accepts only the local test
   identity (see "Accounts and tokens"). No deployed broker can serve a team
   today.
