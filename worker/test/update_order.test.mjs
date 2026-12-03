@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { BASE, auth, replay, send, startBroker, take } from "./support/broker.mjs";
+import { consoleLogin, setup as consoleSetup } from "./support/console.mjs";
 import { issueToken, newAdminSecret } from "./support/tokens.mjs";
 import { BROKER_FEATURES } from "../dist/features.js";
 
@@ -148,4 +149,21 @@ test("a local test identity with the admin role can send an order", async (t) =>
   });
   assert.equal(response.status, 201);
   assert.equal((await response.json()).authority, "admin");
+});
+
+// A GitHub console session is a `console` token with no web login (no legacySender): it has no
+// write access of COOR_WEB_CONSOLE_AUTH. Even a GitHub repository admin must not get the maintainer stamp.
+test("a GitHub console session gets 403 for an update order and nothing is stored", async (t) => {
+  const { call, login, permission } = await consoleSetup(t);
+  for (const [name, value] of [
+    ["admin", { pull: true, push: true, maintain: false, admin: true }],
+    ["maintain", { pull: true, push: true, maintain: true, admin: false }],
+  ]) {
+    permission(value);
+    const session = await consoleLogin(login);
+    const response = await call("messages", session.token, order(`update-session-${name}-001`));
+    assert.equal(response.status, 403, name);
+    const feed = await (await call("console?after=0", session.token)).json();
+    assert.equal(feed.messages.length, 0, `${name}: the order is not stored`);
+  }
 });
