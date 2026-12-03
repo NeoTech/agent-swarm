@@ -16,6 +16,7 @@ import { MAX_LEASES, RETENTION_MS } from "./protocol.js";
 import { holdsToken, isReason } from "./token_rules.js";
 import { isAgentId, isSenderId, isWellFormed, parseSendBody } from "./validate.js";
 import { legacyReviews } from "./workflow_service.js";
+import { UPDATE_COMMAND, isAuthority, isUpdateTarget } from "./update_order.js";
 
 type Cell = string | number | null;
 type Row = Record<string, Cell>;
@@ -154,9 +155,24 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
       }
       if (
         !legacy &&
-        Object.keys(details).some((key) => !["operator", "command", "human", "notify", "reply_to"].includes(key))
+        Object.keys(details).some(
+          (key) => !["operator", "command", "authority", "human", "notify", "reply_to"].includes(key),
+        )
       )
         return bad();
+      // Only an update order has the broker authority stamp (#274).
+      if (!legacy && details["authority"] !== undefined) {
+        const order = details["command"] as { cmd?: unknown; args?: unknown } | undefined;
+        if (
+          kind !== "command" ||
+          order?.cmd !== UPDATE_COMMAND ||
+          !Array.isArray(order.args) ||
+          !order.args.every((arg): arg is string => typeof arg === "string") ||
+          !isUpdateTarget(order.args) ||
+          !isAuthority(details["authority"])
+        )
+          return bad();
+      }
       // The log keeps only `notify: true` (NeoTech/agent-swarm#228).
       if (!legacy && details["notify"] !== undefined && details["notify"] !== true) return bad();
       const checked = parseSendBody(

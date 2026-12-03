@@ -224,6 +224,13 @@ fn run_token(words: &[String]) -> Result<ExitCode, CoorError> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Install a checked release over this executable (`coor update-order`, #274).
+fn install_release(tag: &str) -> Result<(), CoorError> {
+    let executable =
+        std::env::current_exe().map_err(|_| CoorError::Io("cannot find this executable".into()))?;
+    coor::release::install_asset(tag, &executable, false)
+}
+
 /// Run a subcommand and turn its error into one stderr line and an exit code.
 fn finish(name: Subcommand, result: Result<ExitCode, CoorError>) -> ExitCode {
     match result {
@@ -311,6 +318,10 @@ fn main() -> ExitCode {
             Subcommand::Preflight => {
                 finish(name, coor::preflight::run(&args, &env).map(ExitCode::from))
             }
+            Subcommand::UpdateOrder => finish(
+                name,
+                coor::update_order::run(&args, &env, &install_release).map(ExitCode::from),
+            ),
             Subcommand::Skill => finish(name, run_skill(&args)),
             Subcommand::Token => finish(name, run_token(&args)),
         },

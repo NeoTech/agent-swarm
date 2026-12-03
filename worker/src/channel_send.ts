@@ -7,7 +7,8 @@ import { type Caller, permits } from "./token_rules.js";
 import { isAgentId } from "./validate.js";
 import { isCoordinator } from "./coordinator_lease.js";
 import { internalSend } from "./commands.js";
-import { type Envelope, errorResponse, refusalResponse } from "./protocol.js";
+import { type Authority, type Envelope, errorResponse, refusalResponse } from "./protocol.js";
+import { UPDATE_COMMAND, isUpdateTarget, updateAuthority } from "./update_order.js";
 
 export function sendChannel(
   command: unknown,
@@ -36,6 +37,20 @@ export function sendChannel(
     !isCoordinator(storage, caller, now)
   )
     return errorResponse(403, "forbidden", "this role cannot send commands");
+  // An update order makes agents install a release, so only an admin or the maintainer can send it (#274).
+  let authority: Authority | undefined;
+  if (input.kind === "command" && input.command?.cmd === UPDATE_COMMAND) {
+    const granted = updateAuthority(caller);
+    if (granted === null)
+      return errorResponse(
+        403,
+        "forbidden",
+        "only an admin token or the maintainer web console can send an update order",
+      );
+    if (!isUpdateTarget(input.command.args))
+      return errorResponse(400, "bad_request", "an update order has one argument: all or an agent id");
+    authority = granted;
+  }
   // A console message rings the bell without the flag, so only worker and up can set it (NeoTech/agent-swarm#228).
   if (input.notify === true && !permits(caller.role, "notify"))
     return errorResponse(403, "forbidden", "this role cannot send a notify message; it needs worker or higher");
@@ -84,6 +99,7 @@ export function sendChannel(
         from: caller.agent,
         ...(operator === undefined ? {} : { operator }),
         ...(caller.legacySender === undefined ? {} : { legacySender: caller.legacySender }),
+        ...(authority === undefined ? {} : { authority }),
       },
       now,
     );

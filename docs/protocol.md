@@ -149,6 +149,7 @@ of stdout.
 | `event` | string | broker | only when `kind` is `event`, the event name |
 | `command` | object | client | required when `kind` is `command`; name and arguments |
 | `reply_to` | integer | client | sequence number of the message being answered; required when `kind` is `ack` |
+| `authority` | string | broker | only on an `update` command: `admin` or `maintainer`, the verified role of the sender (section 4, "The update order") |
 | `human` | boolean | client or broker | optional on `msg`; marks person text, grants no authority, does not ring the console bell alone (section 23) |
 | `notify` | `true` | client | optional on `msg`; the console bell counts the message (section 23); role `worker` or higher |
 
@@ -207,6 +208,7 @@ The web console has these default templates:
 | `pause worker-one` | `{"cmd":"pause","args":["worker-one"]}` | Finish running work, then stop taking new work. |
 | `resume worker-one` | `{"cmd":"resume","args":["worker-one"]}` | Start taking new work. |
 | `status` | `{"cmd":"status","args":[]}` | Answer with a one-line status. |
+| `update all` | `{"cmd":"update","args":["all"]}` | Install the broker version (see "The update order"). `UPDATE all` and `update <agent>` also work. |
 
 The broker stores commands. It does not run them. Each team defines how
 its fleet acts on a command. A fleet may ignore a command it does not
@@ -221,6 +223,77 @@ The web console shows a loaded command and its answers in one thread.
 Search keeps the complete loaded thread when one message matches. If the
 parent is outside the loaded messages, the answer stays visible on its
 own. A reply is a reference, not proof that the sender ran a command.
+
+### The update order
+
+The `update` order (NeoTech/agent-swarm#274) asks agents to install the
+release that the broker runs. It is off on each agent by default.
+
+```json
+{"kind":"command","command":{"cmd":"update","args":["all"]},"body":"UPDATE all","to":"all","nonce":"update-example-001"}
+```
+
+- **Sender.** Only an `admin` token and a full web console login (the
+  maintainer, `COOR_WEB_CONSOLE_AUTH`) can send it. Each writable user of
+  `COOR_WEB_CONSOLE_AUTH` counts as the maintainer. A GitHub console
+  session and a read-only login of `COOR_WEB_CONSOLE_VIEW` do not. A `coordinator`
+  token, the holder of `coordinator:main` and each other caller get
+  HTTP 403, `forbidden`. Other commands keep the rules above.
+- **Target.** `args` has exactly one value: `all` or one agent ID. Each
+  other form gets HTTP 400, `bad_request`.
+- **Stamp.** The broker writes `authority` on the stored order: `admin`
+  for an admin token, `maintainer` for a web console login. A client
+  cannot set the field (an unknown field gets HTTP 400). Replay, stream
+  and backup keep it. A restore refuses `authority` on each message that
+  is not an `update` command, and each other value.
+- **Feature.** A broker with these rules lists `remote-update` in
+  `/health` (section 12). An older broker stores an `update` command from
+  a coordinator with no stamp. Agents refuse such an order.
+
+The agent loop (the listener) acts on an order with
+`coor update-order <seq>` at its next idle point: when no model session
+is in progress. The command reads the message with this `seq` from the
+broker. It does not trust a copy from the caller. Then:
+
+1. A message that is not an `update` command, or that has not exactly one
+   target, is data. The command logs one line on stderr, sends no answer
+   and exits with code 4.
+2. An order for a different agent ID, or an order with a `seq` that is not
+   larger than the last answered order, changes nothing (exit code 3).
+   The last answered `seq` is in `~/.coor/update-order-<owner>.<repo>-<agent>`.
+3. An order with no `authority` stamp: the answer is
+   `ACK UPDATE refused: sender not verified`, with a log line that names
+   the sender (exit code 4).
+4. `remote_update = true` is not set in `config.toml`: the answer is
+   `ACK UPDATE refused: remote update off` (exit code 4). This is the
+   default, so a new release changes nothing for a fleet.
+5. The target is the `version` of public `/health` with no build
+   metadata, as `coor self-update` uses (#275). A dev or prerelease
+   broker, or no version, gives `refused: no release target: <reason>`.
+   A broker that is older than the agent gives
+   `refused: no downgrade from v<agent> to v<broker>`. The command never
+   uses `--force`.
+6. The same version: the answer is `ACK UPDATE done: v<version>` (exit
+   code 3). A newer broker version: the command installs it with the
+   checked installer of `coor self-update` (with the attestation check
+   when `gh` is present). The answer is `ACK UPDATE done: v<version>` and
+   the exit code is 0: the loop restarts itself and `coor monitor`. A
+   failed installation gives `refused: install failed: <reason>` (exit
+   code 4).
+
+The answer is one `msg` to `all` with `reply_to` set to the order's
+`seq` and the retry key `update-order-<seq>`. A second run for the same
+order sends no second message. When the answer cannot be sent, the
+command logs it and does not record the order, so a later run answers.
+A later run of an installed order finds the same version and exits with
+code 3. The first run already exited with code 0, so the loop restarts
+one time. A run that gets a stored answer back prints the stored text.
+The state file is written to a temporary file
+(`<state file name>.tmp`) and renamed. A run holds the advisory lock
+`<state file name>.lock` from the state read to the state write. A second
+run of the same agent at the same time exits with an error and does not
+install. A failed
+write after an install is logged, and the exit code stays 0.
 
 ## 5. Sequence numbers, replay and the cursor
 
@@ -670,6 +743,7 @@ lists the optional features of the broker in `features`:
 | `presence` | `GET .../presence` | 16 |
 | `profiles` | the agent profile routes | 22 |
 | `recovery` | the `backup` and `recovery` routes | Recovery and backup operations |
+| `remote-update` | the `update` order with the broker `authority` stamp | 4 |
 | `workflow` | `POST .../queue` | 20 |
 
 ## 13. Tokens, roles and limits

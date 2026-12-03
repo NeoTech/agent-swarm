@@ -38,12 +38,13 @@ pub enum Subcommand {
     Profile,
     Bridge,
     Preflight,
+    UpdateOrder,
     Status,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 22] = [
+    pub const ALL: [Subcommand; 23] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -65,6 +66,7 @@ impl Subcommand {
         Subcommand::Profile,
         Subcommand::Bridge,
         Subcommand::Preflight,
+        Subcommand::UpdateOrder,
         Subcommand::Status,
     ];
 
@@ -92,6 +94,7 @@ impl Subcommand {
             Subcommand::Profile => "profile",
             Subcommand::Bridge => "bridge",
             Subcommand::Preflight => "preflight",
+            Subcommand::UpdateOrder => "update-order",
             Subcommand::Status => "status",
         }
     }
@@ -102,6 +105,7 @@ impl Subcommand {
             Subcommand::Profile => "NeoTech/agent-swarm#119",
             Subcommand::Bridge => "NeoTech/agent-swarm#202",
             Subcommand::Preflight => "NeoTech/agent-swarm#265",
+            Subcommand::UpdateOrder => "NeoTech/agent-swarm#274",
             Subcommand::Status => "NeoTech/agent-swarm#268",
             Subcommand::Console | Subcommand::Inbox => "NeoTech/agent-swarm#101",
             Subcommand::Backup | Subcommand::Recovery => "NeoTech/agent-swarm#20",
@@ -128,6 +132,7 @@ impl Subcommand {
             Subcommand::Profile => "set contact and purpose for your agents",
             Subcommand::Bridge => "mirror GitHub-only claims and PRs into leases (bridge)",
             Subcommand::Preflight => "check this host before a session: READY or WAIT",
+            Subcommand::UpdateOrder => "act on an UPDATE order at an idle point (off by default)",
             Subcommand::Status => "report the loop state and last result of this agent",
             Subcommand::Inbox => "print unread messages and acknowledge delivery",
             Subcommand::Monitor => {

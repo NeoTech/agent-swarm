@@ -169,6 +169,17 @@ fn cases() -> Vec<Case> {
             Box::new(|e, v| ok(crate::preflight::run(&words(&["--channel", v]), e))),
         ),
         (
+            "update_order.rs",
+            Box::new(|e, v| {
+                let never = |_: &str| panic!("update-order installed before the channel check");
+                ok(crate::update_order::run(
+                    &words(&["7", "--channel", v]),
+                    e,
+                    &never,
+                ))
+            }),
+        ),
+        (
             "doctor.rs",
             Box::new(|e, v| {
                 ok(crate::doctor::run(

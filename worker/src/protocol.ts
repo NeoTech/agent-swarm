@@ -89,7 +89,12 @@ export interface Envelope {
   lease?: LeaseInfo;
   event?: string;
   command?: { cmd: string; args: string[] };
+  /** Only on an `update` command: the verified role of the sender, written by the broker (#274). */
+  authority?: Authority;
 }
+
+/** The sender role that the broker stamps on an update order (NeoTech/agent-swarm#274). */
+export type Authority = "admin" | "maintainer";
 
 export interface ErrorBody {
   error: { code: string; message: string };

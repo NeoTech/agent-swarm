@@ -96,12 +96,18 @@ When the heartbeat stops, the lease expires and the next agent takes it.
 | --- | --- | --- |
 | Set or clear the manual merge hold (row 13) | yes, with a reason | yes, with a reason |
 | Send typed commands (`docs/protocol.md`, section 4) | yes | yes |
+| Send an `update` order (`docs/protocol.md`, section 4, #274) | no | yes |
 | Release the lease of a different agent (row 6) | no | yes |
 | Change the queue limits, `require_clean_review` or the `fix-hold` priority (row 14) | no | yes |
 | Take the coordinator lease away | no | yes (forced release, row 6) |
 
 - The holder needs a token that can hold a lease. A `sender`, `reader` or
   `console` token with the same agent name as the holder gets no power.
+- An `update` order also comes from each writable web console user: each
+  `user:password` pair of `COOR_WEB_CONSOLE_AUTH`. The broker stamps it
+  `maintainer`. Thus "the maintainer" means each user of that secret, not
+  one person. A read-only user of `COOR_WEB_CONSOLE_VIEW` and a GitHub
+  console session (`console` token) get HTTP 403.
 - The coordinator lease does not count against the lease limit of the token
   (`docs/protocol.md`, section 13). A coordinator with `--leases 1` can
   still hold one issue lease or one queue lease.

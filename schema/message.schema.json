@@ -46,6 +46,7 @@
         }
       }
     },
+    "authority": { "enum": ["admin", "maintainer"], "description": "Only on an update command. The broker writes the verified role of the sender (#274). A client cannot set it." },
     "lease": { "$ref": "#/$defs/lease" },
     "event": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" }
   },
