@@ -13,6 +13,7 @@ pub mod claim_signs;
 pub mod command;
 #[cfg(feature = "console")]
 pub mod console;
+pub mod console_access;
 pub mod credentials;
 pub mod cursor;
 pub mod doctor;

@@ -54,7 +54,7 @@ async function login(part, now = T0, lasting = true) {
   assert.equal(issued.ok, true);
   part.store.sql.exec("INSERT INTO console_sessions VALUES (?, ?, ?)", minted.id, 123, "ExampleUser");
   const key = await sealKey(minted.token);
-  if (lasting) part.sessions.start(minted.id, CHANNEL, await seal(githubToken, key, minted.id), now);
+  if (lasting) part.sessions.start(minted.id, CHANNEL, await seal(githubToken, key, minted.id), now, false);
   const header = JSON.stringify({ kind: "token", id: minted.id, hash: minted.hash, seal: key });
   return { ...minted, githubToken, header, credential: JSON.parse(header) };
 }
@@ -103,12 +103,15 @@ test("the broker checks the GitHub permission again after 15 minutes and a loss 
   part.github.answer = { ok: true, value: { id: 123, login: "ExampleUser", permission: "push" } };
   const lost = await request(part, session, T0 + 2 * CONSOLE_CHECK_MS);
   assert.equal(lost.ok, false);
-  assert.equal(lost.refusal.message, "session ended: GitHub permission is now push, not admin or maintain");
+  assert.equal(
+    lost.refusal.message,
+    "session ended: GitHub permission is push and the login is not on the console allow-list",
+  );
   const [row] = part.tokens.list(T0 + 2 * CONSOLE_CHECK_MS);
   assert.equal(row.state, "revoked");
   assert.equal(row.revoked_by, CHECK_ACTOR);
   const entry = part.audit.entries({ op: "token_revoke" }, T0 + 2 * CONSOLE_CHECK_MS)[0];
-  assert.equal(entry.why, "GitHub permission is now push, not admin or maintain");
+  assert.equal(entry.why, "GitHub permission is push and the login is not on the console allow-list");
 });
 
 test("a lost repository access or a withdrawn GitHub grant ends the session", async () => {

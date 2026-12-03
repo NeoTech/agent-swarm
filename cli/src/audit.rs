@@ -25,7 +25,8 @@ match, a note on stderr says so. Activity lines can push the security lines
   --op <operation>  lines of one operation: profile_set, alias_set,
                     alias_remove, console_login, console_message, command,
                     forced_release, merge_hold, token_issue, token_revoke,
-                    kill_switch or token_login
+                    kill_switch, token_login, console_allow or
+                    console_deny
   --limit <n>       at most n lines, the newest; 1 to 5000 (default 1000)
   --json            one JSON object for each line
 ";
@@ -34,7 +35,7 @@ match, a note on stderr says so. Activity lines can push the security lines
 pub const MAX_LIMIT: u32 = 5000;
 
 /// The operations of the audit history (docs/permissions.md, section 5).
-pub const OPERATIONS: [&str; 12] = [
+pub const OPERATIONS: [&str; 14] = [
     "profile_set",
     "alias_set",
     "alias_remove",
@@ -47,6 +48,8 @@ pub const OPERATIONS: [&str; 12] = [
     "token_revoke",
     "kill_switch",
     "token_login",
+    "console_allow",
+    "console_deny",
 ];
 
 #[derive(Debug, Default, PartialEq, Eq)]

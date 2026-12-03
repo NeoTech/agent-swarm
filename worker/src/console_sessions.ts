@@ -2,6 +2,7 @@
 
 import type { AuditLog } from "./audit.js";
 import { SEAL_KEY_RE, isSeal, unseal } from "./console_seal.js";
+import { consolePermits, consoleRefusalText, ensureConsoleAllow } from "./console_allow.js";
 import { type GitHubIdentity, type LoginEnv, verifyGitHub } from "./github_login.js";
 import type { LogStorage } from "./log.js";
 import { type Result, refuse } from "./protocol.js";
@@ -15,6 +16,8 @@ export const CONSOLE_IDLE_MS = CONSOLE_IDLE_DAYS * DAY_MS;
 export const CONSOLE_CHECK_MS = 15 * 60_000;
 /** A session with no successful permission check for this time ends: a long outage fails closed. */
 export const CONSOLE_UNCHECKED_MS = 24 * 60 * 60_000;
+/** The margin of `checkDue` after the 15 minutes (see there). */
+const ADMIT_MARGIN_MS = 60_000;
 /** The last-use time and the idle limit move at most once in this time, to limit storage writes. */
 const USE_STEP_MS = 60_000;
 /** The actor of a revoke that the permission check makes. */
@@ -50,6 +53,9 @@ const iso = (value: unknown): string | undefined =>
   typeof value === "number" && Number.isSafeInteger(value) ? new Date(value).toISOString() : undefined;
 
 export class ConsoleSessions {
+  /** The permission check in progress of each session, so that a parallel request waits for it (#121). */
+  private readonly pending = new Map<string, Promise<void>>();
+
   constructor(
     private readonly storage: LogStorage,
     private readonly tokens: TokenTable,
@@ -64,12 +70,32 @@ export class ConsoleSessions {
     storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS console_session_state (token_id TEXT PRIMARY KEY, channel TEXT NOT NULL, sealed TEXT NOT NULL, last_used_ms INTEGER NOT NULL, checked_ms INTEGER NOT NULL, verified_ms INTEGER NOT NULL, ended TEXT)",
     );
+    // The sessions that only the allow-list admits (#121): their last good check reported push, not admin or maintain.
+    storage.sql.exec("CREATE TABLE IF NOT EXISTS console_list_sessions (token_id TEXT PRIMARY KEY)");
+    ensureConsoleAllow(storage.sql);
   }
 
-  /** Record a new session. Runs in the issue transaction of login_desk.ts. */
-  start(tokenId: string, channel: string, sealed: string, now: number): void {
+  /**
+   * Each session of this GitHub login checks its permission at its next
+   * request (#121: a removed login). The check time 0 marks this forced
+   * check: if GitHub cannot answer it, the session ends (fail closed).
+   */
+  checkSoon(login: string): void {
+    this.storage.sql.exec(
+      "UPDATE console_session_state SET checked_ms = 0 WHERE token_id IN (SELECT token_id FROM console_sessions WHERE lower(login) = lower(?))",
+      login,
+    );
+  }
+
+  /**
+   * Record a new session. Runs in the issue transaction of login_desk.ts.
+   * `listOnly` is true when only the allow-list admits it (GitHub permission push).
+   */
+  start(tokenId: string, channel: string, sealed: string, now: number, listOnly: boolean): void {
     const sql = this.storage.sql;
     sql.exec("DELETE FROM console_session_state WHERE token_id NOT IN (SELECT id FROM tokens)");
+    sql.exec("DELETE FROM console_list_sessions WHERE token_id NOT IN (SELECT id FROM tokens)");
+    if (listOnly) sql.exec("INSERT OR IGNORE INTO console_list_sessions VALUES (?)", tokenId);
     sql.exec(
       "INSERT INTO console_session_state VALUES (?, ?, ?, ?, ?, ?, NULL)",
       tokenId,
@@ -101,32 +127,64 @@ export class ConsoleSessions {
 
   /**
    * Check the GitHub permission of the calling session again when the last
-   * check is 15 minutes old. Only a live session with a correct token hash
-   * starts a check. A loss of permission revokes the session before the
-   * request is admitted. If GitHub cannot answer, the session stays and the
-   * next check is 15 minutes later. It never throws.
+   * check is 15 minutes old, or at once after a `deny` (#121). Only a live
+   * session with a correct token hash starts a check. A loss of permission
+   * revokes the session before the request is admitted. A request of the same
+   * session that comes while a check runs waits for that check, so it is not
+   * admitted before the check ends. If GitHub cannot answer, an admin or
+   * maintain session stays (next check 15 minutes later, end after 24 hours
+   * with no good check); a session that only the allow-list admits, or a
+   * forced check after `deny`, ends at once (fail closed). It never throws.
    */
   async recheck(credential: Credential | null, now: number): Promise<void> {
     if (credential?.kind !== "token" || credential.seal === undefined || !SEAL_KEY_RE.test(credential.seal)) return;
-    const id = credential.id;
+    // The token check comes before the map: a wrong hash cannot start the check that a correct request then shares.
+    if (!this.tokens.check(credential.id, credential.hash, now).ok) return;
+    const running = this.pending.get(credential.id);
+    if (running !== undefined) return running;
+    // No await before the set: a parallel request finds the check in the map.
+    const check = this.check(credential.id, credential.hash, credential.seal, now);
+    this.pending.set(credential.id, check);
+    try {
+      await check;
+    } finally {
+      this.pending.delete(credential.id);
+    }
+  }
+
+  private async check(id: string, hash: string, key: string, now: number): Promise<void> {
+    let channel = "";
+    let failClosed = false;
     try {
       const row = this.storage.sql
         .exec(
-          "SELECT s.channel, s.sealed, s.checked_ms, s.verified_ms, c.account FROM console_session_state s JOIN console_sessions c ON c.token_id = s.token_id WHERE s.token_id = ?",
+          "SELECT s.channel, s.sealed, s.checked_ms, s.verified_ms, c.account, l.token_id AS list_only FROM console_session_state s JOIN console_sessions c ON c.token_id = s.token_id LEFT JOIN console_list_sessions l ON l.token_id = s.token_id WHERE s.token_id = ?",
           id,
         )
         .toArray()[0];
       if (row === undefined || Number(row["checked_ms"]) > now - CONSOLE_CHECK_MS) return;
-      if (!this.tokens.check(id, credential.hash, now).ok) return;
-      // The claim is in storage before the first await: a parallel request does not start a second check.
-      this.storage.sql.exec("UPDATE console_session_state SET checked_ms = ? WHERE token_id = ?", now, id);
-      const channel = String(row["channel"]);
+      // The check time 0 marks a forced check after `deny`. It stays 0 until a good answer, so a lost check is tried again.
+      const forced = Number(row["checked_ms"]) === 0;
+      const listOnly = row["list_only"] !== null;
+      if (!this.tokens.check(id, hash, now).ok) return;
+      channel = String(row["channel"]);
+      failClosed = forced || listOnly;
+      if (!forced) this.storage.sql.exec("UPDATE console_session_state SET checked_ms = ? WHERE token_id = ?", now, id);
       const sealed = row["sealed"];
-      const github = isSeal(sealed) ? await unseal(sealed, credential.seal, id) : null;
+      const github = isSeal(sealed) ? await unseal(sealed, key, id) : null;
       if (github === null) return this.end(id, channel, "the broker cannot read the GitHub sign-in", now);
       const answer = await this.verify(github, channel);
       if (!answer.ok) {
         if (answer.refusal.code === "github_unavailable") {
+          if (forced)
+            return this.end(id, channel, "the login left the console allow-list and GitHub did not answer", Date.now());
+          if (listOnly)
+            return this.end(
+              id,
+              channel,
+              "the console allow-list admits the login and GitHub did not answer the write check",
+              Date.now(),
+            );
           if (Number(row["verified_ms"]) <= now - CONSOLE_UNCHECKED_MS)
             return this.end(id, channel, "no permission check for 24 h", Date.now());
           console.warn(
@@ -148,12 +206,43 @@ export class ConsoleSessions {
       const { id: account, login, permission } = answer.value;
       if (account !== Number(row["account"]))
         return this.end(id, channel, "GitHub reports a different account", Date.now());
-      if (permission !== "admin" && permission !== "maintain")
-        return this.end(id, channel, `GitHub permission is now ${permission}, not admin or maintain`, Date.now());
-      this.storage.sql.exec("UPDATE console_sessions SET login = ? WHERE token_id = ?", login, id);
-      this.storage.sql.exec("UPDATE console_session_state SET verified_ms = ? WHERE token_id = ?", now, id);
+      if (!consolePermits(this.storage.sql, permission, login, account))
+        return this.end(id, channel, consoleRefusalText(permission), Date.now());
+      const sql = this.storage.sql;
+      sql.exec("UPDATE console_sessions SET login = ? WHERE token_id = ?", login, id);
+      sql.exec("UPDATE console_session_state SET checked_ms = ?, verified_ms = ? WHERE token_id = ?", now, now, id);
+      if (permission === "push") sql.exec("INSERT OR IGNORE INTO console_list_sessions VALUES (?)", id);
+      else sql.exec("DELETE FROM console_list_sessions WHERE token_id = ?", id);
     } catch (error) {
       console.error("coor: console permission check failed:", error instanceof Error ? error.name : "unknown error");
+      // A forced check or a list-only session fails closed also on an exception.
+      if (failClosed) this.endQuietly(id, channel, "the console permission check failed");
+    }
+  }
+
+  /**
+   * True when the GitHub check of this session is due: a forced check after
+   * `deny` (check time 0) or a last check 15 minutes old. The Gate refuses
+   * such a session, so a route that does not run `recheck` first cannot serve
+   * it (#121). False for a token that is not a session from #154 or later.
+   * The 15-minute limit has a margin of one minute: `recheck` and the
+   * admission of one request do not read the clock at the same time.
+   */
+  checkDue(id: string, now: number): boolean {
+    const row = this.storage.sql
+      .exec("SELECT checked_ms FROM console_session_state WHERE token_id = ?", id)
+      .toArray()[0];
+    if (row === undefined) return false;
+    const checked = Number(row["checked_ms"]);
+    return checked === 0 || checked <= now - CONSOLE_CHECK_MS - ADMIT_MARGIN_MS;
+  }
+
+  /** `end` for the error path: it logs a failure and never throws. */
+  private endQuietly(id: string, channel: string, reason: string): void {
+    try {
+      this.end(id, channel, reason, Date.now());
+    } catch (error) {
+      console.error("coor: console session end failed:", error instanceof Error ? error.name : "unknown error");
     }
   }
 

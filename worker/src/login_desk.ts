@@ -9,6 +9,7 @@ import { HASH_RE, LOGIN_AGENT, TOKEN_ID_RE, defaultLimits, isLoginAlias, isToken
 import type { TokenTable } from "./token_table.js";
 import { CONSOLE_IDLE_DAYS, type ConsoleSessions } from "./console_sessions.js";
 import { isSeal } from "./console_seal.js";
+import { consolePermits, ensureConsoleAllow } from "./console_allow.js";
 
 export class LoginDesk {
   constructor(
@@ -24,6 +25,7 @@ export class LoginDesk {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS console_sessions (token_id TEXT PRIMARY KEY, account INTEGER NOT NULL, login TEXT NOT NULL)",
     );
+    ensureConsoleAllow(sql);
   }
 
   config(): Response {
@@ -144,8 +146,13 @@ export class LoginDesk {
     if (cap !== "console" && (agent === consolePrefix || agent.startsWith(`${consolePrefix}.`)))
       return errorResponse(400, "bad_request", "this agent name is reserved for console sessions");
     if (!isTokenAgent(agent) || !LOGIN_AGENT.test(agent)) return bad();
-    if (cap === "console" && permission !== "admin" && permission !== "maintain")
-      return errorResponse(403, "github_access", "console requires admin or maintain permission");
+    // A console issue and a console refresh both check the permission that GitHub reports now (#121).
+    if (cap === "console" && !consolePermits(this.sql, permission, login, account))
+      return errorResponse(
+        403,
+        "github_access",
+        "console requires admin or maintain permission, or push permission and a place on the console allow-list",
+      );
     const role =
       cap === "console"
         ? "console"
@@ -197,7 +204,7 @@ export class LoginDesk {
       // Keep the row of an ended session while its token row is kept, so that the console can say why it ended.
       this.sql.exec("DELETE FROM console_sessions WHERE token_id NOT IN (SELECT id FROM tokens)");
       this.sql.exec("INSERT INTO console_sessions VALUES (?, ?, ?)", id, account, login);
-      if (lasting && typeof sealed === "string") this.sessions?.start(id, channel, sealed, now);
+      if (lasting && typeof sealed === "string") this.sessions?.start(id, channel, sealed, now, permission === "push");
     }
     const auditLine = this.audit.record(
       actor,

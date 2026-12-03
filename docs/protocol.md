@@ -1071,6 +1071,51 @@ the new token (section 13, "A new token that the CLI does not store"). A
 console refresh revokes the old session when the broker issues the new
 token, so the user then runs `coor login --console` again.
 
+### Console allow-list
+
+A console session (role `console`) needs GitHub `admin` or `maintain`
+permission on the channel repository. A repository of a personal account has
+no `maintain` role. Thus the channel also keeps a console allow-list of
+GitHub logins (#121). A login on the list can get a console session with
+`push` permission. GitHub must still report `push` at each console issue,
+each refresh and each permission check. If GitHub does not answer the
+permission check of a session that only the list admits, the broker revokes
+the session at once. The list never admits `pull`
+permission or an account with no access. `admin` and `maintain` do not need
+the list.
+
+- `GET /v1/channels/<owner>/<repo>/login/console` returns
+  `{"logins":[{"login":"ExampleUser","added_at":"<UTC time>","added_by":"<actor>","github_id":123}]}`.
+  `github_id` is `null` until the first console sign-in of the login.
+  Use the broker admin secret or a token with the `admin` or `channel-admin`
+  role.
+- `POST` to the same route takes exactly
+  `{"login":"<GitHub login>","allow":true}` or `"allow":false`. Only the
+  broker admin secret or an `admin` token can change the list. A
+  `channel-admin` token gets HTTP 403. The answer is
+  `{"login":"...","allowed":true|false,"changed":true|false}`.
+- A GitHub login does not depend on case. A channel keeps at most 256
+  logins (HTTP 409 `allow_limit`).
+- The first admitted console sign-in of a login binds its GitHub account id
+  to the entry. After that, only that account gets a session through the
+  entry. A different account that later owns the login is refused. A new
+  `allow` after a `deny` clears the binding.
+- Each change writes one audit entry in the same transaction: `what` is
+  `console_allow` or `console_deny`, `target` is
+  `console access for github:<login>`. A request that changes nothing
+  writes no entry.
+- `"allow":false` makes each console session of the login check its GitHub
+  permission at its next request. If the permission is `push`, or GitHub
+  does not answer this check, the broker revokes the session before it
+  answers the request. This is also true for an `admin` or `maintain`
+  session when GitHub does not answer. Other requests of the same session
+  that come while the check runs wait for it and get the same result. An
+  exception in this check also revokes the session. Each route that a
+  console session can use runs this check, also `health` and `queue`. The
+  broker refuses a session whose check is due and did not run with HTTP
+  `401`.
+- The broker refuses a console session for any read error of the list.
+
 ## 18. Removed integration routes
 
 The broker has no GitHub delivery or issue-cache routes. The dispatcher

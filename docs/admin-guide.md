@@ -500,13 +500,36 @@ explicit grant with `icacls "<file>" /remove:g "<account>"`.
 
 Enable GitHub sign-in for the channel. The operator runs `coor login --console`
 and `coor console`. Release binaries and default source builds include the
-console. A session has no fixed expiry. It ends on revoke, on a loss of
-`admin` or `maintain` permission (checked about every 15 minutes), or after
-30 days with no request. Only repository admins and maintainers can get one.
+console. Only repository admins and maintainers can get a session, and the
+write collaborators that the broker admin puts on the console allow-list of
+the channel. A session has no fixed expiry. It ends on revoke, on a loss of
+`admin` or `maintain` permission (or of `push` or the list entry for a
+session that only the allow-list admits), or after 30 days with no request.
+The broker checks the permission about every 15 minutes. If GitHub does not
+answer that check, a session that only the allow-list admits ends at once;
+an `admin` or `maintain` session ends after 24 hours with no good check.
 List sessions with `coor token list --console`. End one with
 `coor token revoke <token_id>`, or each session of one GitHub login with
 `coor token revoke --console-login <login>`. See the
 [console guide](console.md#console-sessions).
+
+A repository of a personal account has no `maintain` role. To give the
+console to a write collaborator there, use the allow-list (#121):
+
+```sh
+coor admin console allow <github-login> --channel <owner/repo>
+coor admin console list --channel <owner/repo>
+coor admin console deny <github-login> --channel <owner/repo>
+```
+
+The list only extends the role rule: GitHub must still report write
+(`push`) access at each sign-in, refresh and permission check, so a login on
+the list without write access gets no session. The first sign-in binds the
+GitHub account id to the entry. `deny` ends the write-only sessions of the
+login at their next request, also when GitHub does not answer. Use the admin secret or an `admin` token;
+a `channel-admin` token can only list. Each change is in the audit history
+(`console_allow`, `console_deny`). See the
+[console guide](console.md#console-allow-list).
 
 ## Web console
 

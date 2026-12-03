@@ -32,6 +32,8 @@ const ACTIONS: Record<string, Action> = {
   "/recovery/begin": "recover",
   "/recovery/end": "recover",
   "/console": "console",
+  // The console allow-list (#121). A channel-admin can read it; only an admin can change it.
+  "/console/allow": "admin",
   "/inbox": "read",
   "/send": "send",
   "/replay": "read",
@@ -56,6 +58,9 @@ const ACTIONS: Record<string, Action> = {
   "/tokens/list": "admin",
   "/tokens/revoke": "admin",
 };
+
+/** Each internal path that `actionOf` knows. A test walks each one that a console session can use (#121). */
+export const ACTION_PATHS: readonly string[] = Object.keys(ACTIONS);
 
 export function actionOf(path: string): Action | undefined {
   return Object.hasOwn(ACTIONS, path) ? ACTIONS[path] : undefined;
@@ -83,8 +88,9 @@ export class Gate {
 
   /**
    * Check the GitHub permission of a console session in use again, every 15
-   * minutes (#154). The channel object awaits it before the admission, so a
-   * loss of permission refuses this request. It never throws.
+   * minutes (#154). The channel object awaits it once before each route, so
+   * a loss of permission refuses this request. `admit` refuses a session
+   * whose check is still due (#121). It never throws.
    */
   recheck(header: string | null, now: number): Promise<void> {
     return this.sessions?.recheck(decodeCredential(header), now) ?? Promise.resolve();
@@ -141,6 +147,10 @@ export class Gate {
       const token = this.tokens.check(credential.id, credential.hash, now);
       if (!token.ok) return this.ended(token.refusal, credential.id, now);
       const { id, agent, role, expires, limits } = token.value;
+      // The one point that admits a console session (#121): no route serves it while its GitHub check is due.
+      // `recheck` before the admission makes the check; a route that skips it gets this refusal.
+      if (this.sessions?.checkDue(id, now) === true)
+        return refuse(401, "unauthorized", "the console permission check is due; send the request again");
       if (agent.startsWith("web-console.") || agent.startsWith("web-console-"))
         return refuse(403, "forbidden", "this agent name is reserved for the web console");
       caller = { agent, role, token: id, expires, limits, actor: `${agent} (token ${id})` };

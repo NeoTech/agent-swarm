@@ -145,7 +145,17 @@ and [#10][process].
 
 ## 11. Human console
 
-GitHub OAuth must prove `admin` or `maintain` permission for console access.
+GitHub OAuth must prove `admin` or `maintain` permission for console access,
+or `push` permission for a login on the console allow-list of the channel
+(#121). Only the broker admin secret or an `admin` token changes that list,
+and each change is audited. The list never admits a login without write
+access: the broker checks GitHub at issue, refresh and each permission
+check, and a session that only the list admits ends at once when GitHub
+does not answer its check (no 24-hour grace). The first sign-in binds the
+account id, so a new owner of a freed login is refused. A removal makes the
+sessions of the login check at their next request, and a check that GitHub
+does not answer then ends the session. Parallel requests of the session
+wait for that check. A read error of the list refuses access.
 The Worker gives a separate role with no fixed life. It checks permission at
 issue, and again about every 15 minutes while the session makes requests
 (#154). A session with no request for 30 days ends. The OAuth token is kept
