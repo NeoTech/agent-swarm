@@ -6,6 +6,7 @@ use std::io::IsTerminal;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 mod audit;
+mod churn;
 mod doing;
 mod ended;
 mod extras;
