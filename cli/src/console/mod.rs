@@ -6,8 +6,10 @@ use std::io::IsTerminal;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 mod audit;
+mod doing;
 mod ended;
 mod extras;
+mod github;
 mod live;
 mod model;
 #[cfg(test)]
@@ -32,6 +34,7 @@ enum Update {
     HealthFailed(CoorError),
     Sent(Result<(), CoorError>),
     Audit(Result<audit::Page, CoorError>),
+    Github(u64, github::Fetch),
     Failed(CoorError),
 }
 
@@ -115,6 +118,28 @@ fn worker(
     }
 }
 
+/// Issue #263: the GitHub reader of the Doing line. It reads without a credential,
+/// one number at a time, and stops the batch at a rate limit answer.
+fn github_reader(repo: String, requests: Receiver<Vec<u64>>, updates: Sender<Update>) {
+    let agent = github::agent();
+    for batch in requests {
+        let mut paused = None;
+        for number in batch {
+            let fetch = match paused {
+                Some(wait) => github::Fetch::Paused(wait),
+                None => github::fetch(&agent, github::API, &repo, number)
+                    .unwrap_or(github::Fetch::Data(None)),
+            };
+            if let github::Fetch::Paused(wait) = fetch {
+                paused = Some(wait);
+            }
+            if updates.send(Update::Github(number, fetch)).is_err() {
+                return;
+            }
+        }
+    }
+}
+
 struct Restore;
 impl Drop for Restore {
     fn drop(&mut self) {
@@ -156,9 +181,18 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), 
     let _restore = Restore;
     let (requests, receive) = mpsc::channel();
     let (updates, incoming) = mpsc::channel();
+    let (github_requests, github_receive) = mpsc::channel();
+    let (repo, github_updates) = (settings.channel.as_str().to_owned(), updates.clone());
+    std::thread::spawn(move || github_reader(repo, github_receive, github_updates));
     // A blocked request cannot block input or terminal cleanup. HTTP has a 30 s deadline.
     std::thread::spawn(move || worker(settings, token, receive, updates));
-    let result = event_loop(&mut terminal, &mut model, &requests, &incoming);
+    let result = event_loop(
+        &mut terminal,
+        &mut model,
+        &requests,
+        &github_requests,
+        &incoming,
+    );
     let _ = requests.send(Request::Stop);
     model.save_filters(&filter_home)?;
     // A session that the broker ended says why and keeps the unsent draft (#154).
@@ -176,6 +210,7 @@ fn event_loop(
     terminal: &mut ratatui::DefaultTerminal,
     model: &mut Model,
     requests: &Sender<Request>,
+    github: &Sender<Vec<u64>>,
     updates: &Receiver<Update>,
 ) -> Result<(), CoorError> {
     loop {
@@ -192,6 +227,9 @@ fn event_loop(
                 Update::Sent(Err(err)) if ended::ends_session(&err) => return Err(err),
                 Update::Sent(result) => model.sent(result),
                 Update::Audit(result) => model.audit.loaded(result),
+                Update::Github(number, fetch) => {
+                    model.doing.github.loaded(number, fetch, Instant::now())
+                }
                 Update::Failed(err) => {
                     if ended::ends_session(&err) {
                         return Err(err);
@@ -199,6 +237,11 @@ fn event_loop(
                     model.status = format!("Feed unavailable: {err}. The view is stale.");
                 }
             }
+        }
+        let wanted = model.github_wanted(Instant::now());
+        // The Doing line is optional: a stopped reader leaves `issue?` and keeps the console.
+        if !wanted.is_empty() && github.send(wanted).is_err() {
+            model.status = "GitHub reader stopped; Doing shows issue?.".into();
         }
         if let Some(route) = model.audit_due(Instant::now()) {
             requests

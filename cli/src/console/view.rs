@@ -93,13 +93,14 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
     frame.render_widget(
         Paragraph::new(
             format!(
-                "{} | broker {} {}{}\nSearch: {} | role {} | agent {}",
+                "{} | broker {} {}{}\nSearch: {} | role {} | doing {} | agent {}",
                 model.channel,
                 field(broker, "version"),
                 field(broker, "commit"),
                 update,
                 model.search,
                 ROLES[model.role],
+                super::doing::FILTERS[model.doing.filter],
                 if model.filter_agent {
                     if model.agent_filter.is_empty() {
                         model.agent()
@@ -154,6 +155,7 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
                         ""
                     }
                 )),
+                super::doing::line(&model.doing_items(id)),
             ];
             for lease in held(model, id) {
                 lines.push(Line::styled(

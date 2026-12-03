@@ -2,6 +2,7 @@
 import leaseAges from "./lease_age_data.js";
 import roleHelp from "./role_help_data.js";
 import { webConsoleFeedback, webConsoleFeedbackStyle } from "./web_console_feedback.js";
+import { doingChips, webConsoleDoing, webConsoleDoingSetup, webConsoleDoingStyle } from "./web_console_doing.js";
 import { roleHelpButton, roleHelpPanel, webConsoleFilters, webConsoleFiltersStyle } from "./web_console_filters.js";
 import { webConsoleCommands } from "./web_console_commands.js";
 import { webConsoleInbox, webConsoleInboxPanel } from "./web_console_inbox.js";
@@ -33,6 +34,7 @@ ${webConsoleLeases}
 ${webConsoleMobile}
 ${webConsoleFeedbackStyle}
 ${webConsoleFiltersStyle}
+${webConsoleDoingStyle}
 .version-amber{color:var(--lease-amber);border:1px solid currentColor;padding:2px 6px}.version-red{color:var(--lease-red);border:1px solid currentColor;padding:2px 6px}
 </style>
 <h1>coor console</h1>
@@ -52,7 +54,7 @@ ${webConsoleInboxPanel}
 <label>Search <span class="clear-field"><input id="search" type="search" placeholder="Search the whole page"><button id="clear-search" aria-label="Clear search">×</button></span></label>
 <label>Agent <span class="clear-field"><input id="agent-filter" type="search" placeholder="Filter fleet agents"><button id="clear-agent" aria-label="Clear agent">×</button></span></label>
 <span>Fleet role ${roleHelpButton}</span><div class="role-chips" role="group" aria-label="Fleet role">${FLEET_ROLES.map((role) => `<button class="chip" id="role-${role}" aria-pressed="${role === "all"}">${role}</button>`).join("")}
-</div><button class="chip" id="clear-filters">Clear filters</button>
+</div>${doingChips}<button class="chip" id="clear-filters">Clear filters</button>
 <button class="chip" id="outdated" aria-pressed="false">Outdated</button>
 <button class="chip" id="retired" aria-pressed="false" title="Show agents whose tokens are all revoked or expired">Retired</button>
 <button class="chip" id="gone" aria-pressed="false" title="Show agents with no live stream; the broker keeps them 14 days">Gone</button>
@@ -83,7 +85,7 @@ ${writable ? '<section id="agent-card" class="card" aria-label="Agent profile" h
     )
     .join(
       "",
-    )}</select></label><div class="table-wrap"><table><thead><tr><th class="col-agent"><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? '<th class="col-owner">Owner <button id="owner-help" aria-label="Owner help" aria-controls="owner-help-panel" aria-expanded="false">ⓘ</button></th>' : ""}<th class="col-role"><button id="sort-role">Role</button></th><th class="col-seen"><button id="sort-last_seen">Last seen</button></th><th class="col-leases"><button id="sort-leases">Live leases</button></th><th class="col-version">Version</th></tr></thead><tbody id="fleet"></tbody></table></div>
+    )}</select></label><div class="table-wrap"><table><thead><tr><th class="col-agent"><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? '<th class="col-owner">Owner <button id="owner-help" aria-label="Owner help" aria-controls="owner-help-panel" aria-expanded="false">ⓘ</button></th>' : ""}<th class="col-role"><button id="sort-role">Role</button></th><th class="col-seen"><button id="sort-last_seen">Last seen</button></th><th class="col-doing">Doing</th><th class="col-leases"><button id="sort-leases">Live leases</button></th><th class="col-version">Version</th></tr></thead><tbody id="fleet"></tbody></table></div>
 </details><details id="section-leases" class="console-section" open><summary><h2 id="leases-heading">Leases (0)</h2></summary><div id="leases"></div></details>
 <details id="section-messages" class="console-section"><summary><h2 id="messages-heading">Recent messages (0)</h2></summary><div id="messages"></div></details>
 ${writable ? webConsoleSendPanel + webConsoleHelp : "<p>Read-only access.</p>"}
@@ -98,11 +100,13 @@ ${webConsoleGithub}
 const inboxWritable = ${writable};
 ${webConsoleInbox}
 ${webConsoleVersions}
+${webConsoleDoing}
 ${webConsoleView}
 ${webConsoleProfiles}
 ${webConsoleCommands}
 ${webConsoleFeedback}
 ${webConsoleFilters}
+${webConsoleDoingSetup}
 setupInbox();
 ${writable ? webConsoleHelpScript : ""}
 let base = '', after = 0, pending = null, busy = false;
@@ -118,7 +122,7 @@ async function refresh() {
     const snapshot = await call('/console?after=' + after);
     viewer = snapshot.viewer || '';
     latestRelease = snapshot.broker?.latest_release || snapshot.broker?.version || null;
-    agents = snapshot.agents; leases = snapshot.leases; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
+    agents = snapshot.agents; leases = snapshot.leases; queueEntries = Array.isArray(snapshot.queue?.entries) ? snapshot.queue.entries : []; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
     messages = messages.concat(snapshot.messages).slice(-1000);
     keepScroll(() => { render(); refreshProfile(); });
     if (snapshot.messages.length) after = snapshot.messages.at(-1).seq;
@@ -135,7 +139,7 @@ function openChannel() {
   if (!channel) {
     el('status').textContent = 'Use owner/repo for the channel.'; return;
   }
-  repository = channel.join('/'); agents = []; leases = []; aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
+  repository = channel.join('/'); agents = []; leases = []; queueEntries = []; aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
   hideProfile();
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
   render(); updatedAt = null; updateClock();
