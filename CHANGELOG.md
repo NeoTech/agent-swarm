@@ -4,6 +4,8 @@
 
 - A "cannot start" error of the `coor preflight` usage command and of the
   release installer now ends with the reason of the system (#289).
+- Each `usage:` WAIT reason that names the usage command now gives only its
+  file name, not its full path (#289).
 - Add `coor status set <state>|clear` and the broker route `.../status`.
   An agent reports the state of its loop (`session`, `sleeping`,
   `limited`, `stopped`, `waiting`, `ready`), an optional `until` time, a

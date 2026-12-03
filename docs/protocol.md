@@ -1930,7 +1930,8 @@ Windows a program that npm installs is a `.cmd` file, and the command does
 not go through a shell: give `command = ["claude.cmd", "-p", "/usage"]`.
 Else the result is `WAIT usage: cannot start claude: <reason>`. `<reason>`
 is the text of the system for the start error. The line gives the file name
-of the program, without its directory (#289).
+of the program, without its directory. The reasons for a timeout, an exit
+code and a signal do the same (#289).
 
 The old keys `preflight_hook` and `hook_timeout` are removed. A
 `config.toml` that still has one gives a preflight error, never a READY.

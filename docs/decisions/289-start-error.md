@@ -5,7 +5,8 @@
 - A "cannot start" error ends with the text of the system:
   `cannot start claude: <reason>`.
 - The `usage:` WAIT reason gives the file name of the program, not its full
-  path. The detail line on stderr shows the full command.
+  path. This applies to a start error, a timeout, an exit code and a signal.
+  The detail line on stderr shows the full command.
 
 ## Why
 
