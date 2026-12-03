@@ -45,12 +45,22 @@ fn prerelease(version: &str) -> bool {
     version.split('+').next().unwrap_or("").contains('-')
 }
 
+/// `X.Y.Z-dev` or `X.Y.Z-dev.<more>`: `-dev` directly after the core, as the web console regex.
 fn is_dev(version: &str) -> bool {
+    let end = version.find(['-', '+']).unwrap_or(version.len());
     core(version).is_some()
-        && version.find('-').is_some_and(|at| {
-            version[at + 1..].starts_with("dev")
-                && matches!(version[at + 4..].chars().next(), None | Some('.'))
-        })
+        && version[end..]
+            .strip_prefix("-dev")
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+}
+
+/// A version text that is safe to print: at most 128 bytes of SemVer characters.
+pub fn printable(version: &str) -> bool {
+    !version.is_empty()
+        && version.len() <= 128
+        && version
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b))
 }
 
 /// The mark of `client` against `target`. A missing or prerelease target gives no update mark.
@@ -109,7 +119,7 @@ pub fn target(broker: &serde_json::Value) -> Option<&str> {
     broker["latest_release"]
         .as_str()
         .or_else(|| broker["version"].as_str())
-        .filter(|v| !v.is_empty())
+        .filter(|v| printable(v))
 }
 
 #[cfg(test)]
@@ -153,6 +163,9 @@ mod tests {
         );
         assert_eq!(m(Some("junk"), Some("0.2.0")).label, "vjunk");
         assert!(!m(Some("0.1.0-devx"), Some("0.2.0")).label.eq("dev"));
+        // `-dev` in the build metadata is not a dev build (the web console regex agrees).
+        assert_eq!(m(Some("1.2.3+build-dev"), Some("1.2.4")).tone, Tone::Amber);
+        assert_eq!(m(Some("0.1.0-dev+abc"), Some("0.2.0")).tone, Tone::Red);
     }
 
     #[test]
@@ -164,5 +177,9 @@ mod tests {
             Some("0.2.0")
         );
         assert_eq!(target(&serde_json::json!({})), None);
+        // The target comes from a public route: a control character is refused.
+        let bad = serde_json::json!({"version": "0.2.0+\u{1b}[2J"});
+        assert_eq!(target(&bad), None);
+        assert!(!printable(&"1".repeat(129)));
     }
 }

@@ -53,6 +53,10 @@ newer CLI can call routes that an older broker does not have.
   and a new field on `/health` or on presence would touch files that
   #276 changes. With no override the targets are the same. With an
   override, the web chip and `coor who` can differ.
+  For the same reason, `coor who` on a dev broker shows no update marks
+  (its target is the dev version), while the web chip and `coor console`
+  use the looked-up release. The target text from `/health` is printed
+  only when it has at most 128 bytes of SemVer characters.
 - **Settings options for `coor self-update`** (`--home`, `--channel`).
   The environment overrides are enough for this issue.
 - **A severity text in `coor who`.** The web console shows the severity

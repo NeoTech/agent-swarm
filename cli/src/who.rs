@@ -64,11 +64,10 @@ impl Stream {
                     | "bridge"
                     | "console"
             )
-            && self.client_version.as_ref().is_none_or(|v| {
-                v.len() <= 128
-                    && v.bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b))
-            })
+            && self
+                .client_version
+                .as_deref()
+                .is_none_or(|v| v.is_empty() || crate::version_mark::printable(v))
             && self.streams > 0
             && self
                 .state
