@@ -1,7 +1,7 @@
 // Profile cards and CLI help using WHATWG DOM and Clipboard APIs; issue #119.
 export const webConsoleProfiles = String.raw`
 // Issue #273: selectedOwner null is the "No owner" chip; no owner name can be null. '' is all owners.
-const ownerShown = agent => selectedOwner === null ? !agent.owner : !selectedOwner || agent.owner === selectedOwner;
+function ownerShown(agent) { return selectedOwner === null ? !agent.owner : !selectedOwner || agent.owner === selectedOwner; }
 function renderOwners() {
   if (!fullDetails) return;
   el('owner-filters').replaceChildren();

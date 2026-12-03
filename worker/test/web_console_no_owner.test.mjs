@@ -98,10 +98,9 @@ test("retired and gone agents without an owner give no chip until they are shown
 
 test("an owner with the name of the chip does not mix with the agents without an owner", async () => {
   const { ui } = await setup([agent("named", { owner: "No owner" }), agent("bare")]);
-  const [, named, bare] = ui.el("owner-filters").children;
-  named.onclick();
+  assert.deepEqual(chips(ui), ["All owners", "No owner", "No owner"]);
+  ui.el("owner-filters").children[1].onclick();
   assert.deepEqual(names(ui), ["named"]);
   ui.el("owner-filters").children[2].onclick();
   assert.deepEqual(names(ui), ["bare"]);
-  assert.equal(bare.textContent, "No owner");
 });

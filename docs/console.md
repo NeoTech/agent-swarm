@@ -487,18 +487,19 @@ use `coor admin audit` (`docs/protocol.md`, section 15).
 
 ## Agent profiles in the web console
 
-The full web login shows an Owner column. Select an owner chip to filter the
-fleet. The `No owner` chip comes after the named owners. It shows only the
-agents without an owner. The console shows it when a listed agent has no
-owner, or while it is selected (#273). Click an agent row, or press Enter on it, to open its profile card. The
-card opens as a panel at the top right of the window and does not move the
-table. Close profile closes it. The card shows owner, contact, purpose, profile groups, last activity, token
-IDs and token state. It also shows each token's role, issuer, issue time and
-expiry time, live leases with age, and the last ten retained activity events.
-Activity events are message sends, lease actions, and stream connections
-and disconnections. Heartbeats update Last seen without adding an event.
-A token ID is public metadata. The broker never returns a token secret in
-a profile.
+The full web login shows an Owner column. Select an owner chip to filter
+the fleet. The `No owner` chip comes after the named owners. It shows
+only the agents without an owner. The console shows it when a listed
+agent has no owner, or while it is selected (#273). Click an agent row,
+or press Enter on it, to open its profile card. The card opens as a
+panel at the top right of the window and does not move the table. Close
+profile closes it. The card shows owner, contact, purpose, profile
+groups, last activity, token IDs and token state. It also shows each
+token's role, issuer, issue time and expiry time, live leases with age,
+and the last ten retained activity events. Activity events are message
+sends, lease actions, and stream connections and disconnections.
+Heartbeats update Last seen without adding an event. A token ID is
+public metadata. The broker never returns a token secret in a profile.
 
 The viewer login receives the basic fleet fields. The Worker omits owner,
 contact, purpose, profile groups, tokens, events and detailed leases from
