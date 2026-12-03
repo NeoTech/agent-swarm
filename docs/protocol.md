@@ -1689,3 +1689,67 @@ message body is `github:<login> released issue:<N> (<reason>)`.
   `not_holder`: the holder of the key changed after the lease list. Only
   `401` and `403` with `forbidden` (the role check) stop the run. The lines
   of the steps before an error are printed.
+
+## 25. Agent preflight status
+
+`coor preflight` (NeoTech/agent-swarm#265) checks a host before an agent
+loop starts a model session. It prints one result line and exits with its
+code:
+
+| Line | Exit code | Meaning |
+| --- | --- | --- |
+| `READY full` | 0 | Start a session for each kind of work. |
+| `READY review-only` | 10 | Start a session for reviews only. Take no new issue. |
+| `WAIT <reason> [retry=<seconds>]` | 20 | Start no session. Try again after `retry` seconds. |
+| (none) | other | A preflight error, for example a bad `config.toml`. Treat it as WAIT. |
+
+The checks run in this order. The first WAIT wins. Else one
+`READY review-only` wins over `READY full`.
+
+1. Built-in host checks, with the limits of the `[preflight]` table in
+   `config.toml`: free disk space of the current folder (`min_disk_gb`,
+   default 5), the 1-minute load average (`max_load`, default 2 for each
+   CPU), the available memory (`min_memory_mb`, default 512) and the used
+   swap (`max_swap_percent`, default 90). A value that the host does not
+   give (for example on Windows) is not checked. Each name in `binaries`
+   must run with `--version`. `gh_login = true` adds `gh auth status`.
+2. The project hook: `preflight_hook = "<path to an executable>"` (a
+   top-level key). It runs with no input and no arguments, after the
+   built-in checks pass. Its last output line that is not empty is the
+   result, in the format above (`READY` alone means `READY full`).
+   `hook_timeout` (seconds, default 120) is its time limit. A hook past
+   its limit is killed and gives `WAIT preflight hook timeout`. A hook
+   that cannot start or prints no result line gives a WAIT too.
+3. The broker. `coor preflight` sends the result with
+   `POST /v1/channels/<owner>/<repo>/preflight`. `--no-report` skips this
+   step and its checks.
+
+The report body is `{"result": "ready", "level": "full" | "review-only"}`
+or `{"result": "wait", "reason": "<text>", "retry": <seconds> | null}`.
+The reason has 1 to 200 characters, no control character and no text of
+the token form. The retry is a whole number from 1 to 86400. Each other
+field, a mixed body, a query or a method other than `POST` gets `400` or
+`405`. Each agent role (`reader` and up) reports for its own agent ID. A
+console login, `channel-admin`, `bridge` and `ci-reporter` get `403`.
+
+The broker adds its own checks and stores the final result:
+
+- An operator pause gives `WAIT paused by operator retry=600`. The newest
+  `pause` or `resume` command (section 4) whose first argument is the
+  agent ID, its display name or `all` decides. A command older than the
+  log retention no longer counts.
+- A merge hold (a manual hold or a red-main hold, section 20) lowers
+  `READY full` to `READY review-only`. The answer has `hold` with the hold
+  text.
+
+The answer is the stored result: `result`, `level`, `reason`, `retry`,
+`at` (broker time), `line` (the result line) and `hold` when a merge hold
+is on. The CLI prints `line` and exits with its code. HTTP `401` or `403`
+gives `WAIT coor token refused`. No answer gives `WAIT broker unreachable
+retry=60`. An older broker without the route (`404`) keeps the local
+result.
+
+The report is the agent status, not a message: it adds no message to the
+log. It moves the agent's Last seen; it is not an activity event (section
+21). The console snapshot has `preflight` (the stored result, or `null`)
+for each agent. The broker keeps a result for 14 days.

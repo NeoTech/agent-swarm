@@ -41,6 +41,8 @@ const ACTIONS: Record<string, Action> = {
   // Each token can end itself: the CLI revokes a new token that it cannot store (#254).
   "/identity/revoke": "identify",
   "/presence": "presence",
+  // Each agent token reports its own preflight result (#265).
+  "/preflight": "preflight",
   "/stream": "stream",
   "/lease/take": "lease",
   "/lease/next": "lease",

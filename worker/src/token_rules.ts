@@ -32,7 +32,8 @@ export type Action =
   | "audit"
   | "admin"
   | "recover"
-  | "report_main";
+  | "report_main"
+  | "preflight";
 const NEEDS: Record<Exclude<Action, "bridge">, (typeof AGENT_ROLES)[number]> = {
   stream: "reader",
   console: "admin",
@@ -52,6 +53,8 @@ const NEEDS: Record<Exclude<Action, "bridge">, (typeof AGENT_ROLES)[number]> = {
   recover: "admin",
   // The post-merge result of a base (NeoTech/agent-swarm#190): the narrow role `ci-reporter`, or an admin.
   report_main: "admin",
+  // The last `coor preflight` result of the caller (NeoTech/agent-swarm#265): each agent role, no console or service role.
+  preflight: "reader",
 };
 
 export function isRole(value: unknown): value is Role {

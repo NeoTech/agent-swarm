@@ -220,7 +220,7 @@ function render() {
   renderOwners();
   recipients();
   count('fleet-heading', 'Fleet', filtered.length, fleet.length);
-  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, shortTime(agent.last_seen), stateOf(agent), agent.streams, agent.client_version, held(agent).map(leaseShown)])];
+  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, shortTime(agent.last_seen), stateOf(agent), agent.streams, agent.client_version, preflightText(agent), held(agent).map(leaseShown)])];
   const drawFleet = sectionChanged('fleet', fleetKey);
   if (drawFleet) el('fleet').replaceChildren();
   for (const agent of drawFleet ? filtered : []) {
@@ -240,6 +240,8 @@ function render() {
     const roleCell = text('td', agent.role); roleTip(roleCell, agent.role); row.append(roleCell);
     const seen = document.createElement('td'); seen.append(time(agent.last_seen, true)); row.append(seen);
     if (stateOf(agent)) { const state = text('span', stateOf(agent)); state.className = 'live-state live-' + stateOf(agent); seen.append(state); }
+    // Issue #265: the last preflight result of the agent and its age.
+    const preflight = preflightTag(agent); if (preflight) seen.append(preflight);
     const cell = document.createElement('td');
     for (const lease of held(agent)) cell.append(agedLease(lease));
     row.append(cell, versionCell(agent));

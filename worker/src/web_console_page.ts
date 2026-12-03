@@ -12,6 +12,7 @@ import { webConsoleMobile } from "./web_console_mobile.js";
 import { webConsoleProfiles } from "./web_console_profiles.js";
 import { webConsoleSend, webConsoleSendPanel } from "./web_console_send.js";
 import { webConsoleVersions } from "./web_console_versions.js";
+import { webConsolePreflight, webConsolePreflightStyle } from "./web_console_preflight.js";
 import { webConsoleView } from "./web_console_view.js";
 import { FLEET_ROLES } from "./web_console_roles.js";
 
@@ -32,6 +33,7 @@ summary{cursor:pointer;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-
 ${webConsoleLeases}
 ${webConsoleMobile}
 ${webConsoleFeedbackStyle}
+${webConsolePreflightStyle}
 .version-amber{color:var(--lease-amber);border:1px solid currentColor;padding:2px 6px}.version-red{color:var(--lease-red);border:1px solid currentColor;padding:2px 6px}
 </style>
 <h1>coor console</h1>
@@ -99,6 +101,7 @@ ${webConsoleGithub}
 const inboxWritable = ${writable};
 ${webConsoleInbox}
 ${webConsoleVersions}
+${webConsolePreflight}
 ${webConsoleView}
 ${webConsoleProfiles}
 ${webConsoleCommands}

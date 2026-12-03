@@ -515,6 +515,15 @@ GitHub console sessions cannot send commands. Admin and coordinator agent
 tokens, and the holder of the `coordinator:main` lease, can use the normal
 message endpoint to send structured commands.
 
+## Preflight status
+
+The web Fleet table shows the last `coor preflight` result of each agent
+under Last seen, with its age: for example `WAIT: no build slot (2 min
+ago)` or `READY review-only (5 min ago)`. A WAIT is amber. An agent that
+never ran `coor preflight` shows nothing. The result comes from the
+`preflight` field of the console snapshot (docs/protocol.md, section 25,
+NeoTech/agent-swarm#265). The terminal console does not show it yet.
+
 ## Agent versions
 
 The web Fleet table shows Version for each agent. Mobile cards show the
