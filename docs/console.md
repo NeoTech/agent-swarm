@@ -381,6 +381,19 @@ Search applies to the fleet, lease keys and messages. Select a column button
 to sort. Select it again to reverse the order. Clear resets the search, agent
 and role filters only.
 
+The filters are in one area with a "Filters" line above them (#262). Select
+the line to open or close the area. A closed area shows the active filters
+on one line, for example `role: all · owner: alice · services hidden`. The
+browser saves the open or closed choice in the `coor.console.filters` key,
+as it saves the theme. Without a saved choice, the area is open on a wide
+screen and closed on a phone. The owner chips of a full login are in the
+same area.
+
+Select the "?" next to "Fleet role" to show the role help. It opens as a
+panel over the page and does not move the Fleet table. Close or Escape
+closes it. The Admin help section of a full login also has the role help.
+The page has one Admin help link, in the section links.
+
 Select Reset view to clear the saved settings, the theme and the current
 channel. Complete
 or retry a pending request before reset. If browser storage is disabled,

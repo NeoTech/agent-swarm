@@ -2,7 +2,7 @@
 import leaseAges from "./lease_age_data.js";
 import roleHelp from "./role_help_data.js";
 import { webConsoleFeedback, webConsoleFeedbackStyle } from "./web_console_feedback.js";
-import consoleHelp from "./console_help_data.js";
+import { roleHelpButton, roleHelpPanel, webConsoleFilters, webConsoleFiltersStyle } from "./web_console_filters.js";
 import { webConsoleCommands } from "./web_console_commands.js";
 import { webConsoleInbox, webConsoleInboxPanel } from "./web_console_inbox.js";
 import { webConsoleGithub } from "./web_console_github.js";
@@ -32,6 +32,7 @@ summary{cursor:pointer;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-
 ${webConsoleLeases}
 ${webConsoleMobile}
 ${webConsoleFeedbackStyle}
+${webConsoleFiltersStyle}
 .version-amber{color:var(--lease-amber);border:1px solid currentColor;padding:2px 6px}.version-red{color:var(--lease-red);border:1px solid currentColor;padding:2px 6px}
 </style>
 <h1>coor console</h1>
@@ -41,26 +42,24 @@ ${webConsoleInboxPanel}
 <label>Theme <select id="theme"><option value="light">Light</option><option value="auto" selected>Auto</option><option value="dark">Dark</option></select></label>
 <label>Channel <select id="channel"><option value="">Other</option></select></label>
 <label id="other-label">Other channel <input id="other" placeholder="owner/repo" required></label><button id="load">Open channel</button>
-<time id="updated"></time>${writable ? '<a id="help-jump" href="#section-admin">? Admin help</a>' : ""}
+<time id="updated"></time>
 </header>
 <p id="status" role="status"></p>
 <nav class="console-nav" aria-label="Page sections"><a id="jump-fleet" href="#section-fleet">Fleet (0)</a><a id="jump-leases" href="#section-leases">Leases (0)</a><a id="jump-messages" href="#section-messages">Messages</a>${writable ? '<a id="jump-send" href="#section-send">Send</a><a id="jump-admin" href="#section-admin">Admin help</a>' : ""}</nav>
 <p id="new-version" hidden><a href="">New version deployed - reload</a></p>
-<details id="filter-disclosure" class="filter-disclosure" open><summary>Filters</summary>
+<details id="filter-disclosure" class="filter-disclosure" open><summary id="filter-toggle">Filters<span id="filter-summary" class="muted"></span></summary>
 <div class="filters" aria-label="Page filters">
 <label>Search <span class="clear-field"><input id="search" type="search" placeholder="Search the whole page"><button id="clear-search" aria-label="Clear search">×</button></span></label>
 <label>Agent <span class="clear-field"><input id="agent-filter" type="search" placeholder="Filter fleet agents"><button id="clear-agent" aria-label="Clear agent">×</button></span></label>
-<span>Fleet role</span><div class="role-chips" role="group" aria-label="Fleet role">${FLEET_ROLES.map((role) => `<button class="chip" id="role-${role}" aria-pressed="${role === "all"}">${role}</button>`).join("")}
+<span>Fleet role ${roleHelpButton}</span><div class="role-chips" role="group" aria-label="Fleet role">${FLEET_ROLES.map((role) => `<button class="chip" id="role-${role}" aria-pressed="${role === "all"}">${role}</button>`).join("")}
 </div><button class="chip" id="clear-filters">Clear filters</button>
 <button class="chip" id="outdated" aria-pressed="false">Outdated</button>
 <button class="chip" id="retired" aria-pressed="false" title="Show agents whose tokens are all revoked or expired">Retired</button>
 <button class="chip" id="gone" aria-pressed="false" title="Show agents with no live stream; the broker keeps them 14 days">Gone</button>
 <label><input type="checkbox" id="services"> Show services</label>
-
-</div></details>
-<p id="role-tip" role="status" title="Tap to close"></p><details id="role-help"><summary>Role help</summary>${consoleHelp.map((line) => `<p>${line}</p>`).join("")}</details>
+</div>${writable ? '<div id="owner-filters" class="filters" aria-label="Filter by owner"></div>' : ""}</details>
+<p id="role-tip" role="status" title="Tap to close"></p>${roleHelpPanel}
 <details id="section-fleet" class="console-section" open><summary><h2 id="fleet-heading">Fleet (0)</h2></summary>
-${writable ? '<div id="owner-filters" class="filters" aria-label="Filter by owner"></div>' : ""}
 <section id="agent-help-panel" class="card" hidden aria-label="Agent help">
 <p>${writable ? "Use the CLI for these steps." : "An admin does these steps with the CLI."} Web logins cannot change tokens or names.</p>
 <p>Change a display name with alias set. Use alias remove to remove the name. Hover over a name to see the agent ID.</p>
@@ -103,6 +102,7 @@ ${webConsoleView}
 ${webConsoleProfiles}
 ${webConsoleCommands}
 ${webConsoleFeedback}
+${webConsoleFilters}
 setupInbox();
 ${writable ? webConsoleHelpScript : ""}
 let base = '', after = 0, pending = null, busy = false;

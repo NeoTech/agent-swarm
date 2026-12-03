@@ -17,7 +17,6 @@ function setupSections() {
     };
     el('jump-' + id).onclick = event => { event.preventDefault(); jump(id); };
   }
-  if (fullDetails) el('help-jump').onclick = event => { event.preventDefault(); jump('admin'); };
 }
 function jump(id) {
   if (!sections.includes(id)) return;
@@ -135,6 +134,6 @@ export const webConsoleFeedbackStyle = String.raw`
 }
 /* Issue #199: dashboard mode (?dashboard=1) hides the filters and the help. */
 :root[data-dashboard] body{max-width:none}
-:root[data-dashboard] :is(#filter-disclosure,[id$="-help"],[id$="-help-panel"],#owner-filters,.mobile-sort,#help-jump,#jump-send,#jump-admin,#section-send,#section-admin){display:none!important}
+:root[data-dashboard] :is(#filter-disclosure,[id$="-help"],[id$="-help-panel"],#owner-filters,.mobile-sort,#jump-send,#jump-admin,#section-send,#section-admin){display:none!important}
 .json-key{color:var(--json-key)}.json-string{color:var(--json-string)}.json-number{color:var(--json-number)}.json-boolean{color:var(--json-boolean)}.json-null{color:var(--json-null)}
 `;
