@@ -82,6 +82,10 @@ fn the_first_wait_wins_then_review_only() {
 fn a_reason_is_one_short_line_without_a_token() {
     assert_eq!(clean_reason("  two\nlines\t "), "two lines");
     assert_eq!(clean_reason(&"x".repeat(300)).chars().count(), MAX_REASON);
+    // Review of #269: the broker counts code points too, so 200 emoji (400 UTF-16 units) fit.
+    let emoji = clean_reason(&"\u{1F6A7}".repeat(300));
+    assert_eq!(emoji.chars().count(), MAX_REASON);
+    assert_eq!(emoji.encode_utf16().count(), 2 * MAX_REASON);
     assert_eq!(clean_reason(" \n"), "no reason given");
     let token = format!("leak ghp_{}", "a".repeat(36));
     assert!(!clean_reason(&token).contains("ghp_"));

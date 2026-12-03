@@ -63,6 +63,10 @@ test("the report parser takes READY with a level and WAIT with a reason and a re
     { result: "ready", level: "full", extra: true },
   ])
     assert.equal(parseReport(bad), null, JSON.stringify(bad));
+  // Review of #269: the limit counts code points, as the CLI does. 200 emoji are 400 UTF-16 units.
+  const emoji = "\u{1F6A7}".repeat(MAX_REASON);
+  assert.equal(parseReport({ result: "wait", reason: emoji })?.reason, emoji);
+  assert.equal(parseReport({ result: "wait", reason: emoji + "x" }), null);
   assert.equal(preflightLine({ result: "ready", level: "full", reason: null, retry: null }), "READY full");
   assert.equal(
     preflightLine({ result: "wait", level: null, reason: "no build slot", retry: 600 }),

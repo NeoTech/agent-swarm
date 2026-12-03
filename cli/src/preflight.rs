@@ -104,7 +104,7 @@ impl Outcome {
 }
 
 /// One line for the console and the broker: no control character, at most
-/// [`MAX_REASON`] characters, never a token.
+/// [`MAX_REASON`] characters (Unicode code points, as the broker counts them), never a token.
 pub fn clean_reason(text: &str) -> String {
     let flat: String = text
         .chars()

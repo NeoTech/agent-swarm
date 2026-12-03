@@ -522,7 +522,9 @@ under Last seen, with its age: for example `WAIT: no build slot (2 min
 ago)` or `READY review-only (5 min ago)`. A WAIT is amber. An agent that
 never ran `coor preflight` shows nothing. The result comes from the
 `preflight` field of the console snapshot (docs/protocol.md, section 25,
-NeoTech/agent-swarm#265). The terminal console does not show it yet.
+NeoTech/agent-swarm#265). The terminal console shows the same text under
+Last seen in each fleet entry, with the retry time of a WAIT, for example
+`WAIT: no build slot (2 min ago); retry after 600 s`.
 
 ## Agent versions
 

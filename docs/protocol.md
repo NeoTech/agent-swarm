@@ -1726,9 +1726,9 @@ The checks run in this order. The first WAIT wins. Else one
 
 The report body is `{"result": "ready", "level": "full" | "review-only"}`
 or `{"result": "wait", "reason": "<text>", "retry": <seconds> | null}`.
-The reason has 1 to 200 characters, no control character and no text of
-the token form. The retry is a whole number from 1 to 86400. Each other
-field, a mixed body, a query or a method other than `POST` gets `400` or
+The reason has 1 to 200 characters (Unicode code points, not UTF-16
+units), no control character and no text of the token form. The retry is
+a whole number from 1 to 86400. Each other field, a mixed body, a query or a method other than `POST` gets `400` or
 `405`. Each agent role (`reader` and up) reports for its own agent ID. A
 console login, `channel-admin`, `bridge` and `ci-reporter` get `403`.
 

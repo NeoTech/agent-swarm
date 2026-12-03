@@ -15,7 +15,7 @@ export interface PreflightStatus {
   at: string;
 }
 
-/** The longest reason text. A longer reason is refused, not cut. */
+/** The longest reason text in Unicode code points, as the CLI counts it. A longer reason is refused, not cut. */
 export const MAX_REASON = 200;
 /** The longest retry time: one day. */
 export const MAX_RETRY = 86_400;
@@ -26,7 +26,8 @@ function isReasonText(value: unknown): value is string {
   return (
     typeof value === "string" &&
     value.trim() !== "" &&
-    value.length <= MAX_REASON &&
+    // Review of #269: count code points, not UTF-16 units, so a CLI reason of 200 characters always fits.
+    [...value].length <= MAX_REASON &&
     // No control character: the console and the CLI show the reason on one line.
     !/\p{Cc}/u.test(value) &&
     !holdsToken(value)

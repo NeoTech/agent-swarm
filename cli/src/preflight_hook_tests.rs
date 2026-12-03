@@ -56,6 +56,21 @@ fn the_hook_gives_its_last_line_and_a_hang_gives_the_timeout() {
 }
 
 #[test]
+fn the_timeout_also_kills_a_child_process_of_the_hook() {
+    let dir = temp();
+    let mark = dir.join("child-ran");
+    let script = format!("(sleep 2; touch '{}') &\nsleep 30", mark.display());
+    let hang = run_hook(&hook(&dir, "tree.sh", &script), Duration::from_millis(300));
+    assert_eq!(wait_reason(&hang.outcome), "preflight hook timeout");
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(
+        !mark.exists(),
+        "the child of the hook still ran after the timeout"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn run_combines_the_checks_and_the_hook_into_the_exit_code() {
     let home = temp();
     let open =

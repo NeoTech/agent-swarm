@@ -12,6 +12,7 @@ mod live;
 mod model;
 #[cfg(test)]
 mod parity_tests;
+mod preflight_view;
 mod traffic;
 mod view;
 use model::{Mode, Model};

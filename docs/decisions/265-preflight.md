@@ -25,7 +25,8 @@
   `gh auth status`. Each call has a 15 s limit.
 - The hook runs with no input and no argument. Its last output line that is
   not empty is the result. `READY` alone means `READY full`. A hook past
-  its limit is killed: `WAIT preflight hook timeout`. Only the first 64 KiB
+  its limit is killed with the processes that it started:
+  `WAIT preflight hook timeout`. Only the first 64 KiB
   of the output is kept.
 - The broker does the token, pause and hold checks in one request:
   `POST .../preflight`. The CLI sends its local result; the broker stores
@@ -47,15 +48,23 @@
   example `WAIT: no build slot (2 min ago)`. It is a span in the existing
   cell, so it does not depend on the "Doing" column of #263; that column
   can take it over.
+- The terminal console (`coor console`, scope addition of 2026-12-03)
+  shows the same text under Last seen in each fleet entry, with the retry:
+  `WAIT: no build slot (2 min ago); retry after 600 s`. A WAIT is yellow.
+  The age comes from the broker clock of the snapshot.
 - The reason is one line of at most 200 characters, with no text of the
-  token form. The CLI cleans it before the report; the broker refuses a bad
+  token form. The CLI and the broker both count Unicode code points, not
+  UTF-16 units, so a reason that the CLI keeps always fits. The CLI cleans it before the report; the broker refuses a bad
   one.
 
 ## Dropped
 
 - Example hook scripts: the maintainer asked for none.
-- The preflight line in the terminal console (`coor console`): a later
-  change. The snapshot field is there.
+- A hook in the process group of `coor`. On Unix the hook gets a process
+  group of its own, so the timeout kills the hook and each process that it
+  started (`kill -KILL -<pid>`). On Windows `taskkill /T` kills the
+  process tree. The cost: Ctrl-C in the terminal stops `coor preflight`
+  but does not reach the hook, which then runs to its own end.
 - A `sysinfo` crate for the host data: a new dependency for four numbers.
 - A WAIT for a merge hold: it would stop every agent while main is red.
 - A separate `GET` for the pause and hold state: two requests and two
