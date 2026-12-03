@@ -44,9 +44,13 @@ pub mod pick_rules;
 pub mod preflight;
 pub mod preflight_checks;
 #[cfg(test)]
-mod preflight_hook_tests;
-#[cfg(test)]
 mod preflight_tests;
+pub mod preflight_tool;
+#[cfg(test)]
+mod preflight_tool_tests;
+pub mod preflight_usage;
+#[cfg(test)]
+mod preflight_usage_tests;
 pub mod profile;
 pub mod queue;
 pub mod recovery;

@@ -1,4 +1,4 @@
-//! Tests of `coor preflight` (NeoTech/agent-swarm#265): the result format, the exit codes, each built-in check, the hook and its time limit.
+//! Tests of `coor preflight` (NeoTech/agent-swarm#265): the result format, the exit codes, each built-in check and the config.
 
 use std::path::PathBuf;
 
@@ -17,8 +17,6 @@ pub(crate) fn temp() -> PathBuf {
     path
 }
 
-// Used only by preflight_hook_tests, which is Unix only: on Windows the helper is dead code and clippy -D warnings fails.
-#[cfg(unix)]
 pub(crate) fn wait_reason(outcome: &Outcome) -> &str {
     match outcome {
         Outcome::Wait { reason, .. } => reason,
@@ -102,38 +100,41 @@ fn a_reason_is_one_short_line_without_a_token() {
 }
 
 #[test]
-fn the_config_gives_the_hook_and_the_limits() {
+fn the_config_gives_the_limits_and_refuses_the_old_hook() {
     let home = temp();
-    let (hook, limits) = load_config(&home).unwrap();
-    assert_eq!((hook, limits.clone()), (None, Limits::default()));
-    assert_eq!(
-        (
-            limits.min_disk_gb,
-            limits.min_memory_mb,
-            limits.hook_timeout
-        ),
-        (5.0, 512, 120)
-    );
+    let limits = load_config(&home).unwrap();
+    assert_eq!(limits, Limits::default());
+    assert_eq!((limits.min_disk_gb, limits.min_memory_mb), (5.0, 512));
     std::fs::write(
         home.join("config.toml"),
-        "worker_url = \"https://broker.example\"\nchannel = \"example/repo\"\npreflight_hook = \"/opt/hook\"\n\n[preflight]\nmin_disk_gb = 20\nmax_load = 8.5\nbinaries = [\"cargo\", \"gh\"]\ngh_login = true\nhook_timeout = 30\n",
+        "worker_url = \"https://broker.example\"\nchannel = \"example/repo\"\n\n[preflight]\nmin_disk_gb = 20\nmax_load = 8.5\nbinaries = [\"cargo\", \"gh\"]\ngh_login = true\n\n[preflight.usage.claude]\ntimeout = 10\n",
     )
     .unwrap();
-    let (hook, limits) = load_config(&home).unwrap();
-    assert_eq!(hook.as_deref(), Some("/opt/hook"));
+    let limits = load_config(&home).unwrap();
     assert_eq!(limits.min_disk_gb, 20.0);
     assert_eq!(limits.max_load, Some(8.5));
     assert_eq!(limits.binaries, ["cargo", "gh"]);
     assert!(limits.gh_login);
-    assert_eq!(limits.hook_timeout, 30);
+    assert_eq!(limits.usage.claude.timeout, Some(10));
     // The other commands still read the same file.
     let env = |key: &str| (key == "COOR_HOME").then(|| home.display().to_string());
     let settings = crate::settings::load(&Default::default(), &env).unwrap();
     assert_eq!(settings.channel.as_str(), "example/repo");
     std::fs::write(home.join("config.toml"), "[preflight]\nmin_disk = 1\n").unwrap();
     assert!(matches!(load_config(&home), Err(CoorError::Config(_))));
-    std::fs::write(home.join("config.toml"), "preflight_hook = \" \"\n").unwrap();
-    assert_eq!(load_config(&home).unwrap().0, None);
+    // #286: the hook is gone. An old hook key refuses visibly; it is never ignored.
+    for old in [
+        "preflight_hook = \"/opt/hook\"\n",
+        "[preflight]\nhook_timeout = 30\n",
+    ] {
+        std::fs::write(home.join("config.toml"), old).unwrap();
+        assert!(
+            matches!(load_config(&home), Err(CoorError::Config(_))),
+            "{old}"
+        );
+    }
+    std::fs::write(home.join("config.toml"), "preflight_hook = \"/opt/hook\"\n").unwrap();
+    assert!(crate::settings::load(&Default::default(), &env).is_err());
     std::fs::remove_dir_all(home).unwrap();
 }
 

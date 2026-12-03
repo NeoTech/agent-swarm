@@ -1,11 +1,11 @@
-//! The built-in host checks and the project hook of `coor preflight` (NeoTech/agent-swarm#265); host data from POSIX `df -P`, Linux procfs (`/proc/loadavg`, `/proc/meminfo`) and the BSD/macOS `sysctl` and `vm_stat` tools.
+//! The built-in host checks of `coor preflight` (NeoTech/agent-swarm#265); host data from POSIX `df -P`, Linux procfs (`/proc/loadavg`, `/proc/meminfo`) and the BSD/macOS `sysctl` and `vm_stat` tools.
 
 use std::io::Read;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use crate::preflight::{parse_line, Level, Limits, Outcome};
+use crate::preflight::{Level, Limits, Outcome};
 
 /// The time limit of one `--version` or `gh auth status` call.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -91,8 +91,8 @@ pub fn run_limited(command: &mut Command, limit: Duration) -> std::io::Result<Ra
 }
 
 /// Kill a command at its time limit, with the processes that it started.
-/// The hook runs in its own process group on Unix, so `kill -KILL -<pid>`
-/// also stops a hung child of a hook script. On Windows `taskkill /T` stops
+/// The usage command runs in its own process group on Unix (#286), so
+/// `kill -KILL -<pid>` also stops a hung child of it. On Windows `taskkill /T` stops
 /// the process tree. For a command that is not a group leader the group
 /// kill finds no group and does nothing; the direct kill still runs.
 fn kill_tree(child: &mut Child) {
@@ -312,34 +312,4 @@ pub fn builtin_checks(limits: &Limits) -> Vec<Check> {
     let mut checks = host_checks(&Host::measure(), limits);
     checks.extend(tool_checks(limits, &runs));
     checks
-}
-
-/// Run the project hook. Its last line that is not empty is the result.
-pub fn run_hook(hook: &str, limit: Duration) -> Check {
-    let failed = |why: &str| wait("hook", &format!("preflight hook {why}"), None, hook.into());
-    let mut command = Command::new(hook);
-    // Review of #269: a group of its own, so the timeout also kills a hung child of the hook.
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let ran = match run_limited(&mut command, limit) {
-        Ok(ran) => ran,
-        Err(_) => return failed("cannot start"),
-    };
-    if ran.status.is_none() {
-        return failed("timeout");
-    }
-    match ran
-        .stdout
-        .lines()
-        .rev()
-        .find(|line| !line.trim().is_empty())
-        .and_then(parse_line)
-    {
-        Some(outcome) => Check {
-            name: "hook".into(),
-            outcome,
-            detail: hook.into(),
-        },
-        None => failed("gave no result line"),
-    }
 }

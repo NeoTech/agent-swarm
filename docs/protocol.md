@@ -1840,7 +1840,7 @@ message body is `github:<login> released issue:<N> (<reason>)`.
 
 ## 25. Agent preflight status
 
-`coor preflight` (NeoTech/agent-swarm#265) checks a host before an agent
+`coor preflight` (NeoTech/agent-swarm#265, #286) checks a host before an agent
 loop starts a model session. It prints one result line and exits with its
 code:
 
@@ -1861,16 +1861,58 @@ The checks run in this order. The first WAIT wins. Else one
    swap (`max_swap_percent`, default 90). A value that the host does not
    give (for example on Windows) is not checked. Each name in `binaries`
    must run with `--version`. `gh_login = true` adds `gh auth status`.
-2. The project hook: `preflight_hook = "<path to an executable>"` (a
-   top-level key). It runs with no input and no arguments, after the
-   built-in checks pass. Its last output line that is not empty is the
-   result, in the format above (`READY` alone means `READY full`).
-   `hook_timeout` (seconds, default 120) is its time limit. A hook past
-   its limit is killed and gives `WAIT preflight hook timeout`. A hook
-   that cannot start or prints no result line gives a WAIT too.
+2. The usage of the AI tool (#286), after the built-in checks pass. See
+   "Tool usage" below.
 3. The broker. `coor preflight` sends the result with
    `POST /v1/channels/<owner>/<repo>/preflight`. `--no-report` skips this
    step and its checks.
+
+### Tool usage
+
+`--tool claude|agy|codex|grok` names the CLI program that runs the agent.
+It is the program, not the model: an agy session that runs a Claude model
+uses `--tool agy`. The default is `claude`. An environment marker wins over
+the default: a set, non-empty `CLAUDECODE` shows `claude`, and
+`CODEX_SANDBOX` or `CODEX_THREAD_ID` shows `codex`. agy and grok have no
+built-in marker. A `--tool` that the markers contradict gives
+`WAIT tool mismatch: --tool <x>, the environment shows <y>`. Markers of more
+than one tool without `--tool` give `WAIT tool unclear: ...`.
+
+| Tool | Usage command | Result |
+| --- | --- | --- |
+| `claude` | `claude -p /usage` | The used percent and the reset time of `Current session` and `Current week (all models)`. |
+| `agy` | `agy usage` | Tab-separated lines `<pool>\t<limit>\t<n>%\t<RFC 3339 reset>`. The percent is the remaining part (used = 100 - n). `disabled` means that the limit does not apply; a pool with each limit disabled gives a WAIT. `--model <name>` selects the pool of the model (`gemini` -> `Gemini Models`; `claude`, `gpt`, `opus`, `sonnet`, `haiku` -> `Claude and GPT models`). Without `--model`, each pool counts. |
+| `codex` | none | Not checked: `preflight: usage: not checked (codex has no usage command)` on stderr. Codex prints no usage outside a session, and its session files hold only the last session. |
+| `grok` | none | Not checked: `preflight: usage: not checked (grok usage is not headless yet)`. `grok usage` refuses outside its TUI, `grok -p /usage` calls the model, and coor does not read the grok credential. |
+
+The command runs as an argument list, with no shell, in a process group
+of its own. For `claude` and `agy` the check fails closed. Each of these
+gives a WAIT with a `usage:` reason and `retry=600`: a timeout (30 s), an
+exit code that is not 0, a command that cannot start, and output with no
+match for a limit. The highest used percent decides: from 85 % it gives
+`READY review-only`, from 95 % `WAIT usage: <limit> <n>% used`. The retry
+of that WAIT is the time to the reset (at most 86400), or 600 s when the
+output gives no reset time in the future. With more than one full limit,
+the latest reset gives the retry.
+
+Each field of a profile can change in `[preflight.usage.<tool>]` of
+`config.toml`:
+
+| Key | Default (claude) | Meaning |
+| --- | --- | --- |
+| `command` | `["claude", "-p", "/usage"]` | Program and arguments. |
+| `timeout` | `30` | Seconds. |
+| `review_percent` | `85` | Used percent for `READY review-only`. |
+| `wait_percent` | `95` | Used percent for `WAIT`. |
+| `retry` | `600` | Retry when no reset time is known. |
+| `markers` | `["CLAUDECODE"]` | Environment variables that show the tool. |
+| `format` | `"used-lines"` | `used-lines` (claude) or `remaining-tabs` (agy). |
+| `limits` | the two limits above | The limit names; each one must be in the output. |
+| `pools` | agy only | Pool name -> words of its model names. |
+| `skip` | codex, grok: the reason | A text skips the check. `""` runs it (set `command` too). |
+
+The old keys `preflight_hook` and `hook_timeout` are removed. A
+`config.toml` that still has one gives a preflight error, never a READY.
 
 The report body is `{"result": "ready", "level": "full" | "review-only"}`
 or `{"result": "wait", "reason": "<text>", "retry": <seconds> | null}`.

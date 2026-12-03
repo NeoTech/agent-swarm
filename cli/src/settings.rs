@@ -53,9 +53,7 @@ pub(crate) struct ConfigFile {
     agent_id: Option<String>,
     #[serde(default)]
     groups: Vec<String>,
-    /// Read by `coor preflight` (#265). Listed here so that the file stays valid.
-    #[allow(dead_code)]
-    preflight_hook: Option<String>,
+    /// Read by `coor preflight` (#265, #286). Listed here so that the file stays valid.
     #[allow(dead_code)]
     preflight: Option<toml::Table>,
     /// Read by `coor update-order` (#274).

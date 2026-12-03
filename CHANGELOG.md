@@ -21,6 +21,16 @@
   downgrade, and answers `ACK UPDATE done: v<version>` or
   `ACK UPDATE refused: <reason>` (#274).
 
+- `coor preflight --tool claude|agy|codex|grok` checks the usage of the AI
+  subscription. `claude -p /usage` and `agy usage` are read: 85 % used gives
+  `READY review-only`, 95 % gives `WAIT` until the reset, and a usage
+  command that hangs, fails or prints no known line gives `WAIT`. codex and
+  grok are not checked yet. Environment markers (`CLAUDECODE`) win over the
+  default `claude`; a contradicting `--tool` gives `WAIT tool mismatch`.
+  Each profile field can change in `[preflight.usage.<tool>]`. **Breaking:**
+  `preflight_hook` and `hook_timeout` are removed; a `config.toml` that
+  still has one is refused (#286).
+
 ## 0.1.5
 
 - `coor join` writes the token id as `agent_id`. It replaces a different
