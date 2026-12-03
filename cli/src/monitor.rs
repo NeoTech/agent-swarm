@@ -11,6 +11,7 @@ use crate::error::{one_line, CoorError};
 use crate::http::{self, Client};
 use crate::message::{self, Reader, Refusal};
 use crate::settings::Settings;
+use crate::status;
 use crate::stream::{Incoming, Stream};
 
 /// The number of messages in one replay request.
@@ -306,9 +307,10 @@ impl Session<'_> {
     /// can read stops the monitor and does not move the cursor, so the
     /// newer coor gets it after the update.
     fn deliver(&mut self, seq: u64, value: &Value) -> Result<bool, CoorError> {
-        let mut printed = false;
+        let (mut printed, mut signal) = (false, None);
         match message::parse_envelope(value, &self.settings.channel) {
             Ok(envelope) => {
+                signal = status::signal(value, &envelope, &self.reader);
                 if self.reader.wants(&envelope) {
                     writeln!(self.out, "{}", if value["kind"] == "ack" {
                         format!("ack {} by {}", value["reply_to"], envelope.from)
@@ -329,6 +331,10 @@ impl Session<'_> {
             }
         }
         self.cursor.advance(seq)?;
+        // Issue #268: after the cursor moves, so a broker that refuses the status cannot stop delivery.
+        if let Some(note) = signal.and_then(|s| status::report(&self.client, &s)) {
+            self.note(&note);
+        }
         if printed {
             if let Some(left) = self.remaining.as_mut() {
                 *left = left.saturating_sub(1);

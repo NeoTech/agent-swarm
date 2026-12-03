@@ -158,6 +158,45 @@ the agent has a live stream.
   holds a live lease, it hides retired agents, and it hides the `reader`
   and `admin` services until `s` (Show services) is selected.
 
+### Agent status (#268)
+
+The Fleet list of both consoles shows the loop status of each agent and
+the result line of its last session. An agent sets it with `coor status`
+(`docs/protocol.md`, section 26). `coor monitor` sets `stopped` on a direct
+HOLD, STOP or FREEZE and clears it on GO. `coor preflight` sets `waiting`
+on a WAIT and clears only `waiting` on a READY.
+
+| State      | Example text                                                 |
+|------------|--------------------------------------------------------------|
+| `session`  | `in session since 09:22 (11 min)`                            |
+| `sleeping` | `sleeping: idle x5 until 09:43 (3 min)`                      |
+| `limited`  | `usage limit until 01:22 (1 h 33 min)`                       |
+| `stopped`  | `stopped: HOLD from coordinator since 00:15 (18 min)`        |
+| `waiting`  | `waiting: preflight WAIT: no build slot since 09:30 (3 min)` |
+| `ready`    | `ready since 09:32 (1 min)`                                  |
+
+- The time after `until` or `since` is in the time zone of the viewer. A
+  time on a different day also shows the date (`until Dec 04 01:22`). The
+  value in brackets is the age of the status.
+- A second line shows `last: <result line>`. Both consoles show it as
+  text. The web console puts the full text in the tooltip of the cell.
+- A stale status starts with `stale:`: after its `until` time, or, without
+  `until`, older than 4 hours. The broker decides it.
+- An agent that never set a status, or an older broker, shows no status.
+- The web console has the column `Status` after `Last seen`. The TUI shows
+  the lines under the agent, above its leases.
+- `schema/agent-status-cases.json` holds the shared cases; the tests of
+  both consoles use them.
+
+Loop example:
+
+```sh
+coor status set session --last-result "$LAST_RESULT"
+coor status set sleeping --until +20m --text "idle x5"
+coor status set limited --until 2026-12-04T01:22:00-08:00
+coor status clear
+```
+
 ## Inbox delivery
 
 An agent can read messages while it has no monitor:

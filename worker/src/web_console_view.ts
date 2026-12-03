@@ -226,7 +226,7 @@ function render() {
   renderOwners();
   recipients();
   count('fleet-heading', 'Fleet', filtered.length, fleet.length);
-  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, shortTime(agent.last_seen), stateOf(agent), agent.streams, agent.client_version, preflightText(agent), held(agent).map(leaseShown), doingOf(agent)])];
+  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, shortTime(agent.last_seen), stateOf(agent), statusKey(agent), agent.streams, agent.client_version, preflightText(agent), held(agent).map(leaseShown), doingOf(agent)])];
   const drawFleet = sectionChanged('fleet', fleetKey);
   if (drawFleet) el('fleet').replaceChildren();
   for (const agent of drawFleet ? filtered : []) {
@@ -248,11 +248,12 @@ function render() {
     if (stateOf(agent)) { const state = text('span', stateOf(agent)); state.className = 'live-state live-' + stateOf(agent); seen.append(state); }
     // Issue #265: the last preflight result of the agent and its age.
     const preflight = preflightTag(agent); if (preflight) seen.append(preflight);
+    row.append(statusCell(agent));
     const cell = document.createElement('td');
     for (const lease of held(agent)) cell.append(agedLease(lease));
     row.append(doingCell(agent), cell, versionCell(agent));
-    (fullDetails ? ['agent', 'owner', 'role', 'seen', 'doing', 'leases', 'version'] : ['agent', 'role', 'seen', 'doing', 'leases', 'version']).forEach((name, index) => { row.children[index].className = 'col-' + name; });
-    (fullDetails ? ['Agent', 'Owner', 'Role', 'Last seen', 'Doing', 'Live leases', 'Version'] : ['Agent', 'Role', 'Last seen', 'Doing', 'Live leases', 'Version']).forEach((label, index) => row.children[index].setAttribute('data-label', label));
+    (fullDetails ? ['agent', 'owner', 'role', 'seen', 'status', 'doing', 'leases', 'version'] : ['agent', 'role', 'seen', 'status', 'doing', 'leases', 'version']).forEach((name, index) => { row.children[index].className = 'col-' + name; });
+    (fullDetails ? ['Agent', 'Owner', 'Role', 'Last seen', 'Status', 'Doing', 'Live leases', 'Version'] : ['Agent', 'Role', 'Last seen', 'Status', 'Doing', 'Live leases', 'Version']).forEach((label, index) => row.children[index].setAttribute('data-label', label));
     row.tabIndex = 0;
     row.onkeydown = event => { if (event.target === row && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); row.onclick(); } };
     el('fleet').append(row);

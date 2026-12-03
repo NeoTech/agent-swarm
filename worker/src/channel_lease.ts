@@ -1,0 +1,70 @@
+// coor lease routes of the channel Durable Object: take, next, release, heartbeat, list and the GitHub bridge lease (docs/protocol.md, sections 7 to 9); Cloudflare Durable Objects docs (SQLite storage).
+
+import { bridgeLease } from "./bridge_desk.js";
+import { internalLease } from "./commands.js";
+import type { DeskAnswer, LeaseDesk } from "./lease_desk.js";
+import type { MessageLog } from "./log.js";
+import { parseNextBody } from "./next_rules.js";
+import { errorResponse } from "./protocol.js";
+import { type Caller, permits } from "./token_rules.js";
+import type { WorkflowDesk } from "./workflow_desk.js";
+import { leaseListBody, queueTick } from "./workflow_service.js";
+
+/** The parts of a channel that a lease route uses. */
+export interface LeaseParts {
+  readonly storage: DurableObjectStorage;
+  readonly log: MessageLog;
+  readonly desk: LeaseDesk;
+  readonly workflow: WorkflowDesk;
+}
+
+/**
+ * The answer of one lease route, or a refusal. Null is a bad command from the Worker.
+ * The table and the log change in one synchronous step, so two takes cannot both succeed.
+ */
+export function leaseAnswer(
+  parts: LeaseParts,
+  path: string,
+  value: unknown,
+  caller: Caller,
+  now: number,
+): DeskAnswer | Response | null {
+  const { storage, log, desk, workflow } = parts;
+  const command = internalLease(value);
+  let answer: DeskAnswer | null = null;
+  // The lease limit of the token, less the queue leases of its agent.
+  const left = () =>
+    caller.limits === null ? null : Math.max(0, caller.limits.leases - workflow.held(caller.agent, now));
+  // The GitHub bridge holds leases for `github:<login>` agents only (NeoTech/agent-swarm#202).
+  if (path === "/bridge/lease") answer = bridgeLease(desk, value, caller, now);
+  else if (command === null) {
+    console.error("coor: the Worker sent a bad lease command");
+  } else if (path === "/lease/next") {
+    // The Worker validated the request. A second parse here refuses a command of a different form.
+    const input = parseNextBody(JSON.stringify((value as Record<string, unknown>)["next"] ?? null));
+    // The holder is the agent of the token. The lease limit of the token applies as for a take.
+    if (input.ok) answer = desk.next(command.channel, caller.agent, input.value, now, left());
+    else console.error("coor: the Worker sent a bad dispatcher command");
+  } else if (path === "/lease/take" && command.take !== null) {
+    // The holder is the agent of the token. The token sets how many leases it can hold.
+    if (command.take.key === "review" && workflow.hasReviews(now))
+      return errorResponse(409, "lease_held", "review queue entries exist: use coor queue");
+    answer = desk.take(command.channel, caller.agent, command.take, now, left());
+  } else if (path === "/lease/release" && command.key !== null) {
+    // A coordinator must say why it ends the lease of a different agent. An admin can (docs/permissions.md, section 1).
+    const force = permits(caller.role, "force_release")
+      ? { actor: caller.actor, reason: command.reason, needsReason: !permits(caller.role, "admin") }
+      : null;
+    // Issue #264: the holder can say why it releases its own lease; an old client sends no reason.
+    answer = desk.release(command.channel, caller.agent, command.key, now, force, undefined, command.reason);
+  } else if (path === "/lease/heartbeat") {
+    answer = desk.heartbeat(command.channel, caller.agent, now);
+    workflow.heartbeat(caller.agent, now);
+  } else if (path === "/lease/list") {
+    answer = desk.list(command.channel, now);
+    answer.messages.push(...queueTick(storage, log, workflow, now));
+    answer.body = leaseListBody(answer.body, workflow.snapshot());
+  }
+  if (answer !== null && path === "/lease/release") answer.messages.push(...queueTick(storage, log, workflow, now));
+  return answer;
+}
