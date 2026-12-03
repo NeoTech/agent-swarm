@@ -24,7 +24,7 @@ fn a_verified_order_for_this_agent_proceeds_only_when_remote_update_is_on() {
                 check_order(&message, "worker-one", true, 0),
                 Verdict::Proceed
             );
-            // The default: off.
+            // The owner turned it off.
             assert_eq!(
                 check_order(&message, "worker-one", false, 0),
                 Verdict::Refuse("remote update off".into())
@@ -117,14 +117,14 @@ fn the_target_is_the_broker_release_and_never_a_downgrade() {
 }
 
 #[test]
-fn remote_update_is_off_unless_config_toml_turns_it_on() {
-    let dir = std::env::temp_dir().join(format!("coor-274-remote-{}", std::process::id()));
+fn remote_update_is_on_unless_config_toml_turns_it_off() {
+    let dir = std::env::temp_dir().join(format!("coor-287-remote-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    assert!(!remote_update(&dir).unwrap(), "no file");
+    assert!(remote_update(&dir).unwrap(), "no file");
     let config = dir.join(settings::CONFIG_FILE);
     std::fs::write(&config, "channel = \"o/r\"\n").unwrap();
-    assert!(!remote_update(&dir).unwrap(), "no key");
+    assert!(remote_update(&dir).unwrap(), "no key");
     std::fs::write(&config, "remote_update = false\n").unwrap();
     assert!(!remote_update(&dir).unwrap());
     std::fs::write(&config, "remote_update = true\n").unwrap();
@@ -134,6 +134,14 @@ fn remote_update_is_off_unless_config_toml_turns_it_on() {
         remote_update(&dir).is_err(),
         "a bad value is an error, not on"
     );
+    // TOML puts a line below `[preflight]` into that table: not a silent "on".
+    std::fs::write(&config, "[preflight]\nremote_update = false\n").unwrap();
+    assert!(
+        remote_update(&dir).is_err(),
+        "a misplaced opt-out is an error, not on"
+    );
+    std::fs::write(&config, "remote_update = false\n[preflight]\n").unwrap();
+    assert!(!remote_update(&dir).unwrap(), "above the table");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
