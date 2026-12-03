@@ -94,7 +94,8 @@ live GitHub access. Deploy also needs a live Cloudflare account.
 5. Wait for the release workflow. Check the draft assets, checksums and
    attestations. Publish the draft.
 6. Deploy with `coor install --release vX.Y.Z`. Check health and the probe.
-7. Ask users to run `coor self-update`, then `coor doctor`.
+7. Ask users to run `coor self-update`, then `coor doctor`. It installs
+   the version that `/health` reports. Find stragglers with `coor who`.
 
 The update commands need live release or broker access. Local installer
 coverage is in `scripts/release.test.mjs` and `scripts/install.test.mjs`.

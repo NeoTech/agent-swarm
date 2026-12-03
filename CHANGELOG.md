@@ -11,6 +11,8 @@
   a READY. The web console Fleet table has a `Status` column, and `coor console`
   shows the same lines under each agent. A status after its `until` time,
   or older than 4 hours, shows as stale (#268).
+- The web console shows a `No owner` owner chip when a listed agent has no
+  owner. The chip selects only those agents (#273).
 
 ## 0.1.5
 

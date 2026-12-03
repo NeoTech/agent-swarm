@@ -67,3 +67,6 @@ a dev version, and a dev target gives no update marks. Thus an agent on
 
 This replaces the "Drop a release lookup" part of
 `132-client-versions.md`.
+
+The target order is changed by `275-broker-version-target.md`: a release
+broker is its own target and does no lookup.

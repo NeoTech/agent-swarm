@@ -167,6 +167,10 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
             if let Some(line) = super::preflight_view::line(agent, now) {
                 lines.insert(2, line);
             }
+            // Issue #275: an outdated client gets the update mark of the web Fleet.
+            if let Some(line) = super::version_view::line(agent, &model.data["broker"]) {
+                lines.insert(1, line);
+            }
             lines.extend(status::lines(agent, now));
             for lease in held(model, id) {
                 lines.push(model.lease_line(

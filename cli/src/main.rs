@@ -254,7 +254,7 @@ fn main() -> ExitCode {
             ),
             Subcommand::SelfUpdate => finish(
                 name,
-                coor::release::self_update(&args).map(|()| ExitCode::SUCCESS),
+                coor::release::self_update(&args, &env).map(|()| ExitCode::SUCCESS),
             ),
             Subcommand::Queue => {
                 finish(name, coor::queue::run(&args, &env).map(|text| show(&text)))

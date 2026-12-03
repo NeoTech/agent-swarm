@@ -53,8 +53,9 @@ test("the version follows the git data of the repository", () => {
 
 test("health gives the version, the commit, the protocol and no install time when none is recorded", async () => {
   const body = JSON.parse(await health({}));
-  const { last_seq, broker_time, ...build } = body;
+  const { last_seq, broker_time, features, ...build } = body;
   assert.equal(last_seq, 0);
+  assert.ok(Array.isArray(features) && features.includes("preflight"), "health lists the broker features (#276)");
   assert.ok(Number.isFinite(Date.parse(broker_time)));
   assert.deepEqual(build, {
     ok: true,
@@ -79,6 +80,7 @@ test("health gives the recorded install time and never a secret or a different b
     "broker_time",
     "commit",
     "deployed_at",
+    "features",
     "last_seq",
     "ok",
     "protocol",

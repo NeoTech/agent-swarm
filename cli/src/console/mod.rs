@@ -18,6 +18,7 @@ mod parity_tests;
 mod preflight_view;
 mod status;
 mod traffic;
+mod version_view;
 mod view;
 use model::{Mode, Model};
 

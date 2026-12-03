@@ -28,6 +28,9 @@ struct Stream {
     /// Issue #238: the live state of the agent. An older broker does not send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     state: Option<String>,
+    /// Issue #275: the client version that the broker saw. An older broker does not send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    client_version: Option<String>,
 }
 
 impl Stream {
@@ -61,6 +64,10 @@ impl Stream {
                     | "bridge"
                     | "console"
             )
+            && self
+                .client_version
+                .as_deref()
+                .is_none_or(|v| v.is_empty() || crate::version_mark::printable(v))
             && self.streams > 0
             && self
                 .state
@@ -133,17 +140,30 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
         let text = serde_json::to_string(&presence).map_err(|_| invalid())?;
         return Ok(format!("{text}\n"));
     }
-    table(&presence.streams)
+    // Issue #275: the update target is the broker version, as in the web console.
+    // No client version: each row is `unknown`, so skip the health request.
+    let health = presence
+        .streams
+        .iter()
+        .any(|stream| stream.client_version.is_some())
+        .then(|| {
+            http::health(&settings.endpoint)
+                .map_err(|error| eprintln!("coor who: no update marks: {error}"))
+                .ok()
+        })
+        .flatten();
+    let target = health.as_ref().and_then(crate::version_mark::target);
+    table(&presence.streams, target)
 }
 
-fn table(streams: &[Stream]) -> Result<String, CoorError> {
+fn table(streams: &[Stream], target: Option<&str>) -> Result<String, CoorError> {
     let width = streams
         .iter()
         .map(|stream| stream.label().chars().count())
         .fold("AGENT".len(), usize::max);
     let mut text = format!(
-        "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {:<7}  {}\n",
-        "AGENT", "ROLE", "CONNECTED_AT", "LAST_SEEN", "STREAMS", "STATUS", "STATE"
+        "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {:<7}  {:<7}  {}\n",
+        "AGENT", "ROLE", "CONNECTED_AT", "LAST_SEEN", "STREAMS", "STATUS", "STATE", "VERSION"
     );
     for stream in streams {
         let status = match stream.stale {
@@ -153,13 +173,14 @@ fn table(streams: &[Stream]) -> Result<String, CoorError> {
         };
         writeln!(
             text,
-            "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {status:<7}  {}",
+            "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {status:<7}  {:<7}  {}",
             stream.label(),
             stream.role,
             stream.connected_at.as_deref().unwrap_or("-"),
             stream.last_seen.as_deref().unwrap_or("-"),
             stream.streams,
-            stream.agent_state()
+            stream.agent_state(),
+            crate::version_mark::mark(stream.client_version.as_deref(), target).label
         )
         .map_err(|_| CoorError::Protocol("cannot format the presence table".into()))?;
     }
@@ -180,6 +201,7 @@ mod tests {
             streams: 1,
             stale,
             state: state.map(str::to_owned),
+            client_version: None,
         }
     }
 
@@ -193,14 +215,44 @@ mod tests {
         assert_eq!(stream(None, None).agent_state(), "unknown");
         assert!(stream(Some("live"), None).valid());
         assert!(!stream(Some("asleep"), None).valid());
-        let text = table(&[stream(Some("idle"), Some(false))]).unwrap();
+        let text = table(&[stream(Some("idle"), Some(false))], None).unwrap();
         assert!(
-            text.lines().next().unwrap().ends_with("STATUS   STATE"),
+            text.lines()
+                .next()
+                .unwrap()
+                .ends_with("STATUS   STATE    VERSION"),
             "{text}"
         );
         assert!(
-            text.lines().nth(1).unwrap().ends_with("open     idle"),
+            text.lines()
+                .nth(1)
+                .unwrap()
+                .ends_with("open     idle     unknown"),
             "{text}"
         );
+    }
+
+    // Issue #275: the VERSION column has the marks of the web console against the broker version.
+    #[test]
+    fn version_column_marks_an_outdated_client() {
+        let mut old = stream(Some("live"), Some(false));
+        old.client_version = Some("0.1.0".into());
+        let mut dev = stream(Some("live"), Some(false));
+        dev.client_version = Some("0.2.1-dev.3+abc1234".into());
+        let text = table(&[old, dev], Some("0.2.0")).unwrap();
+        assert!(
+            text.lines()
+                .nth(1)
+                .unwrap()
+                .ends_with("live     update: v0.1.0 → v0.2.0"),
+            "{text}"
+        );
+        assert!(
+            text.lines().nth(2).unwrap().ends_with("live     dev"),
+            "{text}"
+        );
+        let mut bad = stream(None, None);
+        bad.client_version = Some("1.2.3\u{1b}[2J".into());
+        assert!(!bad.valid());
     }
 }
