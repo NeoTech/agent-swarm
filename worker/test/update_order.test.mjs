@@ -126,7 +126,11 @@ test("backup keeps the stamp and restore refuses a stamp on any other message", 
   const replayed = await replay(good.target, "", { token: good.access, base });
   assert.equal(replayed.body.messages[0].authority, "admin");
   const extra = JSON.parse(snapshot.messages[0].extra);
-  for (const patch of [{ authority: "root" }, { command: { cmd: "review", args: ["42"] } }]) {
+  for (const patch of [
+    { authority: "root" },
+    { command: { cmd: "review", args: ["42"] } },
+    { command: { cmd: "update", args: ["all", "x"] } },
+  ]) {
     const bad = structuredClone(snapshot);
     bad.messages[0].extra = JSON.stringify({ ...extra, ...patch });
     // The broker refuses each bad snapshot with one generic 409 answer.

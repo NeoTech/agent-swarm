@@ -56,7 +56,7 @@ fn answers(broker: &Broker) -> Vec<Value> {
 }
 
 fn state_file(home: &Path) -> PathBuf {
-    home.join("update-order-neotech.camcraft")
+    home.join(format!("update-order-neotech.camcraft-{AGENT}"))
 }
 
 #[test]
@@ -191,4 +191,23 @@ fn a_dev_broker_is_not_a_target() {
         body.starts_with("ACK UPDATE refused: no release target"),
         "{body}"
     );
+}
+
+#[test]
+fn a_failed_answer_after_an_install_still_restarts_and_keeps_the_order_open() {
+    let broker = Broker::start();
+    let home = broker.home(AGENT);
+    enable(&home);
+    *broker.state.health_version.lock().unwrap() = "99.0.0";
+    let seq = push_order(&broker, "all", Some("admin"));
+    broker
+        .state
+        .refused_nonces
+        .lock()
+        .unwrap()
+        .insert(format!("update-order-{seq}"));
+    let (code, installed) = order_run(&home, seq, Ok(()));
+    assert_eq!(code, EXIT_UPDATED, "the loop must restart after an install");
+    assert_eq!(installed.len(), 1);
+    assert!(!state_file(&home).exists(), "a later run answers the order");
 }

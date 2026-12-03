@@ -258,7 +258,7 @@ broker. It does not trust a copy from the caller. Then:
    and exits with code 4.
 2. An order for a different agent ID, or an order with a `seq` that is not
    larger than the last answered order, changes nothing (exit code 3).
-   The last answered `seq` is in `~/.coor/update-order-<owner>.<repo>`.
+   The last answered `seq` is in `~/.coor/update-order-<owner>.<repo>-<agent>`.
 3. An order with no `authority` stamp: the answer is
    `ACK UPDATE refused: sender not verified`, with a log line that names
    the sender (exit code 4).
@@ -283,6 +283,11 @@ The answer is one `msg` to `all` with `reply_to` set to the order's
 `seq` and the retry key `update-order-<seq>`. A second run for the same
 order sends no second message. When the answer cannot be sent, the
 command logs it and does not record the order, so a later run answers.
+A later run of an installed order finds the same version and exits with
+code 3. The first run already exited with code 0, so the loop restarts
+one time. A run that gets a stored answer back prints the stored text.
+The state file is written to a temporary file and renamed. A failed
+write after an install is logged, and the exit code stays 0.
 
 ## 5. Sequence numbers, replay and the cursor
 

@@ -143,10 +143,11 @@ pub fn remote_update(home: &Path) -> Result<bool, CoorError> {
     Ok(file.remote_update)
 }
 
-/// The file with the seq of the last answered order: `update-order-<owner>.<repo>`.
-pub fn state_path(home: &Path, channel: &Channel) -> PathBuf {
+/// The file with the seq of the last answered order of one agent:
+/// `update-order-<owner>.<repo>-<agent>`. Agents that share a home keep apart.
+pub fn state_path(home: &Path, channel: &Channel, agent: &str) -> PathBuf {
     home.join(format!(
-        "update-order-{}",
+        "update-order-{}-{agent}",
         channel.key().replacen('/', ".", 1)
     ))
 }
@@ -165,9 +166,13 @@ fn read_handled(path: &Path) -> Result<u64, CoorError> {
     }
 }
 
+/// Write the seq to a new file, then rename it over the old one, so a crash leaves no partial file.
 fn write_handled(path: &Path, seq: u64) -> Result<(), CoorError> {
-    std::fs::write(path, format!("{seq}\n"))
-        .map_err(|err| CoorError::Io(format!("cannot write {}: {err}", path.display())))
+    let fail =
+        |err: std::io::Error| CoorError::Io(format!("cannot write {}: {err}", path.display()));
+    let temp = path.with_extension("tmp");
+    std::fs::write(&temp, format!("{seq}\n")).map_err(fail)?;
+    std::fs::rename(&temp, path).map_err(fail)
 }
 
 /// Parse `<seq>` and the settings options. `None` means: print the help.
@@ -232,7 +237,7 @@ pub fn run(
         .into_iter()
         .find(|m| m["seq"].as_u64() == Some(seq))
         .ok_or_else(|| CoorError::Usage(format!("message {seq} is not in the channel log")))?;
-    let state = state_path(&settings.home, &settings.channel);
+    let state = state_path(&settings.home, &settings.channel, &agent);
     let verdict = check_order(
         &message,
         &agent,
@@ -272,12 +277,22 @@ pub fn run(
     };
     // One retry key for each order: a second run gives the stored answer, not a new message.
     let answer = json!({"to": "all", "kind": "msg", "body": body, "nonce": format!("update-order-{seq}"), "reply_to": seq});
+    let mut shown = body.clone();
     match client.post_json("messages", &answer) {
-        Ok(_) => write_handled(&state, seq)?,
+        Ok(stored) => {
+            // A retry gets the stored answer of an earlier run: show that text.
+            if let Some(text) = stored["body"].as_str() {
+                shown = text.to_string();
+            }
+            // After an install the loop must still restart: log a state error, do not fail.
+            if let Err(err) = write_handled(&state, seq) {
+                log(&format!("cannot record order {seq}: {err}"));
+            }
+        }
         // The order stays open, so a later run answers it. An installed release stays installed.
         Err(err) => log(&format!("cannot send the answer: {err}")),
     }
-    println!("{body}");
+    println!("{shown}");
     Ok(code)
 }
 

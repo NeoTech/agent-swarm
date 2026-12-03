@@ -47,7 +47,7 @@ channel starts an update.
   present).
 - **One answer for each order.** The answer is a `msg` to `all` with
   `reply_to` and the retry key `update-order-<seq>`. The last answered
-  `seq` is in `~/.coor/update-order-<owner>.<repo>`. If the answer cannot
+  `seq` is in `~/.coor/update-order-<owner>.<repo>-<agent>`. If the answer cannot
   be sent, the order is not recorded, so a later run answers it.
 - **Console.** The command composer of the web console has the template
   `update all` and reads `update <target>` or `UPDATE <target>` as the
