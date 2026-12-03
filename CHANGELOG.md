@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The web console and `coor console` show a lease on a pull request as
+  `pr:<N>` with the PR title and a link to `.../pull/<N>`. A PR lease
+  follows the issue lease that it references when the same agent holds
+  both. An issue lease is unchanged (#293).
 - A "cannot start" error of the `coor preflight` usage command and of the
   release installer now ends with the reason of the system (#289).
 - Each `usage:` WAIT reason that names the usage command now gives only its
