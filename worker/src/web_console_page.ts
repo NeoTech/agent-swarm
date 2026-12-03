@@ -14,6 +14,7 @@ import { webConsoleMobile } from "./web_console_mobile.js";
 import { webConsoleProfiles } from "./web_console_profiles.js";
 import { webConsoleSend, webConsoleSendPanel } from "./web_console_send.js";
 import { webConsoleVersions } from "./web_console_versions.js";
+import { webConsolePreflight, webConsolePreflightStyle } from "./web_console_preflight.js";
 import { webConsoleView } from "./web_console_view.js";
 import { FLEET_ROLES } from "./web_console_roles.js";
 
@@ -34,6 +35,7 @@ summary{cursor:pointer;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-
 ${webConsoleLeases}
 ${webConsoleMobile}
 ${webConsoleFeedbackStyle}
+${webConsolePreflightStyle}
 ${webConsoleFiltersStyle}
 ${webConsoleDoingStyle}
 ${webConsoleChurnStyle}
@@ -103,6 +105,7 @@ ${webConsoleGithub}
 const inboxWritable = ${writable};
 ${webConsoleInbox}
 ${webConsoleVersions}
+${webConsolePreflight}
 ${webConsoleDoing}
 ${webConsoleChurn}
 ${webConsoleView}

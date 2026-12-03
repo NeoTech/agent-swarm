@@ -53,6 +53,11 @@ struct ConfigFile {
     agent_id: Option<String>,
     #[serde(default)]
     groups: Vec<String>,
+    /// Read by `coor preflight` (#265). Listed here so that the file stays valid.
+    #[allow(dead_code)]
+    preflight_hook: Option<String>,
+    #[allow(dead_code)]
+    preflight: Option<toml::Table>,
 }
 
 /// Find the settings folder: `--home`, then `COOR_HOME`, then `~/.coor`

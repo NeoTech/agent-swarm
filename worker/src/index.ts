@@ -265,6 +265,20 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
       return errorResponse(400, "bad_request", "the identity revoke route takes no field");
     return command(stub, "/identity/revoke", credential, { channel: channel.key });
   }
+  if (resource === "preflight" && parts.length === 3) {
+    // The last `coor preflight` result of the caller (#265). The channel object adds the pause and hold checks.
+    if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "preflight needs POST");
+    if (url.search !== "") return errorResponse(400, "bad_request", "the preflight route takes no query");
+    const text = await readJsonText(request, 1024);
+    if (!text.ok) return refusalResponse(text.refusal);
+    let value: unknown;
+    try {
+      value = JSON.parse(text.value);
+    } catch {
+      return errorResponse(400, "bad_request", "the request body must be JSON");
+    }
+    return command(stub, "/preflight", credential, value);
+  }
   if ((resource === "identity" || resource === "presence" || resource === "audit") && parts.length === 3) {
     if (request.method !== "GET")
       return errorResponse(405, "method_not_allowed", "this route does not take this method");

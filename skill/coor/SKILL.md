@@ -377,6 +377,12 @@ coor send --to <long agent id> "ASK: #N <question> | recommend: <option> | why"
    move the cursor file in the settings folder aside (rename it) and start
    the monitor again. It starts at the newest message.
 5. Send `ASK: test` to the maintainer session (see "Reach the maintainer").
+6. An agent loop runs `coor preflight` before each model session. Start a
+   session only on exit 0 (`READY full`) or 10 (`READY review-only`: reviews
+   only, no new issue). On exit 20 (`WAIT <reason> [retry=<seconds>]`) or
+   any other code, start no session; wait `retry` seconds or the loop
+   default. Pass the level to the session. Project checks go into the
+   `preflight_hook` executable of `config.toml`.
 
 ## Admin orders
 

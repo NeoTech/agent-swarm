@@ -305,6 +305,9 @@ fn main() -> ExitCode {
                 )
                 .map(|()| ExitCode::SUCCESS),
             ),
+            Subcommand::Preflight => {
+                finish(name, coor::preflight::run(&args, &env).map(ExitCode::from))
+            }
             Subcommand::Skill => finish(name, run_skill(&args)),
             Subcommand::Token => finish(name, run_token(&args)),
         },

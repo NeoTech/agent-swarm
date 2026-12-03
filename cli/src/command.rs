@@ -37,11 +37,12 @@ pub enum Subcommand {
     Inbox,
     Profile,
     Bridge,
+    Preflight,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 20] = [
+    pub const ALL: [Subcommand; 21] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -62,6 +63,7 @@ impl Subcommand {
         Subcommand::Inbox,
         Subcommand::Profile,
         Subcommand::Bridge,
+        Subcommand::Preflight,
     ];
 
     /// The word on the command line.
@@ -87,6 +89,7 @@ impl Subcommand {
             Subcommand::Inbox => "inbox",
             Subcommand::Profile => "profile",
             Subcommand::Bridge => "bridge",
+            Subcommand::Preflight => "preflight",
         }
     }
 
@@ -95,6 +98,7 @@ impl Subcommand {
         match self {
             Subcommand::Profile => "NeoTech/agent-swarm#119",
             Subcommand::Bridge => "NeoTech/agent-swarm#202",
+            Subcommand::Preflight => "NeoTech/agent-swarm#265",
             Subcommand::Console | Subcommand::Inbox => "NeoTech/agent-swarm#101",
             Subcommand::Backup | Subcommand::Recovery => "NeoTech/agent-swarm#20",
             Subcommand::Monitor | Subcommand::Send => "NeoTech/agent-swarm#3",
@@ -119,6 +123,7 @@ impl Subcommand {
             Subcommand::Console => "open the human console (build feature: console)",
             Subcommand::Profile => "set contact and purpose for your agents",
             Subcommand::Bridge => "mirror GitHub-only claims and PRs into leases (bridge)",
+            Subcommand::Preflight => "check this host before a session: READY or WAIT",
             Subcommand::Inbox => "print unread messages and acknowledge delivery",
             Subcommand::Monitor => {
                 "print one line for each channel message; replay from the cursor"

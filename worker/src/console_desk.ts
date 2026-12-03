@@ -1,6 +1,7 @@
 // Console snapshots and inbox receipts from Cloudflare Durable Objects SQLite docs; protocol in docs/console.md.
 import { Profiles } from "./profiles.js";
 import { ClientVersions } from "./client_versions.js";
+import { PreflightDesk } from "./preflight.js";
 import { Aliases } from "./aliases.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import type { Metrics } from "./metrics.js";
@@ -18,6 +19,7 @@ export const leaseEvent = (path: string): string | undefined =>
 
 export class ConsoleDesk {
   readonly versions: ClientVersions;
+  readonly preflight: PreflightDesk;
   private readonly aliases: Aliases;
   private profiles?: Profiles;
   constructor(
@@ -26,6 +28,7 @@ export class ConsoleDesk {
   ) {
     this.aliases = new Aliases(storage);
     this.versions = new ClientVersions(storage);
+    this.preflight = new PreflightDesk(storage);
     storage.sql.exec("CREATE INDEX IF NOT EXISTS messages_recipient ON messages (recipient, seq)");
     storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS console_broadcast_rate (id INTEGER PRIMARY KEY, minute INTEGER NOT NULL, count INTEGER NOT NULL)",
@@ -44,6 +47,7 @@ export class ConsoleDesk {
   purge(now: number): void {
     this.storage.sql.exec("DELETE FROM console_agents WHERE seen < ?", now - RETENTION_MS);
     this.storage.sql.exec("DELETE FROM console_activity WHERE ts < ?", now - RETENTION_MS);
+    this.preflight.purge(now);
     this.storage.sql.exec(
       "DELETE FROM client_versions WHERE agent NOT IN (SELECT agent FROM console_agents) AND agent NOT IN (SELECT agent FROM tokens WHERE expires_ms > ? AND revoked_ms IS NULL)",
       now,
@@ -278,6 +282,8 @@ export class ConsoleDesk {
           ...(profiles ? { profile_groups: profileGroups } : {}),
           agent_id: agent,
           client_version: this.versions.get(agent),
+          // Issue #265: the last `coor preflight` result, or null.
+          preflight: this.preflight.get(agent),
           groups: receipt.groups,
           ...this.aliases.fields(agent),
           role: row["role"],

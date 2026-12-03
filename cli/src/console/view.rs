@@ -162,6 +162,10 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
                 )),
                 super::doing::line(&model.doing_items(id)),
             ];
+            // Issue #265: the last preflight result is under Last seen, as in the web Fleet.
+            if let Some(line) = super::preflight_view::line(agent, now) {
+                lines.insert(2, line);
+            }
             for lease in held(model, id) {
                 lines.push(model.lease_line(
                     extras::lease_text(lease, now),

@@ -38,6 +38,7 @@ role `ci-reporter` reports the post-merge result of a base branch
 | 15. Send a message that rings the console bell (`coor send --notify`) | no | no | yes | yes | yes | no |
 | 16. Report the post-merge result of a base (`coor queue merge main-result`) | no | no | no | no | yes | no |
 | 17. Clear the red-main hold of a base (`coor queue merge main-clear`) | no | no | no | no | yes, with a reason | no |
+| 18. Report its own preflight result (`coor preflight`) | yes | yes | yes | yes | yes | no |
 
 - A "no" is HTTP 403 with the code `forbidden`. The request changes nothing.
 - Row 6, `worker`: the answer is HTTP 403 with the code `not_holder`.
@@ -135,7 +136,7 @@ is in [decision record for #202](decisions/202-github-bridge.md).
 | Take, renew or release an `issue:<N>` lease for a `github:<login>` holder (the bridge route) | yes |
 | List the leases (row 1, the lease list only) | yes |
 | Read its own role (`GET .../identity`) or revoke its own token (`POST .../identity/revoke`) | yes |
-| Each other operation: send, replay, stream, presence, its own lease, `coor next`, the review lock, queues, forced release, audit, metrics, tokens | no (HTTP 403, `forbidden`) |
+| Each other operation: send, replay, stream, presence, its own lease, `coor next`, the review lock, queues, forced release, audit, metrics, tokens, preflight | no (HTTP 403, `forbidden`) |
 
 - Only the role `bridge` can use the bridge route. Each other role gets
   HTTP 403, also `admin`.
@@ -166,7 +167,7 @@ the role `ci-reporter`. The wire rules are in `docs/protocol.md`, section
 | --- | --- |
 | Report the result of a base: `main_result` on the queue route (row 16) | yes |
 | Read its own role (`GET .../identity`) or revoke its own token (`POST .../identity/revoke`) | yes |
-| Each other operation: replay, stream, send, presence, leases, `coor next`, the queue list and entries, the merge hold, the clear of a red-main hold, audit, metrics, tokens | no (HTTP 403, `forbidden`) |
+| Each other operation: replay, stream, send, presence, leases, `coor next`, the queue list and entries, the merge hold, the clear of a red-main hold, audit, metrics, tokens, preflight | no (HTTP 403, `forbidden`) |
 
 - A red result holds the merges of its base. A later green result of a
   newer run, or an admin clear (row 17), lifts the hold. Only an admin
@@ -229,6 +230,7 @@ The table gives the test names in `worker/test/permissions.test.mjs`.
 | 11 to 14 | `worker/test/workflow_http.test.mjs` and `worker/test/workflow.test.mjs` |
 | 15 | `worker/test/notify.test.mjs` (each token role, over HTTP) and `worker/test/token_rules.test.mjs` (each role, also `console`) |
 | 16 and 17 | `worker/test/main_result.test.mjs` and `worker/test/main_result_http.test.mjs` |
+| 18 | `worker/test/preflight.test.mjs` (each role as a unit test; a web console login over HTTP) |
 
 Other tests of the same rules:
 
