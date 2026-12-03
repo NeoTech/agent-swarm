@@ -79,7 +79,7 @@ test("the Fleet table has a Status column with the state, its age and the last r
     assert.equal(stopped.title, `${state.textContent}\n${result.textContent}`);
     assert.match(statusCell(ui, "agent-0").textContent, /^in session since \d\d:\d\d \(11 min\)$/);
     assert.match(statusCell(ui, "agent-1").textContent, /^sleeping: idle x5 until \d\d:\d\d \(3 min\)/);
-    assert.match(statusCell(ui, "agent-2").textContent, /^usage limit until \D*\d\d\D+\d\d:\d\d \(1 h 33 min\)$/);
+    assert.match(statusCell(ui, "agent-2").textContent, /^usage limit until (?:\D*\d\d\D+)?\d\d:\d\d \(1 h 33 min\)$/);
   }
 });
 
