@@ -178,6 +178,7 @@ export class Channel implements DurableObject {
         await this.scheduleAlarm();
         return response;
       }
+      if (url.pathname === "/status" && request.method === "POST") return this.console.status(caller, command, now);
       if (url.pathname === "/identity" && request.method === "GET")
         return Response.json({ role: caller.role, agent: caller.agent }, { headers: { "Cache-Control": "no-store" } });
       if (url.pathname === "/presence" && request.method === "GET")

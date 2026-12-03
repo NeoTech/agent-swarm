@@ -15,3 +15,5 @@ credentials.tmp-*
 
 worker/src/role_help_data.ts
 worker/src/lease_age_data.ts
+# Local Wrangler state and caches.
+.wrangler/

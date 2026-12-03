@@ -50,6 +50,8 @@ const ACTIONS: Record<string, Action> = {
   "/bridge/lease": "bridge",
   "/profiles": "admin",
   "/profile": "profile",
+  // An agent reports its own loop status (#268) with the same role rule as its own profile.
+  "/status": "profile",
   "/aliases": "admin",
   "/audit": "audit",
   "/metrics": "metrics",
