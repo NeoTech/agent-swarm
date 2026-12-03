@@ -1,5 +1,6 @@
 //! The usage check of `coor preflight --tool` (NeoTech/agent-swarm#286): run the usage command of the tool, read the used percent and the reset time of each limit, fail closed; format in docs/protocol.md, section 25.
 
+use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
@@ -21,6 +22,15 @@ pub struct Reading {
     pub reset: Option<Timestamp>,
 }
 
+/// The file name of a program, for a reason that goes to the broker: a full
+/// path can contain a user name and push the end past the length limit (#289).
+fn file_name(program: &str) -> &str {
+    Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(program)
+}
+
 /// Run the usage command as argv (no shell) in a process group of its own,
 /// so that a timeout also stops its child processes. The error is a short reason.
 pub fn run_command(argv: &[String], limit: Duration) -> Result<String, String> {
@@ -31,12 +41,14 @@ pub fn run_command(argv: &[String], limit: Duration) -> Result<String, String> {
     command.args(args);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let ran = run_limited(&mut command, limit).map_err(|_| format!("cannot start {program}"))?;
+    let name = file_name(program);
+    let ran =
+        run_limited(&mut command, limit).map_err(|err| format!("cannot start {name}: {err}"))?;
     match ran.status {
-        None => Err(format!("{program} timeout after {} s", limit.as_secs())),
+        None => Err(format!("{name} timeout after {} s", limit.as_secs())),
         Some(status) if !status.success() => Err(match status.code() {
-            Some(code) => format!("{program} exit {code}"),
-            None => format!("{program} stopped by a signal"),
+            Some(code) => format!("{name} exit {code}"),
+            None => format!("{name} stopped by a signal"),
         }),
         Some(_) => Ok(ran.stdout),
     }
