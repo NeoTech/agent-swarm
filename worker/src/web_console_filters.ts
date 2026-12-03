@@ -26,6 +26,7 @@ el('filter-toggle').onclick = () => {
 };
 function filterSummaryText() {
   const parts = ['role: ' + role];
+  if (doing !== 'all') parts.push('doing: ' + doing);
   if (fullDetails) parts.push('owner: ' + (selectedOwner || 'all'));
   const search = el('search').value.trim(), agentQuery = el('agent-filter').value.trim();
   if (search) parts.push('search: ' + search);
