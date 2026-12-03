@@ -7,9 +7,19 @@
 - `GET /health` (public and channel route) has `features`: a sorted,
   frozen list of names from `worker/src/features.ts`. The first list has
   the optional features that ship today and map to one section of
-  docs/protocol.md: `aliases`, `audit`, `inbox`, `login`, `metrics`,
-  `next`, `preflight`, `presence`, `profiles`. A test checks that
-  docs/protocol.md has a row for each name.
+  docs/protocol.md: `aliases`, `audit`, `bridge`, `inbox`, `login`,
+  `metrics`, `next`, `preflight`, `presence`, `profiles`, `recovery`,
+  `workflow`. A test checks that docs/protocol.md has a row for each name.
+  A second test sends one request to a route of each name and checks
+  that the router knows the route. A new name without a route probe
+  fails that test.
+- `workflow` is the review reservations and merge order (section 20,
+  `POST .../queue`). `bridge` is the GitHub bridge (section 24,
+  `POST .../bridge/leases`). `recovery` is the `backup` and `recovery`
+  routes (section "Recovery and backup operations"). These routes shipped
+  before #276. If a later broker added the names, each broker of this
+  build would have the routes but not the names, and a newer CLI would
+  skip a step that works (review of PR #279).
 - A name has the form `[a-z][a-z0-9-]{0,31}`. A broker adds a name when
   the routes ship and never removes a name in protocol 1.
 - The CLI gets `coor::features`: `support`, `require` and `require_on`.

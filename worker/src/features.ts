@@ -12,6 +12,7 @@ export const FEATURE_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 export const BROKER_FEATURES: readonly string[] = Object.freeze([
   "aliases",
   "audit",
+  "bridge",
   "inbox",
   "login",
   "metrics",
@@ -19,4 +20,6 @@ export const BROKER_FEATURES: readonly string[] = Object.freeze([
   "preflight",
   "presence",
   "profiles",
+  "recovery",
+  "workflow",
 ]);

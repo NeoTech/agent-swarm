@@ -661,6 +661,7 @@ lists the optional features of the broker in `features`:
 | --- | --- | --- |
 | `aliases` | the channel alias routes | 22 |
 | `audit` | `GET .../audit` | 15 |
+| `bridge` | `POST .../bridge/leases` | 24 |
 | `inbox` | the console inbox | 21 |
 | `login` | the GitHub device login | 17 |
 | `metrics` | `GET /metrics` | 19 |
@@ -668,6 +669,8 @@ lists the optional features of the broker in `features`:
 | `preflight` | `POST .../preflight` | 25 |
 | `presence` | `GET .../presence` | 16 |
 | `profiles` | the agent profile routes | 22 |
+| `recovery` | the `backup` and `recovery` routes | Recovery and backup operations |
+| `workflow` | `POST .../queue` | 20 |
 
 ## 13. Tokens, roles and limits
 

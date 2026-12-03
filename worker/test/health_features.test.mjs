@@ -30,3 +30,48 @@ test("docs/protocol.md names each broker feature", () => {
     assert.ok(PROTOCOL.includes(`| \`${name}\` |`), `docs/protocol.md has no row for '${name}'`);
   }
 });
+
+/** One request to a route of each broker feature. Add a probe when you add a name. */
+const PROBES = {
+  aliases: ["GET", "aliases"],
+  audit: ["GET", "audit"],
+  bridge: ["POST", "bridge/leases"],
+  inbox: ["GET", "inbox"],
+  login: ["GET", "login/config"],
+  metrics: ["GET", "metrics"],
+  next: ["POST", "next"],
+  preflight: ["POST", "preflight"],
+  presence: ["GET", "presence"],
+  profiles: ["GET", "profiles"],
+  recovery: ["GET", "backup/export"],
+  workflow: ["POST", "queue"],
+};
+
+/** True when the edge router does not know the route. */
+async function unknownRoute(res) {
+  const text = await res.text();
+  if (res.status !== 404) return false;
+  try {
+    const body = JSON.parse(text);
+    return body?.error?.code === "not_found" && body.error.message === "unknown route";
+  } catch {
+    return false;
+  }
+}
+
+test("each broker feature has its routes", async (t) => {
+  const mf = await startBroker();
+  t.after(() => mf.dispose());
+  assert.deepEqual(Object.keys(PROBES), [...BROKER_FEATURES], "each feature has exactly one probe");
+  const probe = (method, path) =>
+    mf.dispatchFetch(`${BASE}/${path}`, {
+      method,
+      headers: { ...auth("probe-admin:admin"), "Content-Type": "application/json" },
+      ...(method === "POST" ? { body: "{}" } : {}),
+    });
+  assert.ok(await unknownRoute(await probe("GET", "no-such-feature")), "the control route is unknown");
+  for (const [name, [method, path]] of Object.entries(PROBES)) {
+    const answer = await probe(method, path);
+    assert.ok(!(await unknownRoute(answer)), `feature '${name}' has no route ${method} ${path}`);
+  }
+});
