@@ -21,7 +21,12 @@ Each user's sends are audited as web-console:&lt;user&gt;. These logins apply to
 <p>The hash is unsalted SHA-256. A short password can be guessed from its hash.
 Use a long generated password. Treat the hash line as sensitive. Keep a copy in a password manager.</p>
 <p><a href="https://github.com/NeoTech/agent-swarm/blob/main/docs/operator-runbook.md#web-console-users" target="_blank" rel="noopener noreferrer">Operator runbook: web console users</a></p>
-<p id="copy-status" role="status"></p></section></details>`;
+<p id="copy-status" role="status"></p>
+<h2>Roles</h2>${consoleHelp
+  .filter((line) => !line.startsWith("Owner:"))
+  .map((line) => `<p>${line}</p>`)
+  .join("")}
+<p>The "?" next to "Fleet role" in the filters shows the same role help.</p></section></details>`;
 
 // Owner column help (#151): the "Owner:" lines of console_help.json, shown by the ⓘ button of the heading.
 export const ownerHelpPanel = `<section id="owner-help-panel" class="card" hidden aria-label="Owner help">${consoleHelp

@@ -17,6 +17,7 @@ export async function browser({
   health,
   location,
   now,
+  phone = false,
 } = {}) {
   if (saved) storage.set("coor.console.channel", saved);
   if (savedView !== undefined)
@@ -102,7 +103,7 @@ export async function browser({
     },
     crypto: { randomUUID: () => "test-browser-nonce" },
     confirm: () => true,
-    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    matchMedia: () => ({ matches: phone, addEventListener() {} }),
     ...(location ? { location } : {}),
     // Issue #219: a test clock. With `now` (a time, or a function of the test), the page reads the test time, so its relative times do not depend on the runner speed.
     ...(now === undefined ? {} : { Date: fixedDate(now) }),

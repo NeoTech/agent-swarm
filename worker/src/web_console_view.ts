@@ -199,6 +199,7 @@ function loadView() {
 }
 function render() {
   if (typeof renderInbox === 'function') renderInbox();
+  renderFilterSummary();
   void loadLeaseMetadata();
   const query = el('search').value.trim().toLowerCase(), agentQuery = el('agent-filter').value.trim().toLowerCase();
   const shown = agent => role === 'all' ? el('services').checked || !services.includes(agent.role) : agent.role === role;
@@ -339,18 +340,14 @@ el('theme').onchange = () => {
 el('reset-view').onclick = event => {
   event.preventDefault();
   if (busy || pending) { el('status').textContent = 'Wait for the request or retry the pending message before reset.'; return; }
-  try { for (const key of ['coor.console.view', 'coor.console.channel', 'coor.console.sections', 'theme']) localStorage.removeItem(key); } catch { /* Reset the current view even without storage. */ }
-  resetSections(); applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
+  try { for (const key of ['coor.console.view', 'coor.console.channel', 'coor.console.sections', 'coor.console.filters', 'theme']) localStorage.removeItem(key); } catch { /* Reset the current view even without storage. */ }
+  resetSections(); setFilterDisclosure(); applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
   role = 'all'; outdated = false; retired = false; gone = false; latestRelease = null; sort = 'leases'; direction = -1; selectedOwner = '';
   hideProfile();
   base = ''; after = 0; repository = ''; agents = []; leases = []; aliases = []; messages = []; brokerTime = null;
   el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; updatedAt = null; updateClock();
   el('status').textContent = 'Select a channel.'; render();
 };
-const phoneLayout = matchMedia('(max-width: 700px)');
-const setFilterDisclosure = () => { el('filter-disclosure').open = !phoneLayout.matches; };
-setFilterDisclosure();
-phoneLayout.addEventListener('change', setFilterDisclosure);
 loadView();
 render();
 setInterval(() => keepScroll(render), 60000);
