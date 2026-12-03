@@ -193,7 +193,15 @@ export class WorkflowDesk {
       // A channel-admin manages tokens only (docs/permissions.md). It must not lift a merge hold.
       if (c.role !== "admin") return fail("forbidden", "only an admin can change rules or priority", 403);
       if (i.op === "rules") {
-        for (const key of ["review_limit", "host_limit", "agent_limit"] as const)
+        // The churn rules of issue #264 are stored only when set, as require_clean_review.
+        for (const key of [
+          "review_limit",
+          "host_limit",
+          "agent_limit",
+          "churn_cycles",
+          "churn_window_min",
+          "churn_short_min",
+        ] as const)
           if (i[key] !== undefined) s.rules[key] = i[key];
         // Stored only when on, so the state of a channel that never turns it on stays as before (#185).
         if (i.require_clean_review === true) s.rules.require_clean_review = true;

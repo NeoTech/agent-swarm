@@ -2,6 +2,7 @@
 import { type Result, refuse } from "./protocol.js";
 import { isBranch } from "./lease_rules.js";
 import { holdsToken, isReason } from "./token_rules.js";
+import { type ChurnRules, isChurnRule } from "./lease_churn.js";
 import { parseObject } from "./validate.js";
 import { VERDICTS, type Verdict } from "./review_record.js";
 
@@ -44,6 +45,10 @@ export interface WorkflowInput {
   verdict?: Verdict;
   /** The channel rule that refuses a merge without a clean review of its head (#185). Only on `rules`. */
   require_clean_review?: boolean;
+  /** The lease churn rules of the channel (issue #264). Only on `rules`. */
+  churn_cycles?: number;
+  churn_window_min?: number;
+  churn_short_min?: number;
 }
 const FIELDS: Record<WorkflowInput["op"], string[]> = {
   enqueue: ["pr", "head", "base", "host", "branch", "after"],
@@ -52,7 +57,16 @@ const FIELDS: Record<WorkflowInput["op"], string[]> = {
   release: ["pr", "head", "base", "lease_id", "verdict"],
   cancel: ["pr", "head", "base"],
   list: [],
-  rules: ["review_limit", "host_limit", "agent_limit", "require_clean_review", "reason"],
+  rules: [
+    "review_limit",
+    "host_limit",
+    "agent_limit",
+    "require_clean_review",
+    "churn_cycles",
+    "churn_window_min",
+    "churn_short_min",
+    "reason",
+  ],
   hold: ["hold", "reason"],
   priority: ["pr", "head", "base", "priority", "reason"],
   // The post-merge result of a base and its admin clear (NeoTech/agent-swarm#190).
@@ -102,6 +116,7 @@ export function parseWorkflow(text: string): Result<WorkflowInput> {
       return bad();
     if ((key === "hold" || key === "require_clean_review") && typeof value !== "boolean") return bad();
     if (key === "verdict" && !VERDICTS.includes(value as Verdict)) return bad();
+    if (key.startsWith("churn_") && !isChurnRule(key as keyof ChurnRules, value)) return bad();
     if (key === "reason" && !isReason(value)) return bad();
     if (key === "priority" && value !== "normal" && value !== "fix-hold") return bad();
     if (key === "run" && (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)) return bad();

@@ -2,6 +2,7 @@
 import leaseAges from "./lease_age_data.js";
 import roleHelp from "./role_help_data.js";
 import { webConsoleFeedback, webConsoleFeedbackStyle } from "./web_console_feedback.js";
+import { churnBox, webConsoleChurn, webConsoleChurnStyle } from "./web_console_churn.js";
 import { doingChips, webConsoleDoing, webConsoleDoingSetup, webConsoleDoingStyle } from "./web_console_doing.js";
 import { roleHelpButton, roleHelpPanel, webConsoleFilters, webConsoleFiltersStyle } from "./web_console_filters.js";
 import { webConsoleCommands } from "./web_console_commands.js";
@@ -35,6 +36,7 @@ ${webConsoleMobile}
 ${webConsoleFeedbackStyle}
 ${webConsoleFiltersStyle}
 ${webConsoleDoingStyle}
+${webConsoleChurnStyle}
 .version-amber{color:var(--lease-amber);border:1px solid currentColor;padding:2px 6px}.version-red{color:var(--lease-red);border:1px solid currentColor;padding:2px 6px}
 </style>
 <h1>coor console</h1>
@@ -61,6 +63,7 @@ ${webConsoleInboxPanel}
 <label><input type="checkbox" id="services"> Show services</label>
 </div>${writable ? '<div id="owner-filters" class="filters" aria-label="Filter by owner"></div>' : ""}</details>
 <p id="role-tip" role="status" title="Tap to close"></p>${roleHelpPanel}
+${churnBox}
 <details id="section-fleet" class="console-section" open><summary><h2 id="fleet-heading">Fleet (0)</h2></summary>
 <section id="agent-help-panel" class="card" hidden aria-label="Agent help">
 <p>${writable ? "Use the CLI for these steps." : "An admin does these steps with the CLI."} Web logins cannot change tokens or names.</p>
@@ -101,6 +104,7 @@ const inboxWritable = ${writable};
 ${webConsoleInbox}
 ${webConsoleVersions}
 ${webConsoleDoing}
+${webConsoleChurn}
 ${webConsoleView}
 ${webConsoleProfiles}
 ${webConsoleCommands}
@@ -122,7 +126,7 @@ async function refresh() {
     const snapshot = await call('/console?after=' + after);
     viewer = snapshot.viewer || '';
     latestRelease = snapshot.broker?.latest_release || snapshot.broker?.version || null;
-    agents = snapshot.agents; leases = snapshot.leases; queueEntries = Array.isArray(snapshot.queue?.entries) ? snapshot.queue.entries : []; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
+    agents = snapshot.agents; leases = snapshot.leases; queueEntries = Array.isArray(snapshot.queue?.entries) ? snapshot.queue.entries : []; churn = Array.isArray(snapshot.churn) ? snapshot.churn : []; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
     messages = messages.concat(snapshot.messages).slice(-1000);
     keepScroll(() => { render(); refreshProfile(); });
     if (snapshot.messages.length) after = snapshot.messages.at(-1).seq;
@@ -139,7 +143,7 @@ function openChannel() {
   if (!channel) {
     el('status').textContent = 'Use owner/repo for the channel.'; return;
   }
-  repository = channel.join('/'); agents = []; leases = []; queueEntries = []; aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
+  repository = channel.join('/'); agents = []; leases = []; queueEntries = []; churn = []; aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
   hideProfile();
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
   render(); updatedAt = null; updateClock();

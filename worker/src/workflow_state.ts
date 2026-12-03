@@ -36,7 +36,16 @@ export interface State {
   entries: Entry[];
   serial: number;
   /** `require_clean_review` is stored only when on (#185): an absent rule is the old default. */
-  rules: { review_limit: number; host_limit: number; agent_limit: number; require_clean_review?: true };
+  rules: {
+    review_limit: number;
+    host_limit: number;
+    agent_limit: number;
+    require_clean_review?: true;
+    /** The lease churn rules (issue #264). Absent until an admin sets them: then the defaults of lease_churn.ts apply. */
+    churn_cycles?: number;
+    churn_window_min?: number;
+    churn_short_min?: number;
+  };
   manual: { hold: boolean; reason: string } | null;
   /** The review results of the review slots (#185). Absent in the state of an older broker and when empty. */
   reviews?: ReviewRecord[];
