@@ -38,6 +38,22 @@
     the Leases list and on the Fleet row of the holder. A "Churning" box
     above the Fleet table, hidden when the list is empty. Recent messages
     show the reason of a release event after the key.
+  - **Expiry and forced release (review of #270, findings 3 and 4)**:
+    kept as above. An expiry records no cycle: the issue asks for leases
+    that agents take and release, and an agent that crashes in each
+    session already shows as idle or gone in the live state. A forced
+    release records a cycle of the old holder with the reason of the
+    coordinator: a coordinator that takes a lease away again and again
+    after a short hold is the same loop. A clean-up of a stale lease
+    usually ends a long hold, and a long hold ends the churn, so the
+    clean-up does not show as churn.
+  - **Terminal console (scope addition of 2026-12-03)**: `coor console`
+    shows the same data from the same `churn` list
+    (`cli/src/console/churn.rs`): a red `churn` badge after the lease line
+    in the fleet and in the Leases view, a red "Churning" box at the top of
+    the fleet column (hidden when no lease churns; at most 8 rows), and the
+    release reason after the key in the message list. Each text goes
+    through the control-character filter of the console.
 - **Why**: issue #264. The user found a take and release loop only in the
   raw lease feed, and could not see why the agents dropped the lease.
 - **Dropped**:

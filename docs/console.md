@@ -431,6 +431,12 @@ time after a short hold (#264). The broker finds this pattern (see
   release reason, and the count of each distinct reason. The box is hidden
   when no lease churns.
 
+`coor console` (the terminal console) shows the same data: a red `churn`
+badge after the lease line in the fleet and in the Leases view, a red
+"Churning" box at the top of the fleet column with the same fields (the
+count of each reason is on a second line), and the release reason in the
+message list. The box is hidden when no lease churns.
+
 An agent can say why it releases a lease:
 `coor lease release 2646 --reason "needs a person: test evidence"`. The
 reason has at most 200 characters. Recent messages show it after the lease
