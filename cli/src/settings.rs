@@ -46,8 +46,8 @@ pub struct Settings {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ConfigFile {
-    worker_url: Option<String>,
+pub(crate) struct ConfigFile {
+    pub(crate) worker_url: Option<String>,
     channel: Option<String>,
     channels: Option<Vec<String>>,
     agent_id: Option<String>,
@@ -81,7 +81,7 @@ pub fn home_dir(
     }
 }
 
-fn read_config(path: &Path) -> Result<ConfigFile, CoorError> {
+pub(crate) fn read_config(path: &Path) -> Result<ConfigFile, CoorError> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(ConfigFile::default()),
