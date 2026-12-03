@@ -407,7 +407,18 @@ Each value links to its PR or issue. When the GitHub reader has no data for
 the issue or the PR (not loaded yet, an error or a rate limit), the value is
 `issue?`. The Doing chips in the filter area show one value only. The `issue`
 chip also shows `issue?`. The browser saves the Doing chip with the view.
-`coor console` (the terminal console) does not show this column.
+
+`coor console` (the terminal console) shows the same values with the same
+rules in a `Doing:` line of each fleet entry, for example
+`Doing: review #12, fixup #40`. The number is the PR or the issue that the
+web console links to. `issue?` is yellow and `idle` is grey. The `d` key
+cycles the Doing filter (`all`, `review`, `fixup`, `issue`, `merge`,
+`idle`). The `issue` filter also shows `issue?`. `c` clears it, the header
+line shows it, and `console.toml` saves it with the other filters. The
+terminal console reads the labels from the public GitHub REST API without a
+credential, as the web page does: one read for each issue or PR, an answer
+kept for 10 minutes (also an error), and no read during a rate limit pause
+(at least 1 minute, at most 1 hour).
 
 Select the "?" next to "Fleet role" to show the role help. It opens as a
 panel over the page and does not move the Fleet table. Close or Escape

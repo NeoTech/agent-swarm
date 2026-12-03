@@ -38,5 +38,19 @@
   - A GitHub search for the open PR of an issue without a `pr` field. It
     costs one more request for each issue under a tight anonymous rate
     limit.
-  - The column in `coor console` (the terminal console). It has no GitHub
-    reader. A later issue can add it.
+  - A Doing value in the `/console` snapshot for the terminal console.
+    The broker does not read GitHub, so it cannot give `fixup` or `issue`.
+- **Terminal console (scope addition of 2026-12-03)**:
+  - Chosen: `coor console` gets its own GitHub reader
+    (`cli/src/console/github.rs`) and the same rules
+    (`cli/src/console/doing.rs`). The reader runs in its own thread, reads
+    the public REST API without a credential (the same anonymous reads as
+    the page), keeps each answer 10 minutes and pauses at a 403 or 429.
+    The fleet entry shows a `Doing:` line. The `d` key cycles the filter.
+    `console.toml` saves it.
+  - Why: the scope addition asks for the same data and the same states.
+    Only a GitHub reader gives `fixup`, `issue` and `issue?` the web
+    meaning. A reader in the CLI keeps the broker free of GitHub reads.
+  - Dropped: links (a terminal shows the number `#N` in place of a link),
+    and the HTTP-date form of `retry-after` (the reader then waits the
+    minimum pause of 1 minute).
