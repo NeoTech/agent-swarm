@@ -180,10 +180,25 @@ fn temp_path(state: &Path) -> PathBuf {
     side_path(state, ".tmp")
 }
 
+/// The held lock of one agent. The drop unlocks before the file closes (#284):
+/// a child process that a different thread starts shares the open file until
+/// its exec (close-on-exec), and the lock belongs to the open file, so a close
+/// alone does not free it while that child exists. The unlock frees it.
+#[derive(Debug)]
+struct UpdateLock(std::fs::File);
+
+impl Drop for UpdateLock {
+    fn drop(&mut self) {
+        if let Err(err) = self.0.unlock() {
+            log(&format!("cannot unlock the update-order lock: {err}"));
+        }
+    }
+}
+
 /// Take the advisory lock `<state file name>.lock` of one agent. A second
 /// run at the same time is refused, so two runs cannot both install. The
 /// operating system frees the lock when the process stops.
-fn take_lock(state: &Path) -> Result<std::fs::File, CoorError> {
+fn take_lock(state: &Path) -> Result<UpdateLock, CoorError> {
     let path = side_path(state, ".lock");
     let file = std::fs::File::options()
         .write(true)
@@ -192,7 +207,7 @@ fn take_lock(state: &Path) -> Result<std::fs::File, CoorError> {
         .open(&path)
         .map_err(|err| CoorError::Io(format!("cannot open {}: {err}", path.display())))?;
     match file.try_lock() {
-        Ok(()) => Ok(file),
+        Ok(()) => Ok(UpdateLock(file)),
         Err(std::fs::TryLockError::WouldBlock) => Err(CoorError::Config(format!(
             "a different coor update-order run of this agent holds {}; try again when it stops",
             path.display()
