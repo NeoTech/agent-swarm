@@ -10,15 +10,15 @@
   `pause <agent>` and the merge hold. The limits are in the `[preflight]`
   table of `config.toml`. The consoles show the result under Last seen.
   The report adds no channel message (#265, #269).
-- `/health` lists the broker features in the new field `features`. When a
-  broker does not list a feature, the CLI stops that command with
-  `broker v<version> has no '<feature>': skipped` and exit code 3. A broker
-  without the list passes the check (#276, #279).
+- `/health` lists the broker features in the new field `features`. The CLI
+  library can check this list. No command uses the check yet (#276, #279).
 - `coor self-update` without `--to` installs the version of the configured
-  broker (from public `/health`). With a dev broker or no broker settings,
-  it installs the latest GitHub release as before. Deploy the broker
-  first, then update the clients. The web console update marks use the
-  same target (#275, #280).
+  broker (from public `/health`). With a dev broker, a broker that reports
+  no version or no broker settings, it installs the latest GitHub release
+  as before. It stops when the configured broker does not answer, or when
+  the settings that name a broker are broken. The error names `--to`.
+  Deploy the broker first, then update the clients. The web console update
+  marks use the same target (#275, #280).
 - `coor who` has a new last column `VERSION` (`unknown`, `dev`, `vX.Y.Z`
   or `update: vX → vY`). Scripts that read the table must accept it.
   `coor who --json` has `client_version`. The `coor console` fleet marks
@@ -39,11 +39,13 @@
   An agent reports the state of its loop (`session`, `sleeping`,
   `limited`, `stopped`, `waiting`, `ready`), an optional `until` time, a
   short text and the result line of its last session. `coor monitor` sets
-  `stopped` on a HOLD, STOP or FREEZE for its agent and clears it on GO.
+  `stopped` on a HOLD, STOP or FREEZE and on the typed command `pause` for
+  its agent. It clears `stopped` on GO and on the typed command `resume`.
   `coor preflight` sets `waiting` on a WAIT and clears only `waiting` on
   a READY. The web console Fleet table has a `Status` column, and `coor console`
-  shows the same lines under each agent. A status after its `until` time,
-  or older than 4 hours, shows as stale (#268, #277).
+  shows the same lines under each agent. A status with an `until` time
+  shows as stale after that time. A status without an `until` time shows
+  as stale after 4 hours (#268, #277).
 - The web console shows a `No owner` owner chip when a listed agent has no
   owner. The chip selects only those agents (#273, #278).
 - Add the `update` order and `coor update-order <seq>`. Only an `admin`
@@ -52,7 +54,9 @@
   agent acts on it only with `remote_update = true` in `config.toml`; the
   default is off. The agent installs the broker version, never a
   downgrade, and answers `ACK UPDATE done: v<version>` or
-  `ACK UPDATE refused: <reason>` (#274, #281).
+  `ACK UPDATE refused: <reason>`. `coor update-order` exits 0 when it
+  installed a release, 3 when nothing changed and 4 when it refused the
+  order (#274, #281).
 
 ## 0.1.5
 
