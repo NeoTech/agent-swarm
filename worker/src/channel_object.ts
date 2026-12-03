@@ -1,6 +1,5 @@
 // coor channel Durable Object: one object for each channel holds the message log, the leases and the WebSocket readers (docs/protocol.md, sections 5 and 7 to 9); Cloudflare Durable Objects docs (SQLite storage, WebSocket Hibernation API, alarms), RFC 6455.
 
-import { bridgeLease } from "./bridge_desk.js";
 import { ChannelAdmin } from "./channel_admin.js";
 import { Aliases } from "./aliases.js";
 import { serveDirectory } from "./channel_directory.js";
@@ -9,16 +8,16 @@ import { ConsoleDesk, leaseEvent } from "./console_desk.js";
 import { ConsoleSessions, githubVerifier } from "./console_sessions.js";
 import { AuditLog } from "./audit.js";
 import { closeSocket, describe, sendFrame } from "./socket_output.js";
-import { type SocketState, internalLease, leaseTimes, socketState } from "./commands.js";
+import { type SocketState, leaseTimes, socketState } from "./commands.js";
 import { AUTH_HEADER } from "./forward.js";
 import { Gate, actionOf } from "./gate.js";
 import type { Env } from "./index.js";
-import { type DeskAnswer, LeaseDesk } from "./lease_desk.js";
+import { LeaseDesk } from "./lease_desk.js";
+import { leaseAnswer } from "./channel_lease.js";
 import { LoginDesk } from "./login_desk.js";
 import { MessageLog } from "./log.js";
 import { Operations } from "./operations.js";
 import { presence } from "./presence.js";
-import { parseNextBody } from "./next_rules.js";
 import { type Envelope, type Refusal, errorResponse, refusalResponse } from "./protocol.js";
 import { type Caller, permits } from "./token_rules.js";
 import { SEEN_PATH } from "./token_leaks.js";
@@ -29,7 +28,7 @@ import { Metrics } from "./metrics.js";
 import { serveHttpMetrics } from "./http_metrics.js";
 import { WorkflowDesk } from "./workflow_desk.js";
 import { runAlarmWork, scheduleChannelAlarm } from "./channel_alarm.js";
-import { leaseListBody, serveQueue, queueTick } from "./workflow_service.js";
+import { serveQueue } from "./workflow_service.js";
 
 export class Channel implements DurableObject {
   private readonly admin: ChannelAdmin;
@@ -212,45 +211,12 @@ export class Channel implements DurableObject {
     return errorResponse(404, "not_found", "unknown route");
   }
 
-  /** The lease routes. The table and the log change in one synchronous step, so two takes cannot both succeed. */
+  /** The lease routes (channel_lease.ts). The answer goes to the readers before the caller gets it. */
   private async lease(path: string, value: unknown, caller: Caller, now: number): Promise<Response> {
-    const command = internalLease(value);
-    let answer: DeskAnswer | null = null;
-    // The lease limit of the token, less the queue leases of its agent.
-    const left = () =>
-      caller.limits === null ? null : Math.max(0, caller.limits.leases - this.workflow.held(caller.agent, now));
-    // The GitHub bridge holds leases for `github:<login>` agents only (NeoTech/agent-swarm#202).
-    if (path === "/bridge/lease") answer = bridgeLease(this.desk, value, caller, now);
-    else if (command === null) {
-      console.error("coor: the Worker sent a bad lease command");
-    } else if (path === "/lease/next") {
-      // The Worker validated the request. A second parse here refuses a command of a different form.
-      const input = parseNextBody(JSON.stringify((value as Record<string, unknown>)["next"] ?? null));
-      // The holder is the agent of the token. The lease limit of the token applies as for a take.
-      if (input.ok) answer = this.desk.next(command.channel, caller.agent, input.value, now, left());
-      else console.error("coor: the Worker sent a bad dispatcher command");
-    } else if (path === "/lease/take" && command.take !== null) {
-      // The holder is the agent of the token. The token sets how many leases it can hold.
-      if (command.take.key === "review" && this.workflow.hasReviews(now))
-        return errorResponse(409, "lease_held", "review queue entries exist: use coor queue");
-      answer = this.desk.take(command.channel, caller.agent, command.take, now, left());
-    } else if (path === "/lease/release" && command.key !== null) {
-      // A coordinator must say why it ends the lease of a different agent. An admin can (docs/permissions.md, section 1).
-      const force = permits(caller.role, "force_release")
-        ? { actor: caller.actor, reason: command.reason, needsReason: !permits(caller.role, "admin") }
-        : null;
-      // Issue #264: the holder can say why it releases its own lease; an old client sends no reason.
-      answer = this.desk.release(command.channel, caller.agent, command.key, now, force, undefined, command.reason);
-    } else if (path === "/lease/heartbeat") {
-      answer = this.desk.heartbeat(command.channel, caller.agent, now);
-      this.workflow.heartbeat(caller.agent, now);
-    } else if (path === "/lease/list") {
-      answer = this.desk.list(command.channel, now);
-      answer.messages.push(...queueTick(this.state.storage, this.log, this.workflow, now));
-      answer.body = leaseListBody(answer.body, this.workflow.snapshot());
-    }
+    const parts = { storage: this.state.storage, log: this.log, desk: this.desk, workflow: this.workflow };
+    const answer = leaseAnswer(parts, path, value, caller, now);
+    if (answer instanceof Response) return answer;
     if (answer === null) return errorResponse(500, "internal", "the broker could not complete the request");
-    if (path === "/lease/release") answer.messages.push(...queueTick(this.state.storage, this.log, this.workflow, now));
     if (answer.auditLine !== undefined) console.log(answer.auditLine);
     for (const message of answer.messages) this.broadcast(message, now);
     await this.scheduleAlarm();
