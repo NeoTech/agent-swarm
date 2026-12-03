@@ -21,9 +21,13 @@ function leaseTarget(lease, repo = repository) {
   if (!repoParts(target)) return null;
   return target.toLowerCase() + '/issues/' + (issue ? issue[1] : pr[2]);
 }
+// Issue #263: the pull request that an issue lease names, for the Doing column.
+function linkedPrTarget(lease, repo = repository) {
+  return /^issue:[1-9][0-9]*$/.test(lease.key) && Number.isSafeInteger(lease.pr) && lease.pr > 0 && repoParts(repo) ? repo.toLowerCase() + '/issues/' + lease.pr : null;
+}
 function githubData(value) {
   if (!value || typeof value.title !== 'string' || !Array.isArray(value.labels)) return null;
-  return {title: value.title, labels: value.labels.filter(label => label && typeof label.name === 'string').map(label => ({
+  return {title: value.title, state: value.state === 'closed' ? 'closed' : 'open', labels: value.labels.filter(label => label && typeof label.name === 'string').map(label => ({
     name: label.name, color: typeof label.color === 'string' && /^[a-f0-9]{6}$/i.test(label.color) ? label.color : null
   }))};
 }
@@ -72,7 +76,7 @@ async function loadLeaseMetadata() {
   const attempted = new Set();
   try {
     while (Date.now() >= githubPause) {
-      const target = leases.map(lease => leaseTarget(lease)).find(target => target && !attempted.has(target) && !githubCached(target));
+      const target = leases.flatMap(lease => [leaseTarget(lease), linkedPrTarget(lease)]).find(target => target && !attempted.has(target) && !githubCached(target));
       if (!target) break;
       attempted.add(target);
       let data = null;

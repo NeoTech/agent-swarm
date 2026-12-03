@@ -389,6 +389,26 @@ as it saves the theme. Without a saved choice, the area is open on a wide
 screen and closed on a phone. The owner chips of a full login are in the
 same area.
 
+The Fleet table has a Doing column (#263). It shows the kind of work of each
+agent in one word. The page computes it from the leases and the queue
+entries of the console snapshot, and from the GitHub reader of the page.
+Agents report nothing new.
+
+| Value | Rule |
+| --- | --- |
+| `review` | The agent holds an active review slot of the review queue, the review lock, or an `issue:N` lease of kind `review`. |
+| `fixup` | The agent holds an `issue:N` lease of kind `fixup`, or a work lease whose open PR (the `pr` of the lease) has `needs-rework` or `conflicts`. A lease without a `pr` uses the labels of issue N. |
+| `issue` | The agent holds an `issue:N` work lease, and the PR is closed or has neither label. |
+| `merge` | The agent holds an active merge lease of the merge queue. |
+| `idle` | None of the above. A `file:` lease alone is not work. |
+
+An agent with more than one shows each value, for example `review, fixup`.
+Each value links to its PR or issue. When the GitHub reader has no data for
+the issue or the PR (not loaded yet, an error or a rate limit), the value is
+`issue?`. The Doing chips in the filter area show one value only. The `issue`
+chip also shows `issue?`. The browser saves the Doing chip with the view.
+`coor console` (the terminal console) does not show this column.
+
 Select the "?" next to "Fleet role" to show the role help. It opens as a
 panel over the page and does not move the Fleet table. Close or Escape
 closes it. The Admin help section of a full login also has the role help.
