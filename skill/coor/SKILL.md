@@ -387,7 +387,8 @@ coor send --to <long agent id> "ASK: #N <question> | recommend: <option> | why"
    `--tool agy`. The default is `claude`; the `CLAUDECODE` marker of Claude
    Code wins over the default, and a `--tool` that the environment
    contradicts gives `WAIT tool mismatch`. Give `--model <name>` in agy, so
-   that only the pool of your model counts.
+   that only the pool of your model counts. Without `--model`, agy checks
+   the Gemini pool (the agy default).
    - `claude` (`claude -p /usage`) and `agy` (`agy usage`) are checked:
      both are headless and make no model call. 85 % used gives
      `READY review-only`, 95 % gives `WAIT` until the reset. A usage command

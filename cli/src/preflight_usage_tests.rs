@@ -17,24 +17,18 @@ Current week (all models): 3% used · resets Dec 10, 9am (America/Los_Angeles)
 Current week (Sonnet only): 1% used · resets Dec 10, 9am (America/Los_Angeles)
 ";
 
-/// `agy usage` output: tab-separated, the percent is the remaining part.
-const AGY_SAMPLE: &str = "\
-Gemini Models\tFive Hour Limit Remaining\t90%\t2026-12-03T22:00:00Z
-Gemini Models\tWeekly Limit Remaining\t72%\t2026-12-08T17:12:37Z
-Claude and GPT models\tFive Hour Limit Remaining\t10%\t2026-12-03T21:00:00Z
-Claude and GPT models\tWeekly Limit Remaining\tdisabled
-";
-
 /// 2026-12-03 12:00 in Los Angeles.
-fn now() -> Timestamp {
+pub(crate) fn now() -> Timestamp {
     "2026-12-03T20:00:00Z".parse().unwrap()
 }
 
-fn ts(text: &str) -> Timestamp {
+pub(crate) fn ts(text: &str) -> Timestamp {
     text.parse().unwrap()
 }
 
-fn canned(output: &'static str) -> impl Fn(&[String], Duration) -> Result<String, String> {
+pub(crate) fn canned(
+    output: &'static str,
+) -> impl Fn(&[String], Duration) -> Result<String, String> {
     move |_: &[String], _: Duration| Ok(output.to_string())
 }
 
@@ -55,13 +49,18 @@ fn the_claude_sample_parses_with_the_reset_times() {
                 used: 3.0,
                 reset: Some(ts("2026-12-10T17:00:00Z")),
             },
+            Reading {
+                label: "Current week (Sonnet only)".into(),
+                used: 1.0,
+                reset: Some(ts("2026-12-10T17:00:00Z")),
+            },
         ]
     );
     let check = usage_check(&builtin(Tool::Claude), None, now(), &canned(CLAUDE_SAMPLE));
     assert_eq!(check.outcome, Outcome::Ready(Level::Full));
     assert_eq!(
         check.detail,
-        "Current session 13% used, Current week (all models) 3% used"
+        "Current session 13% used, Current week (all models) 3% used, Current week (Sonnet only) 1% used"
     );
 }
 
@@ -98,55 +97,6 @@ fn claude_reset_times_parse_in_their_time_zone() {
     ] {
         assert_eq!(parse_claude_reset(bad, now()), None, "{bad}");
     }
-}
-
-#[test]
-fn the_agy_sample_parses_and_the_model_picks_the_pool() {
-    let profile = builtin(Tool::Agy);
-    let all = pick_pools(&profile, None).unwrap();
-    assert_eq!(all, ["Claude and GPT models", "Gemini Models"]);
-    let readings = parse_remaining_tabs(AGY_SAMPLE, &profile.limits, &all).unwrap();
-    // `disabled` does not apply; the percent is remaining, so 10% remaining is 90% used.
-    let used: Vec<(String, f64)> = readings.iter().map(|r| (r.label.clone(), r.used)).collect();
-    assert_eq!(
-        used,
-        [
-            (
-                "Claude and GPT models Five Hour Limit Remaining".into(),
-                90.0
-            ),
-            ("Gemini Models Five Hour Limit Remaining".into(), 10.0),
-            ("Gemini Models Weekly Limit Remaining".into(), 28.0),
-        ]
-    );
-    assert_eq!(readings[2].reset, Some(ts("2026-12-08T17:12:37Z")));
-    // Without a model each pool counts: the Claude pool at 90% gives review-only.
-    let agy = |model| usage_check(&profile, model, now(), &canned(AGY_SAMPLE)).outcome;
-    assert_eq!(agy(None), Outcome::Ready(Level::ReviewOnly));
-    assert_eq!(agy(Some("gemini-3-pro")), Outcome::Ready(Level::Full));
-    assert_eq!(
-        agy(Some("Claude-Opus-4")),
-        Outcome::Ready(Level::ReviewOnly)
-    );
-    assert_eq!(
-        agy(Some("mystery-1")).line(),
-        "WAIT usage: no pool for model mystery-1 retry=600"
-    );
-    // A pool with each limit disabled, a missing row and a bad value fail closed.
-    let off = "Gemini Models\tFive Hour Limit Remaining\tdisabled\nGemini Models\tWeekly Limit Remaining\tdisabled\n";
-    let gemini = ["Gemini Models".to_string()];
-    assert_eq!(
-        parse_remaining_tabs(off, &profile.limits, &gemini),
-        Err("each limit of 'Gemini Models' is disabled".into())
-    );
-    assert!(parse_remaining_tabs(
-        "Gemini Models\tWeekly Limit Remaining\t50%\n",
-        &profile.limits,
-        &gemini
-    )
-    .is_err());
-    let bad = "Gemini Models\tFive Hour Limit Remaining\tmany\nGemini Models\tWeekly Limit Remaining\t50%\n";
-    assert!(parse_remaining_tabs(bad, &profile.limits, &gemini).is_err());
 }
 
 #[test]
@@ -235,10 +185,9 @@ fn each_failure_of_the_usage_command_is_a_wait() {
         );
     }
     for (output, line) in [
-        ("", "WAIT usage: no match for 'Current session' retry=600"),
         (
-            "Current session: 13% used\n",
-            "WAIT usage: no match for 'Current week (all models)' retry=600",
+            "",
+            "WAIT usage: no used percent line for 'Current session' or 'Current week' retry=600",
         ),
         (
             "Current session: lots\nCurrent week (all models): 3% used\n",

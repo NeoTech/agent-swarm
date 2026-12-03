@@ -41,6 +41,7 @@ The result goes to the broker as the agent status (no channel message).
                     95% or a failed usage command = WAIT. codex, grok: not
                     checked. Profiles: [preflight.usage.<tool>].
   --model <name>    the model of the session: agy checks only its pool
+                    (without --model: the Gemini pool, the agy default)
   --no-report       do not contact the broker: no token, pause or hold check
 ";
 

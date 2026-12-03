@@ -56,40 +56,44 @@ fn trailing_number(text: &str) -> Option<f64> {
         .filter(|n: &f64| (0.0..=100.0).contains(n))
 }
 
-/// Read `used-lines`: `<limit>: <n>% used · resets <time>` for each limit.
+/// Read `used-lines`: each line `<label>: <n>% used · resets <time>` whose
+/// label starts with one of `limits`. Each limit is optional (claude prints
+/// no `Current session` line without an active 5-hour window), but a matched
+/// line without a used percent is an error, and so is no matched line at all
+/// (fail closed). Model lines such as `Current week (Fable)` count too.
 pub fn parse_used_lines(
     text: &str,
     limits: &[String],
     now: Timestamp,
 ) -> Result<Vec<Reading>, String> {
-    limits
-        .iter()
-        .map(|label| {
-            let rest = text
-                .lines()
-                .find_map(|line| {
-                    line.trim_start()
-                        .strip_prefix(label.as_str())?
-                        .trim_start()
-                        .strip_prefix(':')
-                })
-                .ok_or_else(|| format!("no match for '{label}'"))?;
-            let (number, after) = rest
-                .split_once("% used")
-                .ok_or_else(|| format!("no used percent for '{label}'"))?;
-            let used = trailing_number(number.trim_end())
-                .ok_or_else(|| format!("no used percent for '{label}'"))?;
-            let reset = after
-                .to_ascii_lowercase()
-                .find("resets")
-                .and_then(|at| parse_claude_reset(&after[at + "resets".len()..], now));
-            Ok(Reading {
-                label: label.clone(),
-                used,
-                reset,
-            })
-        })
-        .collect()
+    let mut readings = Vec::new();
+    for line in text.lines() {
+        let Some((label, rest)) = line.trim().split_once(':') else {
+            continue;
+        };
+        let label = label.trim();
+        if !limits.iter().any(|limit| label.starts_with(limit.as_str())) {
+            continue;
+        }
+        let (used, after) = rest
+            .split_once("% used")
+            .and_then(|(number, after)| Some((trailing_number(number.trim_end())?, after)))
+            .ok_or_else(|| format!("no used percent for '{label}'"))?;
+        let reset = after
+            .to_ascii_lowercase()
+            .find("resets")
+            .and_then(|at| parse_claude_reset(&after[at + "resets".len()..], now));
+        readings.push(Reading {
+            label: label.to_string(),
+            used,
+            reset,
+        });
+    }
+    if readings.is_empty() {
+        let names: Vec<String> = limits.iter().map(|l| format!("'{l}'")).collect();
+        return Err(format!("no used percent line for {}", names.join(" or ")));
+    }
+    Ok(readings)
 }
 
 const MONTHS: [&str; 12] = [
@@ -202,10 +206,15 @@ pub fn parse_remaining_tabs(
     Ok(readings)
 }
 
-/// The pools to check: the pools of the model, or each pool without a model.
+/// The pools to check: the pools of the model. Without a model: the default
+/// pool of the profile (agy: `Gemini Models`, the model family of agy when no
+/// model is given), or each pool when the profile has no default pool.
 pub fn pick_pools(profile: &Profile, model: Option<&str>) -> Result<Vec<String>, String> {
     let Some(model) = model else {
-        return Ok(profile.pools.keys().cloned().collect());
+        return Ok(match &profile.default_pool {
+            Some(pool) => vec![pool.clone()],
+            None => profile.pools.keys().cloned().collect(),
+        });
     };
     let model_lower = model.to_ascii_lowercase();
     let chosen: Vec<String> = profile
@@ -297,7 +306,18 @@ pub fn usage_check(
             .and_then(|pools| parse_remaining_tabs(&output, &profile.limits, &pools)),
     };
     match readings {
-        Ok(readings) if !readings.is_empty() => judge(&readings, profile, now),
+        Ok(readings) if !readings.is_empty() => {
+            let mut check = judge(&readings, profile, now);
+            if let (Format::RemainingTabs, None, Some(pool)) =
+                (profile.format, model, &profile.default_pool)
+            {
+                check.detail = format!(
+                    "{}; default pool {pool}, give --model to pick the pool",
+                    check.detail
+                );
+            }
+            check
+        }
         Ok(_) => failed("no limit to check".into()),
         Err(why) => failed(why),
     }

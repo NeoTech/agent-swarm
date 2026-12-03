@@ -50,6 +50,8 @@ pub mod preflight_tool;
 mod preflight_tool_tests;
 pub mod preflight_usage;
 #[cfg(test)]
+mod preflight_usage_real_tests;
+#[cfg(test)]
 mod preflight_usage_tests;
 pub mod profile;
 pub mod queue;

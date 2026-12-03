@@ -37,7 +37,17 @@
   means the limit does not apply to the pool, and the row is skipped. A
   pool with each limit disabled gives a WAIT (fail closed). `--model`
   selects the pools whose words are in the model name. Without `--model`,
-  each pool counts and the worst one decides (fail closed).
+  only the `Gemini Models` pool counts (`default_pool`), because agy runs
+  a Gemini model by default. Dropped: each pool without `--model`. A test
+  on a real host showed that it stops a Gemini agent when the Claude and
+  GPT pool is empty (0 % remaining).
+- claude (review of #286, checked on a real host): a login with no active
+  5-hour window prints no `Current session` line. Each `Current ...` line
+  is optional, model lines such as `Current week (Fable)` count too, and
+  the worst percent decides. No used-percent line at all is a WAIT (fail
+  closed). Dropped: a required `Current session` line (a healthy login
+  waited for ever). The real outputs are test fixtures
+  (`preflight_usage_real_tests.rs`).
 - Limits: used >= 85 % gives `READY review-only`, used >= 95 % gives WAIT.
   The retry is the time to the reset, at most 86400 (the broker limit),
   else 600 s. With more than one full limit, the latest reset gives the

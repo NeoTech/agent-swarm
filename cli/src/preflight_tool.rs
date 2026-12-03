@@ -72,10 +72,14 @@ pub struct Profile {
     /// Environment variables that show that this tool runs the process.
     pub markers: Vec<String>,
     pub format: Format,
-    /// The limit names to read. Each one must be in the output.
+    /// `used-lines`: the label starts of the lines to read; each one is
+    /// optional, at least one line must match. `remaining-tabs`: the limit
+    /// names; each one must be in the output for each chosen pool.
     pub limits: Vec<String>,
     /// `remaining-tabs` only: pool name -> words of the model names in the pool.
     pub pools: BTreeMap<String, Vec<String>>,
+    /// `remaining-tabs` only: the pool to check without `--model`. `None`: each pool.
+    pub default_pool: Option<String>,
 }
 
 fn words(items: &[&str]) -> Vec<String> {
@@ -96,18 +100,22 @@ pub fn builtin(tool: Tool) -> Profile {
         format: Format::UsedLines,
         limits: Vec::new(),
         pools: BTreeMap::new(),
+        default_pool: None,
     };
     match tool {
         // `claude -p /usage` is headless and makes no model call (about 2 s).
         Tool::Claude => Profile {
             command: words(&["claude", "-p", "/usage"]),
             markers: words(&["CLAUDECODE"]),
-            limits: words(&["Current session", "Current week (all models)"]),
+            // Each `Current session`, `Current week (all models)` and model
+            // week line such as `Current week (Fable)`; the worst one decides.
+            limits: words(&["Current session", "Current week"]),
             ..base
         },
         // `agy usage` is headless and makes no model call (about 1 s). It
         // gives the remaining percent of each model pool. No environment
         // marker of agy is known yet: give `--tool agy` or set `markers`.
+        // Without `--model` agy runs a Gemini model, so the Gemini pool counts.
         Tool::Agy => Profile {
             command: words(&["agy", "usage"]),
             format: Format::RemainingTabs,
@@ -119,6 +127,7 @@ pub fn builtin(tool: Tool) -> Profile {
                     words(&["claude", "gpt", "opus", "sonnet", "haiku"]),
                 ),
             ]),
+            default_pool: Some("Gemini Models".to_string()),
             ..base
         },
         // Codex prints no usage outside a session. Its session files have
@@ -155,6 +164,8 @@ pub struct Patch {
     pub format: Option<Format>,
     pub limits: Option<Vec<String>>,
     pub pools: Option<BTreeMap<String, Vec<String>>>,
+    /// An empty text checks each pool without `--model`.
+    pub default_pool: Option<String>,
 }
 
 /// The `[preflight.usage]` table of config.toml.
@@ -215,6 +226,9 @@ impl UsageTable {
         profile.format = patch.format.unwrap_or(profile.format);
         profile.limits = patch.limits.unwrap_or(profile.limits);
         profile.pools = patch.pools.unwrap_or(profile.pools);
+        if let Some(pool) = patch.default_pool {
+            profile.default_pool = Some(pool).filter(|s| !s.trim().is_empty());
+        }
         profile
     }
 }
