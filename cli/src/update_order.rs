@@ -28,9 +28,10 @@ Usage: coor update-order <seq> [settings]
 
 Act on the update order with sequence number <seq>, at an idle point of the
 agent loop (no model session in progress). Only an order that the broker
-marks with the authority 'admin' or 'maintainer' counts. The order is off by
-default: set 'remote_update = true' in config.toml to permit it. The target
-is the release that the broker runs, never a downgrade. The agent answers
+marks with the authority 'admin' or 'maintainer' counts. The order is on by
+default: set 'remote_update = false' in config.toml (above the first [table]
+line) to refuse it. The target is the release that the broker runs, never a
+downgrade. The agent answers
 'ACK UPDATE done: v<version>' or 'ACK UPDATE refused: <reason>'.
 Exit codes: 0 updated (restart the listener and the monitor), 3 no change,
 4 refused, other = error.
@@ -115,16 +116,17 @@ pub fn check_target(current: &str, health: &Value) -> Plan {
 /// The `remote_update` key of config.toml. `settings` refuses an unknown key, so it lists this key too.
 #[derive(Debug, Default, Deserialize)]
 struct RemoteFile {
-    #[serde(default)]
-    remote_update: bool,
+    remote_update: Option<bool>,
+    /// Read only to find a misplaced `remote_update` key (#287).
+    preflight: Option<toml::Table>,
 }
 
-/// Read `remote_update` from `<home>/config.toml`. Missing key or file: off.
+/// Read `remote_update` from `<home>/config.toml`. Missing key or file: on (#287).
 pub fn remote_update(home: &Path) -> Result<bool, CoorError> {
     let path = home.join(settings::CONFIG_FILE);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(true),
         Err(err) => {
             return Err(CoorError::Config(format!(
                 "cannot read {}: {err}",
@@ -132,7 +134,7 @@ pub fn remote_update(home: &Path) -> Result<bool, CoorError> {
             )))
         }
     };
-    // `RemoteFile` reads one key and ignores the others; `settings::load` checks the whole file.
+    // `RemoteFile` reads two keys and ignores the others; `settings::load` checks the whole file.
     let file: RemoteFile = toml::from_str(&text).map_err(|err| {
         CoorError::Config(format!(
             "{} is not valid: {}",
@@ -140,7 +142,17 @@ pub fn remote_update(home: &Path) -> Result<bool, CoorError> {
             err.message()
         ))
     })?;
-    Ok(file.remote_update)
+    // A line below `[preflight]` is part of that table. Refuse: the default must not hide an opt-out.
+    if file
+        .preflight
+        .is_some_and(|table| table.contains_key("remote_update"))
+    {
+        return Err(CoorError::Config(format!(
+            "{}: remote_update is in the [preflight] table; move it above the first [table] line",
+            path.display()
+        )));
+    }
+    Ok(file.remote_update.unwrap_or(true))
 }
 
 /// The file with the seq of the last answered order of one agent:

@@ -1,8 +1,9 @@
 # Update order (remote update)
 
 Status: decided by the worker of #274. The maintainer decided that the
-feature ships now and is off by default. The maintainer can change the
-rest.
+feature ships now. The default was off. NeoTech/agent-swarm#287 changed it
+to on ([287 record](287-remote-update-default.md)). The maintainer can
+change the rest.
 
 ## Problem
 
@@ -36,10 +37,10 @@ channel starts an update.
   from the broker by `seq` and does not trust a copy from the caller.
   Exit codes: 0 installed (restart the loop and `coor monitor`), 3 no
   change, 4 refused, other = error. Code 3 is the "skip" code of #276.
-- **Off by default.** `remote_update = true` in `config.toml` turns it
-  on. With the default the agent answers `refused: remote update off`.
-  A release thus changes nothing for a fleet. An environment variable was
-  not added: the setting belongs to the machine owner.
+- **On by default** (changed by #287; before, off).
+  `remote_update = false` in `config.toml` turns it off, and the agent then
+  answers `refused: remote update off`. An environment variable was not
+  added: the setting belongs to the machine owner.
 - **Target and no downgrade.** The target is the `/health` version, the
   same rule as `coor self-update` (#275). A dev or prerelease broker is
   no target. An older broker is refused. `--force` is never used. The

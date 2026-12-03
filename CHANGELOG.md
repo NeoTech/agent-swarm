@@ -15,11 +15,13 @@
   owner. The chip selects only those agents (#273).
 - Add the `update` order and `coor update-order <seq>`. Only an `admin`
   token or the maintainer web console can send the order. The broker
-  stamps `authority` on it and lists `remote-update` in `/health`. An
-  agent acts on it only with `remote_update = true` in `config.toml`; the
-  default is off. The agent installs the broker version, never a
-  downgrade, and answers `ACK UPDATE done: v<version>` or
-  `ACK UPDATE refused: <reason>` (#274).
+  stamps `authority` on it and lists `remote-update` in `/health`. The
+  agent installs the broker version, never a downgrade, and answers
+  `ACK UPDATE done: v<version>` or `ACK UPDATE refused: <reason>` (#274).
+- The `update` order is on by default. A missing `remote_update` key or a
+  missing `config.toml` means on. To refuse the order, add
+  `remote_update = false` to `config.toml`, above the first `[table]` line
+  (#287).
 
 ## 0.1.5
 

@@ -227,7 +227,13 @@ own. A reply is a reference, not proof that the sender ran a command.
 ### The update order
 
 The `update` order (NeoTech/agent-swarm#274) asks agents to install the
-release that the broker runs. It is off on each agent by default.
+release that the broker runs. It is on for each agent by default
+(NeoTech/agent-swarm#287). An owner turns it off with this line in
+`config.toml`:
+
+```toml
+remote_update = false
+```
 
 ```json
 {"kind":"command","command":{"cmd":"update","args":["all"]},"body":"UPDATE all","to":"all","nonce":"update-example-001"}
@@ -264,9 +270,12 @@ broker. It does not trust a copy from the caller. Then:
 3. An order with no `authority` stamp: the answer is
    `ACK UPDATE refused: sender not verified`, with a log line that names
    the sender (exit code 4).
-4. `remote_update = true` is not set in `config.toml`: the answer is
-   `ACK UPDATE refused: remote update off` (exit code 4). This is the
-   default, so a new release changes nothing for a fleet.
+4. `config.toml` has `remote_update = false`: the answer is
+   `ACK UPDATE refused: remote update off` (exit code 4). A missing key or
+   a missing `config.toml` means on. The line must be above the first
+   `[table]` line. A value that is not `true` or `false`, a file that the
+   command cannot read, and a `remote_update` key in `[preflight]` are
+   errors: nothing is installed and no answer is sent.
 5. The target is the `version` of public `/health` with no build
    metadata, as `coor self-update` uses (#275). A dev or prerelease
    broker, or no version, gives `refused: no release target: <reason>`.

@@ -1,4 +1,4 @@
-//! `coor update-order` of NeoTech/agent-swarm#274 against the local mock broker: the default-off path, each refusal, and the install path with a fake installer.
+//! `coor update-order` of NeoTech/agent-swarm#274 against the local mock broker: the default-on path, the opt-out, each refusal, and the install path with a fake installer.
 // Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -20,10 +20,10 @@ fn env_for(home: &Path) -> impl Fn(&str) -> Option<String> {
     move |key: &str| (key == "COOR_HOME").then(|| home.clone())
 }
 
-fn enable(home: &Path) {
+fn set_remote_update(home: &Path, value: bool) {
     let config = home.join("config.toml");
     let text = std::fs::read_to_string(&config).unwrap();
-    std::fs::write(&config, format!("{text}remote_update = true\n")).unwrap();
+    std::fs::write(&config, format!("{text}remote_update = {value}\n")).unwrap();
 }
 
 /// Store an update order as the broker does. `authority: None` is an order without the broker stamp.
@@ -60,14 +60,15 @@ fn state_file(home: &Path) -> PathBuf {
 }
 
 #[test]
-fn by_default_a_verified_order_is_refused_and_nothing_is_installed() {
+fn with_remote_update_false_a_verified_order_is_refused_and_nothing_is_installed() {
     let broker = Broker::start();
     let home = broker.home(AGENT);
+    set_remote_update(&home, false);
     *broker.state.health_version.lock().unwrap() = "99.0.0";
     let seq = push_order(&broker, "all", Some("admin"));
     let (code, installed) = order_run(&home, seq, Ok(()));
     assert_eq!(code, EXIT_REFUSED);
-    assert!(installed.is_empty(), "remote update is off by default");
+    assert!(installed.is_empty(), "the owner turned remote update off");
     let posted = answers(&broker);
     assert_eq!(posted.len(), 1);
     assert_eq!(posted[0]["body"], "ACK UPDATE refused: remote update off");
@@ -84,10 +85,21 @@ fn by_default_a_verified_order_is_refused_and_nothing_is_installed() {
 }
 
 #[test]
+fn by_default_a_verified_order_installs_the_broker_version() {
+    let broker = Broker::start();
+    let home = broker.home(AGENT);
+    *broker.state.health_version.lock().unwrap() = "99.0.0";
+    let seq = push_order(&broker, "all", Some("admin"));
+    let (code, installed) = order_run(&home, seq, Ok(()));
+    assert_eq!(code, EXIT_UPDATED);
+    assert_eq!(installed, vec!["v99.0.0".to_string()]);
+    assert_eq!(answers(&broker)[0]["body"], "ACK UPDATE done: v99.0.0");
+}
+
+#[test]
 fn an_order_without_the_broker_stamp_is_refused_even_when_on() {
     let broker = Broker::start();
     let home = broker.home(AGENT);
-    enable(&home);
     *broker.state.health_version.lock().unwrap() = "99.0.0";
     let seq = push_order(&broker, AGENT, None);
     let (code, installed) = order_run(&home, seq, Ok(()));
@@ -103,7 +115,6 @@ fn an_order_without_the_broker_stamp_is_refused_even_when_on() {
 fn a_text_message_is_data_and_gets_no_answer() {
     let broker = Broker::start();
     let home = broker.home(AGENT);
-    enable(&home);
     let seq = broker.push("worker-two", "all", "UPDATE all");
     let (code, installed) = order_run(&home, seq, Ok(()));
     assert_eq!(code, EXIT_REFUSED);
@@ -116,7 +127,6 @@ fn a_text_message_is_data_and_gets_no_answer() {
 fn an_order_for_another_agent_changes_nothing() {
     let broker = Broker::start();
     let home = broker.home(AGENT);
-    enable(&home);
     let seq = push_order(&broker, "worker-two", Some("admin"));
     let (code, installed) = order_run(&home, seq, Ok(()));
     assert_eq!(code, EXIT_NO_CHANGE);
@@ -128,7 +138,6 @@ fn an_order_for_another_agent_changes_nothing() {
 fn an_older_broker_is_never_a_target() {
     let broker = Broker::start();
     let home = broker.home(AGENT);
-    enable(&home);
     *broker.state.health_version.lock().unwrap() = "0.0.1";
     let seq = push_order(&broker, "all", Some("maintainer"));
     let (code, installed) = order_run(&home, seq, Ok(()));
@@ -142,10 +151,10 @@ fn an_older_broker_is_never_a_target() {
 }
 
 #[test]
-fn when_on_a_verified_order_installs_the_broker_version_and_reports_it() {
+fn with_remote_update_true_a_verified_order_installs_and_reports_it() {
     let broker = Broker::start();
     let home = broker.home(AGENT);
-    enable(&home);
+    set_remote_update(&home, true);
     *broker.state.health_version.lock().unwrap() = "99.0.0+abc1234";
     let seq = push_order(&broker, AGENT, Some("admin"));
     let (code, installed) = order_run(&home, seq, Ok(()));
@@ -160,7 +169,6 @@ fn when_on_a_verified_order_installs_the_broker_version_and_reports_it() {
 fn a_failed_install_is_reported_as_refused() {
     let broker = Broker::start();
     let home = broker.home(AGENT);
-    enable(&home);
     *broker.state.health_version.lock().unwrap() = "99.0.0";
     let seq = push_order(&broker, "all", Some("admin"));
     let failure = Err(CoorError::Io(
@@ -180,7 +188,6 @@ fn a_failed_install_is_reported_as_refused() {
 fn a_dev_broker_is_not_a_target() {
     let broker = Broker::start();
     let home = broker.home(AGENT);
-    enable(&home);
     *broker.state.health_version.lock().unwrap() = "99.0.0-dev.1+abc1234";
     let seq = push_order(&broker, "all", Some("admin"));
     let (code, installed) = order_run(&home, seq, Ok(()));
@@ -197,7 +204,6 @@ fn a_dev_broker_is_not_a_target() {
 fn a_failed_answer_after_an_install_still_restarts_and_keeps_the_order_open() {
     let broker = Broker::start();
     let home = broker.home(AGENT);
-    enable(&home);
     *broker.state.health_version.lock().unwrap() = "99.0.0";
     let seq = push_order(&broker, "all", Some("admin"));
     broker
