@@ -62,8 +62,8 @@ export const webConsoleFiltersStyle = String.raw`
 @media(min-width:701px){
  body{padding:8px 16px}
  h1{font-size:20px;margin:0 0 4px}
- .filter-disclosure>summary{padding:4px 0;min-height:32px}
- .help-button{min-width:32px;min-height:32px}
+ .filter-disclosure>summary{padding:4px 0;min-height:44px}
+ .help-button{min-width:44px;min-height:44px}
  .console-header{gap:6px 12px}
  #status,#role-tip{margin:0}
  .console-nav{padding:4px 10px}

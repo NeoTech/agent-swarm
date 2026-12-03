@@ -196,3 +196,20 @@ test(
     }
   },
 );
+
+// Review of #266: a wide-screen rule must not make a touch target smaller than 44 px.
+test("each button and summary keeps a 44 px touch target at every width", async () => {
+  const ui = await setup();
+  const style = ui.html.slice(ui.html.indexOf("<style>"), ui.html.indexOf("</style>"));
+  assert.ok(style.length > 0, "the page has a style element");
+  const small = [];
+  for (const [, selector, body] of style.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!/\b(summary|button)\b|\.help-button/.test(selector)) continue;
+    // The sort buttons of the table header are older than #262 (web_console_leases.ts) and are not part of this check.
+    if (selector.trim() === "thead button") continue;
+    for (const [declaration, size] of body.matchAll(/min-(?:height|width):\s*(\d+(?:\.\d+)?)px/g)) {
+      if (Number(size) < 44) small.push(`${selector.trim()} { ${declaration} }`);
+    }
+  }
+  assert.deepEqual(small, [], "a rule sets a touch target under 44 px");
+});
