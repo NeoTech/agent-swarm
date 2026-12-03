@@ -165,6 +165,10 @@ fn cases() -> Vec<Case> {
             Box::new(|e, v| ok(crate::who::run(&words(&["--channel", v]), e))),
         ),
         (
+            "preflight.rs",
+            Box::new(|e, v| ok(crate::preflight::run(&words(&["--channel", v]), e))),
+        ),
+        (
             "doctor.rs",
             Box::new(|e, v| {
                 ok(crate::doctor::run(

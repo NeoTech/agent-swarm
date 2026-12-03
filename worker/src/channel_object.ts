@@ -180,6 +180,18 @@ export class Channel implements DurableObject {
       if (url.pathname === "/status" && request.method === "POST") return this.console.status(caller, command, now);
       if (url.pathname === "/identity" && request.method === "GET")
         return Response.json({ role: caller.role, agent: caller.agent }, { headers: { "Cache-Control": "no-store" } });
+      if (url.pathname === "/preflight") {
+        const answer = this.console.preflight.serve(
+          request.method,
+          command,
+          caller,
+          now,
+          this.aliases.name(caller.agent),
+          this.workflow.snapshot(),
+        );
+        if (answer.ok) this.console.seen(caller.agent, caller.role, now);
+        return answer;
+      }
       if (url.pathname === "/presence" && request.method === "GET")
         return presence(this.state.getWebSockets(), now, this.aliases, this.console.versions, () =>
           this.console.activityTimes(),

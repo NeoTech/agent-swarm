@@ -40,6 +40,12 @@ pub mod outbox;
 pub mod pick;
 pub mod pick_issue;
 pub mod pick_rules;
+pub mod preflight;
+pub mod preflight_checks;
+#[cfg(test)]
+mod preflight_hook_tests;
+#[cfg(test)]
+mod preflight_tests;
 pub mod profile;
 pub mod queue;
 pub mod recovery;

@@ -37,12 +37,13 @@ pub enum Subcommand {
     Inbox,
     Profile,
     Bridge,
+    Preflight,
     Status,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 21] = [
+    pub const ALL: [Subcommand; 22] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -63,6 +64,7 @@ impl Subcommand {
         Subcommand::Inbox,
         Subcommand::Profile,
         Subcommand::Bridge,
+        Subcommand::Preflight,
         Subcommand::Status,
     ];
 
@@ -89,6 +91,7 @@ impl Subcommand {
             Subcommand::Inbox => "inbox",
             Subcommand::Profile => "profile",
             Subcommand::Bridge => "bridge",
+            Subcommand::Preflight => "preflight",
             Subcommand::Status => "status",
         }
     }
@@ -98,6 +101,7 @@ impl Subcommand {
         match self {
             Subcommand::Profile => "NeoTech/agent-swarm#119",
             Subcommand::Bridge => "NeoTech/agent-swarm#202",
+            Subcommand::Preflight => "NeoTech/agent-swarm#265",
             Subcommand::Status => "NeoTech/agent-swarm#268",
             Subcommand::Console | Subcommand::Inbox => "NeoTech/agent-swarm#101",
             Subcommand::Backup | Subcommand::Recovery => "NeoTech/agent-swarm#20",
@@ -123,6 +127,7 @@ impl Subcommand {
             Subcommand::Console => "open the human console (build feature: console)",
             Subcommand::Profile => "set contact and purpose for your agents",
             Subcommand::Bridge => "mirror GitHub-only claims and PRs into leases (bridge)",
+            Subcommand::Preflight => "check this host before a session: READY or WAIT",
             Subcommand::Status => "report the loop state and last result of this agent",
             Subcommand::Inbox => "print unread messages and acknowledge delivery",
             Subcommand::Monitor => {

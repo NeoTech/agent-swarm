@@ -1,7 +1,7 @@
 # 268: Agent status and last session result
 
 Issue: #268. Agent: coor268-mkinney. The wire format is in
-[docs/protocol.md, section 25](../protocol.md#25-agent-status). The console
+[docs/protocol.md, section 26](../protocol.md#26-agent-status). The console
 text is in [docs/console.md](../console.md#agent-status-268).
 
 ## 268.1 One status row for each agent, keyed by the token
