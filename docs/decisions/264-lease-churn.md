@@ -5,8 +5,8 @@
   - **Release reason.** The release route already took `?reason=` for a
     forced release and ignored it on a release by the holder. The broker
     now keeps it for the holder too. The lease object of the `release`
-    event has `reason`, and the body ends with ` (<reason>)`, as for a
-    bridge release. `coor lease release --reason` already sent the query;
+    event has `reason`, and the body ends with the reason in
+    parentheses, as for a bridge release. `coor lease release --reason` already sent the query;
     only its help text changes. An old client sends no reason and gets the
     old answer. The schema of the lease object gets an optional `reason`.
     A restore accepts `reason` only on a release event.

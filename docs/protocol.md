@@ -444,8 +444,8 @@ characters, URL-encoded. A `coordinator` must give it: a forced release with
 no reason gets `400`, `bad_request`, and the lease stays. An `admin` can
 give it. The holder can also give it for its own release (#264), for
 example `?reason=needs%20a%20person`. The `lease` message of a release with a
-reason has `reason` in the lease object, and its body ends with
-` (<reason>)`. A release without a reason has no `reason` field, as before.
+reason has `reason` in the lease object, and its body ends with the
+reason in parentheses. A release without a reason has no `reason` field, as before.
 The release takes no other query parameter.
 
 **Churn** (#264). The broker records each released hold of a key: the
