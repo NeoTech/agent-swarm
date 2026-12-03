@@ -61,6 +61,11 @@ pub(super) fn refs(body: Option<&str>) -> Vec<u64> {
     out
 }
 
+/// The holder of a lease; an older broker names it `agent` (the web `holder()` rule).
+fn holder(lease: &Value) -> Option<&str> {
+    lease["holder"].as_str().or_else(|| lease["agent"].as_str())
+}
+
 /// True for an `owner/repo` channel that can be part of a GitHub URL.
 fn repo_path(channel: &str) -> bool {
     let mut parts = channel.split('/');
@@ -104,7 +109,12 @@ impl Model {
             .get(number, Instant::now())
             .map_or("", |issue| issue.title.as_str());
         let rest = text.strip_prefix(key).unwrap_or(&text);
-        format!("pr:{number} {title}{rest}")
+        let title = if title.is_empty() {
+            String::new()
+        } else {
+            format!(" {title}")
+        };
+        format!("pr:{number}{title}{rest}")
     }
     /// The GitHub link of a PR lease: `https://github.com/<channel>/pull/<N>`.
     pub(super) fn pr_url(&self, lease: &Value) -> Option<String> {
@@ -138,7 +148,7 @@ impl Model {
             leases.iter().position(|other| {
                 let key = other["key"].as_str().unwrap_or("");
                 !std::ptr::eq(*other, lease)
-                    && other["holder"] == lease["holder"]
+                    && holder(other).is_some_and(|id| Some(id) == holder(lease))
                     && self.pr_number(key).is_none()
                     && issue_number(key).is_some_and(|issue| {
                         refs.contains(&issue) || other["pr"].as_u64() == Some(number)

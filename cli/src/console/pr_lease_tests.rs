@@ -101,7 +101,7 @@ fn a_lease_on_a_pull_request_shows_pr_n_with_its_title_and_link() {
     );
     assert!(leases.contains("issue:4081 | 1 min | uma"), "{leases}");
     assert!(
-        !leases.contains("/issues/4081"),
+        !leases.contains("/pull/4081"),
         "an issue lease gets no PR link: {leases}"
     );
 }
@@ -190,4 +190,22 @@ fn the_pr_body_references_match_the_shared_cases() {
         !issue.pr && issue.refs.is_empty(),
         "an issue body has no PR refs"
     );
+}
+
+#[test]
+fn leases_without_a_holder_are_not_grouped_and_an_empty_title_adds_no_space() {
+    let mut pr = lease("issue:5380", "uma");
+    let mut issue = lease("issue:4081", "uma");
+    pr.as_object_mut().unwrap().remove("holder");
+    issue.as_object_mut().unwrap().remove("holder");
+    let mut model = model(json!([]));
+    let start = Instant::now();
+    let answer = json!({"title": "", "labels": [], "pull_request": {}, "body": "Fixes #4081"});
+    model
+        .doing
+        .github
+        .loaded(5380, Fetch::Data(github::parse(&answer)), start);
+    let order = model.grouped(&[&pr, &issue]);
+    assert_eq!(order, [(&pr, false), (&issue, false)]);
+    assert!(model.lease_text(&pr, NOW).starts_with("pr:5380 | "));
 }
