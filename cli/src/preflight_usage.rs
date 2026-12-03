@@ -57,13 +57,15 @@ fn trailing_number(text: &str) -> Option<f64> {
 }
 
 /// Read `used-lines`: each line `<label>: <n>% used · resets <time>` whose
-/// label starts with one of `limits`. Each limit is optional (claude prints
-/// no `Current session` line without an active 5-hour window), but a matched
-/// line without a used percent is an error, and so is no matched line at all
-/// (fail closed). Model lines such as `Current week (Fable)` count too.
+/// label starts with one of `limits`. A limit is optional (claude prints no
+/// `Current session` line without an active 5-hour window), but each label
+/// in `required` must be in the output, a matched line without a used
+/// percent is an error, and so is no matched line at all (fail closed).
+/// Model lines such as `Current week (Fable)` count too.
 pub fn parse_used_lines(
     text: &str,
     limits: &[String],
+    required: &[String],
     now: Timestamp,
 ) -> Result<Vec<Reading>, String> {
     let mut readings = Vec::new();
@@ -88,6 +90,12 @@ pub fn parse_used_lines(
             used,
             reset,
         });
+    }
+    if let Some(missing) = required
+        .iter()
+        .find(|r| !readings.iter().any(|x| x.label == **r))
+    {
+        return Err(format!("no match for '{missing}'"));
     }
     if readings.is_empty() {
         let names: Vec<String> = limits.iter().map(|l| format!("'{l}'")).collect();
@@ -301,7 +309,7 @@ pub fn usage_check(
         Err(why) => return failed(why),
     };
     let readings = match profile.format {
-        Format::UsedLines => parse_used_lines(&output, &profile.limits, now),
+        Format::UsedLines => parse_used_lines(&output, &profile.limits, &profile.required, now),
         Format::RemainingTabs => pick_pools(profile, model)
             .and_then(|pools| parse_remaining_tabs(&output, &profile.limits, &pools)),
     };

@@ -10,7 +10,7 @@ use crate::preflight_tests::{temp, wait_reason};
 use crate::preflight_tool::*;
 use crate::preflight_usage::*;
 
-/// `claude -p /usage` output in the form that the issue records.
+/// `claude -p /usage` output with a session line and a model week line (constructed, not recorded).
 const CLAUDE_SAMPLE: &str = "\
 Current session: 13% used · resets Dec 3, 3:10pm (America/Los_Angeles)
 Current week (all models): 3% used · resets Dec 10, 9am (America/Los_Angeles)
@@ -34,8 +34,8 @@ pub(crate) fn canned(
 
 #[test]
 fn the_claude_sample_parses_with_the_reset_times() {
-    let limits = builtin(Tool::Claude).limits;
-    let readings = parse_used_lines(CLAUDE_SAMPLE, &limits, now()).unwrap();
+    let p = builtin(Tool::Claude);
+    let readings = parse_used_lines(CLAUDE_SAMPLE, &p.limits, &p.required, now()).unwrap();
     assert_eq!(
         readings,
         [
@@ -187,7 +187,16 @@ fn each_failure_of_the_usage_command_is_a_wait() {
     for (output, line) in [
         (
             "",
-            "WAIT usage: no used percent line for 'Current session' or 'Current week' retry=600",
+            "WAIT usage: no match for 'Current week (all models)' retry=600",
+        ),
+        // The session line is optional, the week of all models is not.
+        (
+            "Current session: 13% used\n",
+            "WAIT usage: no match for 'Current week (all models)' retry=600",
+        ),
+        (
+            "Current session: 13% used\nCurrent week (Fable): 3% used\n",
+            "WAIT usage: no match for 'Current week (all models)' retry=600",
         ),
         (
             "Current session: lots\nCurrent week (all models): 3% used\n",
@@ -290,7 +299,7 @@ fn run_gives_the_exit_code_of_the_tool_usage() {
     let config = |line: &str| {
         // A JSON array of plain strings is a TOML array too.
         let command = serde_json::to_string(&echo(line)).unwrap();
-        let text = format!("{open}\n[preflight.usage.claude]\ncommand = {command}\nlimits = [\"Current session\"]\n");
+        let text = format!("{open}\n[preflight.usage.claude]\ncommand = {command}\nlimits = [\"Current session\"]\nrequired = [\"Current session\"]\n");
         std::fs::write(home.join("config.toml"), text).unwrap();
     };
     let args = |extra: &[&str]| -> Vec<String> {

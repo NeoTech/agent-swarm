@@ -42,11 +42,13 @@
   on a real host showed that it stops a Gemini agent when the Claude and
   GPT pool is empty (0 % remaining).
 - claude (review of #286, checked on a real host): a login with no active
-  5-hour window prints no `Current session` line. Each `Current ...` line
-  is optional, model lines such as `Current week (Fable)` count too, and
-  the worst percent decides. No used-percent line at all is a WAIT (fail
-  closed). Dropped: a required `Current session` line (a healthy login
-  waited for ever). The real outputs are test fixtures
+  5-hour window prints no `Current session` line. That line is optional.
+  The `Current week (all models)` line is required (`required`), so a
+  renamed or dropped week line gives a WAIT, not `READY full` (fail
+  closed, delta review of #291). Model lines such as `Current week
+  (Fable)` count too, and the worst percent decides. Dropped: a required
+  `Current session` line (a healthy login waited for ever), and each line
+  optional (the week limit could go unchecked). The real outputs are test fixtures
   (`preflight_usage_real_tests.rs`).
 - Limits: used >= 85 % gives `READY review-only`, used >= 95 % gives WAIT.
   The retry is the time to the reset, at most 86400 (the broker limit),

@@ -72,10 +72,12 @@ pub struct Profile {
     /// Environment variables that show that this tool runs the process.
     pub markers: Vec<String>,
     pub format: Format,
-    /// `used-lines`: the label starts of the lines to read; each one is
-    /// optional, at least one line must match. `remaining-tabs`: the limit
+    /// `used-lines`: the label starts of the lines to read; at least one
+    /// line must match (see `required`). `remaining-tabs`: the limit
     /// names; each one must be in the output for each chosen pool.
     pub limits: Vec<String>,
+    /// `used-lines` only: the exact labels that must be in the output.
+    pub required: Vec<String>,
     /// `remaining-tabs` only: pool name -> words of the model names in the pool.
     pub pools: BTreeMap<String, Vec<String>>,
     /// `remaining-tabs` only: the pool to check without `--model`. `None`: each pool.
@@ -99,6 +101,7 @@ pub fn builtin(tool: Tool) -> Profile {
         markers: Vec::new(),
         format: Format::UsedLines,
         limits: Vec::new(),
+        required: Vec::new(),
         pools: BTreeMap::new(),
         default_pool: None,
     };
@@ -110,6 +113,9 @@ pub fn builtin(tool: Tool) -> Profile {
             // Each `Current session`, `Current week (all models)` and model
             // week line such as `Current week (Fable)`; the worst one decides.
             limits: words(&["Current session", "Current week"]),
+            // The week of all models must be there; the session line is not
+            // printed without an active 5-hour window (fail closed on a rename).
+            required: words(&["Current week (all models)"]),
             ..base
         },
         // `agy usage` is headless and makes no model call (about 1 s). It
@@ -163,6 +169,7 @@ pub struct Patch {
     pub markers: Option<Vec<String>>,
     pub format: Option<Format>,
     pub limits: Option<Vec<String>>,
+    pub required: Option<Vec<String>>,
     pub pools: Option<BTreeMap<String, Vec<String>>>,
     /// An empty text checks each pool without `--model`.
     pub default_pool: Option<String>,
@@ -225,6 +232,7 @@ impl UsageTable {
         profile.markers = patch.markers.unwrap_or(profile.markers);
         profile.format = patch.format.unwrap_or(profile.format);
         profile.limits = patch.limits.unwrap_or(profile.limits);
+        profile.required = patch.required.unwrap_or(profile.required);
         profile.pools = patch.pools.unwrap_or(profile.pools);
         if let Some(pool) = patch.default_pool {
             profile.default_pool = Some(pool).filter(|s| !s.trim().is_empty());

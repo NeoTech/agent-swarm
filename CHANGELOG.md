@@ -25,8 +25,8 @@
   subscription. `claude -p /usage` and `agy usage` are read: 85 % used gives
   `READY review-only`, 95 % gives `WAIT` until the reset, and a usage
   command that hangs, fails or prints no used-percent line gives `WAIT`.
-  claude: each `Current session` and `Current week ...` line is optional and
-  the worst one decides. agy without `--model` checks the Gemini pool. codex and
+  claude: the `Current session` line is optional, `Current week (all models)`
+  is required, and the worst line decides. agy without `--model` checks the Gemini pool. codex and
   grok are not checked yet. Environment markers (`CLAUDECODE`) win over the
   default `claude`; a contradicting `--tool` gives `WAIT tool mismatch`.
   Each profile field can change in `[preflight.usage.<tool>]`. **Breaking:**

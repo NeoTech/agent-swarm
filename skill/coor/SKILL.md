@@ -388,11 +388,13 @@ coor send --to <long agent id> "ASK: #N <question> | recommend: <option> | why"
    Code wins over the default, and a `--tool` that the environment
    contradicts gives `WAIT tool mismatch`. Give `--model <name>` in agy, so
    that only the pool of your model counts. Without `--model`, agy checks
-   the Gemini pool (the agy default).
+   the Gemini pool (the agy default). An agy session that runs a model
+   that is not Gemini **must** give `--model`.
    - `claude` (`claude -p /usage`) and `agy` (`agy usage`) are checked:
      both are headless and make no model call. 85 % used gives
      `READY review-only`, 95 % gives `WAIT` until the reset. A usage command
-     that hangs (30 s), fails or prints no known line gives `WAIT`.
+     that hangs (30 s), fails or prints no known line gives `WAIT`. claude
+     must print `Current week (all models)`; `Current session` is optional.
    - `codex` is not checked: Codex prints no usage outside a session, and
      its session files hold only the last session.
    - `grok` is not checked: `grok usage` refuses outside its TUI,

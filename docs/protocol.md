@@ -1880,7 +1880,7 @@ than one tool without `--tool` give `WAIT tool unclear: ...`.
 
 | Tool | Usage command | Result |
 | --- | --- | --- |
-| `claude` | `claude -p /usage` | The used percent and the reset time of each line whose label starts with `Current session` or `Current week`: `Current session`, `Current week (all models)` and model lines such as `Current week (Fable)`. Each line is optional: a login with no active 5-hour window prints no `Current session` line. At least one used-percent line must be in the output. Reset forms: `resets Dec 3, 3:10pm (<zone>)`, `resets Dec 6 at 10am (<zone>)` and a time only. |
+| `claude` | `claude -p /usage` | The used percent and the reset time of each line whose label starts with `Current session` or `Current week`: `Current session`, `Current week (all models)` and model lines such as `Current week (Fable)`. The `Current session` line is optional: a login with no active 5-hour window prints none. The `Current week (all models)` line is required: output without it gives `WAIT usage: no match for 'Current week (all models)'`. The worst percent of all read lines decides. Reset forms: `resets Dec 3, 3:10pm (<zone>)`, `resets Dec 6 at 10am (<zone>)` and a time only. |
 | `agy` | `agy usage` | Tab-separated lines `<pool>\t<limit>\t<n>%\t<RFC 3339 reset>`. The percent is the remaining part (used = 100 - n). `disabled` means that the limit does not apply; a pool with each limit disabled gives a WAIT. `--model <name>` selects the pool of the model (`gemini` -> `Gemini Models`; `claude`, `gpt`, `opus`, `sonnet`, `haiku` -> `Claude and GPT models`). Without `--model`, only `Gemini Models` counts, because agy runs a Gemini model by default; the stderr line of the check says `default pool Gemini Models`. |
 | `codex` | none | Not checked: `preflight: usage: not checked (codex has no usage command)` on stderr. Codex prints no usage outside a session, and its session files hold only the last session. |
 | `grok` | none | Not checked: `preflight: usage: not checked (grok usage is not headless yet)`. `grok usage` refuses outside its TUI, `grok -p /usage` calls the model, and coor does not read the grok credential. |
@@ -1889,8 +1889,8 @@ The command runs as an argument list, with no shell, in a process group
 of its own. For `claude` and `agy` the check fails closed. Each of these
 gives a WAIT with a `usage:` reason and the profile `retry` (default 600 s):
 a timeout (30 s), an
-exit code that is not 0, a command that cannot start, output with no
-used-percent line (claude), a matched line with no used percent, and a
+exit code that is not 0, a command that cannot start, output without a
+`required` line or with no used-percent line (claude), a matched line with no used percent, and a
 missing limit row of a chosen pool (agy). The highest used percent decides: from 85 % it gives
 `READY review-only`, from 95 % `WAIT usage: <limit> <n>% used`. The retry
 of that WAIT is the time to the reset (at most 86400), or 600 s when the
@@ -1909,7 +1909,8 @@ Each field of a profile can change in `[preflight.usage.<tool>]` of
 | `retry` | `600` | Retry when no reset time is known. |
 | `markers` | `["CLAUDECODE"]` | Environment variables that show the tool. |
 | `format` | `"used-lines"` | `used-lines` (claude) or `remaining-tabs` (agy). |
-| `limits` | `["Current session", "Current week"]` | `used-lines`: label starts; each one is optional, at least one line must match. `remaining-tabs`: limit names; each one must be in the output for each chosen pool. |
+| `limits` | `["Current session", "Current week"]` | `used-lines`: label starts; at least one line must match. `remaining-tabs`: limit names; each one must be in the output for each chosen pool. |
+| `required` | `["Current week (all models)"]` | `used-lines` only: exact labels that must be in the output. |
 | `pools` | agy only | Pool name -> words of its model names. |
 | `default_pool` | agy: `"Gemini Models"` | The pool without `--model`. `""`: each pool counts. |
 | `skip` | codex, grok: the reason | A text skips the check. `""` runs it (set `command` too). |

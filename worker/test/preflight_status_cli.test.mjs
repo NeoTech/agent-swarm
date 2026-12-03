@@ -37,7 +37,7 @@ async function home(agent) {
     join(folder, "config.toml"),
     `worker_url = "${url}"\nchannel = "${CHANNEL}"\nagent_id = "${agent}"\n\n` +
       "[preflight]\nmin_disk_gb = 0\nmax_load = 1e9\nmin_memory_mb = 0\nmax_swap_percent = 100\n\n" +
-      `[preflight.usage.claude]\ncommand = ${JSON.stringify([process.execPath, script])}\nlimits = ["Current session"]\n`,
+      `[preflight.usage.claude]\ncommand = ${JSON.stringify([process.execPath, script])}\nlimits = ["Current session"]\nrequired = ["Current session"]\n`,
   );
   await writeFile(join(folder, "credentials"), `token = "dev:${agent}"\n`);
   await chmod(join(folder, "credentials"), 0o600);

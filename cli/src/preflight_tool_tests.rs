@@ -48,7 +48,8 @@ fn each_profile_field_is_overridable_and_codex_and_grok_are_skipped() {
     assert_eq!(builtin(Tool::Claude).skip, None);
     assert_eq!(builtin(Tool::Agy).command, ["agy", "usage"]);
     let table: UsageTable = toml::from_str(
-        "[claude]\ncommand = [\"/opt/claude\", \"-p\", \"/usage\"]\ntimeout = 5\nreview_percent = 70\nwait_percent = 90\nretry = 120\nlimits = [\"Current session\"]\n\n\
+        "[claude]\ncommand = [\"/opt/claude\", \"-p\", \"/usage\"]\ntimeout = 5\nreview_percent = 70\nwait_percent = 90\nretry = 120\nlimits = [\"Current session\"]\nrequired = [\"Current session\"]\n\n\
+         [agy]\ndefault_pool = \"\"\n\n\
          [grok]\nskip = \"\"\ncommand = [\"grok-usage\"]\nformat = \"remaining-tabs\"\nlimits = [\"Weekly\"]\npools = { Grok = [\"grok\"] }\n",
     )
     .unwrap();
@@ -65,6 +66,17 @@ fn each_profile_field_is_overridable_and_codex_and_grok_are_skipped() {
         ("/opt/claude", 5, 70.0, 90.0, 120, 1)
     );
     assert_eq!(claude.markers, ["CLAUDECODE"]);
+    assert_eq!(claude.required, ["Current session"]);
+    assert_eq!(
+        builtin(Tool::Claude).required,
+        ["Current week (all models)"]
+    );
+    // An empty default pool: each agy pool counts without --model.
+    assert_eq!(
+        builtin(Tool::Agy).default_pool.as_deref(),
+        Some("Gemini Models")
+    );
+    assert_eq!(table.profile(Tool::Agy).default_pool, None);
     let grok = table.profile(Tool::Grok);
     assert_eq!((grok.skip, grok.format), (None, Format::RemainingTabs));
     assert!(toml::from_str::<UsageTable>("[claude]\ncomand = []\n").is_err());
@@ -110,7 +122,7 @@ fn a_capital_resets_and_a_fraction_are_read_as_given() {
     let now: jiff::Timestamp = "2026-12-03T20:00:00Z".parse().unwrap();
     let limits = ["Current session".to_string()];
     let text = "Current session: 94.6% used \u{b7} Resets 9pm (UTC)\n";
-    let readings = parse_used_lines(text, &limits, now).unwrap();
+    let readings = parse_used_lines(text, &limits, &[], now).unwrap();
     assert_eq!(
         readings[0].reset,
         Some("2026-12-03T21:00:00Z".parse().unwrap())
