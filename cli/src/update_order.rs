@@ -180,6 +180,31 @@ fn temp_path(state: &Path) -> PathBuf {
     side_path(state, ".tmp")
 }
 
+/// Take the advisory lock `<state file name>.lock` of one agent. A second
+/// run at the same time is refused, so two runs cannot both install. The
+/// operating system frees the lock when the process stops.
+fn take_lock(state: &Path) -> Result<std::fs::File, CoorError> {
+    let path = side_path(state, ".lock");
+    let file = std::fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(|err| CoorError::Io(format!("cannot open {}: {err}", path.display())))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => Err(CoorError::Config(format!(
+            "a different coor update-order run of this agent holds {}; try again when it stops",
+            path.display()
+        ))),
+        // No lock means no protection. Refuse, do not continue without it.
+        Err(std::fs::TryLockError::Error(err)) => Err(CoorError::Io(format!(
+            "cannot lock {}: {err}",
+            path.display()
+        ))),
+    }
+}
+
 /// Write the seq to a new file, then rename it over the old one, so a crash leaves no partial file.
 /// The temporary file has the agent id in its name, so agents that share a home do not share it.
 fn write_handled(path: &Path, seq: u64) -> Result<(), CoorError> {
@@ -253,6 +278,8 @@ pub fn run(
         .find(|m| m["seq"].as_u64() == Some(seq))
         .ok_or_else(|| CoorError::Usage(format!("message {seq} is not in the channel log")))?;
     let state = state_path(&settings.home, &settings.channel, &agent);
+    // Held to the end of `run`: the state read, the install and the state write.
+    let _lock = take_lock(&state)?;
     let verdict = check_order(
         &message,
         &agent,

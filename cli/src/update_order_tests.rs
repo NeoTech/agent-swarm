@@ -163,6 +163,27 @@ fn the_seq_argument_is_checked() {
 }
 
 #[test]
+fn a_second_run_of_one_agent_is_refused_while_the_first_holds_the_lock() {
+    let dir = std::env::temp_dir().join(format!("coor-274-lock-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let channel = Channel::parse("NeoTech/agent-swarm").unwrap();
+    let one = state_path(&dir, &channel, "worker-one");
+    let two = state_path(&dir, &channel, "worker-two");
+    let held = take_lock(&one).unwrap();
+    assert!(
+        matches!(take_lock(&one), Err(CoorError::Config(_))),
+        "a second run must not install too"
+    );
+    let other = take_lock(&two);
+    assert!(other.is_ok(), "a different agent has its own lock");
+    drop(held);
+    assert!(take_lock(&one).is_ok(), "the lock is free after the run");
+    drop(other);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn two_agents_in_one_home_use_their_own_temporary_file() {
     let dir = std::env::temp_dir().join(format!("coor-274-state-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
