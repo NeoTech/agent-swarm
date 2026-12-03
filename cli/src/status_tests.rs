@@ -96,6 +96,30 @@ fn a_text_is_one_line_cut_at_200_characters_and_never_a_token() {
     assert_eq!(one_line("text", &"x".repeat(200)).unwrap(), "x".repeat(200));
 }
 
+#[test]
+fn a_preflight_wait_sets_waiting_and_a_ready_clears_only_waiting() {
+    assert_eq!(
+        preflight_action(Some("disk 2.1 GB free, need 5 GB")),
+        Action::Set(
+            json!({ "state": "waiting", "text": "preflight WAIT: disk 2.1 GB free, need 5 GB" })
+        )
+    );
+    assert_eq!(
+        preflight_action(None),
+        Action::Clear(Some("waiting".into()))
+    );
+    // A long reason is cut as for `--text`; a reason that the status cannot hold still sets `waiting`.
+    let Action::Set(long) = preflight_action(Some(&"é".repeat(300))) else {
+        panic!("a WAIT sets the status");
+    };
+    assert_eq!(long["text"].as_str().unwrap().encode_utf16().count(), 200);
+    let token = format!("coor1.0123456789abcdef.{}", "a".repeat(43));
+    assert_eq!(
+        preflight_action(Some(&token)),
+        Action::Set(json!({ "state": "waiting", "text": "preflight WAIT" }))
+    );
+}
+
 fn envelope(value: &Value) -> Envelope {
     parse_envelope(value, &Channel::parse("NeoTech/Camcraft").unwrap()).unwrap()
 }

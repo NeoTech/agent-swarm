@@ -254,6 +254,26 @@ pub fn report(client: &Client, signal: &Signal) -> Option<String> {
         .map(|err| format!("could not {what}: {err}"))
 }
 
+/// The status action of a preflight result (#265): a WAIT sets `waiting` with `preflight WAIT: <reason>`, a READY clears
+/// `waiting` only. A READY never clears `stopped`, `limited` or `session`: those states have other owners.
+pub fn preflight_action(wait_reason: Option<&str>) -> Action {
+    match wait_reason {
+        Some(reason) => {
+            let text = one_line("text", &format!("preflight WAIT: {reason}"))
+                .unwrap_or_else(|_| "preflight WAIT".into());
+            Action::Set(json!({ "state": "waiting", "text": text }))
+        }
+        None => Action::Clear(Some("waiting".into())),
+    }
+}
+
+/// Send the status of a preflight result. A failure is one diagnostic line, never an error: the result stands.
+pub fn report_preflight(client: &Client, wait_reason: Option<&str>) -> Option<String> {
+    apply(client, &preflight_action(wait_reason))
+        .err()
+        .map(|err| format!("could not report the preflight status: {err}"))
+}
+
 #[cfg(test)]
 #[path = "status_tests.rs"]
 mod tests;

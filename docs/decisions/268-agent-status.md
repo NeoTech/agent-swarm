@@ -10,9 +10,12 @@ Chosen: the table `agent_status` in the channel Durable Object, one row for
 each agent. The holder is the agent of the token; the body has no agent
 field. The console snapshot adds `status` to each agent.
 
-Why: the issue asks for one field. The preflight result of #265 uses the
-same field. A key from the token stops one agent from setting the status of a
-different agent.
+Why: the issue asks for one field. A key from the token stops one agent from
+setting the status of a different agent.
+
+Correction: an earlier text here said that the preflight result of #265 uses
+the same field. That was not true: #265 (PR #269) stores its own `preflight`
+result in the broker. Section 268.9 connects the two.
 
 Dropped: a status message in the channel log. Each loop change would add
 log traffic and wake each monitor. The consoles poll the snapshot each
@@ -90,3 +93,38 @@ console (`worker/src/web_console_status.ts`) and the TUI
 rule of #238. The new code is in new files. The existing console files
 get only a few lines, so the merges with the other open console PRs stay
 small.
+
+## 268.9 A preflight WAIT sets `waiting`
+
+Chosen: the CLI sets the status from the preflight result. A `WAIT` sets
+`waiting` with the text `preflight WAIT: <reason>`, as in the example of
+`docs/console.md` (`coor status set waiting --text "preflight WAIT:
+<reason>"`). A `READY` clears the state only when it is `waiting`
+(`DELETE .../status?only=waiting`). `cli/src/status.rs` has the helpers
+`preflight_action` and `report_preflight`. A failed status report is one
+diagnostic line; it does not change the preflight result or its exit code.
+
+Why: the issue asks for one Status column. A loop that waits shows
+`waiting` in that column, as a HOLD shows `stopped`. A `READY` must not
+remove `stopped`, `limited` or `session`: other parts of the loop own those
+states.
+
+Not yet connected: `coor preflight` is in PR #269 and is not on `main` when
+this PR is written. When both are on `main`, `preflight::run` calls
+`status::report_preflight` after the broker answer, with the reason of a
+`WAIT` or `None` for a `READY`, and only when the report to the broker is on
+(not `--no-report`). The PR that merges last adds that call.
+
+Kept: the preflight line of #265 under Last seen. It does not duplicate the
+Status column. It shows the level of a `READY` (`full` or `review-only`),
+the age of the check and the retry time. The Status column shows only that
+the agent waits, and why. Only the reason of a `WAIT` shows in both places.
+
+Dropped: a broker-side write of the `agent_status` row by the `/preflight`
+route. It would connect two stores in the Durable Object, and a `READY`
+would need the same `only` rule on the broker. The CLI uses the existing
+route and its edge checks.
+
+Dropped: `ready` as the state after a `READY`. The loop sets `session` when
+it starts the model session. A `ready` state would stay after that until the
+loop changes it.
