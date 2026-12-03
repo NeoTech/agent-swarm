@@ -1078,7 +1078,9 @@ permission on the channel repository. A repository of a personal account has
 no `maintain` role. Thus the channel also keeps a console allow-list of
 GitHub logins (#121). A login on the list can get a console session with
 `push` permission. GitHub must still report `push` at each console issue,
-each refresh and each permission check. The list never admits `pull`
+each refresh and each permission check. If GitHub does not answer the
+permission check of a session that only the list admits, the broker revokes
+the session at once. The list never admits `pull`
 permission or an account with no access. `admin` and `maintain` do not need
 the list.
 
@@ -1105,7 +1107,10 @@ the list.
 - `"allow":false` makes each console session of the login check its GitHub
   permission at its next request. If the permission is `push`, or GitHub
   does not answer this check, the broker revokes the session before it
-  answers the request.
+  answers the request. This is also true for an `admin` or `maintain`
+  session when GitHub does not answer. Other requests of the same session
+  that come while the check runs wait for it and get the same result. An
+  exception in this check also revokes the session.
 - The broker refuses a console session for any read error of the list.
 
 ## 18. Removed integration routes

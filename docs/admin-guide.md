@@ -500,11 +500,14 @@ explicit grant with `icacls "<file>" /remove:g "<account>"`.
 
 Enable GitHub sign-in for the channel. The operator runs `coor login --console`
 and `coor console`. Release binaries and default source builds include the
-console. A session has no fixed expiry. It ends on revoke, on a loss of
-`admin` or `maintain` permission (checked about every 15 minutes), or after
-30 days with no request. Only repository admins and maintainers can get one,
-and the write collaborators that the broker admin puts on the console
-allow-list of the channel.
+console. Only repository admins and maintainers can get a session, and the
+write collaborators that the broker admin puts on the console allow-list of
+the channel. A session has no fixed expiry. It ends on revoke, on a loss of
+`admin` or `maintain` permission (or of `push` or the list entry for a
+session that only the allow-list admits), or after 30 days with no request.
+The broker checks the permission about every 15 minutes. If GitHub does not
+answer that check, a session that only the allow-list admits ends at once;
+an `admin` or `maintain` session ends after 24 hours with no good check.
 List sessions with `coor token list --console`. End one with
 `coor token revoke <token_id>`, or each session of one GitHub login with
 `coor token revoke --console-login <login>`. See the

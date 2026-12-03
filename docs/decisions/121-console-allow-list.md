@@ -28,11 +28,26 @@ console there.
   need the same id. A new `allow` after `deny` clears it.
 - **Removal.** `deny` sets the last check time of each session of the
   login to 0. The next request of the session checks GitHub at once. Thus
-  an admin keeps the session and a writer loses it before that request is
-  answered. The issue asked for "at the next refresh"; this is earlier.
-  If GitHub does not answer this forced check, the session ends: a normal
-  check keeps a session through an outage for up to 24 hours, but a
-  removal must not wait that long.
+  a writer loses the session before that request is answered. An admin or
+  maintain session of the login stays only if GitHub answers and reports
+  `admin` or `maintain`. The issue asked for "at the next refresh"; this
+  is earlier. If GitHub does not answer this forced check, the session
+  ends, also an admin or maintain session (fail closed): a normal check
+  keeps such a session through an outage for up to 24 hours, but a removal
+  must not wait that long. The check time stays 0 until a good answer, and
+  an exception in the forced check ends the session.
+- **Parallel requests.** A request of a session that comes while a check of
+  that session runs waits for that check (one promise for each session in
+  the channel object). Thus no request of the session is admitted before
+  the check ends.
+- **No grace for list sessions.** A table `console_list_sessions` marks
+  each session whose last good check (or issue) reported `push`. If GitHub
+  gives no answer to the 15-minute check of such a session (an error, a
+  timeout or a rate limit), the session ends at once. A person can use up
+  the rate limit of their own GitHub account, so a 24-hour grace would let
+  a writer that lost access keep the session. `admin` and `maintain`
+  sessions keep the 24-hour rule of #154. A check that reports `admin` or
+  `maintain` removes the mark; one that reports `push` sets it.
 - **Who changes the list.** The broker admin secret or an `admin` token.
   A `channel-admin` can list it but gets HTTP 403 for a change: a
   channel-admin cannot issue the `console` role, so it must not grant it
@@ -54,5 +69,9 @@ console there.
 - **Revoke sessions at once on `deny`.** The broker does not know the
   GitHub permission at that time. A revoke would also end the session of an
   admin. The immediate recheck gives the same result for a writer.
+- **The 24-hour grace for list sessions.** It lets a writer that lost
+  access keep the session for up to 24 hours when GitHub does not answer.
+- **A new column in `console_session_state`.** A new table changes no old
+  row and needs no migration.
 - **A `reason` field.** The issue did not ask for it. The audit entry has
   the actor and the time.

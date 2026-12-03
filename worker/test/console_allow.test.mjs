@@ -200,12 +200,117 @@ test("a removed login loses the session also when GitHub does not answer the for
   const ended = await request(part, session, T0 + 2 * MINUTE);
   assert.equal(ended.ok, false);
   assert.equal(ended.refusal.message, "session ended: the login left the console allow-list and GitHub did not answer");
-  // An outage still keeps a session that no removal touched.
-  const other = setup();
-  other.change("ExampleUser", true);
-  const kept = await issue(other, "push");
-  other.github.answer = part.github.answer;
-  assert.equal((await request(other, kept, T0 + CONSOLE_CHECK_MS)).ok, true);
+});
+
+const UNAVAILABLE = { ok: false, refusal: { status: 502, code: "github_unavailable", message: "x" } };
+const RATE_LIMITED = {
+  ok: false,
+  refusal: { status: 503, code: "github_unavailable", message: "GitHub rate limit; try again later" },
+};
+
+test("a session that only the list admits ends when GitHub does not answer the 15-minute check", async () => {
+  for (const answer of [UNAVAILABLE, RATE_LIMITED]) {
+    const part = setup();
+    part.change("ExampleUser", true);
+    const session = await issue(part, "push");
+    part.github.answer = answer;
+    const ended = await request(part, session, T0 + CONSOLE_CHECK_MS);
+    assert.equal(part.github.calls, 1);
+    assert.equal(ended.ok, false, answer.refusal.message);
+    assert.equal(
+      ended.refusal.message,
+      "session ended: the console allow-list admits the login and GitHub did not answer the write check",
+    );
+    const [entry] = part.audit.entries({ op: "token_revoke" }, T0 + CONSOLE_CHECK_MS);
+    assert.equal(entry.who, CHECK_ACTOR);
+  }
+});
+
+test("an admin or maintain session keeps the 24-hour rule when GitHub does not answer", async () => {
+  for (const permission of ["admin", "maintain"]) {
+    for (const answer of [UNAVAILABLE, RATE_LIMITED]) {
+      const part = setup();
+      // Also on the list: GitHub reports admin or maintain, so the list does not admit the session.
+      part.change("ExampleUser", true);
+      const session = await issue(part, permission);
+      part.github.answer = answer;
+      assert.equal((await request(part, session, T0 + CONSOLE_CHECK_MS)).ok, true, `${permission} is kept`);
+      assert.equal(part.github.calls, 1);
+    }
+  }
+});
+
+test("a session whose check reports push becomes list-only; one that reports admin again does not", async () => {
+  const part = setup();
+  part.change("ExampleUser", true);
+  const session = await issue(part, "admin");
+  // GitHub now reports push: the list keeps the session, and from now on it fails closed.
+  assert.equal((await request(part, session, T0 + CONSOLE_CHECK_MS)).ok, true);
+  part.github.answer = UNAVAILABLE;
+  assert.equal((await request(part, session, T0 + 2 * CONSOLE_CHECK_MS)).ok, false);
+
+  const back = setup();
+  back.change("ExampleUser", true);
+  const promoted = await issue(back, "push");
+  back.github.answer = { ok: true, value: { id: 123, login: "ExampleUser", permission: "maintain" } };
+  assert.equal((await request(back, promoted, T0 + CONSOLE_CHECK_MS)).ok, true);
+  back.github.answer = UNAVAILABLE;
+  assert.equal((await request(back, promoted, T0 + 2 * CONSOLE_CHECK_MS)).ok, true, "maintain keeps the 24-hour rule");
+});
+
+test("a parallel request waits for the forced check after deny and is refused", async () => {
+  const part = setup();
+  part.change("ExampleUser", true);
+  const session = await issue(part, "push");
+  part.change("ExampleUser", false, ADMIN, T0 + MINUTE);
+  let answer;
+  const slow = new Promise((resolve) => (answer = resolve));
+  const sessions = new ConsoleSessions(part.store, part.tokens, part.audit, () => {
+    part.github.calls++;
+    return slow;
+  });
+  const gate = new Gate(part.tokens, part.audit, undefined, sessions);
+  const now = T0 + 2 * MINUTE;
+  const run = async () => {
+    await sessions.recheck(JSON.parse(session.header), now);
+    return gate.admit(session.header, "console", now);
+  };
+  const first = run();
+  const second = run();
+  // Let both requests reach their wait; neither is admitted before GitHub answers.
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  answer(UNAVAILABLE);
+  const results = await Promise.all([first, second]);
+  assert.equal(part.github.calls, 1, "one check for both requests");
+  for (const result of results) assert.equal(result.ok, false);
+});
+
+test("an exception in a forced check or in the check of a list-only session ends the session", async () => {
+  for (const [permission, deny] of [
+    ["admin", true],
+    ["push", false],
+  ]) {
+    const part = setup();
+    part.change("ExampleUser", true);
+    const session = await issue(part, permission);
+    if (deny) part.change("ExampleUser", false, ADMIN, T0 + MINUTE);
+    const sessions = new ConsoleSessions(part.store, part.tokens, part.audit, async () => {
+      throw new Error("boom");
+    });
+    const now = T0 + CONSOLE_CHECK_MS;
+    await sessions.recheck(JSON.parse(session.header), now);
+    const result = part.gate.admit(session.header, "console", now);
+    assert.equal(result.ok, false, `${permission} deny=${deny}`);
+    assert.equal(result.refusal.message, "session ended: the console permission check failed");
+  }
+  // An admin session with no forced check keeps the old rule: an exception only logs.
+  const part = setup();
+  const session = await issue(part, "admin");
+  const sessions = new ConsoleSessions(part.store, part.tokens, part.audit, async () => {
+    throw new Error("boom");
+  });
+  await sessions.recheck(JSON.parse(session.header), T0 + CONSOLE_CHECK_MS);
+  assert.equal(part.gate.admit(session.header, "console", T0 + CONSOLE_CHECK_MS).ok, true);
 });
 
 test("the first sign-in binds the account id, so a new owner of the login is refused", async () => {

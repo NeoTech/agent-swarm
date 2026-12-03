@@ -27,6 +27,17 @@ test("the allow-list admits a write collaborator only while the login is on it a
   assert.equal(answer.status, 201, "an allow-listed writer gets a console session");
   const session = await answer.json();
   assert.equal((await call("console?after=0", session.token)).status, 200);
+  // A console session cannot change the list, also not for its own login.
+  for (const change of [
+    { login: "OtherUser", allow: true },
+    { login: "ExampleUser", allow: false },
+  ])
+    assert.equal((await call("login/console", session.token, change)).status, 403, JSON.stringify(change));
+  assert.deepEqual(
+    (await (await call("login/console", secret)).json()).logins.map((row) => row.login),
+    ["ExampleUser"],
+    "the console session changed nothing",
+  );
   const refreshed = await login({}, session.token);
   assert.equal(refreshed.status, 201, "a refresh checks the list again and admits");
   const current = await refreshed.json();

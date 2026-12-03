@@ -23,7 +23,11 @@ these occurs:
   or `push` permission for a login on the allow-list.
   The broker checks this again in the background about every 15 minutes
   while the session makes requests. The check that finds the loss revokes
-  the session before it answers the request.
+  the session before it answers the request. Other requests of the same
+  session that come while the check runs wait for it, and get the same
+  result.
+- A session that only the allow-list admits (GitHub reports `push`) gets
+  no answer from GitHub at its check: an outage, a timeout or a rate limit.
 - An admin removes the login from the allow-list and GitHub reports only
   `push`, or does not answer. The next request of the session checks GitHub
   at once.
@@ -40,9 +44,10 @@ again. A session issued before this change keeps its
 The broker keeps the GitHub OAuth token of a session only in a sealed form.
 The key comes from the console token, which the broker does not store. The
 broker can open the seal only while the console sends a request. If GitHub
-does not answer a check (an outage or a rate limit), the session stays, and
-the next check is 15 minutes later. A session with no successful check for
-24 hours ends. A broker with no GitHub OAuth app configuration ends each
+does not answer a check (an outage or a rate limit), an `admin` or
+`maintain` session stays, and the next check is 15 minutes later. Such a
+session with no successful check for 24 hours ends. A session that only the
+allow-list admits ends at once (#121). A broker with no GitHub OAuth app configuration ends each
 session at its next check. The decision is in [decision 154](decisions/154-console-sessions.md).
 
 The CLI keeps console tokens in `[console_tokens]` in the private
@@ -293,7 +298,9 @@ coor admin console deny ExampleUser --channel example/repo
 - The list only extends the role rule. GitHub must still report `push`
   permission for the login at each console sign-in, each refresh and each
   permission check. A login on the list with `pull` or no access is
-  refused.
+  refused. If GitHub does not answer the permission check of such a
+  session, the session ends at once (it does not get the 24-hour grace of
+  `admin` and `maintain`).
 - `admin` and `maintain` keep console access without the list.
 - Only the broker admin secret or an `admin` token can change the list. A
   `channel-admin` token can list it.
@@ -303,7 +310,10 @@ coor admin console deny ExampleUser --channel example/repo
 - `deny` makes each session of the login check GitHub at its next request.
   The check ends a session that has only `push`, with the reason
   `GitHub permission is push and the login is not on the console allow-list`.
-  If GitHub does not answer that check, the session also ends.
+  If GitHub does not answer that check, the session also ends. This is
+  true also for an `admin` or `maintain` session of the login: it stays
+  only when GitHub answers. Other requests of the session wait for the
+  check.
 - Each change writes a `console_allow` or `console_deny` audit entry
   (`coor admin audit --op console_allow`).
 

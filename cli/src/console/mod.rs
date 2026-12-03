@@ -127,7 +127,7 @@ fn io_error(_: std::io::Error) -> CoorError {
 
 pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), CoorError> {
     let Some(flags) = inbox::options(args, "console")? else {
-        println!("Usage: coor console [settings]\nSign in first: coor login --console\nOne channel per session. The session has no fixed expiry: it ends when an admin\nrevokes it, when GitHub no longer reports admin or maintain permission, or after\n30 days with no request.\n");
+        println!("Usage: coor console [settings]\nSign in first: coor login --console\nOne channel per session. The session has no fixed expiry: it ends when an admin\nrevokes it, when GitHub no longer reports admin or maintain permission (or push\nfor a login on the console allow-list of the channel), or after 30 days with no\nrequest. A session that only the allow-list admits also ends when GitHub does\nnot answer its permission check.\n");
         return Ok(());
     };
     let settings = settings::load(&flags, env)?;
