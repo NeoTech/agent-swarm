@@ -54,13 +54,13 @@ test("gone agents are hidden by default with a count, and the Gone chip shows th
   assert.ok(!recipients(ui).includes("gone-one"));
   assert.ok(!recipients(ui).includes("legacy-closed"));
   assert.ok(recipients(ui).includes("gone-holder"));
-  assert.deepEqual(owners(ui), ["All owners", "Active"]);
+  assert.deepEqual(owners(ui), ["All owners", "Active", "No owner"]);
 
   ui.el("gone").onclick();
   assert.equal(ui.el("gone").getAttribute("aria-pressed"), "true");
   assert.deepEqual(names(ui), ["gh-7", "gone-holder", "gone-one", "idle-one", "legacy-closed", "live-one", "unknown"]);
   assert.ok(recipients(ui).includes("gone-one"));
-  assert.deepEqual(owners(ui), ["All owners", "Active", "Stale"]);
+  assert.deepEqual(owners(ui), ["All owners", "Active", "Stale", "No owner"]);
   assert.equal(JSON.parse(ui.storage.get("coor.console.view")).gone, true);
 
   ui.el("clear-filters").onclick();

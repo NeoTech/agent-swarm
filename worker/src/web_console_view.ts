@@ -210,7 +210,7 @@ function render() {
   const shown = agent => role === 'all' ? el('services').checked || !services.includes(agent.role) : agent.role === role;
   const named = agent => (agent.agent_id + '\n' + display(agent.agent_id)).toLowerCase().includes(agentQuery);
   const fleet = agents.filter(listed);
-  const filtered = fleet.filter(agent => (!selectedOwner || agent.owner === selectedOwner) && shown(agent) && doingShown(agent) && (!outdated || versionState(agent.client_version).old) && named(agent) && matches([agent, display(agent.agent_id), held(agent)], query));
+  const filtered = fleet.filter(agent => ownerShown(agent) && shown(agent) && doingShown(agent) && (!outdated || versionState(agent.client_version).old) && named(agent) && matches([agent, display(agent.agent_id), held(agent)], query));
   const seenValue = agent => Date.parse(agent.last_seen) || 0;
   const sortValue = agent => sort === 'last_seen' ? seenValue(agent) : sort === 'role' ? agent.role : display(agent.agent_id);
   // Issue #199: the Live leases order puts agents with live leases first, then the others by last seen.
