@@ -51,6 +51,7 @@ pub(super) struct Model {
     pub template: usize,
     pub nonce: Option<String>,
     pub audit: super::audit::Audit,
+    pub doing: super::doing::Doing,
 }
 impl Model {
     pub fn new(channel: &str) -> Self {
@@ -81,6 +82,7 @@ impl Model {
             template: 0,
             nonce: None,
             audit: super::audit::Audit::default(),
+            doing: super::doing::Doing::default(),
         }
     }
     pub fn agents(&self) -> Vec<&Value> {
@@ -97,6 +99,7 @@ impl Model {
                 } else {
                     agent["role"] == ROLES[self.role]
                 }) && self.matches(agent)
+                    && self.doing_shown(agent)
             })
             .collect()
     }
@@ -105,23 +108,6 @@ impl Model {
             .get(self.selected)
             .and_then(|a| a["agent_id"].as_str())
             .unwrap_or("")
-    }
-    pub fn display(&self, agent: &str) -> String {
-        let aliases = self.data["aliases"].as_array();
-        let lookup = |id: &str| {
-            aliases
-                .and_then(|rows| rows.iter().find(|row| row["agent_id"] == id))
-                .and_then(|row| row["name"].as_str())
-        };
-        if let Some(name) = lookup(agent) {
-            return name.to_owned();
-        }
-        if let Some((base, suffix)) = agent.split_once('.') {
-            if let Some(name) = lookup(base) {
-                return format!("{name} ({suffix})");
-            }
-        }
-        agent.to_owned()
     }
     pub fn snapshot(&mut self, data: Value) -> Result<(), CoorError> {
         let invalid = || CoorError::Protocol("invalid console snapshot".into());
@@ -227,7 +213,7 @@ impl Model {
         }
     }
     pub fn key(&mut self, key: KeyCode) -> Result<Option<SendOptions>, CoorError> {
-        if self.mode == Mode::Browse && self.audit_key(key) {
+        if self.mode == Mode::Browse && (self.audit_key(key) || self.doing_key(key)) {
             return Ok(None);
         }
         match self.mode {
@@ -331,6 +317,7 @@ impl Model {
                     self.filter_agent = false;
                     self.role = 0;
                     self.kind = 0;
+                    self.doing.filter = 0;
                     self.scroll = 0;
                 }
                 KeyCode::Char('s') => {

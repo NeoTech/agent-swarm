@@ -53,6 +53,9 @@ function agedLease(lease) {
   const node = liveLeaseLink(lease);
   if (age.tone) node.className += ' ' + age.tone;
   // Issue #199: the kind (work, review, fixup) is on the lease line.
+  // Issue #264: a churning key has a badge beside its label chips.
+  const badge = churnBadge(lease.key), chips = Array.from(node.children).find(child => child.className === 'lease-chips');
+  if (badge && chips) chips.replaceChildren(badge, ...Array.from(chips.children));
   const kind = text('span', typeof lease.kind === 'string' ? lease.kind : ''); kind.className = 'lease-kind';
   node.append(kind);
   const ageNode = text('span', (age.tone ? '⏳ ' : '') + age.text); ageNode.className = 'lease-age';
@@ -134,7 +137,7 @@ function sectionChanged(section, key) {
 }
 function leaseShown(lease) {
   const target = leaseTarget(lease);
-  return [lease.key, lease.pr, lease.kind, holder(lease), leaseAge(lease.taken_ms, brokerTime, lease.kind), target && githubCached(target)?.data];
+  return [lease.key, lease.pr, lease.kind, holder(lease), leaseAge(lease.taken_ms, brokerTime, lease.kind), target && githubCached(target)?.data, churnOf(lease.key)];
 }
 // Issue #149: a redraw that the user did not start keeps the first visible row at the same screen position.
 function scrollAnchor() {
@@ -178,7 +181,7 @@ const dashboard = typeof location !== 'undefined' && /(?:^|[?&])dashboard=1(?:&|
 if (dashboard) document.documentElement.setAttribute('data-dashboard', '1');
 function saveView() {
   if (dashboard) return;
-  const view = {search: el('search').value, agent: el('agent-filter').value, role, services: el('services').checked, outdated, retired, gone, sort, direction: direction === 1 ? 'asc' : 'desc'};
+  const view = {search: el('search').value, agent: el('agent-filter').value, role, doing, services: el('services').checked, outdated, retired, gone, sort, direction: direction === 1 ? 'asc' : 'desc'};
   try { localStorage.setItem('coor.console.view', JSON.stringify(view)); } catch { /* The current view still works. */ }
 }
 function loadView() {
@@ -189,6 +192,7 @@ function loadView() {
     if (typeof saved.search === 'string') el('search').value = saved.search;
     if (typeof saved.agent === 'string') el('agent-filter').value = saved.agent;
     if (roles.includes(saved.role)) role = saved.role;
+    if (['all', ...DOING_VALUES].includes(saved.doing)) doing = saved.doing;
     if (typeof saved.services === 'boolean') el('services').checked = saved.services;
     if (typeof saved.outdated === 'boolean') outdated = saved.outdated;
     if (typeof saved.retired === 'boolean') retired = saved.retired;
@@ -199,12 +203,14 @@ function loadView() {
 }
 function render() {
   if (typeof renderInbox === 'function') renderInbox();
+  renderChurn();
+  renderFilterSummary();
   void loadLeaseMetadata();
   const query = el('search').value.trim().toLowerCase(), agentQuery = el('agent-filter').value.trim().toLowerCase();
   const shown = agent => role === 'all' ? el('services').checked || !services.includes(agent.role) : agent.role === role;
   const named = agent => (agent.agent_id + '\n' + display(agent.agent_id)).toLowerCase().includes(agentQuery);
   const fleet = agents.filter(listed);
-  const filtered = fleet.filter(agent => (!selectedOwner || agent.owner === selectedOwner) && shown(agent) && (!outdated || versionState(agent.client_version).old) && named(agent) && matches([agent, display(agent.agent_id), held(agent)], query));
+  const filtered = fleet.filter(agent => (!selectedOwner || agent.owner === selectedOwner) && shown(agent) && doingShown(agent) && (!outdated || versionState(agent.client_version).old) && named(agent) && matches([agent, display(agent.agent_id), held(agent)], query));
   const seenValue = agent => Date.parse(agent.last_seen) || 0;
   const sortValue = agent => sort === 'last_seen' ? seenValue(agent) : sort === 'role' ? agent.role : display(agent.agent_id);
   // Issue #199: the Live leases order puts agents with live leases first, then the others by last seen.
@@ -220,7 +226,7 @@ function render() {
   renderOwners();
   recipients();
   count('fleet-heading', 'Fleet', filtered.length, fleet.length);
-  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, shortTime(agent.last_seen), stateOf(agent), statusKey(agent), agent.streams, agent.client_version, held(agent).map(leaseShown)])];
+  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, shortTime(agent.last_seen), stateOf(agent), statusKey(agent), agent.streams, agent.client_version, held(agent).map(leaseShown), doingOf(agent)])];
   const drawFleet = sectionChanged('fleet', fleetKey);
   if (drawFleet) el('fleet').replaceChildren();
   for (const agent of drawFleet ? filtered : []) {
@@ -243,9 +249,9 @@ function render() {
     row.append(statusCell(agent));
     const cell = document.createElement('td');
     for (const lease of held(agent)) cell.append(agedLease(lease));
-    row.append(cell, versionCell(agent));
-    (fullDetails ? ['agent', 'owner', 'role', 'seen', 'status', 'leases', 'version'] : ['agent', 'role', 'seen', 'status', 'leases', 'version']).forEach((name, index) => { row.children[index].className = 'col-' + name; });
-    (fullDetails ? ['Agent', 'Owner', 'Role', 'Last seen', 'Status', 'Live leases', 'Version'] : ['Agent', 'Role', 'Last seen', 'Status', 'Live leases', 'Version']).forEach((label, index) => row.children[index].setAttribute('data-label', label));
+    row.append(doingCell(agent), cell, versionCell(agent));
+    (fullDetails ? ['agent', 'owner', 'role', 'seen', 'status', 'doing', 'leases', 'version'] : ['agent', 'role', 'seen', 'status', 'doing', 'leases', 'version']).forEach((name, index) => { row.children[index].className = 'col-' + name; });
+    (fullDetails ? ['Agent', 'Owner', 'Role', 'Last seen', 'Status', 'Doing', 'Live leases', 'Version'] : ['Agent', 'Role', 'Last seen', 'Status', 'Doing', 'Live leases', 'Version']).forEach((label, index) => row.children[index].setAttribute('data-label', label));
     row.tabIndex = 0;
     row.onkeydown = event => { if (event.target === row && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); row.onclick(); } };
     el('fleet').append(row);
@@ -285,6 +291,7 @@ function render() {
     if (message.kind === 'lease' && message.lease && typeof message.lease.key === 'string') {
       const verbs = {take: 'took', release: 'released', expire: 'expired', renew: 'renewed'};
       body.append(text('span', (verbs[message.lease.op] || String(message.lease.op)) + ' '), leaseLink(message.lease.key, typeof message.channel === 'string' ? message.channel : repository));
+      if (typeof message.lease.reason === 'string') body.append(text('span', ' - ' + message.lease.reason));
     } else body.append(messageBody(String(message.body ?? '')));
     if (typeof message.from !== 'string' || message.from === 'all' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(message.from)) {
       summary.append(text('p', 'Warning: the stored sender is not a valid agent id.'));
@@ -309,6 +316,7 @@ function render() {
   const goneCount = agents.filter(goneHidden).length;
   el('gone').textContent = goneCount ? 'Gone (' + goneCount + ')' : 'Gone';
   for (const value of roles) el('role-' + value).setAttribute('aria-pressed', String(role === value));
+  renderDoingChips();
 }
 const update = () => { saveView(); render(); };
 el('mobile-sort').onchange = () => {
@@ -326,7 +334,7 @@ el('gone').onclick = () => { gone = !gone; update(); };
 el('search').oninput = update; el('agent-filter').oninput = update; el('services').onchange = update;
 el('clear-search').onclick = () => { el('search').value = ''; update(); el('search').focus(); };
 el('clear-agent').onclick = () => { el('agent-filter').value = ''; update(); el('agent-filter').focus(); };
-el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; outdated = false; retired = false; gone = false; selectedOwner = ''; el('services').checked = false; update(); };
+el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; doing = 'all'; outdated = false; retired = false; gone = false; selectedOwner = ''; el('services').checked = false; update(); };
 function applyTheme(value) {
   const theme = ['light', 'dark'].includes(value) ? value : 'auto';
   el('theme').value = theme;
@@ -340,18 +348,14 @@ el('theme').onchange = () => {
 el('reset-view').onclick = event => {
   event.preventDefault();
   if (busy || pending) { el('status').textContent = 'Wait for the request or retry the pending message before reset.'; return; }
-  try { for (const key of ['coor.console.view', 'coor.console.channel', 'coor.console.sections', 'theme']) localStorage.removeItem(key); } catch { /* Reset the current view even without storage. */ }
-  resetSections(); applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
-  role = 'all'; outdated = false; retired = false; gone = false; latestRelease = null; sort = 'leases'; direction = -1; selectedOwner = '';
+  try { for (const key of ['coor.console.view', 'coor.console.channel', 'coor.console.sections', 'coor.console.filters', 'theme']) localStorage.removeItem(key); } catch { /* Reset the current view even without storage. */ }
+  resetSections(); setFilterDisclosure(); applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
+  role = 'all'; doing = 'all'; outdated = false; retired = false; gone = false; latestRelease = null; sort = 'leases'; direction = -1; selectedOwner = '';
   hideProfile();
-  base = ''; after = 0; repository = ''; agents = []; leases = []; aliases = []; messages = []; brokerTime = null;
+  base = ''; after = 0; repository = ''; agents = []; leases = []; queueEntries = []; churn = []; aliases = []; messages = []; brokerTime = null;
   el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; updatedAt = null; updateClock();
   el('status').textContent = 'Select a channel.'; render();
 };
-const phoneLayout = matchMedia('(max-width: 700px)');
-const setFilterDisclosure = () => { el('filter-disclosure').open = !phoneLayout.matches; };
-setFilterDisclosure();
-phoneLayout.addEventListener('change', setFilterDisclosure);
 loadView();
 render();
 setInterval(() => keepScroll(render), 60000);

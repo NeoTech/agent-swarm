@@ -53,7 +53,12 @@ fn summary(model: &Model, message: &Value) -> String {
         if verb.is_empty() {
             field(message, "body")
         } else {
-            format!("{verb} {}", field(event, "key"))
+            // Issue #264: a release shows the reason of its holder.
+            format!(
+                "{verb} {}{}",
+                field(event, "key"),
+                super::churn::reason(event)
+            )
         }
     } else {
         field(message, "body")
@@ -94,13 +99,14 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
     frame.render_widget(
         Paragraph::new(
             format!(
-                "{} | broker {} {}{}\nSearch: {} | role {} | agent {}",
+                "{} | broker {} {}{}\nSearch: {} | role {} | doing {} | agent {}",
                 model.channel,
                 field(broker, "version"),
                 field(broker, "commit"),
                 update,
                 model.search,
                 ROLES[model.role],
+                super::doing::FILTERS[model.doing.filter],
                 if model.filter_agent {
                     if model.agent_filter.is_empty() {
                         model.agent()
@@ -155,12 +161,14 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
                         ""
                     }
                 )),
+                super::doing::line(&model.doing_items(id)),
             ];
             lines.extend(status::lines(agent, now));
             for lease in held(model, id) {
-                lines.push(Line::styled(
-                    safe(&extras::lease_text(lease, now)),
-                    Style::default().fg(extras::lease_color(lease, now)),
+                lines.push(model.lease_line(
+                    extras::lease_text(lease, now),
+                    lease,
+                    extras::lease_color(lease, now),
                 ));
             }
             ListItem::new(lines)
@@ -174,6 +182,8 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
         (false, 0) => String::new(),
         (false, n) => format!(" | {n} gone, 14 days: g"),
     };
+    // Issue #264: the Churning box is above the fleet when a lease churns.
+    let fleet_area = super::churn::draw_box(frame, model, columns[0]);
     frame.render_stateful_widget(
         List::new(agents)
             .block(
@@ -181,7 +191,7 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
             )
             .highlight_style(Style::default().add_modifier(ratatui::style::Modifier::BOLD))
             .highlight_symbol("> "),
-        columns[0],
+        fleet_area,
         &mut selection,
     );
     if model.help {
@@ -246,13 +256,14 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
                 let mut lines: Vec<_> = leases
                     .iter()
                     .map(|lease| {
-                        Line::styled(
-                            safe(&format!(
+                        model.lease_line(
+                            format!(
                                 "{} | {}",
                                 extras::lease_text(lease, now),
                                 model.display(lease["holder"].as_str().unwrap_or(""))
-                            )),
-                            Style::default().fg(extras::lease_color(lease, now)),
+                            ),
+                            lease,
+                            extras::lease_color(lease, now),
                         )
                     })
                     .collect();

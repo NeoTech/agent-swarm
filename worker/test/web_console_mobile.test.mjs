@@ -58,5 +58,5 @@ test("phone fleet labels, tap time details and lease expansion survive refresh",
 test("phone fleet labels follow the owner column of the full login", async () => {
   const ui = await browser({ channels: ["example/repo"], snapshot, writable: true });
   const labels = ui.el("fleet").children[0].children.map((cell) => cell.getAttribute("data-label"));
-  assert.deepEqual(labels, ["Agent", "Owner", "Role", "Last seen", "Status", "Live leases", "Version"]);
+  assert.deepEqual(labels, ["Agent", "Owner", "Role", "Last seen", "Status", "Doing", "Live leases", "Version"]);
 });

@@ -28,8 +28,10 @@ by the clock of the broker. 'coor monitor' sends the heartbeats.
   release           release a lease that you hold. An admin (or a token with
                     the old role coordinator) can also release the lease of
                     a different agent; the coordinator lease does not give this
-  --reason <text>   why you release the lease of a different agent (necessary
-                    for the role coordinator); it goes into the channel log
+  --reason <text>   why you release the lease, at most 200 characters (for
+                    example 'needs a person: test evidence'); necessary for
+                    the role coordinator to release the lease of a different
+                    agent. It goes into the channel log and the console
   list              show the live leases of the channel
   --kind <kind>     work (default), research, review or fixup for an issue;
                     coordinator:main has only the kind coordinator

@@ -442,8 +442,22 @@ The reason is the one query value of the release:
 `DELETE .../leases/<key>?reason=<text>`. It is one line of 1 to 200
 characters, URL-encoded. A `coordinator` must give it: a forced release with
 no reason gets `400`, `bad_request`, and the lease stays. An `admin` can
-give it. A release by the holder ignores it. The release takes no other
-query parameter.
+give it. The holder can also give it for its own release (#264), for
+example `?reason=needs%20a%20person`. The `lease` message of a release with a
+reason has `reason` in the lease object, and its body ends with the
+reason in parentheses. A release without a reason has no `reason` field, as before.
+The release takes no other query parameter.
+
+**Churn** (#264). The broker records each released hold of a key: the
+holder, the take time, the release time and the reason. It keeps a record
+for 24 hours and at most 2000 records. A key churns when it has
+`churn_cycles` or more holds shorter than `churn_short_min` minutes, released
+in the last `churn_window_min` minutes, after its last hold of
+`churn_short_min` minutes or more. A live hold that is already that long
+also ends the churn. The defaults are 3, 120 and 5. An admin changes them
+with the queue `rules` operation (section 20). The console snapshot has the
+`churn` list (section 21). The churn state changes no lease and refuses no
+take. A restore does not copy the records.
 
 **No token in a stored text.** The broker refuses a lease key, a module, a
 branch, a reason or a channel name that holds a text of the token form (`400`), as it
@@ -1217,7 +1231,7 @@ Each command has `kind` (`review` or `merge`) and `op`:
 | `check`, `release` | `pr`, `head`, `base`, `lease_id`; review `release` only: optional `verdict` | worker |
 | `cancel` | `pr`, `head`, `base` (waiting or reserved entry only) | worker |
 | `list` | none | reader |
-| `rules` | optional `review_limit`, `host_limit`, `agent_limit`, `require_clean_review`; `reason` | admin |
+| `rules` | optional `review_limit`, `host_limit`, `agent_limit`, `require_clean_review`, `churn_cycles` (2 to 32), `churn_window_min` (10 to 1440), `churn_short_min` (1 to 240); `reason` | admin |
 | `hold` | `hold` (boolean), `reason` | holder of `coordinator:main`, coordinator or admin |
 | `priority` | `pr`, `head`, `base`, `priority`, `reason` | admin |
 | `main_result` | `base`, `head`, `run`, `result` (kind `merge`) | `ci-reporter` or admin |
@@ -1520,6 +1534,14 @@ the [console wire contract](console.md#wire-contract). Existing v1 readers
 ignore the optional `operator` and `inbox_after` fields. The broker sets the
 operator identity. A client cannot supply it. Inbox acknowledgment follows
 output and never advances beyond the delivered position.
+
+The console snapshot (`GET .../console`) has `churn`: a list of the
+churning lease keys (section 7, "Churn"), the newest last cycle first. Each
+item has `key`, `cycles` (the counted short holds), `agents` (the holders,
+in order of their first counted hold), `last_ms` (the release time of the
+last counted hold), `last_reason` (its reason, or null) and `reasons` (each
+distinct reason of the counted holds and its `count`, the most frequent
+first). A broker before #264 sends no `churn` field.
 
 ## 22. Agent display names
 

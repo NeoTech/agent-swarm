@@ -239,7 +239,8 @@ export class Channel implements DurableObject {
       const force = permits(caller.role, "force_release")
         ? { actor: caller.actor, reason: command.reason, needsReason: !permits(caller.role, "admin") }
         : null;
-      answer = this.desk.release(command.channel, caller.agent, command.key, now, force);
+      // Issue #264: the holder can say why it releases its own lease; an old client sends no reason.
+      answer = this.desk.release(command.channel, caller.agent, command.key, now, force, undefined, command.reason);
     } else if (path === "/lease/heartbeat") {
       answer = this.desk.heartbeat(command.channel, caller.agent, now);
       this.workflow.heartbeat(caller.agent, now);

@@ -20,6 +20,24 @@ fn retired(agent: &Value) -> bool {
 }
 
 impl Model {
+    /// The alias of an agent, or its id; a sub-agent id `base.suffix` shows `alias (suffix)`.
+    pub fn display(&self, agent: &str) -> String {
+        let aliases = self.data["aliases"].as_array();
+        let lookup = |id: &str| {
+            aliases
+                .and_then(|rows| rows.iter().find(|row| row["agent_id"] == id))
+                .and_then(|row| row["name"].as_str())
+        };
+        if let Some(name) = lookup(agent) {
+            return name.to_owned();
+        }
+        if let Some((base, suffix)) = agent.split_once('.') {
+            if let Some(name) = lookup(base) {
+                return format!("{name} ({suffix})");
+            }
+        }
+        agent.to_owned()
+    }
     fn holds_lease(&self, id: &str) -> bool {
         let now = self.data["broker_time"].as_i64().unwrap_or(0);
         self.data["leases"]

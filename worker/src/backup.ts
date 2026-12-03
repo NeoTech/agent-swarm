@@ -13,7 +13,7 @@ import { parseChannelName } from "./channel.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import { keyFamily, parseTakeBody } from "./lease_rules.js";
 import { MAX_LEASES, RETENTION_MS } from "./protocol.js";
-import { holdsToken } from "./token_rules.js";
+import { holdsToken, isReason } from "./token_rules.js";
 import { isAgentId, isSenderId, isWellFormed, parseSendBody } from "./validate.js";
 import { legacyReviews } from "./workflow_service.js";
 
@@ -195,6 +195,8 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
       if (lease["pr"] !== undefined) fields.push("pr");
       if (lease["branch"] !== undefined) fields.push("branch");
       if (lease["lane"] !== undefined) fields.push("lane");
+      // A release event can have a reason (issue #264).
+      if (lease["reason"] !== undefined) fields.push("reason");
       // Lease events from #82 also carry the take time and the hard limit.
       if (lease["taken_at"] !== undefined) fields.push("taken_at");
       if (lease["hard_limit"] !== undefined) fields.push("hard_limit");
@@ -218,6 +220,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
       if (!Array.isArray(modules) || !modules.every((path: unknown) => typeof path === "string" && !holdsToken(path)))
         return bad();
       if (lease["lane"] !== undefined && !/^[a-z][a-z0-9-]{0,31}$/.test(text(lease["lane"]))) return bad();
+      if (lease["reason"] !== undefined && (lease["op"] !== "release" || !isReason(lease["reason"]))) return bad();
     } else return bad();
     previous = seq;
     previousTime = time;

@@ -60,6 +60,8 @@ export interface LeaseInfo {
   /** Only on a lease that the dispatcher gave (docs/protocol.md, section 14). */
   lane?: string;
   expires_at: string;
+  /** Only on a release with a reason: the holder's own reason, or the reason of a forced release (issue #264). */
+  reason?: string;
   taken_at?: string;
   hard_limit?: string | null;
   overlap: string[];
