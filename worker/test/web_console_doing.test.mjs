@@ -132,7 +132,8 @@ test("the Doing column shows review, fixup, issue, merge and idle from broker st
     "https://github.com/example/repo/pull/56",
   ]);
   assert.match(descendants(doingCell(ui, "unknown"), "a")[0].title, /No GitHub data/);
-  assert.equal(row(ui, "rev").children[3].getAttribute("data-label"), "Doing");
+  // The Status column of #268 comes before Doing.
+  assert.equal(row(ui, "rev").children[4].getAttribute("data-label"), "Doing");
 });
 
 test("a rate limit of the GitHub reader shows issue?, not a guess", async () => {
