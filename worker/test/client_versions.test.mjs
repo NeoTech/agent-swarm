@@ -73,6 +73,21 @@ test("viewer fleet displays versions and filters outdated clients", async () => 
   assert.match(rows[2].children.at(-1).children[0].className, /version-red/);
   // Issue #199: a current, dev, unknown or newer version shows nothing.
   for (const index of [1, 3, 4, 5]) assert.deepEqual(rows[index].children.at(-1).children, []);
+  // Issue #275: the label drops the build metadata of the target.
+  const tagged = await browser({
+    channels: ["example/repo"],
+    snapshot: async () => ({
+      ok: true,
+      json: async () => ({
+        agents: [{ agent_id: "agent-0", role: "worker", client_version: "0.1.1" }],
+        leases: [],
+        messages: [],
+        last_seq: 0,
+        broker: { version: "0.1.2+abc1234" },
+      }),
+    }),
+  });
+  assert.equal(tagged.el("fleet").children[0].children.at(-1).textContent, "update: v0.1.1 → v0.1.2");
   assert.equal(rows[1].children.at(-1).textContent, "");
   ui.el("outdated").onclick();
   assert.equal(ui.el("fleet").children.length, 2);

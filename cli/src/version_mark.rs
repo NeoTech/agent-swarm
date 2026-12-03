@@ -108,8 +108,10 @@ pub fn mark(client: Option<&str>, target: Option<&str>) -> Mark {
     } else {
         Tone::Amber
     };
+    // Build metadata does not change the release (SemVer 2.0.0 item 10): the label drops it.
+    let release = target.split('+').next().unwrap_or(target);
     Mark {
-        label: format!("update: v{value} → v{target}"),
+        label: format!("update: v{value} → v{release}"),
         tone,
     }
 }
@@ -147,6 +149,13 @@ mod tests {
             Mark {
                 label: "update: v0.2.0 → v0.2.1".into(),
                 tone: Tone::Amber
+            }
+        );
+        assert_eq!(
+            m(Some("0.1.0"), Some("0.2.0+abc1234")),
+            Mark {
+                label: "update: v0.1.0 → v0.2.0".into(),
+                tone: Tone::Red
             }
         );
         assert_eq!(m(Some("0.1.9"), Some("0.2.0")).tone, Tone::Red);

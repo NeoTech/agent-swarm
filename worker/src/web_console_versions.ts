@@ -13,7 +13,8 @@ function versionState(value) {
     if (!order && prerelease(value) && !prerelease(latestRelease)) order = -1;
   }
   const old = order < 0 && !prerelease(latestRelease);
-  return {label: old ? 'update: v' + value + ' → v' + latestRelease : 'v' + value,
+  // Issue #275: the label drops the build metadata of the target, as coor who does.
+  return {label: old ? 'update: v' + value + ' → v' + latestRelease.split('+')[0] : 'v' + value,
     tone: old ? current[1] !== latest[1] || current[2] !== latest[2] ? 'version-red' : 'version-amber' : '', old};
 }
 // Issue #199: a current, dev or unknown version shows nothing; only an outdated client gets the update mark.
