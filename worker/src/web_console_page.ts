@@ -141,7 +141,7 @@ async function refresh() {
     el('status').textContent = snapshot.gap ? 'Some older messages expired.' : '';
     if (after < snapshot.last_seq) setTimeout(() => { void refresh(); }, 250);
   } catch (error) { el('status').textContent = 'Update failed: ' + error.message + ', retrying'; }
-  finally { busy = false; }
+  finally { busy = false;${writable ? " updateComposer();" : ""} }
 }
 function openChannel() {
   if (busy || pending) return;

@@ -43,6 +43,8 @@ function selectPlaceholder(start) {
 el('body').oninput = updateComposer;
 // Issue #295: the To box is a WAI-ARIA combobox (APG "Editable Combobox With List Autocomplete").
 // recipientChoices comes from recipients() in web_console_view.ts. Send takes only one exact known recipient.
+// recipientOpen is the requested list state; the list shows only when it is open and has a match.
+let recipientOpen = false;
 function recipientMatches(query) {
   const q = query.trim().toLowerCase();
   return recipientChoices.filter(choice => !q || [choice.value, choice.label, choice.role].some(field => field.toLowerCase().includes(q)));
@@ -76,6 +78,8 @@ function drawRecipients() {
   const shown = new Set(recipientMatches(box.value).map(choice => choice.value));
   for (const option of list.children) if (typeof option !== 'string') option.hidden = !shown.has(option.dataset.value);
   const options = recipientOptions();
+  const expanded = recipientOpen && options.length > 0;
+  list.hidden = !expanded; box.setAttribute('aria-expanded', String(expanded));
   if (activeRecipient >= options.length) activeRecipient = options.length - 1;
   for (const [index, option] of options.entries()) {
     option.setAttribute('aria-selected', String(index === activeRecipient));
@@ -99,7 +103,7 @@ function drawRecipients() {
 function openRecipients(open) {
   const box = el('to'), list = el('to-list');
   if (box.disabled) open = false;
-  list.hidden = !open; box.setAttribute('aria-expanded', String(open));
+  recipientOpen = open;
   if (!open) activeRecipient = -1;
   drawRecipients();
 }
@@ -115,7 +119,7 @@ el('to').onclick = () => openRecipients(true);
 el('to').onblur = () => { recipientBlur = setTimeout(() => openRecipients(false), 200); };
 el('to-list').onmousedown = event => event.preventDefault();
 el('to').onkeydown = event => {
-  const open = !el('to-list').hidden, count = recipientOptions().length;
+  const open = recipientOpen, count = recipientOptions().length;
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault();
     if (!open || event.altKey) { openRecipients(true); if (event.altKey) return; }
@@ -192,5 +196,6 @@ Pause stops new work after running work finishes. Resume permits new work. Statu
 export const webConsoleSendStyle = `
 .to-combo{position:relative;max-width:32rem}.to-combo input{width:100%}#to[aria-invalid="true"]{border-color:var(--lease-red,#c33)}
 #to-list{list-style:none;margin:2px 0 0;padding:0;max-height:min(50vh,20rem);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:var(--card);border:1px solid var(--line);border-radius:6px}
-#to-list li{padding:10px 8px;min-height:44px;cursor:pointer;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}#to-list li span{color:var(--mut)}#to-list li.to-active,#to-list li:hover{outline:2px solid var(--fg);outline-offset:-2px}
+#to-list li{padding:10px 8px;min-height:44px;cursor:pointer;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}#to-list li span{color:var(--mut)}#to-list li.to-active{outline:2px solid var(--fg);outline-offset:-2px}
+@media (hover: hover){#to-list li:hover{outline:2px solid var(--fg);outline-offset:-2px}}
 `;

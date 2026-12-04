@@ -131,6 +131,46 @@ test("a tap or the keyboard selects exactly one recipient and enables Send", asy
   );
 });
 
+// PR #298 review: a tap while a refresh waits for /console must not leave Send disabled after the refresh ends.
+test("a recipient tap during a pending refresh enables Send when the refresh ends", async () => {
+  let hold = null;
+  const ui = await setup({
+    snapshot: async () => {
+      if (hold) await hold.promise;
+      return { ok: true, json: async () => fleet };
+    },
+  });
+  ui.el("body").value = "Check the board.";
+  ui.el("body").oninput();
+  type(ui, "bee");
+  assert.equal(ui.el("submit").disabled, true);
+  let release;
+  hold = { promise: new Promise((resolve) => (release = resolve)) };
+  ui.intervals.find((interval) => interval.ms === 5000).fn();
+  await ui.settle();
+  ui.el("to-list").children.find((n) => n.dataset.value === "worker-28").onclick();
+  assert.match(ui.el("to-hint").textContent, /Recipient: Scout Bee \(worker-28\)/);
+  hold = null;
+  release();
+  await ui.settle();
+  await ui.settle();
+  assert.equal(ui.el("submit").disabled, false);
+});
+
+test("the list hides when no recipient matches and keeps aria-expanded in step", async () => {
+  const ui = await big();
+  ui.el("to").onfocus();
+  assert.equal(ui.el("to-list").hidden, false);
+  type(ui, "nobody");
+  assert.equal(ui.el("to-list").hidden, true);
+  assert.equal(ui.el("to").getAttribute("aria-expanded"), "false");
+  type(ui, "bee");
+  assert.equal(ui.el("to-list").hidden, false);
+  assert.equal(ui.el("to").getAttribute("aria-expanded"), "true");
+  assert.match(ui.html, /@media \(hover: hover\)\{#to-list li:hover\{/);
+  assert.doesNotMatch(ui.html, /#to-list li\.to-active,#to-list li:hover/);
+});
+
 test("a text that is not exactly one known recipient cannot be sent", async () => {
   const ui = await big();
   const startup = ui.requests.length;
