@@ -100,6 +100,10 @@ export async function browser({
     },
     setTimeout(fn, ms) {
       timeouts.push({ fn, ms });
+      return timeouts.length;
+    },
+    clearTimeout(id) {
+      if (timeouts[id - 1]) timeouts[id - 1].fn = () => {};
     },
     crypto: { randomUUID: () => "test-browser-nonce" },
     confirm: () => true,

@@ -113,7 +113,11 @@ test(
                   `${width}px ${colorScheme} ${writable ? "full" : "read"} time tap`,
                 );
                 if (writable) {
-                  await page.locator("#to").selectOption("all");
+                  // Issue #295: the To combobox takes typed text, then a tap on the matching option.
+                  await page.locator("#to").tap();
+                  await page.locator("#to").fill("al");
+                  await page.locator('#to-list [data-value="all"]').tap();
+                  assert.equal(await page.locator("#to").inputValue(), "all");
                   await page.locator("#body").fill("Check the board.");
                   await page.locator("#submit").tap();
                   await page.waitForFunction(() =>
