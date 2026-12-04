@@ -372,7 +372,7 @@ test("retired agents leave the To list and the owner chips until Retired is sele
   data.agents.push({ agent_id: "fleet-dude", role: "worker", owner: "GoneOwner", token_state: "ended" });
   view.setData(data);
   await runInNewContext("refresh()", view.context);
-  const options = () => view.el("to").children.map((option) => option.value);
+  const options = () => view.el("to-list").children.map((option) => option.dataset.value);
   const chips = () => view.el("owner-filters").children.map((chip) => chip.textContent);
   assert.ok(options().includes("z-worker"));
   assert.ok(!options().includes("fleet-dude"));
