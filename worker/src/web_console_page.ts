@@ -17,6 +17,7 @@ import { webConsoleSend, webConsoleSendPanel } from "./web_console_send.js";
 import { webConsoleVersions } from "./web_console_versions.js";
 import { webConsolePreflight, webConsolePreflightStyle } from "./web_console_preflight.js";
 import { webConsoleView } from "./web_console_view.js";
+import { webConsoleScroll } from "./web_console_scroll.js";
 import { FLEET_ROLES } from "./web_console_roles.js";
 
 export function webConsolePage(writable: boolean): string {
@@ -111,6 +112,7 @@ ${webConsolePreflight}
 ${webConsoleDoing}
 ${webConsoleChurn}
 ${webConsoleView}
+${webConsoleScroll}
 ${webConsoleStatus}
 ${webConsoleProfiles}
 ${webConsoleCommands}
@@ -134,12 +136,12 @@ async function refresh() {
     latestRelease = snapshot.broker?.latest_release || snapshot.broker?.version || null;
     agents = snapshot.agents; leases = snapshot.leases; queueEntries = Array.isArray(snapshot.queue?.entries) ? snapshot.queue.entries : []; churn = Array.isArray(snapshot.churn) ? snapshot.churn : []; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
     messages = messages.concat(snapshot.messages).slice(-1000);
-    keepScroll(() => { render(); refreshProfile(); });
+    // Issue #296: the status line is above the page sections, so it changes inside keepScroll too.
+    keepScroll(() => { render(); refreshProfile(); el('status').textContent = snapshot.gap ? 'Some older messages expired.' : ''; });
     if (snapshot.messages.length) after = snapshot.messages.at(-1).seq;
     updatedAt = Date.now(); updateClock();
-    el('status').textContent = snapshot.gap ? 'Some older messages expired.' : '';
     if (after < snapshot.last_seq) setTimeout(() => { void refresh(); }, 250);
-  } catch (error) { el('status').textContent = 'Update failed: ' + error.message + ', retrying'; }
+  } catch (error) { keepScroll(() => { el('status').textContent = 'Update failed: ' + error.message + ', retrying'; }); }
   finally { busy = false; }
 }
 function openChannel() {

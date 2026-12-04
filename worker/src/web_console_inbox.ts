@@ -92,6 +92,8 @@ function renderInbox() {
       }
     }
   }
+  // Issue #296: a redraw keeps the focus and the caret of a reply field that the user types in.
+  const active = document.activeElement, typing = active?.tagName === 'INPUT' && /^Reply to message /.test(active.getAttribute?.('aria-label') || '') ? {label: active.getAttribute('aria-label'), start: active.selectionStart, end: active.selectionEnd} : null;
   el('inbox-messages').replaceChildren();
   for (const message of inbox) {
     const card = text('article', display(message.from) + ' · ' + new Date(message.ts).toLocaleString()); card.className = 'card';
@@ -108,6 +110,10 @@ function renderInbox() {
       if (reply.disabled) reply.value = receiptRequests.get(replyKey).payload.body;
       const send = text('button', 'Reply'); send.onclick = () => { if (reply.value.trim()) void inboxSend(message, 'msg', reply.value, send); };
       card.append(seen, reply, send);
+      if (typing?.label === reply.getAttribute('aria-label') && !reply.disabled) {
+        reply.focus({preventScroll: true});
+        if (Number.isInteger(typing.start) && Number.isInteger(typing.end)) reply.setSelectionRange(typing.start, typing.end);
+      }
     }
     el('inbox-messages').append(card);
   }

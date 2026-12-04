@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The web console no longer moves the page while the user scrolls to the
+  Send form or types in it. A refresh keeps the focused field, the Send
+  form or the first visible row at the same place on the screen. The
+  status line and the new-version line change without a jump. An inbox
+  reply field keeps its focus and its text. The header `Send` link opens
+  the form and puts the focus on the message field (#296).
 - The web console and `coor console` show a lease on a pull request as
   `pr:<N>` with the PR title and a link to `.../pull/<N>`. A PR lease
   follows the issue lease that it references when the same agent holds

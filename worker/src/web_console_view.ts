@@ -141,27 +141,7 @@ function leaseShown(lease) {
   const target = leaseTarget(lease);
   return [lease.key, lease.pr, lease.kind, holder(lease), leaseAge(lease.taken_ms, brokerTime, lease.kind), target && githubCached(target)?.data, churnOf(lease.key)];
 }
-// Issue #149: a redraw that the user did not start keeps the first visible row at the same screen position.
-function scrollAnchor() {
-  if (typeof window === 'undefined' || typeof window.scrollBy !== 'function') return null;
-  for (const id of ['fleet', 'leases', 'messages']) {
-    for (const node of Array.from(el(id).children)) {
-      if (typeof node === 'string' || !node.dataset?.anchor || typeof node.getBoundingClientRect !== 'function') continue;
-      const box = node.getBoundingClientRect();
-      if (box.bottom > 0 && box.top < window.innerHeight) return {id, key: node.dataset.anchor, top: box.top};
-    }
-  }
-  return null;
-}
-function keepScroll(draw) {
-  const anchor = scrollAnchor(), y = typeof window === 'undefined' ? null : window.scrollY;
-  draw();
-  const node = anchor && Array.from(el(anchor.id).children).find(item => typeof item !== 'string' && item.dataset?.anchor === anchor.key);
-  if (node) {
-    const shift = node.getBoundingClientRect().top - anchor.top;
-    if (shift) window.scrollBy(0, shift);
-  } else if (y !== null && typeof window.scrollTo === 'function' && window.scrollY !== y) window.scrollTo(0, y);
-}
+// Issue #149: a redraw that the user did not start keeps the screen position (keepScroll, web_console_scroll.ts).
 function localTime(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString() + ' · ';
