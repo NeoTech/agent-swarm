@@ -22,7 +22,7 @@ function saveRead() {
   try { localStorage.setItem(inboxKey(), JSON.stringify([...readMessages].slice(-2000))); } catch { /* The current session still works. */ }
 }
 function showMessage(message, scope = inboxScope) {
-  if (scope !== inboxScope) { el('status').textContent = 'This notification is from a different channel. Open its channel to read it.'; return; }
+  if (scope !== inboxScope) { setStatus('This notification is from a different channel. Open its channel to read it.'); return; }
   readMessages.add(message.seq); dismissed.add(message.seq); saveRead();
   el('search').value = ''; render();
   // A reply card is nested in its thread card: open each card on the path.
@@ -59,7 +59,9 @@ async function inboxSend(message, kind, body, button) {
     await call('/messages', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(request.payload)});
     request.done = true;
     if (kind === 'ack') { readMessages.add(message.seq); dismissed.add(message.seq); saveRead(); }
-    else { receiptRequests.delete(key); replyDrafts.delete(key); }
+    // Issue #296: a sent reply changes no part of the inbox key, so force the redraw that empties the field.
+    // Else a second Reply press sends the same text again as a new message. A failed send keeps the text.
+    else { receiptRequests.delete(key); replyDrafts.delete(key); drawn.delete('inbox'); }
     busy = false;
     await refresh(); renderInbox();
   } catch (error) { setStatus(error.message + '. Press the button to retry.'); }
@@ -88,7 +90,7 @@ function renderInbox() {
       announced.add(message.seq);
       if (notificationsEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
         try { const notice = new Notification('coor console', {body: display(message.from) + ': ' + message.body}); notice.onclick = () => showMessage(message, scope); }
-        catch { el('status').textContent = 'Browser notification is unavailable.'; }
+        catch { setStatus('Browser notification is unavailable.'); }
       }
     }
   }
@@ -127,9 +129,9 @@ function renderInbox() {
 function setupInbox() {
   el('bell').onclick = () => { el('inbox').hidden = !el('inbox').hidden; el('bell').setAttribute('aria-expanded', String(!el('inbox').hidden)); };
   el('notifications').onclick = () => { void (async () => {
-    if (typeof Notification === 'undefined') { el('status').textContent = 'Browser notifications are unavailable.'; return; }
+    if (typeof Notification === 'undefined') { setStatus('Browser notifications are unavailable.'); return; }
     try { notificationsEnabled = await Notification.requestPermission() === 'granted'; el('notifications').textContent = notificationsEnabled ? 'Browser notifications enabled' : 'Enable browser notifications'; }
-    catch { el('status').textContent = 'Browser notification permission is unavailable.'; }
+    catch { setStatus('Browser notification permission is unavailable.'); }
   })(); };
 }
 `;

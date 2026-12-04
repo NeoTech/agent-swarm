@@ -186,6 +186,37 @@ test("a poll keeps the focus and the draft of an inbox reply field", async () =>
   assert.equal(field(1).value, "pong");
 });
 
+test("a successful inbox reply empties the reply field, so a second Reply press sends no duplicate", async () => {
+  const { ui, poll, set } = await page();
+  set({ messages: [message(1, { from: "web-console-alice", body: "ping" })] });
+  await poll();
+  const card = () => ui.el("inbox-messages").children[0];
+  const field = () => card().children.find((child) => child.tagName === "INPUT");
+  const button = () => card().children.find((child) => child.tagName === "BUTTON" && child.textContent === "Reply");
+  const posts = () => ui.requests.filter((request) => request.options?.method === "POST").length;
+  field().value = "pong";
+  field().oninput();
+  // A failed send keeps the text for a retry.
+  set({ messages: [], last_seq: 1 });
+  const fail = ui.context.fetch;
+  ui.context.fetch = async (path, options) =>
+    options?.method === "POST" ? { ok: false, status: 503, json: async () => ({}) } : fail(path, options);
+  button().onclick();
+  await ui.settle();
+  assert.equal(field().value, "pong", "a failed reply keeps its text");
+  ui.context.fetch = fail;
+  button().onclick();
+  await ui.settle();
+  assert.equal(posts(), 1, "the retry sends the reply");
+  assert.equal(field().value, "", "a successful reply empties the reply field");
+  assert.equal(field().disabled, false);
+  button().onclick();
+  await ui.settle();
+  await poll();
+  assert.equal(posts(), 1, "a second press with an empty field sends nothing");
+  assert.equal(field().value, "");
+});
+
 test("a focused filter field does not take the place of the visible fleet row as the anchor", async () => {
   const { ui, win, doc, poll, set } = await page();
   const filter = ui.el("agent-filter");

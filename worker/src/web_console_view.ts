@@ -112,7 +112,7 @@ function time(value, short = false) {
   node.textContent = short ? shortTime(value) : timeLabel(value);
   if (short) node.setAttribute('aria-label', timeLabel(value));
   node.tabIndex = 0;
-  node.onclick = event => { event.stopPropagation(); el('status').textContent = node.dateTime; };
+  node.onclick = event => { event.stopPropagation(); setStatus(node.dateTime); };
   node.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); node.onclick(event); } };
   return node;
 }
@@ -217,7 +217,7 @@ function render() {
     // A kept row shows the newest snapshot of its agent.
     const current = () => agents.find(item => item.agent_id === agent.agent_id) || agent;
     // Issue #149: only a click or Enter opens the card; hover and focus do not, so a wheel scroll over the rows changes nothing.
-    row.onclick = () => { const now = current(); el('status').textContent = display(now.agent_id) + ' | Agent ID: ' + now.agent_id + ' | Role: ' + now.role; openProfile(now); };
+    row.onclick = () => { const now = current(); setStatus(display(now.agent_id) + ' | Agent ID: ' + now.agent_id + ' | Role: ' + now.role); openProfile(now); };
     const name = text('td', display(agent.agent_id));
     // Issue #238: sessions that share one agent name (one gh-<id>) show their stream count.
     if (Number.isSafeInteger(agent.streams) && agent.streams > 1) {
@@ -332,7 +332,7 @@ el('theme').onchange = () => {
 };
 el('reset-view').onclick = event => {
   event.preventDefault();
-  if (busy || pending) { el('status').textContent = 'Wait for the request or retry the pending message before reset.'; return; }
+  if (busy || pending) { setStatus('Wait for the request or retry the pending message before reset.'); return; }
   try { for (const key of ['coor.console.view', 'coor.console.channel', 'coor.console.sections', 'coor.console.filters', 'theme']) localStorage.removeItem(key); } catch { /* Reset the current view even without storage. */ }
   resetSections(); setFilterDisclosure(); applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
   role = 'all'; doing = 'all'; outdated = false; retired = false; gone = false; latestRelease = null; sort = 'leases'; direction = -1; selectedOwner = '';

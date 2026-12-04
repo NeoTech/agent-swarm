@@ -28,7 +28,11 @@ function scrollAnchor() {
   const active = document.activeElement;
   const fieldBox = active && FIELD_TAGS.includes(active.tagName) && typingField(active) ? onScreen(active) : null;
   // A redraw can replace the field (an inbox reply); the field that has the focus after the redraw takes its place.
-  const field = fieldBox && {top: fieldBox.top, find: () => active.isConnected === false && FIELD_TAGS.includes(document.activeElement?.tagName) ? document.activeElement : active};
+  const field = fieldBox && {top: fieldBox.top, find: () => {
+    if (active.isConnected !== false) return active;
+    const now = document.activeElement;
+    return now && FIELD_TAGS.includes(now.tagName) && typingField(now) ? now : null;
+  }};
   if (field && upper(fieldBox)) return field;
   const send = el('section-send'), sendBox = onScreen(send);
   if (sendBox && upper(sendBox)) return {top: sendBox.top, find: () => send};

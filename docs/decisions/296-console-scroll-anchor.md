@@ -26,11 +26,16 @@ reply fields again on each refresh and lost the focus.
 - A focused filter field (search, agent) does not anchor: the rows of #149
   stay where the user reads them.
 - Each status line write (`setStatus`) and the new-version line change
-  inside `keepScroll`.
+  inside `keepScroll`. Two writes stay direct: the channel list error at
+  start and the reset of the view. Both draw the full page again.
 - The inbox draws its reply fields again only when the inbox changes. When
   it draws them again, it gives the focus and the caret back to the reply
   field of the same message after the card is in the page (a browser
-  ignores `focus()` on a node outside the document).
+  ignores `focus()` on a node outside the document). A successful reply
+  draws the inbox again, so its field is empty and a second `Reply` press
+  sends nothing. A failed reply keeps its text for the retry.
+- A detached focused field is replaced as the anchor only by a Send or
+  reply field that has the focus after the redraw, never by a filter field.
 - The header `Send` link and `g s` focus the message field with
   `preventScroll`, so the smooth scroll to the form continues.
 

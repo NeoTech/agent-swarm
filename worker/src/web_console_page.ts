@@ -149,7 +149,7 @@ function openChannel() {
   const name = (el('channel').value || el('other').value).trim().toLowerCase();
   const channel = repoParts(name);
   if (!channel) {
-    el('status').textContent = 'Use owner/repo for the channel.'; return;
+    setStatus('Use owner/repo for the channel.'); return;
   }
   repository = channel.join('/'); agents = []; leases = []; queueEntries = []; churn = []; aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
   hideProfile();
