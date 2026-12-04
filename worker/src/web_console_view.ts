@@ -77,7 +77,8 @@ let recipientChoices = [], recipientKey = '', activeRecipient = -1, recipientRea
 function recipients() {
   const box = el('to');
   if (!box || box.disabled) return;
-  const previous = box.value.trim(), known = recipientChoices.some(choice => choice.value === previous);
+  // The recipient that the text selects now (id or exact name), from the list before this refresh.
+  const previous = typeof resolveRecipient === 'function' ? resolveRecipient(box.value) : null;
   const list = [{value: 'all', label: 'all (fleet)', role: 'fleet'}];
   const add = (value, label, role) => { if (!list.some(choice => choice.value === value)) list.push({value, label, role}); };
   const groups = new Set(agents.flatMap(agent => agent.groups || []));
@@ -90,10 +91,10 @@ function recipients() {
   for (const agent of agents.filter(listed)) add(agent.agent_id, display(agent.agent_id), role(agent));
   // Issue #238: a chosen recipient that turns gone stays chosen, so a refresh does not clear the draft address.
   const kept = agents.find(agent => agent.agent_id === previous);
-  if (kept && !list.some(choice => choice.value === previous)) add(previous, display(previous), role(kept));
+  if (previous && kept && !list.some(choice => choice.value === previous)) add(previous, display(previous), role(kept));
   recipientChoices = list;
   // A chosen recipient that leaves the list is cleared; a partial text that the user types stays.
-  if (known && !list.some(choice => choice.value === previous)) box.value = '';
+  if (previous && !list.some(choice => choice.value === previous)) box.value = '';
   if (typeof drawRecipients === 'function') drawRecipients();
 }
 function count(id, label, shown, total) {

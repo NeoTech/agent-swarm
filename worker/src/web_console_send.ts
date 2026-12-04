@@ -63,7 +63,7 @@ function drawRecipients() {
   const box = el('to'), list = el('to-list');
   const key = JSON.stringify(recipientChoices);
   if (key !== recipientKey) {
-    recipientKey = key;
+    recipientKey = key; activeRecipient = -1;
     list.replaceChildren(...recipientChoices.map((choice, index) => {
       const option = text('li', choice.label === choice.value ? choice.value : choice.label + ' · ' + choice.value);
       if (choice.role) option.append(text('span', ' · ' + choice.role));
@@ -82,15 +82,19 @@ function drawRecipients() {
     option.className = index === activeRecipient ? 'to-active' : '';
   }
   const active = options[activeRecipient];
-  box.setAttribute('aria-activedescendant', active ? active.id : '');
+  if (active) box.setAttribute('aria-activedescendant', active.id); else box.removeAttribute('aria-activedescendant');
   const chosen = resolveRecipient(box.value);
-  box.setAttribute('aria-invalid', String(box.value.trim() !== '' && !chosen));
+  // Partial text that still matches is not invalid; text with no match at all is.
+  box.setAttribute('aria-invalid', String(box.value.trim() !== '' && !chosen && options.length === 0));
   const label = chosen && recipientChoices.find(choice => choice.value === chosen);
-  el('to-hint').textContent = chosen ? 'Recipient: ' + label.label + (label.label === chosen ? '' : ' (' + chosen + ')')
+  const hint = chosen ? 'Recipient: ' + label.label + (label.label === chosen ? '' : ' (' + chosen + ')')
     : box.value.trim() === '' ? 'Type an agent id, a name, a role or all.'
     : options.length === 0 ? 'No known recipient matches. Send is disabled.'
     : options.length + ' recipients match. Select one.';
-  updateComposer();
+  // The hint is a live region: a refresh that does not change it must not announce it again.
+  if (el('to-hint').textContent !== hint) el('to-hint').textContent = hint;
+  // A refresh holds busy: then only a recipient that is no longer known disables Send; nothing enables it.
+  if (!busy) updateComposer(); else if (!pending && !chosen) el('submit').disabled = true;
 }
 function openRecipients(open) {
   const box = el('to'), list = el('to-list');
@@ -100,13 +104,15 @@ function openRecipients(open) {
   drawRecipients();
 }
 function chooseRecipient(value) {
-  el('to').value = value; activeRecipient = -1; openRecipients(false); el('to').focus();
+  el('to').value = value; activeRecipient = -1; openRecipients(false);
+  if (document.activeElement !== el('to')) el('to').focus();
 }
+let recipientBlur = null;
 el('to').oninput = () => { activeRecipient = -1; openRecipients(true); };
-el('to').onfocus = () => openRecipients(true);
+el('to').onfocus = () => { clearTimeout(recipientBlur); openRecipients(true); };
 el('to').onclick = () => openRecipients(true);
 // The list closes after a tap on an option is handled; mousedown keeps the focus in the box.
-el('to').onblur = () => setTimeout(() => openRecipients(false), 200);
+el('to').onblur = () => { recipientBlur = setTimeout(() => openRecipients(false), 200); };
 el('to-list').onmousedown = event => event.preventDefault();
 el('to').onkeydown = event => {
   const open = !el('to-list').hidden, count = recipientOptions().length;
