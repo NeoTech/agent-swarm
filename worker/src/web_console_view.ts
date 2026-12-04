@@ -32,7 +32,8 @@ function link(label, repo, number, kind = 'issues') {
 }
 function leaseLink(key, repo = repository) {
   const issue = /^issue:([1-9][0-9]*)$/.exec(key);
-  if (issue) return link(key, repo, issue[1]);
+  // Issue #293: an issue:N lease on a pull request shows as pr:N with its /pull/ link.
+  if (issue) return prNumber(key, repo) === null ? link(key, repo, issue[1]) : link('pr:' + issue[1], repo, issue[1], 'pull');
   const pr = /^file:(.+)\/pr-([1-9][0-9]*)$/.exec(key);
   if (pr) {
     const target = pr[1].includes('/') ? pr[1] : repo.split('/')[0] + '/' + pr[1];
@@ -48,10 +49,11 @@ function leaseAge(taken, now, kind) {
   return {text: minutes < 60 ? minutes + 'm' : Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm',
     tone: age >= red * 3600000 ? 'lease-age-red' : age >= amber * 3600000 ? 'lease-age-yellow' : ''};
 }
-function agedLease(lease) {
+function agedLease(lease, grouped = false) {
   const age = leaseAge(lease.taken_ms, brokerTime, lease.kind);
   const node = liveLeaseLink(lease);
   if (age.tone) node.className += ' ' + age.tone;
+  if (grouped) node.className += ' lease-grouped';
   // Issue #199: the kind (work, review, fixup) is on the lease line.
   // Issue #264: a churning key has a badge beside its label chips.
   const badge = churnBadge(lease.key), chips = Array.from(node.children).find(child => child.className === 'lease-chips');
@@ -249,8 +251,8 @@ function render() {
     // Issue #265: the last preflight result of the agent and its age.
     const preflight = preflightTag(agent); if (preflight) seen.append(preflight);
     row.append(statusCell(agent));
-    const cell = document.createElement('td');
-    for (const lease of held(agent)) cell.append(agedLease(lease));
+    const cell = document.createElement('td'), group = groupLeases(held(agent));
+    for (const lease of group.order) cell.append(agedLease(lease, group.grouped.has(lease)));
     row.append(doingCell(agent), cell, versionCell(agent));
     (fullDetails ? ['agent', 'owner', 'role', 'seen', 'status', 'doing', 'leases', 'version'] : ['agent', 'role', 'seen', 'status', 'doing', 'leases', 'version']).forEach((name, index) => { row.children[index].className = 'col-' + name; });
     (fullDetails ? ['Agent', 'Owner', 'Role', 'Last seen', 'Status', 'Doing', 'Live leases', 'Version'] : ['Agent', 'Role', 'Last seen', 'Status', 'Doing', 'Live leases', 'Version']).forEach((label, index) => row.children[index].setAttribute('data-label', label));
@@ -263,12 +265,13 @@ function render() {
   count('leases-heading', 'Leases', filteredLeases.length, leases.length);
   const drawLeases = sectionChanged('leases', [repository, filteredLeases.map(lease => [leaseShown(lease), display(holder(lease)), leaseExpiry(lease.expires_ms), lease.expires_ms === undefined ? null : timeLabel(lease.expires_ms)])]);
   if (drawLeases) el('leases').replaceChildren();
-  for (const lease of drawLeases ? filteredLeases : []) {
+  const leaseGroup = groupLeases(drawLeases ? filteredLeases : []);
+  for (const lease of leaseGroup.order) {
     const card = document.createElement('details'); card.className = 'card lease-card';
     card.dataset.key = lease.key; card.dataset.anchor = lease.key; card.open = expandedLeases.has(lease.key);
     const summary = document.createElement('summary');
     card.title = holder(lease);
-    summary.append(agedLease(lease));
+    summary.append(agedLease(lease, leaseGroup.grouped.has(lease)));
     const expiry = leaseExpiry(lease.expires_ms);
     const expiryNode = text('span', ' · ' + expiry.text); expiryNode.className = 'lease-expiry ' + expiry.tone;
     card.append(summary, text('p', display(holder(lease)) + ' · Agent ID: ' + holder(lease)), expiryNode);
@@ -280,7 +283,7 @@ function render() {
   const filteredMessages = threads.flat();
   count('messages-heading', 'Recent messages', filteredMessages.length, messages.length);
   const receiptOf = message => typeof receiptText === 'function' ? receiptText(message) : '';
-  const drawMessages = sectionChanged('messages', [repository, threads.map(thread => thread.map(message => [message.seq, display(message.from), display(message.to), timeLabel(message.ts), receiptOf(message)]))]);
+  const drawMessages = sectionChanged('messages', [repository, threads.map(thread => thread.map(message => [message.seq, display(message.from), display(message.to), timeLabel(message.ts), receiptOf(message), message.kind === 'lease' && typeof message.lease?.key === 'string' ? prNumber(message.lease.key, typeof message.channel === 'string' ? message.channel : repository) : null]))]);
   if (drawMessages) el('messages').replaceChildren();
   const messageCard = message => {
     const card = document.createElement('details'); card.className = 'card';

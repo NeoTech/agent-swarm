@@ -15,6 +15,7 @@ mod live;
 mod model;
 #[cfg(test)]
 mod parity_tests;
+mod pr_lease;
 mod preflight_view;
 mod status;
 mod traffic;

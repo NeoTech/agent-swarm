@@ -19,11 +19,15 @@ const MAX_BYTES: u64 = 1024 * 1024;
 /// The most cached answers; older entries are dropped when they expire.
 const MAX_ENTRIES: usize = 500;
 
-/// The fields of an issue or a pull request that the Doing rules use.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The fields of an issue or a pull request that the Doing rules and the PR lease lines use.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Issue {
     pub closed: bool,
     pub labels: Vec<String>,
+    /// Issue #293: the title, true for a pull request, and the issues that a PR body references.
+    pub title: String,
+    pub pr: bool,
+    pub refs: Vec<u64>,
 }
 
 /// The result of one read: data (`None` for an error) or a rate limit pause.
@@ -82,11 +86,19 @@ impl Cache {
     }
 }
 
-/// The state and the label names of a GitHub issue answer. Other fields are ignored.
+/// The state, label names, title and PR fields of a GitHub issue answer. Other fields are ignored.
 pub(super) fn parse(value: &Value) -> Option<Issue> {
-    value["title"].as_str()?;
+    let title = value["title"].as_str()?;
     let labels = value["labels"].as_array()?;
+    let pr = !value["pull_request"].is_null();
     Some(Issue {
+        title: title.to_owned(),
+        pr,
+        refs: if pr {
+            super::pr_lease::refs(value["body"].as_str())
+        } else {
+            Vec::new()
+        },
         closed: value["state"] == "closed",
         labels: labels
             .iter()
