@@ -22,7 +22,7 @@ function saveRead() {
   try { localStorage.setItem(inboxKey(), JSON.stringify([...readMessages].slice(-2000))); } catch { /* The current session still works. */ }
 }
 function showMessage(message, scope = inboxScope) {
-  if (scope !== inboxScope) { el('status').textContent = 'This notification is from a different channel. Open its channel to read it.'; return; }
+  if (scope !== inboxScope) { setStatus('This notification is from a different channel. Open its channel to read it.'); return; }
   readMessages.add(message.seq); dismissed.add(message.seq); saveRead();
   el('search').value = ''; render();
   // A reply card is nested in its thread card: open each card on the path.
@@ -59,10 +59,12 @@ async function inboxSend(message, kind, body, button) {
     await call('/messages', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(request.payload)});
     request.done = true;
     if (kind === 'ack') { readMessages.add(message.seq); dismissed.add(message.seq); saveRead(); }
-    else { receiptRequests.delete(key); replyDrafts.delete(key); }
+    // Issue #296: a sent reply changes no part of the inbox key, so force the redraw that empties the field.
+    // Else a second Reply press sends the same text again as a new message. A failed send keeps the text.
+    else { receiptRequests.delete(key); replyDrafts.delete(key); drawn.delete('inbox'); }
     busy = false;
     await refresh(); renderInbox();
-  } catch (error) { el('status').textContent = error.message + '. Press the button to retry.'; }
+  } catch (error) { setStatus(error.message + '. Press the button to retry.'); }
   finally { busy = false; request.busy = false; button.disabled = request.done && kind === 'ack'; }
 }
 function renderInbox() {
@@ -88,10 +90,17 @@ function renderInbox() {
       announced.add(message.seq);
       if (notificationsEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
         try { const notice = new Notification('coor console', {body: display(message.from) + ': ' + message.body}); notice.onclick = () => showMessage(message, scope); }
-        catch { el('status').textContent = 'Browser notification is unavailable.'; }
+        catch { setStatus('Browser notification is unavailable.'); }
       }
     }
   }
+  // Issue #296: the reply fields are drawn again only when the inbox changes. A new field would lose the focus,
+  // close the phone keyboard and cut an IME input. A redraw gives the focus back after the card is in the page.
+  const ackDone = message => messages.some(item => item.kind === 'ack' && item.reply_to === message.seq && isViewer(item.from)) || receiptRequests.get(base + ':' + message.seq + ':ack')?.done === true;
+  const pendingReply = message => receiptRequests.get(base + ':' + message.seq + ':msg')?.payload.body ?? null;
+  if (!sectionChanged('inbox', [scope, inboxWritable, inbox.map(message => [message.seq, display(message.from), message.ts, message.body, receiptText(message), ackDone(message), pendingReply(message)])])) return;
+  const active = document.activeElement, typing = active?.tagName === 'INPUT' && /^Reply to message /.test(active.getAttribute?.('aria-label') || '') ? {label: active.getAttribute('aria-label'), start: active.selectionStart, end: active.selectionEnd} : null;
+  let restore = null;
   el('inbox-messages').replaceChildren();
   for (const message of inbox) {
     const card = text('article', display(message.from) + ' · ' + new Date(message.ts).toLocaleString()); card.className = 'card';
@@ -99,7 +108,7 @@ function renderInbox() {
     const receipts = text('p', receiptText(message)); receipts.className = 'muted'; card.append(receipts);
     if (inboxWritable) {
       const seen = text('button', 'Seen ✓');
-      seen.disabled = messages.some(item => item.kind === 'ack' && item.reply_to === message.seq && isViewer(item.from)) || receiptRequests.get(base + ':' + message.seq + ':ack')?.done === true;
+      seen.disabled = ackDone(message);
       seen.onclick = () => { void inboxSend(message, 'ack', '', seen); };
       const replyKey = base + ':' + message.seq + ':msg';
       const reply = document.createElement('input'); reply.maxLength = 1000; reply.setAttribute('aria-label', 'Reply to message ' + message.seq);
@@ -108,16 +117,21 @@ function renderInbox() {
       if (reply.disabled) reply.value = receiptRequests.get(replyKey).payload.body;
       const send = text('button', 'Reply'); send.onclick = () => { if (reply.value.trim()) void inboxSend(message, 'msg', reply.value, send); };
       card.append(seen, reply, send);
+      if (typing?.label === reply.getAttribute('aria-label') && !reply.disabled) restore = reply;
     }
     el('inbox-messages').append(card);
+  }
+  if (restore) {
+    restore.focus({preventScroll: true});
+    if (Number.isInteger(typing.start) && Number.isInteger(typing.end)) restore.setSelectionRange(typing.start, typing.end);
   }
 }
 function setupInbox() {
   el('bell').onclick = () => { el('inbox').hidden = !el('inbox').hidden; el('bell').setAttribute('aria-expanded', String(!el('inbox').hidden)); };
   el('notifications').onclick = () => { void (async () => {
-    if (typeof Notification === 'undefined') { el('status').textContent = 'Browser notifications are unavailable.'; return; }
+    if (typeof Notification === 'undefined') { setStatus('Browser notifications are unavailable.'); return; }
     try { notificationsEnabled = await Notification.requestPermission() === 'granted'; el('notifications').textContent = notificationsEnabled ? 'Browser notifications enabled' : 'Enable browser notifications'; }
-    catch { el('status').textContent = 'Browser notification permission is unavailable.'; }
+    catch { setStatus('Browser notification permission is unavailable.'); }
   })(); };
 }
 `;

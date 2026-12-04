@@ -144,7 +144,7 @@ el('submit').onclick = () => { void (async () => {
   if (!base || busy) return;
   if (!pending) {
     const to = resolveRecipient(el('to').value), body = el('body').value;
-    if (!to) { el('status').textContent = 'Select a known recipient: a live agent, a group or all.'; return; }
+    if (!to) { setStatus('Select a known recipient: a live agent, a group or all.'); return; }
     if (!body || new TextEncoder().encode(body).length > 8192) return;
     const placeholder = /<[^<>]+>/.exec(body);
     if (placeholder) {
@@ -153,7 +153,7 @@ el('submit').onclick = () => { void (async () => {
       if (!confirm(warning + '. Send with this placeholder?')) return;
     }
     const command = el('send-mode').value === 'command' ? composerCommand(body) : undefined;
-    if (command === null) { el('status').textContent = 'Use review #N, pause <agent>, resume <agent> or status.'; return; }
+    if (command === null) { setStatus('Use review #N, pause <agent>, resume <agent> or status.'); return; }
     if (to === 'all' && !confirm('Send this message to the whole fleet?')) return;
     pending = {to, body, nonce: crypto.randomUUID(), ...(command ? {kind: 'command', command} : {})};
     el('send-mode').disabled = true;
@@ -167,8 +167,8 @@ el('submit').onclick = () => { void (async () => {
     el('sent').textContent = 'Sent to ' + pending.to + ' at ' + new Date().toLocaleTimeString();
     pending = null; el('send-mode').disabled = false; el('body').value = ''; el('template').value = '';
     el('to').disabled = false; el('body').disabled = false; el('template').disabled = false;
-    el('status').textContent = 'Message stored.'; sent = true;
-  } catch (error) { el('status').textContent = error.message + '. Press Send to retry the same message.'; }
+    setStatus('Message stored.'); sent = true;
+  } catch (error) { setStatus(error.message + '. Press Send to retry the same message.'); }
   finally { busy = false; updateComposer(); }
   if (sent) await refresh();
 })(); };

@@ -87,7 +87,7 @@ for (const command of [
   copy.setAttribute('aria-label', 'Copy ' + command);
   copy.onclick = () => { void (async () => {
     try { await navigator.clipboard.writeText(command); copy.textContent = 'Copied'; }
-    catch { el('status').textContent = 'Copy failed. Select the command and copy it.'; }
+    catch { setStatus('Copy failed. Select the command and copy it.'); }
   })(); };
   row.append(code, text('span', ' '), copy); el('agent-help-commands').append(row);
 }
