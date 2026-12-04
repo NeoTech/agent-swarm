@@ -62,7 +62,7 @@ async function inboxSend(message, kind, body, button) {
     else { receiptRequests.delete(key); replyDrafts.delete(key); }
     busy = false;
     await refresh(); renderInbox();
-  } catch (error) { el('status').textContent = error.message + '. Press the button to retry.'; }
+  } catch (error) { setStatus(error.message + '. Press the button to retry.'); }
   finally { busy = false; request.busy = false; button.disabled = request.done && kind === 'ack'; }
 }
 function renderInbox() {
@@ -92,8 +92,13 @@ function renderInbox() {
       }
     }
   }
-  // Issue #296: a redraw keeps the focus and the caret of a reply field that the user types in.
+  // Issue #296: the reply fields are drawn again only when the inbox changes. A new field would lose the focus,
+  // close the phone keyboard and cut an IME input. A redraw gives the focus back after the card is in the page.
+  const ackDone = message => messages.some(item => item.kind === 'ack' && item.reply_to === message.seq && isViewer(item.from)) || receiptRequests.get(base + ':' + message.seq + ':ack')?.done === true;
+  const pendingReply = message => receiptRequests.get(base + ':' + message.seq + ':msg')?.payload.body ?? null;
+  if (!sectionChanged('inbox', [scope, inboxWritable, inbox.map(message => [message.seq, display(message.from), message.ts, message.body, receiptText(message), ackDone(message), pendingReply(message)])])) return;
   const active = document.activeElement, typing = active?.tagName === 'INPUT' && /^Reply to message /.test(active.getAttribute?.('aria-label') || '') ? {label: active.getAttribute('aria-label'), start: active.selectionStart, end: active.selectionEnd} : null;
+  let restore = null;
   el('inbox-messages').replaceChildren();
   for (const message of inbox) {
     const card = text('article', display(message.from) + ' · ' + new Date(message.ts).toLocaleString()); card.className = 'card';
@@ -101,7 +106,7 @@ function renderInbox() {
     const receipts = text('p', receiptText(message)); receipts.className = 'muted'; card.append(receipts);
     if (inboxWritable) {
       const seen = text('button', 'Seen ✓');
-      seen.disabled = messages.some(item => item.kind === 'ack' && item.reply_to === message.seq && isViewer(item.from)) || receiptRequests.get(base + ':' + message.seq + ':ack')?.done === true;
+      seen.disabled = ackDone(message);
       seen.onclick = () => { void inboxSend(message, 'ack', '', seen); };
       const replyKey = base + ':' + message.seq + ':msg';
       const reply = document.createElement('input'); reply.maxLength = 1000; reply.setAttribute('aria-label', 'Reply to message ' + message.seq);
@@ -110,12 +115,13 @@ function renderInbox() {
       if (reply.disabled) reply.value = receiptRequests.get(replyKey).payload.body;
       const send = text('button', 'Reply'); send.onclick = () => { if (reply.value.trim()) void inboxSend(message, 'msg', reply.value, send); };
       card.append(seen, reply, send);
-      if (typing?.label === reply.getAttribute('aria-label') && !reply.disabled) {
-        reply.focus({preventScroll: true});
-        if (Number.isInteger(typing.start) && Number.isInteger(typing.end)) reply.setSelectionRange(typing.start, typing.end);
-      }
+      if (typing?.label === reply.getAttribute('aria-label') && !reply.disabled) restore = reply;
     }
     el('inbox-messages').append(card);
+  }
+  if (restore) {
+    restore.focus({preventScroll: true});
+    if (Number.isInteger(typing.start) && Number.isInteger(typing.end)) restore.setSelectionRange(typing.start, typing.end);
   }
 }
 function setupInbox() {

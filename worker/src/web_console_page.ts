@@ -141,7 +141,7 @@ async function refresh() {
     if (snapshot.messages.length) after = snapshot.messages.at(-1).seq;
     updatedAt = Date.now(); updateClock();
     if (after < snapshot.last_seq) setTimeout(() => { void refresh(); }, 250);
-  } catch (error) { keepScroll(() => { el('status').textContent = 'Update failed: ' + error.message + ', retrying'; }); }
+  } catch (error) { setStatus('Update failed: ' + error.message + ', retrying'); }
   finally { busy = false; }
 }
 function openChannel() {

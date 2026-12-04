@@ -6,6 +6,7 @@ function onScreen(node) {
   const box = node.getBoundingClientRect();
   return box.bottom > box.top && box.bottom > 0 && box.top < window.innerHeight ? box : null;
 }
+const typingField = node => ['send-mode', 'to', 'template', 'body'].some(id => el(id) === node) || /^Reply to message /.test(node.getAttribute?.('aria-label') || '');
 function rowAnchor() {
   for (const id of ['fleet', 'leases', 'messages']) {
     for (const node of Array.from(el(id).children)) {
@@ -16,21 +17,23 @@ function rowAnchor() {
   }
   return null;
 }
-// Issue #296: the anchor is, in this order, the focused field, the Send form when the user scrolled to it,
-// the first visible row (#149), then the first visible page section. The old scrollY is the last choice:
+// Issue #296: the anchor is, in this order, the focused Send or reply field and the Send form when the user is at
+// them (their top in the upper half of the screen; on a phone the keyboard covers the lower half), the first
+// visible row (#149), the focused field or the first visible page section. The old scrollY is the last choice:
 // with no anchor on the screen it moved the Send form when the content above it changed.
 function scrollAnchor() {
   if (typeof window === 'undefined' || typeof window.scrollBy !== 'function') return null;
+  const upper = box => box.top < window.innerHeight / 2;
+  // A focused filter field does not anchor (#149 keeps the rows): only a field of the Send form or an inbox reply does.
   const active = document.activeElement;
-  if (active && FIELD_TAGS.includes(active.tagName)) {
-    const box = onScreen(active);
-    // A redraw can replace the field (an inbox reply); the field that has the focus after the redraw takes its place.
-    if (box) return {top: box.top, find: () => active.isConnected === false && FIELD_TAGS.includes(document.activeElement?.tagName) ? document.activeElement : active};
-  }
+  const fieldBox = active && FIELD_TAGS.includes(active.tagName) && typingField(active) ? onScreen(active) : null;
+  // A redraw can replace the field (an inbox reply); the field that has the focus after the redraw takes its place.
+  const field = fieldBox && {top: fieldBox.top, find: () => active.isConnected === false && FIELD_TAGS.includes(document.activeElement?.tagName) ? document.activeElement : active};
+  if (field && upper(fieldBox)) return field;
   const send = el('section-send'), sendBox = onScreen(send);
-  if (sendBox && sendBox.top < window.innerHeight / 2) return {top: sendBox.top, find: () => send};
+  if (sendBox && upper(sendBox)) return {top: sendBox.top, find: () => send};
   const row = rowAnchor();
-  if (row) return row;
+  if (row || field) return row || field;
   for (const id of ['section-fleet', 'section-leases', 'section-messages', 'section-send', 'section-admin']) {
     const node = el(id), box = onScreen(node);
     if (box) return {top: box.top, find: () => node};
@@ -48,4 +51,6 @@ function keepScroll(draw) {
     if (shift) window.scrollBy(0, shift);
   } else if (y !== null && typeof window.scrollTo === 'function' && window.scrollY !== y) window.scrollTo(0, y);
 }
+// Issue #296: the status line is above the page sections; a new status text keeps the screen position.
+function setStatus(value) { keepScroll(() => { el('status').textContent = value; }); }
 `;

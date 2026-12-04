@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { browser } from "./helpers/web_console_browser.mjs";
-import { Element } from "./support/fake_dom.mjs";
+import { Element, descendants } from "./support/fake_dom.mjs";
 
 const ROW = 20,
   HEADING = 40,
@@ -44,13 +44,25 @@ async function page() {
   win.scrollTo = (x, y) => {
     win.scrollY = typeof x === "object" ? x.top : y;
   };
-  const focused = [];
+  // A browser ignores focus() on an element that is not in the document: a created node takes the focus
+  // only when it is inside a page container.
+  const focused = [],
+    created = new Set(),
+    createElement = doc.createElement;
+  doc.createElement = (tag) => {
+    const node = createElement(tag);
+    created.add(node);
+    return node;
+  };
+  const roots = ["inbox-messages", "toasts", "fleet", "leases", "messages", "agent-card"];
   Element.prototype.focus = function (options) {
+    if (created.has(this) && !roots.some((id) => descendants(ui.el(id)).includes(this))) return;
     focused.push({ node: this, options });
     doc.activeElement = this;
   };
   const layout = () => {
     const boxes = new Map();
+    boxes.set(ui.el("agent-filter"), { top: 250, bottom: 270 });
     let y = 300 + (ui.el("status").textContent ? ROW : 0) + (ui.el("new-version").hidden ? 0 : ROW);
     for (const id of ["fleet", "leases", "messages"]) {
       const section = ui.el("section-" + id),
@@ -151,19 +163,62 @@ test("a poll while the user types keeps the focus, the text and the place of the
 
 test("a poll keeps the focus and the draft of an inbox reply field", async () => {
   const { ui, doc, poll, set } = await page();
-  set({ messages: [message(1, { from: "web-console-alice", body: "ping" })] });
+  const ping = (seq) => message(seq, { from: "web-console-alice", body: "ping " + seq });
+  set({ messages: [ping(1)] });
   await poll();
-  const field = () => ui.el("inbox-messages").children[0].children.find((child) => child.tagName === "INPUT");
+  const field = (index = 0) =>
+    ui.el("inbox-messages").children[index].children.find((child) => child.tagName === "INPUT");
   const reply = field();
   reply.focus();
+  assert.equal(doc.activeElement, reply);
   reply.value = "pong";
   reply.oninput();
-  // The fake broker ignores ?after=, so the next snapshot holds only the new message.
+  // The fake broker ignores ?after=, so each snapshot holds only the new messages.
   set({ messages: [message(2)], last_seq: 2 });
   await poll();
-  assert.notEqual(field(), reply, "the inbox is drawn again");
-  assert.equal(doc.activeElement, field(), "the focus moves to the new reply field of the same message");
-  assert.equal(field().value, "pong");
+  assert.equal(field(), reply, "an unchanged inbox keeps its reply field");
+  assert.equal(doc.activeElement, reply);
+  set({ messages: [ping(3)], last_seq: 3 });
+  await poll();
+  assert.equal(ui.el("inbox-messages").children.length, 2, "a new person message draws the inbox again");
+  assert.notEqual(field(1), reply);
+  assert.equal(doc.activeElement, field(1), "the focus moves to the new reply field of the same message");
+  assert.equal(field(1).value, "pong");
+});
+
+test("a focused filter field does not take the place of the visible fleet row as the anchor", async () => {
+  const { ui, win, doc, poll, set } = await page();
+  const filter = ui.el("agent-filter");
+  filter.tagName = "INPUT";
+  doc.activeElement = filter;
+  // A fleet of twelve rows puts the Send form in the lower half of the screen: the user reads the rows.
+  const fleet = ["alpha", "bravo", "c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "c10"];
+  set({ agents: fleet.map(agent) });
+  await poll();
+  win.scrollY = 250;
+  assert.ok(ui.el("section-send").getBoundingClientRect().top > win.innerHeight / 2);
+  const row = ui.el("fleet").children[1],
+    before = row.getBoundingClientRect().top;
+  // A new agent with a live lease sorts first, above the visible rows.
+  const zulu = { ...agent("zulu"), last_seen: new Date(NOW).toISOString() };
+  set({ agents: [...fleet.map(agent), zulu], leases: [lease(1), { ...lease(9), holder: "zulu" }] });
+  await poll();
+  assert.equal(ui.el("fleet").children[0].title, "zulu");
+  const now = ui.el("fleet").children.find((item) => item.title === row.title);
+  assert.equal(now.getBoundingClientRect().top, before, "the row that the user reads does not move");
+});
+
+test("a failed send shows its status line without a jump of the Send form", async () => {
+  const { ui, poll, top, scrollToSend, fail } = await page();
+  await poll();
+  scrollToSend(100);
+  ui.el("to").value = "all";
+  ui.el("body").value = "hello";
+  fail();
+  ui.el("submit").onclick();
+  await ui.settle();
+  assert.match(ui.el("status").textContent, /Press Send to retry/);
+  assert.equal(top("section-send"), 100);
 });
 
 test("the header Send link opens the Send form and puts the focus on the message field", async () => {
