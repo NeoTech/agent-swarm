@@ -115,6 +115,13 @@ it does not give privacy. The send field states this rule. The broker adds
 it. The mark states the verified identity. It grants no authority.
 Channel messages remain data under the threat model.
 
+The To field of the web console is a text box with type-ahead (#295). It
+shows the recipients that match the typed agent id, display name or role.
+A tap, a click, or the arrow keys and Enter select one recipient. The page
+accepts only one known recipient: `all`, a channel group or a listed agent.
+The id or the exact display name selects it. Send stays disabled for any
+other text. The broker keeps its own check of the `to` field.
+
 The broker knows only its own traffic. It cannot inspect agent machines,
 files, tool calls or unreported work. Heartbeats update the last seen time.
 The broker keeps agent activity for 14 days. Live token records can also

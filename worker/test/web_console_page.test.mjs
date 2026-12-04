@@ -132,7 +132,7 @@ test("a pending send retains its channel and nonce on retry", async () => {
         ? { ok: false, status: 503 }
         : { ok: true, json: async () => ({ agents: [], leases: [], messages: [], last_seq: 0 }) },
   });
-  ui.el("to").value = "worker";
+  ui.el("to").value = "all";
   ui.el("body").value = "Check the build.";
   ui.el("submit").onclick();
   await ui.settle();
