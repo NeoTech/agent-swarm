@@ -38,7 +38,7 @@ fn positive(value: &Value) -> Option<u64> {
     value.as_u64().filter(|n| (1..=SAFE).contains(n))
 }
 /// The number of an `issue:N` key. A leading zero or another form is not an issue lease.
-fn issue_number(key: &str) -> Option<u64> {
+pub(super) fn issue_number(key: &str) -> Option<u64> {
     let digits = key.strip_prefix("issue:")?;
     if digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -199,7 +199,10 @@ impl Model {
     }
     /// The numbers to read from GitHub now; the console sends them to its reader thread.
     pub(super) fn github_wanted(&mut self, now: Instant) -> Vec<u64> {
-        let numbers = numbers(&self.live_leases());
+        let leases = self.live_leases();
+        // Issue #293: also each issue number, so that a lease on a PR shows as pr:N.
+        let mut numbers = numbers(&leases);
+        numbers.extend(super::pr_lease::lease_numbers(&leases));
         self.doing.github.wanted(&numbers, now)
     }
 }

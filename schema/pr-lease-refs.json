@@ -1,0 +1,15 @@
+{
+  "_comment": "Issue #293: the issue numbers that a pull request body references, for the PR lease group of the web console (worker/src/web_console_github.ts) and of coor console (cli/src/console/pr_lease.rs). A keyword (close, closes, closed, fix, fixes, fixed, resolve, resolves, resolved, ref, refs), an optional colon, white space and #N of the same repository. At most 10 numbers, each once, in body order.",
+  "max": 10,
+  "cases": [
+    { "body": "Fixes #4081", "refs": [4081] },
+    { "body": "Refs #4081\n\nAlso closes: #12 and fixes #4081.", "refs": [4081, 12] },
+    { "body": "RESOLVED #7, ref #8", "refs": [7, 8] },
+    { "body": "See #9. Prefixes #10 and refsx #11 do not count.", "refs": [] },
+    { "body": "Fixes#12 has no space; fixes #0 is no issue; fixes #12345678901 is too long.", "refs": [] },
+    { "body": "fixes #13x is not a number; fixes NeoTech/Camcraft#14 is another repository.", "refs": [] },
+    { "body": "fix #1 fix #2 fix #3 fix #4 fix #5 fix #6 fix #7 fix #8 fix #9 fix #10 fix #11", "refs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+    { "body": "", "refs": [] },
+    { "body": null, "refs": [] }
+  ]
+}

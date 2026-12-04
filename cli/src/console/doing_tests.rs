@@ -19,6 +19,7 @@ fn open(labels: &[&str]) -> Option<Issue> {
     Some(Issue {
         closed: false,
         labels: labels.iter().map(|l| (*l).to_owned()).collect(),
+        ..Issue::default()
     })
 }
 fn lease(key: &str, kind: &str, pr: Option<u64>) -> Value {
@@ -80,6 +81,7 @@ fn each_value_follows_the_web_console_rules() {
         Some(Issue {
             closed: true,
             labels: vec!["needs-rework".into()],
+            ..Issue::default()
         })
     };
     assert_eq!(
@@ -179,7 +181,9 @@ fn the_reader_parses_an_issue_and_a_rate_limit_pause() {
         github::parse(&answer),
         Some(Issue {
             closed: true,
-            labels: vec!["conflicts".into()]
+            labels: vec!["conflicts".into()],
+            title: "t".into(),
+            ..Issue::default()
         })
     );
     assert_eq!(github::parse(&json!({"message": "Not Found"})), None);
@@ -264,7 +268,8 @@ fn screen(model: &Model) -> String {
 fn the_fleet_shows_doing_and_the_d_key_filters_it() {
     let mut model = fleet();
     let start = Instant::now();
-    assert_eq!(model.github_wanted(start), [40, 6]);
+    // Issue #293: issue 5 too, so that a lease on a PR shows as pr:N.
+    assert_eq!(model.github_wanted(start), [40, 6, 5]);
     model
         .doing
         .github

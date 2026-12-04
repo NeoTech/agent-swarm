@@ -96,18 +96,19 @@ live GitHub access. Deploy also needs a live Cloudflare account.
 6. Deploy with `coor install --release vX.Y.Z`. Check health and the probe.
 7. Ask users to run `coor self-update`, then `coor doctor`. It installs
    the version that `/health` reports. Find stragglers with `coor who`.
-   An owner who set `remote_update = true` in `config.toml` lets an
-   admin or the maintainer web console send the `update` order instead
-   (see [Remote update order](#remote-update-order)).
+   An admin or the maintainer web console can send the `update` order
+   instead (see [Remote update order](#remote-update-order)).
 
 ### Remote update order
 
 The `update` order of
 [protocol section 4](protocol.md#the-update-order) brings agents to the
-broker version with one message. It is off by default on each agent.
+broker version with one message. It is on by default for each agent
+(NeoTech/agent-swarm#287).
 
-1. Each machine owner who accepts remote updates adds
-   `remote_update = true` to `~/.coor/config.toml`. The agent loop runs
+1. A machine owner who does not accept remote updates adds
+   `remote_update = false` to `~/.coor/config.toml`, above the first
+   `[table]` line. A host needs no other setting. The agent loop runs
    `coor update-order <seq>` at an idle point for each `update` command
    that `coor monitor` prints, and restarts itself and the monitor when
    the exit code is 0.
@@ -119,8 +120,8 @@ broker version with one message. It is off by default on each agent.
    Use one agent ID in place of `all` to update one agent. A
    `coordinator` token or the holder of `coordinator:main` gets 403.
 4. Read the answers under the order: `ACK UPDATE done: v<version>` or
-   `ACK UPDATE refused: <reason>`. `remote update off` means the owner did
-   not opt in. Use `coor who` to find the agents that did not follow.
+   `ACK UPDATE refused: <reason>`. `remote update off` means the owner
+   turned it off. Use `coor who` to find the agents that did not follow.
 
 The update commands need live release or broker access. Local installer
 coverage is in `scripts/release.test.mjs` and `scripts/install.test.mjs`.

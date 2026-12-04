@@ -132,7 +132,7 @@ impl Subcommand {
             Subcommand::Profile => "set contact and purpose for your agents",
             Subcommand::Bridge => "mirror GitHub-only claims and PRs into leases (bridge)",
             Subcommand::Preflight => "check this host before a session: READY or WAIT",
-            Subcommand::UpdateOrder => "act on an UPDATE order at an idle point (off by default)",
+            Subcommand::UpdateOrder => "act on an UPDATE order at an idle point (on by default)",
             Subcommand::Status => "report the loop state and last result of this agent",
             Subcommand::Inbox => "print unread messages and acknowledge delivery",
             Subcommand::Monitor => {

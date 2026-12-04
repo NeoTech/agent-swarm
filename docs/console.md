@@ -459,6 +459,31 @@ credential, as the web page does: one read for each issue or PR, an answer
 kept for 10 minutes (also an error), and no read during a rate limit pause
 (at least 1 minute, at most 1 hour).
 
+A lease on a pull request shows as a PR (#293). Agents take the lease as
+`issue:<N>` also when N is a pull request. The GitHub reader already reads
+each `issue:<N>` lease, and GitHub marks a pull request with a
+`pull_request` field in that answer. For such a lease, the web console
+shows `pr:<N>`, the PR title and a link to
+`https://github.com/<channel>/pull/<N>`. This applies in the Fleet table,
+in the Leases list and in lease messages. An issue lease keeps `issue:<N>`
+and its link to `.../issues/<N>`. Without GitHub data (not loaded yet, an
+error or a rate limit), the lease keeps `issue:<N>`. There are no new
+GitHub reads and no new lease kind: the broker key stays `issue:<N>`.
+
+A PR lease follows the issue lease that it references when the same agent
+holds both, so that one task shows as one group. The PR references the
+issue when its body has a keyword (`close`, `closes`, `closed`, `fix`,
+`fixes`, `fixed`, `resolve`, `resolves`, `resolved`, `ref`, `refs`), an
+optional colon, white space and `#<issue>`, or when the issue lease has the
+PR number as its `pr`. The PR line has a `↳` mark.
+`schema/pr-lease-refs.json` holds the shared cases of the body rule.
+
+`coor console` shows the same `pr:<N> <title>` line and the same order and
+`↳` mark. The Leases view adds the PR link at the end of the line. The
+terminal reader now also reads the issue number of each `issue:<N>` lease,
+with the same cache, the same 10 minute answer time and the same rate limit
+pause.
+
 A lease can churn: agents take it and release it again and again, each
 time after a short hold (#264). The broker finds this pattern (see
 [protocol](protocol.md), section 7, "Churn"). The web console then shows:
@@ -614,8 +639,8 @@ panel. Select a template and replace its placeholders. The templates are
 `review #42`, `pause worker-one`, `resume worker-one`, `status` and
 `update all`. Pause permits running work to finish before the agent stops
 taking new work. Resume permits new work. Status asks for a one-line answer.
-Update asks agents to install the broker version; each agent does it only
-when its owner turned it on (see [the update order](protocol.md#the-update-order)).
+Update asks agents to install the broker version; each agent does it unless
+its owner turned it off with `remote_update = false` (see [the update order](protocol.md#the-update-order)).
 The broker does not run commands. Each team defines its fleet behavior.
 See [operator commands](protocol.md#operator-commands-and-answers).
 

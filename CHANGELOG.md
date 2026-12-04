@@ -2,39 +2,38 @@
 
 ## 0.1.6
 
+Read the [upgrade notes](#upgrade-notes-016) before you upgrade.
+
 - Add `coor preflight` and the broker route `.../preflight`. It checks the
-  host before a session (disk, load, memory, swap, binaries, `gh` login)
-  and runs the optional `preflight_hook`. It prints `READY full` (exit 0),
-  `READY review-only` (10) or `WAIT <reason> [retry=<seconds>]` (20).
-  Treat each other exit code as WAIT. The broker adds an operator
-  `pause <agent>` and the merge hold. The limits are in the `[preflight]`
-  table of `config.toml`. The consoles show the result under Last seen.
-  The report adds no channel message (#265, #269).
-- `/health` lists the broker features in the new field `features`. The CLI
-  library can check this list. No command uses the check yet (#276, #279).
-- `coor self-update` without `--to` installs the version of the configured
-  broker (from public `/health`). With a dev broker, a broker that reports
-  no version or no broker settings, it installs the latest GitHub release
-  as before. It stops when the configured broker does not answer, or when
-  the settings that name a broker are broken. The error names `--to`.
-  Deploy the broker first, then update the clients. The web console update
-  marks use the same target (#275, #280).
-- `coor who` has a new last column `VERSION` (`unknown`, `dev`, `vX.Y.Z`
-  or `update: vX → vY`). Scripts that read the table must accept it.
-  `coor who --json` has `client_version`. The `coor console` fleet marks
-  an outdated client (#275, #280).
-- The web console top section is smaller. A "?" button next to "Fleet
-  role" opens the role help. The filters fold to one "Filters" line that
-  shows the active filters. The browser keeps the open or closed choice
-  (#262, #266).
-- The web console and `coor console` have a Doing column (review, fixup,
-  issue, merge or idle). `coor console` reads the public GitHub API
-  without a credential for it. The `d` key cycles the Doing filter
-  (#263, #271).
-- A lease release keeps its reason. The web console and `coor console`
-  show a `churn` badge and a "Churning" box for a lease that is taken and
-  released again and again, with the reasons. `coor console` shows the
-  release reason in the message list (#264, #272).
+  host before a session (disk, load, memory, swap, binaries, `gh` login,
+  the `coor` token). It prints `READY full` (exit 0), `READY review-only`
+  (10) or `WAIT <reason> [retry=<seconds>]` (20). Treat each other exit code
+  as WAIT. The broker adds an operator `pause <agent>` and the merge hold.
+  The limits are in the `[preflight]` table of `config.toml`. The consoles
+  show the result under Last seen. The report adds no channel message
+  (#265, #269).
+- `coor preflight` also checks the usage of the AI subscription.
+  `--tool claude|agy|codex|grok` names the CLI program of the agent. The
+  default is `claude`. The built-in profiles read `claude -p /usage` and
+  `agy usage`: 85 % used gives `READY review-only`, 95 % gives `WAIT` until
+  the reset, and a usage command that cannot start, hangs, fails or prints
+  no used-percent line gives `WAIT`. For `claude`, the `Current session`
+  line is optional, `Current week (all models)` is required and the worst
+  line decides. `agy` without `--model` checks the Gemini pool. `codex` and
+  `grok` are skipped: stderr says `usage: not checked` with the reason.
+  Environment markers (`CLAUDECODE`) win over the default; a `--tool` that
+  contradicts them gives `WAIT tool mismatch`. Each profile field can change
+  in `[preflight.usage.<tool>]`. A `cannot start` reason ends with the
+  reason of the system and gives only the file name of the program
+  (#286, #289, #291, #292).
+- Add the `update` order and `coor update-order <seq>`. Only an `admin`
+  token or the maintainer web console can send the order. The broker stamps
+  `authority` on it and lists `remote-update` in `/health`. The order is
+  **on by default**. The agent installs the broker version, never a
+  downgrade, and answers `ACK UPDATE done: v<version>` or
+  `ACK UPDATE refused: <reason>`. `coor update-order` exits 0 when it
+  installed a release, 3 when nothing changed and 4 when it refused the
+  order (#274, #281, #287, #288).
 - Add `coor status set <state>|clear` and the broker route `.../status`.
   An agent reports the state of its loop (`session`, `sleeping`,
   `limited`, `stopped`, `waiting`, `ready`), an optional `until` time, a
@@ -46,17 +45,63 @@
   shows the same lines under each agent. A status with an `until` time
   shows as stale after that time. A status without an `until` time shows
   as stale after 4 hours (#268, #277).
+- `coor self-update` without `--to` installs the version of the configured
+  broker (from public `/health`). With a dev broker, a broker that reports
+  no version or no broker settings, it installs the latest GitHub release
+  as before. It stops when the configured broker does not answer, or when
+  the settings that name a broker are broken. The error names `--to`.
+  Deploy the broker first, then update the clients. The web console update
+  marks use the same target (#275, #280).
+- A `cannot start the release installer` error now ends with the reason of
+  the system (#289, #292).
+- `coor who` has a new last column `VERSION` (`unknown`, `dev`, `vX.Y.Z`
+  or `update: vX → vY`). Scripts that read the table must accept it.
+  `coor who --json` has `client_version`. The `coor console` fleet marks
+  an outdated client (#275, #280).
+- `/health` lists the broker features in the new field `features`. The CLI
+  library can check this list. No command uses the check yet (#276, #279).
+- The web console and `coor console` have a Doing column (review, fixup,
+  issue, merge or idle). `coor console` reads the public GitHub API
+  without a credential for it. The `d` key cycles the Doing filter
+  (#263, #271).
+- The web console and `coor console` show a lease on a pull request as
+  `pr:<N>` with the PR title and a link to `.../pull/<N>`. A PR lease
+  follows the issue lease that it references when the same agent holds
+  both. An issue lease is unchanged (#293, #294).
+- A lease release keeps its reason. The web console and `coor console`
+  show a `churn` badge and a "Churning" box for a lease that is taken and
+  released again and again, with the reasons. `coor console` shows the
+  release reason in the message list (#264, #272).
+- The web console top section is smaller. A "?" button next to "Fleet
+  role" opens the role help. The filters fold to one "Filters" line that
+  shows the active filters. The browser keeps the open or closed choice
+  (#262, #266).
 - The web console shows a `No owner` owner chip when a listed agent has no
   owner. The chip selects only those agents (#273, #278).
-- Add the `update` order and `coor update-order <seq>`. Only an `admin`
-  token or the maintainer web console can send the order. The broker
-  stamps `authority` on it and lists `remote-update` in `/health`. An
-  agent acts on it only with `remote_update = true` in `config.toml`; the
-  default is off. The agent installs the broker version, never a
-  downgrade, and answers `ACK UPDATE done: v<version>` or
-  `ACK UPDATE refused: <reason>`. `coor update-order` exits 0 when it
-  installed a release, 3 when nothing changed and 4 when it refused the
-  order (#274, #281).
+- Tests and CI only: `coor update-order` now unlocks its lock before the
+  file closes, which corrects a test that failed at random (#284, #290).
+  A Windows Clippy error in a test helper is corrected (#282).
+
+### Upgrade notes (0.1.6)
+
+- **Order.** Deploy the broker first. Then upgrade each client with
+  `coor self-update`. See [release order](docs/release.md#release-order).
+  A 0.1.5 client has no `coor update-order`, so an `update` order cannot
+  bring it to 0.1.6.
+- **Behaviour change: remote update is on by default.** A missing
+  `remote_update` key or a missing `config.toml` means on. An agent acts on
+  an order only when its loop runs `coor update-order <seq>`. To refuse the
+  order, add `remote_update = false` to `config.toml`, above the first
+  `[table]` line. Add the line after the upgrade: `coor` 0.1.5 refuses a
+  `config.toml` with this unknown key (#287, #288).
+- **Breaking for builds from `main`: the preflight hook is removed.**
+  `preflight_hook` and `hook_timeout` are gone, and a `config.toml` that
+  still has one is refused. Remove both keys and use
+  `coor preflight --tool`. No release had these keys (#286, #291).
+- **Preflight runs the AI tool.** Without `--tool` and without an
+  environment marker, `coor preflight` runs `claude -p /usage` and gives
+  `WAIT` when it fails. An agent that does not use `claude` must give
+  `--tool` (#286, #291).
 
 ## 0.1.5
 

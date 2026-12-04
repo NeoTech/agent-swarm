@@ -24,7 +24,7 @@ fn a_verified_order_for_this_agent_proceeds_only_when_remote_update_is_on() {
                 check_order(&message, "worker-one", true, 0),
                 Verdict::Proceed
             );
-            // The default: off.
+            // The owner turned it off.
             assert_eq!(
                 check_order(&message, "worker-one", false, 0),
                 Verdict::Refuse("remote update off".into())
@@ -117,14 +117,14 @@ fn the_target_is_the_broker_release_and_never_a_downgrade() {
 }
 
 #[test]
-fn remote_update_is_off_unless_config_toml_turns_it_on() {
-    let dir = std::env::temp_dir().join(format!("coor-274-remote-{}", std::process::id()));
+fn remote_update_is_on_unless_config_toml_turns_it_off() {
+    let dir = std::env::temp_dir().join(format!("coor-287-remote-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    assert!(!remote_update(&dir).unwrap(), "no file");
+    assert!(remote_update(&dir).unwrap(), "no file");
     let config = dir.join(settings::CONFIG_FILE);
     std::fs::write(&config, "channel = \"o/r\"\n").unwrap();
-    assert!(!remote_update(&dir).unwrap(), "no key");
+    assert!(remote_update(&dir).unwrap(), "no key");
     std::fs::write(&config, "remote_update = false\n").unwrap();
     assert!(!remote_update(&dir).unwrap());
     std::fs::write(&config, "remote_update = true\n").unwrap();
@@ -134,6 +134,14 @@ fn remote_update_is_off_unless_config_toml_turns_it_on() {
         remote_update(&dir).is_err(),
         "a bad value is an error, not on"
     );
+    // TOML puts a line below `[preflight]` into that table: not a silent "on".
+    std::fs::write(&config, "[preflight]\nremote_update = false\n").unwrap();
+    assert!(
+        remote_update(&dir).is_err(),
+        "a misplaced opt-out is an error, not on"
+    );
+    std::fs::write(&config, "remote_update = false\n[preflight]\n").unwrap();
+    assert!(!remote_update(&dir).unwrap(), "above the table");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -181,6 +189,52 @@ fn a_second_run_of_one_agent_is_refused_while_the_first_holds_the_lock() {
     assert!(take_lock(&one).is_ok(), "the lock is free after the run");
     drop(other);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// #284: a child process that a parallel thread starts shares the open lock file
+// until its exec. A drop alone then does not free the lock; the unlock must.
+#[test]
+fn the_lock_is_free_after_the_run_while_other_threads_start_processes() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let dir = std::env::temp_dir().join(format!("coor-284-lock-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let channel = Channel::parse("NeoTech/agent-swarm").unwrap();
+    let state = state_path(&dir, &channel, "worker-one");
+    let stop = Arc::new(AtomicBool::new(false));
+    let starters: Vec<_> = (0..4)
+        .map(|_| {
+            let stop = Arc::clone(&stop);
+            std::thread::spawn(move || {
+                let exe = std::env::current_exe().unwrap();
+                while !stop.load(Ordering::Relaxed) {
+                    // The test binary with a filter that matches no test: a short child process.
+                    let _ = std::process::Command::new(&exe)
+                        .args(["--exact", "update_order::tests::no_such_test"])
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .status();
+                }
+            })
+        })
+        .collect();
+    let mut busy = 0;
+    // Each run takes the lock and stops. A refused take means the run before did not free it.
+    for _ in 0..2000 {
+        if take_lock(&state).is_err() {
+            busy += 1;
+        }
+    }
+    stop.store(true, Ordering::Relaxed);
+    for starter in starters {
+        starter.join().unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        busy, 0,
+        "the lock was busy after the run in {busy} of 2000 tries"
+    );
 }
 
 #[test]

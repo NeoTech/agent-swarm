@@ -56,7 +56,9 @@ fn summary(model: &Model, message: &Value) -> String {
             // Issue #264: a release shows the reason of its holder.
             format!(
                 "{verb} {}{}",
-                field(event, "key"),
+                event["key"]
+                    .as_str()
+                    .map_or_else(|| field(event, "key"), |key| model.shown_key(key)),
                 super::churn::reason(event)
             )
         }
@@ -172,9 +174,11 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
                 lines.insert(1, line);
             }
             lines.extend(status::lines(agent, now));
-            for lease in held(model, id) {
+            // Issue #293: a PR lease shows as pr:N and follows the issue lease it references.
+            for (lease, grouped) in model.grouped(&held(model, id)) {
+                let mark = if grouped { "↳ " } else { "" };
                 lines.push(model.lease_line(
-                    extras::lease_text(lease, now),
+                    format!("{mark}{}", model.lease_text(lease, now)),
                     lease,
                     extras::lease_color(lease, now),
                 ));
@@ -261,19 +265,10 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
                     })
                     .filter(|lease| model.matches(lease))
                     .collect();
-                let mut lines: Vec<_> = leases
-                    .iter()
-                    .map(|lease| {
-                        model.lease_line(
-                            format!(
-                                "{} | {}",
-                                extras::lease_text(lease, now),
-                                model.display(lease["holder"].as_str().unwrap_or(""))
-                            ),
-                            lease,
-                            extras::lease_color(lease, now),
-                        )
-                    })
+                let mut lines: Vec<_> = model
+                    .grouped(&leases)
+                    .into_iter()
+                    .map(|(lease, grouped)| model.lease_panel_line(lease, grouped, now))
                     .collect();
                 for queue in model.data["queue"]["entries"]
                     .as_array()

@@ -14,6 +14,7 @@ th.col-version{width:0;padding:0;overflow:hidden}table:has(.version-amber,.versi
 thead button{min-height:28px;padding:2px 6px}
 .lease-line{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr) auto auto auto;align-items:center;gap:8px;min-width:0;width:100%;border-left:3px solid transparent;padding-left:6px;margin:1px 0}
 .lease-key{min-width:0;overflow-wrap:anywhere;display:block;align-content:center;font-weight:600}
+.lease-grouped>.lease-key::before{content:"\21B3  ";font-weight:400;color:var(--mut)}
 .lease-kind{white-space:nowrap;color:var(--mut);font-size:12px}
 .live-state,.name-warn{color:var(--mut);font-size:12px;margin-left:6px}
 .github-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -1,4 +1,4 @@
-//! `coor preflight` (NeoTech/agent-swarm#265): built-in host checks, an optional project hook and the broker status; result format in docs/protocol.md, section 25.
+//! `coor preflight` (NeoTech/agent-swarm#265, #286): built-in host checks, the usage of the AI tool and the broker status; result format in docs/protocol.md, section 25.
 
 use std::path::Path;
 
@@ -7,7 +7,9 @@ use serde_json::{json, Value};
 
 use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAGE};
 use crate::error::CoorError;
-use crate::preflight_checks::{builtin_checks, run_hook, Check};
+use crate::preflight_checks::{builtin_checks, Check};
+use crate::preflight_tool::{Tool, UsageTable};
+use crate::preflight_usage::tool_usage;
 use crate::{credentials, http, message, settings};
 
 /// Exit code of `READY full`.
@@ -22,7 +24,7 @@ pub const MAX_REASON: usize = 200;
 pub const MAX_RETRY: u64 = 86_400;
 
 const USAGE: &str = "\
-Usage: coor preflight [--no-report] [settings]
+Usage: coor preflight [--tool claude|agy|codex|grok] [--model <name>] [--no-report] [settings]
 
 Check this host before an agent starts a model session. Print one line:
   READY full | READY review-only | WAIT <reason> [retry=<seconds>]
@@ -30,11 +32,17 @@ Exit codes: 0 READY full, 10 READY review-only, 20 WAIT, other = preflight
 error (treat it as WAIT).
 
 The built-in checks: free disk space, 1-minute load, free memory, swap use,
-the configured binaries, the gh login (optional), the coor token, and an
-operator pause or a merge hold on the broker. Then the hook in
-`preflight_hook` runs; its last output line has the same format.
+the configured binaries, the gh login (optional), the usage of the AI tool,
+the coor token, and an operator pause or a merge hold on the broker.
 The result goes to the broker as the agent status (no channel message).
-  --no-report  do not contact the broker: no token, pause or hold check
+  --tool <program>  the CLI program of the agent, not the model (default
+                    claude; markers such as CLAUDECODE win; a contradicting
+                    --tool is a WAIT). claude, agy: 85% used = review-only,
+                    95% or a failed usage command = WAIT. codex, grok: not
+                    checked. Profiles: [preflight.usage.<tool>].
+  --model <name>    the model of the session: agy checks only its pool
+                    (without --model: the Gemini pool, the agy default)
+  --no-report       do not contact the broker: no token, pause or hold check
 ";
 
 /// The level of a READY result.
@@ -168,9 +176,6 @@ fn default_min_memory_mb() -> u64 {
 fn default_max_swap_percent() -> f64 {
     90.0
 }
-fn default_hook_timeout() -> u64 {
-    120
-}
 
 /// The `[preflight]` table of config.toml. Each limit has a default.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -191,8 +196,9 @@ pub struct Limits {
     /// Check `gh auth status`.
     #[serde(default)]
     pub gh_login: bool,
-    #[serde(default = "default_hook_timeout")]
-    pub hook_timeout: u64,
+    /// The usage profiles (#286).
+    #[serde(default)]
+    pub usage: UsageTable,
 }
 
 impl Default for Limits {
@@ -204,22 +210,23 @@ impl Default for Limits {
             max_swap_percent: default_max_swap_percent(),
             binaries: Vec::new(),
             gh_login: false,
-            hook_timeout: default_hook_timeout(),
+            usage: UsageTable::default(),
         }
     }
 }
 
-/// The preflight keys of config.toml. `settings` refuses an unknown key, so it
-/// lists these two keys too.
+/// The preflight key of config.toml. `settings` refuses an unknown key, so it
+/// lists this key too.
 #[derive(Debug, Default, Deserialize)]
 struct PreflightFile {
-    preflight_hook: Option<String>,
+    /// Removed in #286. Still read, so that an old hook refuses visibly.
+    preflight_hook: Option<toml::Value>,
     #[serde(default)]
     preflight: Limits,
 }
 
-/// Read the hook and the limits from `<home>/config.toml`. A missing file gives the defaults.
-pub fn load_config(home: &Path) -> Result<(Option<String>, Limits), CoorError> {
+/// Read the limits from `<home>/config.toml`. A missing file gives the defaults.
+pub fn load_config(home: &Path) -> Result<Limits, CoorError> {
     let path = home.join(settings::CONFIG_FILE);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -238,8 +245,17 @@ pub fn load_config(home: &Path) -> Result<(Option<String>, Limits), CoorError> {
             err.message()
         ))
     })?;
-    let hook = file.preflight_hook.filter(|h| !h.trim().is_empty());
-    Ok((hook, file.preflight))
+    if file.preflight_hook.is_some() {
+        return Err(CoorError::Config(format!(
+            "{}: preflight_hook was removed; the usage check is built in (coor preflight --tool)",
+            path.display()
+        )));
+    }
+    file.preflight
+        .usage
+        .check()
+        .map_err(|why| CoorError::Config(format!("{}: [preflight.usage] {why}", path.display())))?;
+    Ok(file.preflight)
 }
 
 /// The broker answer as a result. A missing route (an older broker) keeps the local result.
@@ -288,22 +304,18 @@ pub fn broker_outcome(
 }
 
 fn show(check: &Check) {
-    eprintln!(
-        "preflight: {:<8} {} ({})",
-        check.name,
-        if matches!(check.outcome, Outcome::Wait { .. }) {
-            "WAIT"
-        } else {
-            "ok"
-        },
-        check.detail
-    );
+    let state = match check.outcome {
+        Outcome::Wait { .. } => "WAIT",
+        Outcome::Ready(_) => "ok",
+    };
+    eprintln!("preflight: {:<8} {state} ({})", check.name, check.detail);
 }
 
 /// Run the checks, report to the broker and print the result line. The answer is the exit code.
 pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
     let mut flags = settings::Overrides::default();
     let (mut help, mut report) = (false, true);
+    let (mut tool, mut model) = (None, None);
     let mut words = Words::new(args);
     while let Some(word) = words.next() {
         let Word::Option(name, inline) = word else {
@@ -320,6 +332,8 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
                 no_value(&name, &inline)?;
                 report = false;
             }
+            "tool" => tool = Some(Tool::from_flag(&words.value(&name, inline)?)?),
+            "model" => model = Some(words.value(&name, inline)?),
             _ if settings_option(&mut flags, &mut words, &name, inline)? => {}
             _ => return Err(unknown("preflight", &name)),
         }
@@ -335,18 +349,19 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
         None
     };
     let home = settings::home_dir(&flags, env)?;
-    let (hook, limits) = load_config(&home)?;
+    let limits = load_config(&home)?;
     let mut results = Vec::new();
     for check in builtin_checks(&limits) {
         show(&check);
         results.push(check.outcome);
     }
     let mut outcome = combine(&results);
-    // A host that must wait does not run the project hook.
-    if let (Outcome::Ready(_), Some(hook)) = (&outcome, hook) {
-        let check = run_hook(&hook, std::time::Duration::from_secs(limits.hook_timeout));
-        show(&check);
-        outcome = combine(&[outcome, check.outcome]);
+    // A host that must wait does not run the usage command.
+    if let Outcome::Ready(_) = outcome {
+        if let Some(check) = tool_usage(&limits.usage, tool, model.as_deref(), env) {
+            show(&check);
+            outcome = combine(&[outcome, check.outcome]);
+        }
     }
     if let Some(settings) = broker {
         outcome = report_to_broker(&settings, &outcome)?;
