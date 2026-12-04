@@ -17,12 +17,20 @@ reply fields again on each refresh and lost the focus.
 ## Chosen
 
 - `keepScroll` (now in `worker/src/web_console_scroll.ts`) picks its anchor
-  in this order: the focused field; the Send form when its top is in the
-  upper half of the screen; the first visible row (#149); the first visible
-  page section. The old `scrollY` is the last choice only.
-- The status line and the new-version line change inside `keepScroll`.
-- The inbox gives the focus and the caret back to the new reply field of
-  the same message.
+  in this order: a focused Send form or inbox reply field when its top is
+  in the upper half of the screen; the Send form when its top is in the
+  upper half; the first visible row (#149); a focused Send or reply field
+  lower on the screen; the first visible page section. The old `scrollY`
+  is the last choice only. On a phone the keyboard covers the lower half,
+  so the field that the user types in is in the upper half.
+- A focused filter field (search, agent) does not anchor: the rows of #149
+  stay where the user reads them.
+- Each status line write (`setStatus`) and the new-version line change
+  inside `keepScroll`.
+- The inbox draws its reply fields again only when the inbox changes. When
+  it draws them again, it gives the focus and the caret back to the reply
+  field of the same message after the card is in the page (a browser
+  ignores `focus()` on a node outside the document).
 - The header `Send` link and `g s` focus the message field with
   `preventScroll`, so the smooth scroll to the form continues.
 
