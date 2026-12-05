@@ -8,17 +8,17 @@ Fleet  [1 Messages]  2 Leases  3 Traffic  4 Conn  5 Audit
 │  Esc        close the help or the detail                                     │
 │  Tab        focus Fleet or the view; Shift-Tab too                           │
 │  Up/Down    move in the focused pane; k and j too                            │
-│  PgUp/PgDn  move by one page; scroll an open detail                          │
+│  PgUp/PgDn  move by one page; scroll a long open detail                      │
 │  Home/End   oldest or newest line; End follows new ones                      │
 │  1-5        Messages, Leases and queue, Traffic, Connections, Audit          │
 │  v          next view, in the order of 1 to 5                                │
 │  /          with the view focus: search the view; the old text stays         │
 │  c          clear the search and all filters                                 │
+│  n          go to the oldest unread person message (bell)                    │
 │  Enter      in the search: keep the text and close                           │
 │  Esc        in the search: clear the text and close                          │
 │  The session ends on revoke, lost permission or 30 idle days.                │
 │Fleet                                                                         │
 │  /          with the Fleet focus: filter the fleet as you type               │
-│  Enter      with the Fleet focus: show the selected agent                    │
 └──────────────────────────────────────────────────────────────────────────────┘
 Feed current. | Up/Down scroll | PgUp/PgDn page | Esc close | ? close help

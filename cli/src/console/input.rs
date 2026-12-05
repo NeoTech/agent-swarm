@@ -221,7 +221,7 @@ impl Model {
         self.refusal = None;
         self.mode = Mode::Compose;
     }
-    fn show_view(&mut self, panel: usize) {
+    pub(super) fn show_view(&mut self, panel: usize) {
         // A narrow terminal has one pane: a view key must show the view.
         if self.size.get() == Class::Narrow {
             self.cursor.focus = Focus::View;
@@ -251,14 +251,18 @@ impl Model {
         if self.copy_text.is_some() {
             return self.copy_key(action, key);
         }
-        if action == Action::Page && self.detail_open() {
+        // A detail that shows all of its rows leaves the page keys to the cursor.
+        if action == Action::Page && self.detail_open() && self.detail_scroll.scrolls() {
             return self.detail_scroll.move_by(key == KeyCode::PageDown, true);
         }
         // Another item or another form of the detail starts at its top.
         if matches!(
             action,
             Action::Move
+                | Action::Page
                 | Action::Edge
+                | Action::Unread
+                | Action::Thread
                 | Action::Close
                 | Action::Detail
                 | Action::Profile
@@ -283,6 +287,10 @@ impl Model {
             Action::Detail if self.expanded => self.close_detail(),
             Action::Detail => self.open_detail(),
             Action::Reply => self.reply(),
+            Action::Unread => self.next_unread(),
+            Action::Thread => self.toggle_thread(),
+            Action::Outdated => self.toggle_outdated(),
+            Action::Sort => self.next_sort(),
             Action::Copy => self.copy(),
             Action::Raw => {
                 self.raw = !self.raw;
@@ -312,7 +320,9 @@ impl Model {
                     model.filter_agent = false;
                     model.role = 0;
                     model.doing.filter = 0;
+                    model.outdated = false;
                 });
+                self.thread = None;
                 self.kind = 0;
                 self.cursor.reset_line();
             }

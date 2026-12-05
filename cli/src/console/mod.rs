@@ -1,12 +1,14 @@
 //! Optional human console using the Ratatui and Crossterm public APIs; broker contract in docs/console.md.
 use crate::{credentials, error::CoorError, http, inbox, send, settings};
 use crossterm::event::{self, Event, KeyEventKind};
+use ratatui::backend::Backend;
 use serde_json::Value;
 use std::io::{IsTerminal, Write};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 mod actions;
 mod audit;
+mod bell;
 mod churn;
 mod colour;
 #[cfg(test)]
@@ -26,6 +28,7 @@ mod find;
 mod fleet;
 #[cfg(test)]
 mod fleet_filter_tests;
+mod fleet_order;
 mod github;
 mod help;
 mod input;
@@ -52,9 +55,12 @@ mod send_modal;
 mod status;
 mod status_line;
 mod term;
+mod threads;
 mod traffic;
 mod version_view;
 mod view;
+#[cfg(test)]
+mod web_parity_tests;
 use model::Model;
 
 /// The snapshot poll; the web console polls at the same rate.
@@ -184,6 +190,7 @@ fn after_draw(
     terminal: &mut ratatui::DefaultTerminal,
     model: &mut Model,
     linked: &mut (ratatui::layout::Size, Vec<term::Spot>),
+    stale: &[term::Stale],
 ) -> std::io::Result<()> {
     if let Some(sequence) = model.clipboard.take() {
         let mut out = std::io::stdout();
@@ -192,6 +199,12 @@ fn after_draw(
     }
     if !model.terminal_copies {
         return Ok(());
+    }
+    if !stale.is_empty() {
+        // Ratatui writes only the cells that changed, so the others keep their old link.
+        let cells = stale.iter().map(|(x, y, cell)| (*x, *y, cell));
+        terminal.backend_mut().draw(cells)?;
+        Backend::flush(terminal.backend_mut())?;
     }
     // A write at each draw would clear a mouse selection of the link.
     let now = (terminal.size()?, model.links.borrow().clone());
@@ -284,7 +297,7 @@ fn event_loop(
     keep: quit::Keep,
 ) -> Result<Option<String>, CoorError> {
     // The links on the screen now; they are written again only when they change.
-    let mut linked = Default::default();
+    let mut linked: (ratatui::layout::Size, Vec<term::Spot>) = Default::default();
     loop {
         for update in updates.try_iter() {
             match update {
@@ -314,10 +327,14 @@ fn event_loop(
                 .map_err(|_| CoorError::Transport("console session ended; sign in again".into()))?;
         }
         model.expire(Instant::now());
+        let mut stale = Vec::new();
         terminal
-            .draw(|frame| view::draw(frame, model))
+            .draw(|frame| {
+                view::draw(frame, model);
+                stale = term::stale(&linked.1, &model.links.borrow(), frame.buffer_mut());
+            })
             .map_err(io_error)?;
-        after_draw(terminal, model, &mut linked).map_err(io_error)?;
+        after_draw(terminal, model, &mut linked, &stale).map_err(io_error)?;
         if !event::poll(Duration::from_millis(100)).map_err(io_error)? {
             continue;
         }

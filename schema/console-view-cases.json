@@ -1,0 +1,35 @@
+{
+  "_comment": "Shared cases of the person bell (#131, #228, #232) and of the reply threads (#227), docs/console.md. The TUI (cli/src/console/web_parity_tests.rs) and the web console (worker/test/web_console_view_cases.test.mjs) must agree on each case (#314). unread: the seqs that ring the bell of viewer. threads: the threads, the one with the newest message first; each thread has its first message and then its answers in seq order. The TUI draws the threads in the reverse order, so that the newest message is the last line.",
+  "viewer": "web-console-operator",
+  "bell": {
+    "messages": [
+      { "seq": 1, "kind": "msg", "from": "web-console:sender", "to": "all" },
+      { "seq": 2, "kind": "msg", "from": "agent", "to": "all", "human": true },
+      { "seq": 3, "kind": "msg", "from": "agent", "to": "all" },
+      { "seq": 4, "kind": "lease", "from": "web-console:sender", "to": "all" },
+      { "seq": 5, "kind": "msg", "from": "web-console:sender", "to": "other" },
+      { "seq": 6, "kind": "msg", "from": "web-console:operator", "to": "all" },
+      { "seq": 7, "kind": "msg", "from": "agent", "to": "web-console-operator", "notify": true },
+      { "seq": 8, "kind": "msg", "from": "gh-5.console", "to": "all", "operator": { "github_id": 5, "login": "Example" } },
+      { "seq": 9, "kind": "msg", "from": "web-console-operator", "to": "all" },
+      { "seq": 10, "kind": "msg", "from": "agent", "to": "web-console:operator", "notify": true },
+      { "seq": 11, "kind": "msg", "from": "web-console-other", "to": "all" },
+      { "seq": 12, "kind": "msg", "from": "agent", "to": "all", "notify": "true" },
+      { "seq": 13, "kind": "msg", "from": "web-consoles", "to": "all" }
+    ],
+    "unread": [1, 7, 8, 10, 11]
+  },
+  "threads": {
+    "messages": [
+      { "seq": 1 },
+      { "seq": 2 },
+      { "seq": 3, "reply_to": 1 },
+      { "seq": 4, "reply_to": 3 },
+      { "seq": 5, "reply_to": 99 },
+      { "seq": 6, "reply_to": 6 },
+      { "seq": 7, "reply_to": 2 },
+      { "seq": 8, "reply_to": 1 }
+    ],
+    "threads": [[1, 3, 4, 8], [2, 7], [6], [5]]
+  }
+}

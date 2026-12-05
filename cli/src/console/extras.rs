@@ -107,6 +107,9 @@ struct Filters {
     services: bool,
     kind: usize,
     doing: usize,
+    outdated: bool,
+    sort: usize,
+    seen: super::bell::Marks,
 }
 impl Model {
     pub fn targets(&self) -> Vec<(String, String)> {
@@ -133,6 +136,7 @@ impl Model {
             || filters.role >= ROLES.len()
             || filters.kind > 3
             || filters.doing >= super::doing::FILTERS.len()
+            || filters.sort >= super::fleet_order::SORTS.len()
             || (!filters.agent.is_empty() && !crate::message::is_agent_id(&filters.agent))
         {
             return Err(CoorError::Config("invalid console filters".into()));
@@ -142,6 +146,9 @@ impl Model {
         self.role = filters.role;
         self.kind = filters.kind;
         self.doing.filter = filters.doing;
+        self.outdated = filters.outdated;
+        self.sort = filters.sort;
+        self.restore_marks(&filters.seen);
         self.show_services = filters.services;
         // Resolve against the unfiltered snapshot, then use an independent ID for the filter.
         self.agent_filter = filters.agent;
@@ -160,14 +167,17 @@ impl Model {
         let (search, fleet) = (safe(&self.search), safe(&self.fleet_filter));
         let filters = serde_json::json!({"search":search,"fleet":fleet,"agent":if self.filter_agent { self.agent_filter.as_str() } else { "" },"role":self.role,"services":self.show_services,"kind":self.kind,"doing":self.doing.filter});
         let text = format!(
-            "search = {}\nfleet = {}\nagent = {}\nrole = {}\nservices = {}\nkind = {}\ndoing = {}\n",
+            "search = {}\nfleet = {}\nagent = {}\nrole = {}\nservices = {}\nkind = {}\ndoing = {}\noutdated = {}\nsort = {}\n{}",
             filters["search"],
             filters["fleet"],
             filters["agent"],
             filters["role"],
             filters["services"],
             filters["kind"],
-            filters["doing"]
+            filters["doing"],
+            self.outdated,
+            self.sort,
+            self.marks_toml(home)
         );
         std::fs::write(home.join("console.toml"), text)
             .map_err(|_| CoorError::Io("cannot save console filters".into()))
