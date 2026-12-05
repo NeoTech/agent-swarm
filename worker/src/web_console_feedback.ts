@@ -22,6 +22,8 @@ function jump(id) {
   if (!sections.includes(id)) return;
   const section = el('section-' + id); section.open = true; section.ontoggle();
   section.scrollIntoView({behavior: 'smooth', block: 'start'});
+  // Issue #296: the Send link goes to the form and puts the focus on the message field; preventScroll keeps the smooth scroll.
+  if (id === 'send' && !el('body').disabled) el('body').focus({preventScroll: true});
 }
 function updateNavCounts(fleet, leases) {
   el('jump-fleet').textContent = 'Fleet (' + fleet + ')';
@@ -71,7 +73,7 @@ async function refreshHealth() {
     if (typeof health.version !== 'string' || typeof health.commit !== 'string') throw new Error('invalid health response');
     const identity = JSON.stringify([health.version, health.commit, health.deployed_at]);
     if (firstHealth === null) firstHealth = identity;
-    el('new-version').hidden = identity === firstHealth;
+    keepScroll(() => { el('new-version').hidden = identity === firstHealth; });
     const footer = el('broker-version'); footer.replaceChildren(text('span', 'broker ' + health.version + ' · '));
     const commit = text('a', health.commit);
     if (/^[a-f0-9]{7,40}$/i.test(health.commit)) {

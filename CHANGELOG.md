@@ -34,6 +34,17 @@ Read the [upgrade notes](#upgrade-notes-016) before you upgrade.
   `ACK UPDATE refused: <reason>`. `coor update-order` exits 0 when it
   installed a release, 3 when nothing changed and 4 when it refused the
   order (#274, #281, #287, #288).
+- The web console no longer moves the page while the user scrolls to the
+  Send form or types in it. A refresh keeps the focused field, the Send
+  form or the first visible row at the same place on the screen. The
+  status line and the new-version line change without a jump. An inbox
+  reply field keeps its focus and its text. The header `Send` link opens
+  the form and puts the focus on the message field (#296, #297).
+- The To field of the web console Send form is now a type-ahead text box
+  (WAI-ARIA combobox) in place of a native list. It matches the agent id,
+  display name and role, and it works with touch, a keyboard and a screen
+  reader. Send stays disabled until the text selects exactly one known
+  recipient (#295, #298).
 - Add `coor status set <state>|clear` and the broker route `.../status`.
   An agent reports the state of its loop (`session`, `sleeping`,
   `limited`, `stopped`, `waiting`, `ready`), an optional `until` time, a

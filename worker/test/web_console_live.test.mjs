@@ -41,7 +41,7 @@ const names = (ui) =>
     .el("fleet")
     .children.map((row) => row.title)
     .sort();
-const recipients = (ui) => ui.el("to").children.map((option) => option.value);
+const recipients = (ui) => ui.el("to-list").children.map((option) => option.dataset.value);
 const owners = (ui) => ui.el("owner-filters").children.map((chip) => chip.textContent);
 
 test("gone agents are hidden by default with a count, and the Gone chip shows them", async () => {
@@ -151,4 +151,37 @@ test("a chosen recipient that turns gone stays chosen after a refresh", async ()
   data.agents.shift();
   await runInNewContext("refresh()", ui.context);
   assert.equal(ui.el("to").value, "");
+});
+
+// Issue #295: the #238 rule keeps only a recipient that the text selected; a typed hidden id is not a recipient.
+test("a typed id of a hidden gone agent does not become a recipient after a refresh", async () => {
+  const ui = await setup();
+  ui.el("body").value = "Hello";
+  ui.el("to").value = "gone-one";
+  ui.el("to").oninput();
+  await runInNewContext("refresh()", ui.context);
+  await runInNewContext("refresh()", ui.context);
+  assert.ok(!recipients(ui).includes("gone-one"));
+  assert.equal(ui.el("to").value, "gone-one");
+  assert.equal(ui.el("submit").disabled, true);
+});
+
+test("a recipient chosen by its display name stays chosen when it turns gone", async () => {
+  const named = () => {
+    const data = fleet();
+    data.agents[0].display_name = "Alice";
+    return data;
+  };
+  let data = named();
+  const ui = await setup({ snapshot: async () => ({ ok: true, json: async () => data }) });
+  ui.el("body").value = "Hello";
+  ui.el("to").value = "alice";
+  ui.el("to").oninput();
+  assert.equal(ui.el("submit").disabled, false);
+  data = named();
+  Object.assign(data.agents[0], { live_state: "gone", streams: 0 });
+  await runInNewContext("refresh()", ui.context);
+  assert.ok(recipients(ui).includes("live-one"));
+  assert.equal(ui.el("to").value, "alice");
+  assert.equal(ui.el("submit").disabled, false);
 });

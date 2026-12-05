@@ -72,23 +72,30 @@ function leaseExpiry(expires) {
   return {text: remaining <= 0 ? 'expired' : 'expires in ' + Math.ceil(remaining / 60000) + ' min',
     tone: remaining < 120000 ? 'lease-age-red' : remaining < 300000 ? 'lease-age-yellow' : ''};
 }
+// Issue #295: the To combobox of web_console_send.ts reads recipientChoices; a read-only page has no To box.
+let recipientChoices = [], recipientKey = '', activeRecipient = -1, recipientReady = false;
 function recipients() {
-  const select = el('to');
-  if (!select || select.disabled) return;
-  const previous = select.value;
-  select.replaceChildren();
-  const add = (value, label) => { const option = text('option', label); option.value = value; select.append(option); };
-  add('', 'Select a recipient'); add('all', 'all (fleet)');
+  const box = el('to');
+  if (!box || box.disabled) return;
+  // The recipient that the text selects now (id or exact name), from the list before this refresh.
+  const previous = typeof resolveRecipient === 'function' ? resolveRecipient(box.value) : null;
+  const list = [{value: 'all', label: 'all (fleet)', role: 'fleet'}];
+  const add = (value, label, role) => { if (!list.some(choice => choice.value === value)) list.push({value, label, role}); };
   const groups = new Set(agents.flatMap(agent => agent.groups || []));
   for (const message of messages) {
     if (typeof message.to === 'string' && /^group:[a-z][a-z0-9-]{0,31}$/.test(message.to)) groups.add(message.to.slice(6));
   }
-  for (const group of [...groups].sort()) add('group:' + group, 'group:' + group);
+  for (const group of [...groups].sort()) add('group:' + group, 'group:' + group, 'group');
+  const role = agent => typeof agent.role === 'string' ? agent.role : '';
   // Issue #162: a retired agent is not a recipient until Retired is selected.
-  for (const agent of agents.filter(listed)) add(agent.agent_id, display(agent.agent_id));
+  for (const agent of agents.filter(listed)) add(agent.agent_id, display(agent.agent_id), role(agent));
   // Issue #238: a chosen recipient that turns gone stays chosen, so a refresh does not clear the draft address.
-  if (previous && ![...select.children].some(option => option.value === previous) && agents.some(agent => agent.agent_id === previous)) add(previous, display(previous));
-  select.value = [...select.children].some(option => option.value === previous) ? previous : '';
+  const kept = agents.find(agent => agent.agent_id === previous);
+  if (previous && kept && !list.some(choice => choice.value === previous)) add(previous, display(previous), role(kept));
+  recipientChoices = list;
+  // A chosen recipient that leaves the list is cleared; a partial text that the user types stays.
+  if (previous && !list.some(choice => choice.value === previous)) box.value = '';
+  if (typeof drawRecipients === 'function') drawRecipients();
 }
 function count(id, label, shown, total) {
   el(id).textContent = label + ' (' + shown + (shown === total ? '' : ' of ' + total) + ')';
@@ -112,7 +119,7 @@ function time(value, short = false) {
   node.textContent = short ? shortTime(value) : timeLabel(value);
   if (short) node.setAttribute('aria-label', timeLabel(value));
   node.tabIndex = 0;
-  node.onclick = event => { event.stopPropagation(); el('status').textContent = node.dateTime; };
+  node.onclick = event => { event.stopPropagation(); setStatus(node.dateTime); };
   node.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); node.onclick(event); } };
   return node;
 }
@@ -141,27 +148,7 @@ function leaseShown(lease) {
   const target = leaseTarget(lease);
   return [lease.key, lease.pr, lease.kind, holder(lease), leaseAge(lease.taken_ms, brokerTime, lease.kind), target && githubCached(target)?.data, churnOf(lease.key)];
 }
-// Issue #149: a redraw that the user did not start keeps the first visible row at the same screen position.
-function scrollAnchor() {
-  if (typeof window === 'undefined' || typeof window.scrollBy !== 'function') return null;
-  for (const id of ['fleet', 'leases', 'messages']) {
-    for (const node of Array.from(el(id).children)) {
-      if (typeof node === 'string' || !node.dataset?.anchor || typeof node.getBoundingClientRect !== 'function') continue;
-      const box = node.getBoundingClientRect();
-      if (box.bottom > 0 && box.top < window.innerHeight) return {id, key: node.dataset.anchor, top: box.top};
-    }
-  }
-  return null;
-}
-function keepScroll(draw) {
-  const anchor = scrollAnchor(), y = typeof window === 'undefined' ? null : window.scrollY;
-  draw();
-  const node = anchor && Array.from(el(anchor.id).children).find(item => typeof item !== 'string' && item.dataset?.anchor === anchor.key);
-  if (node) {
-    const shift = node.getBoundingClientRect().top - anchor.top;
-    if (shift) window.scrollBy(0, shift);
-  } else if (y !== null && typeof window.scrollTo === 'function' && window.scrollY !== y) window.scrollTo(0, y);
-}
+// Issue #149: a redraw that the user did not start keeps the screen position (keepScroll, web_console_scroll.ts).
 function localTime(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString() + ' · ';
@@ -237,7 +224,7 @@ function render() {
     // A kept row shows the newest snapshot of its agent.
     const current = () => agents.find(item => item.agent_id === agent.agent_id) || agent;
     // Issue #149: only a click or Enter opens the card; hover and focus do not, so a wheel scroll over the rows changes nothing.
-    row.onclick = () => { const now = current(); el('status').textContent = display(now.agent_id) + ' | Agent ID: ' + now.agent_id + ' | Role: ' + now.role; openProfile(now); };
+    row.onclick = () => { const now = current(); setStatus(display(now.agent_id) + ' | Agent ID: ' + now.agent_id + ' | Role: ' + now.role); openProfile(now); };
     const name = text('td', display(agent.agent_id));
     // Issue #238: sessions that share one agent name (one gh-<id>) show their stream count.
     if (Number.isSafeInteger(agent.streams) && agent.streams > 1) {
@@ -352,7 +339,7 @@ el('theme').onchange = () => {
 };
 el('reset-view').onclick = event => {
   event.preventDefault();
-  if (busy || pending) { el('status').textContent = 'Wait for the request or retry the pending message before reset.'; return; }
+  if (busy || pending) { setStatus('Wait for the request or retry the pending message before reset.'); return; }
   try { for (const key of ['coor.console.view', 'coor.console.channel', 'coor.console.sections', 'coor.console.filters', 'theme']) localStorage.removeItem(key); } catch { /* Reset the current view even without storage. */ }
   resetSections(); setFilterDisclosure(); applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
   role = 'all'; doing = 'all'; outdated = false; retired = false; gone = false; latestRelease = null; sort = 'leases'; direction = -1; selectedOwner = '';
