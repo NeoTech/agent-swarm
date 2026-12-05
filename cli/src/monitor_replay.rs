@@ -10,6 +10,8 @@ const REPLAY_PAGE: u32 = 100;
 /// The number of messages in one catch-up request: the largest page the
 /// broker serves (`limit` 1 to 500, docs/protocol.md section 5).
 const CATCH_UP_PAGE: u32 = 500;
+/// The start of the diagnostic line of a backlog jump (`skip_backlog`).
+pub const SKIPPED: &str = "skipped the messages";
 
 /// The result of one catch-up.
 pub(super) enum CatchUp {
@@ -37,10 +39,23 @@ impl Session<'_> {
         if head <= start {
             return Ok(CatchUp::Stuck);
         }
-        self.note(&format!(
-            "the cursor {start} is too far behind for the stream; this monitor reads the messages {} to {head} with replay pages",
-            start + 1
-        ));
+        if self.skip_backlog && head - start > u64::from(CATCH_UP_PAGE) {
+            // `coor agent run` (#330): old stop words have ended (4 h) and the
+            // session reads its direct messages with `coor inbox`. Read only
+            // the last page and name the range that is not read.
+            let keep_from = head - u64::from(CATCH_UP_PAGE);
+            self.cursor.set(keep_from)?;
+            self.note(&format!(
+                "{SKIPPED} {} to {keep_from} unread (the cursor {start} was too far behind; direct messages stay in coor inbox); it reads {} to {head}",
+                start + 1,
+                keep_from + 1
+            ));
+        } else {
+            self.note(&format!(
+                "the cursor {start} is too far behind for the stream; this monitor reads the messages {} to {head} with replay pages",
+                start + 1
+            ));
+        }
         if self.fill_pages(head + 1, CATCH_UP_PAGE)? {
             return Ok(CatchUp::Done);
         }

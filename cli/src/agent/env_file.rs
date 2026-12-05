@@ -19,6 +19,16 @@ pub const IDLE_SLEEP_S: &str = "IDLE_SLEEP_S";
 pub const SESSION_TIMEOUT_S: &str = "SESSION_TIMEOUT_S";
 pub const MIN_FREE_DISK_GB: &str = "MIN_FREE_DISK_GB";
 
+// Optional keys of `coor agent run` (#330). init does not write them; it keeps them.
+/// The most sessions in one UTC day (grok: the daily cap of its plan).
+pub const DAILY_MAX: &str = "DAILY_MAX";
+/// The model of each session. Empty: the default of the tool.
+pub const MODEL: &str = "MODEL";
+/// `off` skips `coor preflight` before each round (a test host).
+pub const PREFLIGHT: &str = "PREFLIGHT";
+/// `1` permits a Claude or GPT model in agy.
+pub const AGY_ALLOW_CLAUDE_GPT: &str = "AGY_ALLOW_CLAUDE_GPT";
+
 /// The keys in the order of the file.
 pub const KEYS: [&str; 13] = [
     AGENT,

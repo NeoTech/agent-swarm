@@ -55,6 +55,12 @@ pub struct MonitorOptions {
     /// Set the cursor to this sequence number before the start.
     pub from: Option<u64>,
     pub timings: Timings,
+    /// `coor agent run` (#330): a cursor that the stream refuses as too far
+    /// behind jumps forward to the last page and names the skipped range.
+    pub skip_backlog: bool,
+    /// `coor agent run` (#330): send no status change on HOLD or GO; the
+    /// loop sets the status by its own scope rules.
+    pub no_status: bool,
 }
 
 struct Session<'a> {
@@ -64,6 +70,8 @@ struct Session<'a> {
     cursor: Cursor,
     reader: Reader,
     timings: &'a Timings,
+    skip_backlog: bool,
+    no_status: bool,
     remaining: Option<u64>,
     /// True when the last connection gave one frame or more. Only then the
     /// reconnect wait starts again at its smallest value, so a broker that
@@ -100,6 +108,8 @@ pub fn run(
             all: options.all,
         },
         timings: &options.timings,
+        skip_backlog: options.skip_backlog,
+        no_status: options.no_status,
         remaining: options.limit,
         healthy: false,
         out,
@@ -292,7 +302,9 @@ impl Session<'_> {
         let (mut printed, mut signal) = (false, None);
         match message::parse_envelope(value, &self.settings.channel) {
             Ok(envelope) => {
-                signal = status::signal(value, &envelope, &self.reader);
+                if !self.no_status {
+                    signal = status::signal(value, &envelope, &self.reader);
+                }
                 if self.reader.wants(&envelope) {
                     writeln!(self.out, "{}", if value["kind"] == "ack" {
                         format!("ack {} by {}", value["reply_to"], envelope.from)

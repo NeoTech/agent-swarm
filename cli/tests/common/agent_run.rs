@@ -1,0 +1,211 @@
+//! The fixture of the `coor agent run` tests (NeoTech/agent-swarm#330): an agent made by `coor agent init`, and a fake program for each tool on PATH that records its call and answers as the tool does.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+use coor::agent::env_file::AgentEnv;
+
+use super::agent::Fixture;
+use super::run;
+
+/// One fake program for the four tools. FAKE_MODE: ok, fail, hang.
+const FAKE: &str = r#"#!/bin/sh
+tool=$(basename "$0")
+call="$FAKE_DIR/call.$tool.$$"
+stdin=$(wc -c | tr -d " ")
+{ echo "tool=$tool"; echo "cwd=$(pwd)"; echo "stdin=$stdin"
+  for a in "$@"; do printf 'arg=%s\n' "$a"; done
+  env | sort | sed 's/^/env=/'; } > "$call"
+out=""; resume=""
+while [ $# -gt 0 ]; do
+  case "$1" in -o) out="$2" ;; --conversation) resume=1 ;; esac
+  shift
+done
+case "${FAKE_MODE:-ok}" in
+  fail) echo "fake $tool: the login expired" >&2; exit 1 ;;
+  hang) sleep 300 & echo $! > "$FAKE_DIR/grandchild"; echo $$ > "$FAKE_DIR/child"; wait; exit 0 ;;
+esac
+case "$tool" in
+  codex) printf 'work\nRESULT: DONE fake codex\n' > "$out"; echo '{"type":"done"}' ;;
+  agy) if [ -n "$resume" ]; then echo '{"conversation_id":"c-1","response":"RESULT: DONE fake agy"}'
+       else echo '{"conversation_id":"c-1","response":"half done"}'; fi ;;
+  *) echo "work"; echo "RESULT: DONE fake $tool" ;;
+esac
+"#;
+
+pub struct Agent {
+    pub f: Fixture,
+    pub bin: PathBuf,
+    pub fake: PathBuf,
+}
+
+impl Agent {
+    /// An agent of `tool` with short sleeps and no preflight, and `extra` in agent.env.
+    pub fn new(tool: &str, extra: &[(&str, &str)]) -> Agent {
+        let f = Fixture::new();
+        let first = f.first();
+        assert_eq!(first.code, Some(0), "{}\n{}", first.stdout, first.stderr);
+        let real = std::fs::canonicalize(&f.real).unwrap();
+        for dir in [".codex", ".claude", ".grok", ".gemini"] {
+            std::fs::create_dir_all(real.join(dir)).unwrap();
+        }
+        std::fs::write(real.join(".codex/auth.json"), "{}").unwrap();
+        let config = match tool {
+            "codex" => ".codex",
+            "claude" => ".claude",
+            "grok" => ".grok",
+            _ => ".gemini",
+        };
+        let config = real.join(config).display().to_string();
+        let mut set = vec![
+            ("TOOL", tool),
+            ("TOOL_CONFIG_DIR", config.as_str()),
+            ("PREFLIGHT", "off"),
+            ("SLEEP_S", "1"),
+            ("IDLE_SLEEP_S", "1"),
+        ];
+        set.extend_from_slice(extra);
+        let agent = Agent {
+            bin: f.tmp.join("bin"),
+            fake: f.tmp.join("fake"),
+            f,
+        };
+        agent.set_env(&set);
+        std::fs::create_dir_all(&agent.bin).unwrap();
+        std::fs::create_dir_all(&agent.fake).unwrap();
+        for name in ["claude", "codex", "grok", "agy"] {
+            let path = agent.bin.join(name);
+            std::fs::write(&path, FAKE).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        agent
+    }
+
+    pub fn root(&self) -> PathBuf {
+        self.f.root()
+    }
+
+    pub fn set_env(&self, set: &[(&str, &str)]) {
+        let path = self.root().join("agent.env");
+        let mut env = AgentEnv::read(&path).unwrap().unwrap();
+        for (key, value) in set {
+            env.set(key, value);
+        }
+        std::fs::write(&path, env.render().unwrap()).unwrap();
+    }
+
+    /// `coor agent run bot <args>` with the fake tools first on PATH. The
+    /// COOR_HOME of the shell is the user folder: the loop must ignore it.
+    pub fn command(&self, args: &[&str], mode: &str) -> Command {
+        let mut command = run::coor_command(&self.f.source, &["agent", "run", "bot"]);
+        command
+            .args(args)
+            .env("HOME", &self.f.link)
+            .env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
+            .env("FAKE_DIR", &self.fake)
+            .env("FAKE_MODE", mode)
+            .env("XAI_API_KEY", "fake-key-not-for-grok")
+            .env("COOR_CHANNEL", "Other/Channel")
+            .env_remove("CLAUDECODE")
+            .env_remove("CODEX_SANDBOX")
+            .env_remove("CODEX_THREAD_ID");
+        command
+    }
+
+    pub fn run(&self, args: &[&str], mode: &str) -> run::Run {
+        run::finish(self.command(args, mode).spawn().unwrap())
+    }
+
+    pub fn spawn(&self, args: &[&str], mode: &str) -> Child {
+        self.command(args, mode).spawn().unwrap()
+    }
+
+    pub fn log(&self) -> String {
+        std::fs::read_to_string(self.root().join("loop.log")).unwrap_or_default()
+    }
+
+    /// Wait up to `seconds` for a text in the loop log.
+    pub fn wait_log(&self, text: &str, seconds: u64) {
+        let end = Instant::now() + Duration::from_secs(seconds);
+        while !self.log().contains(text) {
+            assert!(
+                Instant::now() < end,
+                "no '{text}' in the log:\n{}",
+                self.log()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// The recorded calls of the fake tools, in no order.
+    pub fn calls(&self) -> Vec<String> {
+        let mut calls: Vec<String> = std::fs::read_dir(&self.fake)
+            .unwrap()
+            .filter_map(|e| {
+                let path = e.unwrap().path();
+                let name = path.file_name()?.to_str()?.to_string();
+                name.starts_with("call.")
+                    .then(|| std::fs::read_to_string(&path).unwrap())
+            })
+            .collect();
+        calls.sort();
+        calls
+    }
+
+    pub fn sessions(&self) -> Vec<String> {
+        std::fs::read_to_string(self.root().join("runs/sessions.tsv"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// No file that the loop or a session wrote, and no output, holds the token.
+    pub fn assert_no_token(&self, outputs: &[&str]) {
+        let token = self.f.broker.token();
+        for text in outputs {
+            assert!(!text.contains(token), "the token is in the output");
+        }
+        let root = self.root();
+        let mut files = vec![
+            root.join("loop.log"),
+            root.join("holds.json"),
+            root.join("STOP"),
+        ];
+        for dir in [root.join("runs"), root.join("inbox.d"), self.fake.clone()] {
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                files.extend(entries.map(|e| e.unwrap().path()));
+            }
+        }
+        for file in files {
+            if let Ok(text) = std::fs::read_to_string(&file) {
+                assert!(!text.contains(token), "the token is in {}", file.display());
+            }
+        }
+    }
+}
+
+/// Send SIGTERM to a process.
+pub fn term(child: &Child) {
+    let status = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+/// True while a process with this id runs.
+pub fn alive(pid: &str) -> bool {
+    Command::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}
+
+pub fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}

@@ -6,7 +6,7 @@ It has three parts (NeoTech/agent-swarm#328):
 | Command | State |
 | --- | --- |
 | `coor agent init <name>` | Available (#329). This page. |
-| `coor agent run <name>` | Coming in #330. |
+| `coor agent run <name>` | Available (#330). See [coor agent run](#coor-agent-run). |
 | `coor agent service install\|uninstall\|status <name>` | Coming in #331. |
 
 A new contributor runs these commands:
@@ -148,6 +148,53 @@ The default `TOOL_CONFIG_DIR` comes from the tool profile of
 `CODEX_HOME` or `~/.codex` for codex, `~/.grok` for grok and `~/.gemini` for
 agy. The grok and agy folders are not confirmed: edit the value if your tool
 uses a different folder.
+
+## coor agent run
+
+```text
+coor agent run <name> [--rounds <n>] [--agents-dir <dir>]
+```
+
+The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
+
+- **One monitor, in the same process.** The loop holds the one monitor of the
+  agent COOR_HOME: the agent is live in `coor who`, and its leases get the
+  heartbeat. A second `coor monitor` or a second loop of the agent is refused.
+  A monitor that is more than 1000 messages behind reads only the last 500 and
+  logs the skipped range (`monitor: skipped the messages A to B unread`);
+  direct messages stay in `coor inbox`.
+- **One round.** Read `agent.env` again, run `coor preflight --tool <tool>`
+  (exit 0 or 10: go; 20: wait `retry`), then start ONE headless session in the
+  clone with a closed stdin. The prompt is the marked section of the coor
+  skill (`.claude/skills/coor/SKILL.md` of the clone, else the skill built into
+  coor). The new direct messages go to the session as
+  `inbox.d/<stamp>.jsonl`.
+- **The tools.** `claude -p` (CLAUDE_CONFIG_DIR, acceptEdits with allow and
+  deny lists), `codex exec -C <clone> -s workspace-write` (CODEX_HOME,
+  writable cargo, sccache, `.git` and agent folders, `-o` result file),
+  `grok -p` (no API key, `--always-approve` with the deny list, web off) and
+  `agy -p` (no API key; resumed in the same conversation up to 8 times until
+  the answer has a `RESULT:` line; a Claude or GPT `MODEL` needs
+  `AGY_ALLOW_CLAUDE_GPT=1`). A missing program or login is refused.
+- **After the session.** The answer goes to `runs/<stamp>.result.md`, its
+  output to `runs/<stamp>.log`, and one line to `runs/sessions.tsv`. The loop
+  releases each lease of the agent (no session holds it now), reports the
+  status, and sleeps `SLEEP_S`, or `IDLE_SLEEP_S` after an answer that is not
+  `RESULT: DONE`.
+- **Pauses.** The `STOP` file; `HOLD all`, `HOLD #N` of its own work (a
+  direct message, or a lease on N), `HOLD <agent id>` and `FREEZE`. A
+  `HOLD` without a scope and `HOLD merges` do not pause: they go to the next
+  session. `GO` of the same sender ends its HOLDs and `UNFREEZE` its FREEZE.
+  A HOLD ends after 4 hours. The holds are kept in `holds.json`.
+  `DAILY_MAX` sessions in one UTC day pause until the next day. After 5
+  sessions in a row that end in less than 90 s with no `RESULT:` line, the
+  loop writes the reason to `STOP`.
+- **Stop.** SIGTERM or Ctrl-C ends the session and each process of it (its
+  own process group), releases the leases, and ends the loop with exit 0.
+- **Log.** `loop.log` in the agent folder and stderr. No line holds a token.
+
+Optional keys of `agent.env` for the loop: `DAILY_MAX`, `MODEL`,
+`PREFLIGHT=off` (no preflight, for a test host) and `AGY_ALLOW_CLAUDE_GPT=1`.
 
 ### Windows
 
