@@ -4,14 +4,18 @@
 
 mod common;
 
+use std::io::Read as _;
+
 use std::sync::atomic::Ordering;
 
 use common::run::{coor, coor_command, seqs_of};
 use common::{wait_for, Broker};
 
 const CURSOR: &str = "cursor-neotech.camcraft";
-/// The backlog limit of the real broker (worker/src/protocol.ts).
-const MAX_BACKLOG: u64 = 1000;
+/// A backlog limit of the mock stream. The real broker has 1000
+/// (worker/src/protocol.ts); a smaller one keeps the test fast, as each
+/// cursor write is synced to the disk.
+const MAX_BACKLOG: u64 = 100;
 
 fn cursor_of(home: &std::path::Path) -> Option<u64> {
     std::fs::read_to_string(home.join(CURSOR))
@@ -43,22 +47,32 @@ fn run_until_live(
     head: u64,
 ) -> (String, String) {
     let mut child = coor_command(home, args).spawn().unwrap();
+    // Read the pipes while the monitor runs: a full pipe blocks its writes.
+    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut text = String::new();
+            pipe.unwrap().read_to_string(&mut text).unwrap();
+            text
+        })
+    };
+    let stdout = drain(child.stdout.take().map(|p| Box::new(p) as _));
+    let stderr = drain(child.stderr.take().map(|p| Box::new(p) as _));
     let start = std::time::Instant::now();
     let mut stopped = false;
     while !stopped && cursor_of(home) != Some(head) {
         assert!(
-            start.elapsed().as_secs() < 15,
-            "timeout: catch-up to the head"
+            start.elapsed().as_secs() < 60,
+            "timeout: catch-up to the head {head} (cursor {:?})",
+            cursor_of(home)
         );
         std::thread::sleep(std::time::Duration::from_millis(5));
         stopped = child.try_wait().unwrap().is_some();
     }
     if stopped && cursor_of(home) != Some(head) {
-        let out = child.wait_with_output().unwrap();
         panic!(
             "the monitor stopped before the head {head} (cursor {:?}): {}",
             cursor_of(home),
-            String::from_utf8_lossy(&out.stderr)
+            stderr.join().unwrap()
         );
     }
     wait_for("a new subscribe after the catch-up", || {
@@ -67,11 +81,8 @@ fn run_until_live(
     let live = broker.push("m5-coordinator", "all", "a live message");
     wait_for("the live message", || cursor_of(home) == Some(live));
     child.kill().unwrap();
-    let out = child.wait_with_output().unwrap();
-    (
-        String::from_utf8_lossy(&out.stdout).into_owned(),
-        String::from_utf8_lossy(&out.stderr).into_owned(),
-    )
+    child.wait().unwrap();
+    (stdout.join().unwrap(), stderr.join().unwrap())
 }
 
 fn expected(from: u64, to: u64) -> Vec<u64> {
@@ -85,7 +96,7 @@ fn a_cursor_far_behind_the_backlog_limit_catches_up_and_gets_new_messages() {
         .state
         .max_backlog
         .store(MAX_BACKLOG, Ordering::SeqCst);
-    let head = 2 * MAX_BACKLOG + 345;
+    let head = 1045; // three replay pages of at most 500
     fill(&broker, head);
     let home = broker.home("m5-worker-2");
     std::fs::write(home.join(CURSOR), "5\n").unwrap();
@@ -124,7 +135,7 @@ fn from_zero_on_a_long_log_with_deleted_messages_reports_the_gap_and_continues()
         .state
         .max_backlog
         .store(MAX_BACKLOG, Ordering::SeqCst);
-    let head = MAX_BACKLOG + 600;
+    let head = 700;
     fill(&broker, head);
     broker.state.first_kept.store(300, Ordering::SeqCst);
     let home = broker.home("m5-worker-2");
