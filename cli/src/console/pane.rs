@@ -1,6 +1,6 @@
 //! The view pane of the console and the cursor mark of both panes (NeoTech/agent-swarm#309); Ratatui List widget public API and docs/console.md.
 use super::{
-    cursor::Focus,
+    cursor::{self, Focus},
     detail, extras, feed, find, help,
     layout::Class,
     model::{Model, ROLES},
@@ -10,13 +10,15 @@ use crate::message;
 use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
-    text::Line,
+    text::{Line, Span},
     widgets::{Block, BorderType, List, ListItem, ListState},
     Frame,
 };
 
 /// The mark before the line under a cursor.
 const MARK: &str = "> ";
+/// The mark before an answer in a thread.
+const ANSWER: &str = "  ↳ ";
 
 /// One line of a view other than Messages. The key finds the line again after a snapshot.
 pub(super) struct Item {
@@ -251,6 +253,9 @@ fn messages(frame: &mut Frame, model: &Model, area: Rect, height: usize) {
     };
     // A wide terminal shows an opened message in its third column.
     if model.expanded && model.size.get() != Class::Wide {
+        if let Some(open) = visible.get(at) {
+            model.saw(open);
+        }
         detail::message(frame, model, area, &new);
         return;
     }
@@ -269,8 +274,7 @@ fn messages(frame: &mut Frame, model: &Model, area: Rect, height: usize) {
         newest_page
     } else {
         let top = model.cursor.top_seq.get();
-        seqs.iter()
-            .position(|seq| *seq >= top)
+        cursor::anchor(&seqs, top)
             .unwrap_or(newest_page)
             .clamp((at + 1).saturating_sub(height), at)
             .min(newest_page)
@@ -279,11 +283,26 @@ fn messages(frame: &mut Frame, model: &Model, area: Rect, height: usize) {
         .cursor
         .top_seq
         .set(seqs.get(top).copied().unwrap_or(0));
+    let roots = model.thread_roots();
+    // An answer is indented only under the first message of its thread.
+    let answer = |seq: u64| {
+        roots
+            .get(&seq)
+            .is_some_and(|root| *root != seq && seqs.contains(root))
+    };
     let items: Vec<ListItem> = visible
         .iter()
+        .zip(&seqs)
         .skip(top)
         .take(height)
-        .map(|m| ListItem::new(feed::line(model, m)))
+        .map(|(m, seq)| {
+            model.saw(m);
+            let mut line = feed::line(model, m);
+            if answer(*seq) {
+                line.spans.insert(0, Span::raw(ANSWER));
+            }
+            ListItem::new(line)
+        })
         .collect();
     let mut state =
         ListState::default().with_selected((!items.is_empty()).then(|| at.saturating_sub(top)));

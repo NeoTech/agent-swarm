@@ -1,4 +1,8 @@
 //! Terminal escape sequences of the console (NeoTech/agent-swarm#312): OSC 52 copy and OSC 8 hyperlinks from the public XTerm "Operating System Commands" and the OSC 8 hyperlink note; base64 of RFC 4648.
+use ratatui::{
+    buffer::{Buffer, Cell},
+    text::Span,
+};
 use std::io::Write;
 
 /// True when the environment does not name a terminal that drops OSC 52 and OSC 8. No query
@@ -48,6 +52,42 @@ pub(super) struct Spot {
     pub y: u16,
     pub text: String,
     pub url: String,
+}
+
+/// One cell to write again: its column, its row and its content.
+pub(super) type Stale = (u16, u16, Cell);
+
+/// The cells of `screen` that had a link of `old` and have none of `new`. Each must be written
+/// again, or the terminal keeps the old link on it.
+pub(super) fn stale(old: &[Spot], new: &[Spot], screen: &Buffer) -> Vec<Stale> {
+    let columns = |text: &str| u16::try_from(Span::raw(text).width()).unwrap_or(u16::MAX);
+    let covers = |spots: &[Spot], x: u16, y: u16| {
+        spots
+            .iter()
+            .any(|spot| spot.y == y && x >= spot.x && x - spot.x < columns(&spot.text))
+    };
+    let area = screen.area;
+    let mut rows: Vec<u16> = old.iter().map(|spot| spot.y).collect();
+    rows.sort_unstable();
+    rows.dedup();
+    let mut cells = Vec::new();
+    for y in rows
+        .into_iter()
+        .filter(|y| (area.top()..area.bottom()).contains(y))
+    {
+        let mut x = area.left();
+        while x < area.right() {
+            let cell = &screen[(x, y)];
+            // A wide glyph also takes the next cell, which must not be written alone.
+            let wide = columns(cell.symbol()).max(1);
+            let mut part = x..x.saturating_add(wide);
+            if part.clone().any(|at| covers(old, at, y)) && !part.any(|at| covers(new, at, y)) {
+                cells.push((x, y, cell.clone()));
+            }
+            x = x.saturating_add(wide);
+        }
+    }
+    cells
 }
 
 /// OSC 8: write each part of a URL again, as a hyperlink, over the same cells.
@@ -102,6 +142,43 @@ mod tests {
             ("TERM", "xterm"),
             ("TERM_PROGRAM", "Apple_Terminal")
         ]));
+    }
+
+    #[test]
+    fn a_cell_that_loses_its_link_is_written_again() {
+        let spot = |x, y, text: &str| Spot {
+            x,
+            y,
+            text: text.into(),
+            url: "https://example".into(),
+        };
+        let screen = Buffer::with_lines(["abcdefgh", "ab漢efgh"]);
+        let at = |old: &[Spot], new: &[Spot]| -> Vec<(u16, u16, String)> {
+            stale(old, new, &screen)
+                .into_iter()
+                .map(|(x, y, cell)| (x, y, cell.symbol().to_owned()))
+                .collect()
+        };
+        let cell = |x, y, symbol: &str| (x, y, symbol.to_owned());
+        // The same link: nothing to write.
+        assert!(at(&[spot(2, 0, "cde")], &[spot(2, 0, "cde")]).is_empty());
+        // A shorter link leaves its last cell.
+        assert_eq!(
+            at(&[spot(2, 0, "cde")], &[spot(2, 0, "cd")]),
+            [cell(4, 0, "e")]
+        );
+        // A link that went away leaves each old cell; a wide glyph is one write.
+        assert_eq!(
+            at(&[spot(3, 1, "xy")], &[]),
+            [cell(2, 1, "漢"), cell(4, 1, "e")]
+        );
+        // A link that moved to a different row.
+        assert_eq!(
+            at(&[spot(0, 0, "ab")], &[spot(0, 1, "ab")]),
+            [cell(0, 0, "a"), cell(1, 0, "b")]
+        );
+        // A row outside the screen after a resize is not read.
+        assert!(at(&[spot(0, 9, "ab")], &[]).is_empty());
     }
 
     #[test]

@@ -277,7 +277,11 @@ fn title(model: &Model, count: usize) -> String {
     } else {
         format!("{count})")
     };
-    format!("Fleet ({shown}{gone} | s services | R retired")
+    let order = match model.sort {
+        0 => String::new(),
+        sort => format!(" by {}", super::fleet_order::SORTS[sort]),
+    };
+    format!("Fleet ({shown}{order}{gone} | s services | R retired")
 }
 
 pub(super) fn draw(frame: &mut Frame, model: &Model, area: Rect) {

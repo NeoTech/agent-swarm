@@ -73,6 +73,10 @@ pub(super) enum Action {
     Retired,
     Gone,
     Kind,
+    Unread,
+    Thread,
+    Outdated,
+    Sort,
     Detail,
     Reply,
     Copy,
@@ -137,7 +141,7 @@ pub(super) const KEYS: &[Key] = table![
     Global Global [Esc], "Esc" Close "" 0 "close the help or the detail";
     Global Global [Tab, BackTab], "Tab" Focus "focus" 18 "focus Fleet or the view; Shift-Tab too";
     Global Global [Up, Down, ch('k'), ch('j')], "Up/Down" Move "move" 22 "move in the focused pane; k and j too";
-    Global Global [PageUp, PageDown], "PgUp/PgDn" Page "page" 92 "move by one page; scroll an open detail";
+    Global Global [PageUp, PageDown], "PgUp/PgDn" Page "page" 92 "move by one page; scroll a long open detail";
     Global Global [Home, End], "Home/End" Edge "ends" 93 "oldest or newest line; End follows new ones";
     Global Global [ch('1'), ch('2'), ch('3'), ch('4'), ch('5')], "1-5" SelectView "view" 19 "Messages, Leases and queue, Traffic, Connections, Audit";
     Global Global [ch('v')], "v" View "next view" 76 "next view, in the order of 1 to 5";
@@ -151,6 +155,10 @@ pub(super) const KEYS: &[Key] = table![
     Fleet Fleet [ch('s')], "s" Services "services" 80 "show or hide reader and admin services";
     Fleet Fleet [ch('g')], "g" Gone "gone" 85 "show or hide gone agents (no live stream; kept 14 days)";
     Fleet Fleet [ch('R')], "R" Retired "retired" 90 "show or hide retired agents";
+    Fleet Fleet [ch('o')], "o" Outdated "outdated" 96 "show only agents with an old client";
+    Fleet Fleet [ch('S')], "S" Sort "sort" 97 "next fleet order: broker, name, last seen, Doing";
+    Global Global [ch('n')], "n" Unread "unread" 25 "go to the oldest unread person message (bell)";
+    Cursor Messages [ch('t')], "t" Thread "thread" 98 "show only the thread of the message; again all";
     Cursor Messages [Enter], "Enter" Detail "detail" 30 "open the detail of the message";
     Cursor Messages [ch('a')], "a" Reply "answer" 71 "write to the sender of the message";
     Cursor Messages [ch('y')], "y" Copy "copy" 91 "copy the URL, or the body; again shows the text";

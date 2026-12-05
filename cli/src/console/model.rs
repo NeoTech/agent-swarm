@@ -41,6 +41,13 @@ pub(super) struct Model {
     pub show_gone: bool,
     pub kind: usize,
     pub panel: usize,
+    /// `o`: the fleet shows only agents with an old client (#314).
+    pub outdated: bool,
+    /// The fleet order of `S`, an index of fleet_order::SORTS.
+    pub sort: usize,
+    /// `t`: the first message of the only thread that the list shows.
+    pub thread: Option<u64>,
+    pub bell: super::bell::Bell,
     /// The search of the view pane.
     pub search: String,
     /// The filter of the fleet list; the view search does not change the fleet.
@@ -101,6 +108,10 @@ impl Model {
             show_gone: false,
             kind: 0,
             panel: 0,
+            outdated: false,
+            sort: 0,
+            thread: None,
+            bell: Default::default(),
             search: String::new(),
             fleet_filter: String::new(),
             target: String::new(),
@@ -137,6 +148,7 @@ impl Model {
     pub fn agents(&self) -> Vec<&Value> {
         let mut agents = self.unfiltered_agents();
         agents.retain(|agent| self.fleet_matches(agent));
+        self.sort_agents(&mut agents);
         agents
     }
     /// The fleet before the text filter; the fleet title counts it.
@@ -154,6 +166,7 @@ impl Model {
                 } else {
                     agent["role"] == ROLES[self.role]
                 }) && self.doing_shown(agent)
+                    && self.version_shown(agent)
             })
             .collect()
     }
@@ -196,6 +209,7 @@ impl Model {
         self.can_send = data["can_send"].as_bool().unwrap_or(true)
             && !matches!(data["role"].as_str(), Some("viewer" | "reader"));
         self.data = data;
+        self.drop_old_thread();
         self.selected = self
             .agents()
             .iter()
@@ -211,8 +225,9 @@ impl Model {
         } else {
             &self.agent_filter
         };
-        self.messages
-            .iter()
+        let shown = self
+            .in_threads()
+            .into_iter()
             .filter(|m| {
                 (!self.filter_agent
                     || m["from"] == agent
@@ -220,7 +235,6 @@ impl Model {
                     || m["lease"]["holder"] == agent
                     || m["body"].as_str().is_some_and(|body| body.contains(agent)))
                     && (self.kind == 0 || m["kind"] == kinds[self.kind])
-                    && self.matches(m)
                     && (self.role == 0
                         || self.data["agents"]
                             .as_array()
@@ -228,7 +242,8 @@ impl Model {
                             .flatten()
                             .any(|a| a["agent_id"] == m["from"] && a["role"] == ROLES[self.role]))
             })
-            .collect()
+            .collect();
+        self.thread_order(shown)
     }
 }
 

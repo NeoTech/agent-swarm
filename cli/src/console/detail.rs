@@ -105,31 +105,39 @@ fn show(frame: &mut Frame, model: &Model, area: Rect, block: Block, rows: Vec<Ro
 
 /// The selected agent, in the place of the pane `side`; the title names it.
 pub(super) fn agent(frame: &mut Frame, model: &Model, area: Rect, side: Focus) {
-    let title = format!("Agent {} | Esc closes", safe(&model.display(model.agent())));
-    let block = pane::block(model, side, title);
+    let block = pane::block(model, side, agent_title(model));
     show(frame, model, area, block, detail_text::agent(model), true);
+}
+
+fn agent_title(model: &Model) -> String {
+    format!("Agent {} | Esc closes", safe(&model.display(model.agent())))
 }
 
 /// The message under the cursor, opened, in the place of the pane or of the detail column.
 pub(super) fn message(frame: &mut Frame, model: &Model, area: Rect, note: &str) {
+    let block = pane::block(model, Focus::View, message_title(model, note));
+    show(frame, model, area, block, detail_text::message(model), true);
+}
+
+fn message_title(model: &Model, note: &str) -> String {
     let name = match model.selected_message() {
         _ if model.raw => "JSON".to_owned(),
         Some(message) => message["seq"].to_string(),
         None => String::new(),
     };
-    let title = format!("Message {name}{note} | Esc closes");
-    let block = pane::block(model, Focus::View, title);
-    show(frame, model, area, block, detail_text::message(model), true);
+    format!("Message {name}{note} | Esc closes")
 }
 
 /// The third column of a wide terminal. It follows the selection of the focused pane, and it
-/// holds a detail that Enter opened.
+/// holds a detail that Enter opened. It never has the thick border: a pane beside it has it.
 pub(super) fn column(frame: &mut Frame, model: &Model, area: Rect) {
     if model.profile {
-        return agent(frame, model, area, Focus::View);
+        let block = Block::bordered().title(agent_title(model));
+        return show(frame, model, area, block, detail_text::agent(model), true);
     }
     if model.expanded && model.panel == 0 && model.cursor.focus == Focus::View {
-        return message(frame, model, area, "");
+        let block = Block::bordered().title(message_title(model, ""));
+        return show(frame, model, area, block, detail_text::message(model), true);
     }
     let (what, rows) = if model.cursor.focus == Focus::Fleet {
         ("agent", detail_text::agent(model))

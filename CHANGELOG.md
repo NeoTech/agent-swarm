@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `coor console` has the bell, threads, Outdated filter and fleet sort of the
+  web console. The header shows `bell N` for unread person messages, and `n`
+  goes to the oldest one. Answers (`reply_to`) show under their message, and
+  `t` shows one thread. `o` shows only agents with an old client, and `S`
+  changes the fleet order. Page Up and Page Down move the cursor when an open
+  detail is short, a wide screen has one thick border, and a link that moves
+  leaves no old link behind (#314).
 - `coor console` opens a detail for the selected item. Enter on an agent shows
   its version, status, leases with URLs and last 10 messages. Enter on a message
   shows its fields, the wrapped body and the issue or pull request URL; `x`

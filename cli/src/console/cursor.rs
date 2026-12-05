@@ -20,6 +20,9 @@ pub(super) struct Pin {
     pub seq: u64,
     /// The newest sequence number that the reader has seen; later messages are new.
     seen: u64,
+    /// The newest sequence number when the cursor left it: the threads keep their places of
+    /// that time (#314).
+    pub order: u64,
 }
 
 #[derive(Default)]
@@ -44,6 +47,16 @@ impl Cursor {
     }
 }
 
+/// The index of the line of `wanted`. A message that a filter hides or that is no longer loaded
+/// gives the next newer one. The threads put the lines out of seq order.
+pub(super) fn anchor(seqs: &[u64], wanted: u64) -> Option<usize> {
+    seqs.iter()
+        .enumerate()
+        .filter(|(_, seq)| **seq >= wanted)
+        .min_by_key(|(_, seq)| **seq)
+        .map(|(at, _)| at)
+}
+
 /// The new index in a list of `len` lines. Home is the oldest line and End the newest.
 fn step(at: usize, len: usize, key: KeyCode, page: usize, newest_first: bool) -> usize {
     let last = len.saturating_sub(1);
@@ -62,20 +75,19 @@ fn step(at: usize, len: usize, key: KeyCode, page: usize, newest_first: bool) ->
 }
 
 impl Model {
-    /// The sequence numbers of the visible messages, the oldest first.
+    /// The sequence numbers of the visible messages, in the order of the lines.
     fn visible_seqs(&self) -> Vec<u64> {
         self.visible()
             .into_iter()
             .filter_map(message::seq_of)
             .collect()
     }
-    /// The index of the message cursor. A message that a filter hides or that is no longer
-    /// loaded gives the next newer one.
+    /// The index of the message cursor.
     pub(super) fn message_at(&self, seqs: &[u64]) -> usize {
         let last = seqs.len().saturating_sub(1);
-        self.cursor.message.map_or(last, |pin| {
-            seqs.iter().position(|seq| *seq >= pin.seq).unwrap_or(last)
-        })
+        self.cursor
+            .message
+            .map_or(last, |pin| anchor(seqs, pin.seq).unwrap_or(last))
     }
     /// The count of messages that arrived after the cursor left the newest one.
     pub(super) fn new_messages(&self) -> usize {
@@ -86,16 +98,26 @@ impl Model {
                 .count()
         })
     }
-    /// Put the message cursor on `seqs[at]`. The newest message means: follow.
+    /// Put the message cursor on `seqs[at]`. The last line with the newest message means: follow.
+    /// While the threads hold their places, the last line can be an older message.
     fn put_message(&mut self, seqs: &[u64], at: usize) {
         let newest = self.messages.back().and_then(message::seq_of);
+        let follows = |seq: &u64| at + 1 == seqs.len() && seqs.iter().all(|other| other <= seq);
         self.cursor.message = match (seqs.get(at), newest) {
-            (Some(&seq), Some(newest)) if at + 1 < seqs.len() => Some(Pin {
+            (Some(&seq), Some(newest)) if !follows(&seq) => Some(Pin {
                 seq,
                 seen: self.cursor.message.map_or(newest, |pin| pin.seen.max(seq)),
+                order: self.cursor.message.map_or(newest, |pin| pin.order),
             }),
             _ => None,
         };
+    }
+    /// Put the message cursor on the message `seq`.
+    pub(super) fn cursor_to(&mut self, seq: u64) {
+        let seqs = self.visible_seqs();
+        if let Some(at) = anchor(&seqs, seq) {
+            self.put_message(&seqs, at);
+        }
     }
     /// A key of the focused pane: Up, Down, `k`, `j`, PgUp, PgDn, Home or End.
     pub(super) fn move_cursor(&mut self, key: KeyCode) {
@@ -107,6 +129,11 @@ impl Model {
         }
         let page = self.cursor.view_page.get();
         if self.panel == 0 {
+            // End follows, also when the newest message is not on the last held line.
+            if key == KeyCode::End {
+                self.cursor.message = None;
+                return;
+            }
             let seqs = self.visible_seqs();
             if !seqs.is_empty() {
                 let at = step(self.message_at(&seqs), seqs.len(), key, page, false);
@@ -134,10 +161,12 @@ impl Model {
         let seqs = self.visible_seqs();
         let at = self.message_at(&seqs);
         if let (Some(&seq), Some(newest)) = (seqs.get(at), self.messages.back()) {
-            let seen = self.cursor.message.map(|pin| pin.seen);
+            let newest = message::seq_of(newest).unwrap_or(seq);
+            let old = self.cursor.message;
             self.cursor.message = Some(Pin {
                 seq,
-                seen: seen.or_else(|| message::seq_of(newest)).unwrap_or(seq),
+                seen: old.map_or(newest, |pin| pin.seen),
+                order: old.map_or(newest, |pin| pin.order),
             });
         }
         self.expanded = true;

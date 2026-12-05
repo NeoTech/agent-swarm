@@ -34,6 +34,10 @@ impl Scroll {
         self.page.set(narrow(height));
         usize::from(self.top.min(last))
     }
+    /// True when the last draw had more rows than it showed.
+    pub fn scrolls(&self) -> bool {
+        self.last.get() > 0
+    }
     /// Move by one line or by one page, and stop at the two ends.
     pub fn move_by(&mut self, down: bool, page: bool) {
         let step = if page { self.page.get().max(1) } else { 1 };
@@ -48,6 +52,7 @@ impl Scroll {
 fn usable(model: &Model, key: &Key) -> bool {
     // A viewer cannot send, so the footer does not offer it. A waiting retry holds some keys.
     !keys::held(model, key.action)
+        && (key.action != Action::Unread || !model.unread_persons().is_empty())
         && (model.can_send
             || !matches!(
                 key.action,
@@ -98,8 +103,10 @@ pub(super) fn text() -> Vec<String> {
             Group::Global => {
                 lines.push("  The session ends on revoke, lost permission or 30 idle days.".into())
             }
-            Group::Messages => lines
-                .push("  Marks: → sent by you | < received | * to all | - lease or event".into()),
+            Group::Messages => lines.push(
+                "  Marks: → sent by you | < received | * to all | - lease or event | ↳ answer"
+                    .into(),
+            ),
             Group::Audit => lines
                 .push("  Space, and / with the view focus, also filter the audit lines.".into()),
             _ => {}
