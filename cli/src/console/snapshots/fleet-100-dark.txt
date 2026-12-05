@@ -2,33 +2,33 @@
 │example/repo | broker 0.0.0 abcdef0                                                               │
 │Search:  | role all | doing all | agent all                                                       │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
-┌Fleet (2) | s services | R retired─────────┐┌Messages (2) | Enter JSON────────────────────────────┐
-│> Pilot [one] (worker)                     ││< 1 · <local> · Pilot → two · hello fleet           │
-│  <local time> (5 min ago)   ││- 2 · <local> · Pilot → all · took issue:5075       │
-│  1 streams | 2 unread                     ││                                                     │
-│  Doing: issue? #5075, issue? #5076        ││                                                     │
-│  issue:5075 | 120 min                     ││                                                     │
-│  issue:5076 | 240 min                     ││                                                     │
-│  two (coordinator)                        ││                                                     │
-│  <local time> (10 min ago)  ││                                                     │
-│  0 streams | 0 unread                     ││                                                     │
-│  Doing: idle                              ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-└───────────────────────────────────────────┘└─────────────────────────────────────────────────────┘
+┌Fleet (2) | s services | R retired─────────┐┏Messages (2) | Enter JSON━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+│> Pilot [one] (worker)                     │┃  < 1 · <local> · Pilot → two · hello fleet         ┃
+│  <local time> (5 min ago)   │┃> - 2 · <local> · Pilot → all · took issue:5075     ┃
+│  1 streams | 2 unread                     │┃                                                     ┃
+│  Doing: issue? #5075, issue? #5076        │┃                                                     ┃
+│  issue:5075 | 120 min                     │┃                                                     ┃
+│  issue:5076 | 240 min                     │┃                                                     ┃
+│  two (coordinator)                        │┃                                                     ┃
+│  <local time> (10 min ago)  │┃                                                     ┃
+│  0 streams | 0 unread                     │┃                                                     ┃
+│  Doing: idle                              │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+└───────────────────────────────────────────┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 ┌Send: m agent | b all─────────────────────────────────────────────────────────────────────────────┐
 │To:  () | Tab field | Enter send | Esc return                                                     │
 │                                                                                                  │
@@ -37,4 +37,4 @@
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
 │Feed current. The session ends on revoke, lost permission or 30 idle days.                        │
 │                                                                                                  │
-└Up/Down agent | m message | v view | / search | Enter JSON | q quit | PgUp/PgDn scroll | ? help───┘
+└Up/Down move | m message | Tab focus | 1-5 view | / search | Enter JSON | q quit | ? help─────────┘

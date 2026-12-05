@@ -10,6 +10,9 @@ mod churn;
 mod colour;
 #[cfg(test)]
 mod colour_tests;
+mod cursor;
+#[cfg(test)]
+mod cursor_tests;
 mod doing;
 mod ended;
 mod extras;
@@ -24,6 +27,7 @@ mod keys;
 mod keys_tests;
 mod live;
 mod model;
+mod pane;
 #[cfg(test)]
 mod parity_tests;
 mod pr_lease;

@@ -1,6 +1,7 @@
 //! Compose, send and key input rules of the console, using Crossterm key events; docs/console.md and Ratatui documentation.
 //! The keys are in keys.rs. This file does the action of a key.
 use super::{
+    cursor::Focus,
     keys::{self, Action},
     model::{Mode, Model, ROLES},
 };
@@ -162,6 +163,12 @@ impl Model {
         self.template = (self.template + 1) % super::extras::TEMPLATES.len();
         self.mode = Mode::Compose;
     }
+    fn show_view(&mut self, panel: usize) {
+        if panel != self.panel {
+            self.panel = panel;
+            self.cursor.reset_line();
+        }
+    }
     /// A key of the view or of the help overlay.
     fn browse(&mut self, action: Action, key: KeyCode) {
         match action {
@@ -173,8 +180,9 @@ impl Model {
             Action::HelpPage => self.help_scroll.move_by(key == KeyCode::PageDown, true),
             // Esc closes the help; with no help it closes the message detail.
             Action::Close if self.help => self.help = false,
-            Action::Close => self.expanded = false,
-            Action::Detail => self.expanded = !self.expanded,
+            Action::Close => self.close_detail(),
+            Action::Detail if self.expanded => self.close_detail(),
+            Action::Detail => self.open_detail(),
             Action::Template if self.can_send => self.use_template(),
             Action::Role => {
                 self.role = (self.role + 1) % ROLES.len();
@@ -192,7 +200,7 @@ impl Model {
                 self.role = 0;
                 self.kind = 0;
                 self.doing.filter = 0;
-                self.scroll = 0;
+                self.cursor.reset_line();
             }
             Action::Services => {
                 self.show_services = !self.show_services;
@@ -206,25 +214,28 @@ impl Model {
                 self.show_gone = !self.show_gone;
                 self.selected = 0;
             }
-            Action::View => {
-                self.panel = (self.panel + 1) % (super::audit::PANEL + 1);
-                self.scroll = 0;
+            Action::View => self.show_view((self.panel + 1) % (super::audit::PANEL + 1)),
+            Action::SelectView => {
+                if let KeyCode::Char(number @ '1'..='5') = key {
+                    self.show_view(number as usize - '1' as usize);
+                }
             }
-            Action::Move if key == KeyCode::Up => self.selected = self.selected.saturating_sub(1),
-            // key() keeps the selection in the list.
-            Action::Move => self.selected = self.selected.saturating_add(1),
+            Action::Focus => {
+                self.cursor.focus = match self.cursor.focus {
+                    Focus::View => Focus::Fleet,
+                    Focus::Fleet => Focus::View,
+                }
+            }
+            Action::Move | Action::Page | Action::Edge => self.move_cursor(key),
             Action::AgentOnly if !self.agent().is_empty() => {
                 self.filter_agent = !self.filter_agent;
                 self.agent_filter = self.agent().to_owned();
-                self.scroll = 0;
+                self.cursor.reset_line();
             }
             Action::Kind => {
                 self.kind = (self.kind + 1) % 4;
-                self.scroll = 0;
             }
             Action::SearchOpen => self.mode = Mode::Search,
-            Action::Scroll if key == KeyCode::PageUp => self.scroll = self.scroll.saturating_add(1),
-            Action::Scroll => self.scroll = self.scroll.saturating_sub(1),
             Action::Message | Action::Broadcast if !self.can_send => {
                 self.warn("Viewer access: sending is disabled.".into());
             }

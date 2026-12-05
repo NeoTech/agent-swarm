@@ -1,14 +1,15 @@
 //! Console panels using Ratatui layout and widgets; public Ratatui documentation and docs/console.md.
 use super::{
-    colour, extras, feed, live,
+    colour,
+    cursor::Focus,
+    extras, live,
     model::{Mode, Model, ROLES},
-    status,
+    pane, status,
 };
 use ratatui::{
     layout::{Constraint, Direction, Layout},
-    style::{Color, Style},
     text::{Line, Span},
-    widgets::{Block, List, ListItem, ListState, Paragraph, Wrap},
+    widgets::{Block, ListItem, ListState, Paragraph},
     Frame,
 };
 use serde_json::Value;
@@ -100,7 +101,7 @@ fn panels(frame: &mut Frame, model: &Model) {
         .constraints([Constraint::Percentage(45), Constraint::Percentage(55)])
         .split(rows[1]);
     let now = model.data["broker_time"].as_i64().unwrap_or(0);
-    let agents: Vec<ListItem> = model
+    let agents: Vec<Vec<Line>> = model
         .agents()
         .iter()
         .map(|agent| {
@@ -155,9 +156,10 @@ fn panels(frame: &mut Frame, model: &Model) {
                     extras::lease_color(lease, now),
                 ));
             }
-            ListItem::new(lines)
+            lines
         })
         .collect();
+    let heights: Vec<usize> = agents.iter().map(Vec::len).collect();
     let count = agents.len();
     let mut selection = ListState::default().with_selected((count > 0).then_some(model.selected));
     // Issue #238: gone agents are folded into a count; g shows them.
@@ -168,152 +170,16 @@ fn panels(frame: &mut Frame, model: &Model) {
     };
     // Issue #264: the Churning box is above the fleet when a lease churns.
     let fleet_area = super::churn::draw_box(frame, model, columns[0]);
-    frame.render_stateful_widget(
-        List::new(agents)
-            .block(
-                Block::bordered().title(format!("Fleet ({count}){gone} | s services | R retired")),
-            )
-            .highlight_style(Style::default().add_modifier(ratatui::style::Modifier::BOLD))
-            .highlight_symbol("> "),
-        fleet_area,
-        &mut selection,
-    );
-    let (title, lines): (String, Vec<Line>) = if model.expanded && model.panel == 0 {
-        let text = model
-            .visible()
-            .iter()
-            .rev()
-            .nth(usize::from(model.scroll))
-            .and_then(|value| serde_json::to_string_pretty(value).ok())
-            .unwrap_or_else(|| "No message selected.".into());
-        (
-            "Message JSON | Esc closes".into(),
-            text.lines()
-                .map(|line| {
-                    Line::styled(
-                        safe(line),
-                        Style::default().fg(if line.contains(':') {
-                            Color::Cyan
-                        } else {
-                            Color::Yellow
-                        }),
-                    )
-                })
-                .collect(),
-        )
-    } else {
-        match model.panel {
-            1 => {
-                let leases: Vec<_> = model.data["leases"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|lease| {
-                        lease["expires_ms"]
-                            .as_i64()
-                            .is_some_and(|expiry| expiry > now)
-                    })
-                    .filter(|lease| !model.filter_agent || lease["holder"] == model.agent_filter)
-                    .filter(|lease| {
-                        model.role == 0
-                            || model.data["agents"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .any(|a| {
-                                    a["agent_id"] == lease["holder"]
-                                        && a["role"] == ROLES[model.role]
-                                })
-                    })
-                    .filter(|lease| model.matches(lease))
-                    .collect();
-                let mut lines: Vec<_> = model
-                    .grouped(&leases)
-                    .into_iter()
-                    .map(|(lease, grouped)| model.lease_panel_line(lease, grouped, now))
-                    .collect();
-                for queue in model.data["queue"]["entries"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|q| model.matches(q))
-                {
-                    // A merge entry says which queued PR it waits for (#186) and its review state (#185).
-                    lines.push(Line::styled(
-                        safe(&extras::queue_text(queue)),
-                        Style::default().fg(Color::Cyan),
-                    ));
-                }
-                (format!("Leases ({}) and queue", leases.len()), lines)
-            }
-            2 => (
-                "Traffic".into(),
-                super::traffic::traffic_lines(model)
-                    .into_iter()
-                    .filter(|line| {
-                        model.search.is_empty()
-                            || line.to_lowercase().contains(&model.search.to_lowercase())
-                    })
-                    .map(Line::from)
-                    .collect(),
-            ),
-            super::audit::PANEL => model.audit_lines(),
-            3 => (
-                "Connections".into(),
-                model.data["activity"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|a| {
-                        model.matches(a)
-                            && (!model.filter_agent || a["agent"] == model.agent_filter)
-                    })
-                    .map(|a| {
-                        Line::from(safe(&format!(
-                            "{} {} {}",
-                            extras::local_time(a["ts"].as_str().unwrap_or("")),
-                            field(a, "agent"),
-                            field(a, "event")
-                        )))
-                    })
-                    .collect(),
-            ),
-            _ => {
-                let height = usize::from(columns[1].height.saturating_sub(2));
-                let visible = model.visible();
-                (
-                    format!(
-                        "Messages ({}) | Enter JSON{}",
-                        visible.len(),
-                        if model.me_unknown {
-                            " | own id unknown"
-                        } else {
-                            ""
-                        }
-                    ),
-                    visible
-                        .iter()
-                        .rev()
-                        .skip(usize::from(model.scroll))
-                        .take(height)
-                        .rev()
-                        .map(|m| feed::line(model, m))
-                        .collect(),
-                )
-            }
-        }
-    };
-    let lines: Vec<_> = if model.panel != 0 {
-        lines.into_iter().skip(usize::from(model.scroll)).collect()
-    } else {
-        lines
-    };
-    let panel = Paragraph::new(lines).block(Block::bordered().title(title));
-    if model.expanded || model.panel == super::audit::PANEL {
-        frame.render_widget(panel.wrap(Wrap { trim: false }), columns[1]);
-    } else {
-        frame.render_widget(panel, columns[1]);
-    }
+    let title = format!("Fleet ({count}){gone} | s services | R retired");
+    let block = pane::block(model, Focus::Fleet, title);
+    let items = agents.into_iter().map(ListItem::new).collect();
+    frame.render_stateful_widget(pane::list(items, block), fleet_area, &mut selection);
+    model.cursor.fleet_page.set(pane::page(
+        &heights,
+        selection.offset(),
+        usize::from(fleet_area.height.saturating_sub(2)),
+    ));
+    pane::draw(frame, model, columns[1]);
     let title = match model.mode {
         Mode::Target => "To picker: Up/Down | Tab body | F2 template",
         Mode::Compose => "Message | F2 template | Enter send",

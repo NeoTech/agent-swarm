@@ -1,6 +1,8 @@
 //! Tests of the key table (issue #311): the handlers act only on listed keys, and no key has two actions.
 use super::{
-    audit, help, keys,
+    audit,
+    cursor::Focus,
+    help, keys,
     model::{Mode, Model},
     quit::{self, Flow},
     view,
@@ -10,8 +12,10 @@ use ratatui::{backend::TestBackend, Terminal};
 use serde_json::json;
 
 /// Each state with its own set of live keys.
-const STATES: [&str; 14] = [
+const STATES: [&str; 15] = [
     "messages",
+    // The focus is on the Fleet pane.
+    "fleet",
     "leases",
     "audit",
     "detail",
@@ -28,29 +32,37 @@ const STATES: [&str; 14] = [
     "retry-body",
 ];
 
-/// A key of the footer that has nothing to do in this state: the end of a list or of a scroll.
-const END_STOPS: [(&str, KeyCode); 9] = [
-    // No help and no detail is open.
+/// A key of the footer that has nothing to do in this state: no detail or help to close,
+/// or the view that is already open.
+const END_STOPS: [(&str, KeyCode); 11] = [
+    ("leases", KeyCode::Char('2')),
+    ("audit", KeyCode::Char('5')),
+    ("messages", KeyCode::Char('1')),
+    ("fleet", KeyCode::Char('1')),
+    ("detail", KeyCode::Char('1')),
+    ("retry", KeyCode::Char('1')),
     ("messages", KeyCode::Esc),
+    ("fleet", KeyCode::Esc),
     ("leases", KeyCode::Esc),
     ("audit", KeyCode::Esc),
     ("retry", KeyCode::Esc),
-    // The selection is on the last agent.
-    ("messages", KeyCode::Down),
-    ("leases", KeyCode::Down),
-    ("audit", KeyCode::Down),
-    ("detail", KeyCode::Down),
-    ("retry", KeyCode::Down),
 ];
 
 fn state(name: &str) -> Model {
+    let agents = ["one", "two", "three"].map(|id| json!({"agent_id":id,"role":"worker"}));
+    let messages = [1, 2, 3].map(|seq| {
+        json!({"v":1,"seq":seq,"channel":"example/repo",
+            "kind":"msg","ts":"time","from":"one","to":"all","body":"hello"})
+    });
+    let leases = [1, 2, 3].map(
+        |n| json!({"key":format!("issue:{n}"),"holder":"one","expires_ms":1_798_848_900_000_i64}),
+    );
     let mut model = Model::new("example/repo");
     model
         .snapshot(json!({
-            "broker_time": 1_798_848_000_000_i64, "last_seq": 1,
-            "agents": [{"agent_id":"one","role":"worker"}, {"agent_id":"two","role":"worker"}],
-            "messages": [{"v":1,"seq":1,"channel":"example/repo","kind":"msg","ts":"time",
-                "from":"one","to":"all","body":"hello"}],
+            "broker_time": 1_798_848_000_000_i64, "last_seq": 3,
+            // Three of each, so that each cursor starts between the two ends.
+            "agents": agents, "messages": messages, "leases": leases,
         }))
         .unwrap();
     // A draft, so that `q` and each edit key have something to act on.
@@ -63,8 +75,20 @@ fn state(name: &str) -> Model {
     model.body = "text".into();
     model.search = "o".into();
     model.selected = 1;
-    model.scroll = 1;
+    model.move_cursor(KeyCode::Up);
+    model.cursor.line = Some((1, String::new()));
+    let row = |what: &str| audit::Row {
+        when: String::new(),
+        what: what.into(),
+        who: "one".into(),
+        target: String::new(),
+        why: String::new(),
+    };
+    model
+        .audit
+        .loaded(Ok(vec![row("one"), row("two"), row("three")].into()));
     match name {
+        "fleet" => model.cursor.focus = Focus::Fleet,
         "leases" => model.panel = 1,
         "audit" => model.panel = audit::PANEL,
         "detail" => model.expanded = true,
@@ -112,7 +136,7 @@ fn fingerprint(model: &Model) -> String {
             (
                 model.selected,
                 model.panel,
-                model.scroll,
+                (model.cursor.focus, model.cursor.message, &model.cursor.line),
                 model.kind,
                 model.role
             ),
