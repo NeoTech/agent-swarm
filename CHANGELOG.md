@@ -91,7 +91,9 @@ Read the [upgrade notes](#upgrade-notes-016) before you upgrade.
   owner. The chip selects only those agents (#273, #278).
 - Tests and CI only: `coor update-order` now unlocks its lock before the
   file closes, which corrects a test that failed at random (#284, #290).
-  A Windows Clippy error in a test helper is corrected (#282).
+  A Windows Clippy error in a test helper is corrected (#282). The
+  development dependency `minimatch` of the Worker lint tools moves to
+  11.0.10 for GHSA-3924-r96c-gp9w (#283).
 
 ### Upgrade notes (0.1.6)
 
