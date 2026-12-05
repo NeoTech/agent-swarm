@@ -1,17 +1,20 @@
 //! Console panels using Ratatui layout and widgets; public Ratatui documentation and docs/console.md.
 use super::{
-    extras, live,
+    colour, extras, feed, live,
     model::{Mode, Model, ROLES},
     status,
 };
 use ratatui::{
     layout::{Constraint, Direction, Layout},
     style::{Color, Style},
-    text::Line,
+    text::{Line, Span},
     widgets::{Block, List, ListItem, ListState, Paragraph, Wrap},
     Frame,
 };
 use serde_json::Value;
+
+const KEYS: &str =
+    "? help | q quit | v view | Space agent | r role | f kind | / search | c clear | PgUp/PgDn";
 
 pub(super) fn safe(value: &str) -> String {
     value.chars().filter(|c| !c.is_control()).collect()
@@ -36,45 +39,14 @@ fn held<'a>(model: &'a Model, id: &str) -> Vec<&'a Value> {
         })
         .collect()
 }
-fn summary(model: &Model, message: &Value) -> String {
-    let body = if message["kind"] == "lease" {
-        let event = &message["lease"];
-        let action = event["op"]
-            .as_str()
-            .or_else(|| event["action"].as_str())
-            .unwrap_or("");
-        let verb = match action {
-            "take" => "took",
-            "release" => "released",
-            "expire" => "expired",
-            "renew" => "renewed",
-            other => other,
-        };
-        if verb.is_empty() {
-            field(message, "body")
-        } else {
-            // Issue #264: a release shows the reason of its holder.
-            format!(
-                "{verb} {}{}",
-                event["key"]
-                    .as_str()
-                    .map_or_else(|| field(event, "key"), |key| model.shown_key(key)),
-                super::churn::reason(event)
-            )
-        }
-    } else {
-        field(message, "body")
-    };
-    safe(&format!(
-        "{} · {} · {} → {} · {}",
-        message["seq"],
-        extras::short_time(message["ts"].as_str().unwrap_or("")),
-        model.display(message["from"].as_str().unwrap_or("")),
-        model.display(message["to"].as_str().unwrap_or("")),
-        body
-    ))
-}
 pub(super) fn draw(frame: &mut Frame, model: &Model) {
+    panels(frame, model);
+    // Issue #299: one place removes the colour of every panel for NO_COLOR.
+    if !model.colour {
+        colour::strip(frame.buffer_mut());
+    }
+}
+fn panels(frame: &mut Frame, model: &Model) {
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -143,9 +115,9 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
             } else {
                 format!("{name} [{id}]")
             };
-            let state = live::state(agent)
-                .map(|s| format!("{s} | "))
-                .unwrap_or_default();
+            let state = live::state(agent);
+            let bar = if state.is_some() { " | " } else { "" };
+            let state = state.unwrap_or_default();
             let shared = match agent["streams"].as_u64() {
                 Some(n) if n > 1 => format!(" | {n} sessions use this name"),
                 _ => String::new(),
@@ -153,16 +125,19 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
             let mut lines = vec![
                 Line::from(safe(&format!("{name} ({})", field(agent, "role")))),
                 Line::from(extras::seen(agent["last_seen"].as_str().unwrap_or(""), now)),
-                Line::from(format!(
-                    "{state}{} streams | {}{} unread{shared}",
-                    agent["streams"],
-                    agent["unread"],
-                    if agent["unread_more"] == true {
-                        "+"
-                    } else {
-                        ""
-                    }
-                )),
+                Line::from(vec![
+                    Span::styled(state, colour::state_style(state)),
+                    Span::raw(format!(
+                        "{bar}{} streams | {}{} unread{shared}",
+                        agent["streams"],
+                        agent["unread"],
+                        if agent["unread_more"] == true {
+                            "+"
+                        } else {
+                            ""
+                        }
+                    )),
+                ]),
                 super::doing::line(&model.doing_items(id)),
             ];
             // Issue #265: the last preflight result is under Last seen, as in the web Fleet.
@@ -277,7 +252,10 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
                     .filter(|q| model.matches(q))
                 {
                     // A merge entry says which queued PR it waits for (#186) and its review state (#185).
-                    lines.push(Line::from(safe(&extras::queue_text(queue))));
+                    lines.push(Line::styled(
+                        safe(&extras::queue_text(queue)),
+                        Style::default().fg(Color::Cyan),
+                    ));
                 }
                 (format!("Leases ({}) and queue", leases.len()), lines)
             }
@@ -317,14 +295,22 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
                 let height = usize::from(columns[1].height.saturating_sub(2));
                 let visible = model.visible();
                 (
-                    format!("Messages ({}) | Enter JSON", visible.len()),
+                    format!(
+                        "Messages ({}) | Enter JSON{}",
+                        visible.len(),
+                        if model.me_unknown {
+                            " | own id unknown"
+                        } else {
+                            ""
+                        }
+                    ),
                     visible
                         .iter()
                         .rev()
                         .skip(usize::from(model.scroll))
                         .take(height)
                         .rev()
-                        .map(|m| Line::from(summary(model, m)))
+                        .map(|m| feed::line(model, m))
                         .collect(),
                 )
             }
@@ -373,7 +359,11 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
         .block(Block::bordered().title(title)),
         rows[2],
     );
-    frame.render_widget(Paragraph::new(format!("{}\n? help | q quit | v view | Space agent | r role | f kind | / search | c clear | PgUp/PgDn",safe(&model.status))).block(Block::bordered()),rows[3]);
+    let status = vec![
+        Line::styled(safe(&model.status), model.status_style()),
+        Line::from(KEYS),
+    ];
+    frame.render_widget(Paragraph::new(status).block(Block::bordered()), rows[3]);
 }
 
 #[cfg(test)]
