@@ -70,18 +70,18 @@ While the help is open, only these keys and `q` act.
 
 ### Global
 
-| Key        | Action                                                   |
-|------------|----------------------------------------------------------|
-| `?`        | Open or close the help                                   |
-| `q`        | Quit; with a draft, `q` asks first                       |
-| `Ctrl-C`   | Quit at once and keep the draft                          |
-| `Esc`      | Close the help or the message detail                     |
-| `v`        | Next view: Messages, Leases, Traffic, Connections, Audit |
-| `/`        | Search the screen; the old text stays for an edit        |
-| `c`        | Clear the search and all filters                         |
-| `PgUp/PgDn` | Select an older or newer message, or scroll the view    |
-| `Enter`    | In the search: keep the text and close                   |
-| `Esc`      | In the search: clear the text and close                  |
+| Key         | Action                                                   |
+|-------------|----------------------------------------------------------|
+| `?`         | Open or close the help                                   |
+| `q`         | Quit; with a draft, `q` asks first                       |
+| `Ctrl-C`    | Quit at once and keep the draft                          |
+| `Esc`       | Close the help or the message detail                     |
+| `v`         | Next view: Messages, Leases, Traffic, Connections, Audit |
+| `/`         | Search the screen; the old text stays for an edit        |
+| `c`         | Clear the search and all filters                         |
+| `PgUp/PgDn` | Select an older or newer message, or scroll the view     |
+| `Enter`     | In the search: keep the text and close                   |
+| `Esc`       | In the search: clear the text and close                  |
 
 ### Fleet
 
@@ -99,10 +99,10 @@ While the help is open, only these keys and `q` act.
 
 These keys act in the Messages view.
 
-| Key     | Action                    |
-|---------|---------------------------|
-| `Enter` | Show the message as JSON  |
-| `f`     | Next message kind filter  |
+| Key     | Action                   |
+|---------|--------------------------|
+| `Enter` | Show the message as JSON |
+| `f`     | Next message kind filter |
 
 ### Audit
 
@@ -116,16 +116,16 @@ These keys act in the Audit view. Space and `/` also filter the audit lines.
 
 ### Send
 
-| Key       | Action                                                |
-|-----------|-------------------------------------------------------|
-| `m`       | Write to the selected agent, or edit the draft        |
-| `b`       | Write to `all`                                        |
-| `F2`      | Start a message from a template                       |
-| `Up/Down` | In the To field: pick `all` or an agent               |
-| `Tab`     | Change between the To field and the body              |
-| `Enter`   | In the To field: go to the body. In the body: send    |
-| `Esc`     | Go back to the view and keep the draft                |
-| `y`       | Confirm a broadcast; any other key cancels            |
+| Key       | Action                                             |
+|-----------|----------------------------------------------------|
+| `m`       | Write to the selected agent, or edit the draft     |
+| `b`       | Write to `all`                                     |
+| `F2`      | Start a message from a template                    |
+| `Up/Down` | In the To field: pick `all` or an agent            |
+| `Tab`     | Change between the To field and the body           |
+| `Enter`   | In the To field: go to the body. In the body: send |
+| `Esc`     | Go back to the view and keep the draft             |
+| `y`       | Confirm a broadcast; any other key cancels         |
 
 ### Behaviour
 
