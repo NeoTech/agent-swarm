@@ -41,7 +41,7 @@ test("after deny, each route that a console session can reach refuses it at the 
     assert.equal((await allow(true)).status, 200);
     const signedIn = await login();
     assert.equal(signedIn.status, 201, name);
-    const { token } = await signedIn.json();
+    const { token, token_id } = await signedIn.json();
     // The session works on this route before deny: the refusal below comes from the check, not from the route.
     // A self-revoke would end the session, so that route is not called before deny.
     if (route.internal !== "/identity/revoke") {
@@ -50,7 +50,11 @@ test("after deny, each route that a console session can reach refuses it at the 
     }
     assert.equal((await allow(false)).status, 200);
     const after = await call(route.path, token, route.body);
-    assert.equal(after.status, 401, `${name} refuses a denied login`);
-    assert.match((await after.json()).error.message, /^session ended: .*console allow-list/, name);
+    // #303: the check suspends the session; the route serves nothing.
+    assert.equal(after.status, 403, `${name} refuses a denied login`);
+    assert.match((await after.json()).error.message, /^session suspended: .*console allow-list/, name);
+    // A suspended session stays live and counts against the token limit of the agent: an explicit revoke ends it.
+    const revoked = await call("tokens/revoke", secret, { token_id, reason: "route walk" });
+    assert.equal(revoked.status, 200, name);
   }
 });

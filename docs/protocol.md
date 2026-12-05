@@ -831,6 +831,17 @@ A console session also has `console`: `login`, `github_id`, `created_at`,
 and for a session issued after #154, `last_used_at`, `checked_at` (the
 last successful GitHub permission check) and `idle_limit_days` (30). For such a
 session, `expires_at` is the idle limit: 30 days after the last request.
+A suspended session (#303) also has `suspended`: `reason` and `since`.
+
+**Suspended console session** (#303). A failed or unavailable GitHub
+permission check suspends a console session. It does not revoke it. Each
+request of a suspended session gets `403` with the code
+`session_suspended` and the message
+`session suspended: <reason>. <what to do>`. The token stays `live`. The
+session checks GitHub again at its next request, at most once each minute,
+and a good check resumes it. The audit history has `console_suspend` and
+`console_resume` entries by `broker (GitHub permission check)`. A revoke
+command ends a suspended session as any other.
 
 **Revoke.** `POST .../tokens/revoke` with exactly one of:
 
@@ -1228,8 +1239,8 @@ no `maintain` role. Thus the channel also keeps a console allow-list of
 GitHub logins (#121). A login on the list can get a console session with
 `push` permission. GitHub must still report `push` at each console issue,
 each refresh and each permission check. If GitHub does not answer the
-permission check of a session that only the list admits, the broker revokes
-the session at once. The list never admits `pull`
+permission check of a session that only the list admits, the broker suspends
+the session at once (#303). The list never admits `pull`
 permission or an account with no access. `admin` and `maintain` do not need
 the list.
 

@@ -77,6 +77,7 @@ fn worker(
                         };
                 }
                 Err(err) => {
+                    // A suspended session (#303) is not ended: the poll goes on and a good check resumes it.
                     let ended = ended::ends_session(&err);
                     if updates.send(Update::Failed(err)).is_err() || ended {
                         return;
@@ -157,7 +158,7 @@ fn io_error(_: std::io::Error) -> CoorError {
 
 pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), CoorError> {
     let Some(flags) = inbox::options(args, "console")? else {
-        println!("Usage: coor console [settings]\nSign in first: coor login --console\nOne channel per session. The session has no fixed expiry: it ends when an admin\nrevokes it, when GitHub no longer reports admin or maintain permission (or push\nfor a login on the console allow-list of the channel), or after 30 days with no\nrequest. A session that only the allow-list admits also ends when GitHub does\nnot answer its permission check.\n");
+        println!("Usage: coor console [settings]\nSign in first: coor login --console\nOne channel per session. The session has no fixed expiry: it ends when an admin\nrevokes it, or after 30 days with no request. The broker suspends it while\nGitHub does not confirm admin or maintain permission (or push for a login on\nthe console allow-list of the channel). The console then shows the reason and\nwhat to do, and the session resumes after the next good check.\n");
         return Ok(());
     };
     let settings = settings::load(&flags, env)?;
@@ -239,7 +240,10 @@ fn event_loop(
                     if ended::ends_session(&err) {
                         return Err(err);
                     }
-                    model.status = format!("Feed unavailable: {err}. The view is stale.");
+                    model.status = match ended::suspended(&err) {
+                        Some(text) => ended::suspended_status(text),
+                        None => format!("Feed unavailable: {err}. The view is stale."),
+                    };
                 }
             }
         }

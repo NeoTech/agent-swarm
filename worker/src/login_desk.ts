@@ -11,6 +11,9 @@ import { CONSOLE_IDLE_DAYS, type ConsoleSessions } from "./console_sessions.js";
 import { isSeal } from "./console_seal.js";
 import { consolePermits, ensureConsoleAllow } from "./console_allow.js";
 
+/** The reason of the revoke of a console session that a new sign-in of the same account replaces (#303). */
+const REPLACED = "replaced by a new sign-in of the same account";
+
 export class LoginDesk {
   constructor(
     private readonly sql: SqlStorage,
@@ -195,7 +198,14 @@ export class LoginDesk {
     const issued = this.tokens.issue(id, hash, { agent, role, limits: defaultLimits(role), ttl_days }, actor, now);
     if (!issued.ok) return refusalResponse(issued.refusal);
     // Rotation ends the previous console session in the issuance transaction, after the new token exists.
-    if (replaces !== undefined) this.tokens.revoke({ token_id: replaces }, actor, now);
+    // It is an explicit action of the same person: the new sign-in shows the old token and a new GitHub grant (#303).
+    const replacedLine =
+      replaces !== undefined && (this.tokens.revoke({ token_id: replaces }, actor, now)?.length ?? 0) > 0
+        ? this.audit.record(actor, "token_revoke", `token ${replaces} (console)`, REPLACED, now, {
+            channel,
+            token_ids: [replaces],
+          })
+        : undefined;
     const profileLine =
       role !== "console" && this.profiles?.login(id, agent, account, login)
         ? this.audit.record(actor, "profile_set", agent, "owner", now)
@@ -219,7 +229,7 @@ export class LoginDesk {
     );
     return {
       response: Response.json(issued.value, { status: 201 }),
-      auditLine: profileLine === undefined ? auditLine : `${auditLine}\n${profileLine}`,
+      auditLine: [replacedLine, auditLine, profileLine].filter((line) => line !== undefined).join("\n"),
     };
   }
 }

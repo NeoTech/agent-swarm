@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The GitHub permission check no longer revokes a console session. A failed or
+  unavailable check suspends it: the broker serves none of its requests
+  (403 `session_suspended`, `session suspended: <reason>. <what to do>`),
+  `coor console` shows the reason at once and stays open, and a later good
+  check resumes the session with no new sign-in. The audit history has
+  `console_suspend` and `console_resume` entries. Only a revoke command, a
+  refresh or the leak check revokes a console session (#303).
+
 ## 0.1.6
 
 Read the [upgrade notes](#upgrade-notes-016) before you upgrade.

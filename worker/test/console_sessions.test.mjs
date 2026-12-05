@@ -91,7 +91,7 @@ test("a session in use stays live for days and ends after 30 days with no reques
   assert.equal(row.console.created_at, new Date(T0).toISOString());
 });
 
-test("the broker checks the GitHub permission again after 15 minutes and a loss ends the session", async () => {
+test("the broker checks the GitHub permission again after 15 minutes and a loss suspends the session", async () => {
   const part = setup();
   const session = await login(part);
   assert.equal((await request(part, session, T0 + 10 * MINUTE)).ok, true);
@@ -103,18 +103,20 @@ test("the broker checks the GitHub permission again after 15 minutes and a loss 
   part.github.answer = { ok: true, value: { id: 123, login: "ExampleUser", permission: "push" } };
   const lost = await request(part, session, T0 + 2 * CONSOLE_CHECK_MS);
   assert.equal(lost.ok, false);
-  assert.equal(
-    lost.refusal.message,
-    "session ended: GitHub permission is push and the login is not on the console allow-list",
+  assert.ok(
+    lost.refusal.message.startsWith(
+      "session suspended: GitHub permission is push and the login is not on the console allow-list. ",
+    ),
   );
+  // #303: the check suspends the session; it does not revoke it.
   const [row] = part.tokens.list(T0 + 2 * CONSOLE_CHECK_MS);
-  assert.equal(row.state, "revoked");
-  assert.equal(row.revoked_by, CHECK_ACTOR);
-  const entry = part.audit.entries({ op: "token_revoke" }, T0 + 2 * CONSOLE_CHECK_MS)[0];
+  assert.equal(row.state, "live");
+  const entry = part.audit.entries({ op: "console_suspend" }, T0 + 2 * CONSOLE_CHECK_MS)[0];
+  assert.equal(entry.who, CHECK_ACTOR);
   assert.equal(entry.why, "GitHub permission is push and the login is not on the console allow-list");
 });
 
-test("a lost repository access or a withdrawn GitHub grant ends the session", async () => {
+test("a lost repository access or a withdrawn GitHub grant suspends the session", async () => {
   for (const [code, why] of [
     ["github_access", "GitHub reports no access to the repository"],
     ["github_token", "GitHub no longer accepts the sign-in"],
@@ -123,7 +125,7 @@ test("a lost repository access or a withdrawn GitHub grant ends the session", as
     const session = await login(part);
     part.github.answer = { ok: false, refusal: { status: 403, code, message: "x" } };
     const ended = await request(part, session, T0 + CONSOLE_CHECK_MS);
-    assert.equal(ended.refusal.message, `session ended: ${why}`);
+    assert.ok(ended.refusal.message.startsWith(`session suspended: ${why}. `), ended.refusal.message);
   }
 });
 
@@ -246,7 +248,7 @@ test("no log line, audit entry or refusal has a token", async () => {
     assert.ok(!text.includes(secret), "no secret in output");
 });
 
-test("a session with no successful permission check for 24 hours ends (fail closed)", async () => {
+test("a session with no successful permission check for 24 hours is suspended (fail closed)", async () => {
   const part = setup();
   const session = await login(part);
   part.github.answer = { ok: false, refusal: { status: 502, code: "github_unavailable", message: "x" } };
@@ -256,7 +258,7 @@ test("a session with no successful permission check for 24 hours ends (fail clos
     assert.equal((await request(part, session, now)).ok, true, `live during the outage at ${now - T0} ms`);
   }
   const ended = await request(part, session, T0 + CONSOLE_UNCHECKED_MS);
-  assert.equal(ended.refusal.message, "session ended: no permission check for 24 h");
+  assert.ok(ended.refusal.message.startsWith("session suspended: no good permission check for 24 h. "));
   // A successful check resets the 24 hours.
   const other = setup();
   const kept = await login(other);
@@ -265,7 +267,7 @@ test("a session with no successful permission check for 24 hours ends (fail clos
   assert.equal((await request(other, kept, T0 + CONSOLE_UNCHECKED_MS)).ok, true);
 });
 
-test("a broker with no GitHub app config ends the session at its next check", async () => {
+test("a broker with no GitHub app config suspends the session at its next check", async () => {
   const part = setup();
   const verify = githubVerifier({});
   part.sessions = new ConsoleSessions(part.store, part.tokens, part.audit, verify);
@@ -273,7 +275,7 @@ test("a broker with no GitHub app config ends the session at its next check", as
   const session = await login(part);
   assert.equal((await request(part, session, T0 + 10 * MINUTE)).ok, true);
   const ended = await request(part, session, T0 + CONSOLE_CHECK_MS);
-  assert.equal(ended.refusal.message, "session ended: GitHub sign-in is not enabled on the broker");
+  assert.ok(ended.refusal.message.startsWith("session suspended: GitHub sign-in is not enabled on the broker. "));
 });
 
 test("a GitHub rate limit is no answer, not a loss of access", async () => {

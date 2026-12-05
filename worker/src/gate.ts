@@ -151,6 +151,10 @@ export class Gate {
       const token = this.tokens.check(credential.id, credential.hash, now);
       if (!token.ok) return this.ended(token.refusal, credential.id, now);
       const { id, agent, role, expires, limits } = token.value;
+      // A suspended console session gets no request served until a good GitHub check resumes it (#303).
+      const held = this.sessions?.held(id);
+      if (held !== undefined)
+        return refuse(403, "session_suspended", `session suspended: ${held.reason}. ${held.hint}`);
       // The one point that admits a console session (#121): no route serves it while its GitHub check is due.
       // `recheck` before the admission makes the check; a route that skips it gets this refusal.
       if (this.sessions?.checkDue(id, now) === true)

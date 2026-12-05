@@ -303,11 +303,13 @@ a token. The broker does not make periodic access checks of agent tokens:
 an agent token changes only when it is issued, refreshed or revoked. The
 admin must revoke existing agent tokens when a person loses repository
 access. A console session is different: the broker checks the GitHub
-permission again about every 15 minutes, ends the session when the person
-loses `admin` or `maintain` (or `push` for a login on the console
+permission again about every 15 minutes, suspends the session when the
+person loses `admin` or `maintain` (or `push` for a login on the console
 allow-list), and fails closed after 24 hours without a successful check. A
 session that only the allow-list admits fails closed at once when GitHub does
-not answer the check.
+not answer the check. Fail closed means suspend (#303): the broker serves no
+request of a suspended session, and a later good check resumes it. Only a
+revoke command, a refresh or the leak check revokes a console session.
 
 Test: `an outside token never takes a lease that a collaborator holds: ...`
 (`permissions.test.mjs`).
@@ -347,6 +349,8 @@ The broker writes one audit line to its log for each of these operations:
 | GitHub login token issue | `token_login` | `token <token id> (<role>) for <agent>` |
 | Kill switch | `kill_switch` | `each token of the channel: <n> revoked` |
 | Console allow-list add or remove (#121) | `console_allow` or `console_deny` | `console access for github:<login>` |
+| Console session suspend or resume by the permission check (#303) | `console_suspend` or `console_resume`, `who` is `broker (GitHub permission check)`, `why` is the reason | `token <token id> (console)` |
+| Console session replaced by a new sign-in (#303) | `token_revoke`, `who` is `github:<login>`, `why` is `replaced by a new sign-in of the same account` | `token <token id> (console)` |
 | Role change | a `token_revoke` line and a `token_issue` line | (section 4) |
 
 The line starts with `coor: audit` and one space, and then has one JSON object:
@@ -371,7 +375,8 @@ coor: audit {"who":"m5-coordinator (token 9f2c41d07a6be385)","what":"forced_rele
 The channel keeps each entry in its storage for 30 days. The entry and the
 operation commit in one transaction. The security entries (`token_issue`,
 `token_revoke`, `kill_switch`, `token_login`, `console_login`,
-`profile_set`, `console_allow`, `console_deny`) have their own cap of 20,000 entries. The other entries have
+`profile_set`, `console_allow`, `console_deny`, `console_suspend`,
+`console_resume`) have their own cap of 20,000 entries. The other entries have
 a cap of 5,000 entries. Thus many commands or messages cannot push a token
 entry out within the 30 days. A `coordinator`, an `admin` or a
 `channel-admin` token of the channel, or a GitHub console session (role
@@ -455,17 +460,18 @@ admin can put a GitHub login on the console allow-list of one channel
   refresh and each permission check. `pull` permission or no access is
   refused, also for a login on the list. If GitHub gives no answer to a
   permission check (an error, a timeout or a rate limit), a session that
-  only the list admits ends at once. Only `admin` and `maintain` sessions
+  only the list admits is suspended at once. Only `admin` and `maintain` sessions
   keep the 24-hour grace of section "Console sessions".
 - `admin` and `maintain` keep console access without the list.
 - Only the broker admin secret or an `admin` token can change the list. A
   `channel-admin` token can read it but cannot change it: a channel-admin
   cannot issue the `console` role either.
 - A removal makes each session of the login check GitHub at its next
-  request. A session with only `push` then ends. If GitHub does not answer
-  this check, the session ends too (fail closed), also an `admin` or
-  `maintain` session of the login. Other requests of the session wait for
-  the check. An exception in this check also ends the session.
+  request. A session with only `push` is then suspended. If GitHub does
+  not answer this check, the session is suspended too (fail closed), also
+  an `admin` or `maintain` session of the login. Other requests of the
+  session wait for the check. An exception in this check also suspends the
+  session. No check revokes (#303).
 - Each change writes a `console_allow` or `console_deny` audit entry in
   the same transaction (section 5).
 - Any read error of the list refuses the session (fail closed).
@@ -474,9 +480,9 @@ admin can put a GitHub login on the console allow-list of one channel
   is refused. After a rename, the admin adds the new login.
 
 Tests: `worker/test/console_allow.test.mjs` (an allow-listed writer gets a
-session, a writer not on the list is refused, a removed login loses access
-at the next check and refresh, a reader or an outsider on the list is
-refused, audit entries, a list-only session ends when GitHub does not
+session, a writer not on the list is refused, a removed login is suspended
+at the next check and refused at the refresh, a reader or an outsider on the list is
+refused, audit entries, a list-only session is suspended when GitHub does not
 answer, an admin session keeps the 24-hour rule, a parallel request waits
 for the forced check) and `worker/test/console_allow_routes.test.mjs`
 (the same through the Worker with a fake GitHub API, the admin rule, and a
