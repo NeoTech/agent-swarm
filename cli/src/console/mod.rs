@@ -13,11 +13,13 @@ mod colour_tests;
 mod cursor;
 #[cfg(test)]
 mod cursor_tests;
+mod detail;
 mod doing;
 mod ended;
 mod extras;
 mod feed;
 mod find;
+mod fleet;
 #[cfg(test)]
 mod fleet_filter_tests;
 mod github;
@@ -28,6 +30,9 @@ mod key_table_tests;
 mod keys;
 #[cfg(test)]
 mod keys_tests;
+mod layout;
+#[cfg(test)]
+mod layout_tests;
 mod live;
 #[cfg(test)]
 mod modal_tests;

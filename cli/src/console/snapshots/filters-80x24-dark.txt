@@ -1,0 +1,24 @@
+example/repo | broker 0.0.0 abcdef0
+Fleet  [1 Messages]  2 Leases  3 Traffic  4 Conn  5 Audit
+┏Messages (2) | Enter JSON━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃  < 1 · <local> · Pilot → two · hello fleet                                  ┃
+┃> - 2 · <local> · Pilot → all · took issue:5075                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+Feed current. | m message | / search | q quit | Tab focus | 1-5 view | ? help

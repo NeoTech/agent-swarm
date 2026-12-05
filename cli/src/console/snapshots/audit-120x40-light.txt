@@ -1,0 +1,40 @@
+example/repo | broker 0.0.0 abcdef0
+┌Fleet (2) | s services | R retired──────────────────┐┏Audit (1) | op all | since all | agent all━━━━━━━━━━━━━━━━━━━━━━┓
+│> Pilot [one] (worker)                              │┃> <local time> | token_revoke | two | token       ┃
+│    2 unread | Doing: issue? #5075, issue? #5076    │┃  0123456789abcdef: 1 revoked | rotation                        ┃
+│  two (coordinator)                                 │┃                                                                ┃
+│    Doing: idle                                     │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+│                                                    │┃                                                                ┃
+└────────────────────────────────────────────────────┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+Feed current. | f operation | t since | m message | / search | q quit | Tab focus | 1-5 view | u reload | ? help

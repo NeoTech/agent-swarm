@@ -1,0 +1,132 @@
+//! The width classes, the header line and the tab line of the console (NeoTech/agent-swarm#310); Ratatui layout public API and docs/console.md.
+use super::{
+    cursor::Focus,
+    model::{Mode, Model, ROLES},
+    view::{field, safe},
+};
+use ratatui::{
+    layout::Rect,
+    style::{Modifier, Style},
+    text::{Line, Span},
+};
+
+/// The smallest terminal that shows the console.
+const MIN: (u16, u16) = (60, 16);
+/// The first width with two panes, and the first width with three columns.
+const NORMAL: u16 = 100;
+const WIDE: u16 = 160;
+pub(super) const TOO_SMALL: &str = "Terminal too small: need 60x16";
+
+/// The layout of one draw. The draw writes it, so that the keys know what is on the screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Class {
+    TooSmall,
+    /// One pane at a time, with a tab line.
+    Narrow,
+    /// Fleet and the view pane.
+    #[default]
+    Normal,
+    /// Fleet, the view pane and the detail column.
+    Wide,
+}
+
+impl Class {
+    pub fn of(area: Rect) -> Self {
+        if area.width < MIN.0 || area.height < MIN.1 {
+            Self::TooSmall
+        } else if area.width < NORMAL {
+            Self::Narrow
+        } else if area.width < WIDE {
+            Self::Normal
+        } else {
+            Self::Wide
+        }
+    }
+}
+
+const KINDS: [&str; 4] = ["all", "msg", "lease", "event"];
+
+/// The channel, the broker version and each filter that is on. The fleet filter is in the fleet
+/// title.
+pub(super) fn header(model: &Model) -> Line<'static> {
+    let broker = if model.health.is_null() {
+        &model.data["broker"]
+    } else {
+        &model.health
+    };
+    let mut parts = vec![model.channel.clone()];
+    // The text that is typed now comes first, so that a narrow terminal does not cut it.
+    let searching = model.mode == Mode::Search;
+    let search = (searching || !model.search.is_empty()).then(|| {
+        let cursor = if searching { "_" } else { "" };
+        format!("search: {}{cursor}", model.search)
+    });
+    if searching {
+        parts.extend(search.clone());
+    }
+    parts.push(format!(
+        "broker {} {}",
+        field(broker, "version"),
+        field(broker, "commit")
+    ));
+    if crate::install::version::is_newer(broker["version"].as_str().unwrap_or(""), crate::VERSION)
+        == Some(true)
+    {
+        parts.push("run `coor self-update`".into());
+    }
+    if model.role != 0 {
+        parts.push(format!("role {}", ROLES[model.role]));
+    }
+    if model.doing.filter != 0 {
+        parts.push(format!(
+            "doing {}",
+            super::doing::FILTERS[model.doing.filter]
+        ));
+    }
+    if model.filter_agent {
+        let agent = if model.agent_filter.is_empty() {
+            model.agent()
+        } else {
+            &model.agent_filter
+        };
+        parts.push(format!("agent {agent}"));
+    }
+    if model.kind != 0 {
+        parts.push(format!("kind {}", KINDS[model.kind]));
+    }
+    if !searching {
+        parts.extend(search);
+    }
+    Line::from(safe(&parts.join(" | ")))
+}
+
+/// The tab line of a narrow terminal. Brackets and bold mark the pane on the screen.
+pub(super) fn tabs(model: &Model) -> Line<'static> {
+    const NAMES: [&str; 6] = [
+        "Fleet",
+        "1 Messages",
+        "2 Leases",
+        "3 Traffic",
+        "4 Conn",
+        "5 Audit",
+    ];
+    let current = match model.cursor.focus {
+        Focus::Fleet => 0,
+        Focus::View => model.panel + 1,
+    };
+    let mut spans = Vec::new();
+    for (index, name) in NAMES.into_iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::raw("  "));
+        }
+        spans.push(if index == current {
+            Span::styled(
+                format!("[{name}]"),
+                Style::default().add_modifier(Modifier::BOLD),
+            )
+        } else {
+            Span::raw(name)
+        });
+    }
+    Line::from(spans)
+}

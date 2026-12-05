@@ -61,18 +61,61 @@ open an agent WebSocket stream.
 ## Controls
 
 One key table drives the keys, the footer and the help (#311). The footer is
-the bottom border of the status box. It shows the keys of the current view or
-field on one line, the most used first. A narrow terminal cuts the least used
-keys. In the view, `?` is always last. It opens the help over the panes. The
-header and the status box stay visible. Up and Down scroll the help by one
-line, Page Up and Page Down by one page, and `?` or Esc closes it. While the
-help is open, only these keys and `q` act.
+the last line of the screen: the status, then the keys of the current view or
+field, the most used first. A narrow terminal cuts the least used keys. In the
+view, `?` is always last. It opens the help over the panes. The header and the
+footer stay visible. Up and Down scroll the help by one line, Page Up and Page
+Down by one page, and `?` or Esc closes it. While the help is open, only these
+keys and `q` act.
 
 Two panes take the focus: Fleet and the view pane (Messages, Leases, Traffic,
 Connections or Audit). The focused pane has a thick border and a bold title.
 The view pane has the focus at the start. Up, Down, the page keys, Home, End
 and Enter act in the focused pane (#309). Each pane marks its cursor line with
 `>`.
+
+### Layout (#310)
+
+The console selects a layout from the terminal width at each draw. A change of
+the terminal size changes the layout at once.
+
+| Width       | Layout                                                    |
+|-------------|-----------------------------------------------------------|
+| under 100   | One pane at a time, with a tab line under the header      |
+| 100 to 159  | Fleet and the view pane side by side                      |
+| 160 or more | Fleet, the view pane and a detail column                  |
+
+The terminal must have at least 60 columns and 16 rows. A smaller one shows
+only `Terminal too small: need 60x16`. Then `q` and Ctrl-C quit, and no other
+key acts. A draft stays.
+
+The header is one line: the channel, the broker version, `run coor
+self-update` for a newer broker, and each filter that is on (role, Doing,
+agent, message kind and the view search). The fleet filter is in the fleet
+title.
+
+A Fleet entry is compact. Its first line has the name, the role and the live
+state. Then it has the unread count, a warning for a shared name, `update` for
+an old client, the Doing items, a preflight WAIT and the status. A zero unread
+count does not show. Two panes or three columns put these on a second line. A
+narrow terminal uses one line and cuts the end.
+
+The agent detail has all that the console knows of one agent: the name, the
+version warning, the last seen time, the preflight result, the streams and the
+unread count, Doing, the status, the last result and each live lease.
+
+- Narrow: `Tab` changes between Fleet and the view. The tab line marks the pane
+  with brackets. `1` to `5` and `v` also go to the view. The selected Fleet
+  entry opens its detail lines under it, and keeps room for 8 agents. `+N more:
+  Enter` says that lines are hidden. Enter shows the whole detail alone.
+- Normal: Enter with the Fleet focus shows the agent detail in place of the
+  view pane.
+- Wide: the detail column follows the focused pane: the selected agent, the
+  message under the cursor as JSON, or the whole line under the cursor of the
+  other views.
+
+Esc, Enter, `Tab` or a view key closes an agent detail that Enter opened. A
+detail does not scroll: a long one ends at the bottom of its pane.
 
 ### Global
 
@@ -81,7 +124,7 @@ and Enter act in the focused pane (#309). Each pane marks its cursor line with
 | `?`         | Open or close the help                                              |
 | `q`         | Quit; with a draft, `q` asks first                                  |
 | `Ctrl-C`    | Quit at once and keep the draft                                     |
-| `Esc`       | Close the help or the message detail                                |
+| `Esc`       | Close the help or the detail                                        |
 | `Tab`       | Move the focus to Fleet or the view pane; `Shift-Tab` too           |
 | `Up/Down`   | Move the cursor of the focused pane; `k` and `j` too                |
 | `PgUp/PgDn` | Move the cursor by one page                                         |
@@ -104,6 +147,7 @@ time order: Home goes to the top and End to the bottom.
 | `/`       | With the Fleet focus: filter the fleet |
 | `Enter`   | In the filter: keep it and close       |
 | `Esc`     | In the filter: clear it and close      |
+| `Enter`   | With the Fleet focus: show the agent   |
 | `Space`   | Show only the selected agent           |
 | `r`       | Next role filter                       |
 | `d`       | Next Doing filter                      |
@@ -198,7 +242,8 @@ with each typed character. The filter reads, for each agent:
 
 An expired lease does not match. The console marks the matched text in
 reverse video, also without colour. The owner shows as an `owner` line when a
-word matches it. The fleet title shows the matches, the count before the
+word matches it. A compact entry that does not show a match gets at most three
+more lines that have it. The fleet title shows the matches, the count before the
 filter and the text, for example `Fleet (1 of 52) /need`. The other fleet
 filters (role, Doing, services, gone, retired) apply first.
 
@@ -214,11 +259,13 @@ traffic, connections or audit lines. It does not change the fleet.
 
 ### Behaviour
 
-- The fleet shows the role, last seen
+- A fleet entry is compact (see [Layout](#layout-310)). The agent detail shows
+  the role, last seen
   time in the local time zone, relative minutes, live state, live streams
   and unread count. An alias shows with its agent ID: `Pilot [gh-7]`. When
   two or more sessions share one agent name (for example one `gh-<id>`),
-  the row says `2 sessions use this name`. Each live lease has its own line.
+  the entry says `2 sessions use this name`. Each live lease has its own line
+  in the detail.
   Gone agents are hidden; the fleet title shows their count
   (`12 gone, 14 days: g`). Press `g` to show or hide them.
   Lease age becomes yellow at two hours and red at four hours. Press `s` to
@@ -259,14 +306,15 @@ traffic, connections or audit lines. It does not change the fleet.
   Backspace. The fields stay locked until the broker confirms storage. Escape
   closes the send box and keeps the draft. The private outbox also keeps
   pending sends. A new session does not retry messages from an old token.
-- The status box at the bottom has two lines. The first line shows the feed
-  state: current, stale (`Feed unavailable`) or a retention gap. A snapshot
-  changes only this part. While the health read fails, the line starts with
-  `Health unavailable` and ends with the error of the last read. The second
-  line shows the last action, for example `Sent to X. Message stored.` or the
-  reason of a refusal. It stays until the next action replaces it, or for 30
-  seconds. A question and `Sending` stay until you answer or the send ends.
-  The footer of keys is in the bottom border of the box.
+- The footer starts with the status. First is the feed state: current, stale
+  (`Feed unavailable`) or a retention gap. A snapshot changes only this part.
+  While the health read fails, `Health unavailable` is first and the error of
+  the last read is last. The last action follows the feed state, for example
+  `Sent to X. Message stored.` or the reason of a refusal. It stays until the
+  next action replaces it, or for 30 seconds. A question and `Sending` stay
+  until you answer or the send ends. The keys follow on the same line. A status
+  that does not fit takes more lines, at most three, and the keys can take one
+  more.
 - When the broker ends the session, the console stops at its next request.
   It restores the terminal and prints `session ended: <reason>`. An unsent
   draft or a refused send stays in the private outbox as a `.refused` file
@@ -353,10 +401,10 @@ A word counts only at the start of the text, with a space, the end or one of
 `:` `.` `,` `!` `;` after it. The text of a message is data: a colour grants no
 authority.
 
-- In the Fleet list, `live` is green, `idle` is theme bold and `gone` is theme
+- In the Fleet list and the agent detail, `live` is green, `idle` is theme bold and `gone` is theme
   dim.
 - A queue line in the Leases view is cyan.
-- A status line that reports an error, a refusal or a retention gap is red.
+- A status text that reports an error, a refusal or a retention gap is red.
   The `Health unavailable` mark is red.
 - The console uses only the named colours of the terminal and sets no
   background. The terminal theme picks the shades, on dark and on light.
@@ -426,7 +474,7 @@ on a WAIT and clears only `waiting` on a READY.
   `until`, older than 4 hours. The broker decides it.
 - An agent that never set a status, or an older broker, shows no status.
 - The web console has the column `Status` after `Last seen`. The TUI shows
-  the lines under the agent, above its leases.
+  the status in the compact entry, and both lines in the agent detail.
 - `schema/agent-status-cases.json` holds the shared cases; the tests of
   both consoles use them.
 
@@ -690,7 +738,7 @@ the issue or the PR (not loaded yet, an error or a rate limit), the value is
 chip also shows `issue?`. The browser saves the Doing chip with the view.
 
 `coor console` (the terminal console) shows the same values with the same
-rules in a `Doing:` line of each fleet entry, for example
+rules in the `Doing:` part of each fleet entry, for example
 `Doing: review #12, fixup #40`. The number is the PR or the issue that the
 web console links to. `issue?` is yellow and `idle` is grey. The `d` key
 cycles the Doing filter (`all`, `review`, `fixup`, `issue`, `merge`,
@@ -738,7 +786,7 @@ time after a short hold (#264). The broker finds this pattern (see
   when no lease churns.
 
 `coor console` (the terminal console) shows the same data: a red `churn`
-badge after the lease line in the fleet and in the Leases view, a red
+badge after the lease line in the agent detail and in the Leases view, a red
 "Churning" box at the top of the fleet column with the same fields (the
 count of each reason is on a second line), and the release reason in the
 message list. The box is hidden when no lease churns.
@@ -903,7 +951,7 @@ ago)` or `READY review-only (5 min ago)`. A WAIT is amber. An agent that
 never ran `coor preflight` shows nothing. The result comes from the
 `preflight` field of the console snapshot (docs/protocol.md, section 25,
 NeoTech/agent-swarm#265). The terminal console shows the same text under
-Last seen in each fleet entry, with the retry time of a WAIT, for example
+Last seen in the agent detail, with the retry time of a WAIT, for example
 `WAIT: no build slot (2 min ago); retry after 600 s`.
 
 ## Agent versions
@@ -926,8 +974,8 @@ deployed bundle version. A dev bundle version gives no update marks.
 Select Outdated to show only agents that need an update. Run
 `coor self-update` on the machine that runs an outdated client. It
 installs the broker version. `coor who` shows the same mark in its
-`VERSION` column, and the `coor console` fleet shows it as a yellow
-(patch) or red (major or minor) line under the agent name.
+`VERSION` column. The `coor console` fleet entry shows `update` in yellow
+(patch) or red (major or minor), and the agent detail shows the whole line.
 The indicator does not change protocol permissions.
 
 The fleet hides an agent when each of its tokens is revoked or expired.

@@ -100,15 +100,17 @@ mod tests {
         let text = screen(&m);
         assert!(text.contains("Fleet (2) | 2 gone, 14 days: g"), "{text}");
         assert!(text.contains("Pilot [gh-7] (worker)"), "{text}");
+        assert!(text.contains("2 sessions use this name"), "{text}");
+        assert!(text.contains("(worker) | idle"), "{text}");
+        let detail = super::super::layout_tests::agent_detail(&mut m);
         assert!(
-            text.contains("live | 2 streams | 0 unread | 2 sessions use this name"),
-            "{text}"
+            detail.contains("live | 2 streams | 0 unread | 2 sessions use this name"),
+            "{detail}"
         );
-        assert!(text.contains("idle | 1 streams | 0 unread"), "{text}");
         m.key(crossterm::event::KeyCode::Char('g')).unwrap();
         let text = screen(&m);
         assert!(text.contains("Fleet (4) | g hides gone"), "{text}");
-        assert!(text.contains("gone | 0 streams"), "{text}");
+        assert!(text.contains("(worker) | gone"), "{text}");
     }
 
     /// The web console tests the same cases (worker/test/web_console_live.test.mjs): one rule for both.

@@ -87,6 +87,9 @@ pub(super) fn text() -> Vec<String> {
                 .map(|key| format!("  {:<10} {}", key.name, key.help)),
         );
         match group {
+            Group::Global => {
+                lines.push("  The session ends on revoke, lost permission or 30 idle days.".into())
+            }
             Group::Messages => lines
                 .push("  Marks: → sent by you | < received | * to all | - lease or event".into()),
             Group::Audit => lines
@@ -144,7 +147,7 @@ pub(super) fn wrap(line: &str, width: usize) -> Vec<String> {
     rows
 }
 
-/// The overlay, centred over the panes. The header and the status box stay.
+/// The overlay, centred over the panes. The header and the footer stay.
 pub(super) fn draw(frame: &mut Frame, model: &Model, panes: Rect) {
     let width = if panes.width < WIDTH + 2 * SIDE {
         panes.width

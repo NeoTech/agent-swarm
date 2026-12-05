@@ -1,0 +1,50 @@
+example/repo | broker 0.0.0 abcdef0
+┌Fleet (2) | s services | R retired──────────┌Help | Up/Down PgUp/PgDn scroll | ? or Esc closes───────────────────────────────────────┐il: message─────────────────────────────────┐
+│> Pilot [one] (worker)                      │Global                                                                                  │                                            │
+│    2 unread | Doing: issue? #5075, issue? #│  ?          open or close this help                                                    │ody": "lease change",                       │
+│  two (coordinator)                         │  q          quit; with a draft, q asks first                                           │hannel": "example/repo",                    │
+│    Doing: idle                             │  Ctrl-C     quit at once and keep the draft                                            │rom": "one",                                │
+│                                            │  Esc        close the help or the detail                                               │ind": "lease",                              │
+│                                            │  Tab        focus Fleet or the view; Shift-Tab too                                     │ease": {                                    │
+│                                            │  Up/Down    move in the focused pane; k and j too                                      │"holder": "one",                            │
+│                                            │  PgUp/PgDn  move by one page                                                           │"key": "issue:5075",                        │
+│                                            │  Home/End   oldest or newest line; End follows new ones                                │"op": "take"                                │
+│                                            │  1-5        Messages, Leases and queue, Traffic, Connections, Audit                    │                                            │
+│                                            │  v          next view, in the order of 1 to 5                                          │eq": 2,                                     │
+│                                            │  /          with the view focus: search the view; the old text stays                   │o": "all",                                  │
+│                                            │  c          clear the search and all filters                                           │s": "2027-01-01T23:56:00Z",                 │
+│                                            │  Enter      in the search: keep the text and close                                     │": 1                                        │
+│                                            │  Esc        in the search: clear the text and close                                    │                                            │
+│                                            │  The session ends on revoke, lost permission or 30 idle days.                          │                                            │
+│                                            │Fleet                                                                                   │                                            │
+│                                            │  /          with the Fleet focus: filter the fleet as you type                         │                                            │
+│                                            │  Enter      with the Fleet focus: show the selected agent                              │                                            │
+│                                            │  Space      show only the selected agent                                               │                                            │
+│                                            │  r          next role filter                                                           │                                            │
+│                                            │  d          next Doing filter                                                          │                                            │
+│                                            │  s          show or hide reader and admin services                                     │                                            │
+│                                            │  g          show or hide gone agents (no live stream; kept 14 days)                    │                                            │
+│                                            │  R          show or hide retired agents                                                │                                            │
+│                                            │  Enter      in the filter: keep it and close                                           │                                            │
+│                                            │  Esc        in the filter: clear it and close                                          │                                            │
+│                                            │Messages                                                                                │                                            │
+│                                            │  Enter      show the message as JSON                                                   │                                            │
+│                                            │  f          next message kind filter                                                   │                                            │
+│                                            │  Marks: → sent by you | < received | * to all | - lease or event                       │                                            │
+│                                            │Audit                                                                                   │                                            │
+│                                            │  f          next operation filter                                                      │                                            │
+│                                            │  t          next time window                                                           │                                            │
+│                                            │  u          read the audit lines again                                                 │                                            │
+│                                            │  Space, and / with the view focus, also filter the audit lines.                        │                                            │
+│                                            │Send                                                                                    │                                            │
+│                                            │  m          write to the selected agent, or edit the draft                             │                                            │
+│                                            │  b          write to all                                                               │                                            │
+│                                            │  F2         start a message from a template                                            │                                            │
+│                                            │  Up/Down    in the To field: type to search, then move in the matches                  │                                            │
+│                                            │  Tab        change between the To field and the body                                   │                                            │
+│                                            │  Enter      in the To field: go to the body                                            │                                            │
+│                                            │  Esc        close the send box and keep the draft                                      │                                            │
+│                                            │  Enter      in the body: send                                                          │                                            │
+│                                            │  y          confirm a broadcast; any other key cancels                                 │                                            │
+└────────────────────────────────────────────└────────────────────────────────────────────────────────────────────────────────────────┘────────────────────────────────────────────┘
+Feed current. | Up/Down scroll | PgUp/PgDn page | Esc close | q quit | ? close help

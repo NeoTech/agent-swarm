@@ -111,9 +111,8 @@ pub(super) fn lines(agent: &Value, now: i64) -> Vec<Line<'static>> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{model::Model, view};
+    use super::super::model::Model;
     use super::*;
-    use ratatui::{backend::TestBackend, Terminal};
 
     fn shared() -> Value {
         serde_json::from_str(include_str!("../../../schema/agent-status-cases.json")).unwrap()
@@ -155,15 +154,7 @@ mod tests {
              "last_seen":shared["broker_time"],"status":null}
         ],"broker_time":now,"last_seq":0,"messages":[]}))
             .unwrap();
-        let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
-        terminal.draw(|frame| view::draw(frame, &m)).unwrap();
-        let text: String = terminal
-            .backend()
-            .buffer()
-            .content
-            .iter()
-            .map(|cell| cell.symbol())
-            .collect();
+        let text = super::super::layout_tests::agent_detail(&mut m);
         assert!(
             text.contains("stopped: HOLD from coordinator since "),
             "{text}"
@@ -171,5 +162,8 @@ mod tests {
         assert!(text.contains(" (18 min)"), "{text}");
         assert!(text.contains("last: RESULT: DONE draft PR #5333"), "{text}");
         assert_eq!(text.matches("last: ").count(), 1, "{text}");
+        m.selected = 1;
+        let old = super::super::layout_tests::agent_detail(&mut m);
+        assert!(!old.contains("last: "), "{old}");
     }
 }

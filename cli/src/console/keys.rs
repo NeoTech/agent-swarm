@@ -72,6 +72,7 @@ pub(super) enum Action {
     Gone,
     Kind,
     Detail,
+    Profile,
     Operation,
     Since,
     Reload,
@@ -126,19 +127,20 @@ macro_rules! table {
 #[rustfmt::skip]
 pub(super) const KEYS: &[Key] = table![
     Global Global [ch('?')], "?" Help "help" 0 "open or close this help";
-    Global Global [ch('q')], "q" Quit "quit" 40 "quit; with a draft, q asks first";
+    Global Global [ch('q')], "q" Quit "quit" 17 "quit; with a draft, q asks first";
     Global Global [], "Ctrl-C" ForceQuit "" 0 "quit at once and keep the draft";
-    Global Global [Esc], "Esc" Close "" 0 "close the help or the message detail";
+    Global Global [Esc], "Esc" Close "" 0 "close the help or the detail";
     Global Global [Tab, BackTab], "Tab" Focus "focus" 18 "focus Fleet or the view; Shift-Tab too";
-    Global Global [Up, Down, ch('k'), ch('j')], "Up/Down" Move "move" 10 "move in the focused pane; k and j too";
-    Global Global [PageUp, PageDown], "PgUp/PgDn" Page "page" 45 "move by one page";
-    Global Global [Home, End], "Home/End" Edge "ends" 46 "oldest or newest line; End follows new ones";
+    Global Global [Up, Down, ch('k'), ch('j')], "Up/Down" Move "move" 22 "move in the focused pane; k and j too";
+    Global Global [PageUp, PageDown], "PgUp/PgDn" Page "page" 92 "move by one page";
+    Global Global [Home, End], "Home/End" Edge "ends" 93 "oldest or newest line; End follows new ones";
     Global Global [ch('1'), ch('2'), ch('3'), ch('4'), ch('5')], "1-5" SelectView "view" 19 "Messages, Leases and queue, Traffic, Connections, Audit";
     Global Global [ch('v')], "v" View "next view" 76 "next view, in the order of 1 to 5";
-    ViewPane Global [ch('/')], "/" SearchOpen "search" 25 "with the view focus: search the view; the old text stays";
+    ViewPane Global [ch('/')], "/" SearchOpen "search" 16 "with the view focus: search the view; the old text stays";
     Global Global [ch('c')], "c" Clear "clear" 75 "clear the search and all filters";
-    FleetPane Fleet [ch('/')], "/" FilterOpen "filter" 25 "with the Fleet focus: filter the fleet as you type";
-    Fleet Fleet [ch(' ')], "Space" AgentOnly "only agent" 50 "show only the selected agent";
+    FleetPane Fleet [ch('/')], "/" FilterOpen "filter" 16 "with the Fleet focus: filter the fleet as you type";
+    FleetPane Fleet [Enter], "Enter" Profile "agent" 20 "with the Fleet focus: show the selected agent";
+    Fleet Fleet [ch(' ')], "Space" AgentOnly "only agent" 72 "show only the selected agent";
     Fleet Fleet [ch('r')], "r" Role "role" 65 "next role filter";
     Fleet Fleet [ch('d')], "d" Doing "doing" 70 "next Doing filter";
     Fleet Fleet [ch('s')], "s" Services "services" 80 "show or hide reader and admin services";
@@ -148,7 +150,7 @@ pub(super) const KEYS: &[Key] = table![
     Messages Messages [ch('f')], "f" Kind "kind" 55 "next message kind filter";
     Audit Audit [ch('f')], "f" Operation "operation" 12 "next operation filter";
     Audit Audit [ch('t')], "t" Since "since" 14 "next time window";
-    Audit Audit [ch('u')], "u" Reload "reload" 16 "read the audit lines again";
+    Audit Audit [ch('u')], "u" Reload "reload" 21 "read the audit lines again";
     Global Send [ch('m')], "m" Message "message" 15 "write to the selected agent, or edit the draft";
     Global Send [ch('b')], "b" Broadcast "broadcast" 60 "write to all";
     Global Send [F(2)], "F2" Template "template" 95 "start a message from a template";

@@ -113,18 +113,8 @@ mod tests {
                 ]
             }))
             .unwrap();
-        let mut terminal =
-            ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
-        terminal
-            .draw(|frame| super::super::view::draw(frame, &model))
-            .unwrap();
-        let rows: Vec<String> = terminal
-            .backend()
-            .buffer()
-            .content
-            .chunks(160)
-            .map(|row| row.iter().map(|cell| cell.symbol()).collect())
-            .collect();
+        let detail = super::super::layout_tests::agent_detail(&mut model);
+        let rows: Vec<&str> = detail.lines().collect();
         let at = rows
             .iter()
             .position(|row| row.contains("WAIT: no build slot (2 min ago); retry after 600 s"))

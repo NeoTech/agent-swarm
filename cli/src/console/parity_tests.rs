@@ -43,7 +43,11 @@ fn fixture() -> Model {
 }
 
 fn screen(model: &Model, width: u16, light: bool) -> (String, Buffer) {
-    let mut terminal = Terminal::new(TestBackend::new(width, 40)).unwrap();
+    sized(model, (width, 40), light)
+}
+
+fn sized(model: &Model, (width, height): (u16, u16), light: bool) -> (String, Buffer) {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     let palette = if light {
         Style::default().fg(Color::Black).bg(Color::White)
     } else {
@@ -86,6 +90,9 @@ fn fleet_renders_aliases_roles_and_lease_age_colours_in_each_terminal() {
     let mut model = fixture();
     model.data["leases"][0]["taken_ms"] = json!(NOW - 10_800_000);
     model.data["leases"][1]["taken_ms"] = json!(NOW - 18_000_000);
+    // Issue #310: the leases of an agent are in its detail.
+    model.cursor.focus = super::cursor::Focus::Fleet;
+    model.profile = true;
     for width in [100, 160] {
         for light in [false, true] {
             let (text, buffer) = screen(&model, width, light);
@@ -253,7 +260,7 @@ fn help_and_newer_broker_guidance_render_in_each_terminal() {
 }
 
 #[test]
-fn parity_parts_have_screen_snapshots_at_both_widths_and_palettes() {
+fn parity_parts_have_screen_snapshots_at_each_size_and_palette() {
     for part in [
         "fleet", "messages", "filters", "send", "help", "version", "audit",
     ] {
@@ -263,8 +270,11 @@ fn parity_parts_have_screen_snapshots_at_both_widths_and_palettes() {
         model.search.clear();
         model.fleet_filter.clear();
         model.mode = Mode::Browse;
+        model.feed_current();
         model.health = json!({"version":"0.0.0","commit":"abcdef0"});
         match part {
+            // A narrow terminal shows the fleet only while the fleet has the focus.
+            "fleet" => model.cursor.focus = super::cursor::Focus::Fleet,
             "messages" => model.expanded = true,
             "filters" => model.fleet_filter = "Pilot".into(),
             "send" => {
@@ -287,9 +297,9 @@ fn parity_parts_have_screen_snapshots_at_both_widths_and_palettes() {
             }
             _ => {}
         }
-        for width in [100, 160] {
+        for (width, height) in [(80, 24), (120, 40), (180, 50)] {
             for light in [false, true] {
-                let (mut text, _) = screen(&model, width, light);
+                let (mut text, _) = sized(&model, (width, height), light);
                 for stamp in [
                     "2027-01-01T23:55:00Z",
                     "2027-01-01T23:56:00Z",
@@ -304,7 +314,7 @@ fn parity_parts_have_screen_snapshots_at_both_widths_and_palettes() {
                 let palette = if light { "light" } else { "dark" };
                 let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                     .join("src/console/snapshots")
-                    .join(format!("{part}-{width}-{palette}.txt"));
+                    .join(format!("{part}-{width}x{height}-{palette}.txt"));
                 if std::env::var_os("UPDATE_CONSOLE_SNAPSHOTS").is_some() {
                     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
                     std::fs::write(&path, format!("{text}\n")).unwrap();
