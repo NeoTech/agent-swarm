@@ -22,6 +22,8 @@ pub(super) enum Mode {
     Compose,
     Confirm,
     Sending,
+    /// `q` with an unsent draft waits for a second `q` or Esc.
+    Quit,
 }
 pub(super) struct Model {
     pub channel: String,
@@ -38,7 +40,7 @@ pub(super) struct Model {
     pub search: String,
     pub target: String,
     pub body: String,
-    pub status: String,
+    pub status: super::status_line::Status,
     pub mode: Mode,
     pub scroll: u16,
     pub role: usize,
@@ -56,8 +58,6 @@ pub(super) struct Model {
     pub me_unknown: bool,
     /// False when NO_COLOR or a terminal without colour asks for plain text.
     pub colour: bool,
-    /// The last status line that reports an error or a refusal.
-    pub alert: String,
 }
 impl Model {
     pub fn new(channel: &str) -> Self {
@@ -76,7 +76,7 @@ impl Model {
             search: String::new(),
             target: String::new(),
             body: String::new(),
-            status: "Connecting".into(),
+            status: super::status_line::Status::connecting(),
             mode: Mode::Browse,
             scroll: 0,
             role: 0,
@@ -92,7 +92,6 @@ impl Model {
             me: String::new(),
             me_unknown: false,
             colour: true,
-            alert: String::new(),
         }
     }
     pub fn agents(&self) -> Vec<&Value> {
@@ -142,10 +141,9 @@ impl Model {
             self.messages.pop_front();
         }
         if data["gap"].is_null() {
-            self.status =
-                "Feed current. The session ends on revoke, lost permission or 30 idle days.".into();
+            self.feed_current();
         } else {
-            self.warn(format!(
+            self.feed_warn(format!(
                 "Retention gap: {}. Older messages have expired.",
                 data["gap"]
             ));

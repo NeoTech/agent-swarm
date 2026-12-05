@@ -23,7 +23,7 @@ impl Model {
         }
         options.nonce = self.nonce.clone();
         self.mode = Mode::Sending;
-        self.status = "Sending; the broker must confirm storage.".into();
+        self.ask("Sending; the broker must confirm storage.".into());
         Ok(Some(options))
     }
     pub fn sent(&mut self, result: Result<(), CoorError>) {
@@ -32,7 +32,7 @@ impl Model {
                 self.body.clear();
                 self.nonce = None;
                 self.mode = Mode::Browse;
-                self.status = format!("Sent to {}. Message stored.", self.target);
+                self.say(format!("Sent to {}. Message stored.", self.target));
             }
             Err(err) => {
                 self.mode = Mode::Compose;
@@ -50,9 +50,16 @@ impl Model {
                     return self.send();
                 }
                 self.mode = Mode::Compose;
-                self.status = "Broadcast canceled.".into();
+                self.say("Broadcast canceled.".into());
             }
             Mode::Sending => {}
+            // The second `q` is in quit.rs.
+            Mode::Quit => {
+                if key == KeyCode::Esc {
+                    self.mode = Mode::Browse;
+                    self.say("Draft kept. Press m to edit.".into());
+                }
+            }
             Mode::Search => match key {
                 KeyCode::Esc | KeyCode::Enter => self.mode = Mode::Browse,
                 KeyCode::Backspace => {
@@ -69,7 +76,7 @@ impl Model {
                 match key {
                     KeyCode::Esc => {
                         self.mode = Mode::Browse;
-                        self.status = "Draft kept. Press m to edit.".into();
+                        self.say("Draft kept. Press m to edit.".into());
                     }
                     KeyCode::Tab => {
                         self.mode = if self.mode == Mode::Target {
@@ -99,7 +106,7 @@ impl Model {
                             self.mode = Mode::Compose;
                         } else if self.target == "all" {
                             self.mode = Mode::Confirm;
-                            self.status = "Send to the whole fleet? Press y to confirm; any other key cancels.".into();
+                            self.ask("Send to the whole fleet? Press y to confirm; any other key cancels.".into());
                         } else {
                             return self.send();
                         }

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `coor console` keeps a send result or a refusal on the status line until the
+  next action, or for 30 seconds. A snapshot changes only the feed state, and a
+  failed health read shows as a separate mark. With an unsent draft, `q` asks
+  first; `q` and Ctrl-C keep the draft in the private outbox as a `.refused`
+  file. A draft that holds a token is not written to disk (#313).
 - `coor console` uses colour and a marker to show the direction of each
   message (`→` sent by you, `<` received, `*` to `all`, `-` broker notice).
   It also colours the kind of each message, the agent state, queue lines and

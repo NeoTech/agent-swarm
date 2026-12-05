@@ -243,7 +243,7 @@ fn no_color_removes_each_colour_and_keeps_each_sign_and_word() {
         vec![KeyCode::Char('?')],
     ] {
         let mut model = fixture();
-        model.status = "Feed unavailable: x. The view is stale.".into();
+        model.feed_warn("Feed unavailable: x. The view is stale.".into());
         for key in keys {
             model.key(key).unwrap();
         }
