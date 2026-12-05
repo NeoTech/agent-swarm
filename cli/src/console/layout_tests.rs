@@ -179,3 +179,6 @@ fn under_60x16_the_console_shows_only_the_minimum_size() {
 
 #[path = "layout_more_tests.rs"]
 mod more;
+
+#[path = "arrange_tests.rs"]
+mod arrange;
