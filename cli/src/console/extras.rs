@@ -109,6 +109,11 @@ struct Filters {
     doing: usize,
     outdated: bool,
     sort: usize,
+    // Issue #321: the layout and the hidden sections; the zoom is not kept.
+    layout: usize,
+    hide_fleet: bool,
+    hide_view: bool,
+    hide_detail: bool,
     seen: super::bell::Marks,
 }
 impl Model {
@@ -131,12 +136,20 @@ impl Model {
         };
         let filters: Filters = toml::from_str(&text)
             .map_err(|_| CoorError::Config("invalid console filters".into()))?;
+        let arrange = super::arrange::Arrange {
+            layout: filters.layout,
+            hide_fleet: filters.hide_fleet,
+            hide_view: filters.hide_view,
+            hide_detail: filters.hide_detail,
+            zoom: false,
+        };
         if filters.search.len() > super::find::MAX_BYTES
             || filters.fleet.len() > super::find::MAX_BYTES
             || filters.role >= ROLES.len()
             || filters.kind > 3
             || filters.doing >= super::doing::FILTERS.len()
             || filters.sort >= super::fleet_order::SORTS.len()
+            || !arrange.valid()
             || (!filters.agent.is_empty() && !crate::message::is_agent_id(&filters.agent))
         {
             return Err(CoorError::Config("invalid console filters".into()));
@@ -148,6 +161,8 @@ impl Model {
         self.doing.filter = filters.doing;
         self.outdated = filters.outdated;
         self.sort = filters.sort;
+        self.arrange = arrange;
+        self.keep_focus_visible();
         self.restore_marks(&filters.seen);
         self.show_services = filters.services;
         // Resolve against the unfiltered snapshot, then use an independent ID for the filter.
@@ -167,7 +182,7 @@ impl Model {
         let (search, fleet) = (safe(&self.search), safe(&self.fleet_filter));
         let filters = serde_json::json!({"search":search,"fleet":fleet,"agent":if self.filter_agent { self.agent_filter.as_str() } else { "" },"role":self.role,"services":self.show_services,"kind":self.kind,"doing":self.doing.filter});
         let text = format!(
-            "search = {}\nfleet = {}\nagent = {}\nrole = {}\nservices = {}\nkind = {}\ndoing = {}\noutdated = {}\nsort = {}\n{}",
+            "search = {}\nfleet = {}\nagent = {}\nrole = {}\nservices = {}\nkind = {}\ndoing = {}\noutdated = {}\nsort = {}\nlayout = {}\nhide_fleet = {}\nhide_view = {}\nhide_detail = {}\n{}",
             filters["search"],
             filters["fleet"],
             filters["agent"],
@@ -177,6 +192,10 @@ impl Model {
             filters["doing"],
             self.outdated,
             self.sort,
+            self.arrange.layout,
+            self.arrange.hide_fleet,
+            self.arrange.hide_view,
+            self.arrange.hide_detail,
             self.marks_toml(home)
         );
         std::fs::write(home.join("console.toml"), text)

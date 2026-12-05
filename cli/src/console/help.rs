@@ -68,7 +68,11 @@ pub(super) fn footer(model: &Model, width: u16) -> String {
         .filter(|key| !key.label.is_empty() && usable(model, key))
         .collect();
     live.sort_by_key(|key| key.rank);
-    let part = |key: &&Key| format!("{} {}", key.name, key.label);
+    // Issue #321: the layout key names the layout of now.
+    let part = |key: &&Key| match key.action {
+        Action::Layout => format!("{} {}", key.name, model.arrange.name()),
+        _ => format!("{} {}", key.name, key.label),
+    };
     let last = live.iter().find(|key| key.name == "?").map(part);
     // Each part before `?` needs its separator.
     let reserved = last.as_ref().map_or(0, |text| text.len() + SEPARATOR.len());

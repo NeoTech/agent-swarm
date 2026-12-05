@@ -11,9 +11,12 @@ example/repo | broker 0.0.0 abcdef0
 │                                            │  Home/End   oldest or newest line; End follows new ones                                │e:                                          │
 │                                            │  1-5        Messages, Leases and queue, Traffic, Connections, Audit                    │lder: one                                   │
 │                                            │  v          next view, in the order of 1 to 5                                          │y: issue:5075                               │
-│                                            │  /          with the view focus: search the view; the old text stays                   │: take                                      │
+│                                            │  L          next layout: auto, horizontal, vertical, columns                           │: take                                      │
+│                                            │  F/V/D      hide or open Fleet, the view pane or the detail                            │                                            │
+│                                            │  z          zoom the focused pane to the full window; z again ends the zoom            │tps://github.com/example/repo/issues/5075   │
+│                                            │  /          with the view focus: search the view; the old text stays                   │                                            │
 │                                            │  c          clear the search and all filters                                           │                                            │
-│                                            │  n          go to the oldest unread person message (bell)                              │tps://github.com/example/repo/issues/5075   │
+│                                            │  n          go to the oldest unread person message (bell)                              │                                            │
 │                                            │  Enter      in the search: keep the text and close                                     │                                            │
 │                                            │  Esc        in the search: clear the text and close                                    │                                            │
 │                                            │  The session ends on revoke, lost permission or 30 idle days.                          │                                            │
@@ -43,8 +46,5 @@ example/repo | broker 0.0.0 abcdef0
 │                                            │  t          next time window                                                           │                                            │
 │                                            │  u          read the audit lines again                                                 │                                            │
 │                                            │  Space, and / with the view focus, also filter the audit lines.                        │                                            │
-│                                            │Send                                                                                    │                                            │
-│                                            │  m          write to the selected agent, or edit the draft                             │                                            │
-│                                            │  b          write to all                                                               │                                            │
 └────────────────────────────────────────────└────────────────────────────────────────────────────────────────────────────────────────┘────────────────────────────────────────────┘
 Feed current. | Up/Down scroll | PgUp/PgDn page | Esc close | q quit | ? close help

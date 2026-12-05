@@ -1,6 +1,7 @@
 //! Compose, send and key input rules of the console, using Crossterm key events; docs/console.md and Ratatui documentation.
 //! The keys are in keys.rs. This file does the action of a key.
 use super::{
+    arrange::Section,
     cursor::Focus,
     find,
     keys::{self, Action},
@@ -222,8 +223,10 @@ impl Model {
         self.mode = Mode::Compose;
     }
     pub(super) fn show_view(&mut self, panel: usize) {
-        // A narrow terminal has one pane: a view key must show the view.
-        if self.size.get() == Class::Narrow {
+        // A view key shows the view: it opens a hidden view pane (#321), and with one pane on
+        // the screen it takes the focus.
+        self.arrange.hide_view = false;
+        if self.size.get().one_pane() {
             self.cursor.focus = Focus::View;
         }
         // The view takes the place of an open agent detail.
@@ -295,7 +298,7 @@ impl Model {
             Action::Raw => {
                 self.raw = !self.raw;
                 // The detail column of a wide terminal shows it without Enter.
-                if !self.expanded && self.size.get() != Class::Wide {
+                if !self.expanded && !self.size.get().detail_area() {
                     self.open_detail();
                 }
             }
@@ -347,11 +350,15 @@ impl Model {
             Action::Profile => self.profile = !self.profile && !self.agent().is_empty(),
             Action::Focus => {
                 self.profile = false;
-                self.cursor.focus = match self.cursor.focus {
-                    Focus::View => Focus::Fleet,
-                    Focus::Fleet => Focus::View,
-                }
+                self.cursor.focus = self.other_focus();
             }
+            Action::Layout => self.next_layout(),
+            Action::Zoom => self.toggle_zoom(),
+            Action::Hide => match key {
+                KeyCode::Char('F') => self.toggle_section(Section::Fleet),
+                KeyCode::Char('V') => self.toggle_section(Section::View),
+                _ => self.toggle_section(Section::Detail),
+            },
             Action::Move | Action::Page | Action::Edge => {
                 self.move_cursor(key);
                 // An open message must not change when a new one arrives (#312).

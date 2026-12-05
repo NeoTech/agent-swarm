@@ -28,9 +28,23 @@ pub(super) enum Class {
     Normal,
     /// Fleet, the view pane and the detail column.
     Wide,
+    /// Issue #321: the sections top to bottom at full width; `detail` adds the detail section.
+    Stacked {
+        detail: bool,
+    },
+    /// Issue #321: only the focused pane, with the full window.
+    Zoom,
 }
 
 impl Class {
+    /// True when the detail has its own area, so an opened detail leaves the view pane.
+    pub fn detail_area(self) -> bool {
+        matches!(self, Self::Wide | Self::Stacked { detail: true })
+    }
+    /// True when one pane shows at a time, so a view key must give the view the focus.
+    pub fn one_pane(self) -> bool {
+        matches!(self, Self::Narrow | Self::Zoom)
+    }
     pub fn of(area: Rect) -> Self {
         if area.width < MIN.0 || area.height < MIN.1 {
             Self::TooSmall
