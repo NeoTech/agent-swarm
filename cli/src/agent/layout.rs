@@ -176,6 +176,9 @@ mod tests {
     fn a_path_that_does_not_exist_keeps_its_end_and_refuses_dot_dot() {
         let dir = temp("tail");
         assert_eq!(real_path(&dir.join("a/b")).unwrap(), dir.join("a/b"));
+        // Windows removes `a\..` before the file system sees it, so the
+        // answer there is `<dir>\b`. coor agent refuses Windows.
+        #[cfg(unix)]
         assert!(real_path(&dir.join("a/../b")).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
