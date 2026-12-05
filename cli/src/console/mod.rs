@@ -7,9 +7,13 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 mod audit;
 mod churn;
+mod colour;
+#[cfg(test)]
+mod colour_tests;
 mod doing;
 mod ended;
 mod extras;
+mod feed;
 mod github;
 mod live;
 mod model;
@@ -179,6 +183,11 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), 
     let mut model = Model::new(settings.channel.as_str());
     model.health = http::health(&settings.endpoint)?;
     model.snapshot(first)?;
+    model.colour = colour::enabled(env);
+    // Issue #299: the feed marks the messages of this agent id as sent.
+    model.identify(
+        http::Client::new(&settings.endpoint, &settings.channel, &token).get_json("identity"),
+    );
     model.restore_filters(&settings.home)?;
     let filter_home = settings.home.clone();
     let (end_settings, end_token) = (settings.clone(), token.clone());
@@ -223,12 +232,10 @@ fn event_loop(
             match update {
                 Update::Snapshot(snapshot) => model.snapshot(snapshot)?,
                 Update::Health(health) => model.health = health,
-                Update::HealthFailed(err) => {
-                    model.status = format!(
-                        "{} Health unavailable: {err}. Broker build may be stale.",
-                        model.status
-                    )
-                }
+                Update::HealthFailed(err) => model.warn(format!(
+                    "{} Health unavailable: {err}. Broker build may be stale.",
+                    model.status
+                )),
                 Update::Sent(Err(err)) if ended::ends_session(&err) => return Err(err),
                 Update::Sent(result) => model.sent(result),
                 Update::Audit(result) => model.audit.loaded(result),
@@ -239,14 +246,14 @@ fn event_loop(
                     if ended::ends_session(&err) {
                         return Err(err);
                     }
-                    model.status = format!("Feed unavailable: {err}. The view is stale.");
+                    model.warn(format!("Feed unavailable: {err}. The view is stale."));
                 }
             }
         }
         let wanted = model.github_wanted(Instant::now());
         // The Doing line is optional: a stopped reader leaves `issue?` and keeps the console.
         if !wanted.is_empty() && github.send(wanted).is_err() {
-            model.status = "GitHub reader stopped; Doing shows issue?.".into();
+            model.warn("GitHub reader stopped; Doing shows issue?.".into());
         }
         if let Some(route) = model.audit_due(Instant::now()) {
             requests

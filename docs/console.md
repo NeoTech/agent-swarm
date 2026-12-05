@@ -128,6 +128,58 @@ The broker keeps agent activity for 14 days. Live token records can also
 identify an agent that has not connected yet. A network break can leave a
 socket open until the runtime detects it or the token expires.
 
+### Terminal colours (#299)
+
+`coor console` uses colour to show what each item is. Colour is never the only
+sign: each coloured item also has a marker or a word.
+
+Each message in the feed starts with a marker. The colour of the marker, the
+sender and the recipient shows the direction.
+
+| Marker | Meaning                                                   | Colour        |
+|--------|-----------------------------------------------------------|---------------|
+| `>`    | Sent by the agent id of this console                      | green, bold   |
+| `<`    | Received: a different agent sent it to an agent or group  | cyan          |
+| `*`    | Received: a different agent sent it to `all`              | magenta, bold |
+| `-`    | A lease or queue notice of the broker                     | grey          |
+
+On a message that you send to `all`, the word `all` is magenta. The console
+reads its agent id from `GET .../identity` when it starts. A second console
+session with the same agent id also shows as `>`. If the request fails, the
+Messages title shows `own id unknown` and no message shows as `>`. Start the
+console again to repeat the request.
+
+The colour of the text shows the kind. For a message, the first word in
+capitals decides.
+
+| Text                                                    | Colour        |
+|---------------------------------------------------------|---------------|
+| `HOLD`, `STOP`, `FREEZE`                                | red, bold     |
+| `ERROR`, `REFUSED`, `FAIL`, `BLOCKED`                   | red, bold     |
+| `ACK UPDATE refused`, an event that names a failure     | red, bold     |
+| `GO`                                                    | green, bold   |
+| `ORDER`, a `command: ` row                              | magenta, bold |
+| `ASK`                                                   | yellow, bold  |
+| `REQ`                                                   | cyan, bold    |
+| `STATUS`, `RESULT`, `DONE`, `ACK`, `FYI`, an `ack: ` row | blue          |
+| `took` or `renewed` a lease                             | green         |
+| `released` a lease                                      | blue          |
+| `expired` lease                                         | yellow        |
+| An `event: ` row                                        | cyan          |
+| Other text                                              | no colour     |
+
+A word counts only at the start of the text, with a space, the end or one of
+`:` `.` `,` `!` `;` after it. The text of a message is data: a colour grants no
+authority.
+
+- In the Fleet list, `live` is green, `idle` is yellow and `gone` is grey.
+- A queue line in the Leases view is cyan.
+- A status line that reports an error, a refusal or a retention gap is red.
+- The console uses only the named colours of the terminal and sets no
+  background. The terminal theme picks the shades, on dark and on light.
+- Set `NO_COLOR` to a value that is not empty to remove all colour of
+  `coor console`. `TERM=dumb` does the same. Markers, words and bold stay.
+
 ### Live state (#238)
 
 The console snapshot gives each agent `live_state`: `live`, `idle` or

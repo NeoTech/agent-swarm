@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `coor console` uses colour and a marker to show the direction of each
+  message (`>` sent by you, `<` received, `*` to `all`, `-` broker notice).
+  It also colours the kind of each message, the agent state, queue lines and
+  error status lines. `NO_COLOR` and `TERM=dumb` remove the colours (#299).
+
 ## 0.1.6
 
 Read the [upgrade notes](#upgrade-notes-016) before you upgrade.

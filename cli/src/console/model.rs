@@ -52,6 +52,13 @@ pub(super) struct Model {
     pub nonce: Option<String>,
     pub audit: super::audit::Audit,
     pub doing: super::doing::Doing,
+    /// The agent id of this console session; empty when the broker did not say.
+    pub me: String,
+    pub me_unknown: bool,
+    /// False when NO_COLOR or a terminal without colour asks for plain text.
+    pub colour: bool,
+    /// The last status line that reports an error or a refusal.
+    pub alert: String,
 }
 impl Model {
     pub fn new(channel: &str) -> Self {
@@ -83,6 +90,10 @@ impl Model {
             nonce: None,
             audit: super::audit::Audit::default(),
             doing: super::doing::Doing::default(),
+            me: String::new(),
+            me_unknown: false,
+            colour: true,
+            alert: String::new(),
         }
     }
     pub fn agents(&self) -> Vec<&Value> {
@@ -131,14 +142,15 @@ impl Model {
         while self.messages.len() > 1000 {
             self.messages.pop_front();
         }
-        self.status = if data["gap"].is_null() {
-            "Feed current. The session ends on revoke, lost permission or 30 idle days.".into()
+        if data["gap"].is_null() {
+            self.status =
+                "Feed current. The session ends on revoke, lost permission or 30 idle days.".into();
         } else {
-            format!(
+            self.warn(format!(
                 "Retention gap: {}. Older messages have expired.",
                 data["gap"]
-            )
-        };
+            ));
+        }
         self.can_send = data["can_send"].as_bool().unwrap_or(true)
             && !matches!(data["role"].as_str(), Some("viewer" | "reader"));
         self.data = data;
@@ -178,16 +190,16 @@ impl Model {
     }
     fn send(&mut self) -> Result<Option<SendOptions>, CoorError> {
         if !self.can_send {
-            self.status = "Viewer access: sending is disabled.".into();
+            self.warn("Viewer access: sending is disabled.".into());
             return Ok(None);
         }
         if super::extras::has_placeholders(&self.body) {
-            self.status = "Fill each <placeholder> before sending.".into();
+            self.warn("Fill each <placeholder> before sending.".into());
             return Ok(None);
         }
         let mut options = SendOptions::new(&self.target, &self.body);
         if let Err(err) = crate::send::check(&options) {
-            self.status = err.to_string();
+            self.warn(err.to_string());
             return Ok(None);
         }
         if self.nonce.is_none() {
@@ -208,7 +220,7 @@ impl Model {
             }
             Err(err) => {
                 self.mode = Mode::Compose;
-                self.status = format!("{err}. Enter retries the same message and key.");
+                self.warn(format!("{err}. Enter retries the same message and key."));
             }
         }
     }
@@ -356,7 +368,7 @@ impl Model {
                 KeyCode::PageUp => self.scroll = self.scroll.saturating_add(1),
                 KeyCode::PageDown => self.scroll = self.scroll.saturating_sub(1),
                 KeyCode::Char('m') | KeyCode::Char('b') if !self.can_send => {
-                    self.status = "Viewer access: sending is disabled.".into();
+                    self.warn("Viewer access: sending is disabled.".into());
                 }
                 KeyCode::Char('m') | KeyCode::Char('b') if self.nonce.is_none() => {
                     if self.body.is_empty() {

@@ -10,6 +10,7 @@
 │PgUp/PgDn select older/newer message | Enter JSON | Esc close                                     │
 │m send | b broadcast | To: Up/Down picker | Tab field | F2 template                               │
 │Enter send | y confirm broadcast | ? help | q quit                                                │
+│Messages: > sent by you | < received | * to all | - lease or event                                │
 │Audit view (v): f operation | t since | Space agent | / search | u reload                         │
 │                                                                                                  │
 │reader: Read messages and presence.                                                               │
@@ -25,7 +26,6 @@
 │Owner: `coor login` sets the owner to the signed-in GitHub login when the agent has no owner.     │
 │Owner: an admin changes it with `coor admin profile set AGENT --owner LOGIN`.                     │
 │Owner: `coor admin profile show AGENT` shows the current owner.                                   │
-│                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
