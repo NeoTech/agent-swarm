@@ -7,7 +7,7 @@ use ratatui::{
 };
 use serde_json::Value;
 
-fn label(state: &str) -> Option<&'static str> {
+pub(super) fn label(state: &str) -> Option<&'static str> {
     Some(match state {
         "session" => "in session",
         "sleeping" => "sleeping",

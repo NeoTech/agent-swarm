@@ -14,25 +14,25 @@
 │  Home/End   oldest or newest line; End follows new ones                                          │
 │  1-5        Messages, Leases and queue, Traffic, Connections, Audit                              │
 │  v          next view, in the order of 1 to 5                                                    │
-│  /          search the screen; the old text stays for an edit                                    │
+│  /          with the view focus: search the view; the old text stays                             │
 │  c          clear the search and all filters                                                     │
 │  Enter      in the search: keep the text and close                                               │
 │  Esc        in the search: clear the text and close                                              │
 │Fleet                                                                                             │
+│  /          with the Fleet focus: filter the fleet as you type                                   │
 │  Space      show only the selected agent                                                         │
 │  r          next role filter                                                                     │
 │  d          next Doing filter                                                                    │
 │  s          show or hide reader and admin services                                               │
 │  g          show or hide gone agents (no live stream; kept 14 days)                              │
 │  R          show or hide retired agents                                                          │
+│  Enter      in the filter: keep it and close                                                     │
+│  Esc        in the filter: clear it and close                                                    │
 │Messages                                                                                          │
 │  Enter      show the message as JSON                                                             │
 │  f          next message kind filter                                                             │
 │  Marks: → sent by you | < received | * to all | - lease or event                                 │
 │Audit                                                                                             │
-│  f          next operation filter                                                                │
-│  t          next time window                                                                     │
-│  u          read the audit lines again                                                           │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
 │Feed current. The session ends on revoke, lost permission or 30 idle days.                        │

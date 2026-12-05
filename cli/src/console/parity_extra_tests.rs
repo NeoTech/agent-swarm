@@ -55,12 +55,14 @@ fn a_search_text_with_a_token_is_not_saved_to_disk() {
     let token = format!("coor1.{}.{}", "0123456789abcdef", "B".repeat(43));
     let mut model = fixture();
     model.search = format!("find {token}");
+    model.fleet_filter = token.to_string();
     model.save_filters(&home).unwrap();
     let text = std::fs::read_to_string(home.join("console.toml")).unwrap();
     assert!(!text.contains(&token));
     let mut restored = fixture();
     restored.restore_filters(&home).unwrap();
     assert_eq!(restored.search, "");
+    assert_eq!(restored.fleet_filter, "");
     std::fs::remove_dir_all(home).unwrap();
 }
 

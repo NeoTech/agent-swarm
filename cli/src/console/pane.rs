@@ -1,7 +1,7 @@
 //! The view pane of the console and the cursor mark of both panes (NeoTech/agent-swarm#309); Ratatui List widget public API and docs/console.md.
 use super::{
     cursor::Focus,
-    extras, feed, help,
+    extras, feed, find, help,
     model::{Model, ROLES},
     view::{field, safe},
 };
@@ -149,8 +149,7 @@ impl Model {
                 super::traffic::traffic_lines(model)
                     .into_iter()
                     .filter(|line| {
-                        model.search.is_empty()
-                            || line.to_lowercase().contains(&model.search.to_lowercase())
+                        find::all_words(&find::words(&model.search), std::slice::from_ref(line))
                     })
                     .map(|line| {
                         // The counts change; the name before them stays.

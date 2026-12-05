@@ -2,6 +2,7 @@
 //! The keys are in keys.rs. This file does the action of a key.
 use super::{
     cursor::Focus,
+    find,
     keys::{self, Action},
     model::{Mode, Model, ROLES},
 };
@@ -84,6 +85,7 @@ impl Model {
                 }
             }
             Mode::Search => self.search_key(action, key),
+            Mode::Filter => self.filter_key(action, key),
             Mode::Target | Mode::Compose => {
                 if let Some(options) = self.compose_key(action, key)? {
                     return Ok(Some(options));
@@ -112,10 +114,19 @@ impl Model {
             (Some(Action::Erase), _) => {
                 self.search.pop();
             }
-            (None, KeyCode::Char(ch))
-                if !ch.is_control() && self.search.len() + ch.len_utf8() <= 256 =>
-            {
-                self.search.push(ch)
+            (None, KeyCode::Char(ch)) => find::type_into(&mut self.search, ch),
+            _ => {}
+        }
+    }
+    fn filter_key(&mut self, action: Option<Action>, key: KeyCode) {
+        match (action, key) {
+            (Some(Action::FilterKeep), _) => self.close_filter(false),
+            (Some(Action::FilterClear), _) => self.close_filter(true),
+            (Some(Action::Erase), _) => self.keep_selected(|model| {
+                model.fleet_filter.pop();
+            }),
+            (None, KeyCode::Char(ch)) => {
+                self.keep_selected(|model| find::type_into(&mut model.fleet_filter, ch))
             }
             _ => {}
         }
@@ -241,10 +252,13 @@ impl Model {
                     self.audit.since = 0;
                 }
                 self.search.clear();
-                self.filter_agent = false;
-                self.role = 0;
+                self.keep_selected(|model| {
+                    model.fleet_filter.clear();
+                    model.filter_agent = false;
+                    model.role = 0;
+                    model.doing.filter = 0;
+                });
                 self.kind = 0;
-                self.doing.filter = 0;
                 self.cursor.reset_line();
             }
             Action::Services => {
@@ -281,6 +295,7 @@ impl Model {
                 self.kind = (self.kind + 1) % 4;
             }
             Action::SearchOpen => self.mode = Mode::Search,
+            Action::FilterOpen => self.mode = Mode::Filter,
             Action::Message | Action::Broadcast if !self.can_send => {
                 self.warn("Viewer access: sending is disabled.".into());
             }

@@ -9,6 +9,10 @@ use crossterm::event::KeyCode;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Context {
     Global,
+    /// The focus is on the view pane.
+    ViewPane,
+    /// The focus is on the Fleet pane.
+    FleetPane,
     Fleet,
     /// The focus is on the list of the Messages view.
     Cursor,
@@ -16,6 +20,7 @@ pub(super) enum Context {
     Audit,
     Help,
     Search,
+    Filter,
     To,
     Body,
     Confirm,
@@ -52,6 +57,9 @@ pub(super) enum Action {
     SelectView,
     Focus,
     SearchOpen,
+    FilterOpen,
+    FilterKeep,
+    FilterClear,
     Clear,
     Move,
     Page,
@@ -127,8 +135,9 @@ pub(super) const KEYS: &[Key] = table![
     Global Global [Home, End], "Home/End" Edge "ends" 46 "oldest or newest line; End follows new ones";
     Global Global [ch('1'), ch('2'), ch('3'), ch('4'), ch('5')], "1-5" SelectView "view" 19 "Messages, Leases and queue, Traffic, Connections, Audit";
     Global Global [ch('v')], "v" View "next view" 76 "next view, in the order of 1 to 5";
-    Global Global [ch('/')], "/" SearchOpen "search" 25 "search the screen; the old text stays for an edit";
+    ViewPane Global [ch('/')], "/" SearchOpen "search" 25 "with the view focus: search the view; the old text stays";
     Global Global [ch('c')], "c" Clear "clear" 75 "clear the search and all filters";
+    FleetPane Fleet [ch('/')], "/" FilterOpen "filter" 25 "with the Fleet focus: filter the fleet as you type";
     Fleet Fleet [ch(' ')], "Space" AgentOnly "only agent" 50 "show only the selected agent";
     Fleet Fleet [ch('r')], "r" Role "role" 65 "next role filter";
     Fleet Fleet [ch('d')], "d" Doing "doing" 70 "next Doing filter";
@@ -151,6 +160,9 @@ pub(super) const KEYS: &[Key] = table![
     Search Global [Enter], "Enter" SearchKeep "keep" 10 "in the search: keep the text and close";
     Search Global [Esc], "Esc" SearchClear "clear" 20 "in the search: clear the text and close";
     Search Global [Backspace], "Backspace" Erase "" 0 "";
+    Filter Fleet [Enter], "Enter" FilterKeep "keep" 10 "in the filter: keep it and close";
+    Filter Fleet [Esc], "Esc" FilterClear "clear" 20 "in the filter: clear it and close";
+    Filter Fleet [Backspace], "Backspace" Erase "" 0 "";
     To Send [Up, Down], "Up/Down" Pick "pick" 10 "in the To field: type to search, then move in the matches";
     To Send [Tab], "Tab" Field "body" 20 "change between the To field and the body";
     To Send [Enter], "Enter" Next "next" 30 "in the To field: go to the body";
@@ -170,14 +182,24 @@ pub(super) const KEYS: &[Key] = table![
 
 /// The live contexts, in the order of the lookup.
 pub(super) fn contexts(model: &Model) -> &'static [Context] {
+    let fleet = model.cursor.focus == Focus::Fleet;
     match model.mode {
         Mode::Browse if model.help => &[C::Help],
-        Mode::Browse if model.panel == super::audit::PANEL => &[C::Audit, C::Global, C::Fleet],
-        Mode::Browse if model.panel == 0 && model.cursor.focus == Focus::View => {
-            &[C::Cursor, C::Messages, C::Global, C::Fleet]
+        Mode::Browse if model.panel == super::audit::PANEL && fleet => {
+            &[C::Audit, C::FleetPane, C::Global, C::Fleet]
         }
-        Mode::Browse if model.panel == 0 => &[C::Messages, C::Global, C::Fleet],
-        Mode::Browse => &[C::Global, C::Fleet],
+        Mode::Browse if model.panel == super::audit::PANEL => {
+            &[C::Audit, C::ViewPane, C::Global, C::Fleet]
+        }
+        Mode::Browse if model.panel == 0 && fleet => {
+            &[C::FleetPane, C::Messages, C::Global, C::Fleet]
+        }
+        Mode::Browse if model.panel == 0 => {
+            &[C::Cursor, C::Messages, C::ViewPane, C::Global, C::Fleet]
+        }
+        Mode::Browse if fleet => &[C::FleetPane, C::Global, C::Fleet],
+        Mode::Browse => &[C::ViewPane, C::Global, C::Fleet],
+        Mode::Filter => &[C::Filter],
         Mode::Search => &[C::Search],
         Mode::Target => &[C::To],
         Mode::Compose => &[C::Body],

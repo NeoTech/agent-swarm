@@ -101,6 +101,7 @@ pub(super) fn queue_text(queue: &Value) -> String {
 #[serde(default)]
 struct Filters {
     search: String,
+    fleet: String,
     agent: String,
     role: usize,
     services: bool,
@@ -108,24 +109,6 @@ struct Filters {
     doing: usize,
 }
 impl Model {
-    pub fn matches(&self, value: &Value) -> bool {
-        let mut text = value.to_string();
-        for id in ["agent_id", "from", "to", "holder", "agent"] {
-            text.push_str(&self.display(value[id].as_str().unwrap_or("")));
-        }
-        if let Some(id) = value["agent_id"].as_str() {
-            for lease in self.data["leases"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|l| l["holder"] == id)
-            {
-                text.push_str(&lease.to_string());
-            }
-        }
-        self.search.is_empty() || text.to_lowercase().contains(&self.search.to_lowercase())
-    }
-
     pub fn targets(&self) -> Vec<(String, String)> {
         let mut targets = vec![("all".into(), "all".into())];
         // Issues #162 and #238: a retired or gone agent is not a target until R or g shows it.
@@ -145,7 +128,8 @@ impl Model {
         };
         let filters: Filters = toml::from_str(&text)
             .map_err(|_| CoorError::Config("invalid console filters".into()))?;
-        if filters.search.len() > 256
+        if filters.search.len() > super::find::MAX_BYTES
+            || filters.fleet.len() > super::find::MAX_BYTES
             || filters.role >= ROLES.len()
             || filters.kind > 3
             || filters.doing >= super::doing::FILTERS.len()
@@ -154,6 +138,7 @@ impl Model {
             return Err(CoorError::Config("invalid console filters".into()));
         }
         self.search = filters.search;
+        self.fleet_filter = filters.fleet;
         self.role = filters.role;
         self.kind = filters.kind;
         self.doing.filter = filters.doing;
@@ -165,15 +150,19 @@ impl Model {
     }
     pub fn save_filters(&self, home: &Path) -> Result<(), CoorError> {
         // A search text with a token form is not kept on disk: the file is not private (#154).
-        let search = if crate::message::contains_token(&self.search) {
-            ""
-        } else {
-            self.search.as_str()
+        let safe = |text: &str| {
+            if crate::message::contains_token(text) {
+                String::new()
+            } else {
+                text.to_owned()
+            }
         };
-        let filters = serde_json::json!({"search":search,"agent":if self.filter_agent { self.agent_filter.as_str() } else { "" },"role":self.role,"services":self.show_services,"kind":self.kind,"doing":self.doing.filter});
+        let (search, fleet) = (safe(&self.search), safe(&self.fleet_filter));
+        let filters = serde_json::json!({"search":search,"fleet":fleet,"agent":if self.filter_agent { self.agent_filter.as_str() } else { "" },"role":self.role,"services":self.show_services,"kind":self.kind,"doing":self.doing.filter});
         let text = format!(
-            "search = {}\nagent = {}\nrole = {}\nservices = {}\nkind = {}\ndoing = {}\n",
+            "search = {}\nfleet = {}\nagent = {}\nrole = {}\nservices = {}\nkind = {}\ndoing = {}\n",
             filters["search"],
+            filters["fleet"],
             filters["agent"],
             filters["role"],
             filters["services"],

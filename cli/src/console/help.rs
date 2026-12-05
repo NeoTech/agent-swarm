@@ -89,7 +89,8 @@ pub(super) fn text() -> Vec<String> {
         match group {
             Group::Messages => lines
                 .push("  Marks: → sent by you | < received | * to all | - lease or event".into()),
-            Group::Audit => lines.push("  Space and / also filter the audit lines.".into()),
+            Group::Audit => lines
+                .push("  Space, and / with the view focus, also filter the audit lines.".into()),
             _ => {}
         }
     }

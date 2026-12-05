@@ -1,4 +1,5 @@
 //! Console Audit view: reads the channel audit route of docs/protocol.md (section 15), NeoTech/agent-swarm#163.
+use super::find;
 use super::{extras, keys::Action, model::Model, view::safe};
 use crate::credentials::Token;
 use crate::error::{one_line, CoorError};
@@ -202,15 +203,13 @@ impl Model {
     /// The title and the lines of the Audit view, the newest first, filtered by the search text.
     pub fn audit_lines(&self) -> (String, Vec<Line<'static>>) {
         let audit = &self.audit;
-        let search = self.search.to_lowercase();
+        let words = find::words(&self.search);
         let rows: Vec<&Row> = audit
             .rows
             .iter()
             .filter(|row| {
-                search.is_empty()
-                    || [&row.when, &row.what, &row.who, &row.target, &row.why]
-                        .iter()
-                        .any(|text| text.to_lowercase().contains(&search))
+                let texts = [&row.when, &row.what, &row.who, &row.target, &row.why];
+                find::all_words(&words, &texts.map(Clone::clone))
             })
             .collect();
         let title = format!(

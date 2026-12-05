@@ -18,6 +18,8 @@ pub(super) const ROLES: [&str; 8] = [
 pub(super) enum Mode {
     Browse,
     Search,
+    /// The text of the fleet filter takes the keys.
+    Filter,
     Target,
     Compose,
     Confirm,
@@ -39,7 +41,10 @@ pub(super) struct Model {
     pub show_gone: bool,
     pub kind: usize,
     pub panel: usize,
+    /// The search of the view pane.
     pub search: String,
+    /// The filter of the fleet list; the view search does not change the fleet.
+    pub fleet_filter: String,
     pub target: String,
     pub body: String,
     pub status: super::status_line::Status,
@@ -80,6 +85,7 @@ impl Model {
             kind: 0,
             panel: 0,
             search: String::new(),
+            fleet_filter: String::new(),
             target: String::new(),
             body: String::new(),
             status: super::status_line::Status::connecting(),
@@ -103,6 +109,12 @@ impl Model {
         }
     }
     pub fn agents(&self) -> Vec<&Value> {
+        let mut agents = self.unfiltered_agents();
+        agents.retain(|agent| self.fleet_matches(agent));
+        agents
+    }
+    /// The fleet before the text filter; the fleet title counts it.
+    pub fn unfiltered_agents(&self) -> Vec<&Value> {
         self.data["agents"]
             .as_array()
             .into_iter()
@@ -115,8 +127,7 @@ impl Model {
                         || !matches!(agent["role"].as_str(), Some("reader" | "admin"))
                 } else {
                     agent["role"] == ROLES[self.role]
-                }) && self.matches(agent)
-                    && self.doing_shown(agent)
+                }) && self.doing_shown(agent)
             })
             .collect()
     }
