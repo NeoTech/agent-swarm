@@ -9,6 +9,10 @@
   changes the fleet order. Page Up and Page Down move the cursor when an open
   detail is short, a wide screen has one thick border, and a link that moves
   leaves no old link behind (#314).
+- `coor monitor` recovers by itself when its cursor is more than 1000
+  messages behind. It writes one line with the range, reads the backlog with
+  replay pages of 500, and subscribes again. Before, it stopped with HTTP 413
+  `too_large` at each start, also with `--from 0` (#318).
 - `coor console` opens a detail for the selected item. Enter on an agent shows
   its version, status, leases with URLs and last 10 messages. Enter on a message
   shows its fields, the wrapped body and the issue or pull request URL; `x`

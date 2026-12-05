@@ -14,8 +14,10 @@ use crate::settings::Settings;
 use crate::status;
 use crate::stream::{Incoming, Stream};
 
-/// The number of messages in one replay request.
-const REPLAY_PAGE: u32 = 100;
+#[path = "monitor_replay.rs"]
+mod replay;
+use replay::CatchUp;
+
 /// The longest wait of one read. It bounds the time to see a dead stream.
 const MAX_READ_WAIT: Duration = Duration::from_secs(30);
 
@@ -115,6 +117,20 @@ pub fn run(
         let err = match session.connect_and_read() {
             Ok(()) => return Ok(()),
             Err(err) => err,
+        };
+        // A cursor far behind: page the backlog, then subscribe again (#318).
+        let err = if replay::is_backlog_refusal(&err) {
+            match session.catch_up() {
+                Ok(CatchUp::Done) => return Ok(()),
+                Ok(CatchUp::Moved) => continue,
+                Ok(CatchUp::Stuck) => {
+                    session.note("the catch-up with replay pages did not move the cursor");
+                    err
+                }
+                Err(catch_up_err) => catch_up_err,
+            }
+        } else {
+            err
         };
         if !err.is_transient() {
             if let Some(hint) = cursor::too_large_hint(&err, session.cursor.path()) {
@@ -265,40 +281,6 @@ impl Session<'_> {
             return Ok(false);
         }
         self.deliver(seq, &value)
-    }
-
-    /// Get the messages between the cursor and `target` with replay calls.
-    /// `Ok(true)` means: the message limit is reached.
-    fn fill_gap(&mut self, target: u64) -> Result<bool, CoorError> {
-        while self.position() + 1 < target {
-            let before = self.position();
-            let page = self.client.replay(before, REPLAY_PAGE)?;
-            if let Some((from, to)) = page.gap {
-                self.note(&format!(
-                    "the broker deleted the messages {from} to {to} before this monitor read them"
-                ));
-            }
-            for value in &page.messages {
-                match message::seq_of(value) {
-                    Some(seq) if seq > self.position() => {
-                        if self.deliver(seq, value)? {
-                            return Ok(true);
-                        }
-                    }
-                    Some(_) => {}
-                    None => self.note("dropped a replay message with a bad 'seq'"),
-                }
-            }
-            if self.position() == before {
-                self.note(&format!(
-                    "the messages {} to {} are not in the broker log",
-                    before + 1,
-                    target - 1
-                ));
-                break;
-            }
-        }
-        Ok(false)
     }
 
     /// Print one message if it is for this reader, then move the cursor.

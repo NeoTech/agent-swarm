@@ -369,11 +369,11 @@ coor send --to <long agent id> "ASK: #N <question> | recommend: <option> | why"
 3. Use one opaque host label for `--host` in each `coor queue` command on
    this machine, the same for all agents on the machine (NeoTech/Camcraft:
    `camcraft-local`).
-4. If `coor monitor` stops with `HTTP 413 too_large`, the cursor is stale
-   (more than 1000 messages missed). When you move the cursor file aside,
-   the monitor skips the messages after the old cursor. Read them first
-   with `coor inbox` (the monitor has stopped), or read GitHub. Do not use
-   `coor monitor --from`: it writes the cursor and gets `413` again. Then
+4. A monitor with a cursor more than 1000 messages behind catches up by
+   itself: one `coor monitor:` line names the range, then it prints the
+   missed messages in order and continues live. Expect many lines at once.
+   If it still stops with `HTTP 413 too_large`, the replay did not move the
+   cursor. Then read the missed messages with `coor inbox` or on GitHub,
    move the cursor file in the settings folder aside (rename it) and start
    the monitor again. It starts at the newest message.
 5. Send `ASK: test` to the maintainer session (see "Reach the maintainer").

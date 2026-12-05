@@ -73,6 +73,8 @@ pub struct State {
     pub inbox_after: Mutex<Option<u64>>,
     /// Text frames that the next stream sends as they are.
     pub raw_frames: Mutex<Vec<String>>,
+    /// The stream refuses a subscribe with more kept messages after it (0: no limit).
+    pub max_backlog: AtomicU64,
     /// The lease table of the lease routes.
     pub leases: leases::Leases,
     /// More tokens, each with its agent id (see `Broker::agent_home`).

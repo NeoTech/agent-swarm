@@ -1,0 +1,91 @@
+//! The replay side of `coor monitor`: fill a gap in the stream, and page the catch-up of a cursor that the stream refuses as too far behind; behaviour from docs/protocol.md (section 5) and NeoTech/agent-swarm#318.
+
+use crate::error::CoorError;
+use crate::message;
+
+use super::Session;
+
+/// The number of messages in one replay request for a gap in the stream.
+const REPLAY_PAGE: u32 = 100;
+/// The number of messages in one catch-up request: the largest page the
+/// broker serves (`limit` 1 to 500, docs/protocol.md section 5).
+const CATCH_UP_PAGE: u32 = 500;
+
+/// The result of one catch-up.
+pub(super) enum CatchUp {
+    /// The cursor moved: subscribe again from the new cursor.
+    Moved,
+    /// The message limit (`--once`) is reached.
+    Done,
+    /// The replay gave no message after the cursor.
+    Stuck,
+}
+
+/// True for the refusal of a subscribe whose backlog is larger than the
+/// broker streams (`too_large`, docs/protocol.md section 5).
+pub(super) fn is_backlog_refusal(err: &CoorError) -> bool {
+    matches!(err, CoorError::Refused { status: 413, code, .. } if code == "too_large")
+}
+
+impl Session<'_> {
+    /// Read the messages after the cursor with replay pages up to the newest
+    /// message, after the broker refused the subscribe as too far behind.
+    /// Each message is delivered once and in order, as on the stream.
+    pub(super) fn catch_up(&mut self) -> Result<CatchUp, CoorError> {
+        let start = self.position();
+        let head = self.client.replay(start, 1)?.last_seq;
+        if head <= start {
+            return Ok(CatchUp::Stuck);
+        }
+        self.note(&format!(
+            "the cursor {start} is too far behind for the stream; this monitor reads the messages {} to {head} with replay pages",
+            start + 1
+        ));
+        if self.fill_pages(head + 1, CATCH_UP_PAGE)? {
+            return Ok(CatchUp::Done);
+        }
+        Ok(if self.position() > start {
+            CatchUp::Moved
+        } else {
+            CatchUp::Stuck
+        })
+    }
+
+    /// Get the messages between the cursor and `target` with replay calls.
+    /// `Ok(true)` means: the message limit is reached.
+    pub(super) fn fill_gap(&mut self, target: u64) -> Result<bool, CoorError> {
+        self.fill_pages(target, REPLAY_PAGE)
+    }
+
+    fn fill_pages(&mut self, target: u64, page_size: u32) -> Result<bool, CoorError> {
+        while self.position() + 1 < target {
+            let before = self.position();
+            let page = self.client.replay(before, page_size)?;
+            if let Some((from, to)) = page.gap {
+                self.note(&format!(
+                    "the broker deleted the messages {from} to {to} before this monitor read them"
+                ));
+            }
+            for value in &page.messages {
+                match message::seq_of(value) {
+                    Some(seq) if seq > self.position() => {
+                        if self.deliver(seq, value)? {
+                            return Ok(true);
+                        }
+                    }
+                    Some(_) => {}
+                    None => self.note("dropped a replay message with a bad 'seq'"),
+                }
+            }
+            if self.position() == before {
+                self.note(&format!(
+                    "the messages {} to {} are not in the broker log",
+                    before + 1,
+                    target - 1
+                ));
+                break;
+            }
+        }
+        Ok(false)
+    }
+}
