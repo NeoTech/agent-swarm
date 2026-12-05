@@ -1,5 +1,8 @@
 //! The status box of the console (NeoTech/agent-swarm#313): feed state, health mark and last action; Ratatui widgets public API and docs/console.md.
-use super::{model::Model, view::safe};
+use super::{
+    model::{Mode, Model},
+    view::safe,
+};
 use crate::error::CoorError;
 use ratatui::{
     layout::Rect,
@@ -39,7 +42,7 @@ impl Status {
 }
 
 /// Bold red for an error or a refusal.
-fn style(alert: bool) -> Style {
+pub(super) fn style(alert: bool) -> Style {
     if alert {
         Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
     } else {
@@ -87,6 +90,10 @@ impl Model {
     pub(super) fn expire(&mut self, now: Instant) {
         if self.status.until.is_some_and(|until| now >= until) {
             self.action(String::new(), false, None);
+        }
+        // Issue #300: the send modal closes after it showed the result.
+        if matches!(self.mode, Mode::Sent(until) if now >= until) {
+            self.mode = Mode::Browse;
         }
     }
     /// Line 1: health mark and feed state. Line 2: the last action. The footer of keys is in the border.

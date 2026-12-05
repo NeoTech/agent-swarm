@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `coor console` sends from a box in the middle of the screen, not from a fixed
+  send form. `m` opens it with the selected agent as the recipient and the
+  cursor in the text; type and press Enter. The To field searches as you type.
+  The box shows that the message is stored, or keeps the text and shows the
+  reason. `Enter` in the To field goes to the text and does not send (#300).
 - `coor console` has pane focus and a visible cursor. `Tab` and `Shift-Tab`
   move the focus between Fleet and the view pane. Up, Down, `k`, `j`, Page Up,
   Page Down, Home and End move the cursor of the focused pane, and `Enter`

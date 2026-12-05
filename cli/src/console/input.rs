@@ -7,20 +7,31 @@ use super::{
 };
 use crate::{error::CoorError, message, send::SendOptions};
 use crossterm::event::KeyCode;
+use std::time::{Duration, Instant};
+
+/// The send modal shows a stored message for this long.
+const SENT_TIME: Duration = Duration::from_secs(2);
 
 impl Model {
+    /// The reason shows on the status line and in the send modal.
+    fn refuse(&mut self, reason: String) {
+        self.refusal = Some(reason.clone());
+        self.warn(reason);
+    }
     fn send(&mut self) -> Result<Option<SendOptions>, CoorError> {
+        // A broadcast question that ends here goes back to the body.
+        self.mode = Mode::Compose;
         if !self.can_send {
-            self.warn("Viewer access: sending is disabled.".into());
+            self.refuse("Viewer access: sending is disabled.".into());
             return Ok(None);
         }
         if super::extras::has_placeholders(&self.body) {
-            self.warn("Fill each <placeholder> before sending.".into());
+            self.refuse("Fill each <placeholder> before sending.".into());
             return Ok(None);
         }
         let mut options = SendOptions::new(&self.target, &self.body);
         if let Err(err) = crate::send::check(&options) {
-            self.warn(err.to_string());
+            self.refuse(err.to_string());
             return Ok(None);
         }
         if self.nonce.is_none() {
@@ -28,6 +39,7 @@ impl Model {
         }
         options.nonce = self.nonce.clone();
         self.mode = Mode::Sending;
+        self.refusal = None;
         self.ask("Sending; the broker must confirm storage.".into());
         Ok(Some(options))
     }
@@ -36,12 +48,16 @@ impl Model {
             Ok(()) => {
                 self.body.clear();
                 self.nonce = None;
-                self.mode = Mode::Browse;
+                self.refusal = None;
+                self.mode = Mode::Sent(Instant::now() + SENT_TIME);
                 self.say(format!("Sent to {}. Message stored.", self.target));
             }
             Err(err) => {
                 self.mode = Mode::Compose;
-                self.warn(format!("{err}. Enter retries the same message and key."));
+                // No key name here: the key line of the modal has the keys of its field.
+                self.refuse(format!(
+                    "{err}. A new send retries the same message and key."
+                ));
             }
         }
     }
@@ -56,6 +72,11 @@ impl Model {
                 self.say("Broadcast canceled.".into());
             }
             Mode::Sending => {}
+            Mode::Sent(_) => {
+                if action == Some(Action::Close) {
+                    self.mode = Mode::Browse;
+                }
+            }
             // The second `q` is in quit.rs.
             Mode::Quit => {
                 if action == Some(Action::Cancel) {
@@ -110,6 +131,7 @@ impl Model {
         match action {
             Some(Action::Cancel) => self.keep_draft(),
             Some(Action::Field) => {
+                self.query.clear();
                 self.mode = if self.mode == Mode::Target {
                     Mode::Compose
                 } else {
@@ -117,16 +139,14 @@ impl Model {
                 }
             }
             Some(Action::Pick) => {
-                let targets = self.targets();
-                self.target_index = if key == KeyCode::Down {
-                    (self.target_index + 1) % targets.len()
-                } else {
-                    (self.target_index + targets.len() - 1) % targets.len()
-                };
-                self.target = targets[self.target_index].0.clone();
+                self.refusal = None;
+                self.pick_recipient(key == KeyCode::Down);
             }
             Some(Action::Template) => self.use_template(),
-            Some(Action::Next) => self.mode = Mode::Compose,
+            Some(Action::Next) => {
+                self.query.clear();
+                self.mode = Mode::Compose;
+            }
             Some(Action::Submit) => {
                 if self.target != "all" {
                     return self.send();
@@ -137,13 +157,20 @@ impl Model {
                 );
             }
             Some(Action::Erase) => {
-                self.field().pop();
+                self.refusal = None;
+                if self.mode == Mode::Target {
+                    self.erase_recipient();
+                } else {
+                    self.body.pop();
+                }
             }
             None if open => {
                 if let KeyCode::Char(ch) = key {
-                    let text = self.field();
-                    if !ch.is_control() && text.len() + ch.len_utf8() <= message::MAX_BODY_BYTES {
-                        text.push(ch);
+                    self.refusal = None;
+                    if self.mode == Mode::Target {
+                        self.type_recipient(ch);
+                    } else {
+                        self.type_body(ch);
                     }
                 }
             }
@@ -151,16 +178,31 @@ impl Model {
         }
         Ok(None)
     }
-    fn field(&mut self) -> &mut String {
-        if self.mode == Mode::Target {
-            &mut self.target
-        } else {
-            &mut self.body
+    /// Open the send modal. A draft keeps its recipient; a new message goes to the selected agent,
+    /// or to `all`. With no recipient the cursor is in the To field.
+    fn open_send(&mut self, broadcast: bool) {
+        if self.nonce.is_none() {
+            if self.body.is_empty() {
+                self.target = if broadcast {
+                    "all".into()
+                } else {
+                    self.agent().into()
+                };
+            }
+            self.refusal = None;
         }
+        self.query.clear();
+        self.mode = if self.target.is_empty() {
+            Mode::Target
+        } else {
+            Mode::Compose
+        };
     }
     fn use_template(&mut self) {
         self.body = super::extras::TEMPLATES[self.template].into();
         self.template = (self.template + 1) % super::extras::TEMPLATES.len();
+        self.query.clear();
+        self.refusal = None;
         self.mode = Mode::Compose;
     }
     fn show_view(&mut self, panel: usize) {
@@ -183,7 +225,10 @@ impl Model {
             Action::Close => self.close_detail(),
             Action::Detail if self.expanded => self.close_detail(),
             Action::Detail => self.open_detail(),
-            Action::Template if self.can_send => self.use_template(),
+            Action::Template if self.can_send => {
+                self.open_send(false);
+                self.use_template();
+            }
             Action::Role => {
                 self.role = (self.role + 1) % ROLES.len();
                 self.selected = 0;
@@ -239,22 +284,7 @@ impl Model {
             Action::Message | Action::Broadcast if !self.can_send => {
                 self.warn("Viewer access: sending is disabled.".into());
             }
-            Action::Message | Action::Broadcast if self.nonce.is_none() => {
-                if self.body.is_empty() {
-                    self.target = if action == Action::Broadcast {
-                        "all".into()
-                    } else {
-                        self.agent().into()
-                    };
-                }
-                self.target_index = self
-                    .targets()
-                    .iter()
-                    .position(|(id, _)| id == &self.target)
-                    .unwrap_or(0);
-                self.mode = Mode::Target;
-            }
-            Action::Message => self.mode = Mode::Compose,
+            Action::Message | Action::Broadcast => self.open_send(action == Action::Broadcast),
             _ => {}
         }
     }

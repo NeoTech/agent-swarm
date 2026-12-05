@@ -12,7 +12,7 @@ use ratatui::{backend::TestBackend, Terminal};
 use serde_json::json;
 
 /// Each state with its own set of live keys.
-const STATES: [&str; 15] = [
+const STATES: [&str; 16] = [
     "messages",
     // The focus is on the Fleet pane.
     "fleet",
@@ -26,6 +26,7 @@ const STATES: [&str; 15] = [
     "confirm",
     "quit",
     "sending",
+    "sent",
     // A send with no confirmed result waits for its retry.
     "retry",
     "retry-to",
@@ -67,11 +68,6 @@ fn state(name: &str) -> Model {
         .unwrap();
     // A draft, so that `q` and each edit key have something to act on.
     model.target = "one".into();
-    model.target_index = model
-        .targets()
-        .iter()
-        .position(|(id, _)| id == "one")
-        .unwrap();
     model.body = "text".into();
     model.search = "o".into();
     model.selected = 1;
@@ -99,6 +95,10 @@ fn state(name: &str) -> Model {
         "confirm" => model.mode = Mode::Confirm,
         "quit" => model.mode = Mode::Quit,
         "sending" => model.mode = Mode::Sending,
+        "sent" => {
+            model.body.clear();
+            model.mode = Mode::Sent(std::time::Instant::now());
+        }
         "retry" => model.nonce = Some("nonce".into()),
         "retry-to" => (model.nonce, model.mode) = (Some("nonce".into()), Mode::Target),
         "retry-body" => (model.nonce, model.mode) = (Some("nonce".into()), Mode::Compose),

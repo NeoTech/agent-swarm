@@ -28,12 +28,12 @@
 │                                  │Messages                                                                                │                                  ┃
 │                                  │  Enter      show the message as JSON                                                   │                                  ┃
 │                                  │  f          next message kind filter                                                   │                                  ┃
+│                                  │  Marks: → sent by you | < received | * to all | - lease or event                       │                                  ┃
+│                                  │Audit                                                                                   │                                  ┃
+│                                  │  f          next operation filter                                                      │                                  ┃
+│                                  │  t          next time window                                                           │                                  ┃
+│                                  │  u          read the audit lines again                                                 │                                  ┃
 └──────────────────────────────────└────────────────────────────────────────────────────────────────────────────────────────┘━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
-┌Send: m agent | b all─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│To:  () | Tab field | Enter send | Esc return                                                                                                                 │
-│                                                                                                                                                              │
-│Each channel reader can read each message. Addressing is not access control.                                                                                  │
-└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │Feed current. The session ends on revoke, lost permission or 30 idle days.                                                                                    │
 │                                                                                                                                                              │

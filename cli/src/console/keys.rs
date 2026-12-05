@@ -21,6 +21,7 @@ pub(super) enum Context {
     Confirm,
     Quit,
     Sending,
+    Sent,
 }
 
 /// The heading of a key in the help overlay.
@@ -150,10 +151,10 @@ pub(super) const KEYS: &[Key] = table![
     Search Global [Enter], "Enter" SearchKeep "keep" 10 "in the search: keep the text and close";
     Search Global [Esc], "Esc" SearchClear "clear" 20 "in the search: clear the text and close";
     Search Global [Backspace], "Backspace" Erase "" 0 "";
-    To Send [Up, Down], "Up/Down" Pick "pick" 10 "in the To field: pick all or an agent";
+    To Send [Up, Down], "Up/Down" Pick "pick" 10 "in the To field: type to search, then move in the matches";
     To Send [Tab], "Tab" Field "body" 20 "change between the To field and the body";
     To Send [Enter], "Enter" Next "next" 30 "in the To field: go to the body";
-    To Send [Esc], "Esc" Cancel "keep draft" 40 "go back to the view and keep the draft";
+    To Send [Esc], "Esc" Cancel "keep draft" 40 "close the send box and keep the draft";
     To Send [F(2)], "F2" Template "template" 50 "";
     To Send [Backspace], "Backspace" Erase "" 0 "";
     Body Send [Enter], "Enter" Submit "send" 10 "in the body: send";
@@ -162,6 +163,7 @@ pub(super) const KEYS: &[Key] = table![
     Body Send [F(2)], "F2" Template "template" 40 "";
     Body Send [Backspace], "Backspace" Erase "" 0 "";
     Confirm Send [ch('y')], "y" Confirm "confirm broadcast" 10 "confirm a broadcast; any other key cancels";
+    Sent Send [Enter, Esc], "Enter/Esc" Close "close" 10 "";
     Quit Global [ch('q')], "q" Quit "quit and keep draft" 10 "";
     Quit Global [Esc], "Esc" Cancel "return" 20 "";
 ];
@@ -182,6 +184,7 @@ pub(super) fn contexts(model: &Model) -> &'static [Context] {
         Mode::Confirm => &[C::Confirm],
         Mode::Quit => &[C::Quit],
         Mode::Sending => &[C::Sending],
+        Mode::Sent(_) => &[C::Sent],
     }
 }
 

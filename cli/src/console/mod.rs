@@ -26,6 +26,8 @@ mod keys;
 #[cfg(test)]
 mod keys_tests;
 mod live;
+#[cfg(test)]
+mod modal_tests;
 mod model;
 mod pane;
 #[cfg(test)]
@@ -33,6 +35,8 @@ mod parity_tests;
 mod pr_lease;
 mod preflight_view;
 mod quit;
+mod recipient;
+mod send_modal;
 mod status;
 mod status_line;
 mod traffic;

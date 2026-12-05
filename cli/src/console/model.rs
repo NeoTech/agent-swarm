@@ -24,6 +24,8 @@ pub(super) enum Mode {
     Sending,
     /// `q` with an unsent draft waits for a second `q` or Esc.
     Quit,
+    /// The send modal shows that the message is stored, until this time or a key.
+    Sent(std::time::Instant),
 }
 pub(super) struct Model {
     pub channel: String,
@@ -49,7 +51,10 @@ pub(super) struct Model {
     pub expanded: bool,
     pub health: Value,
     pub can_send: bool,
-    pub target_index: usize,
+    /// The search text of the To field.
+    pub query: String,
+    /// Why the send modal did not send.
+    pub refusal: Option<String>,
     pub template: usize,
     pub nonce: Option<String>,
     pub audit: super::audit::Audit,
@@ -86,7 +91,8 @@ impl Model {
             expanded: false,
             health: Value::Null,
             can_send: true,
-            target_index: 0,
+            query: String::new(),
+            refusal: None,
             template: 0,
             nonce: None,
             audit: super::audit::Audit::default(),
