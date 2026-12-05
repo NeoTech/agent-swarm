@@ -1,6 +1,7 @@
 //! Colours of the terminal console (issue #299): the named ANSI colours of the Ratatui `Color` public API, and the NO_COLOR convention (no-color.org).
 //! Only named colours and no background: the terminal theme picks the shades, on dark and on light.
 //! Colour is never the only sign: each styled item also has a marker or a word.
+//! No blue, yellow or dark grey here: a default theme can make each hard to read or invisible.
 use super::model::Model;
 use crate::error::CoorError;
 use ratatui::{
@@ -38,6 +39,16 @@ fn bold(colour: Color) -> Style {
     plain(colour).add_modifier(Modifier::BOLD)
 }
 
+/// Bold in the foreground of the terminal theme.
+fn strong() -> Style {
+    Style::default().add_modifier(Modifier::BOLD)
+}
+
+/// Dim in the foreground of the terminal theme.
+fn faint() -> Style {
+    Style::default().add_modifier(Modifier::DIM)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Direction {
     /// Sent by the agent id of this console.
@@ -63,7 +74,7 @@ impl Direction {
     }
     pub(super) fn marker(self) -> char {
         match self {
-            Self::Sent => '>',
+            Self::Sent => '→',
             Self::Received => '<',
             Self::ToAll => '*',
             Self::Notice => '-',
@@ -74,7 +85,7 @@ impl Direction {
             Self::Sent => bold(Color::Green),
             Self::Received => plain(Color::Cyan),
             Self::ToAll => bold(Color::Magenta),
-            Self::Notice => plain(Color::DarkGray),
+            Self::Notice => faint(),
         }
     }
 }
@@ -97,11 +108,11 @@ fn word_style(body: &str) -> Style {
         "HOLD" | "STOP" | "FREEZE" | "ERROR" | "REFUSED" | "FAIL" | "BLOCKED" => bold(Color::Red),
         "GO" => bold(Color::Green),
         "ORDER" => bold(Color::Magenta),
-        "ASK" => bold(Color::Yellow),
+        "ASK" => strong(),
         "REQ" => bold(Color::Cyan),
         // `ACK UPDATE refused: <reason>` is the refusal of docs/protocol.md.
         "ACK" if rest.starts_with(" UPDATE refused") => bold(Color::Red),
-        "ACK" | "STATUS" | "RESULT" | "DONE" | "FYI" => plain(Color::Blue),
+        "ACK" | "STATUS" | "RESULT" | "DONE" | "FYI" => strong(),
         _ => Style::default(),
     }
 }
@@ -114,8 +125,7 @@ pub(super) fn kind_style(message: &Value) -> Style {
             .or_else(|| message["lease"]["action"].as_str())
         {
             Some("take" | "renew") => plain(Color::Green),
-            Some("release") => plain(Color::Blue),
-            Some("expire") => plain(Color::Yellow),
+            Some("release" | "expire") => strong(),
             _ => Style::default(),
         },
         Some("event") => {
@@ -130,7 +140,7 @@ pub(super) fn kind_style(message: &Value) -> Style {
             }
         }
         Some("command") => bold(Color::Magenta),
-        Some("ack") => plain(Color::Blue),
+        Some("ack") => strong(),
         _ => word_style(message["body"].as_str().unwrap_or("")),
     }
 }
@@ -139,8 +149,8 @@ pub(super) fn kind_style(message: &Value) -> Style {
 pub(super) fn state_style(state: &str) -> Style {
     match state {
         "live" => plain(Color::Green),
-        "idle" => plain(Color::Yellow),
-        "gone" => plain(Color::DarkGray),
+        "idle" => strong(),
+        "gone" => faint(),
         _ => Style::default(),
     }
 }
@@ -156,7 +166,7 @@ impl Model {
         match id {
             Ok(id) => self.me = id,
             Err(err) => self.warn(format!(
-                "Own agent id unavailable: {err}. Sent messages do not show as >."
+                "Own agent id unavailable: {err}. Sent messages do not show as →."
             )),
         }
     }

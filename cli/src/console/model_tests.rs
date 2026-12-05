@@ -1,5 +1,6 @@
 //! Console input regression tests from docs/console.md.
 use super::*;
+use crossterm::event::KeyCode;
 #[test]
 fn services_are_hidden_until_enabled_and_aliases_keep_agent_ids() {
     let mut m = Model::new("example/repo");

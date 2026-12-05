@@ -10,7 +10,7 @@
 │PgUp/PgDn select older/newer message | Enter JSON | Esc close                                                                                                 │
 │m send | b broadcast | To: Up/Down picker | Tab field | F2 template                                                                                           │
 │Enter send | y confirm broadcast | ? help | q quit                                                                                                            │
-│Messages: > sent by you | < received | * to all | - lease or event                                                                                            │
+│Messages: → sent by you | < received | * to all | - lease or event                                                                                            │
 │Audit view (v): f operation | t since | Space agent | / search | u reload                                                                                     │
 │                                                                                                                                                              │
 │reader: Read messages and presence.                                                                                                                           │

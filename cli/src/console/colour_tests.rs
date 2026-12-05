@@ -91,10 +91,12 @@ fn the_feed_marks_direction_with_a_sign_and_a_colour_on_dark_and_light() {
     for palette in palettes() {
         let screen = render(&model, Some(palette));
         // Sent by this console, received, to all, and a broker notice.
-        assert_eq!(cell(&screen, "> 1 · ").fg, Color::Green);
+        assert_eq!(cell(&screen, "→ 1 · ").fg, Color::Green);
         assert_eq!(cell(&screen, "< 2 · ").fg, Color::Cyan);
         assert_eq!(cell(&screen, "* 3 · ").fg, Color::Magenta);
-        assert_eq!(cell(&screen, "- 4 · ").fg, Color::DarkGray);
+        let notice = cell(&screen, "- 4 · ");
+        assert_eq!(Some(notice.fg), palette.fg);
+        assert!(notice.modifier.contains(Modifier::DIM));
         assert_eq!(cell(&screen, "< 5 · ").fg, Color::Cyan);
         let request = cell(&screen, "REQ review");
         assert_eq!(request.fg, Color::Cyan);
@@ -108,12 +110,26 @@ fn the_feed_marks_direction_with_a_sign_and_a_colour_on_dark_and_light() {
 }
 
 #[test]
+fn the_recipient_all_stays_magenta_on_a_message_this_console_sent() {
+    let mut model = fixture();
+    let mut data = model.data.clone();
+    data["last_seq"] = json!(6);
+    data["messages"] = json!([message(6, "msg", ME, "all", "fleet news")]);
+    model.snapshot(data).unwrap();
+    let screen = render(&model, None);
+    assert_eq!(cell(&screen, "→ 6 · ").fg, Color::Green);
+    let to = cell(&screen, "all · fleet news");
+    assert_eq!(to.fg, Color::Magenta);
+    assert!(to.modifier.contains(Modifier::BOLD));
+}
+
+#[test]
 fn without_the_own_agent_id_no_message_claims_to_be_sent_by_this_console() {
     let mut model = fixture();
     model.me.clear();
     let screen = render(&model, None);
     assert!(text(&screen).contains("< 1 · "));
-    assert!(!text(&screen).contains("> 1 · "));
+    assert!(!text(&screen).contains("→ 1 · "));
 }
 
 #[test]
@@ -126,7 +142,7 @@ fn a_failed_identity_read_stays_visible_after_the_next_snapshot() {
     assert!(text(&render(&model, None)).contains("Enter JSON | own id unknown"));
     model.identify(Ok(json!({"role":"console","agent":ME})));
     let screen = text(&render(&model, None));
-    assert!(screen.contains("> 1 · "), "{screen}");
+    assert!(screen.contains("→ 1 · "), "{screen}");
     assert!(!screen.contains("own id unknown"), "{screen}");
 }
 
@@ -134,19 +150,25 @@ fn a_failed_identity_read_stays_visible_after_the_next_snapshot() {
 fn each_kind_of_message_has_its_style() {
     let bold = |colour| Style::default().fg(colour).add_modifier(Modifier::BOLD);
     let plain = |colour| Style::default().fg(colour);
+    // Blue and yellow cases keep the theme foreground (docs/decisions/299-console-colour.md).
+    let strong = Style::default().add_modifier(Modifier::BOLD);
+    let faint = Style::default().add_modifier(Modifier::DIM);
     for (body, style) in [
         ("HOLD", bold(Color::Red)),
         ("STOP.", bold(Color::Red)),
         ("FREEZE worker-3: rebase", bold(Color::Red)),
         ("GO", bold(Color::Green)),
         ("ORDER: take #5", bold(Color::Magenta)),
-        ("ASK: which account?", bold(Color::Yellow)),
+        ("ASK: which account?", strong),
         ("REQ review #7", bold(Color::Cyan)),
-        ("STATUS: building", plain(Color::Blue)),
-        ("RESULT: DONE", plain(Color::Blue)),
-        ("ACK UPDATE done: v1.0.0", plain(Color::Blue)),
+        ("STATUS: building", strong),
+        ("RESULT: DONE", strong),
+        ("ACK UPDATE done: v1.0.0", strong),
         ("ACK UPDATE refused: remote update off", bold(Color::Red)),
         ("ERROR: build failed", bold(Color::Red)),
+        ("DONE", strong),
+        ("FYI: note", strong),
+        ("ACK seen", strong),
         ("Please HOLD", Style::default()),
         ("GOOD news", Style::default()),
         ("hold on", Style::default()),
@@ -160,14 +182,8 @@ fn each_kind_of_message_has_its_style() {
             json!({"kind":"lease","lease":{"op":"take"}}),
             plain(Color::Green),
         ),
-        (
-            json!({"kind":"lease","lease":{"op":"release"}}),
-            plain(Color::Blue),
-        ),
-        (
-            json!({"kind":"lease","lease":{"op":"expire"}}),
-            plain(Color::Yellow),
-        ),
+        (json!({"kind":"lease","lease":{"op":"release"}}), strong),
+        (json!({"kind":"lease","lease":{"op":"expire"}}), strong),
         (
             json!({"kind":"event","event":"queue_ready"}),
             plain(Color::Cyan),
@@ -180,10 +196,14 @@ fn each_kind_of_message_has_its_style() {
             json!({"kind":"command","body":"pause"}),
             bold(Color::Magenta),
         ),
-        (json!({"kind":"ack","body":"seen"}), plain(Color::Blue)),
+        (json!({"kind":"ack","body":"seen"}), strong),
     ] {
         assert_eq!(colour::kind_style(&message), style, "{message}");
     }
+    // Broker notices and `gone` are dim, with no colour.
+    assert_eq!(colour::Direction::Notice.style(), faint);
+    assert_eq!(colour::state_style("gone"), faint);
+    assert_eq!(colour::state_style("idle"), strong);
 }
 
 #[test]
@@ -191,8 +211,12 @@ fn the_fleet_colours_the_live_state_and_the_queue_line() {
     let mut model = fixture();
     let screen = render(&model, None);
     assert_eq!(cell(&screen, "live | 1 streams").fg, Color::Green);
-    assert_eq!(cell(&screen, "idle | 1 streams").fg, Color::Yellow);
-    assert_eq!(cell(&screen, "gone | 0 streams").fg, Color::DarkGray);
+    let idle = cell(&screen, "idle | 1 streams");
+    assert_eq!(idle.fg, Color::Reset);
+    assert!(idle.modifier.contains(Modifier::BOLD));
+    let gone = cell(&screen, "gone | 0 streams");
+    assert_eq!(gone.fg, Color::Reset);
+    assert!(gone.modifier.contains(Modifier::DIM));
     model.key(KeyCode::Char('v')).unwrap();
     let screen = render(&model, None);
     assert_eq!(cell(&screen, "Queue merge PR 7").fg, Color::Cyan);

@@ -15,6 +15,7 @@ mod ended;
 mod extras;
 mod feed;
 mod github;
+mod input;
 mod live;
 mod model;
 #[cfg(test)]
