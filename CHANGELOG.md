@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `coor agent init <name> --tool <tool>` makes the folder of a headless agent:
+  `~/agents/<name>/` with its own COOR_HOME (mode 700), `inbox.d/`, `runs/`,
+  `agent.env` and a clone of the repository (`--fork` sets `origin` and
+  `upstream`). The token comes from `--token-stdin` or the GitHub sign-in,
+  goes to `coor/credentials` with mode 600 and is never printed. Each written
+  path is a real path. A second run changes nothing, and `--check` reports the
+  differences and writes nothing. At the end it runs `coor preflight --tool`.
+  Not supported on Windows. See docs/agent.md (#329).
 - `coor console` has named layouts: `L` changes between auto, horizontal,
   vertical and columns, and the footer names the layout. `F`, `V` and `D` hide
   or open Fleet, the view pane and the detail, and `z` gives the focused pane

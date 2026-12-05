@@ -32,6 +32,19 @@ impl Tool {
         Tool::ALL.into_iter().find(|tool| tool.name() == text)
     }
 
+    /// The config folder of the tool (#329): the environment variable that
+    /// moves it, if the tool has one, and the folder under the home folder
+    /// when that variable is not set. `coor agent init` writes it to agent.env.
+    pub fn config_folder(self) -> (Option<&'static str>, &'static str) {
+        match self {
+            Tool::Claude => (Some("CLAUDE_CONFIG_DIR"), ".claude"),
+            Tool::Codex => (Some("CODEX_HOME"), ".codex"),
+            // No variable of grok and agy is known yet: edit TOOL_CONFIG_DIR.
+            Tool::Grok => (None, ".grok"),
+            Tool::Agy => (None, ".gemini"),
+        }
+    }
+
     /// The value of `--tool`.
     pub fn from_flag(text: &str) -> Result<Tool, CoorError> {
         Tool::parse(text).ok_or_else(|| {

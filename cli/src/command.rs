@@ -40,11 +40,12 @@ pub enum Subcommand {
     Preflight,
     UpdateOrder,
     Status,
+    Agent,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 23] = [
+    pub const ALL: [Subcommand; 24] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -68,6 +69,7 @@ impl Subcommand {
         Subcommand::Preflight,
         Subcommand::UpdateOrder,
         Subcommand::Status,
+        Subcommand::Agent,
     ];
 
     /// The word on the command line.
@@ -96,6 +98,7 @@ impl Subcommand {
             Subcommand::Preflight => "preflight",
             Subcommand::UpdateOrder => "update-order",
             Subcommand::Status => "status",
+            Subcommand::Agent => "agent",
         }
     }
 
@@ -107,6 +110,7 @@ impl Subcommand {
             Subcommand::Preflight => "NeoTech/agent-swarm#265",
             Subcommand::UpdateOrder => "NeoTech/agent-swarm#274",
             Subcommand::Status => "NeoTech/agent-swarm#268",
+            Subcommand::Agent => "NeoTech/agent-swarm#328",
             Subcommand::Console | Subcommand::Inbox => "NeoTech/agent-swarm#101",
             Subcommand::Backup | Subcommand::Recovery => "NeoTech/agent-swarm#20",
             Subcommand::Monitor | Subcommand::Send => "NeoTech/agent-swarm#3",
@@ -134,6 +138,7 @@ impl Subcommand {
             Subcommand::Preflight => "check this host before a session: READY or WAIT",
             Subcommand::UpdateOrder => "act on an UPDATE order at an idle point (on by default)",
             Subcommand::Status => "report the loop state and last result of this agent",
+            Subcommand::Agent => "make and check the folder of a headless agent (init)",
             Subcommand::Inbox => "print unread messages and acknowledge delivery",
             Subcommand::Monitor => {
                 "print one line for each channel message; replay from the cursor"
@@ -211,7 +216,7 @@ pub fn help_text() -> String {
         text.push_str(&format!("  {:<8} {}\n", sub.word(), sub.summary()));
     }
     text.push_str("  help     show this text\n  version  show the version\n");
-    text.push_str("\nRun 'coor monitor --help', 'coor send --help', 'coor lease --help', 'coor install --help', 'coor token --help' or 'coor next --help' for the options.\n");
+    text.push_str("\nRun 'coor monitor --help', 'coor send --help', 'coor lease --help', 'coor install --help', 'coor token --help', 'coor next --help' or 'coor agent init --help' for the options.\n");
     text
 }
 

@@ -323,6 +323,17 @@ fn main() -> ExitCode {
                 coor::update_order::run(&args, &env, &install_release).map(ExitCode::from),
             ),
             Subcommand::Skill => finish(name, run_skill(&args)),
+            Subcommand::Agent => finish(
+                name,
+                coor::agent::run(
+                    &args,
+                    &env,
+                    &mut std::io::stdin().lock(),
+                    &mut std::io::stdout().lock(),
+                    &mut std::io::stderr(),
+                )
+                .map(ExitCode::from),
+            ),
             Subcommand::Token => finish(name, run_token(&args)),
         },
         Err(err) => {
