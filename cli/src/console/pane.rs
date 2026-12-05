@@ -2,7 +2,6 @@
 use super::{
     cursor::{self, Focus},
     detail, extras, feed, find, help,
-    layout::Class,
     model::{Model, ROLES},
     view::{field, safe},
 };
@@ -252,7 +251,7 @@ fn messages(frame: &mut Frame, model: &Model, area: Rect, height: usize) {
         n => format!(" | {n} new | End"),
     };
     // A wide terminal shows an opened message in its third column.
-    if model.expanded && model.size.get() != Class::Wide {
+    if model.expanded && !model.size.get().detail_area() {
         if let Some(open) = visible.get(at) {
             model.saw(open);
         }

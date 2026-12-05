@@ -1,0 +1,24 @@
+example/repo | broker null null                                                 
+┌Fleet (12) | s services | R retire┐┏Messages (1) | Enter detail━━━━━━━━━━━━━━━┓
+│> agent-01 (worker) | live        │┃> * 1 · TTTTTTTT · agent-01 → all · rebase┃
+│    Doing: issue? #100            │┃                                          ┃
+│  agent-02 (worker) | live        │┃                                          ┃
+│    Doing: issue? #101            │┃                                          ┃
+│  agent-03 (worker) | live        │┃                                          ┃
+│    Doing: issue? #102            │┃                                          ┃
+│  agent-04 (worker) | live        │┃                                          ┃
+│    Doing: issue? #103            │┃                                          ┃
+│  agent-05 (worker) | live        │┃                                          ┃
+│    Doing: issue? #104            │┃                                          ┃
+│  agent-06 (worker) | live        │┃                                          ┃
+│    Doing: issue? #105            │┃                                          ┃
+│  agent-07 (worker) | live        │┃                                          ┃
+│    Doing: issue? #106            │┃                                          ┃
+│  agent-08 (worker) | live        │┃                                          ┃
+│    Doing: issue? #107            │┃                                          ┃
+│  agent-09 (worker) | live        │┃                                          ┃
+│    Doing: issue? #108            │┃                                          ┃
+│  agent-10 (worker) | live        │┃                                          ┃
+│    Doing: issue? #109            │┃                                          ┃
+└──────────────────────────────────┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+Feed current. | m message | / search | q quit | Tab focus | 1-5 view | ? help   

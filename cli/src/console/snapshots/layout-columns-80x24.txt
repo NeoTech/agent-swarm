@@ -1,0 +1,24 @@
+example/repo | broker null null                                                 
+Fleet  [1 Messages]  2 Leases  3 Traffic  4 Conn  5 Audit                       
+Layout columns does not fit 80x24; the auto layout shows. L changes it.         
+┏Messages (1) | Enter detail━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃> * 1 · TTTTTTTT · agent-01 → all · rebased and CI runs; END-OF-BODY          ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+Feed current. | m message | / search | q quit | Tab focus | 1-5 view | ? help   

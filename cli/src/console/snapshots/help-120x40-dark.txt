@@ -11,6 +11,9 @@ example/repo | broker 0.0.0 abcdef0
 │              │  Home/End   oldest or newest line; End follows new ones                                │              ┃
 │              │  1-5        Messages, Leases and queue, Traffic, Connections, Audit                    │              ┃
 │              │  v          next view, in the order of 1 to 5                                          │              ┃
+│              │  L          next layout: auto, horizontal, vertical, columns                           │              ┃
+│              │  F/V/D      hide or open Fleet, the view pane or the detail                            │              ┃
+│              │  z          zoom the focused pane to the full window; z again ends the zoom            │              ┃
 │              │  /          with the view focus: search the view; the old text stays                   │              ┃
 │              │  c          clear the search and all filters                                           │              ┃
 │              │  n          go to the oldest unread person message (bell)                              │              ┃
@@ -33,8 +36,5 @@ example/repo | broker 0.0.0 abcdef0
 │              │Messages                                                                                │              ┃
 │              │  t          show only the thread of the message; again all                             │              ┃
 │              │  Enter      open the detail of the message                                             │              ┃
-│              │  a          write to the sender of the message                                         │              ┃
-│              │  y          copy the URL, or the body; again shows the text                            │              ┃
-│              │  x          change the detail between text and raw JSON                                │              ┃
 └──────────────└────────────────────────────────────────────────────────────────────────────────────────┘━━━━━━━━━━━━━━┛
 Feed current. | Up/Down scroll | PgUp/PgDn page | Esc close | q quit | ? close help

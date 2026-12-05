@@ -1,0 +1,40 @@
+example/repo | broker null null                                                                                         
+┌Fleet (12) | s services | R reti┐┏Messages (1) | Enter detail━━━━━━━━━━━━━━━━━━━━━━━┓┌Detail: message─────────────────┐
+│> agent-01 (worker) | live      │┃> * 1 · TTTTTTTT · agent-01 → all · rebased and CI┃│seq: 1                          │
+│    Doing: issue? #100          │┃                                                  ┃│time: LLLLLLLLLLLLLLLLLLLLLLLLLL│
+│  agent-02 (worker) | live      │┃                                                  ┃│from: agent-01                  │
+│    Doing: issue? #101          │┃                                                  ┃│to: all                         │
+│  agent-03 (worker) | live      │┃                                                  ┃│kind: msg                       │
+│    Doing: issue? #102          │┃                                                  ┃│                                │
+│  agent-04 (worker) | live      │┃                                                  ┃│rebased and CI runs; END-OF-BODY│
+│    Doing: issue? #103          │┃                                                  ┃│                                │
+│  agent-05 (worker) | live      │┃                                                  ┃│                                │
+│    Doing: issue? #104          │┃                                                  ┃│                                │
+│  agent-06 (worker) | live      │┃                                                  ┃│                                │
+│    Doing: issue? #105          │┃                                                  ┃│                                │
+│  agent-07 (worker) | live      │┃                                                  ┃│                                │
+│    Doing: issue? #106          │┃                                                  ┃│                                │
+│  agent-08 (worker) | live      │┃                                                  ┃│                                │
+│    Doing: issue? #107          │┃                                                  ┃│                                │
+│  agent-09 (worker) | live      │┃                                                  ┃│                                │
+│    Doing: issue? #108          │┃                                                  ┃│                                │
+│  agent-10 (worker) | live      │┃                                                  ┃│                                │
+│    Doing: issue? #109          │┃                                                  ┃│                                │
+│  agent-11 (worker) | live      │┃                                                  ┃│                                │
+│    Doing: issue? #110          │┃                                                  ┃│                                │
+│  agent-12 (worker) | live      │┃                                                  ┃│                                │
+│    Doing: issue? #111          │┃                                                  ┃│                                │
+│                                │┃                                                  ┃│                                │
+│                                │┃                                                  ┃│                                │
+│                                │┃                                                  ┃│                                │
+│                                │┃                                                  ┃│                                │
+│                                │┃                                                  ┃│                                │
+│                                │┃                                                  ┃│                                │
+│                                │┃                                                  ┃│                                │
+│                                │┃                                                  ┃│                                │
+│                                │┃                                                  ┃│                                │
+│                                │┃                                                  ┃│                                │
+│                                │┃                                                  ┃│                                │
+│                                │┃                                                  ┃│                                │
+└────────────────────────────────┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛└────────────────────────────────┘
+Feed current. | m message | / search | q quit | Tab focus | 1-5 view | Up/Down move | L columns | Enter detail | ? help 
