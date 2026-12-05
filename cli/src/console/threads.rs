@@ -58,21 +58,22 @@ impl Model {
             (roots.get(&seq).copied().unwrap_or(seq), seq)
         };
         let until = self.cursor.message.map_or(u64::MAX, |pin| pin.order);
-        // The newest message up to `until`, and the newest of all.
-        let mut newest: HashMap<u64, (Option<u64>, u64)> = HashMap::new();
+        // The newest message up to `until`, and the first message. A thread that started later
+        // takes its place from its first message, so that a new answer does not move it.
+        let mut places: HashMap<u64, (Option<u64>, u64)> = HashMap::new();
         for (root, seq) in messages.iter().map(|message| key(message)) {
-            let entry = newest.entry(root).or_default();
+            let entry = places.entry(root).or_insert((None, seq));
             if seq <= until {
                 entry.0 = entry.0.max(Some(seq));
             }
-            entry.1 = entry.1.max(seq);
+            entry.1 = entry.1.min(seq);
         }
         let mut ordered = messages;
         ordered.sort_by_cached_key(|message| {
             let (root, seq) = key(message);
-            let place = newest
+            let place = places
                 .get(&root)
-                .map_or(seq, |(old, all)| old.unwrap_or(*all));
+                .map_or(seq, |(held, first)| held.unwrap_or(*first));
             (place, seq)
         });
         ordered
@@ -80,14 +81,21 @@ impl Model {
 
     /// `t`: show only the thread of the message under the cursor; again shows all.
     pub(super) fn toggle_thread(&mut self) {
-        let Some(seq) = self.selected_message().and_then(seq_of) else {
-            return self.warn("No message selected.".into());
-        };
-        self.thread = match self.thread {
-            Some(_) => None,
-            None => self.thread_roots().get(&seq).copied(),
-        };
-        self.cursor_to(seq);
+        let selected = self.selected_message().and_then(seq_of);
+        // An open thread closes also when another filter leaves it no line.
+        if self.thread.take().is_none() {
+            let Some(seq) = selected else {
+                return self.warn("No message selected.".into());
+            };
+            self.thread = self.thread_roots().get(&seq).copied();
+        }
+        if let Some(seq) = selected {
+            self.cursor_to(seq);
+            // An open message must not change when a new one arrives (#312).
+            if self.expanded {
+                self.open_detail();
+            }
+        }
     }
 
     /// A thread whose messages are no longer loaded must not leave an empty list.

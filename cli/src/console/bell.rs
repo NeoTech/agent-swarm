@@ -63,9 +63,19 @@ impl Model {
             .collect()
     }
 
-    /// The draw shows `message`. A box over the list hides it, so then it stays unread.
+    /// True while the console still reads older pages: the broker has newer messages.
+    fn catching_up(&self) -> bool {
+        let loaded = self.messages.back().and_then(seq_of).unwrap_or(0);
+        self.data["last_seq"]
+            .as_u64()
+            .is_some_and(|last| last > loaded)
+    }
+
+    /// The draw shows `message`. A box over the list hides it, so then it stays unread. The end
+    /// of an older page is on the screen only for a moment, so it stays unread too.
     pub(super) fn saw(&self, message: &Value) {
-        let covered = self.help
+        let covered = self.catching_up()
+            || self.help
             || self.copy_text.is_some()
             || matches!(
                 self.mode,

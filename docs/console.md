@@ -214,7 +214,7 @@ the message under the cursor, only while the view pane has the focus.
 | `a`     | Write to the sender of the message                  |
 | `y`     | Copy the URL, or the body; again shows the text     |
 | `x`     | Change the detail between text and raw JSON         |
-| `t`     | Show only the thread of the message; again shows all |
+| `t`     | Show the thread of the message, or all again        |
 | `f`     | Next message kind filter                            |
 
 ### Audit
@@ -318,7 +318,8 @@ and not from this identity. `human: true` alone does not count.
 
 A person message is read when the Messages list shows its line, or when its
 detail is open. A box over the list (help, the send box or the copy text) hides
-it, so it stays unread. The console sends no acknowledgement to the broker. The
+it, so it stays unread. While the console still loads older pages of the feed,
+no message is read. The console sends no acknowledgement to the broker. The
 explicit `Seen` receipt stays in the web console only.
 
 `n` moves the cursor to the oldest unread person message. If a filter hides

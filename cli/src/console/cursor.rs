@@ -57,6 +57,18 @@ pub(super) fn anchor(seqs: &[u64], wanted: u64) -> Option<usize> {
         .map(|(at, _)| at)
 }
 
+/// The newest message that the reader has reached with the cursor on `seqs[at]`. A new message
+/// below the cursor is not reached, also when the cursor line is newer: the threads put the
+/// lines out of seq order.
+fn reached(seqs: &[u64], at: usize, seen: u64) -> u64 {
+    let (above, below) = seqs.split_at(seqs.len().min(at + 1));
+    let waiting = below.iter().filter(|seq| **seq > seen).min();
+    above
+        .iter()
+        .filter(|seq| waiting.is_none_or(|first| *seq < first))
+        .fold(seen, |newest, seq| newest.max(*seq))
+}
+
 /// The new index in a list of `len` lines. Home is the oldest line and End the newest.
 fn step(at: usize, len: usize, key: KeyCode, page: usize, newest_first: bool) -> usize {
     let last = len.saturating_sub(1);
@@ -106,7 +118,10 @@ impl Model {
         self.cursor.message = match (seqs.get(at), newest) {
             (Some(&seq), Some(newest)) if !follows(&seq) => Some(Pin {
                 seq,
-                seen: self.cursor.message.map_or(newest, |pin| pin.seen.max(seq)),
+                seen: self
+                    .cursor
+                    .message
+                    .map_or(newest, |pin| reached(seqs, at, pin.seen)),
                 order: self.cursor.message.map_or(newest, |pin| pin.order),
             }),
             _ => None,

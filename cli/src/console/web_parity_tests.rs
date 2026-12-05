@@ -375,3 +375,6 @@ fn a_wide_screen_has_one_thick_border() {
     assert!(text.contains("Esc closes"), "{text}");
     assert_eq!(text.matches('┏').count(), 1, "{text}");
 }
+
+#[path = "web_parity_more_tests.rs"]
+mod more;
