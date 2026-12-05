@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Web console: a lease key in an agent row no longer wraps one letter per
+  line. On a desktop the key stays on one line and the other parts give way
+  or move to the next line. The key has a tooltip. The page is wider when
+  the Version column shows (#305).
+
 ## 0.1.6
 
 Read the [upgrade notes](#upgrade-notes-016) before you upgrade.
