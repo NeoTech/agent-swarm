@@ -69,8 +69,9 @@ What to do depends on the reason:
 | GitHub no longer accepts the sign-in, a different account, or the broker cannot read the sign-in | `coor login --console --refresh`. The new session replaces the suspended one. |
 | GitHub sign-in is not enabled on the broker | Ask the broker operator to set the GitHub app of the Worker. |
 
-A suspended session counts against the limit of 8 live tokens for each
-agent. Use `--refresh` for a new sign-in, so that the new session replaces
+A suspended session makes no request, so the 30-day idle limit still
+runs: a session suspended for 30 days ends. A suspended session counts
+against the limit of 8 live tokens for each agent. Use `--refresh` for a new sign-in, so that the new session replaces
 the suspended one. An admin can also revoke a suspended session.
 
 Each login requires fresh GitHub approval and a repository permission

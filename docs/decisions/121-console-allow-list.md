@@ -4,6 +4,10 @@ Status: proposed - the broker owner asked to do the work on 2026-12-02
 (decision comment on #121). The maintainer can still refuse it on the PR.
 The issue gave the commands and the rule. The agent chose the means below.
 
+[Decision 303](303-suspend-not-revoke.md) changes one part of this record:
+where it says that a session "ends" after a check, the session is now
+suspended, not revoked.
+
 ## Problem
 
 The console role needs GitHub `admin` or `maintain`. A repository of a

@@ -78,7 +78,7 @@ pub(super) fn session_ended(
     if let Some(text) = suspended(&err) {
         // A suspended session is not ended: the draft stays in the console, and no `.refused` entry is made.
         return CoorError::Config(format!(
-            "{}. The session is kept: run 'coor console' again later.",
+            "{}. The session is kept: run 'coor console' again after that.",
             token.scrub(text).trim_end_matches('.')
         ));
     }
@@ -275,7 +275,7 @@ mod tests {
             text.starts_with("session suspended: GitHub reports no access to the repository."),
             "{text}"
         );
-        assert!(text.ends_with("The session is kept: run 'coor console' again later."));
+        assert!(text.ends_with("The session is kept: run 'coor console' again after that."));
         assert!(!text.contains("session ended"));
         assert!(kept_files(&settings).is_empty());
         std::fs::remove_dir_all(&settings.home).unwrap();

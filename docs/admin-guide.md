@@ -510,7 +510,8 @@ suspends the session: the broker serves none of its requests, and a later
 good check resumes it (#303). If GitHub does not answer that check, a
 session that only the allow-list admits is suspended at once; an `admin` or
 `maintain` session is suspended after 24 hours with no good check. The audit
-history has `console_suspend` and `console_resume` entries.
+history has `console_suspend` and `console_resume` entries. The idle
+limit still runs during a suspension.
 List sessions with `coor token list --console`. End one with
 `coor token revoke <token_id>`, or each session of one GitHub login with
 `coor token revoke --console-login <login>`. See the

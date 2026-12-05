@@ -190,6 +190,15 @@ export class ConsoleSessions {
       const answer = await this.verify(github, channel);
       if (!answer.ok) {
         if (answer.refusal.code === "github_unavailable") {
+          // No answer does not replace the reason of a suspension: the session stays suspended for its first
+          // reason, and the audit history gets no entry for each flap of GitHub. The next try is in one minute.
+          if (this.holds.hold(id) !== undefined) {
+            this.storage.sql.exec("UPDATE console_session_state SET checked_ms = ? WHERE token_id = ?", now, id);
+            console.warn(
+              `coor: console permission check of suspended token ${id} failed: GitHub did not answer; next try in 1 minute`,
+            );
+            return;
+          }
           if (forced)
             return this.suspend(
               id,

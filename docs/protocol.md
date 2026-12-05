@@ -1266,11 +1266,11 @@ the list.
   writes no entry.
 - `"allow":false` makes each console session of the login check its GitHub
   permission at its next request. If the permission is `push`, or GitHub
-  does not answer this check, the broker revokes the session before it
-  answers the request. This is also true for an `admin` or `maintain`
+  does not answer this check, the broker suspends the session before it
+  answers the request (#303). This is also true for an `admin` or `maintain`
   session when GitHub does not answer. Other requests of the same session
   that come while the check runs wait for it and get the same result. An
-  exception in this check also revokes the session. Each route that a
+  exception in this check also suspends the session. Each route that a
   console session can use runs this check, also `health` and `queue`. The
   broker refuses a session whose check is due and did not run with HTTP
   `401`.

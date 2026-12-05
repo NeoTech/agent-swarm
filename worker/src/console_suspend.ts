@@ -16,7 +16,7 @@ export const SUSPEND_RETRY_MS = 60_000;
 export const HINT = {
   wait: "No action is necessary: the session resumes after the next good GitHub check.",
   access:
-    "Ask a repository admin to give back the access: the session resumes after the next good GitHub check, with no new sign-in.",
+    "Ask a repository admin to give back the access, or a broker admin to put the login on the console allow-list again: the session resumes after the next good GitHub check, with no new sign-in.",
   signIn: "Sign in again with 'coor login --console --refresh': the new session replaces this one.",
   operator:
     "Ask the broker operator to set the GitHub app of the Worker: the session resumes after the next good check.",
@@ -50,10 +50,14 @@ export class ConsoleSuspensions {
     return { reason: String(row["reason"]), hint: String(row["hint"]), since_ms: Number(row["since_ms"]) };
   }
 
-  /** Each suspension by token id, for the token list. */
+  /** Each suspension of a token that is not revoked, by token id, for the token list. */
   all(): Map<string, Hold> {
     const out = new Map<string, Hold>();
-    for (const row of this.storage.sql.exec("SELECT token_id, reason, hint, since_ms FROM console_suspended").toArray())
+    for (const row of this.storage.sql
+      .exec(
+        "SELECT s.token_id, s.reason, s.hint, s.since_ms FROM console_suspended s JOIN tokens t ON t.id = s.token_id WHERE t.revoked_ms IS NULL",
+      )
+      .toArray())
       out.set(String(row["token_id"]), {
         reason: String(row["reason"]),
         hint: String(row["hint"]),

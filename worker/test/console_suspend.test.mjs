@@ -218,6 +218,34 @@ test("one suspension writes one audit entry; a repeat of the same reason writes 
 
 const DAY = 24 * 60 * MINUTE;
 
+test("no GitHub answer does not replace the reason of a suspension, so a flapping GitHub writes no entries", async () => {
+  const part = setup();
+  part.change("ExampleUser", true);
+  const session = await signIn(part, "push");
+  const now = T0 + CONSOLE_CHECK_MS;
+  part.change("ExampleUser", false, now - MINUTE);
+  part.github.answer = GOOD("push");
+  await request(part, session, now);
+  for (let i = 1; i <= 6; i++) {
+    part.github.answer = i % 2 === 1 ? UNAVAILABLE : GOOD("push");
+    const result = await request(part, session, now + i * MINUTE);
+    assert.match(result.refusal.message, /^session suspended: GitHub permission is push and the login is not on/);
+  }
+  assert.equal(part.github.calls, 7, "one check each minute, also with no answer");
+  assert.equal(part.audit.entries({ op: "console_suspend" }, now + DAY).length, 1);
+});
+
+test("a revoked session does not show as suspended in the token list", async () => {
+  const part = setup();
+  const session = await signIn(part);
+  part.github.answer = NO("github_access");
+  await request(part, session, T0 + CONSOLE_CHECK_MS);
+  part.tokens.revoke({ token_id: session.id }, "admin secret", T0 + CONSOLE_CHECK_MS + MINUTE);
+  const [row] = (await part.gate.desk("/tokens/list", null, {}, T0 + DAY).response.json()).tokens;
+  assert.equal(row.state, "revoked");
+  assert.equal(row.console.suspended, undefined);
+});
+
 test("a revoke command still revokes a suspended session", async () => {
   const part = setup();
   const session = await signIn(part);

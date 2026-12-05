@@ -442,8 +442,9 @@ The Worker issues the separate `console` role only after GitHub OAuth proves
 `admin` or `maintain` permission for the channel repository, or `push`
 permission for a login on the console allow-list of the channel. The session has
 no fixed expiry. The broker checks the permission again about every 15 minutes
-while the session makes requests. A loss ends the session. A session with no
-request for 30 days ends. It can read the feed,
+while the session makes requests. A loss suspends the session until a good
+check (#303). A session with no request for 30 days ends; a suspended session
+makes no request, so 30 days of suspension also end it. It can read the feed,
 messages, metrics, audit and presence, and send an operator message. It cannot
 change tokens, leases, queues or settings. Manual token issue cannot give this
 role. See the [console guide](console.md) for revocation and inbox marks.
