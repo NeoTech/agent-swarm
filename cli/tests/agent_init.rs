@@ -174,6 +174,39 @@ mod unix {
     }
 
     #[test]
+    fn a_failed_clone_keeps_the_reason_of_git() {
+        let f = Fixture::new();
+        let token = format!("{}\n", f.broker.token());
+        let missing = format!("file://{}", f.tmp.join("no-such-git").display());
+        let result = f.init(
+            &[
+                "bot",
+                "--tool",
+                "codex",
+                "--token-stdin",
+                "--git-base",
+                &missing,
+            ],
+            Some(token.as_bytes()),
+        );
+        assert_eq!(result.code, Some(1), "{}", result.stderr);
+        assert!(
+            result.stderr.contains("git clone failed: fatal:")
+                && result
+                    .stderr
+                    .contains("does not appear to be a git repository"),
+            "{}",
+            result.stderr
+        );
+        assert!(
+            !result.stderr.contains("connection failed"),
+            "{}",
+            result.stderr
+        );
+        assert!(!result.stderr.contains(&f.broker.token()));
+    }
+
+    #[test]
     fn a_fork_clones_the_fork_as_origin_with_the_repository_as_upstream() {
         let f = Fixture::new();
         let fork = f.tmp.join("git/me/Camcraft.git");

@@ -113,16 +113,68 @@ fn run(mut command: Command, what: &str) -> Result<(), CoorError> {
     if out.status.success() {
         return Ok(());
     }
-    let reason: String = String::from_utf8_lossy(&out.stderr)
+    let reason = reason(&String::from_utf8_lossy(&out.stderr));
+    // Not `Transport`: its text starts with "connection failed", and a git
+    // failure is often a missing repository or a refused key.
+    Err(CoorError::Io(format!("{what} failed: {reason}")))
+}
+
+/// The reason in the stderr of git, short and on one line. git puts the
+/// cause first (`fatal: ... does not appear to be a git repository`,
+/// `ssh: Could not resolve hostname ...`) and a generic hint last, so the
+/// lines before the hint are kept, joined with `; `. The user and password
+/// part of each URL is replaced with `***`, and the text has at most 300
+/// characters.
+fn reason(stderr: &str) -> String {
+    let lines: Vec<&str> = stderr
         .lines()
-        .rev()
-        .find(|line| !line.trim().is_empty())
-        .unwrap_or("no reason")
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("hint:"))
+        .collect();
+    let cause: Vec<&str> = lines
+        .iter()
+        .copied()
+        .take_while(|line| !line.starts_with("Please make sure you have the correct access rights"))
+        .collect();
+    let picked = if cause.is_empty() { lines } else { cause };
+    let joined = if picked.is_empty() {
+        "no reason".to_string()
+    } else {
+        picked.join("; ")
+    };
+    let clean: Vec<char> = redact_userinfo(&joined)
         .chars()
         .filter(|c| !c.is_control())
-        .take(300)
         .collect();
-    Err(CoorError::Transport(format!("{what} failed: {reason}")))
+    let mut text: String = clean.iter().take(300).collect();
+    if clean.len() > 300 {
+        text.push_str("...");
+    }
+    text
+}
+
+/// Replace the `user:password@` part of each `scheme://` address in `text`.
+fn redact_userinfo(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (head, tail) = rest.split_at(at + 3);
+        out.push_str(head);
+        let end = tail
+            .find(|c: char| c == '/' || c == '\'' || c == '"' || c.is_whitespace())
+            .unwrap_or(tail.len());
+        let authority = &tail[..end];
+        match authority.rfind('@') {
+            Some(user_end) => {
+                out.push_str("***");
+                out.push_str(&authority[user_end..]);
+            }
+            None => out.push_str(authority),
+        }
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Make the change in `dir`.
@@ -144,5 +196,42 @@ pub fn apply(dir: &Path, want: &Remotes, change: Change) -> Result<(), CoorError
                 "git remote add upstream",
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_reason_keeps_the_cause_and_drops_the_hint() {
+        let missing = "fatal: '/x/NeoTech/Camcraft.git' does not appear to be a git repository\n\
+                       fatal: Could not read from remote repository.\n\n\
+                       Please make sure you have the correct access rights\n\
+                       and the repository exists.\n";
+        assert_eq!(
+            reason(missing),
+            "fatal: '/x/NeoTech/Camcraft.git' does not appear to be a git repository; \
+             fatal: Could not read from remote repository."
+        );
+        let ssh = "ssh: Could not resolve hostname h.test: no such host\r\n\
+                   fatal: Could not read from remote repository.\n\n\
+                   Please make sure you have the correct access rights\nand the repository exists.\n";
+        assert!(reason(ssh).starts_with("ssh: Could not resolve hostname h.test"));
+        assert!(!reason(ssh).contains("access rights"));
+        assert_eq!(reason("hint: only a hint\n"), "no reason");
+        assert_eq!(reason(""), "no reason");
+    }
+
+    #[test]
+    fn the_reason_is_short_one_line_and_hides_url_credentials() {
+        let text = "fatal: unable to access 'https://bot:ghp_secret@h.test/o/r.git/': 403\n";
+        let got = reason(text);
+        assert!(!got.contains("ghp_secret") && !got.contains("bot:"), "{got}");
+        assert!(got.contains("https://***@h.test/o/r.git/"), "{got}");
+        let long = format!("fatal: {}\n", "x\u{7}".repeat(400));
+        let got = reason(&long);
+        assert!(got.chars().count() <= 303 && got.ends_with("..."), "{got}");
+        assert!(!got.chars().any(char::is_control));
     }
 }
