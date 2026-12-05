@@ -95,8 +95,9 @@ test("lease rows fit desktop and phones with AA age text in both themes", { skip
           });
           assert.equal(layout.overflow, false);
           assert.equal(layout.rows.length, 6);
-          for (const row of layout.rows) {
-            assert.equal(row.display, "grid");
+          for (const [index, row] of layout.rows.entries()) {
+            // Issue #305: the three fleet rows are flex lines on a desktop; the cards and the phone keep the grid.
+            assert.equal(row.display, width === 1280 && index < 3 ? "flex" : "grid");
             assert.equal(row.chips, 3);
             assert.equal(row.border, "3px");
             assert.equal(row.background, "rgba(0, 0, 0, 0)");

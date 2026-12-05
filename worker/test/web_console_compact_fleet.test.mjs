@@ -85,9 +85,9 @@ test("a fleet lease line shows the full key, the cached title, the kind and a sh
   assert.equal(review.children[0].textContent, "review");
   assert.equal(review.children[3].textContent, "review");
   assert.equal(review.children[4].textContent, "⏳ 2h 0m");
-  // The key is never cut by CSS; only the title has an ellipsis.
+  // The default key rule wraps and does not cut. Issue #305: the desktop fleet rule cuts a key only when it is wider than its cell.
   assert.match(ui.html, /\.lease-key\{[^}]*overflow-wrap:anywhere/);
-  assert.doesNotMatch(ui.html, /\.lease-key\{[^}]*text-overflow/);
+  assert.doesNotMatch(ui.html, /\n\.lease-key\{[^}]*text-overflow/);
   assert.match(ui.html, /\.github-title\{[^}]*text-overflow:ellipsis/);
   assert.equal(descendants(cell(busyOld, "seen"), "time")[0].textContent, "1h");
 });

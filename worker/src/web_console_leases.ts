@@ -1,4 +1,4 @@
-// Lease grids and accessible age markers from issue #133 and the compact fleet of issue #199, W3C CSS Grid and WCAG relative luminance.
+// Lease grids and accessible age markers from issues #133, #199 and #305; W3C CSS Grid and Flexbox, WCAG relative luminance.
 export const webConsoleLeases = String.raw`
 :root{--lease-amber:#805600;--lease-red:#a00000}
 :root[data-theme="dark"]{--lease-amber:#ffd166;--lease-red:#ff8a8a}
@@ -26,6 +26,13 @@ thead button{min-height:28px;padding:2px 6px}
 .lease-age-yellow>.lease-age,.lease-age-red>.lease-age{color:var(--lease-tone);font-weight:700}
 .lease-expiry{color:var(--lease-tone,var(--fg));font-weight:600}
 .lease-card>summary{display:block}
+body:has(#fleet .version-amber,#fleet .version-red){max-width:80rem}
+@media(min-width:701px){
+ #fleet .lease-line{display:flex;flex-wrap:wrap;row-gap:0}
+ #fleet .lease-key{flex:0 0 auto;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;overflow-wrap:normal}
+ #fleet .lease-line>.github-title{flex:1 1 0}
+ #fleet .lease-line>.lease-chips{flex:1 1 0;max-width:max-content}
+}
 @media(max-width:700px){
  #fleet .lease-line,#leases .lease-card>summary .lease-line{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr) auto auto;gap:0 8px;white-space:normal}
  .lease-line>.lease-key{grid-column:1;grid-row:1}
