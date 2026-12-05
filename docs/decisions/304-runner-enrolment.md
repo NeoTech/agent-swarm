@@ -5,6 +5,15 @@ adds no code. The decisions in the last section wait for the maintainer.
 The other parts are proposed by an agent (Contributor Trust) and the
 maintainer can change them.
 
+This record has two options. **Option A** (sections 1 to 12) is the GitHub
+App design: the Worker holds the App key and makes each runner config.
+**Option B** (section 13) is the approach that the maintainer described on
+Discord on 2026-12-05: an admin gives a token to the Worker, the Worker
+keeps it in Cloudflare secret storage, and the receiving host picks it up
+with a challenge. That text was relayed by a contributor. It is not a
+recorded decision. Section 13.7 gives the recommendation, and the three
+questions for the maintainer.
+
 Source: issue #304 and the maintainer comment of 2026-12-05: "I still want
 the enrolment service in agent-swarm for other projects down the line."
 Related: #191 (runners as broker resources, closed),
@@ -31,7 +40,7 @@ groups that serve more than one repository, and autoscaling of machines.
 ## 2. Facts from the GitHub documentation
 
 | Fact | Source |
-|---|---|
+| --- | --- |
 | `POST /repos/{owner}/{repo}/actions/runners/generate-jitconfig` takes `name`, `runner_group_id`, `labels` and `work_folder`. It returns `runner` (with its `id`) and `encoded_jit_config`. The org form is `POST /orgs/{org}/actions/runners/generate-jitconfig`. | [REST: self-hosted runners][rest-runners] |
 | The repository endpoints of self-hosted runners need the repository permission `Administration` (write) for a GitHub App. The organization endpoints need the organization permission `Self-hosted runners` (write). | [REST: self-hosted runners][rest-runners], [permissions for GitHub Apps][app-perms] |
 | `Administration` (write) also permits repository deletion and branch protection changes. | [REST: delete a repository][rest-delete], [REST: branch protection][rest-protect] |
@@ -60,7 +69,7 @@ Use the rules of the [threat model](19-threat-model.md). This feature adds
 new assets and new attackers.
 
 | Asset | Where it lives | If it leaks |
-|---|---|---|
+| --- | --- | --- |
 | App private key | Worker secret `COOR_RUNNER_APP_KEY` only | The holder acts as the App on each repository of each installation. For a personal-account repository that includes `Administration` (write): delete the repository, change branch protection. |
 | Installation token (`ghs_...`) | Worker memory during one request | The same rights for one hour, narrowed to one repository. |
 | JIT runner config | Worker memory, one HTTPS answer, CLI memory, runner process | The holder can start the runner and take the next job for the label, with its workflow secrets and `GITHUB_TOKEN`. |
@@ -144,7 +153,7 @@ the repository of the service is always the channel repository. No setting
 can name a different repository.
 
 | Setting | Default | Rule |
-|---|---|---|
+| --- | --- | --- |
 | `runners` | `off` | `on` needs the checks of section 7.1. |
 | `repository_id` | none | Set by the broker at `on` from `GET /repos/{owner}/{repo}`. A different id later (rename, transfer, new repository) stops the service until an admin sets `on` again. |
 | `installation_id` | none | Set by the broker at `on` from `GET /repos/{owner}/{repo}/installation`. |
@@ -293,7 +302,7 @@ also revoke itself (`coor runner unenrol`). `runner_revoke` audit line,
 ## 8. Failure and recovery
 
 | Case | Result |
-|---|---|
+| --- | --- |
 | GitHub does not answer generate-jitconfig | 502 `github_unavailable`. The row is `failed`. Reconcile looks up the name and deletes an orphan. |
 | The answer to the host is lost | The runner never connects. Reconcile deletes a `live` runner that is not online 15 minutes after create. GitHub also removes it after one day. |
 | Delete of a busy runner fails | State `removing`. The alarm retries every 5 minutes. The job ends and the ephemeral runner goes away. |
@@ -315,7 +324,7 @@ New `what` values. Each is a security operation (own table and cap,
 `worker/src/audit.ts:43-52`).
 
 | Operation | `what` | `target` |
-|---|---|---|
+| --- | --- | --- |
 | Settings change | `runner_config` | `runner settings: <field> <old> -> <new>` |
 | Enrol | `runner_enrol` | `host <id> <name> by github:<login> key <fingerprint 16>` |
 | Approve | `runner_approve` | `host <id> <name>: labels <a,b> max <n> until <date>` |
@@ -388,7 +397,10 @@ Each stage is one draft PR with its tests. No source file passes 400 lines.
 8. **Docs.** Admin guide "Turn on runner enrolment for a repository",
    protocol section, permissions table, runbook. The integration test.
 
-## 12. Decisions for the maintainer
+## 12. Decisions for the maintainer (option A)
+
+Section 13.6 shows which of these decisions option B removes, changes or
+keeps.
 
 ### D1. App permission on a personal-account repository
 
@@ -491,6 +503,251 @@ protection.
   The wide permission is a broker-level risk, so the broker admin decides.
 - Dropped: **admin only** (each project then waits for the broker admin).
 
+## 13. Option B: admin-supplied token, Worker-held, challenge pick-up
+
+### 13.1 Source and reading
+
+The user relayed these words of the maintainer from Discord (2026-12-05,
+11:16 PT). They are input for the design. They are not a recorded
+decision:
+
+> "i think .. it should get stored in the cloudflare vault thingy by the
+> runtime and somehow possible to pickup using a challenge"
+>
+> "so "admin" with the token access. can hand it to runtime that sticks it
+> in vault hashed / the "hash" key gets passed to the receiver / that can
+> pick it up"
+
+Our reading: an admin who has GitHub access gives a token to the Worker.
+The Worker keeps the token in Cloudflare secret storage under a hashed key.
+The hash goes to the receiving host. The host picks the token up when it
+answers a challenge of the Worker.
+
+Three points of this reading are not clear. Section 13.2 gives variants for
+each point.
+
+### 13.2 Variants
+
+**(i) Which token the admin gives.**
+
+- **B1. A short-lived item that the admin makes.** The admin calls
+  GitHub, gets a runner registration token (valid for one hour, usable for
+  more than one runner) or one JIT config (one runner, fixed labels), and
+  gives it to the Worker. The Worker holds no GitHub credential of its
+  own. The admin must act again for each runner (JIT config) or each hour
+  (registration token).
+- **B2. A long-lived GitHub credential that the Worker uses.** The admin
+  gives a fine-grained personal access token (PAT), limited to the one
+  repository and to the runner permission of D1. The Worker uses it to
+  make one JIT config for each create, as in option A. The PAT never
+  leaves the Worker. The host gets only a JIT config.
+- **B3. The App key as the admin-supplied token.** The admin gives the
+  App private key (option A, D5). This is option A with the pick-up of
+  13.3. It is listed because it is where B2 goes if the PAT is replaced
+  by an App.
+
+**(ii) Who rotates the token, and when.**
+
+- **R1. The admin, by hand.** B1: each time (the item expires in one hour
+  or after one use). B2: before the PAT expires, and at once on a
+  suspected leak. The Worker shows the age of the token and, for B2, the
+  expiry date that GitHub reports, and writes a `runner_token_age` audit
+  line 14 days before expiry. B3: on a schedule that the admin sets (for
+  example each year) and on a suspected leak, with the GitHub two-key
+  overlap ([App private keys][app-keys]).
+- **R2. The Worker, automatically.** Not possible for B1 (the Worker has
+  no credential to make a new item) and, as far as we know, not possible
+  for B2 (GitHub has no API that rotates a fine-grained PAT). For B3 the
+  installation token is already new for each request; only the App key
+  needs R1.
+
+**(iii) One pick-up per host, or reusable.**
+
+- **P1. One-time handle for each host enrolment.** The handle (the "hash")
+  opens one enrolment. The host answers the challenge and registers its
+  Ed25519 public key (D4) in the same request. The broker then deletes the
+  handle. After that, each create is a signed request with a fresh broker
+  challenge, and each JIT config goes to the host one time.
+- **P2. One-time handle for each runner.** The admin (or the Worker) makes
+  one handle for each runner. The host picks up one JIT config with it.
+  This matches B1, where each item is made by the admin.
+- **P3. A reusable handle.** The host keeps the handle and uses it for each
+  pick-up. The handle is then a bearer secret with the power of the token
+  behind it.
+
+**The challenge.** A challenge proves only what the host holds. If the
+host holds only the hash, the answer proves only that it knows the hash:
+the hash is then a password, and a copy of it is as good as the token.
+For this reason each variant here binds the pick-up to a host key: the
+broker sends a random nonce (32 bytes, 120 s, single-use), and the host
+signs it, with the handle id, the channel and the time, with the private
+key of D4. The handle is a random id (not a hash of the token, so it
+gives no offline test of a guessed token) and it is useful only with the
+key. The handle can go to the host operator out of band, as the
+fingerprint in 7.2. It never goes into a `coor` message, GitHub text or an
+agent session, as the handle is still a step toward the token.
+
+### 13.3 Storage in Cloudflare
+
+These are the storage choices for the token that the admin gives. The
+facts are from the Cloudflare documentation as we know it. In this session
+we could not fetch the live pages (see 13.8).
+
+| Choice | Who writes | Who can read | Notes |
+| --- | --- | --- | --- |
+| S1. Worker secret ([Workers secrets][cf-secrets]) | The admin, with the Cloudflare API or `wrangler`, as `coor install` stores the admin secret. Not the Worker at run time. | The Worker code. Each account member who can deploy a Worker version can deploy code that reads it. Not visible in the dashboard after it is set. | A change makes a new Worker version. |
+| S2. Secrets Store ([Secrets Store][cf-store]) | The admin, with the Cloudflare API or dashboard. As far as we know, the Worker binding can only read. | The Workers that have a binding, and the account roles of Secrets Store. | Account-level store, encrypted. A Worker that writes it needs a Cloudflare API token with write access to the store: a second high-value secret in the Worker. |
+| S3. Worker-side envelope encryption | The Worker, at run time: AES-GCM with a key in a Worker secret (S1); the cipher text in the Durable Object storage of the channel. | The Worker code (and so each deployer, as S1). | The only choice where "the runtime sticks it in the vault" without a Cloudflare API token in the Worker. Storage is encrypted at rest by Cloudflare as well. |
+
+What Cloudflare storage gives: encryption at rest, and no read-back of a
+secret through the dashboard or the API. What it does not give: protection
+from a person who can deploy code to the Worker, or from the Cloudflare
+account owner. As far as we know, the Cloudflare audit log records a
+change of a secret, not each read. The broker audit (section 9) records
+each use.
+
+"Hashed" in the relayed text: a token that the Worker must use later cannot
+be stored as a hash only, because a hash cannot be reversed. We read
+"hashed" as "the key of the stored item is a hash or an opaque id", not
+"the token is stored as a hash". The token is stored encrypted (S1, S2 or
+S3).
+
+**Recommended storage:** S1 for a credential that the admin sets one time
+(B2, B3). S3 for items that come and go at run time (B1). S2 only after
+stage 1 shows that a Worker binding can read it without a redeploy and that
+the plan of the account has it. Dropped: a Worker that writes S2 with a
+Cloudflare API token (a second high-value secret for no gain over S3).
+
+### 13.4 Flows of B
+
+B2 with P1 (the recommended form, see 13.7):
+
+1. The admin makes a fine-grained PAT (one repository, the D1 permission,
+   an expiry) or, for B3, the App key. The admin stores it with
+   `coor runner token set <owner>/<repo>` (S1 through the Cloudflare API,
+   or S3 through an admin-only HTTPS route with `Cache-Control: no-store`).
+   The CLI reads it from standard input, never from an argument.
+2. The admin runs `coor runner invite <owner>/<repo> --labels a,b`. The
+   broker makes a handle (random id, 7 days, single-use) for one host with
+   these grants and gives it to the admin one time. `runner_invite` audit
+   line (handle id prefix only).
+3. The host operator runs `coor runner enrol <owner>/<repo> --handle <id>`
+   (the CLI reads the handle from standard input). The CLI makes the host
+   key, asks for a challenge, signs it, and sends the public key. The
+   broker checks the handle, the signature and the GitHub access of the
+   operator (as 7.2), stores the host as approved with the grants of the
+   handle, and deletes the handle. `runner_enrol` audit line.
+4. Create, remove and revoke are the same as 7.4 to 7.6, with a broker
+   challenge in place of the client nonce.
+
+B1 with P2: the admin makes a JIT config, gives it to the Worker (S3) with
+a handle, and gives the handle to the host. The host answers the challenge
+and gets the config one time. The broker deletes it at pick-up or after 15
+minutes. The Worker makes no GitHub call.
+
+### 13.5 Security analysis
+
+Each row gives the gain of the attacker. "Token" is the item that the
+admin gives to the Worker.
+
+| Attack | A (App key) | B1 (admin item) | B2 (PAT) | B3 (App key, challenge) |
+| --- | --- | --- | --- | --- |
+| Leaked Worker secret or storage | The App key: each repository of each installation, with the App permission (D1: on a user-owned repository, `Administration` write: delete the repository, change branch protection). Until the admin deletes the key in GitHub. | The items in storage at that time: a JIT config starts one runner for its labels (the next job, its secrets and `GITHUB_TOKEN`). A registration token registers any number of runners with any labels for up to one hour. | The PAT: it acts as the admin person on the one repository with the D1 permission, until the PAT expires or the admin revokes it. GitHub records the actions as the admin person. | Same as A. |
+| Stolen handle ("hash") | No handle. The fingerprint is not a secret. | Nothing without the host key (13.2). With P3 and no key binding: the token. | Nothing without the host key. With P1 the handle is gone after enrolment. | Same as B2. |
+| Compromised host | The host key: creates within the grants of that host, until revoke. Each runner takes jobs of its labels. | The items that it picked up. A registration token lets it register persistent runners with any label for one hour: this goes around D2 control (4), D3 and the label grants. A JIT config does not. | Same as A. The PAT is never on the host. | Same as A. |
+| Replayed challenge or request | The time window and the single-use nonce (section 6). | Single-use broker nonce, 120 s, bound to the handle and the channel. | Same as B1. | Same as B1. |
+| Token scope | One App, narrowed to one repository for each request. | One runner (JIT config) or one repository (registration token). | One repository, D1 permission, as the admin person. | As A. |
+| Token lifetime | App key: until deleted. Installation token: one hour, in memory. | One hour, or one use. | Until the PAT expiry. | As A. |
+| Where the token is visible | Worker secret, Worker memory. | The admin shell (one time), Worker storage, the host (for a JIT config: in the runner environment). | The admin shell (one time), Worker secret, Worker memory. | As A. |
+| Revocation | Delete the App key or uninstall the App. Revoke a host (7.6). | Wait for expiry (one hour). A JIT runner can be deleted. | Revoke the PAT in the GitHub settings of the admin. Revoke a host. | As A. |
+| Audit | Broker audit lines; GitHub records the App as actor. | Broker audit for pick-up; the GitHub actor is the admin person. | Broker audit; the GitHub actor is the admin person, so a broker action and a hand action look the same on GitHub. | As A. |
+| Fork pull request on a public repository | D2 applies. | D2 applies. A registration token also goes around control (4). | D2 applies. | D2 applies. |
+
+In each variant, the token, the handle and the JIT config never go into a
+`coor` message, a log line, an audit line, GitHub text or an agent
+session. Stage 2 (edge refusal) adds the fine-grained PAT form
+(`github_pat_`), the classic PAT form (`ghp_`) and the registration token
+form to the refused text, next to `ghs_` and PEM keys. The broker refuses a
+classic PAT at `token set`: it cannot be limited to one repository.
+
+Main results:
+
+- B1 with a registration token breaks the scope of #304 ("no registration
+  token to a requester") and the D2 control (4). B1 with a JIT config is
+  safe but needs the admin for each runner, so the host is not "approved
+  once".
+- B2 removes the new App (D5), but the stored credential acts as a person,
+  cannot be narrowed for each request, and needs a manual rotation.
+  Decision 96 dropped PATs for the same reasons.
+- B3 is option A plus the challenge pick-up. It keeps the narrow,
+  per-request installation token and adds the one-time enrolment handle.
+
+### 13.6 D1 to D6 under option B
+
+| Decision | B1 (admin item) | B2 (PAT) | B3 (App key) |
+| --- | --- | --- | --- |
+| D1 App permission | Removed for the Worker: it holds no GitHub credential. The admin uses their own access. | Changed: the PAT needs the same permission (`Administration` write on a user-owned repository). The opt-in stays. | Kept. |
+| D2 Fork code | Kept. Only JIT configs are allowed, never a registration token. | Kept. | Kept. |
+| D3 Protected labels | Kept, as a handle that names a protected label needs `admin`. | Kept. | Kept. |
+| D4 Host credential | Changed: the Ed25519 key also answers the pick-up challenge. | Changed: the same, and the one-time handle (P1) carries the approval. | Changed: as B2. |
+| D5 New App | Removed. | Removed (replaced by a PAT). | Kept. |
+| D6 Who approves | Changed: only the person who makes the item can approve, so each runner waits for the admin. | Changed: the person who makes a handle approves. The same roles as D6. | Changed: as B2. |
+
+### 13.7 Recommendation
+
+**Recommended: B3 with P1 and R1.** The admin supplies the App key (one
+time, Worker secret S1, the admin rotates it). The host enrols with a
+single-use handle and answers a broker challenge with its own key. The
+Worker makes each JIT config with a narrowed installation token, and each
+config goes to its host one time.
+
+Why: it keeps the idea of the maintainer (the admin hands the secret to
+the runtime, the runtime keeps it in Cloudflare secret storage, the
+receiver picks it up with a challenge). It keeps the narrow, one-hour,
+one-repository installation token of option A. No long-lived token and no
+registration token reaches a host. The handle makes the approval one step
+for the admin.
+
+Dropped:
+
+- **B1** (the admin acts for each runner, or the host gets a registration
+  token that goes around D2 and D3).
+- **B2** (a PAT acts as a person, cannot be narrowed for each request,
+  needs a manual rotation, and decision 96 dropped it). B2 is the fallback
+  if the maintainer does not want a new App: then only a fine-grained PAT
+  for one repository, with an expiry of at most 90 days.
+- **P3** (a reusable handle is a bearer secret).
+- **A hash-only challenge** (the hash becomes a password).
+
+Questions for the maintainer, each with the recommendation:
+
+1. **Which token is stored?** Recommended: the App private key (B3). The
+   Worker makes a JIT config for each runner. Fallback: a fine-grained PAT
+   for one repository (B2).
+2. **Who rotates it?** Recommended: the admin, by hand (R1): the App key
+   each year and at once on a suspected leak, with the GitHub two-key
+   overlap. The installation token is new for each request. The Worker
+   reports the age of the key.
+3. **One pick-up per host, or reusable?** Recommended: one pick-up per
+   host (P1). The handle is single-use and expires after 7 days. After
+   enrolment each runner config goes to its host one time, after a signed
+   challenge.
+
+### 13.8 Facts not verified against live documentation
+
+In this session we could not fetch the live pages (the fetch needed an
+approval that the session did not have). Stage 1 checks each of these:
+
+- Secrets Store: whether a Worker binding can only read, its plan and
+  limits, and its access roles.
+- Whether a change of a Worker secret makes a new Worker version, and
+  whether the Cloudflare audit log records reads of a secret.
+- Encryption at rest of Durable Object storage.
+- The maximum lifetime of a fine-grained PAT, whether it can hold the
+  runner permission of D1, whether GitHub reports its expiry in a response
+  header, and that GitHub has no API to rotate it.
+- That a registration token can register more than one runner in its hour.
+
 [rest-runners]: https://docs.github.com/en/rest/actions/self-hosted-runners
 [app-perms]: https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps
 [rest-delete]: https://docs.github.com/en/rest/repos/repos#delete-a-repository
@@ -510,3 +767,4 @@ protection.
 [rest-collab]: https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user
 [cf-secrets]: https://developers.cloudflare.com/workers/configuration/secrets/
 [cf-crypto]: https://developers.cloudflare.com/workers/runtime-apis/web-crypto/
+[cf-store]: https://developers.cloudflare.com/secrets-store/
