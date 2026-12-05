@@ -308,7 +308,8 @@ person loses `admin` or `maintain` (or `push` for a login on the console
 allow-list), and fails closed after 24 hours without a successful check. A
 session that only the allow-list admits fails closed at once when GitHub does
 not answer the check. Fail closed means suspend (#303): the broker serves no
-request of a suspended session, and a later good check resumes it. Only a
+request of a suspended session except the revoke of that session, and a later
+good check resumes it. Only a
 revoke command, a refresh or the leak check revokes a console session.
 
 Test: `an outside token never takes a lease that a collaborator holds: ...`

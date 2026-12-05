@@ -188,6 +188,8 @@ export class ConsoleSessions {
       if (github === null)
         return this.suspend(id, channel, "the broker cannot read the GitHub sign-in", HINT.signIn, now);
       const answer = await this.verify(github, channel);
+      // A revoke can come while GitHub answers: no suspend or resume entry follows it.
+      if (!this.tokens.check(id, hash, now).ok) return;
       if (!answer.ok) {
         if (answer.refusal.code === "github_unavailable") {
           // No answer does not replace the reason of a suspension: the session stays suspended for its first
@@ -249,7 +251,7 @@ export class ConsoleSessions {
     } catch (error) {
       console.error("coor: console permission check failed:", error instanceof Error ? error.name : "unknown error");
       // A forced check or a list-only session fails closed also on an exception.
-      if (failClosed) this.suspendQuietly(id, channel, "the console permission check failed", now);
+      if (failClosed) this.suspendQuietly(id, hash, channel, "the console permission check failed", now);
     }
   }
 
@@ -270,10 +272,10 @@ export class ConsoleSessions {
     return checked === 0 || checked <= now - CONSOLE_CHECK_MS - ADMIT_MARGIN_MS;
   }
 
-  /** `suspend` for the error path: it logs a failure and never throws. */
-  private suspendQuietly(id: string, channel: string, reason: string, now: number): void {
+  /** `suspend` for the error path: nothing for a token that ended meanwhile; it logs a failure and never throws. */
+  private suspendQuietly(id: string, hash: string, channel: string, reason: string, now: number): void {
     try {
-      this.suspend(id, channel, reason, HINT.wait, now);
+      if (this.tokens.check(id, hash, now).ok) this.suspend(id, channel, reason, HINT.wait, now);
     } catch (error) {
       console.error("coor: console session suspend failed:", error instanceof Error ? error.name : "unknown error");
     }

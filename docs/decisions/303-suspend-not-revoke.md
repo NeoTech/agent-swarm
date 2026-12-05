@@ -26,7 +26,9 @@ the broker must not revoke an admin token unless a revoke command was given.
 - **A suspended session is served nothing.** The Gate refuses each request
   with `403 session_suspended` and `session suspended: <reason>. <what to
   do>`, before any route runs. This keeps the protection of #121 and #154:
-  a session does not outlive an unconfirmed permission.
+  a session does not outlive an unconfirmed permission. The one exception:
+  a suspended session can revoke itself (`POST .../identity/revoke`). That
+  only lowers access, and the holder can free its place in the token limit.
 - **Resume.** A suspended session checks GitHub again at its next request,
   at most once each minute (not each 15 minutes), so it resumes soon after
   GitHub confirms the access. A good check deletes the suspension.
@@ -57,8 +59,8 @@ the broker must not revoke an admin token unless a revoke command was given.
 2. **Suspended sessions count against the limit of 8 live tokens for each
    agent.** Before, the check revoked them and freed a place. A plain
    `coor login --console` (no `--refresh`) adds a session. The hint of the
-   suspension says `--refresh`, which replaces the session. An admin can
-   also revoke.
+   suspension says `--refresh`, which replaces the session. The holder can
+   revoke the suspended session with its token, and an admin can also revoke.
 3. **The leak check still revokes.** A token seen in a request is a
    credential leak, and a suspension would not help. It is not a permission
    check and is out of the scope of #303.

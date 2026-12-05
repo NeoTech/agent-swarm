@@ -26,8 +26,8 @@ one of these occurs:
 - The session makes no request for 30 days (the idle limit).
 
 The GitHub permission check never ends a session (#303). It **suspends**
-the session. The broker serves no request of a suspended session, but the
-token stays live. The session resumes with no new sign-in when a later
+the session. The broker serves no request of a suspended session (its one
+exception is the revoke of that session, below), but the token stays live. The session resumes with no new sign-in when a later
 check succeeds. The broker checks the permission again about every 15
 minutes while the session makes requests. A suspended session checks again
 at its next request, at most once each minute. The check suspends the
@@ -71,8 +71,16 @@ What to do depends on the reason:
 
 A suspended session makes no request, so the 30-day idle limit still
 runs: a session suspended for 30 days ends. A suspended session counts
-against the limit of 8 live tokens for each agent. Use `--refresh` for a new sign-in, so that the new session replaces
-the suspended one. An admin can also revoke a suspended session.
+against the limit of 8 live tokens for each agent (`409 token_limit`). Use
+`--refresh` for a new sign-in, so that the new session replaces the
+suspended one.
+
+A suspended session can revoke itself with `POST .../identity/revoke`
+([protocol](protocol.md), section 13): this only lowers access. It can use
+no other route. The request needs the token of that session, and `coor` has
+no command for it. An admin can also revoke a suspended session, for
+example with `coor token revoke --console-login <login>` when the
+`credentials` file with the token is lost.
 
 Each login requires fresh GitHub approval and a repository permission
 check. `coor login --console --refresh` still rotates a live session, but a

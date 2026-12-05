@@ -50,9 +50,16 @@ test("after deny, each route that a console session can reach refuses it at the 
     }
     assert.equal((await allow(false)).status, 200);
     const after = await call(route.path, token, route.body);
-    // #303: the check suspends the session; the route serves nothing.
-    assert.equal(after.status, 403, `${name} refuses a denied login`);
-    assert.match((await after.json()).error.message, /^session suspended: .*console allow-list/, name);
+    // #303: the check suspends the session; the route serves nothing. The one exception is the revoke of the
+    // session itself, which only lowers access.
+    if (route.internal === "/identity/revoke") {
+      assert.equal(after.status, 200, `${name} ends the suspended session`);
+      assert.deepEqual((await after.json()).revoked, [token_id]);
+      assert.equal((await call("identity", token)).status, 401, `${name}: the session is revoked`);
+    } else {
+      assert.equal(after.status, 403, `${name} refuses a denied login`);
+      assert.match((await after.json()).error.message, /^session suspended: .*console allow-list/, name);
+    }
     // A suspended session stays live and counts against the token limit of the agent: an explicit revoke ends it.
     const revoked = await call("tokens/revoke", secret, { token_id, reason: "route walk" });
     assert.equal(revoked.status, 200, name);

@@ -681,7 +681,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 404 | `not_found` | unknown route, or no live lease has the key |
 | 405 | `method_not_allowed` | the route does not take this HTTP method |
 | 409 | `lease_held` | a different agent holds the key |
-| 409 | `token_limit` | the agent or the channel has too many live tokens |
+| 409 | `token_limit` | the agent or the channel has too many live tokens; a suspended console session counts |
 | 409 | `lease_differs` | the caller holds the key with a different kind, module list or review lock `pr` |
 | 409 | `no_candidate` | the dispatcher: each candidate has a lease or is in a full lane |
 | 409 | `lease_limit` | the agent holds as many leases as its token permits |
@@ -841,7 +841,10 @@ request of a suspended session gets `403` with the code
 session checks GitHub again at its next request, at most once each minute,
 and a good check resumes it. The audit history has `console_suspend` and
 `console_resume` entries by `broker (GitHub permission check)`. A revoke
-command ends a suspended session as any other.
+command ends a suspended session as any other. The one request that a
+suspended session can make is the revoke of its own token (below). A check
+that ends after a revoke writes no `console_suspend` or `console_resume`
+entry.
 
 **Revoke.** `POST .../tokens/revoke` with exactly one of:
 
@@ -866,7 +869,7 @@ token never becomes valid again.
 **Revoke of the own token** (#254). `POST .../identity/revoke` with an
 empty body or `{}` revokes the token in the `Authorization` header, and no
 other token. Each token role can use it, also the `console` role of a GitHub
-console login. A body with a field, a query or a
+console login, and also while that session is suspended (#303). A body with a field, a query or a
 different method gets `400` or `405`. The admin secret and a web console
 login are not tokens: they get `401` or `403`. The local test identity
 (`COOR_DEV_AUTH`) is not a token: it gets `400`, and `403` with the

@@ -263,6 +263,64 @@ test("a revoke command still revokes a suspended session", async () => {
   assert.equal(ended.refusal.message, "session ended: revoked by admin secret: laptop lost");
 });
 
+test("a suspended session can revoke itself and can use no other route", async () => {
+  const part = setup();
+  const session = await signIn(part);
+  part.github.answer = NO("github_access");
+  await request(part, session, T0 + CONSOLE_CHECK_MS);
+  // Later than the check limit: the own revoke needs no recent GitHub check.
+  const now = T0 + 2 * CONSOLE_CHECK_MS + 2 * MINUTE;
+  for (const action of ["console", "read", "send", "identify", "presence", "audit", "metrics", "list_leases"])
+    assert.equal(part.gate.admit(session.header, action, now).refusal.code, "session_suspended", action);
+  // The own-revoke mark opens the "identify" action only.
+  assert.equal(part.gate.admit(session.header, "send", now, true).refusal.code, "session_suspended");
+  const admitted = part.gate.admit(session.header, "identify", now, true);
+  assert.equal(admitted.ok, true, "the holder can revoke the suspended session");
+  const revoked = part.gate.revokeOwn({ channel: CHANNEL }, admitted.value, now);
+  assert.deepEqual((await revoked.response.json()).revoked, [session.id]);
+  assert.equal(part.gate.admit(session.header, "identify", now, true).refusal.status, 401);
+});
+
+/** Start the due check of a session, revoke its token while GitHub answers, then give `answer`. */
+async function revokeDuringCheck(held, answer, permission = "admin") {
+  let reply = () => Promise.resolve(NO("github_access"));
+  const part = setup(() => reply());
+  part.change("ExampleUser", true);
+  const session = await signIn(part, permission);
+  let now = T0 + CONSOLE_CHECK_MS;
+  if (held) {
+    await request(part, session, now);
+    now += MINUTE;
+  }
+  const asked = Promise.withResolvers();
+  const github = Promise.withResolvers();
+  reply = () => {
+    asked.resolve();
+    return github.promise;
+  };
+  const check = part.sessions.recheck(JSON.parse(session.header), now);
+  await asked.promise;
+  part.tokens.revoke({ token_id: session.id }, "admin secret", now);
+  if (answer instanceof Error) github.reject(answer);
+  else github.resolve(answer);
+  await check;
+  return {
+    suspends: part.audit.entries({ op: "console_suspend" }, now).length,
+    resumes: part.audit.entries({ op: "console_resume" }, now).length,
+  };
+}
+
+test("a revoke during the GitHub check leaves no suspend entry after it", async () => {
+  assert.deepEqual(await revokeDuringCheck(false, NO("github_access")), { suspends: 0, resumes: 0 });
+  // The error path of a fail-closed check (an allow-list session) also checks the token again.
+  assert.deepEqual(await revokeDuringCheck(true, new Error("boom"), "push"), { suspends: 1, resumes: 0 });
+});
+
+test("a revoke during the GitHub check leaves no resume entry after it", async () => {
+  // The one suspend entry is from before the revoke.
+  assert.deepEqual(await revokeDuringCheck(true, GOOD()), { suspends: 1, resumes: 0 });
+});
+
 test("the token list shows a suspended session with its reason", async () => {
   const part = setup();
   const session = await signIn(part);

@@ -111,8 +111,10 @@ export class Gate {
   /**
    * Find the caller and check that its role permits the action. The token
    * check reads the table on each request, so a revocation works at once.
+   * `ownRevoke` marks the revoke of the own token: it only lowers access, so a
+   * suspended session can use it, with the "identify" action only (#303).
    */
-  admit(header: string | null, action: Action, now: number): Result<Caller> {
+  admit(header: string | null, action: Action, now: number, ownRevoke = false): Result<Caller> {
     const credential = decodeCredential(header);
     if (credential === null) {
       console.error("coor: the Worker sent no good credential");
@@ -153,11 +155,12 @@ export class Gate {
       const { id, agent, role, expires, limits } = token.value;
       // A suspended console session gets no request served until a good GitHub check resumes it (#303).
       const held = this.sessions?.held(id);
-      if (held !== undefined)
+      const ending = held !== undefined && ownRevoke && action === "identify";
+      if (held !== undefined && !ending)
         return refuse(403, "session_suspended", `session suspended: ${held.reason}. ${held.hint}`);
       // The one point that admits a console session (#121): no route serves it while its GitHub check is due.
       // `recheck` before the admission makes the check; a route that skips it gets this refusal.
-      if (this.sessions?.checkDue(id, now) === true)
+      if (!ending && this.sessions?.checkDue(id, now) === true)
         return refuse(401, "unauthorized", "the console permission check is due; send the request again");
       if (agent.startsWith("web-console.") || agent.startsWith("web-console-"))
         return refuse(403, "forbidden", "this agent name is reserved for the web console");
