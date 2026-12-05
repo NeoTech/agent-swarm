@@ -232,7 +232,10 @@ mod tests {
             "ssh://-h.test:22/x",
         ] {
             let err = git_base(bad).unwrap_err();
-            assert!(err.to_string().contains("must not start with '-'"), "{bad}: {err}");
+            assert!(
+                err.to_string().contains("must not start with '-'"),
+                "{bad}: {err}"
+            );
         }
         assert!(git_base("ssh://git@h-1.example.test:22").is_ok());
         assert!(git_base("file:///srv/-git").is_ok());

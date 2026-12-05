@@ -155,6 +155,9 @@ const ALLOWED: &[(&str, &str)] = &[
         "agent/init_args.rs",
         "must be an https://, ssh:// or file:// address",
     ),
+    // The redaction of the user and password in the stderr of git (a text
+    // search, not a request).
+    ("agent/git.rs", "while let Some(at) = rest.find(\"://\") {"),
 ];
 
 const BUILDERS: &[&str] = &[

@@ -227,7 +227,10 @@ mod tests {
     fn the_reason_is_short_one_line_and_hides_url_credentials() {
         let text = "fatal: unable to access 'https://bot:ghp_secret@h.test/o/r.git/': 403\n";
         let got = reason(text);
-        assert!(!got.contains("ghp_secret") && !got.contains("bot:"), "{got}");
+        assert!(
+            !got.contains("ghp_secret") && !got.contains("bot:"),
+            "{got}"
+        );
         assert!(got.contains("https://***@h.test/o/r.git/"), "{got}");
         let long = format!("fatal: {}\n", "x\u{7}".repeat(400));
         let got = reason(&long);
