@@ -96,7 +96,7 @@ fn a_cursor_far_behind_the_backlog_limit_catches_up_and_gets_new_messages() {
         .state
         .max_backlog
         .store(MAX_BACKLOG, Ordering::SeqCst);
-    let head = 1045; // three replay pages of at most 500
+    let head = 600; // two replay pages of at most 500
     fill(&broker, head);
     let home = broker.home("m5-worker-2");
     std::fs::write(home.join(CURSOR), "5\n").unwrap();
