@@ -37,7 +37,7 @@ fn panels(frame: &mut Frame, model: &Model) {
         frame.render_widget(Paragraph::new(layout::TOO_SMALL), frame.area());
         return;
     }
-    let footer = model.status_lines(frame.area().width);
+    let footer = model.status_lines(frame.area().width, frame.area().height);
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -47,7 +47,10 @@ fn panels(frame: &mut Frame, model: &Model) {
             Constraint::Length(u16::try_from(footer.len()).unwrap_or(1)),
         ])
         .split(frame.area());
-    frame.render_widget(Paragraph::new(layout::header(model)), rows[0]);
+    frame.render_widget(
+        Paragraph::new(layout::header(model, rows[0].width)),
+        rows[0],
+    );
     if class == Class::Narrow {
         frame.render_widget(Paragraph::new(layout::tabs(model)), rows[1]);
     }
@@ -81,12 +84,16 @@ fn panes(frame: &mut Frame, model: &Model, class: Class, area: Rect) {
             };
             fleet::draw(frame, model, columns[0]);
             if model.profile {
-                detail::agent(frame, model, columns[1], Focus::View);
+                // The agent shows once: its detail also takes the third column.
+                let rest = columns[1..]
+                    .iter()
+                    .fold(columns[1], |all, column| all.union(*column));
+                detail::agent(frame, model, rest, Focus::View);
             } else {
                 pane::draw(frame, model, columns[1]);
-            }
-            if class == Class::Wide {
-                detail::column(frame, model, columns[2]);
+                if class == Class::Wide {
+                    detail::column(frame, model, columns[2]);
+                }
             }
         }
     }

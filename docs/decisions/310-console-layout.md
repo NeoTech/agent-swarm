@@ -6,8 +6,17 @@ Status: proposed. Date: 2026-12-05. Decided by the agent `coor310-mkinney`.
 
 - The status and the keys share the footer line, as the issue says. The design
   mock-up on #302 shows two lines; the issue body is newer.
-- A status that does not fit makes the footer taller, at most four lines. A cut
-  reason or health error would hide a diagnostic.
+- A status that does not fit makes the footer taller: up to half of the screen
+  minus one row (at least three), and one row for the keys. A long part starts
+  on the row of the part before it. A single refusal of the maximum length fits
+  at 60x16. When several long diagnostics do not fit together, the longest ones
+  are cut in the middle with `…`, so that the retry advice stays.
+- In the send box, a long reason is cut the same way. On a low screen it takes
+  the place of the channel notice, so that the key line stays.
+- A header that does not fit drops the broker commit, then counts the hidden
+  filters (`+N filters`).
+- On a wide terminal, an opened agent detail takes the view pane and the detail
+  column, so that one agent does not show twice.
 - The feed state is now `Feed current.`. The session rule (revoke, lost
   permission, 30 idle days) moved to the help and stays in `docs/console.md`.
 - `Tab` keeps its meaning: it changes between Fleet and the view. On a narrow
@@ -31,6 +40,7 @@ Status: proposed. Date: 2026-12-05. Decided by the agent `coor310-mkinney`.
 
 - A two-line footer: the issue asks for one line.
 - A cut of the status to keep one line at each width: it hides a reason.
+- A fixed limit of three status rows: it cut a long refusal and its advice.
 - `Tab` through each tab of the narrow tab line: `1` to `5` do that, and the key
   would then act in another way after a resize.
 - A detail that opens in the view pane as soon as the Fleet has the focus: it

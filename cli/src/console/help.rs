@@ -147,6 +147,21 @@ pub(super) fn wrap(line: &str, width: usize) -> Vec<String> {
     rows
 }
 
+/// `text` in at most `keep` characters. `…` marks the cut in the middle, so that the start and
+/// the end (the retry advice, the typed search) stay.
+pub(super) fn elide(text: &str, keep: usize) -> String {
+    let all = text.chars().count();
+    if all <= keep {
+        return text.to_owned();
+    }
+    let head = keep.saturating_sub(1) / 2;
+    let tail = keep.saturating_sub(1 + head);
+    let mut cut: String = text.chars().take(head).collect();
+    cut.push('…');
+    cut.extend(text.chars().skip(all - tail));
+    cut
+}
+
 /// The overlay, centred over the panes. The header and the footer stay.
 pub(super) fn draw(frame: &mut Frame, model: &Model, panes: Rect) {
     let width = if panes.width < WIDTH + 2 * SIDE {

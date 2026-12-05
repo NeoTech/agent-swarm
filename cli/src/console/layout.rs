@@ -47,8 +47,9 @@ impl Class {
 const KINDS: [&str; 4] = ["all", "msg", "lease", "event"];
 
 /// The channel, the broker version and each filter that is on. The fleet filter is in the fleet
-/// title.
-pub(super) fn header(model: &Model) -> Line<'static> {
+/// title. A line that does not fit loses the broker commit, then counts the filters that it does
+/// not show.
+pub(super) fn header(model: &Model, width: u16) -> Line<'static> {
     let broker = if model.health.is_null() {
         &model.data["broker"]
     } else {
@@ -64,16 +65,15 @@ pub(super) fn header(model: &Model) -> Line<'static> {
     if searching {
         parts.extend(search.clone());
     }
-    parts.push(format!(
-        "broker {} {}",
-        field(broker, "version"),
-        field(broker, "commit")
-    ));
+    let version = format!("broker {}", field(broker, "version"));
+    let at = parts.len();
+    parts.push(format!("{version} {}", field(broker, "commit")));
     if crate::install::version::is_newer(broker["version"].as_str().unwrap_or(""), crate::VERSION)
         == Some(true)
     {
         parts.push("run `coor self-update`".into());
     }
+    let fixed = parts.len();
     if model.role != 0 {
         parts.push(format!("role {}", ROLES[model.role]));
     }
@@ -97,7 +97,51 @@ pub(super) fn header(model: &Model) -> Line<'static> {
     if !searching {
         parts.extend(search);
     }
-    Line::from(safe(&parts.join(" | ")))
+    Line::from(fit(parts, at, version, fixed, usize::from(width)))
+}
+
+/// One line of at most `width` columns. `parts[at]` has the broker commit and `short` does not.
+/// The parts from `fixed` on are filters.
+fn fit(mut parts: Vec<String>, at: usize, short: String, fixed: usize, width: usize) -> String {
+    let join = |parts: &[String]| safe(&parts.join(" | "));
+    let wide = |text: &str| Span::raw(text).width();
+    let line = join(&parts);
+    if wide(&line) <= width {
+        return line;
+    }
+    parts[at] = short;
+    let line = join(&parts);
+    if wide(&line) <= width {
+        return line;
+    }
+    let filters = parts.split_off(fixed);
+    let hidden = |count: usize| match count {
+        0 => String::new(),
+        1 => " | +1 filter".to_owned(),
+        n => format!(" | +{n} filters"),
+    };
+    for shown in (0..filters.len()).rev() {
+        let line = join(&[&parts[..], &filters[..shown]].concat()) + &hidden(filters.len() - shown);
+        if wide(&line) <= width {
+            return line;
+        }
+    }
+    // The channel or the typed search alone is too long.
+    let tail = hidden(filters.len());
+    // A typed search is before the broker. Its end and the cursor must stay.
+    if at == 2 {
+        parts.truncate(at);
+        parts.push("…".into());
+    }
+    let head = join(&parts);
+    let mut keep = head.chars().count().min(width);
+    loop {
+        let line = super::help::elide(&head, keep) + &tail;
+        if wide(&line) <= width || keep <= 1 {
+            return line;
+        }
+        keep -= 1;
+    }
 }
 
 /// The tab line of a narrow terminal. Brackets and bold mark the pane on the screen.

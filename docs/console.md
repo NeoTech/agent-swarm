@@ -92,7 +92,12 @@ key acts. A draft stays.
 The header is one line: the channel, the broker version, `run coor
 self-update` for a newer broker, and each filter that is on (role, Doing,
 agent, message kind and the view search). The fleet filter is in the fleet
-title.
+title. A line that does not fit first drops the broker commit. Then it ends with
+`+N filters`, the number of filters that it does not show.
+
+The status in the footer takes more rows when it does not fit, up to about half
+of the screen. A longer status is cut in the middle, with a `…` mark, so that
+the retry advice stays.
 
 A Fleet entry is compact. Its first line has the name, the role and the live
 state. Then it has the unread count, a warning for a shared name, `update` for
@@ -106,10 +111,11 @@ unread count, Doing, the status, the last result and each live lease.
 
 - Narrow: `Tab` changes between Fleet and the view. The tab line marks the pane
   with brackets. `1` to `5` and `v` also go to the view. The selected Fleet
-  entry opens its detail lines under it, and keeps room for 8 agents. `+N more:
-  Enter` says that lines are hidden. Enter shows the whole detail alone.
+  entry opens its detail lines under it, and keeps room for 8 agents. `+N more`
+  says that lines are hidden, and names the keys that show them. Enter shows the
+  whole detail alone.
 - Normal: Enter with the Fleet focus shows the agent detail in place of the
-  view pane.
+  view pane. On a wide terminal it takes the detail column too.
 - Wide: the detail column follows the focused pane: the selected agent, the
   message under the cursor as JSON, or the whole line under the cursor of the
   other views.

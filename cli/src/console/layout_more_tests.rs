@@ -144,6 +144,150 @@ fn a_long_reason_takes_more_footer_rows_and_is_not_cut() {
     assert!(text[23].contains("? help"), "{text:#?}");
 }
 
+const ADVICE: &str = "A new send retries the same message and key.";
+const SIZES: [(u16, u16); 6] = [
+    (60, 16),
+    (80, 24),
+    (99, 20),
+    (100, 20),
+    (159, 20),
+    (160, 20),
+];
+
+/// A cause that fills the 300 characters of one error line.
+fn longest_cause() -> String {
+    let end = " END-OF-REASON";
+    let room = 300 - "connection failed: ".len() - end.len();
+    let cause = "no route to the broker; ".repeat(20);
+    format!("{}{end}", &cause[..room])
+}
+
+/// The rows under the panes as one text.
+fn footer_text(model: &Model, width: u16, height: u16) -> String {
+    let text = rows(model, width, height);
+    let end = text.iter().rposition(|row| row.starts_with(['└', '┗']));
+    let words: Vec<&str> = text[end.map_or(0, |row| row + 1)..]
+        .iter()
+        .flat_map(|row| row.split_whitespace())
+        .collect();
+    words.join(" ")
+}
+
+#[test]
+fn a_reason_of_the_maximum_length_is_whole_at_each_width() {
+    let mut model = fixture();
+    model.feed_current();
+    model.sent(Err(CoorError::Transport(longest_cause())));
+    model.mode = Mode::Browse;
+    for (width, height) in SIZES {
+        let footer = footer_text(&model, width, height);
+        assert!(footer.starts_with("Feed current. | connection"), "{footer}");
+        assert!(footer.contains("END-OF-REASON."), "{width}: {footer}");
+        assert!(footer.contains(ADVICE), "{width}: {footer}");
+        assert!(!footer.contains('…'), "{width}: {footer}");
+        assert!(footer.ends_with("? help"), "{width}: {footer}");
+    }
+}
+
+#[test]
+fn a_status_that_cannot_fit_marks_the_cut_and_keeps_the_retry_advice() {
+    let mut model = fixture();
+    model.feed_warn(format!("Feed unavailable: {}.", longest_cause()));
+    model.health_read(Err(CoorError::Transport(longest_cause())));
+    model.sent(Err(CoorError::Transport(longest_cause())));
+    model.mode = Mode::Browse;
+    for (width, height) in SIZES {
+        let footer = footer_text(&model, width, height);
+        assert!(footer.contains(ADVICE), "{width}: {footer}");
+        assert!(footer.ends_with("? help"), "{width}: {footer}");
+        if width < 159 {
+            assert!(footer.contains('…'), "{width}: {footer}");
+        }
+    }
+}
+
+#[test]
+fn the_send_box_keeps_its_keys_under_a_long_reason() {
+    let mut model = fixture();
+    model.target = "agent-01".into();
+    model.mode = Mode::Compose;
+    model.sent(Err(CoorError::Transport(longest_cause())));
+    for (width, height) in SIZES {
+        let text = screen(&model, width, height);
+        let boxed = text.find("Send─").and_then(|at| text.get(at..));
+        let boxed = boxed.unwrap_or_default();
+        assert!(boxed.contains("To: "), "{width}: {text}");
+        assert!(boxed.contains("Enter send"), "{width}: {text}");
+        assert!(boxed.contains("and key."), "{width}: {text}");
+    }
+}
+
+/// A model with each filter of the header on.
+fn filtered() -> Model {
+    let mut model = fixture();
+    model.channel = "NeoTech/Camcraft-long-channel".into();
+    model.health = json!({"version":"0.1.6","commit":"0123456789ab"});
+    model.role = 1;
+    model.doing.filter = 1;
+    model.filter_agent = true;
+    model.agent_filter = "agent-01".into();
+    model.kind = 1;
+    model.search = "needle".into();
+    model
+}
+
+#[test]
+fn a_narrow_header_counts_the_filters_that_it_does_not_show() {
+    let mut model = filtered();
+    let header = rows(&model, 60, 16)[0].trim_end().to_owned();
+    assert!(!header.contains("0123456789ab"), "{header}");
+    let shown = ["role ", "doing ", "agent ", "kind ", "search: "];
+    let shown = shown.iter().filter(|name| header.contains(*name)).count();
+    assert!(
+        header.ends_with(&format!("+{} filters", 5 - shown)),
+        "{header}"
+    );
+    // A wide line has the commit and each filter.
+    let header = rows(&model, 180, 50)[0].clone();
+    assert!(header.contains("0123456789ab"), "{header}");
+    assert!(header.contains("search: needle"), "{header}");
+    // A typed search that is too long keeps its end and the cursor.
+    model.search = format!("{}tail", "x".repeat(80));
+    model.mode = Mode::Search;
+    let header = rows(&model, 60, 16)[0].trim_end().to_owned();
+    assert!(header.contains('…'), "{header}");
+    assert!(header.contains("tail_"), "{header}");
+    assert!(header.ends_with("+4 filters"), "{header}");
+}
+
+#[test]
+fn the_more_line_names_the_keys_that_show_the_detail() {
+    let mut model = fixture();
+    model.cursor.focus = Focus::Fleet;
+    let leases: Vec<_> = (0..40)
+        .map(|n| {
+            json!({"key":format!("issue:{}", 500 + n),"holder":"agent-01",
+                "expires_ms":NOW + 900_000})
+        })
+        .collect();
+    model.data["leases"] = json!(leases);
+    let text = screen(&model, 80, 24);
+    assert!(text.contains("more: Enter agent "), "{text}");
+    model.mode = Mode::Filter;
+    let text = screen(&model, 80, 24);
+    assert!(text.contains("more: Enter keep, Enter agent"), "{text}");
+}
+
+#[test]
+fn a_wide_terminal_shows_the_opened_agent_once() {
+    let mut model = fixture();
+    press(&mut model, (180, 50), &[KeyCode::Tab, KeyCode::Enter]);
+    let text = screen(&model, 180, 50);
+    assert!(text.contains("Agent agent-01"), "{text}");
+    assert!(!text.contains("Detail: agent"), "{text}");
+    assert_eq!(text.matches("min ago").count(), 1, "{text}");
+}
+
 #[test]
 fn the_footer_keeps_the_main_keys_at_100_and_160_columns() {
     let mut model = fixture();

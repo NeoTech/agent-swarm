@@ -93,8 +93,8 @@ impl Model {
         }
     }
     /// The footer: the status, then the keys on the same line (#310). A status that does not fit
-    /// takes more rows, so that no reason and no diagnostic is cut.
-    pub(super) fn status_lines(&self, width: u16) -> Vec<Line<'static>> {
+    /// takes more rows, up to about half of the screen. A longer one is cut with a `…` mark.
+    pub(super) fn status_lines(&self, width: u16, height: u16) -> Vec<Line<'static>> {
         let status = &self.status;
         let mut parts = Vec::new();
         if status.health.is_some() {
@@ -108,39 +108,82 @@ impl Model {
             let detail = format!("health: {err}. Broker build may be stale.");
             parts.push((safe(&detail), Style::default()));
         }
-        footer_rows(parts, usize::from(width), |room| {
+        let most = usize::from(height / 2).saturating_sub(1).max(STATUS_ROWS);
+        footer_rows(parts, usize::from(width), most, |room| {
             super::help::footer(self, u16::try_from(room).unwrap_or(u16::MAX))
         })
     }
 }
 
 const SEPARATOR: &str = " | ";
-/// The most rows of the status; the keys can take one more.
+/// The status can always take this many rows; the keys can take one more.
 const STATUS_ROWS: usize = 3;
+/// A cut takes this many characters at a time, and a cut part keeps at least as many.
+const STEP: usize = 8;
 
-/// Put each status part on the current row, or on its own rows. `keys` gives the key list that
-/// fits in a number of columns.
+type Row = (Vec<Span<'static>>, usize);
+
+fn row(text: String, style: Style) -> Row {
+    let used = Span::raw(text.as_str()).width();
+    (vec![Span::styled(text, style)], used)
+}
+
+/// Put each status part after the one before it. A part that is wider than a row starts on the
+/// current row, so that a short part does not cost the long one a row.
+fn flow(parts: &[(String, Style)], width: usize) -> Vec<Row> {
+    let mut rows: Vec<Row> = Vec::new();
+    for (text, style) in parts {
+        let wide = Span::raw(text.as_str()).width();
+        let mut rest = text.as_str();
+        if let Some((spans, used)) = rows.last_mut() {
+            let room = width.saturating_sub(*used + SEPARATOR.len());
+            let word = Span::raw(text.split(' ').next().unwrap_or("")).width();
+            if wide <= room || (wide > width && word <= room && room > 0) {
+                let head = super::help::wrap(text, room).swap_remove(0);
+                rest = text.get(head.len()..).unwrap_or("").trim_start();
+                *used += SEPARATOR.len() + Span::raw(head.as_str()).width();
+                spans.push(Span::raw(SEPARATOR));
+                spans.push(Span::styled(head, *style));
+                if rest.is_empty() {
+                    continue;
+                }
+            }
+        }
+        rows.extend(
+            super::help::wrap(rest, width)
+                .into_iter()
+                .map(|text| row(text, *style)),
+        );
+    }
+    rows
+}
+
+/// The rows of the status, at most `most`. While they do not fit, cut the longest part.
+fn fitted(mut parts: Vec<(String, Style)>, width: usize, most: usize) -> Vec<Row> {
+    let full: Vec<String> = parts.iter().map(|(text, _)| text.clone()).collect();
+    let mut keep: Vec<usize> = full.iter().map(|text| text.chars().count()).collect();
+    loop {
+        let rows = flow(&parts, width);
+        let longest = (0..keep.len()).max_by_key(|at| keep[*at]);
+        match longest {
+            Some(at) if rows.len() > most && keep[at] > STEP => {
+                keep[at] = keep[at].saturating_sub(STEP).max(STEP);
+                parts[at].0 = super::help::elide(&full[at], keep[at]);
+            }
+            _ => return rows,
+        }
+    }
+}
+
+/// The status rows, then the keys beside the last one or on their own row. `keys` gives the key
+/// list that fits in a number of columns.
 fn footer_rows(
     parts: Vec<(String, Style)>,
     width: usize,
+    most: usize,
     keys: impl Fn(usize) -> String,
 ) -> Vec<Line<'static>> {
-    let mut rows: Vec<(Vec<Span<'static>>, usize)> = Vec::new();
-    for (text, style) in parts {
-        let wide = Span::raw(text.as_str()).width();
-        match rows.last_mut() {
-            Some((spans, used)) if *used + SEPARATOR.len() + wide <= width => {
-                spans.push(Span::raw(SEPARATOR));
-                spans.push(Span::styled(text, style));
-                *used += SEPARATOR.len() + wide;
-            }
-            _ => rows.extend(super::help::wrap(&text, width).into_iter().map(|row| {
-                let used = Span::raw(row.as_str()).width();
-                (vec![Span::styled(row, style)], used)
-            })),
-        }
-    }
-    rows.truncate(STATUS_ROWS);
+    let mut rows = fitted(parts, width, most);
     let used = rows.last().map_or(0, |(_, used)| *used + SEPARATOR.len());
     let beside = keys(width.saturating_sub(used));
     match rows.last_mut() {

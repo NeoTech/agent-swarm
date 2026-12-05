@@ -3,12 +3,14 @@ use super::{
     colour,
     cursor::Focus,
     extras, find,
+    keys::{self, Context},
     layout::Class,
     live,
     model::{Mode, Model},
     pane, preflight_view, status, version_view,
     view::{field, safe},
 };
+use crossterm::event::KeyCode;
 use ratatui::{
     layout::Rect,
     text::{Line, Span},
@@ -213,9 +215,34 @@ fn entry(
     let left = rest.len() - take;
     lines.extend(rest.into_iter().take(take).map(indented));
     if left > 0 {
-        lines.push(indented(Line::from(format!("+{left} more: Enter"))));
+        let hint = more_hint(model);
+        lines.push(indented(Line::from(format!("+{left} more{hint}"))));
     }
     lines
+}
+
+/// The keys that lead to the whole detail, from the key table. In the filter, Enter first keeps
+/// the filter.
+fn more_hint(model: &Model) -> String {
+    let steps: &[Context] = match model.mode {
+        Mode::Filter => &[Context::Filter, Context::FleetPane],
+        Mode::Browse if !model.help => &[Context::FleetPane],
+        _ => &[],
+    };
+    let named: Vec<String> = steps
+        .iter()
+        .filter_map(|context| {
+            keys::KEYS
+                .iter()
+                .find(|key| key.context == *context && key.codes.contains(&KeyCode::Enter))
+        })
+        .map(|key| format!("{} {}", key.name, key.label))
+        .collect();
+    if named.is_empty() {
+        String::new()
+    } else {
+        format!(": {}", named.join(", "))
+    }
 }
 
 fn title(model: &Model, count: usize) -> String {
