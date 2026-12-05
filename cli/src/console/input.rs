@@ -4,6 +4,7 @@ use super::{
     cursor::Focus,
     find,
     keys::{self, Action},
+    layout::Class,
     model::{Mode, Model, ROLES},
 };
 use crate::{error::CoorError, message, send::SendOptions};
@@ -63,6 +64,10 @@ impl Model {
         }
     }
     pub fn key(&mut self, key: KeyCode) -> Result<Option<SendOptions>, CoorError> {
+        // Issue #310: no key acts on what is not on the screen. `q` and Ctrl-C are in quit.rs.
+        if self.size.get() == Class::TooSmall {
+            return Ok(None);
+        }
         let action = keys::action(self, key);
         match self.mode {
             Mode::Confirm => {
@@ -217,6 +222,12 @@ impl Model {
         self.mode = Mode::Compose;
     }
     fn show_view(&mut self, panel: usize) {
+        // A narrow terminal has one pane: a view key must show the view.
+        if self.size.get() == Class::Narrow {
+            self.cursor.focus = Focus::View;
+        }
+        // The view takes the place of an open agent detail.
+        self.profile = false;
         if panel != self.panel {
             self.panel = panel;
             self.cursor.reset_line();
@@ -231,8 +242,9 @@ impl Model {
             }
             Action::HelpLine => self.help_scroll.move_by(key == KeyCode::Down, false),
             Action::HelpPage => self.help_scroll.move_by(key == KeyCode::PageDown, true),
-            // Esc closes the help; with no help it closes the message detail.
+            // Esc closes the help; with no help it closes the agent or the message detail.
             Action::Close if self.help => self.help = false,
+            Action::Close if self.profile => self.profile = false,
             Action::Close => self.close_detail(),
             Action::Detail if self.expanded => self.close_detail(),
             Action::Detail => self.open_detail(),
@@ -279,7 +291,9 @@ impl Model {
                     self.show_view(number as usize - '1' as usize);
                 }
             }
+            Action::Profile => self.profile = !self.profile && !self.agent().is_empty(),
             Action::Focus => {
+                self.profile = false;
                 self.cursor.focus = match self.cursor.focus {
                     Focus::View => Focus::Fleet,
                     Focus::Fleet => Focus::View,
@@ -295,7 +309,10 @@ impl Model {
                 self.kind = (self.kind + 1) % 4;
             }
             Action::SearchOpen => self.mode = Mode::Search,
-            Action::FilterOpen => self.mode = Mode::Filter,
+            Action::FilterOpen => {
+                self.profile = false;
+                self.mode = Mode::Filter;
+            }
             Action::Message | Action::Broadcast if !self.can_send => {
                 self.warn("Viewer access: sending is disabled.".into());
             }

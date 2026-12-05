@@ -206,15 +206,30 @@ fn each_kind_of_message_has_its_style() {
     assert_eq!(colour::state_style("idle"), strong);
 }
 
+/// The state word of a compact Fleet entry: it follows the role.
+fn state_cell<'a>(buffer: &'a Buffer, state: &str) -> &'a Cell {
+    let needle = format!("(worker) | {state}");
+    let width = usize::from(buffer.area.width);
+    for (row, cells) in buffer.content.chunks(width).enumerate() {
+        let symbols: Vec<&str> = cells.iter().map(Cell::symbol).collect();
+        for start in 0..width {
+            if symbols[start..].concat().starts_with(&needle) {
+                return &buffer.content[row * width + start + needle.len() - state.len()];
+            }
+        }
+    }
+    panic!("no state {state}\n{}", text(buffer));
+}
+
 #[test]
 fn the_fleet_colours_the_live_state_and_the_queue_line() {
     let mut model = fixture();
     let screen = render(&model, None);
-    assert_eq!(cell(&screen, "live | 1 streams").fg, Color::Green);
-    let idle = cell(&screen, "idle | 1 streams");
+    assert_eq!(state_cell(&screen, "live").fg, Color::Green);
+    let idle = state_cell(&screen, "idle");
     assert_eq!(idle.fg, Color::Reset);
     assert!(idle.modifier.contains(Modifier::BOLD));
-    let gone = cell(&screen, "gone | 0 streams");
+    let gone = state_cell(&screen, "gone");
     assert_eq!(gone.fg, Color::Reset);
     assert!(gone.modifier.contains(Modifier::DIM));
     model.key(KeyCode::Char('v')).unwrap();

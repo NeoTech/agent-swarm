@@ -44,12 +44,12 @@ fn churning() -> Value {
     ])
 }
 fn screen(model: &Model) -> (String, ratatui::buffer::Buffer) {
-    let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(159, 40)).unwrap();
     terminal.draw(|frame| view::draw(frame, model)).unwrap();
     let buffer = terminal.backend().buffer().clone();
     let text = buffer
         .content
-        .chunks(160)
+        .chunks(159)
         .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
         .collect::<Vec<_>>()
         .join("\n");
@@ -100,6 +100,9 @@ fn the_box_is_hidden_without_churn_and_with_an_older_broker() {
 #[test]
 fn a_churning_lease_has_a_red_badge_in_the_fleet_and_the_leases_view() {
     let mut model = model(churning());
+    // Issue #310: the lease lines of an agent are in its detail.
+    model.cursor.focus = super::super::cursor::Focus::Fleet;
+    model.profile = true;
     let (text, buffer) = screen(&model);
     let row = text
         .lines()
@@ -108,10 +111,11 @@ fn a_churning_lease_has_a_red_badge_in_the_fleet_and_the_leases_view() {
     let column = text.lines().nth(row).unwrap().find(" churn").unwrap();
     let cell = buffer
         .content
-        .get(row * 160 + text.lines().nth(row).unwrap()[..column].chars().count() + 1)
+        .get(row * 159 + text.lines().nth(row).unwrap()[..column].chars().count() + 1)
         .unwrap();
     assert_eq!(cell.fg, Color::Red);
     assert!(!text.contains("issue:7 | 1 min churn"), "{text}");
+    model.profile = false;
     model.panel = 1;
     let (text, _) = screen(&model);
     assert!(text.contains("issue:2646 | 1 min | Pilot churn"), "{text}");

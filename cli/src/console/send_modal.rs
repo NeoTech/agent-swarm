@@ -30,19 +30,32 @@ fn wrapped(text: &str, width: usize, style: Style) -> Vec<Line<'static>> {
 }
 
 /// The result or the question of the send, above the notice.
-fn info(model: &Model, width: usize) -> Vec<Line<'static>> {
+fn info(model: &Model) -> (String, Style) {
     let plain = Style::default();
     match (&model.mode, &model.refusal) {
-        (Mode::Sent(_), _) => wrapped(
-            &format!("Sent to {}. Message stored.", model.target),
-            width,
+        (Mode::Sent(_), _) => (
+            format!("Sent to {}. Message stored.", model.target),
             plain.add_modifier(Modifier::BOLD),
         ),
-        (Mode::Sending, _) => wrapped("Sending; the broker must confirm storage.", width, plain),
-        (Mode::Confirm, _) => wrapped("Send to the whole fleet?", width, plain),
-        (_, Some(reason)) => wrapped(reason, width, status_line::style(true)),
-        _ => Vec::new(),
+        (Mode::Sending, _) => ("Sending; the broker must confirm storage.".into(), plain),
+        (Mode::Confirm, _) => ("Send to the whole fleet?".into(), plain),
+        (_, Some(reason)) => (reason.clone(), status_line::style(true)),
+        _ => (String::new(), plain),
     }
+}
+
+/// The text in at most `most` rows, with a `…` mark at a cut.
+fn fitted(text: &str, width: usize, most: usize, style: Style) -> Vec<Line<'static>> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut keep = text.chars().count();
+    let mut rows = wrapped(text, width, style);
+    while rows.len() > most && keep > 1 {
+        keep -= 1;
+        rows = wrapped(&help::elide(text, keep), width, style);
+    }
+    rows
 }
 
 /// The matches of the To field, in a window of `rows` that has the recipient.
@@ -94,8 +107,16 @@ pub(super) fn draw(frame: &mut Frame, model: &Model, view: Rect) {
     let width = WIDTH.min(view.width);
     let inner = usize::from(width.saturating_sub(2));
     let room = usize::from(view.height.saturating_sub(2));
-    let info = info(model, inner);
-    let notice = wrapped(NOTICE, inner, Style::default().add_modifier(Modifier::DIM));
+    let (text, style) = info(model);
+    let mut notice = wrapped(NOTICE, inner, Style::default().add_modifier(Modifier::DIM));
+    // A long reason must leave the To line, one body row and the key line. On a low screen it
+    // takes the place of the notice.
+    let least = wrapped(&text, inner, style).len().min(2);
+    if !text.is_empty() && room < 4 + notice.len() + least {
+        notice.clear();
+    }
+    let most = room.saturating_sub(4 + notice.len()).max(1);
+    let info = fitted(&text, inner, most, style);
     let cursor = if model.mode == Mode::Compose { "_" } else { "" };
     let body = help::wrap(&safe(&format!("{}{cursor}", model.body)), inner);
     // The To line, the Message line and the key line are always there.

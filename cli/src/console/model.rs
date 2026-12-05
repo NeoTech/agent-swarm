@@ -54,6 +54,10 @@ pub(super) struct Model {
     pub help: bool,
     pub help_scroll: super::help::Scroll,
     pub expanded: bool,
+    /// The detail of the selected agent is open (#310).
+    pub profile: bool,
+    /// The layout of the last draw (#310).
+    pub size: std::cell::Cell<super::layout::Class>,
     pub health: Value,
     pub can_send: bool,
     /// The search text of the To field.
@@ -95,6 +99,8 @@ impl Model {
             help: false,
             help_scroll: super::help::Scroll::default(),
             expanded: false,
+            profile: false,
+            size: Default::default(),
             health: Value::Null,
             can_send: true,
             query: String::new(),

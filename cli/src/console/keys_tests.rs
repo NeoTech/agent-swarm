@@ -30,7 +30,7 @@ fn screen(model: &Model, width: u16, height: u16) -> Vec<String> {
         .collect()
 }
 
-/// The key list: the bottom border of the status box.
+/// The key list: the last row of the screen.
 fn footer(model: &Model, width: u16) -> String {
     screen(model, width, 30).pop().unwrap()
 }
@@ -59,7 +59,7 @@ fn a_wide_footer_has_each_view_key_and_question_mark_is_last() {
     }
     for width in [60, 80, 100, 250] {
         let line = footer(&fixture(), width);
-        let end = line.trim_end_matches(['─', '┘']);
+        let end = line.trim_end();
         assert!(end.ends_with("? help"), "{width}: {line}");
     }
 }

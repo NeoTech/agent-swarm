@@ -1,7 +1,7 @@
 //! The view pane of the console and the cursor mark of both panes (NeoTech/agent-swarm#309); Ratatui List widget public API and docs/console.md.
 use super::{
     cursor::Focus,
-    extras, feed, find, help,
+    detail, extras, feed, find, help,
     model::{Model, ROLES},
     view::{field, safe},
 };
@@ -10,7 +10,7 @@ use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
     text::Line,
-    widgets::{Block, BorderType, List, ListItem, ListState, Paragraph, Wrap},
+    widgets::{Block, BorderType, List, ListItem, ListState},
     Frame,
 };
 
@@ -249,26 +249,9 @@ fn messages(frame: &mut Frame, model: &Model, area: Rect, height: usize) {
         n => format!(" | {n} new | End"),
     };
     if model.expanded {
-        let text = visible
-            .get(at)
-            .and_then(|value| serde_json::to_string_pretty(value).ok())
-            .unwrap_or_else(|| "No message selected.".into());
-        let lines: Vec<Line> = text
-            .lines()
-            .map(|line| {
-                Line::styled(
-                    safe(line),
-                    Style::default().fg(if line.contains(':') {
-                        Color::Cyan
-                    } else {
-                        Color::Yellow
-                    }),
-                )
-            })
-            .collect();
         let title = format!("Message JSON{new} | Esc closes");
-        let panel = Paragraph::new(lines).block(block(model, Focus::View, title));
-        frame.render_widget(panel.wrap(Wrap { trim: false }), area);
+        let block = block(model, Focus::View, title);
+        detail::paragraph(frame, area, detail::json(model), block);
         return;
     }
     let title = format!(

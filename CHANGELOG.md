@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `coor console` has a layout for each terminal width. Under 100 columns it
+  shows one pane at a time with a tab line; from 160 columns it adds a detail
+  column that follows the selection. Fleet entries are compact, and Enter shows
+  all of an agent. The header and the footer take one line each. Under 60x16 it
+  shows `Terminal too small: need 60x16` (#310).
 - `coor console` has a quick fleet filter: with the Fleet focus, `/` narrows
   the list with each typed character. Each word must match the agent ID, alias,
   role, owner, status, or what the agent holds (lease, issue, pull request).
