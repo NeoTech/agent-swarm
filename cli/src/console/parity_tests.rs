@@ -132,22 +132,22 @@ fn message_rows_are_compact_and_enter_shows_pretty_json() {
 }
 
 #[test]
-fn search_aliases_and_roles_filter_the_fleet_and_clear_resets_filters() {
+fn aliases_leases_and_roles_filter_the_fleet_and_clear_resets_filters() {
     let mut model = fixture();
-    model.search = "pilot".into();
+    model.fleet_filter = "pilot".into();
     assert_eq!(model.agents().len(), 1);
     assert_eq!(model.agent(), "one");
     assert!(!model.visible().is_empty());
-    model.search = "issue:5075".into();
+    model.fleet_filter = "issue:5075".into();
     assert_eq!(model.agents().len(), 1);
     assert_eq!(model.agent(), "one");
-    model.search.clear();
+    model.fleet_filter.clear();
     model.role = ROLES.iter().position(|role| *role == "reader").unwrap();
     assert_eq!(model.agents().len(), 1);
     assert_eq!(model.agent(), "service");
     model.key(KeyCode::Char('c')).unwrap();
     assert_eq!(model.role, 0);
-    assert!(model.search.is_empty());
+    assert!(model.search.is_empty() && model.fleet_filter.is_empty());
     assert!(!model.filter_agent);
     assert_eq!(model.agents().len(), 2);
 }
@@ -156,7 +156,8 @@ fn search_aliases_and_roles_filter_the_fleet_and_clear_resets_filters() {
 fn filters_round_trip_in_an_isolated_home_without_drafts_or_messages() {
     let home = home();
     let mut model = fixture();
-    model.search = "Pilot".into();
+    model.search = "hello".into();
+    model.fleet_filter = "Pilot".into();
     model.role = 1;
     model.kind = 2;
     model.show_services = true;
@@ -169,6 +170,7 @@ fn filters_round_trip_in_an_isolated_home_without_drafts_or_messages() {
     let mut restored = fixture();
     restored.restore_filters(&home).unwrap();
     assert_eq!(restored.search, model.search);
+    assert_eq!(restored.fleet_filter, model.fleet_filter);
     assert_eq!(restored.role, model.role);
     assert_eq!(restored.kind, model.kind);
     assert_eq!(restored.show_services, model.show_services);
@@ -259,11 +261,12 @@ fn parity_parts_have_screen_snapshots_at_both_widths_and_palettes() {
         model.help = false;
         model.expanded = false;
         model.search.clear();
+        model.fleet_filter.clear();
         model.mode = Mode::Browse;
         model.health = json!({"version":"0.0.0","commit":"abcdef0"});
         match part {
             "messages" => model.expanded = true,
-            "filters" => model.search = "Pilot".into(),
+            "filters" => model.fleet_filter = "Pilot".into(),
             "send" => {
                 model.target = "one".into();
                 model.body = "Maintenance at 18:00.".into();

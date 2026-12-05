@@ -88,7 +88,7 @@ and Enter act in the focused pane (#309). Each pane marks its cursor line with
 | `Home/End`  | Go to the oldest or the newest line; End follows new messages       |
 | `1-5`       | 1 Messages, 2 Leases and queue, 3 Traffic, 4 Connections, 5 Audit   |
 | `v`         | Next view, in the order of `1` to `5`                               |
-| `/`         | Search the screen; the old text stays for an edit                   |
+| `/`         | With the view focus: search the view; the old text stays            |
 | `c`         | Clear the search and all filters                                    |
 | `Enter`     | In the search: keep the text and close                              |
 | `Esc`       | In the search: clear the text and close                             |
@@ -101,6 +101,9 @@ time order: Home goes to the top and End to the bottom.
 
 | Key       | Action                                 |
 |-----------|----------------------------------------|
+| `/`       | With the Fleet focus: filter the fleet |
+| `Enter`   | In the filter: keep it and close       |
+| `Esc`     | In the filter: clear it and close      |
 | `Space`   | Show only the selected agent           |
 | `r`       | Next role filter                       |
 | `d`       | Next Doing filter                      |
@@ -120,7 +123,8 @@ the focus.
 
 ### Audit
 
-These keys act in the Audit view. Space and `/` also filter the audit lines.
+These keys act in the Audit view. Space, and `/` with the view focus, also
+filter the audit lines.
 
 | Key | Action                     |
 |-----|----------------------------|
@@ -169,6 +173,45 @@ closed.
 - The last line of the box and the footer come from the same key table, so they
   show only the keys that act now.
 
+### Search and fleet filter (#301)
+
+`/` acts on the focused pane. `Tab` moves the focus. The two texts use the
+same rules:
+
+- Case is ignored.
+- A word can be any part of a text.
+- Each word must match. The words can be in any order and in different
+  fields.
+- Only values match. A field name of the broker answer (for example
+  `streams`) does not match.
+
+With the Fleet focus, `/` opens the fleet filter. The list becomes shorter
+with each typed character. The filter reads, for each agent:
+
+- the agent ID and the alias;
+- the role and the owner;
+- the live state, the status words (for example `usage limit`), the status
+  text, the last result and the preflight result;
+- each live lease key, the `pr:N` form and the title of a lease on a pull
+  request, and the issue and PR numbers of the Doing line. This includes a
+  review or merge slot of the queue. Type `#12` for number 12.
+
+An expired lease does not match. The console marks the matched text in
+reverse video, also without colour. The owner shows as an `owner` line when a
+word matches it. The fleet title shows the matches, the count before the
+filter and the text, for example `Fleet (1 of 52) /need`. The other fleet
+filters (role, Doing, services, gone, retired) apply first.
+
+Enter keeps the filter. Then the keys act on the shorter list; `m` writes to
+the selected match. `/` opens it again with the old text. Esc in the filter
+clears it. The selection stays on the same agent while you type, when you
+clear the filter and when a snapshot updates the list. If the filter hides
+the selected agent, the selection goes to the first match. The filter does
+not change the messages, the other views or the To field of the send box.
+
+With the view focus, `/` searches the view: messages, leases and queue,
+traffic, connections or audit lines. It does not change the fleet.
+
 ### Behaviour
 
 - The fleet shows the role, last seen
@@ -186,11 +229,12 @@ closed.
   also shows `waits for #N` while a dependency is queued, `clean review`
   when its exact head has a clean review result, or `no clean review
   (<warning>)` with the `review_warning` of `docs/protocol.md`, section 20.
-- The search covers the screen, including aliases and lease keys. `/` opens
-  it with the old text. Enter keeps the search and Esc clears it. `c` clears
-  the search and the agent, role, message kind and Doing filters.
-  The console saves filters and the services choice in `console.toml` in
-  the configured coor home on exit. It saves no messages or drafts there.
+- The view search and the fleet filter are apart (see
+  [Search and fleet filter](#search-and-fleet-filter-301)). `c` clears both,
+  and the agent, role, message kind and Doing filters. The console saves the
+  two texts, the filters and the services choice in `console.toml` in the
+  configured coor home on exit. It saves no messages or drafts there. It does
+  not save a text that holds a token.
 - Each message uses one line: sequence, local time, sender, recipient and
   text. Lease events show the action and key. Press Enter to open pretty
   JSON for the message under the cursor. Escape closes it.

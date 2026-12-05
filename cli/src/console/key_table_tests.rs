@@ -12,7 +12,7 @@ use ratatui::{backend::TestBackend, Terminal};
 use serde_json::json;
 
 /// Each state with its own set of live keys.
-const STATES: [&str; 16] = [
+const STATES: [&str; 17] = [
     "messages",
     // The focus is on the Fleet pane.
     "fleet",
@@ -21,6 +21,7 @@ const STATES: [&str; 16] = [
     "detail",
     "help",
     "search",
+    "filter",
     "to",
     "body",
     "confirm",
@@ -90,6 +91,8 @@ fn state(name: &str) -> Model {
         "detail" => model.expanded = true,
         "help" => model.help = true,
         "search" => model.mode = Mode::Search,
+        // The text matches each agent, so the selection stays.
+        "filter" => (model.fleet_filter, model.mode) = ("o".into(), Mode::Filter),
         "to" => model.mode = Mode::Target,
         "body" => model.mode = Mode::Compose,
         "confirm" => model.mode = Mode::Confirm,
@@ -155,6 +158,7 @@ fn fingerprint(model: &Model) -> String {
             ),
             (
                 &model.search,
+                &model.fleet_filter,
                 &model.target,
                 &model.body,
                 &model.agent_filter
@@ -177,8 +181,10 @@ fn a_handler_acts_only_on_a_key_of_the_table() {
                 continue;
             }
             // A character is text in a field, and each other key cancels a broadcast.
-            let text = matches!(name, "search" | "to" | "body" | "retry-to" | "retry-body")
-                && matches!(code, KeyCode::Char(_));
+            let text = matches!(
+                name,
+                "search" | "filter" | "to" | "body" | "retry-to" | "retry-body"
+            ) && matches!(code, KeyCode::Char(_));
             if text || name == "confirm" {
                 continue;
             }

@@ -2,7 +2,7 @@
 use super::{
     colour,
     cursor::Focus,
-    extras, live,
+    extras, find, live,
     model::{Mode, Model, ROLES},
     pane, status,
 };
@@ -36,6 +36,13 @@ fn held<'a>(model: &'a Model, id: &str) -> Vec<&'a Value> {
                     .is_some_and(|expiry| expiry > now)
         })
         .collect()
+}
+/// The live state and the counts of one fleet entry; the fleet filter marks the state only.
+fn state_line(state: &'static str, counts: String, words: &[String]) -> Line<'static> {
+    let state = Line::from(Span::styled(state, colour::state_style(state)));
+    let mut line = find::highlight(state, words, 0);
+    line.spans.push(Span::raw(counts));
+    line
 }
 pub(super) fn draw(frame: &mut Frame, model: &Model) {
     panels(frame, model);
@@ -101,6 +108,8 @@ fn panels(frame: &mut Frame, model: &Model) {
         .constraints([Constraint::Percentage(45), Constraint::Percentage(55)])
         .split(rows[1]);
     let now = model.data["broker_time"].as_i64().unwrap_or(0);
+    let words = find::words(&model.fleet_filter);
+    let marked = |line: Line<'static>| find::highlight(line, &words, 0);
     let agents: Vec<Vec<Line>> = model
         .agents()
         .iter()
@@ -121,11 +130,14 @@ fn panels(frame: &mut Frame, model: &Model) {
                 _ => String::new(),
             };
             let mut lines = vec![
-                Line::from(safe(&format!("{name} ({})", field(agent, "role")))),
+                marked(Line::from(safe(&format!(
+                    "{name} ({})",
+                    field(agent, "role")
+                )))),
                 Line::from(extras::seen(agent["last_seen"].as_str().unwrap_or(""), now)),
-                Line::from(vec![
-                    Span::styled(state, colour::state_style(state)),
-                    Span::raw(format!(
+                state_line(
+                    state,
+                    format!(
                         "{bar}{} streams | {}{} unread{shared}",
                         agent["streams"],
                         agent["unread"],
@@ -134,27 +146,33 @@ fn panels(frame: &mut Frame, model: &Model) {
                         } else {
                             ""
                         }
-                    )),
-                ]),
-                super::doing::line(&model.doing_items(id)),
+                    ),
+                    &words,
+                ),
+                // The first span is the word `Doing:`.
+                find::highlight(super::doing::line(&model.doing_items(id)), &words, 1),
             ];
             // Issue #265: the last preflight result is under Last seen, as in the web Fleet.
             if let Some(line) = super::preflight_view::line(agent, now) {
-                lines.insert(2, line);
+                lines.insert(2, marked(line));
             }
             // Issue #275: an outdated client gets the update mark of the web Fleet.
             if let Some(line) = super::version_view::line(agent, &model.data["broker"]) {
                 lines.insert(1, line);
             }
-            lines.extend(status::lines(agent, now));
+            lines.extend(status::lines(agent, now).into_iter().map(marked));
             // Issue #293: a PR lease shows as pr:N and follows the issue lease it references.
             for (lease, grouped) in model.grouped(&held(model, id)) {
                 let mark = if grouped { "↳ " } else { "" };
-                lines.push(model.lease_line(
+                lines.push(marked(model.lease_line(
                     format!("{mark}{}", model.lease_text(lease, now)),
                     lease,
                     extras::lease_color(lease, now),
-                ));
+                )));
+            }
+            if let Some(line) = model.owner_line(agent, &words) {
+                // The first span is the word `owner`.
+                lines.insert(1, find::highlight(line, &words, 1));
             }
             lines
         })
@@ -170,7 +188,18 @@ fn panels(frame: &mut Frame, model: &Model) {
     };
     // Issue #264: the Churning box is above the fleet when a lease churns.
     let fleet_area = super::churn::draw_box(frame, model, columns[0]);
-    let title = format!("Fleet ({count}){gone} | s services | R retired");
+    // Issue #301: the count and the filter text are first, so a narrow column keeps them.
+    let shown = if model.mode == Mode::Filter || !model.fleet_filter.is_empty() {
+        let cursor = if model.mode == Mode::Filter { "_" } else { "" };
+        format!(
+            "{count} of {}) /{}{cursor}",
+            model.unfiltered_agents().len(),
+            safe(&model.fleet_filter)
+        )
+    } else {
+        format!("{count})")
+    };
+    let title = format!("Fleet ({shown}{gone} | s services | R retired");
     let block = pane::block(model, Focus::Fleet, title);
     let items = agents.into_iter().map(ListItem::new).collect();
     frame.render_stateful_widget(pane::list(items, block), fleet_area, &mut selection);

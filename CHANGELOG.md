@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `coor console` has a quick fleet filter: with the Fleet focus, `/` narrows
+  the list with each typed character. Each word must match the agent ID, alias,
+  role, owner, status, or what the agent holds (lease, issue, pull request).
+  The match is marked, the title shows `N of M`, and the selection stays on the
+  same agent. With the view focus, `/` searches the view only and no longer
+  narrows the fleet. In both, several words must all match and field names of
+  the broker answer do not match (#301).
 - `coor console` sends from a box in the middle of the screen, not from a fixed
   send form. `m` opens it with the selected agent as the recipient and the
   cursor in the text; type and press Enter. The To field searches as you type.

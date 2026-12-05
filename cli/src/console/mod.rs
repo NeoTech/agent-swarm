@@ -17,6 +17,9 @@ mod doing;
 mod ended;
 mod extras;
 mod feed;
+mod find;
+#[cfg(test)]
+mod fleet_filter_tests;
 mod github;
 mod help;
 mod input;
