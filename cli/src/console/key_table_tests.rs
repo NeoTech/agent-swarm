@@ -12,7 +12,7 @@ use ratatui::{backend::TestBackend, Terminal};
 use serde_json::json;
 
 /// Each state with its own set of live keys.
-const STATES: [&str; 17] = [
+const STATES: [&str; 19] = [
     "messages",
     // The focus is on the Fleet pane.
     "fleet",
@@ -32,11 +32,15 @@ const STATES: [&str; 17] = [
     "retry",
     "retry-to",
     "retry-body",
+    // The text to copy by hand is on the screen.
+    "copy",
+    // A person message waits for the bell.
+    "unread",
 ];
 
 /// A key of the footer that has nothing to do in this state: no detail or help to close,
 /// or the view that is already open.
-const END_STOPS: [(&str, KeyCode); 11] = [
+const END_STOPS: [(&str, KeyCode); 13] = [
     ("leases", KeyCode::Char('2')),
     ("audit", KeyCode::Char('5')),
     ("messages", KeyCode::Char('1')),
@@ -48,6 +52,8 @@ const END_STOPS: [(&str, KeyCode); 11] = [
     ("leases", KeyCode::Esc),
     ("audit", KeyCode::Esc),
     ("retry", KeyCode::Esc),
+    ("unread", KeyCode::Char('2')),
+    ("unread", KeyCode::Esc),
 ];
 
 fn state(name: &str) -> Model {
@@ -105,6 +111,12 @@ fn state(name: &str) -> Model {
         "retry" => model.nonce = Some("nonce".into()),
         "retry-to" => (model.nonce, model.mode) = (Some("nonce".into()), Mode::Target),
         "retry-body" => (model.nonce, model.mode) = (Some("nonce".into()), Mode::Compose),
+        // Longer than the screen, so that it scrolls.
+        "copy" => model.copy_text = Some((0..80).map(|n| format!("{n}\n")).collect()),
+        "unread" => {
+            model.panel = 1;
+            model.messages[0]["notify"] = json!(true);
+        }
         _ => {}
     }
     model
@@ -211,15 +223,14 @@ fn each_key_of_the_footer_does_something() {
             .filter(|key| parts.contains(&format!("{} {}", key.name, key.label).as_str()))
         {
             for code in key.codes {
-                // Help opens at the top, so Up and PgUp stop there.
-                let top = name == "help" && matches!(code, KeyCode::Up | KeyCode::PageUp)
-                    // A short detail has nothing to scroll (#312).
-                    || name == "detail" && matches!(code, KeyCode::PageUp | KeyCode::PageDown);
+                // Help and the copy text open at the top, so Up and PgUp stop there.
+                let top = matches!(name, "help" | "copy")
+                    && matches!(code, KeyCode::Up | KeyCode::PageUp);
                 if top || END_STOPS.contains(&(name, *code)) {
                     continue;
                 }
                 let mut model = state(name);
-                // The draw sets the limits of the help scroll.
+                // The draw sets the limits of the scrolls.
                 let before = fingerprint(&model);
                 let flow = press(&mut model, *code);
                 assert!(

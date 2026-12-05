@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `coor console` has the bell, threads, Outdated filter and fleet sort of the
+  web console. The header shows `bell N` for unread person messages, and `n`
+  goes to the oldest one. Answers (`reply_to`) show under their message, and
+  `t` shows one thread. `o` shows only agents with an old client, and `S`
+  changes the fleet order. Page Up and Page Down move the cursor when an open
+  detail is short, a wide screen has one thick border, and a link that moves
+  leaves no old link behind (#314).
 - `coor monitor` recovers by itself when its cursor is more than 1000
   messages behind. It writes one line with the range, reads the backlog with
   replay pages of 500, and subscribes again. Before, it stopped with HTTP 413

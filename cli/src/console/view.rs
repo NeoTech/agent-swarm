@@ -48,14 +48,15 @@ fn panels(frame: &mut Frame, model: &Model) {
             Constraint::Length(u16::try_from(footer.len()).unwrap_or(1)),
         ])
         .split(frame.area());
-    frame.render_widget(
-        Paragraph::new(layout::header(model, rows[0].width)),
-        rows[0],
-    );
     if class == Class::Narrow {
         frame.render_widget(Paragraph::new(layout::tabs(model)), rows[1]);
     }
     panes(frame, model, class, rows[2]);
+    // After the panes: the bell counts what this draw does not show.
+    frame.render_widget(
+        Paragraph::new(layout::header(model, rows[0].width)),
+        rows[0],
+    );
     frame.render_widget(Paragraph::new(footer), rows[3]);
     // Issue #311: the help is over the panes only, so the footer stays visible.
     if model.help {

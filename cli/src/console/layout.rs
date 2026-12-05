@@ -68,6 +68,11 @@ pub(super) fn header(model: &Model, width: u16) -> Line<'static> {
     let version = format!("broker {}", field(broker, "version"));
     let at = parts.len();
     parts.push(format!("{version} {}", field(broker, "commit")));
+    // Issue #314: unread person messages. It is not a filter, so a cut does not count it.
+    let unread = model.unread_persons().len();
+    if unread > 0 {
+        parts.push(format!("bell {unread}"));
+    }
     if crate::install::version::is_newer(broker["version"].as_str().unwrap_or(""), crate::VERSION)
         == Some(true)
     {
@@ -93,6 +98,12 @@ pub(super) fn header(model: &Model, width: u16) -> Line<'static> {
     }
     if model.kind != 0 {
         parts.push(format!("kind {}", KINDS[model.kind]));
+    }
+    if model.outdated {
+        parts.push("outdated".into());
+    }
+    if let Some(thread) = model.thread {
+        parts.push(format!("thread {thread}"));
     }
     if !searching {
         parts.extend(search);

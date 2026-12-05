@@ -115,15 +115,17 @@ The agent detail is in [Agent and message detail](#agent-and-message-detail-312)
 - Normal: Enter shows a detail in place of the view pane.
 - Wide: the detail column follows the focused pane: the selected agent, the
   message under the cursor, or the whole line under the cursor of the other
-  views. Enter opens the detail in this column, and the view pane stays.
+  views. Enter opens the detail in this column, and the view pane stays. The
+  column never has the thick border: only the focused pane has it.
 
 ### Agent and message detail (#312)
 
 Enter with the Fleet focus opens the agent detail. Enter in the Messages view
 opens the message detail. Esc or Enter closes it, and the cursor stays on the
 same item. `Tab` or a view key also closes an agent detail. Page Up and Page
-Down scroll an open detail that is longer than its pane. Up and Down still move
-the cursor, and the detail follows.
+Down scroll an open detail that is longer than its pane. In a shorter detail
+they move the cursor by one page. Up and Down still move the cursor, and the
+detail follows.
 
 The agent detail has:
 
@@ -156,7 +158,8 @@ a message starts an action.
   `TERM=linux`, GNU screen, Apple Terminal and an older Windows console. A
   copied body keeps its line breaks and has no line break at the end.
 - A terminal that supports OSC 8 shows each URL of a detail as a hyperlink.
-  The console does not start a browser.
+  When a URL moves or goes away, the console writes its old cells again, so
+  that they keep no link. The console does not start a browser.
 
 ### Global
 
@@ -168,18 +171,20 @@ a message starts an action.
 | `Esc`       | Close the help or the detail                                        |
 | `Tab`       | Move the focus to Fleet or the view pane; `Shift-Tab` too           |
 | `Up/Down`   | Move the cursor of the focused pane; `k` and `j` too                |
-| `PgUp/PgDn` | Move the cursor by one page; scroll an open detail                  |
+| `PgUp/PgDn` | Move the cursor by one page; scroll a long open detail              |
 | `Home/End`  | Go to the oldest or the newest line; End follows new messages       |
 | `1-5`       | 1 Messages, 2 Leases and queue, 3 Traffic, 4 Connections, 5 Audit   |
 | `v`         | Next view, in the order of `1` to `5`                               |
+| `n`         | Go to the oldest unread person message ([Bell](#bell-314))          |
 | `/`         | With the view focus: search the view; the old text stays            |
 | `c`         | Clear the search and all filters                                    |
 | `Enter`     | In the search: keep the text and close                              |
 | `Esc`       | In the search: clear the text and close                             |
 
-Home and End go by age. Connections and Audit show the newest line first, so
-there Home goes to the bottom and End to the top. Leases and Traffic have no
-time order: Home goes to the top and End to the bottom.
+Home and End go by age. In Messages, Home goes to the first line and End to
+the newest message ([Threads](#threads-314)). Connections and Audit show the
+newest line first, so there Home goes to the bottom and End to the top. Leases
+and Traffic have no time order: Home goes to the top and End to the bottom.
 
 ### Fleet
 
@@ -195,11 +200,13 @@ time order: Home goes to the top and End to the bottom.
 | `s`       | Show or hide reader and admin services |
 | `g`       | Show or hide gone agents               |
 | `R`       | Show or hide retired agents            |
+| `o`       | Show only agents with an old client    |
+| `S`       | Next fleet order                       |
 
 ### Messages
 
-These keys act in the Messages view. `Enter`, `a`, `y` and `x` act on the
-message under the cursor, only while the view pane has the focus.
+These keys act in the Messages view. `Enter`, `a`, `y`, `x` and `t` act on
+the message under the cursor, only while the view pane has the focus.
 
 | Key     | Action                                              |
 |---------|-----------------------------------------------------|
@@ -207,6 +214,7 @@ message under the cursor, only while the view pane has the focus.
 | `a`     | Write to the sender of the message                  |
 | `y`     | Copy the URL, or the body; again shows the text     |
 | `x`     | Change the detail between text and raw JSON         |
+| `t`     | Show the thread of the message, or all again        |
 | `f`     | Next message kind filter                            |
 
 ### Audit
@@ -301,6 +309,52 @@ not change the messages, the other views or the To field of the send box.
 With the view focus, `/` searches the view: messages, leases and queue,
 traffic, connections or audit lines. It does not change the fleet.
 
+### Bell (#314)
+
+The header shows `bell N` while N person messages are unread. The rule is the
+rule of the [web console](#web-console-view) bell: a message of kind `msg`
+from a console (or with `notify: true`), to `all` or to this console identity,
+and not from this identity. `human: true` alone does not count.
+
+A person message is read when the Messages list shows its line, or when its
+detail is open. A box over the list (help, the send box or the copy text) hides
+it, so it stays unread. While the console still loads older pages of the feed,
+no message is read. The console sends no acknowledgement to the broker. The
+explicit `Seen` receipt stays in the web console only.
+
+`n` moves the cursor to the oldest unread person message. If a filter hides
+it, `n` first clears the search, the thread, the kind, the agent and the role
+filters, and the footer says so. The console saves the read marks in
+`console.toml`, for each channel and console identity (at most 2000). If the
+console does not know its identity, it counts only messages to `all` and saves
+no mark.
+
+### Threads (#314)
+
+A message with `reply_to` shows under the first message of its thread, with a
+`↳` mark, when that message is loaded and shown. The rule is the rule of the
+[web console](#web-console-commands): the thread follows `reply_to` to the
+oldest loaded message, and its answers are in sequence order. The thread with
+the newest message is last, so the newest message is the last line. While the
+cursor is above the newest line, each thread keeps its place, so a new answer
+does not move the other lines. `schema/console-view-cases.json` holds the
+shared cases of the bell and the threads; the tests of both consoles use them.
+
+The view search shows a whole thread when one of its messages matches. The
+kind, agent and role filters apply to each message. `t` shows only the thread
+of the message under the cursor. `t` again or `c` shows all messages.
+
+### Outdated filter and fleet order (#314)
+
+`o` shows only the agents that have the `update` mark (see
+[Agent versions](#agent-versions)). The header says `outdated`. `c` clears it.
+
+`S` changes the fleet order: the broker order, `name` (alias or agent ID),
+`last seen` (the newest first) and `Doing` (`review`, `fixup`, `issue`,
+`merge`, `idle`, then the number). The fleet title shows the order, for example
+`by name`. The selection stays on the same agent. `c` does not change the
+order. The console saves the Outdated choice and the order in `console.toml`.
+
 ### Behaviour
 
 - A fleet entry is compact (see [Layout](#layout-310)). The agent detail shows
@@ -322,10 +376,11 @@ traffic, connections or audit lines. It does not change the fleet.
   (<warning>)` with the `review_warning` of `docs/protocol.md`, section 20.
 - The view search and the fleet filter are apart (see
   [Search and fleet filter](#search-and-fleet-filter-301)). `c` clears both,
-  and the agent, role, message kind and Doing filters. The console saves the
-  two texts, the filters and the services choice in `console.toml` in the
-  configured coor home on exit. It saves no messages or drafts there. It does
-  not save a text that holds a token.
+  and the agent, role, message kind, thread, Doing and Outdated filters. The
+  console saves the two texts, the filters, the services choice, the fleet
+  order and the read marks of the bell in `console.toml` in the configured coor
+  home on exit. It does not save the thread filter. It saves no messages or
+  drafts there. It does not save a text that holds a token.
 - Each message uses one line: sequence, local time, sender, recipient and
   text. Lease events show the action and key. Press Enter to open the detail
   of the message under the cursor. Escape closes it.
@@ -1015,7 +1070,8 @@ hour and keeps the last good answer when GitHub does not answer. Set
 `COOR_RELEASE_REPO` to `<owner>/<repo>` to ask a fork, or to `off` to
 stop the lookup. Until the first answer arrives, the target is the
 deployed bundle version. A dev bundle version gives no update marks.
-Select Outdated to show only agents that need an update. Run
+Select Outdated (web) or press `o` (`coor console`) to show only agents that
+need an update. Run
 `coor self-update` on the machine that runs an outdated client. It
 installs the broker version. `coor who` shows the same mark in its
 `VERSION` column. The `coor console` fleet entry shows `update` in yellow
