@@ -118,7 +118,10 @@ cannot write its `-o` result file through a linked folder).
 
 `agent.env` has one `KEY=value` line for each setting. A POSIX shell (`.`)
 and a systemd `EnvironmentFile` can both read it. A value with a space is in
-single quotes.
+single quotes. coor reads each value as it is and does not expand `$`. Thus a
+value with `$` or `` ` `` must be in single quotes. Outside single quotes,
+coor refuses the line, because sh expands it (`TOOL_CONFIG_DIR="$HOME/.x"`).
+Write the full path.
 
 | Key | Value | Set by |
 | --- | --- | --- |

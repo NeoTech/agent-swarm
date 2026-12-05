@@ -77,6 +77,13 @@ impl AgentEnv {
             if !is_key(key) {
                 return Err(bad());
             }
+            if expands(value) {
+                return Err(format!(
+                    "line {}: sh expands $ and ` in {key}, but coor reads the value as it is; \
+                     put the value in single quotes or write the path in full",
+                    index + 1
+                ));
+            }
             let value = unquote(value).ok_or_else(bad)?;
             if env.values.insert(key.to_string(), value).is_some() {
                 return Err(format!("line {}: {key} is given twice", index + 1));
@@ -169,6 +176,15 @@ fn quote(value: &str) -> Option<String> {
     })
 }
 
+/// True when `. agent.env` in sh would expand the value: a `$` or a `` ` ``
+/// that is not in single quotes. coor and a systemd EnvironmentFile do not
+/// expand it the same way, so such a value is refused and the file has one
+/// meaning for each reader. `render` writes `$` only in single quotes.
+fn expands(value: &str) -> bool {
+    let single = value.len() >= 2 && value.starts_with('\'') && value.ends_with('\'');
+    !single && value.contains(['$', '`'])
+}
+
 fn unquote(value: &str) -> Option<String> {
     let inner = match value.as_bytes() {
         [b'\'', .., b'\''] | [b'"', .., b'"'] if value.len() >= 2 => &value[1..value.len() - 1],
@@ -213,6 +229,26 @@ mod tests {
         let mut env = AgentEnv::default();
         env.set(TOOL, "a\nB=1");
         assert!(env.render().is_err());
+    }
+
+    #[test]
+    fn a_value_that_sh_expands_is_refused_and_a_single_quoted_one_is_literal() {
+        for bad in [
+            "TOOL_CONFIG_DIR=\"$HOME/.x\"",
+            "TOOL_CONFIG_DIR=$HOME/.x",
+            "HOST_LABEL=\"`hostname`\"",
+            "HOST_LABEL=a`b",
+        ] {
+            let err = AgentEnv::parse(bad).unwrap_err();
+            assert!(err.contains("sh expands"), "{bad}: {err}");
+        }
+        let env = AgentEnv::parse("TOOL_CONFIG_DIR='$HOME/.x'").unwrap();
+        assert_eq!(env.get(TOOL_CONFIG_DIR), Some("$HOME/.x"));
+        // A value with `$` is written in single quotes, so sh reads it
+        // literally too, and it reads back the same.
+        let text = env.render().unwrap();
+        assert!(text.contains("TOOL_CONFIG_DIR='$HOME/.x'\n"), "{text}");
+        assert_eq!(AgentEnv::parse(&text).unwrap(), env);
     }
 
     #[test]
