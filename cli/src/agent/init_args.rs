@@ -1,0 +1,206 @@
+//! The options of `coor agent init` (NeoTech/agent-swarm#329); the word walker of args.rs.
+
+use crate::args::{no_value, unknown, Word, Words};
+use crate::channel::Channel;
+use crate::error::CoorError;
+use crate::preflight_tool::Tool;
+
+pub const INIT_USAGE: &str = "\
+Usage: coor agent init <name> [--tool claude|codex|grok|agy] [--repo <owner/repo>]
+                       [--fork <owner/repo>] [--token-stdin] [--check]
+                       [--agents-dir <dir>] [--git-base <url>]
+                       [--worker-url <url>] [--channel <owner/repo>]
+
+Make the folder of a headless agent: ~/agents/<name>/ with coor/ (its
+COOR_HOME, mode 700), inbox.d/, runs/, agent.env and a clone of the
+repository. Then run coor preflight --tool <tool> and print its result.
+
+  --tool <tool>       The program that runs the sessions. Needed for a new
+                      agent; a later run takes it from agent.env.
+  --repo <owner/repo> The repository to clone. Default: agent.env, then the
+                      channel.
+  --fork <owner/repo> Clone the fork as origin; the repository is upstream.
+  --token-stdin       Read the agent token from stdin: one line, up to the end
+                      of the input (Ctrl-D on a terminal). Without it, init
+                      uses the stored token or runs the GitHub sign-in of
+                      coor login. The token is never printed.
+  --check             Compare the folder with the expected state. Write
+                      nothing. Exit 1 when something differs. A clone with a
+                      different origin is an error (exit 2) in both modes.
+  --agents-dir <dir>  The folder of the agent folders (default: ~/agents).
+  --git-base <url>    The clone address is <url>/<owner>/<repo>.git
+                      (default: https://github.com).
+  --worker-url, --channel
+                      The broker of a new agent. Default: the settings of
+                      your own coor folder (coor join).
+
+A second run changes nothing. Each written path is a real path (no symbolic
+link). coor agent is not supported on Windows.
+";
+
+/// The parsed options of `coor agent init`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct InitArgs {
+    pub help: bool,
+    pub name: String,
+    pub tool: Option<Tool>,
+    pub repo: Option<Channel>,
+    pub fork: Option<Channel>,
+    pub token_stdin: bool,
+    pub check: bool,
+    pub agents_dir: Option<String>,
+    pub git_base: Option<String>,
+    pub worker_url: Option<String>,
+    pub channel: Option<Channel>,
+}
+
+fn repo(name: &str, value: &str) -> Result<Channel, CoorError> {
+    Channel::option(name, value)
+}
+
+pub fn parse_init(words: &[String]) -> Result<InitArgs, CoorError> {
+    let mut args = InitArgs::default();
+    let mut words = Words::new(words);
+    let mut seen = Vec::new();
+    while let Some(word) = words.next() {
+        let (name, inline) = match word {
+            Word::Plain(value) if args.name.is_empty() => {
+                args.name = value;
+                continue;
+            }
+            Word::Plain(_) => {
+                return Err(CoorError::Usage(
+                    "coor agent init takes one agent name".into(),
+                ))
+            }
+            Word::Option(name, inline) => (name, inline),
+        };
+        if seen.contains(&name) {
+            return Err(CoorError::Usage(format!(
+                "the option --{name} is given twice"
+            )));
+        }
+        seen.push(name.clone());
+        match name.as_str() {
+            "help" => {
+                no_value(&name, &inline)?;
+                args.help = true;
+            }
+            "token-stdin" => {
+                no_value(&name, &inline)?;
+                args.token_stdin = true;
+            }
+            "check" => {
+                no_value(&name, &inline)?;
+                args.check = true;
+            }
+            "tool" => args.tool = Some(Tool::from_flag(&words.value(&name, inline)?)?),
+            "repo" => args.repo = Some(repo(&name, &words.value(&name, inline)?)?),
+            "fork" => args.fork = Some(repo(&name, &words.value(&name, inline)?)?),
+            "channel" => args.channel = Some(repo(&name, &words.value(&name, inline)?)?),
+            "agents-dir" => args.agents_dir = Some(words.value(&name, inline)?),
+            "git-base" => args.git_base = Some(git_base(&words.value(&name, inline)?)?),
+            "worker-url" => args.worker_url = Some(words.value(&name, inline)?),
+            _ => return Err(unknown("agent init", &name)),
+        }
+    }
+    if args.help {
+        return Ok(args);
+    }
+    if args.name.is_empty() {
+        return Err(CoorError::Usage(
+            "give the agent name: coor agent init <name> --tool <tool>".into(),
+        ));
+    }
+    super::layout::check_name(&args.name)?;
+    if args.check && args.token_stdin {
+        return Err(CoorError::Usage(
+            "--check reads no token; leave out --token-stdin".into(),
+        ));
+    }
+    Ok(args)
+}
+
+/// A clone base: an https, ssh or file URL with no trailing `/`, no space
+/// and no control character. agent.env keeps it, so it must hold no secret:
+/// no token, no password and no user name except the one of an ssh address.
+pub(super) fn git_base(value: &str) -> Result<String, CoorError> {
+    let value = value.trim_end_matches('/');
+    let scheme = ["https://", "ssh://", "file://"]
+        .iter()
+        .any(|s| value.starts_with(s));
+    if !scheme || value.len() > 512 || value.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(CoorError::Usage(
+            "--git-base must be an https://, ssh:// or file:// address".into(),
+        ));
+    }
+    crate::url_check::check_url_text(value)?;
+    let (kind, rest) = value.split_once(':').unwrap_or_default();
+    let authority = rest.trim_start_matches('/').split('/').next().unwrap_or("");
+    if let Some((user, _)) = authority.rsplit_once('@') {
+        if kind != "ssh" || user.contains(':') {
+            return Err(CoorError::Usage(
+                "--git-base must hold no password and no token; use a git credential helper".into(),
+            ));
+        }
+    }
+    Ok(value.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn init_options_are_parsed() {
+        let args = parse_init(&words(&[
+            "bot-1",
+            "--tool",
+            "codex",
+            "--fork=me/repo",
+            "--repo",
+            "up/repo",
+            "--token-stdin",
+            "--git-base",
+            "https://example.test/",
+        ]))
+        .unwrap();
+        assert_eq!(args.name, "bot-1");
+        assert_eq!(args.tool, Some(Tool::Codex));
+        assert_eq!(args.fork.unwrap().as_str(), "me/repo");
+        assert_eq!(args.repo.unwrap().as_str(), "up/repo");
+        assert!(args.token_stdin);
+        assert_eq!(args.git_base.as_deref(), Some("https://example.test"));
+    }
+
+    #[test]
+    fn bad_init_options_are_refused() {
+        for bad in [
+            &["--tool", "codex"][..],
+            &["a", "b"],
+            &["Bad"],
+            &["../x"],
+            &["a", "--tool", "vim"],
+            &["a", "--repo", "noslash"],
+            &["a", "--check", "--token-stdin"],
+            &["a", "--check", "--check"],
+            &["a", "--git-base", "http://plain.test"],
+            &["a", "--git-base", "https://user:pw@example.test"],
+            &["a", "--git-base", "https://x-token@example.test"],
+            &["a", "--git-base", "ssh://git:pw@example.test"],
+            &["a", "--frob"],
+        ] {
+            assert!(parse_init(&words(bad)).is_err(), "{bad:?}");
+        }
+        assert!(parse_init(&words(&["--help"])).unwrap().help);
+        let ssh = parse_init(&words(&["a", "--git-base", "ssh://git@example.test/"]));
+        assert_eq!(
+            ssh.unwrap().git_base.as_deref(),
+            Some("ssh://git@example.test")
+        );
+    }
+}

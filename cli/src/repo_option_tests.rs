@@ -272,7 +272,17 @@ fn cases() -> Vec<Case> {
                 ))
             }),
         ),
+        // coor agent init (#329): --repo, --fork and --channel.
+        agent_case("--repo"),
+        agent_case("--fork"),
+        agent_case("--channel"),
     ]
+}
+
+fn agent_case(flag: &'static str) -> Case {
+    let line = move |v: &str| words(&["init", "bot", "--tool", "codex", flag, v, "--check"]);
+    let run = move |e: Env, v: &str| ok(crate::agent::run_quiet(&line(v), e));
+    ("agent/init_args.rs", Box::new(run))
 }
 
 /// Walk every subcommand with a repository value. Each refuses each bad

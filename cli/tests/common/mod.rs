@@ -1,6 +1,8 @@
 //! A local mock broker for the CLI tests: the routes of docs/protocol.md (sections 1, 5 to 8, 11 and 13) on 127.0.0.1, with no network and no real account.
 #![allow(dead_code)]
 
+#[cfg(unix)]
+pub mod agent;
 pub mod cloudflare;
 pub mod cloudflare_wire;
 pub mod install;

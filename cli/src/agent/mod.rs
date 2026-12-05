@@ -1,0 +1,77 @@
+//! The `coor agent` command group of NeoTech/agent-swarm#328: `init` (#329); `run` (#330) and `service` (#331) build on the shared folder layout and agent.env.
+
+use std::io::{Read, Write};
+
+use crate::error::CoorError;
+
+mod broker;
+pub mod env_file;
+pub mod git;
+pub mod init;
+pub mod init_args;
+pub mod layout;
+
+pub const USAGE: &str = "\
+Usage: coor agent <command> [args]
+
+Commands:
+  init <name>  make or check the folder of a headless agent (--help for options)
+  run <name>   coming in NeoTech/agent-swarm#330
+  service      coming in NeoTech/agent-swarm#331
+
+coor agent is not supported on Windows.
+";
+
+/// The refusal on a system without systemd or launchd (decision in
+/// docs/decisions/329-agent-init.md).
+pub const WINDOWS_REFUSAL: &str = "coor agent is not supported on Windows: the agent loop and its service need systemd (Linux) or launchd (macOS); use WSL";
+
+/// Run `coor agent`. The answer is the exit code.
+pub fn run(
+    words: &[String],
+    env: &dyn Fn(&str) -> Option<String>,
+    stdin: &mut dyn Read,
+    out: &mut dyn Write,
+    diag: &mut dyn Write,
+) -> Result<u8, CoorError> {
+    let show = |out: &mut dyn Write, text: &str| {
+        out.write_all(text.as_bytes())
+            .map(|()| 0)
+            .map_err(|err| CoorError::Io(format!("cannot write the help: {err}")))
+    };
+    match words.first().map(String::as_str) {
+        None | Some("--help" | "-h" | "help") => show(out, USAGE),
+        Some("init") => {
+            let args = init_args::parse_init(&words[1..])?;
+            if args.help {
+                return show(out, init_args::INIT_USAGE);
+            }
+            if cfg!(windows) {
+                return Err(CoorError::Usage(WINDOWS_REFUSAL.into()));
+            }
+            init::run(&args, env, stdin, out, diag)
+        }
+        Some(word @ ("run" | "service")) => Err(CoorError::Usage(format!(
+            "coor agent {word} is not built yet (NeoTech/agent-swarm#{})",
+            if word == "run" { 330 } else { 331 }
+        ))),
+        Some(word) => Err(CoorError::Usage(format!(
+            "unknown agent command '{word}'; run 'coor agent --help'"
+        ))),
+    }
+}
+
+/// `coor agent` with no stdin and no output, for the option tests.
+#[cfg(test)]
+pub(crate) fn run_quiet(
+    words: &[String],
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<u8, CoorError> {
+    run(
+        words,
+        env,
+        &mut std::io::empty(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+}
