@@ -13,9 +13,6 @@ use ratatui::{
 };
 use serde_json::Value;
 
-const KEYS: &str =
-    "? help | q quit | v view | Space agent | r role | f kind | / search | c clear | PgUp/PgDn";
-
 pub(super) fn safe(value: &str) -> String {
     value.chars().filter(|c| !c.is_control()).collect()
 }
@@ -333,6 +330,7 @@ fn panels(frame: &mut Frame, model: &Model) {
         Mode::Confirm => "Broadcast: y confirms",
         Mode::Sending => "Sending",
         Mode::Search => "Search whole screen",
+        Mode::Quit => "Quit: q keeps the draft and quits | Esc returns",
         Mode::Browse => {
             if model.can_send {
                 "Send: m agent | b all"
@@ -359,11 +357,7 @@ fn panels(frame: &mut Frame, model: &Model) {
         .block(Block::bordered().title(title)),
         rows[2],
     );
-    let status = vec![
-        Line::styled(safe(&model.status), model.status_style()),
-        Line::from(KEYS),
-    ];
-    frame.render_widget(Paragraph::new(status).block(Block::bordered()), rows[3]);
+    model.draw_status(frame, rows[3]);
 }
 
 #[cfg(test)]

@@ -157,7 +157,7 @@ pub(super) fn state_style(state: &str) -> Style {
 
 impl Model {
     /// Take the `GET .../identity` answer. A failure stays in the Messages title,
-    /// because the next snapshot replaces the status line.
+    /// because the status line of an action goes away.
     pub(super) fn identify(&mut self, answer: Result<Value, CoorError>) {
         let id = answer.and_then(|answer| {
             own_agent(&answer).ok_or_else(|| CoorError::Protocol("invalid identity".into()))
@@ -168,18 +168,6 @@ impl Model {
             Err(err) => self.warn(format!(
                 "Own agent id unavailable: {err}. Sent messages do not show as →."
             )),
-        }
-    }
-    /// Set a status line that reports an error or a refusal. It shows in red.
-    pub(super) fn warn(&mut self, text: String) {
-        self.alert.clone_from(&text);
-        self.status = text;
-    }
-    pub(super) fn status_style(&self) -> Style {
-        if !self.alert.is_empty() && self.status == self.alert {
-            bold(Color::Red)
-        } else {
-            Style::default()
         }
     }
 }

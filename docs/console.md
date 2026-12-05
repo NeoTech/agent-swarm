@@ -97,6 +97,14 @@ open an agent WebSocket stream.
   fields stay locked until the broker confirms storage. Escape returns to
   the view and keeps the draft. The private outbox also keeps pending sends.
   A new session does not retry messages from an old token.
+- The status box at the bottom has two lines. The first line shows the feed
+  state: current, stale (`Feed unavailable`) or a retention gap. A snapshot
+  changes only this part. While the health read fails, the line starts with
+  `Health unavailable` and ends with the error of the last read. The second
+  line shows the last action, for example `Sent to X. Message stored.` or the
+  reason of a refusal. It stays until the next action replaces it, or for 30
+  seconds. A question and `Sending` stay until you answer or the send ends.
+  The key list is in the bottom border of the box (#313).
 - When the broker ends the session, the console stops at its next request.
   It restores the terminal and prints `session ended: <reason>`. An unsent
   draft or a refused send stays in the private outbox as a `.refused` file
@@ -108,6 +116,16 @@ open an agent WebSocket stream.
 - Press `q` or Ctrl-C to exit. Normal exit and request failures restore the
   terminal. A network failure marks the view as stale. An access refusal
   closes the console.
+- A draft is unsent text in the message field. With a draft, the first `q`
+  does not exit. It asks `Unsent draft to <target>. q again quits and keeps it
+  in the outbox; Esc returns.` A second `q` keeps the draft and exits. Ctrl-C
+  keeps the draft and exits without the question. The draft goes to the
+  private outbox as a `.refused` file, and the terminal shows the folder. The
+  console never sends it again by itself. Recover it manually
+  ([runbook](runbook.md)). If the draft cannot be written, `q` keeps the
+  console open and shows the reason. Ctrl-C exits with an error. A draft that
+  holds a token is never written to disk. If you press Ctrl-C while a send is
+  in progress, check the message log before you send the text again.
 
 Each channel reader can read each message. An address selects a recipient;
 it does not give privacy. The send field states this rule. The broker adds
@@ -176,6 +194,7 @@ authority.
   dim.
 - A queue line in the Leases view is cyan.
 - A status line that reports an error, a refusal or a retention gap is red.
+  The `Health unavailable` mark is red.
 - The console uses only the named colours of the terminal and sets no
   background. The terminal theme picks the shades, on dark and on light.
 - Set `NO_COLOR` to a value that is not empty to remove all colour of
