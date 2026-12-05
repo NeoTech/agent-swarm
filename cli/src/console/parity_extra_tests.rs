@@ -68,7 +68,7 @@ fn a_search_text_with_a_token_is_not_saved_to_disk() {
 fn role_help_uses_each_entry_from_the_shared_web_text() {
     let roles: Vec<String> =
         serde_json::from_str(include_str!("../../../worker/src/console_help.json")).unwrap();
-    let text = super::super::extras::help_text();
+    let text = super::super::help::text().join("\n");
     for role in roles {
         assert!(text.contains(&role));
     }

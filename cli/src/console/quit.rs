@@ -1,6 +1,7 @@
 //! Quit keys of the console and the draft that a quit must keep (NeoTech/agent-swarm#313); Crossterm key events and docs/console.md.
 use super::{
     ended::Draft,
+    keys::{self, Action},
     model::{Mode, Model},
 };
 use crate::{error::CoorError, message, send::SendOptions};
@@ -36,7 +37,7 @@ pub(super) fn on_key(model: &mut Model, key: KeyEvent, keep: Keep) -> Result<Flo
             ))),
         };
     }
-    if key.code == KeyCode::Char('q') {
+    if keys::action(model, key.code) == Some(Action::Quit) {
         if model.mode == Mode::Browse {
             if model.body.trim().is_empty() {
                 return Ok(Flow::Quit(None));

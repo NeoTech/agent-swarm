@@ -11,8 +11,6 @@ use ratatui::{
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
-const KEYS: &str =
-    "? help | q quit | v view | Space agent | r role | f kind | / search | c clear | PgUp/PgDn";
 /// A result of an action stays this long, if no newer action replaces it.
 const ACTION_TIME: Duration = Duration::from_secs(30);
 
@@ -91,7 +89,7 @@ impl Model {
             self.action(String::new(), false, None);
         }
     }
-    /// Line 1: health mark and feed state. Line 2: the last action. The keys are in the border.
+    /// Line 1: health mark and feed state. Line 2: the last action. The footer of keys is in the border.
     pub(super) fn draw_status(&self, frame: &mut Frame, area: Rect) {
         let status = &self.status;
         let mut first = Vec::new();
@@ -111,7 +109,10 @@ impl Model {
             Line::styled(safe(&status.action), style(status.action_alert)),
         ];
         frame.render_widget(
-            Paragraph::new(lines).block(Block::bordered().title_bottom(KEYS)),
+            Paragraph::new(lines).block(
+                Block::bordered()
+                    .title_bottom(super::help::footer(self, area.width.saturating_sub(2))),
+            ),
             area,
         );
     }

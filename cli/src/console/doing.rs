@@ -3,7 +3,6 @@ use super::{
     github::{Cache, Issue},
     model::Model,
 };
-use crossterm::event::KeyCode;
 use ratatui::{
     style::{Color, Style},
     text::{Line, Span},
@@ -188,14 +187,10 @@ impl Model {
                 .iter()
                 .any(|item| item.value.trim_end_matches('?') == FILTERS[self.doing.filter])
     }
-    /// The `d` key of Browse mode cycles the Doing filter. True when the key is used here.
-    pub(super) fn doing_key(&mut self, key: KeyCode) -> bool {
-        if key != KeyCode::Char('d') {
-            return false;
-        }
+    /// The next Doing filter.
+    pub(super) fn next_doing_filter(&mut self) {
         self.doing.filter = (self.doing.filter + 1) % FILTERS.len();
         self.selected = 0;
-        true
     }
     /// The numbers to read from GitHub now; the console sends them to its reader thread.
     pub(super) fn github_wanted(&mut self, now: Instant) -> Vec<u64> {

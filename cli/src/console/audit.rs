@@ -1,8 +1,7 @@
 //! Console Audit view: reads the channel audit route of docs/protocol.md (section 15), NeoTech/agent-swarm#163.
-use super::{extras, model::Model, view::safe};
+use super::{extras, keys::Action, model::Model, view::safe};
 use crate::credentials::Token;
 use crate::error::{one_line, CoorError};
-use crossterm::event::KeyCode;
 use ratatui::text::Line;
 use serde_json::Value;
 use std::time::{Duration, Instant};
@@ -189,25 +188,16 @@ impl Model {
         audit.route.clone_from(&route);
         Some(route)
     }
-    /// Keys of the Audit view in Browse mode. True when the key is used here.
-    pub fn audit_key(&mut self, key: KeyCode) -> bool {
-        if self.panel != PANEL {
-            return false;
-        }
+    /// The actions of the Audit view keys.
+    pub(super) fn audit_action(&mut self, action: Action) {
         let audit = &mut self.audit;
-        match key {
-            KeyCode::Char('f') => audit.op = (audit.op + 1) % (crate::audit::OPERATIONS.len() + 1),
-            KeyCode::Char('t') => audit.since = (audit.since + 1) % SINCE.len(),
-            KeyCode::Char('u') => audit.dirty = true,
-            KeyCode::Char('c') => {
-                audit.op = 0;
-                audit.since = 0;
-                return false;
-            }
-            _ => return false,
+        match action {
+            Action::Operation => audit.op = (audit.op + 1) % (crate::audit::OPERATIONS.len() + 1),
+            Action::Since => audit.since = (audit.since + 1) % SINCE.len(),
+            Action::Reload => audit.dirty = true,
+            _ => return,
         }
         self.scroll = 0;
-        true
     }
     /// The title and the lines of the Audit view, the newest first, filtered by the search text.
     pub fn audit_lines(&self) -> (String, Vec<Line<'static>>) {
