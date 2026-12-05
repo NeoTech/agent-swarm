@@ -174,6 +174,33 @@ mod unix {
     }
 
     #[test]
+    fn an_unreachable_broker_gives_one_connection_prefix() {
+        let f = Fixture::new();
+        let token = format!("{}\n", f.broker.token());
+        let agents = std::fs::canonicalize(&f.real).unwrap().join("agents");
+        let result = f.init(
+            &[
+                "bot",
+                "--tool",
+                "codex",
+                "--token-stdin",
+                "--worker-url",
+                "http://127.0.0.1:9",
+            ],
+            Some(token.as_bytes()),
+        );
+        assert_ne!(result.code, Some(0), "{}", result.stderr);
+        assert_eq!(
+            result.stderr.matches("connection failed").count(),
+            1,
+            "{}",
+            result.stderr
+        );
+        assert!(!result.stderr.contains(&f.broker.token()));
+        assert!(!agents.exists(), "init wrote {}", agents.display());
+    }
+
+    #[test]
     fn a_failed_clone_keeps_the_reason_of_git() {
         let f = Fixture::new();
         let token = format!("{}\n", f.broker.token());

@@ -137,12 +137,30 @@ pub(super) fn git_base(value: &str) -> Result<String, CoorError> {
     crate::url_check::check_url_text(value)?;
     let (kind, rest) = value.split_once(':').unwrap_or_default();
     let authority = rest.trim_start_matches('/').split('/').next().unwrap_or("");
-    if let Some((user, _)) = authority.rsplit_once('@') {
-        if kind != "ssh" || user.contains(':') {
-            return Err(CoorError::Usage(
-                "--git-base must hold no password and no token; use a git credential helper".into(),
-            ));
+    let host = match authority.rsplit_once('@') {
+        Some((user, host)) => {
+            if kind != "ssh" || user.contains(':') {
+                return Err(CoorError::Usage(
+                    "--git-base must hold no password and no token; use a git credential helper"
+                        .into(),
+                ));
+            }
+            if user.starts_with('-') {
+                return Err(CoorError::Usage(
+                    "--git-base: the user name must not start with '-'".into(),
+                ));
+            }
+            host
         }
+        None => authority,
+    };
+    // A host that starts with '-' can be read as an ssh option
+    // (`ssh://-oProxyCommand=...`). git blocks it too, but refuse it here,
+    // before agent.env keeps it.
+    if host.starts_with('-') {
+        return Err(CoorError::Usage(
+            "--git-base: the host must not start with '-'".into(),
+        ));
     }
     Ok(value.to_string())
 }
@@ -202,5 +220,21 @@ mod tests {
             ssh.unwrap().git_base.as_deref(),
             Some("ssh://git@example.test")
         );
+    }
+
+    #[test]
+    fn a_git_base_host_or_user_that_starts_with_a_dash_is_refused() {
+        for bad in [
+            "ssh://-oProxyCommand=touch",
+            "ssh://git@-oProxyCommand=touch",
+            "ssh://-oX@example.test",
+            "https://-example.test",
+            "ssh://-h.test:22/x",
+        ] {
+            let err = git_base(bad).unwrap_err();
+            assert!(err.to_string().contains("must not start with '-'"), "{bad}: {err}");
+        }
+        assert!(git_base("ssh://git@h-1.example.test:22").is_ok());
+        assert!(git_base("file:///srv/-git").is_ok());
     }
 }

@@ -137,6 +137,10 @@ pub(crate) fn stdin_token(
         CoorError::Refused { status, .. } => CoorError::Config(format!(
             "the broker refused the token on stdin (HTTP {status}); init wrote nothing"
         )),
+        // Keep the kind of the error, so that the text has one prefix.
+        CoorError::Transport(m) => CoorError::Transport(token.scrub(&m)),
+        CoorError::BrokerUnreachable(m) => CoorError::BrokerUnreachable(token.scrub(&m)),
+        CoorError::Protocol(m) => CoorError::Protocol(token.scrub(&m)),
         other => CoorError::Transport(token.scrub(&other.to_string())),
     })?;
     let agent = identity["agent"]
