@@ -7,6 +7,7 @@ use std::io::{IsTerminal, Write};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 mod actions;
+mod arrange;
 mod audit;
 mod bell;
 mod churn;

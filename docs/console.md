@@ -76,8 +76,10 @@ and Enter act in the focused pane (#309). Each pane marks its cursor line with
 
 ### Layout (#310)
 
-The console selects a layout from the terminal width at each draw. A change of
-the terminal size changes the layout at once.
+In the auto layout (the default, see
+[Layouts and sections](#layouts-and-sections-321)), the console selects a layout
+from the terminal width at each draw. A change of the terminal size changes the
+layout at once.
 
 | Width       | Layout                                                    |
 |-------------|-----------------------------------------------------------|
@@ -117,6 +119,42 @@ The agent detail is in [Agent and message detail](#agent-and-message-detail-312)
   message under the cursor, or the whole line under the cursor of the other
   views. Enter opens the detail in this column, and the view pane stays. The
   column never has the thick border: only the focused pane has it.
+
+### Layouts and sections (#321)
+
+`L` changes the layout. The footer shows `L` and the name of the layout now,
+after the cursor keys. A narrow footer cuts it with the other late keys.
+
+| Layout     | Panes                                                          |
+|------------|----------------------------------------------------------------|
+| auto       | The width rule of [Layout](#layout-310). This is the default.  |
+| horizontal | Fleet, the view pane and the detail top to bottom, full width  |
+| vertical   | Fleet and the view pane side by side                           |
+| columns    | Fleet, the view pane and the detail column side by side        |
+
+Fleet, the view pane and the detail are sections. `F`, `V` and `D` hide a
+section and open it again. A hidden section gives its space to the others.
+Fleet or the view pane always stays open: a key that would hide the last one
+of the two only says so on the status line. The focus is never on a hidden
+section: it moves to the other pane, and `Tab` does not go to a hidden pane. The
+narrow tab line has no Fleet tab while Fleet is hidden. A
+view key (`1` to `5`, `v`) opens a hidden view pane. With no detail section,
+Enter opens a detail in place of the view pane. With no view pane either, the
+agent detail takes the place of Fleet.
+
+`z` gives the focused pane the full window. The header and the footer stay.
+`Tab` moves the focus, and the zoom follows it. `z` again gives the layout back.
+
+A pane side by side with another needs 40 columns, and a pane in the
+horizontal stack needs 6 rows (with a footer of one line). A chosen layout that
+does not fit the terminal shows the auto layout, with one line above the panes
+that says so. The choice
+stays, and a larger terminal shows it again.
+
+The console keeps the layout and the hidden sections in `console.toml` with the
+filters, and uses them at the next start. It does not keep the zoom. A saved
+file with an unknown layout, or with Fleet and the view pane both hidden, is
+refused as invalid console filters.
 
 ### Agent and message detail (#312)
 
@@ -175,6 +213,9 @@ a message starts an action.
 | `Home/End`  | Go to the oldest or the newest line; End follows new messages       |
 | `1-5`       | 1 Messages, 2 Leases and queue, 3 Traffic, 4 Connections, 5 Audit   |
 | `v`         | Next view, in the order of `1` to `5`                               |
+| `L`         | Next layout: auto, horizontal, vertical, columns                    |
+| `F/V/D`     | Hide or open Fleet, the view pane or the detail                     |
+| `z`         | Zoom the focused pane to the full window; `z` again ends the zoom   |
 | `n`         | Go to the oldest unread person message ([Bell](#bell-314))          |
 | `/`         | With the view focus: search the view; the old text stays            |
 | `c`         | Clear the search and all filters                                    |

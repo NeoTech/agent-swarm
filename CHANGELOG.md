@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `coor console` has named layouts: `L` changes between auto, horizontal,
+  vertical and columns, and the footer names the layout. `F`, `V` and `D` hide
+  or open Fleet, the view pane and the detail, and `z` gives the focused pane
+  the full window. A layout that does not fit falls back to auto with one line.
+  The layout and the hidden sections are kept for the next start (#321).
 - `coor console` has the bell, threads, Outdated filter and fleet sort of the
   web console. The header shows `bell N` for unread person messages, and `n`
   goes to the oldest one. Answers (`reply_to`) show under their message, and

@@ -76,6 +76,8 @@ pub(super) struct Model {
     pub terminal_copies: bool,
     /// The URL parts of the last draw.
     pub links: std::cell::RefCell<Vec<super::term::Spot>>,
+    /// The layout, the hidden sections and the zoom that the user chose (#321).
+    pub arrange: super::arrange::Arrange,
     /// The layout of the last draw (#310).
     pub size: std::cell::Cell<super::layout::Class>,
     pub health: Value,
@@ -131,6 +133,7 @@ impl Model {
             clipboard: None,
             terminal_copies: false,
             links: Default::default(),
+            arrange: Default::default(),
             size: Default::default(),
             health: Value::Null,
             can_send: true,

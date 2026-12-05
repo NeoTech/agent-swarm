@@ -58,6 +58,9 @@ pub(super) enum Action {
     View,
     SelectView,
     Focus,
+    Layout,
+    Hide,
+    Zoom,
     SearchOpen,
     FilterOpen,
     FilterKeep,
@@ -145,6 +148,9 @@ pub(super) const KEYS: &[Key] = table![
     Global Global [Home, End], "Home/End" Edge "ends" 93 "oldest or newest line; End follows new ones";
     Global Global [ch('1'), ch('2'), ch('3'), ch('4'), ch('5')], "1-5" SelectView "view" 19 "Messages, Leases and queue, Traffic, Connections, Audit";
     Global Global [ch('v')], "v" View "next view" 76 "next view, in the order of 1 to 5";
+    Global Global [ch('L')], "L" Layout "layout" 23 "next layout: auto, horizontal, vertical, columns";
+    Global Global [ch('F'), ch('V'), ch('D')], "F/V/D" Hide "" 0 "hide or open Fleet, the view pane or the detail";
+    Global Global [ch('z')], "z" Zoom "" 0 "zoom the focused pane to the full window; z again ends the zoom";
     ViewPane Global [ch('/')], "/" SearchOpen "search" 16 "with the view focus: search the view; the old text stays";
     Global Global [ch('c')], "c" Clear "clear" 75 "clear the search and all filters";
     FleetPane Fleet [ch('/')], "/" FilterOpen "filter" 16 "with the Fleet focus: filter the fleet as you type";

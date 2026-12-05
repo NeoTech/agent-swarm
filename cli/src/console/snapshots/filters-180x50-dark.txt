@@ -47,4 +47,4 @@ example/repo | broker 0.0.0 abcdef0
 │                                                │┃                                                                              ┃│                                                │
 │                                                │┃                                                                              ┃│                                                │
 └────────────────────────────────────────────────┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛└────────────────────────────────────────────────┘
-Feed current. | m message | / search | q quit | Tab focus | 1-5 view | Up/Down move | Enter detail | f kind | b broadcast | r role | d doing | a answer | Space only agent | ? help
+Feed current. | m message | / search | q quit | Tab focus | 1-5 view | Up/Down move | L auto | Enter detail | f kind | b broadcast | r role | d doing | a answer | ? help

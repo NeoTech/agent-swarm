@@ -12,13 +12,13 @@ Fleet  [1 Messages]  2 Leases  3 Traffic  4 Conn  5 Audit
 │  Home/End   oldest or newest line; End follows new ones                      │
 │  1-5        Messages, Leases and queue, Traffic, Connections, Audit          │
 │  v          next view, in the order of 1 to 5                                │
+│  L          next layout: auto, horizontal, vertical, columns                 │
+│  F/V/D      hide or open Fleet, the view pane or the detail                  │
+│  z          zoom the focused pane to the full window; z again ends the zoom  │
 │  /          with the view focus: search the view; the old text stays         │
 │  c          clear the search and all filters                                 │
 │  n          go to the oldest unread person message (bell)                    │
 │  Enter      in the search: keep the text and close                           │
 │  Esc        in the search: clear the text and close                          │
-│  The session ends on revoke, lost permission or 30 idle days.                │
-│Fleet                                                                         │
-│  /          with the Fleet focus: filter the fleet as you type               │
 └──────────────────────────────────────────────────────────────────────────────┘
 Feed current. | Up/Down scroll | PgUp/PgDn page | Esc close | ? close help
