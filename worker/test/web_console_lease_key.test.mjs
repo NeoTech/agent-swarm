@@ -1,6 +1,7 @@
 // Lease key width checks for issue #305 from W3C CSS Flexbox, CSS Text and WHATWG DOM; all data uses local stubs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { cssRules } from "./helpers/css_rules.mjs";
 import { browser, descendants } from "./helpers/web_console_browser.mjs";
 
 const now = Date.parse("2026-01-01T12:00:00Z");
@@ -68,6 +69,18 @@ test("each lease key of an agent row has the full key as its tooltip", async () 
 test("the page grows when the Version column takes room from the leases", async () => {
   const { html } = await setup(true);
   assert.match(html, /body:has\(#fleet \.version-amber,#fleet \.version-red\)\{max-width:80rem\}/);
-  // Dashboard mode keeps no width limit: its rule is more specific.
-  assert.match(html, /:root\[data-dashboard\] body\{max-width:none\}/);
+});
+
+test("no page width limit can override dashboard mode", async () => {
+  const { html } = await setup(true);
+  const widths = cssRules(html).filter(
+    (item) => /(^|\s)body(:has\(.*\))?$/.test(item.selector) && /(^|;)max-width:/.test(item.body),
+  );
+  assert.ok(widths.some((item) => item.selector === ":root[data-dashboard] body" && item.body === "max-width:none"));
+  // The ID in :has() is more specific than the dashboard rule. Thus such a rule must not match in dashboard mode.
+  // A bare "body" rule is less specific than the dashboard rule.
+  for (const { selector } of widths) {
+    if (selector === "body" || selector === ":root[data-dashboard] body") continue;
+    assert.ok(selector.startsWith(":root:not([data-dashboard]) "), selector);
+  }
 });

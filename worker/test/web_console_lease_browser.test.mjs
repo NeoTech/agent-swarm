@@ -20,6 +20,48 @@ const snapshot = {
   broker_time: now,
 };
 
+// Issue #305: a long login and an outdated client show the Version column and leave the leases little room.
+const outdated = {
+  ...snapshot,
+  agents: [
+    { agent_id: "h1-mk", owner: "a-very-long-github-login-name", role: "worker", last_seen: now, client_version: "0.1.5" },
+  ],
+  leases: ["issue:5694", "file:build/h1/1"].map((key) => ({ key, holder: "h1-mk", taken_ms: now - 2700000 })),
+  broker: { latest_release: "0.1.6" },
+};
+
+test("an outdated client keeps each key on one line and dashboard full width", { skip: !modulePath }, async () => {
+  const { chromium } = await import(pathToFileURL(modulePath).href);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    for (const query of ["", "?dashboard=1"]) {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      await page.route("**/*", (route) => {
+        const url = new URL(route.request().url());
+        if (url.hostname === "api.github.com") return route.fulfill({ json: metadata });
+        if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: webConsolePage(true) });
+        return route.fulfill({
+          json: url.pathname === "/console/channels" ? { channels: ["example/repo"] } : outdated,
+        });
+      });
+      await page.goto("https://console.test/" + query);
+      await page.waitForSelector("#fleet .version-amber, #fleet .version-red");
+      const layout = await page.evaluate(() => ({
+        maxWidth: getComputedStyle(document.body).maxWidth,
+        keys: [...document.querySelectorAll("#fleet .lease-key")].map((node) => node.getBoundingClientRect().height),
+      }));
+      if (query) assert.equal(layout.maxWidth, "none");
+      else assert.notEqual(layout.maxWidth, "none");
+      assert.equal(layout.keys.length, 2);
+      // A fleet link is at least 24px high; two lines of 20px are 40px.
+      for (const height of layout.keys) assert.ok(height < 40, `key height ${height}`);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("lease rows fit desktop and phones with AA age text in both themes", { skip: !modulePath }, async () => {
   const { chromium } = await import(pathToFileURL(modulePath).href);
   const browser = await chromium.launch({ headless: true });

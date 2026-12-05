@@ -15,6 +15,7 @@ break between two letters.
 - A key that is wider than the whole cell is cut with an ellipsis. The tooltip
   shows the full key.
 - When the Version column shows, the maximum width of the page is 80rem.
+  Dashboard mode (#199) keeps no width limit: the rule does not match there.
 - The Leases cards and the phone layout do not change.
 - This changes one rule of #199: CSS did not cut a key. Issue #305 permits the
   ellipsis with a tooltip.

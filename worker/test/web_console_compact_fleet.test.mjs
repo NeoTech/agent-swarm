@@ -1,6 +1,7 @@
 // Compact fleet checks for issue #199 from WHATWG DOM and W3C CSS media queries; all requests use local stubs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { cssRules } from "./helpers/css_rules.mjs";
 import { browser, descendants } from "./helpers/web_console_browser.mjs";
 
 const now = Date.parse("2026-01-01T12:00:00Z");
@@ -86,8 +87,12 @@ test("a fleet lease line shows the full key, the cached title, the kind and a sh
   assert.equal(review.children[3].textContent, "review");
   assert.equal(review.children[4].textContent, "⏳ 2h 0m");
   // The default key rule wraps and does not cut. Issue #305: the desktop fleet rule cuts a key only when it is wider than its cell.
-  assert.match(ui.html, /\.lease-key\{[^}]*overflow-wrap:anywhere/);
-  assert.doesNotMatch(ui.html, /\n\.lease-key\{[^}]*text-overflow/);
+  const defaults = cssRules(ui.html).filter((item) => item.selector.split(",").some((s) => s.trim() === ".lease-key"));
+  assert.ok(
+    defaults.some((item) => item.body.includes("overflow-wrap:anywhere")),
+    "the default key rule exists",
+  );
+  for (const item of defaults) assert.doesNotMatch(item.body, /text-overflow/);
   assert.match(ui.html, /\.github-title\{[^}]*text-overflow:ellipsis/);
   assert.equal(descendants(cell(busyOld, "seen"), "time")[0].textContent, "1h");
 });

@@ -26,7 +26,7 @@ thead button{min-height:28px;padding:2px 6px}
 .lease-age-yellow>.lease-age,.lease-age-red>.lease-age{color:var(--lease-tone);font-weight:700}
 .lease-expiry{color:var(--lease-tone,var(--fg));font-weight:600}
 .lease-card>summary{display:block}
-body:has(#fleet .version-amber,#fleet .version-red){max-width:80rem}
+:root:not([data-dashboard]) body:has(#fleet .version-amber,#fleet .version-red){max-width:80rem}
 @media(min-width:701px){
  #fleet .lease-line{display:flex;flex-wrap:wrap;row-gap:0}
  #fleet .lease-key{flex:0 0 auto;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;overflow-wrap:normal}
