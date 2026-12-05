@@ -158,14 +158,14 @@ capitals decides.
 | `ERROR`, `REFUSED`, `FAIL`, `BLOCKED`                   | red, bold     |
 | `ACK UPDATE refused`, an event that names a failure     | red, bold     |
 | `GO`                                                    | green, bold   |
-| `ORDER`, a `command: ` row                              | magenta, bold |
+| `ORDER`, a command row (`command:`)                     | magenta, bold |
 | `ASK`                                                   | yellow, bold  |
 | `REQ`                                                   | cyan, bold    |
-| `STATUS`, `RESULT`, `DONE`, `ACK`, `FYI`, an `ack: ` row | blue          |
+| `STATUS`, `RESULT`, `DONE`, `ACK`, `FYI`, an ack row    | blue          |
 | `took` or `renewed` a lease                             | green         |
 | `released` a lease                                      | blue          |
 | `expired` lease                                         | yellow        |
-| An `event: ` row                                        | cyan          |
+| An event row (`event:`)                                 | cyan          |
 | Other text                                              | no colour     |
 
 A word counts only at the start of the text, with a space, the end or one of
