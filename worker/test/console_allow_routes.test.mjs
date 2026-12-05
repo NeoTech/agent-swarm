@@ -49,8 +49,11 @@ test("the allow-list admits a write collaborator only while the login is on it a
   permission(WRITER);
   assert.equal((await allow(false)).status, 200);
   const ended = await call("console?after=0", current.token);
-  assert.equal(ended.status, 401, "the removed login loses the session at its next request");
-  assert.match((await ended.json()).error.message, /not on the console allow-list/);
+  // #303: the removed login is suspended at its next request, not revoked.
+  assert.equal(ended.status, 403, "the removed login is suspended at its next request");
+  const refusal = (await ended.json()).error;
+  assert.equal(refusal.code, "session_suspended");
+  assert.match(refusal.message, /^session suspended: .*not on the console allow-list/);
   assert.equal((await login()).status, 403, "the removed login cannot sign in again");
 
   const audit = await issueToken(mf, secret, "auditor", "admin");

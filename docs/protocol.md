@@ -681,7 +681,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 404 | `not_found` | unknown route, or no live lease has the key |
 | 405 | `method_not_allowed` | the route does not take this HTTP method |
 | 409 | `lease_held` | a different agent holds the key |
-| 409 | `token_limit` | the agent or the channel has too many live tokens |
+| 409 | `token_limit` | the agent or the channel has too many live tokens; a suspended console session counts |
 | 409 | `lease_differs` | the caller holds the key with a different kind, module list or review lock `pr` |
 | 409 | `no_candidate` | the dispatcher: each candidate has a lease or is in a full lane |
 | 409 | `lease_limit` | the agent holds as many leases as its token permits |
@@ -831,6 +831,20 @@ A console session also has `console`: `login`, `github_id`, `created_at`,
 and for a session issued after #154, `last_used_at`, `checked_at` (the
 last successful GitHub permission check) and `idle_limit_days` (30). For such a
 session, `expires_at` is the idle limit: 30 days after the last request.
+A suspended session (#303) also has `suspended`: `reason` and `since`.
+
+**Suspended console session** (#303). A failed or unavailable GitHub
+permission check suspends a console session. It does not revoke it. Each
+request of a suspended session gets `403` with the code
+`session_suspended` and the message
+`session suspended: <reason>. <what to do>`. The token stays `live`. The
+session checks GitHub again at its next request, at most once each minute,
+and a good check resumes it. The audit history has `console_suspend` and
+`console_resume` entries by `broker (GitHub permission check)`. A revoke
+command ends a suspended session as any other. The one request that a
+suspended session can make is the revoke of its own token (below). A check
+that ends after a revoke writes no `console_suspend` or `console_resume`
+entry.
 
 **Revoke.** `POST .../tokens/revoke` with exactly one of:
 
@@ -855,7 +869,7 @@ token never becomes valid again.
 **Revoke of the own token** (#254). `POST .../identity/revoke` with an
 empty body or `{}` revokes the token in the `Authorization` header, and no
 other token. Each token role can use it, also the `console` role of a GitHub
-console login. A body with a field, a query or a
+console login, and also while that session is suspended (#303). A body with a field, a query or a
 different method gets `400` or `405`. The admin secret and a web console
 login are not tokens: they get `401` or `403`. The local test identity
 (`COOR_DEV_AUTH`) is not a token: it gets `400`, and `403` with the
@@ -1228,8 +1242,8 @@ no `maintain` role. Thus the channel also keeps a console allow-list of
 GitHub logins (#121). A login on the list can get a console session with
 `push` permission. GitHub must still report `push` at each console issue,
 each refresh and each permission check. If GitHub does not answer the
-permission check of a session that only the list admits, the broker revokes
-the session at once. The list never admits `pull`
+permission check of a session that only the list admits, the broker suspends
+the session at once (#303). The list never admits `pull`
 permission or an account with no access. `admin` and `maintain` do not need
 the list.
 
@@ -1255,11 +1269,11 @@ the list.
   writes no entry.
 - `"allow":false` makes each console session of the login check its GitHub
   permission at its next request. If the permission is `push`, or GitHub
-  does not answer this check, the broker revokes the session before it
-  answers the request. This is also true for an `admin` or `maintain`
+  does not answer this check, the broker suspends the session before it
+  answers the request (#303). This is also true for an `admin` or `maintain`
   session when GitHub does not answer. Other requests of the same session
   that come while the check runs wait for it and get the same result. An
-  exception in this check also revokes the session. Each route that a
+  exception in this check also suspends the session. Each route that a
   console session can use runs this check, also `health` and `queue`. The
   broker refuses a session whose check is due and did not run with HTTP
   `401`.

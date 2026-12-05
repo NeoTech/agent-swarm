@@ -116,7 +116,7 @@ test("the list does not depend on the case of the login", async () => {
   assert.equal(part.list.list().length, 1, "one row for each login");
 });
 
-test("a removed login loses access at the next check and at the next refresh", async () => {
+test("a removed login is suspended at the next check and refused at the next refresh", async () => {
   const part = setup();
   part.change("ExampleUser", true);
   const session = await issue(part, "push");
@@ -128,11 +128,14 @@ test("a removed login loses access at the next check and at the next refresh", a
   const ended = await request(part, session, T0 + 3 * MINUTE);
   assert.equal(part.github.calls, 1);
   assert.equal(ended.ok, false);
-  assert.equal(
-    ended.refusal.message,
-    "session ended: GitHub permission is push and the login is not on the console allow-list",
+  assert.ok(
+    ended.refusal.message.startsWith(
+      "session suspended: GitHub permission is push and the login is not on the console allow-list. ",
+    ),
   );
-  const [entry] = part.audit.entries({ op: "token_revoke" }, T0 + 3 * MINUTE);
+  // #303: the check suspends the session; only a revoke command revokes it.
+  assert.equal(part.audit.entries({ op: "token_revoke" }, T0 + 3 * MINUTE).length, 0);
+  const [entry] = part.audit.entries({ op: "console_suspend" }, T0 + 3 * MINUTE);
   assert.equal(entry.who, CHECK_ACTOR);
   // A refresh of a live session of the removed login is refused too.
   const refreshed = await issue(part, "push", { now: T0 + 3 * MINUTE, refresh: kept });
@@ -191,7 +194,7 @@ test("the list has a limit", () => {
   assert.equal(part.change("user-0", true).response.status, 200, "a repeat is not a new row");
 });
 
-test("a removed login loses the session also when GitHub does not answer the forced check", async () => {
+test("a removed login is suspended also when GitHub does not answer the forced check", async () => {
   const part = setup();
   part.change("ExampleUser", true);
   const session = await issue(part, "push");
@@ -199,7 +202,11 @@ test("a removed login loses the session also when GitHub does not answer the for
   part.github.answer = { ok: false, refusal: { status: 502, code: "github_unavailable", message: "x" } };
   const ended = await request(part, session, T0 + 2 * MINUTE);
   assert.equal(ended.ok, false);
-  assert.equal(ended.refusal.message, "session ended: the login left the console allow-list and GitHub did not answer");
+  assert.ok(
+    ended.refusal.message.startsWith(
+      "session suspended: the login left the console allow-list and GitHub did not answer. ",
+    ),
+  );
 });
 
 const UNAVAILABLE = { ok: false, refusal: { status: 502, code: "github_unavailable", message: "x" } };
@@ -208,7 +215,7 @@ const RATE_LIMITED = {
   refusal: { status: 503, code: "github_unavailable", message: "GitHub rate limit; try again later" },
 };
 
-test("a session that only the list admits ends when GitHub does not answer the 15-minute check", async () => {
+test("a session that only the list admits is suspended when GitHub does not answer the 15-minute check", async () => {
   for (const answer of [UNAVAILABLE, RATE_LIMITED]) {
     const part = setup();
     part.change("ExampleUser", true);
@@ -217,11 +224,12 @@ test("a session that only the list admits ends when GitHub does not answer the 1
     const ended = await request(part, session, T0 + CONSOLE_CHECK_MS);
     assert.equal(part.github.calls, 1);
     assert.equal(ended.ok, false, answer.refusal.message);
-    assert.equal(
-      ended.refusal.message,
-      "session ended: the console allow-list admits the login and GitHub did not answer the write check",
+    assert.ok(
+      ended.refusal.message.startsWith(
+        "session suspended: the console allow-list admits the login and GitHub did not answer the write check. ",
+      ),
     );
-    const [entry] = part.audit.entries({ op: "token_revoke" }, T0 + CONSOLE_CHECK_MS);
+    const [entry] = part.audit.entries({ op: "console_suspend" }, T0 + CONSOLE_CHECK_MS);
     assert.equal(entry.who, CHECK_ACTOR);
   }
 });
@@ -299,7 +307,7 @@ test("a request with a wrong hash cannot start a check that a correct request th
   assert.equal(part.github.calls, 1, "the correct request makes its own forced check");
   const result = part.gate.admit(session.header, "console", now);
   assert.equal(result.ok, false);
-  assert.match(result.refusal.message, /^session ended: .*console allow-list/);
+  assert.match(result.refusal.message, /^session suspended: .*console allow-list/);
 });
 
 test("the check time stays 0 until a good answer, so a check lost with its object runs again", async () => {
@@ -315,7 +323,7 @@ test("the check time stays 0 until a good answer, so a check lost with its objec
   const result = await request(part, session, T0 + 3 * MINUTE);
   assert.equal(part.github.calls, 1, "the next request checks again");
   assert.equal(result.ok, false);
-  assert.match(result.refusal.message, /^session ended: .*console allow-list/);
+  assert.match(result.refusal.message, /^session suspended: .*console allow-list/);
 });
 
 test("the gate refuses a session whose check is due when no recheck ran", async () => {
@@ -331,7 +339,7 @@ test("the gate refuses a session whose check is due when no recheck ran", async 
   assert.equal(part.github.calls, 0, "admit never calls GitHub");
 });
 
-test("an exception in a forced check or in the check of a list-only session ends the session", async () => {
+test("an exception in a forced check or in the check of a list-only session suspends the session", async () => {
   for (const [permission, deny] of [
     ["admin", true],
     ["push", false],
@@ -347,7 +355,7 @@ test("an exception in a forced check or in the check of a list-only session ends
     await sessions.recheck(JSON.parse(session.header), now);
     const result = part.gate.admit(session.header, "console", now);
     assert.equal(result.ok, false, `${permission} deny=${deny}`);
-    assert.equal(result.refusal.message, "session ended: the console permission check failed");
+    assert.ok(result.refusal.message.startsWith("session suspended: the console permission check failed. "));
   }
   // An admin session with no forced check keeps the old rule: an exception only logs.
   const part = setup();

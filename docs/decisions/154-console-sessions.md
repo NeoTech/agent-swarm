@@ -8,6 +8,9 @@ means below.
 This record replaces the 15-minute life and the rule "do not store the OAuth
 credential" of [decision 101](101-admin-console.md).
 
+[Decision 303](303-suspend-not-revoke.md) changes one part of this record:
+the permission check suspends a session; it no longer revokes it.
+
 ## Chosen
 
 - **No fixed expiry.** A new console session gets a token row with an

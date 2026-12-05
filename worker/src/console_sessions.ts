@@ -1,8 +1,9 @@
-// Console session life: last use, the 30-day idle limit and the GitHub permission check of NeoTech/agent-swarm#154 (Durable Objects SQLite storage, GitHub REST repository permissions).
+// Console session life: last use, the 30-day idle limit and the GitHub permission check of NeoTech/agent-swarm#154 and #303 (Durable Objects SQLite storage, GitHub REST repository permissions).
 
 import type { AuditLog } from "./audit.js";
 import { SEAL_KEY_RE, isSeal, unseal } from "./console_seal.js";
 import { consolePermits, consoleRefusalText, ensureConsoleAllow } from "./console_allow.js";
+import { CHECK_ACTOR, ConsoleSuspensions, HINT, type Hold, SUSPEND_RETRY_MS } from "./console_suspend.js";
 import { type GitHubIdentity, type LoginEnv, verifyGitHub } from "./github_login.js";
 import type { LogStorage } from "./log.js";
 import { type Result, refuse } from "./protocol.js";
@@ -14,14 +15,14 @@ export const CONSOLE_IDLE_DAYS = 30;
 export const CONSOLE_IDLE_MS = CONSOLE_IDLE_DAYS * DAY_MS;
 /** The broker checks the GitHub permission of a session in use again after this time. */
 export const CONSOLE_CHECK_MS = 15 * 60_000;
-/** A session with no successful permission check for this time ends: a long outage fails closed. */
+/** A session with no successful permission check for this time is suspended: a long outage fails closed (#303). */
 export const CONSOLE_UNCHECKED_MS = 24 * 60 * 60_000;
 /** The margin of `checkDue` after the 15 minutes (see there). */
 const ADMIT_MARGIN_MS = 60_000;
 /** The last-use time and the idle limit move at most once in this time, to limit storage writes. */
 const USE_STEP_MS = 60_000;
-/** The actor of a revoke that the permission check makes. */
-export const CHECK_ACTOR = "broker (GitHub permission check)";
+/** The actor of a suspension that the permission check makes. The check never revokes a session (#303). */
+export { CHECK_ACTOR };
 
 /** The GitHub check of `verifyGitHub` (github_login.ts). Tests give a fake. */
 export type Verify = (githubToken: string, channel: string) => Promise<Result<GitHubIdentity>>;
@@ -30,7 +31,7 @@ export type Verify = (githubToken: string, channel: string) => Promise<Result<Gi
 export function githubVerifier(env: LoginEnv): Verify {
   return (githubToken, channel) => {
     const { COOR_GITHUB_CLIENT_ID: id, COOR_GITHUB_CLIENT_SECRET: secret } = env;
-    // With no OAuth app the broker cannot check, so the session ends, as a refresh failed before #154.
+    // With no OAuth app the broker cannot check, so the session is suspended until the app is back (#303).
     if (!id || !secret) return Promise.resolve(refuse(403, "login_disabled", "GitHub login is not enabled"));
     return verifyGitHub(id, secret, githubToken, channel);
   };
@@ -46,6 +47,8 @@ export interface SessionInfo {
   checked_at?: string;
   /** Absent for a session from before #154: it keeps its fixed 15-minute life. */
   idle_limit_days?: number;
+  /** Present while the session is suspended (#303): the reason and the start time. */
+  suspended?: { reason: string; since: string };
 }
 
 type Row = Record<string, unknown>;
@@ -55,6 +58,8 @@ const iso = (value: unknown): string | undefined =>
 export class ConsoleSessions {
   /** The permission check in progress of each session, so that a parallel request waits for it (#121). */
   private readonly pending = new Map<string, Promise<void>>();
+  /** The suspended sessions (#303). */
+  private readonly holds: ConsoleSuspensions;
 
   constructor(
     private readonly storage: LogStorage,
@@ -73,12 +78,13 @@ export class ConsoleSessions {
     // The sessions that only the allow-list admits (#121): their last good check reported push, not admin or maintain.
     storage.sql.exec("CREATE TABLE IF NOT EXISTS console_list_sessions (token_id TEXT PRIMARY KEY)");
     ensureConsoleAllow(storage.sql);
+    this.holds = new ConsoleSuspensions(storage, audit);
   }
 
   /**
    * Each session of this GitHub login checks its permission at its next
    * request (#121: a removed login). The check time 0 marks this forced
-   * check: if GitHub cannot answer it, the session ends (fail closed).
+   * check: if GitHub cannot answer it, the session is suspended (fail closed).
    */
   checkSoon(login: string): void {
     this.storage.sql.exec(
@@ -95,6 +101,7 @@ export class ConsoleSessions {
     const sql = this.storage.sql;
     sql.exec("DELETE FROM console_session_state WHERE token_id NOT IN (SELECT id FROM tokens)");
     sql.exec("DELETE FROM console_list_sessions WHERE token_id NOT IN (SELECT id FROM tokens)");
+    this.holds.prune();
     if (listOnly) sql.exec("INSERT OR IGNORE INTO console_list_sessions VALUES (?)", tokenId);
     sql.exec(
       "INSERT INTO console_session_state VALUES (?, ?, ?, ?, ?, ?, NULL)",
@@ -129,12 +136,15 @@ export class ConsoleSessions {
    * Check the GitHub permission of the calling session again when the last
    * check is 15 minutes old, or at once after a `deny` (#121). Only a live
    * session with a correct token hash starts a check. A loss of permission
-   * revokes the session before the request is admitted. A request of the same
-   * session that comes while a check runs waits for that check, so it is not
-   * admitted before the check ends. If GitHub cannot answer, an admin or
-   * maintain session stays (next check 15 minutes later, end after 24 hours
-   * with no good check); a session that only the allow-list admits, or a
-   * forced check after `deny`, ends at once (fail closed). It never throws.
+   * suspends the session before the request is admitted (#303): the check
+   * never revokes. A request of the same session that comes while a check
+   * runs waits for that check, so it is not admitted before the check ends.
+   * If GitHub cannot answer, an admin or maintain session stays (next check
+   * 15 minutes later, suspended after 24 hours with no good check); a session
+   * that only the allow-list admits, or a forced check after `deny`, is
+   * suspended at once (fail closed). A suspended session checks again at its
+   * next request, at most once each minute, and a good check resumes it. It
+   * never throws.
    */
   async recheck(credential: Credential | null, now: number): Promise<void> {
     if (credential?.kind !== "token" || credential.seal === undefined || !SEAL_KEY_RE.test(credential.seal)) return;
@@ -162,8 +172,11 @@ export class ConsoleSessions {
           id,
         )
         .toArray()[0];
-      if (row === undefined || Number(row["checked_ms"]) > now - CONSOLE_CHECK_MS) return;
-      // The check time 0 marks a forced check after `deny`. It stays 0 until a good answer, so a lost check is tried again.
+      if (row === undefined) return;
+      // A suspended session checks again sooner, so that it resumes soon after GitHub confirms the access.
+      const interval = this.holds.hold(id) === undefined ? CONSOLE_CHECK_MS : SUSPEND_RETRY_MS;
+      if (Number(row["checked_ms"]) > now - interval) return;
+      // The check time 0 marks a forced check after `deny`. It stays 0 until an answer, so a lost check is tried again.
       const forced = Number(row["checked_ms"]) === 0;
       const listOnly = row["list_only"] !== null;
       if (!this.tokens.check(id, hash, now).ok) return;
@@ -172,51 +185,73 @@ export class ConsoleSessions {
       if (!forced) this.storage.sql.exec("UPDATE console_session_state SET checked_ms = ? WHERE token_id = ?", now, id);
       const sealed = row["sealed"];
       const github = isSeal(sealed) ? await unseal(sealed, key, id) : null;
-      if (github === null) return this.end(id, channel, "the broker cannot read the GitHub sign-in", now);
+      if (github === null)
+        return this.suspend(id, channel, "the broker cannot read the GitHub sign-in", HINT.signIn, now);
       const answer = await this.verify(github, channel);
+      // A revoke can come while GitHub answers: no suspend or resume entry follows it.
+      if (!this.tokens.check(id, hash, now).ok) return;
       if (!answer.ok) {
         if (answer.refusal.code === "github_unavailable") {
+          // No answer does not replace the reason of a suspension: the session stays suspended for its first
+          // reason, and the audit history gets no entry for each flap of GitHub. The next try is in one minute.
+          if (this.holds.hold(id) !== undefined) {
+            this.storage.sql.exec("UPDATE console_session_state SET checked_ms = ? WHERE token_id = ?", now, id);
+            console.warn(
+              `coor: console permission check of suspended token ${id} failed: GitHub did not answer; next try in 1 minute`,
+            );
+            return;
+          }
           if (forced)
-            return this.end(id, channel, "the login left the console allow-list and GitHub did not answer", Date.now());
+            return this.suspend(
+              id,
+              channel,
+              "the login left the console allow-list and GitHub did not answer",
+              HINT.wait,
+              now,
+            );
           if (listOnly)
-            return this.end(
+            return this.suspend(
               id,
               channel,
               "the console allow-list admits the login and GitHub did not answer the write check",
-              Date.now(),
+              HINT.wait,
+              now,
             );
           if (Number(row["verified_ms"]) <= now - CONSOLE_UNCHECKED_MS)
-            return this.end(id, channel, "no permission check for 24 h", Date.now());
+            return this.suspend(id, channel, "no good permission check for 24 h", HINT.wait, now);
           console.warn(
             `coor: console permission check of token ${id} failed: GitHub did not answer; next try in 15 minutes`,
           );
           return;
         }
-        return this.end(
+        const code = answer.refusal.code;
+        return this.suspend(
           id,
           channel,
-          answer.refusal.code === "github_token"
+          code === "github_token"
             ? "GitHub no longer accepts the sign-in"
-            : answer.refusal.code === "login_disabled"
+            : code === "login_disabled"
               ? "GitHub sign-in is not enabled on the broker"
               : "GitHub reports no access to the repository",
-          Date.now(),
+          code === "github_token" ? HINT.signIn : code === "login_disabled" ? HINT.operator : HINT.access,
+          now,
         );
       }
       const { id: account, login, permission } = answer.value;
       if (account !== Number(row["account"]))
-        return this.end(id, channel, "GitHub reports a different account", Date.now());
+        return this.suspend(id, channel, "GitHub reports a different account", HINT.signIn, now);
       if (!consolePermits(this.storage.sql, permission, login, account))
-        return this.end(id, channel, consoleRefusalText(permission), Date.now());
+        return this.suspend(id, channel, consoleRefusalText(permission), HINT.access, now);
       const sql = this.storage.sql;
       sql.exec("UPDATE console_sessions SET login = ? WHERE token_id = ?", login, id);
       sql.exec("UPDATE console_session_state SET checked_ms = ?, verified_ms = ? WHERE token_id = ?", now, now, id);
       if (permission === "push") sql.exec("INSERT OR IGNORE INTO console_list_sessions VALUES (?)", id);
       else sql.exec("DELETE FROM console_list_sessions WHERE token_id = ?", id);
+      this.holds.resume(id, channel, now);
     } catch (error) {
       console.error("coor: console permission check failed:", error instanceof Error ? error.name : "unknown error");
       // A forced check or a list-only session fails closed also on an exception.
-      if (failClosed) this.endQuietly(id, channel, "the console permission check failed");
+      if (failClosed) this.suspendQuietly(id, hash, channel, "the console permission check failed", now);
     }
   }
 
@@ -237,27 +272,29 @@ export class ConsoleSessions {
     return checked === 0 || checked <= now - CONSOLE_CHECK_MS - ADMIT_MARGIN_MS;
   }
 
-  /** `end` for the error path: it logs a failure and never throws. */
-  private endQuietly(id: string, channel: string, reason: string): void {
+  /** `suspend` for the error path: nothing for a token that ended meanwhile; it logs a failure and never throws. */
+  private suspendQuietly(id: string, hash: string, channel: string, reason: string, now: number): void {
     try {
-      this.end(id, channel, reason, Date.now());
+      if (this.tokens.check(id, hash, now).ok) this.suspend(id, channel, reason, HINT.wait, now);
     } catch (error) {
-      console.error("coor: console session end failed:", error instanceof Error ? error.name : "unknown error");
+      console.error("coor: console session suspend failed:", error instanceof Error ? error.name : "unknown error");
     }
   }
 
-  /** Revoke one session for `reason`. The revoke, the reason and the audit entry commit together. */
-  private end(id: string, channel: string, reason: string, now: number): void {
-    const line = this.storage.transactionSync(() => {
-      const revoked = this.tokens.revoke({ token_id: id }, CHECK_ACTOR, now);
-      if (revoked === null || revoked.length === 0) return undefined;
-      this.storage.sql.exec("UPDATE console_session_state SET ended = ? WHERE token_id = ?", reason, id);
-      return this.audit.record(CHECK_ACTOR, "token_revoke", `token ${id} (console)`, reason, now, {
-        channel,
-        token_ids: [id],
-      });
-    });
-    if (line !== undefined) console.log(line);
+  /**
+   * Suspend one session for `reason` (#303). It never revokes: no route serves
+   * the session until a good check resumes it or a revoke command ends it.
+   * The time of this answer replaces a forced mark (check time 0): the
+   * suspension now holds the session, and the next check waits one minute.
+   */
+  private suspend(id: string, channel: string, reason: string, hint: string, now: number): void {
+    this.holds.suspend(id, channel, reason, hint, now);
+    this.storage.sql.exec("UPDATE console_session_state SET checked_ms = ? WHERE token_id = ?", now, id);
+  }
+
+  /** The suspension of a session, or undefined. The Gate refuses each request of a suspended session. */
+  held(id: string): Hold | undefined {
+    return this.holds.hold(id);
   }
 
   /** Why a console session ended, for the refusal text, or undefined for a token that is not a console session. */
@@ -286,6 +323,7 @@ export class ConsoleSessions {
       )
       .toArray();
     const out = new Map<string, SessionInfo>();
+    const holds = this.holds.all();
     for (const row of rows as Row[]) {
       const info: SessionInfo = {
         login: String(row["login"]),
@@ -299,6 +337,8 @@ export class ConsoleSessions {
         if (used !== undefined) info.last_used_at = used;
         if (checked !== undefined) info.checked_at = checked;
       }
+      const held = holds.get(String(row["token_id"]));
+      if (held !== undefined) info.suspended = { reason: held.reason, since: iso(held.since_ms) ?? "" };
       out.set(String(row["token_id"]), info);
     }
     return out;

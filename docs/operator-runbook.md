@@ -215,9 +215,10 @@ is in `worker/test/metrics.test.mjs` and `worker/test/http_metrics.test.mjs`.
 - `coor login --console`, then `coor console`, needs GitHub `admin` or
   `maintain` permission. Release binaries and default source builds include
   the console.
-  The console session has no fixed expiry. It ends on revoke, on a loss of
-  GitHub permission, or after 30 days with no request. It cannot change
-  tokens or leases.
+  The console session has no fixed expiry. It ends on revoke or after 30
+  days with no request. A loss of GitHub permission, or no answer from
+  GitHub, suspends it until a good check (#303). It cannot change tokens or
+  leases.
 - The web console uses its own Basic credentials. It does not check GitHub
   membership. A full user can view and send; a read-only user can only view.
 

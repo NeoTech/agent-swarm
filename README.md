@@ -389,10 +389,11 @@ queues, tokens or settings.
   it). It has no Audit view.
 - **Terminal console** (`coor console`). Run `coor login --console` first.
   GitHub must report `admin` or `maintain` permission on the repository. A
-  session has no fixed expiry. It ends on revoke, when GitHub no longer
-  reports `admin` or `maintain` (checked about every 15 minutes), or after 30
-  days with no request. The broker fails closed when it has no successful check
-  for 24 hours. `coor token list --console` lists the sessions and
+  session has no fixed expiry. It ends on revoke or after 30 days with no
+  request. When GitHub no longer reports `admin` or `maintain` (checked about
+  every 15 minutes), the broker suspends the session and the console shows
+  why; a later good check resumes it. The broker also suspends it when it has
+  no successful check for 24 hours. `coor token list --console` lists the sessions and
   `coor token revoke --console-login <login>` ends them
   ([console sessions](docs/console.md#console-sessions)). Press `v` to change the view: timeline, leases and
   queue, traffic, connections or Audit. The Audit view shows the audit lines

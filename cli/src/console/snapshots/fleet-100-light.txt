@@ -35,6 +35,6 @@
 │Each channel reader can read each message. Addressing is not access control.                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
-│Feed current. The session ends on revoke, lost permission or 30 idle days.                        │
+│Feed current. Lost permission suspends the session; revoke or 30 idle days end it.                │
 │? help | q quit | v view | Space agent | r role | f kind | / search | c clear | PgUp/PgDn         │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘

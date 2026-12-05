@@ -13,6 +13,7 @@ pub(super) struct Draft {
 }
 
 /// True for a refusal that ends the session: the token is revoked, expired or no longer permitted.
+/// A suspended session (#303) does not end: see [`suspended`].
 pub(super) fn ends_session(err: &CoorError) -> bool {
     matches!(
         err,
@@ -20,7 +21,28 @@ pub(super) fn ends_session(err: &CoorError) -> bool {
             status: 401 | 403,
             ..
         }
-    )
+    ) && suspended(err).is_none()
+}
+
+/// The broker code of a refusal for a suspended console session (NeoTech/agent-swarm#303).
+const SUSPENDED: &str = "session_suspended";
+
+/// The broker text of a refusal for a suspended session, or None for a different error.
+/// It starts with "session suspended: <reason>." and says what to do; the session stays.
+pub(super) fn suspended(err: &CoorError) -> Option<&str> {
+    match err {
+        CoorError::Refused {
+            status: 403,
+            code,
+            message,
+        } if code == SUSPENDED => Some(message.trim_end()),
+        _ => None,
+    }
+}
+
+/// The status line of the running console while the session is suspended.
+pub(super) fn suspended_status(text: &str) -> String {
+    format!("{text} The console tries again every 30 seconds.")
 }
 
 /// Keep an unsent draft as a `.refused` outbox entry: a later session never
@@ -53,6 +75,13 @@ pub(super) fn session_ended(
     token: &Token,
     draft: &Draft,
 ) -> CoorError {
+    if let Some(text) = suspended(&err) {
+        // A suspended session is not ended: the draft stays in the console, and no `.refused` entry is made.
+        return CoorError::Config(format!(
+            "{}. The session is kept: run 'coor console' again after that.",
+            token.scrub(text).trim_end_matches('.')
+        ));
+    }
     let CoorError::Refused {
         status, message, ..
     } = &err
@@ -197,6 +226,58 @@ mod tests {
             "session ended: the token is revoked. Sign in again with 'coor login --console'."
         );
         assert_eq!(kept_files(&settings).len(), 1);
+        std::fs::remove_dir_all(&settings.home).unwrap();
+    }
+
+    fn suspension() -> CoorError {
+        CoorError::Refused {
+            status: 403,
+            code: "session_suspended".into(),
+            message: "session suspended: GitHub reports no access to the repository. Ask a repository admin to give back the access: the session resumes after the next good GitHub check, with no new sign-in.".into(),
+        }
+    }
+
+    #[test]
+    fn a_suspended_session_does_not_end_and_says_why_and_what_to_do() {
+        let err = suspension();
+        assert!(!ends_session(&err), "a suspension keeps the console open");
+        let text = suspended(&err).map(suspended_status).unwrap();
+        assert!(
+            text.starts_with("session suspended: GitHub reports no access to the repository."),
+            "{text}"
+        );
+        assert!(text.contains("Ask a repository admin") && text.contains("every 30 seconds"));
+        // A different 403 still ends the session; a suspension code with another status is not a suspension.
+        let other = CoorError::Refused {
+            status: 403,
+            code: "forbidden".into(),
+            message: "x".into(),
+        };
+        assert!(ends_session(&other) && suspended(&other).is_none());
+        let wrong = CoorError::Refused {
+            status: 401,
+            code: "session_suspended".into(),
+            message: "x".into(),
+        };
+        assert!(ends_session(&wrong) && suspended(&wrong).is_none());
+    }
+
+    #[test]
+    fn a_suspension_at_start_keeps_the_session_and_writes_no_outbox_entry() {
+        let settings = settings("suspended");
+        let draft = Draft {
+            target: "all".into(),
+            body: "text".into(),
+            nonce: None,
+        };
+        let text = session_ended(suspension(), &settings, &token(), &draft).to_string();
+        assert!(
+            text.starts_with("session suspended: GitHub reports no access to the repository."),
+            "{text}"
+        );
+        assert!(text.ends_with("The session is kept: run 'coor console' again after that."));
+        assert!(!text.contains("session ended"));
+        assert!(kept_files(&settings).is_empty());
         std::fs::remove_dir_all(&settings.home).unwrap();
     }
 

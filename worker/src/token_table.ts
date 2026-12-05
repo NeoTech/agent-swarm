@@ -148,7 +148,13 @@ export class TokenTable {
       const sql = this.storage.sql;
       this.purge(now);
       if (this.liveCount(now, input.agent) >= MAX_TOKENS_PER_AGENT) {
-        return refuse(409, "token_limit", `the agent has ${MAX_TOKENS_PER_AGENT} live tokens: revoke one first`);
+        // A suspended console session is live (#303). Its holder or an admin can revoke it.
+        const how = "a token can revoke itself, and an admin can revoke any token; a suspended console session counts";
+        return refuse(
+          409,
+          "token_limit",
+          `the agent has ${MAX_TOKENS_PER_AGENT} live tokens: revoke one first (${how})`,
+        );
       }
       if (this.liveCount(now, null) >= MAX_TOKENS_PER_CHANNEL) {
         return refuse(409, "token_limit", `the channel has ${MAX_TOKENS_PER_CHANNEL} live tokens: revoke one first`);
