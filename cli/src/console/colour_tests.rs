@@ -139,7 +139,7 @@ fn a_failed_identity_read_stays_visible_after_the_next_snapshot() {
     assert!(!text(&render(&model, None)).contains("own id unknown"));
     model.identify(Err(crate::error::CoorError::Transport("no route".into())));
     model.snapshot(model.data.clone()).unwrap();
-    assert!(text(&render(&model, None)).contains("Enter JSON | own id unknown"));
+    assert!(text(&render(&model, None)).contains("Enter detail | own id unknown"));
     model.identify(Ok(json!({"role":"console","agent":ME})));
     let screen = text(&render(&model, None));
     assert!(screen.contains("→ 1 · "), "{screen}");

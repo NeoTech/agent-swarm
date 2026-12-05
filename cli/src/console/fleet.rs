@@ -26,7 +26,7 @@ const INDENT: &str = "  ";
 /// than the pane.
 const MATCH_LINES: usize = 3;
 
-fn held<'a>(model: &'a Model, id: &str) -> Vec<&'a Value> {
+pub(super) fn held<'a>(model: &'a Model, id: &str) -> Vec<&'a Value> {
     let now = model.data["broker_time"].as_i64().unwrap_or(0);
     model.data["leases"]
         .as_array()
@@ -76,8 +76,31 @@ fn unread(agent: &Value) -> String {
     format!("{}{more} unread", agent["unread"])
 }
 
-/// All that the console knows of one agent. The first line is the name.
-pub(super) fn full(model: &Model, agent: &Value, words: &[String]) -> Vec<Line<'static>> {
+/// One lease line of an agent. Issue #293: a PR lease shows as pr:N and follows the issue lease
+/// it references.
+pub(super) fn lease_row(model: &Model, lease: &Value, grouped: bool, now: i64) -> Line<'static> {
+    let mark = if grouped { "↳ " } else { "" };
+    model.lease_line(
+        format!("{mark}{}", model.lease_text(lease, now)),
+        lease,
+        extras::lease_color(lease, now),
+    )
+}
+
+/// The fleet lines of one agent with its leases.
+fn full(model: &Model, agent: &Value, words: &[String]) -> Vec<Line<'static>> {
+    let id = agent["agent_id"].as_str().unwrap_or("");
+    let now = model.data["broker_time"].as_i64().unwrap_or(0);
+    let mut lines = summary(model, agent, words);
+    for (lease, grouped) in model.grouped(&held(model, id)) {
+        let line = lease_row(model, lease, grouped, now);
+        lines.push(find::highlight(line, words, 0));
+    }
+    lines
+}
+
+/// What the console knows of one agent, without its leases. The first line is the name.
+pub(super) fn summary(model: &Model, agent: &Value, words: &[String]) -> Vec<Line<'static>> {
     let id = agent["agent_id"].as_str().unwrap_or("");
     let now = model.data["broker_time"].as_i64().unwrap_or(0);
     let marked = |line: Line<'static>| find::highlight(line, words, 0);
@@ -109,15 +132,6 @@ pub(super) fn full(model: &Model, agent: &Value, words: &[String]) -> Vec<Line<'
     let doing = super::doing::line(&model.doing_items(id));
     lines.push(find::highlight(doing, words, 1));
     lines.extend(status::lines(agent, now).into_iter().map(marked));
-    // Issue #293: a PR lease shows as pr:N and follows the issue lease it references.
-    for (lease, grouped) in model.grouped(&held(model, id)) {
-        let mark = if grouped { "↳ " } else { "" };
-        lines.push(marked(model.lease_line(
-            format!("{mark}{}", model.lease_text(lease, now)),
-            lease,
-            extras::lease_color(lease, now),
-        )));
-    }
     lines
 }
 

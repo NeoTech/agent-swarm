@@ -8,7 +8,7 @@ Fleet  [1 Messages]  2 Leases  3 Traffic  4 Conn  5 Audit
 │  Esc        close the help or the detail                                     │
 │  Tab        focus Fleet or the view; Shift-Tab too                           │
 │  Up/Down    move in the focused pane; k and j too                            │
-│  PgUp/PgDn  move by one page                                                 │
+│  PgUp/PgDn  move by one page; scroll an open detail                          │
 │  Home/End   oldest or newest line; End follows new ones                      │
 │  1-5        Messages, Leases and queue, Traffic, Connections, Audit          │
 │  v          next view, in the order of 1 to 5                                │

@@ -105,23 +105,58 @@ an old client, the Doing items, a preflight WAIT and the status. A zero unread
 count does not show. Two panes or three columns put these on a second line. A
 narrow terminal uses one line and cuts the end.
 
-The agent detail has all that the console knows of one agent: the name, the
-version warning, the last seen time, the preflight result, the streams and the
-unread count, Doing, the status, the last result and each live lease.
+The agent detail is in [Agent and message detail](#agent-and-message-detail-312).
 
 - Narrow: `Tab` changes between Fleet and the view. The tab line marks the pane
   with brackets. `1` to `5` and `v` also go to the view. The selected Fleet
   entry opens its detail lines under it, and keeps room for 8 agents. `+N more`
   says that lines are hidden, and names the keys that show them. Enter shows the
   whole detail alone.
-- Normal: Enter with the Fleet focus shows the agent detail in place of the
-  view pane. On a wide terminal it takes the detail column too.
+- Normal: Enter shows a detail in place of the view pane.
 - Wide: the detail column follows the focused pane: the selected agent, the
-  message under the cursor as JSON, or the whole line under the cursor of the
-  other views.
+  message under the cursor, or the whole line under the cursor of the other
+  views. Enter opens the detail in this column, and the view pane stays.
 
-Esc, Enter, `Tab` or a view key closes an agent detail that Enter opened. A
-detail does not scroll: a long one ends at the bottom of its pane.
+### Agent and message detail (#312)
+
+Enter with the Fleet focus opens the agent detail. Enter in the Messages view
+opens the message detail. Esc or Enter closes it, and the cursor stays on the
+same item. `Tab` or a view key also closes an agent detail. Page Up and Page
+Down scroll an open detail that is longer than its pane. Up and Down still move
+the cursor, and the detail follows.
+
+The agent detail has:
+
+- the name, the agent ID, the role and the live state;
+- the owner, the last seen time, the preflight result, the streams and the
+  unread count, Doing, the status and the last result;
+- the client version, with the update warning for an old client;
+- each live lease with its age, its churn badge and its issue or pull request
+  URL (`Leases: none` without one);
+- the last 10 loaded messages from or to the agent. The filters of the view do
+  not change this list.
+
+The message detail has the header fields (sequence, time, sender, recipient,
+kind and the other fields that the message has), the whole body on as many
+lines as it needs, the lease fields or the queue fields as text, and the issue
+or pull request URL. `x` changes between this and the raw JSON. The console
+makes each URL from the channel name and a number, never from message text.
+Message text stays data: the console removes control characters, and no text of
+a message starts an action.
+
+- `a` opens the [send box](#send-box-300) with the sender of the message as the
+  recipient. It uses the exact sender ID, not the type-to-search of the To
+  field. It refuses the sender `broker`. With a draft to a different
+  recipient, it refuses and keeps the draft.
+- `y` copies the URL of a lease or queue message, or else the body. The console
+  sends the text to the clipboard with OSC 52. A terminal does not answer, so
+  press `y` again to show the text if the clipboard did not change. The text
+  then fills the screen without borders: select it with the mouse, and press
+  Esc to close. The console shows the text at once for `TERM=dumb`,
+  `TERM=linux`, GNU screen, Apple Terminal and an older Windows console. A
+  copied body keeps its line breaks and has no line break at the end.
+- A terminal that supports OSC 8 shows each URL of a detail as a hyperlink.
+  The console does not start a browser.
 
 ### Global
 
@@ -133,7 +168,7 @@ detail does not scroll: a long one ends at the bottom of its pane.
 | `Esc`       | Close the help or the detail                                        |
 | `Tab`       | Move the focus to Fleet or the view pane; `Shift-Tab` too           |
 | `Up/Down`   | Move the cursor of the focused pane; `k` and `j` too                |
-| `PgUp/PgDn` | Move the cursor by one page                                         |
+| `PgUp/PgDn` | Move the cursor by one page; scroll an open detail                  |
 | `Home/End`  | Go to the oldest or the newest line; End follows new messages       |
 | `1-5`       | 1 Messages, 2 Leases and queue, 3 Traffic, 4 Connections, 5 Audit   |
 | `v`         | Next view, in the order of `1` to `5`                               |
@@ -163,13 +198,16 @@ time order: Home goes to the top and End to the bottom.
 
 ### Messages
 
-These keys act in the Messages view. `Enter` acts only while the view pane has
-the focus.
+These keys act in the Messages view. `Enter`, `a`, `y` and `x` act on the
+message under the cursor, only while the view pane has the focus.
 
-| Key     | Action                                    |
-|---------|-------------------------------------------|
-| `Enter` | Show the message under the cursor as JSON |
-| `f`     | Next message kind filter                  |
+| Key     | Action                                              |
+|---------|-----------------------------------------------------|
+| `Enter` | Open the detail of the message                      |
+| `a`     | Write to the sender of the message                  |
+| `y`     | Copy the URL, or the body; again shows the text     |
+| `x`     | Change the detail between text and raw JSON         |
+| `f`     | Next message kind filter                            |
 
 ### Audit
 
@@ -289,8 +327,8 @@ traffic, connections or audit lines. It does not change the fleet.
   configured coor home on exit. It saves no messages or drafts there. It does
   not save a text that holds a token.
 - Each message uses one line: sequence, local time, sender, recipient and
-  text. Lease events show the action and key. Press Enter to open pretty
-  JSON for the message under the cursor. Escape closes it.
+  text. Lease events show the action and key. Press Enter to open the detail
+  of the message under the cursor. Escape closes it.
 - While the message cursor is on the newest message, the list follows new
   messages. Above the newest message, the cursor stays on its sequence number,
   the lines do not move, and the title shows `N new | End`. Enter keeps the

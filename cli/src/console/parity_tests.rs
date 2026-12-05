@@ -125,6 +125,8 @@ fn message_rows_are_compact_and_enter_shows_pretty_json() {
     }
     model.key(KeyCode::Enter).unwrap();
     assert!(model.expanded);
+    // Issue #312: the detail is text first; `x` gives the JSON.
+    model.key(KeyCode::Char('x')).unwrap();
     for width in [100, 160] {
         for light in [false, true] {
             let (text, buffer) = screen(&model, width, light);

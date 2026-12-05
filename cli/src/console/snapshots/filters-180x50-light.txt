@@ -1,20 +1,20 @@
 example/repo | broker 0.0.0 abcdef0
-┌Fleet (1 of 2) /Pilot | s services | R retired──┐┏Messages (2) | Enter JSON━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌Detail: message─────────────────────────────────┐
-│> Pilot [one] (worker)                          │┃  < 1 · <local> · Pilot → two · hello fleet                                  ┃│{                                               │
-│    2 unread | Doing: issue? #5075, issue? #5076│┃> - 2 · <local> · Pilot → all · took issue:5075                              ┃│  "body": "lease change",                       │
-│                                                │┃                                                                              ┃│  "channel": "example/repo",                    │
-│                                                │┃                                                                              ┃│  "from": "one",                                │
-│                                                │┃                                                                              ┃│  "kind": "lease",                              │
-│                                                │┃                                                                              ┃│  "lease": {                                    │
-│                                                │┃                                                                              ┃│    "holder": "one",                            │
-│                                                │┃                                                                              ┃│    "key": "issue:5075",                        │
-│                                                │┃                                                                              ┃│    "op": "take"                                │
-│                                                │┃                                                                              ┃│  },                                            │
-│                                                │┃                                                                              ┃│  "seq": 2,                                     │
-│                                                │┃                                                                              ┃│  "to": "all",                                  │
-│                                                │┃                                                                              ┃│  "ts": "2027-01-01T23:56:00Z",                 │
-│                                                │┃                                                                              ┃│  "v": 1                                        │
-│                                                │┃                                                                              ┃│}                                               │
+┌Fleet (1 of 2) /Pilot | s services | R retired──┐┏Messages (2) | Enter detail━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌Detail: message─────────────────────────────────┐
+│> Pilot [one] (worker)                          │┃  < 1 · <local> · Pilot → two · hello fleet                                  ┃│seq: 2                                          │
+│    2 unread | Doing: issue? #5075, issue? #5076│┃> - 2 · <local> · Pilot → all · took issue:5075                              ┃│time: <local time>                │
+│                                                │┃                                                                              ┃│from: Pilot [one]                               │
+│                                                │┃                                                                              ┃│to: all                                         │
+│                                                │┃                                                                              ┃│kind: lease                                     │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│lease change                                    │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│lease:                                          │
+│                                                │┃                                                                              ┃│  holder: one                                   │
+│                                                │┃                                                                              ┃│  key: issue:5075                               │
+│                                                │┃                                                                              ┃│  op: take                                      │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│  https://github.com/example/repo/issues/5075   │
+│                                                │┃                                                                              ┃│                                                │
 │                                                │┃                                                                              ┃│                                                │
 │                                                │┃                                                                              ┃│                                                │
 │                                                │┃                                                                              ┃│                                                │
@@ -47,4 +47,4 @@ example/repo | broker 0.0.0 abcdef0
 │                                                │┃                                                                              ┃│                                                │
 │                                                │┃                                                                              ┃│                                                │
 └────────────────────────────────────────────────┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛└────────────────────────────────────────────────┘
-Feed current. | m message | / search | q quit | Tab focus | 1-5 view | Up/Down move | Enter JSON | f kind | b broadcast | r role | d doing | Space only agent | c clear | ? help
+Feed current. | m message | / search | q quit | Tab focus | 1-5 view | Up/Down move | Enter detail | f kind | b broadcast | r role | d doing | a answer | Space only agent | ? help

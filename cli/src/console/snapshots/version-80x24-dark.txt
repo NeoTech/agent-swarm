@@ -1,6 +1,6 @@
 example/repo | broker 999.0.0 feed123 | run `coor self-update`
 Fleet  [1 Messages]  2 Leases  3 Traffic  4 Conn  5 Audit
-┏Messages (2) | Enter JSON━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┏Messages (2) | Enter detail━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
 ┃  < 1 · <local> · Pilot → two · hello fleet                                  ┃
 ┃> - 2 · <local> · Pilot → all · took issue:5075                              ┃
 ┃                                                                              ┃

@@ -212,7 +212,9 @@ fn each_key_of_the_footer_does_something() {
         {
             for code in key.codes {
                 // Help opens at the top, so Up and PgUp stop there.
-                let top = name == "help" && matches!(code, KeyCode::Up | KeyCode::PageUp);
+                let top = name == "help" && matches!(code, KeyCode::Up | KeyCode::PageUp)
+                    // A short detail has nothing to scroll (#312).
+                    || name == "detail" && matches!(code, KeyCode::PageUp | KeyCode::PageDown);
                 if top || END_STOPS.contains(&(name, *code)) {
                     continue;
                 }

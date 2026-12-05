@@ -1,21 +1,21 @@
 example/repo | broker 0.0.0 abcdef0
 Fleet  [1 Messages]  2 Leases  3 Traffic  4 Conn  5 Audit
-┏Message JSON | Esc closes━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃{                                                                             ┃
-┃  "body": "lease change",                                                     ┃
-┃  "channel": "example/repo",                                                  ┃
-┃  "from": "one",                                                              ┃
-┃  "kind": "lease",                                                            ┃
-┃  "lease": {                                                                  ┃
-┃    "holder": "one",                                                          ┃
-┃    "key": "issue:5075",                                                      ┃
-┃    "op": "take"                                                              ┃
-┃  },                                                                          ┃
-┃  "seq": 2,                                                                   ┃
-┃  "to": "all",                                                                ┃
-┃  "ts": "2027-01-01T23:56:00Z",                                               ┃
-┃  "v": 1                                                                      ┃
-┃}                                                                             ┃
+┏Message 2 | Esc closes━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃seq: 2                                                                        ┃
+┃time: <local time>                                              ┃
+┃from: Pilot [one]                                                             ┃
+┃to: all                                                                       ┃
+┃kind: lease                                                                   ┃
+┃                                                                              ┃
+┃lease change                                                                  ┃
+┃                                                                              ┃
+┃lease:                                                                        ┃
+┃  holder: one                                                                 ┃
+┃  key: issue:5075                                                             ┃
+┃  op: take                                                                    ┃
+┃                                                                              ┃
+┃  https://github.com/example/repo/issues/5075                                 ┃
+┃                                                                              ┃
 ┃                                                                              ┃
 ┃                                                                              ┃
 ┃                                                                              ┃

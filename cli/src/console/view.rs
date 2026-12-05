@@ -4,7 +4,7 @@ use super::{
     cursor::Focus,
     detail, fleet,
     layout::{self, Class},
-    model::Model,
+    model::{Mode, Model},
     pane,
 };
 use ratatui::{
@@ -31,6 +31,7 @@ pub(super) fn draw(frame: &mut Frame, model: &Model) {
     }
 }
 fn panels(frame: &mut Frame, model: &Model) {
+    model.links.borrow_mut().clear();
     let class = Class::of(frame.area());
     model.size.set(class);
     if class == Class::TooSmall {
@@ -62,6 +63,11 @@ fn panels(frame: &mut Frame, model: &Model) {
     }
     // Issue #300: the send modal is over the view and leaves the footer.
     super::send_modal::draw(frame, model, rows[0].union(rows[2]));
+    super::actions::draw_copy(frame, model, rows[0].union(rows[2]));
+    // A link must not be written over a box that covers its cells.
+    if model.help || model.copy_text.is_some() || model.mode != Mode::Browse {
+        model.links.borrow_mut().clear();
+    }
 }
 /// The panes of one width class (#310).
 fn panes(frame: &mut Frame, model: &Model, class: Class, area: Rect) {
@@ -76,25 +82,21 @@ fn panes(frame: &mut Frame, model: &Model, class: Class, area: Rect) {
         Class::Narrow if model.cursor.focus == Focus::View => pane::draw(frame, model, area),
         Class::Narrow if model.profile => detail::agent(frame, model, area, Focus::Fleet),
         Class::Narrow => fleet::draw(frame, model, area),
-        Class::Normal | Class::Wide => {
-            let columns = if class == Class::Wide {
-                split(&[28, 44, 28])
-            } else {
-                split(&[45, 55])
-            };
+        Class::Normal => {
+            let columns = split(&[45, 55]);
             fleet::draw(frame, model, columns[0]);
             if model.profile {
-                // The agent shows once: its detail also takes the third column.
-                let rest = columns[1..]
-                    .iter()
-                    .fold(columns[1], |all, column| all.union(*column));
-                detail::agent(frame, model, rest, Focus::View);
+                detail::agent(frame, model, columns[1], Focus::View);
             } else {
                 pane::draw(frame, model, columns[1]);
-                if class == Class::Wide {
-                    detail::column(frame, model, columns[2]);
-                }
             }
+        }
+        Class::Wide => {
+            // Issue #312: an opened detail is in the third column, so the view stays.
+            let columns = split(&[28, 44, 28]);
+            fleet::draw(frame, model, columns[0]);
+            pane::draw(frame, model, columns[1]);
+            detail::column(frame, model, columns[2]);
         }
     }
 }

@@ -150,5 +150,6 @@ impl Model {
             self.put_message(&seqs, at);
         }
         self.expanded = false;
+        self.raw = false;
     }
 }

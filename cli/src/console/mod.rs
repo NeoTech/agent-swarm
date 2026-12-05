@@ -2,9 +2,10 @@
 use crate::{credentials, error::CoorError, http, inbox, send, settings};
 use crossterm::event::{self, Event, KeyEventKind};
 use serde_json::Value;
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
+mod actions;
 mod audit;
 mod churn;
 mod colour;
@@ -14,6 +15,9 @@ mod cursor;
 #[cfg(test)]
 mod cursor_tests;
 mod detail;
+#[cfg(test)]
+mod detail_tests;
+mod detail_text;
 mod doing;
 mod ended;
 mod extras;
@@ -47,6 +51,7 @@ mod recipient;
 mod send_modal;
 mod status;
 mod status_line;
+mod term;
 mod traffic;
 mod version_view;
 mod view;
@@ -174,6 +179,29 @@ fn github_reader(repo: String, requests: Receiver<Vec<u64>>, updates: Sender<Upd
     }
 }
 
+/// The sequences that Ratatui does not draw: a copy (OSC 52) and the links (OSC 8).
+fn after_draw(
+    terminal: &mut ratatui::DefaultTerminal,
+    model: &mut Model,
+    linked: &mut (ratatui::layout::Size, Vec<term::Spot>),
+) -> std::io::Result<()> {
+    if let Some(sequence) = model.clipboard.take() {
+        let mut out = std::io::stdout();
+        out.write_all(sequence.as_bytes())?;
+        out.flush()?;
+    }
+    if !model.terminal_copies {
+        return Ok(());
+    }
+    // A write at each draw would clear a mouse selection of the link.
+    let now = (terminal.size()?, model.links.borrow().clone());
+    if *linked != now {
+        term::link(&mut std::io::stdout(), &now.1)?;
+        *linked = now;
+    }
+    Ok(())
+}
+
 struct Restore;
 impl Drop for Restore {
     fn drop(&mut self) {
@@ -209,6 +237,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), 
     model.health = http::health(&settings.endpoint)?;
     model.snapshot(first)?;
     model.colour = colour::enabled(env);
+    model.terminal_copies = term::capable(env);
     // Issue #299: the feed marks the messages of this agent id as sent.
     model.identify(
         http::Client::new(&settings.endpoint, &settings.channel, &token).get_json("identity"),
@@ -254,6 +283,8 @@ fn event_loop(
     updates: &Receiver<Update>,
     keep: quit::Keep,
 ) -> Result<Option<String>, CoorError> {
+    // The links on the screen now; they are written again only when they change.
+    let mut linked = Default::default();
     loop {
         for update in updates.try_iter() {
             match update {
@@ -286,6 +317,7 @@ fn event_loop(
         terminal
             .draw(|frame| view::draw(frame, model))
             .map_err(io_error)?;
+        after_draw(terminal, model, &mut linked).map_err(io_error)?;
         if !event::poll(Duration::from_millis(100)).map_err(io_error)? {
             continue;
         }

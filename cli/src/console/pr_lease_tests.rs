@@ -148,7 +148,9 @@ fn the_pr_field_of_an_issue_lease_groups_the_pr_lease() {
         .loaded(9, Fetch::Data(github::parse(&answer(9))), start);
     let text = agent_detail(&mut model);
     let issue = row(&text, "issue:9 |").unwrap();
-    assert_eq!(row(&text, "↳ pr:5380").unwrap(), issue + 1, "{text}");
+    // Issue #312: the URL of the issue is between them; the PR URL shows once, at its lease.
+    assert_eq!(row(&text, "↳ pr:5380").unwrap(), issue + 2, "{text}");
+    assert_eq!(text.matches("/pull/5380").count(), 1, "{text}");
 }
 
 #[test]
