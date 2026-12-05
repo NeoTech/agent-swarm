@@ -64,9 +64,9 @@ One key table drives the keys, the footer and the help (#311). The footer is
 the bottom border of the status box. It shows the keys of the current view or
 field on one line, the most used first. A narrow terminal cuts the least used
 keys. In the view, `?` is always last. It opens the help over the panes. The
-header, the send box and the status box stay visible. Up and Down scroll the
-help by one line, Page Up and Page Down by one page, and `?` or Esc closes it.
-While the help is open, only these keys and `q` act.
+header and the status box stay visible. Up and Down scroll the help by one
+line, Page Up and Page Down by one page, and `?` or Esc closes it. While the
+help is open, only these keys and `q` act.
 
 Two panes take the focus: Fleet and the view pane (Messages, Leases, Traffic,
 Connections or Audit). The focused pane has a thick border and a bold title.
@@ -130,16 +130,44 @@ These keys act in the Audit view. Space and `/` also filter the audit lines.
 
 ### Send
 
-| Key       | Action                                             |
-|-----------|----------------------------------------------------|
-| `m`       | Write to the selected agent, or edit the draft     |
-| `b`       | Write to `all`                                     |
-| `F2`      | Start a message from a template                    |
-| `Up/Down` | In the To field: pick `all` or an agent            |
-| `Tab`     | Change between the To field and the body           |
-| `Enter`   | In the To field: go to the body. In the body: send |
-| `Esc`     | Go back to the view and keep the draft             |
-| `y`       | Confirm a broadcast; any other key cancels         |
+| Key       | Action                                                    |
+|-----------|-----------------------------------------------------------|
+| `m`       | Write to the selected agent, or edit the draft            |
+| `b`       | Write to `all`                                            |
+| `F2`      | Start a message from a template                           |
+| `Up/Down` | In the To field: move in the matches of the search        |
+| `Tab`     | Change between the To field and the body                  |
+| `Enter`   | In the To field: go to the body. In the body: send        |
+| `Esc`     | Close the send box and keep the draft                     |
+| `y`       | Confirm a broadcast; any other key cancels                |
+
+### Send box (#300)
+
+`m`, `b` and `F2` open the send box, centred over the current view. The view
+behind it keeps updating. The send box takes no part of the screen while it is
+closed.
+
+- `m` fills in the agent that is selected in the Fleet list as the recipient,
+  and `b` fills in `all`. The cursor is in the body, so a message to the
+  selected agent takes `m`, the text and Enter. With no recipient (an empty
+  fleet), the cursor is in the To field.
+- A draft keeps its recipient. `m` or `b` with a draft opens that draft. Read
+  the To line, or press Tab to change the recipient.
+- Press Tab to go to the To field and type to search. The search matches the
+  agent ID and the alias, without regard to case. The text before `->` is the
+  search, and the name after it is the recipient that a send uses. An exact ID
+  or alias comes first. Up and Down move in the matches. With no match, the
+  typed text is the address, for example `group:worker`. To write to an ID that
+  is part of a listed ID, show that agent first (`g` or `R`).
+- Backspace in the To field removes search text. An empty search after
+  Backspace leaves no recipient.
+- Enter in the To field goes to the body. It does not send.
+- After a send, the box says `Sent to X. Message stored.` and closes after 2
+  seconds. Enter or Esc closes it at once.
+- A refused or failed send keeps the box open with the typed text and the
+  reason.
+- The last line of the box and the footer come from the same key table, so they
+  show only the keys that act now.
 
 ### Behaviour
 
@@ -175,10 +203,9 @@ These keys act in the Audit view. Space and `/` also filter the audit lines.
 - A new snapshot keeps the selected agent (by agent ID). In the other views,
   the cursor stays on the same lease, queue entry, counter or event. A view
   change or a filter change puts that cursor on the first line.
-- Press `m` to send to an agent or group. Edit the address, then press Tab
-  to edit the message. Up and Down in the address field select all or an
-  agent by ID or alias. F2 selects a template. Fill each `<placeholder>`
-  before sending. A viewer cannot send. An address can be `group:worker`, an agent ID or `all`.
+- Press `m` to send to an agent or group (see [Send box](#send-box-300)).
+  F2 selects a template. Fill each `<placeholder>` before sending. A viewer
+  cannot send. An address can be `group:worker`, an agent ID or `all`.
 - Press Enter to send. A fleet broadcast needs `y` to confirm. A different
   key cancels it. The broker permits six fleet broadcasts per channel per
   minute. Each console token permits 60 messages per minute.
@@ -186,7 +213,7 @@ These keys act in the Audit view. Space and `/` also filter the audit lines.
   then, the keys that would change the target or the text are off, and the
   footer does not show them: `b`, `F2`, Up/Down in the To field and
   Backspace. The fields stay locked until the broker confirms storage. Escape
-  returns to the view and keeps the draft. The private outbox also keeps
+  closes the send box and keeps the draft. The private outbox also keeps
   pending sends. A new session does not retry messages from an old token.
 - The status box at the bottom has two lines. The first line shows the feed
   state: current, stale (`Feed unavailable`) or a retention gap. A snapshot
@@ -222,7 +249,8 @@ Each channel reader can read each message. An address selects a recipient;
 it does not give privacy. The send field states this rule. The broker adds
 `operator: { github_id, login }` to a console message. A sender cannot set
 it. The mark states the verified identity. It grants no authority.
-Channel messages remain data under the threat model.
+Channel messages remain data under the threat model. The send box of
+`coor console` shows the same rule.
 
 The To field of the web console is a text box with type-ahead (#295). It
 shows the recipients that match the typed agent id, display name or role.

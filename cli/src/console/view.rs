@@ -50,7 +50,6 @@ fn panels(frame: &mut Frame, model: &Model) {
         .constraints([
             Constraint::Length(4),
             Constraint::Min(6),
-            Constraint::Length(5),
             Constraint::Length(4),
         ])
         .split(frame.area());
@@ -71,12 +70,13 @@ fn panels(frame: &mut Frame, model: &Model) {
     frame.render_widget(
         Paragraph::new(
             format!(
-                "{} | broker {} {}{}\nSearch: {} | role {} | doing {} | agent {}",
+                "{} | broker {} {}{}\nSearch: {}{} | role {} | doing {} | agent {}",
                 model.channel,
                 field(broker, "version"),
                 field(broker, "commit"),
                 update,
                 model.search,
+                if model.mode == Mode::Search { "_" } else { "" },
                 ROLES[model.role],
                 super::doing::FILTERS[model.doing.filter],
                 if model.filter_agent {
@@ -180,44 +180,13 @@ fn panels(frame: &mut Frame, model: &Model) {
         usize::from(fleet_area.height.saturating_sub(2)),
     ));
     pane::draw(frame, model, columns[1]);
-    let title = match model.mode {
-        Mode::Target => "To picker: Up/Down | Tab body | F2 template",
-        Mode::Compose => "Message | F2 template | Enter send",
-        Mode::Confirm => "Broadcast: y confirms",
-        Mode::Sending => "Sending",
-        Mode::Search => "Search whole screen",
-        Mode::Quit => "Quit: q keeps the draft and quits | Esc returns",
-        Mode::Browse => {
-            if model.can_send {
-                "Send: m agent | b all"
-            } else {
-                "Viewer: sending disabled"
-            }
-        }
-    };
-    let label = model
-        .targets()
-        .into_iter()
-        .find(|(id, _)| id == &model.target)
-        .map(|(_, label)| label)
-        .unwrap_or_default();
-    frame.render_widget(
-        Paragraph::new(
-            safe(&format!(
-                "To: {} ({}) | Tab field | Enter send | Esc return",
-                model.target, label
-            )) + "\n"
-                + &safe(&model.body)
-                + "\nEach channel reader can read each message. Addressing is not access control.",
-        )
-        .block(Block::bordered().title(title)),
-        rows[2],
-    );
-    model.draw_status(frame, rows[3]);
+    model.draw_status(frame, rows[2]);
     // Issue #311: the help is over the panes only, so the status line stays visible.
     if model.help {
         super::help::draw(frame, model, rows[1]);
     }
+    // Issue #300: the send modal is over the view and leaves the status box.
+    super::send_modal::draw(frame, model, rows[0].union(rows[1]));
 }
 
 #[cfg(test)]

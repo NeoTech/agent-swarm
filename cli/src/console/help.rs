@@ -143,7 +143,7 @@ pub(super) fn wrap(line: &str, width: usize) -> Vec<String> {
     rows
 }
 
-/// The overlay, centred over the panes. The header, the send box and the status box stay.
+/// The overlay, centred over the panes. The header and the status box stay.
 pub(super) fn draw(frame: &mut Frame, model: &Model, panes: Rect) {
     let width = if panes.width < WIDTH + 2 * SIDE {
         panes.width

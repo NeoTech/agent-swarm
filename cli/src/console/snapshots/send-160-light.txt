@@ -9,15 +9,20 @@
 │  Doing: issue? #5075, issue? #5076                                   │┃                                                                                      ┃
 │  issue:5075 | 120 min                                                │┃                                                                                      ┃
 │  issue:5076 | 240 min                                                │┃                                                                                      ┃
-│  two (coordinator)                                                   │┃                                                                                      ┃
-│  <local time> (10 min ago)                             │┃                                                                                      ┃
-│  0 streams | 0 unread                                                │┃                                                                                      ┃
-│  Doing: idle                                                         │┃                                                                                      ┃
-│                                                                      │┃                                                                                      ┃
-│                                                                      │┃                                                                                      ┃
-│                                                                      │┃                                                                                      ┃
-│                                                                      │┃                                                                                      ┃
-│                                                                      │┃                                                                                      ┃
+│  two (coordinator)                      ┌Send──────────────────────────────────────────────────────────────────────┐                                         ┃
+│  <local time> (10 min ago)│To: _  ->  Pilot [one]                                                    │                                         ┃
+│  0 streams | 0 unread                   │  all                                                                     │                                         ┃
+│  Doing: idle                            │> Pilot [one]                                                             │                                         ┃
+│                                         │  two                                                                     │                                         ┃
+│                                         │  service                                                                 │                                         ┃
+│                                         │Message:                                                                  │                                         ┃
+│                                         │Maintenance at 18:00.                                                     │                                         ┃
+│                                         │                                                                          │                                         ┃
+│                                         │                                                                          │                                         ┃
+│                                         │Each channel reader can read each message. Addressing is not access       │                                         ┃
+│                                         │control.                                                                  │                                         ┃
+│                                         │Up/Down pick | Tab body | Enter next | Esc keep draft | F2 template       │                                         ┃
+│                                         └──────────────────────────────────────────────────────────────────────────┘                                         ┃
 │                                                                      │┃                                                                                      ┃
 │                                                                      │┃                                                                                      ┃
 │                                                                      │┃                                                                                      ┃
@@ -29,11 +34,6 @@
 │                                                                      │┃                                                                                      ┃
 │                                                                      │┃                                                                                      ┃
 └──────────────────────────────────────────────────────────────────────┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
-┌To picker: Up/Down | Tab body | F2 template───────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│To: one (Pilot) | Tab field | Enter send | Esc return                                                                                                         │
-│Maintenance at 18:00.                                                                                                                                         │
-│Each channel reader can read each message. Addressing is not access control.                                                                                  │
-└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │Feed current. The session ends on revoke, lost permission or 30 idle days.                                                                                    │
 │                                                                                                                                                              │

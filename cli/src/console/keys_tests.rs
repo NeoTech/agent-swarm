@@ -65,13 +65,12 @@ fn a_wide_footer_has_each_view_key_and_question_mark_is_last() {
 }
 
 #[test]
-fn help_keeps_the_status_line_and_the_send_box_at_80x24() {
+fn help_keeps_the_status_line_at_80x24() {
     let mut model = fixture();
     press(&mut model, &[KeyCode::Char('?')]);
     let text = screen(&model, 80, 24).join("\n");
     assert!(text.contains("Help"), "{text}");
     assert!(text.contains("Feed current"), "{text}");
-    assert!(text.contains("Send: m agent"), "{text}");
 }
 
 #[test]
