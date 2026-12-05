@@ -145,6 +145,16 @@ fn each_section_hides_and_opens_and_the_focus_stays_on_a_visible_one() {
 }
 
 #[test]
+fn a_narrow_tab_line_has_no_tab_for_a_hidden_fleet() {
+    let mut model = fixture();
+    assert!(rows(&model, NARROW.0, NARROW.1)[1].starts_with("Fleet  [1 Messages]"));
+    press(&mut model, NARROW, &[Char('F')]);
+    let tabs = rows(&model, NARROW.0, NARROW.1)[1].clone();
+    assert!(tabs.starts_with("[1 Messages]  2 Leases"), "{tabs}");
+    assert!(!tabs.contains("Fleet"), "{tabs}");
+}
+
+#[test]
 fn z_gives_the_focused_section_the_full_window_and_gives_the_layout_back() {
     let mut model = fixture();
     let before = panes(&model, WIDE);

@@ -184,8 +184,10 @@ pub(super) fn tabs(model: &Model) -> Line<'static> {
         Focus::View => model.panel + 1,
     };
     let mut spans = Vec::new();
-    for (index, name) in NAMES.into_iter().enumerate() {
-        if index > 0 {
+    // Issue #321: a hidden Fleet has no tab, as Tab does not go there.
+    let first = usize::from(model.arrange.hide_fleet);
+    for (index, name) in NAMES.into_iter().enumerate().skip(first) {
+        if index > first {
             spans.push(Span::raw("  "));
         }
         spans.push(if index == current {

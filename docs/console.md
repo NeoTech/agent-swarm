@@ -122,7 +122,8 @@ The agent detail is in [Agent and message detail](#agent-and-message-detail-312)
 
 ### Layouts and sections (#321)
 
-`L` changes the layout. The footer shows `L` and the name of the layout now.
+`L` changes the layout. The footer shows `L` and the name of the layout now,
+after the cursor keys. A narrow footer cuts it with the other late keys.
 
 | Layout     | Panes                                                          |
 |------------|----------------------------------------------------------------|
@@ -135,7 +136,8 @@ Fleet, the view pane and the detail are sections. `F`, `V` and `D` hide a
 section and open it again. A hidden section gives its space to the others.
 Fleet or the view pane always stays open: a key that would hide the last one
 of the two only says so on the status line. The focus is never on a hidden
-section: it moves to the other pane, and `Tab` does not go to a hidden pane. A
+section: it moves to the other pane, and `Tab` does not go to a hidden pane. The
+narrow tab line has no Fleet tab while Fleet is hidden. A
 view key (`1` to `5`, `v`) opens a hidden view pane. With no detail section,
 Enter opens a detail in place of the view pane. With no view pane either, the
 agent detail takes the place of Fleet.
@@ -144,8 +146,9 @@ agent detail takes the place of Fleet.
 `Tab` moves the focus, and the zoom follows it. `z` again gives the layout back.
 
 A pane side by side with another needs 40 columns, and a pane in the
-horizontal stack needs 6 rows. A chosen layout that does not fit the terminal
-shows the auto layout, with one line under the header that says so. The choice
+horizontal stack needs 6 rows (with a footer of one line). A chosen layout that
+does not fit the terminal shows the auto layout, with one line above the panes
+that says so. The choice
 stays, and a larger terminal shows it again.
 
 The console keeps the layout and the hidden sections in `console.toml` with the

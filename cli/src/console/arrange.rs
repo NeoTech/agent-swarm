@@ -147,7 +147,15 @@ impl Model {
         }
         self.keep_focus_visible();
         let state = if hide { "hidden" } else { "open" };
-        self.say(format!("{} is {state}.", section.name()));
+        // The detail has its own area only in some layouts: say what the key changes.
+        let effect = match (section, hide) {
+            (Section::Detail, true) => " Enter opens a detail in place of the view.",
+            (Section::Detail, false) => {
+                " It has its own area in the columns and horizontal layouts, and in auto at 160 columns or more."
+            }
+            _ => "",
+        };
+        self.say(format!("{} is {state}.{effect}", section.name()));
     }
     /// The focus is never on a hidden section.
     pub(super) fn keep_focus_visible(&mut self) {
