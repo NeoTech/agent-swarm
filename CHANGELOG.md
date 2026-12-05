@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `coor console` has pane focus and a visible cursor. `Tab` and `Shift-Tab`
+  move the focus between Fleet and the view pane. Up, Down, `k`, `j`, Page Up,
+  Page Down, Home and End move the cursor of the focused pane, and `Enter`
+  opens the message under the cursor. Above the newest message, new messages
+  do not move the cursor, and the title shows `N new | End`. `1` to `5` select
+  a view. Page Up and Page Down now move one page, and Up and Down move the
+  fleet selection only while Fleet has the focus (#309).
 - `coor console` takes its keys, footer and help from one key table. The
   footer shows the keys of the current view or field. Help is an overlay that
   scrolls and keeps the status line visible. `/` keeps the old search text for

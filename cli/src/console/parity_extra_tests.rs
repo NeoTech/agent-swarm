@@ -87,6 +87,7 @@ fn older_and_unknown_broker_versions_do_not_offer_an_update() {
 #[test]
 fn narrowing_search_keeps_a_valid_selection_for_the_agent_filter() {
     let mut model = fixture();
+    model.key(KeyCode::Tab).unwrap();
     model.key(KeyCode::Down).unwrap();
     assert_eq!(model.agent(), "two");
     model.key(KeyCode::Char('/')).unwrap();

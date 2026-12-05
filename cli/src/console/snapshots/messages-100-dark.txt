@@ -2,33 +2,33 @@
 │example/repo | broker 0.0.0 abcdef0                                                               │
 │Search:  | role all | doing all | agent all                                                       │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
-┌Fleet (2) | s services | R retired─────────┐┌Message JSON | Esc closes────────────────────────────┐
-│> Pilot [one] (worker)                     ││{                                                    │
-│  <local time> (5 min ago)   ││  "body": "lease change",                            │
-│  1 streams | 2 unread                     ││  "channel": "example/repo",                         │
-│  Doing: issue? #5075, issue? #5076        ││  "from": "one",                                     │
-│  issue:5075 | 120 min                     ││  "kind": "lease",                                   │
-│  issue:5076 | 240 min                     ││  "lease": {                                         │
-│  two (coordinator)                        ││    "holder": "one",                                 │
-│  <local time> (10 min ago)  ││    "key": "issue:5075",                             │
-│  0 streams | 0 unread                     ││    "op": "take"                                     │
-│  Doing: idle                              ││  },                                                 │
-│                                           ││  "seq": 2,                                          │
-│                                           ││  "to": "all",                                       │
-│                                           ││  "ts": "2027-01-01T23:56:00Z",                      │
-│                                           ││  "v": 1                                             │
-│                                           ││}                                                    │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-│                                           ││                                                     │
-└───────────────────────────────────────────┘└─────────────────────────────────────────────────────┘
+┌Fleet (2) | s services | R retired─────────┐┏Message JSON | Esc closes━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+│> Pilot [one] (worker)                     │┃{                                                    ┃
+│  <local time> (5 min ago)   │┃  "body": "lease change",                            ┃
+│  1 streams | 2 unread                     │┃  "channel": "example/repo",                         ┃
+│  Doing: issue? #5075, issue? #5076        │┃  "from": "one",                                     ┃
+│  issue:5075 | 120 min                     │┃  "kind": "lease",                                   ┃
+│  issue:5076 | 240 min                     │┃  "lease": {                                         ┃
+│  two (coordinator)                        │┃    "holder": "one",                                 ┃
+│  <local time> (10 min ago)  │┃    "key": "issue:5075",                             ┃
+│  0 streams | 0 unread                     │┃    "op": "take"                                     ┃
+│  Doing: idle                              │┃  },                                                 ┃
+│                                           │┃  "seq": 2,                                          ┃
+│                                           │┃  "to": "all",                                       ┃
+│                                           │┃  "ts": "2027-01-01T23:56:00Z",                      ┃
+│                                           │┃  "v": 1                                             ┃
+│                                           │┃}                                                    ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+│                                           │┃                                                     ┃
+└───────────────────────────────────────────┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 ┌Send: m agent | b all─────────────────────────────────────────────────────────────────────────────┐
 │To:  () | Tab field | Enter send | Esc return                                                     │
 │                                                                                                  │
@@ -37,4 +37,4 @@
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
 │Feed current. The session ends on revoke, lost permission or 30 idle days.                        │
 │                                                                                                  │
-└Up/Down agent | m message | v view | / search | Enter JSON | q quit | PgUp/PgDn scroll | ? help───┘
+└Up/Down move | m message | Tab focus | 1-5 view | / search | Enter JSON | q quit | ? help─────────┘

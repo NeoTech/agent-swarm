@@ -68,26 +68,39 @@ header, the send box and the status box stay visible. Up and Down scroll the
 help by one line, Page Up and Page Down by one page, and `?` or Esc closes it.
 While the help is open, only these keys and `q` act.
 
+Two panes take the focus: Fleet and the view pane (Messages, Leases, Traffic,
+Connections or Audit). The focused pane has a thick border and a bold title.
+The view pane has the focus at the start. Up, Down, the page keys, Home, End
+and Enter act in the focused pane (#309). Each pane marks its cursor line with
+`>`.
+
 ### Global
 
-| Key         | Action                                                   |
-|-------------|----------------------------------------------------------|
-| `?`         | Open or close the help                                   |
-| `q`         | Quit; with a draft, `q` asks first                       |
-| `Ctrl-C`    | Quit at once and keep the draft                          |
-| `Esc`       | Close the help or the message detail                     |
-| `v`         | Next view: Messages, Leases, Traffic, Connections, Audit |
-| `/`         | Search the screen; the old text stays for an edit        |
-| `c`         | Clear the search and all filters                         |
-| `PgUp/PgDn` | Select an older or newer message, or scroll the view     |
-| `Enter`     | In the search: keep the text and close                   |
-| `Esc`       | In the search: clear the text and close                  |
+| Key         | Action                                                              |
+|-------------|---------------------------------------------------------------------|
+| `?`         | Open or close the help                                              |
+| `q`         | Quit; with a draft, `q` asks first                                  |
+| `Ctrl-C`    | Quit at once and keep the draft                                     |
+| `Esc`       | Close the help or the message detail                                |
+| `Tab`       | Move the focus to Fleet or the view pane; `Shift-Tab` too           |
+| `Up/Down`   | Move the cursor of the focused pane; `k` and `j` too                |
+| `PgUp/PgDn` | Move the cursor by one page                                         |
+| `Home/End`  | Go to the oldest or the newest line; End follows new messages       |
+| `1-5`       | 1 Messages, 2 Leases and queue, 3 Traffic, 4 Connections, 5 Audit   |
+| `v`         | Next view, in the order of `1` to `5`                               |
+| `/`         | Search the screen; the old text stays for an edit                   |
+| `c`         | Clear the search and all filters                                    |
+| `Enter`     | In the search: keep the text and close                              |
+| `Esc`       | In the search: clear the text and close                             |
+
+Home and End go by age. Connections and Audit show the newest line first, so
+there Home goes to the bottom and End to the top. Leases and Traffic have no
+time order: Home goes to the top and End to the bottom.
 
 ### Fleet
 
 | Key       | Action                                 |
 |-----------|----------------------------------------|
-| `Up/Down` | Select an agent                        |
 | `Space`   | Show only the selected agent           |
 | `r`       | Next role filter                       |
 | `d`       | Next Doing filter                      |
@@ -97,12 +110,13 @@ While the help is open, only these keys and `q` act.
 
 ### Messages
 
-These keys act in the Messages view.
+These keys act in the Messages view. `Enter` acts only while the view pane has
+the focus.
 
-| Key     | Action                   |
-|---------|--------------------------|
-| `Enter` | Show the message as JSON |
-| `f`     | Next message kind filter |
+| Key     | Action                                    |
+|---------|-------------------------------------------|
+| `Enter` | Show the message under the cursor as JSON |
+| `f`     | Next message kind filter                  |
 
 ### Audit
 
@@ -151,9 +165,16 @@ These keys act in the Audit view. Space and `/` also filter the audit lines.
   the configured coor home on exit. It saves no messages or drafts there.
 - Each message uses one line: sequence, local time, sender, recipient and
   text. Lease events show the action and key. Press Enter to open pretty
-  JSON for the selected message. Escape closes it.
-- Use Page Up and Page Down to select older and newer messages or scroll. The timeline keeps the last 1000
-  loaded messages. The connection view shows the last 100 events.
+  JSON for the message under the cursor. Escape closes it.
+- While the message cursor is on the newest message, the list follows new
+  messages. Above the newest message, the cursor stays on its sequence number,
+  the lines do not move, and the title shows `N new | End`. Enter keeps the
+  open message when new messages arrive. If a filter hides the message under
+  the cursor, the cursor shows on the next newer one. The timeline keeps the
+  last 1000 loaded messages. The connection view shows the last 100 events.
+- A new snapshot keeps the selected agent (by agent ID). In the other views,
+  the cursor stays on the same lease, queue entry, counter or event. A view
+  change or a filter change puts that cursor on the first line.
 - Press `m` to send to an agent or group. Edit the address, then press Tab
   to edit the message. Up and Down in the address field select all or an
   agent by ID or alias. F2 selects a template. Fill each `<placeholder>`
@@ -672,8 +693,7 @@ messages, credentials or message drafts in localStorage.
 
 ## Audit history
 
-The TUI console has an Audit view. Press `v` until the panel title starts
-with `Audit`. The view reads `GET audit` (`docs/protocol.md`, section 15)
+The TUI console has an Audit view. Press `5` to open it. The view reads `GET audit` (`docs/protocol.md`, section 15)
 with the console session token. It shows the audit lines of the channel
 from the last 30 days, the newest first: local time, operation, actor,
 target and reason. The broker limits the number of lines.

@@ -1,5 +1,8 @@
 //! The one key table of the console: the handler, the footer and the help read it (NeoTech/agent-swarm#311); Crossterm key codes and docs/console.md.
-use super::model::{Mode, Model};
+use super::{
+    cursor::Focus,
+    model::{Mode, Model},
+};
 use crossterm::event::KeyCode;
 
 /// Where a key is live. The last variants are modal: no other context is live with them.
@@ -7,6 +10,8 @@ use crossterm::event::KeyCode;
 pub(super) enum Context {
     Global,
     Fleet,
+    /// The focus is on the list of the Messages view.
+    Cursor,
     Messages,
     Audit,
     Help,
@@ -43,10 +48,13 @@ pub(super) enum Action {
     ForceQuit,
     Close,
     View,
+    SelectView,
+    Focus,
     SearchOpen,
     Clear,
-    Scroll,
     Move,
+    Page,
+    Edge,
     AgentOnly,
     Role,
     Doing,
@@ -92,7 +100,7 @@ pub(super) struct Key {
 use Action as A;
 use Context as C;
 use Group as G;
-use KeyCode::{Backspace, Down, Enter, Esc, PageDown, PageUp, Tab, Up, F};
+use KeyCode::{BackTab, Backspace, Down, End, Enter, Esc, Home, PageDown, PageUp, Tab, Up, F};
 
 const fn ch(c: char) -> KeyCode {
     KeyCode::Char(c)
@@ -112,18 +120,21 @@ pub(super) const KEYS: &[Key] = table![
     Global Global [ch('q')], "q" Quit "quit" 40 "quit; with a draft, q asks first";
     Global Global [], "Ctrl-C" ForceQuit "" 0 "quit at once and keep the draft";
     Global Global [Esc], "Esc" Close "" 0 "close the help or the message detail";
-    Global Global [ch('v')], "v" View "view" 20 "next view: Messages, Leases, Traffic, Connections, Audit";
+    Global Global [Tab, BackTab], "Tab" Focus "focus" 18 "focus Fleet or the view; Shift-Tab too";
+    Global Global [Up, Down, ch('k'), ch('j')], "Up/Down" Move "move" 10 "move in the focused pane; k and j too";
+    Global Global [PageUp, PageDown], "PgUp/PgDn" Page "page" 45 "move by one page";
+    Global Global [Home, End], "Home/End" Edge "ends" 46 "oldest or newest line; End follows new ones";
+    Global Global [ch('1'), ch('2'), ch('3'), ch('4'), ch('5')], "1-5" SelectView "view" 19 "Messages, Leases and queue, Traffic, Connections, Audit";
+    Global Global [ch('v')], "v" View "next view" 76 "next view, in the order of 1 to 5";
     Global Global [ch('/')], "/" SearchOpen "search" 25 "search the screen; the old text stays for an edit";
     Global Global [ch('c')], "c" Clear "clear" 75 "clear the search and all filters";
-    Global Global [PageUp, PageDown], "PgUp/PgDn" Scroll "scroll" 45 "select an older or newer message, or scroll the view";
-    Fleet Fleet [Up, Down], "Up/Down" Move "agent" 10 "select an agent";
     Fleet Fleet [ch(' ')], "Space" AgentOnly "only agent" 50 "show only the selected agent";
     Fleet Fleet [ch('r')], "r" Role "role" 65 "next role filter";
     Fleet Fleet [ch('d')], "d" Doing "doing" 70 "next Doing filter";
     Fleet Fleet [ch('s')], "s" Services "services" 80 "show or hide reader and admin services";
     Fleet Fleet [ch('g')], "g" Gone "gone" 85 "show or hide gone agents (no live stream; kept 14 days)";
     Fleet Fleet [ch('R')], "R" Retired "retired" 90 "show or hide retired agents";
-    Messages Messages [Enter], "Enter" Detail "JSON" 30 "show the message as JSON";
+    Cursor Messages [Enter], "Enter" Detail "JSON" 30 "show the message as JSON";
     Messages Messages [ch('f')], "f" Kind "kind" 55 "next message kind filter";
     Audit Audit [ch('f')], "f" Operation "operation" 12 "next operation filter";
     Audit Audit [ch('t')], "t" Since "since" 14 "next time window";
@@ -160,6 +171,9 @@ pub(super) fn contexts(model: &Model) -> &'static [Context] {
     match model.mode {
         Mode::Browse if model.help => &[C::Help],
         Mode::Browse if model.panel == super::audit::PANEL => &[C::Audit, C::Global, C::Fleet],
+        Mode::Browse if model.panel == 0 && model.cursor.focus == Focus::View => {
+            &[C::Cursor, C::Messages, C::Global, C::Fleet]
+        }
         Mode::Browse if model.panel == 0 => &[C::Messages, C::Global, C::Fleet],
         Mode::Browse => &[C::Global, C::Fleet],
         Mode::Search => &[C::Search],

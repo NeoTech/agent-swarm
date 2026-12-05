@@ -197,7 +197,7 @@ impl Model {
             Action::Reload => audit.dirty = true,
             _ => return,
         }
-        self.scroll = 0;
+        self.cursor.reset_line();
     }
     /// The title and the lines of the Audit view, the newest first, filtered by the search text.
     pub fn audit_lines(&self) -> (String, Vec<Line<'static>>) {

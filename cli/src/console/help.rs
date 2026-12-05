@@ -109,7 +109,7 @@ fn columns(c: char) -> usize {
 }
 
 /// Break one line at spaces, so that the number of screen rows is known for the scroll.
-fn wrap(line: &str, width: usize) -> Vec<String> {
+pub(super) fn wrap(line: &str, width: usize) -> Vec<String> {
     if width == 0 {
         return vec![line.to_owned()];
     }
