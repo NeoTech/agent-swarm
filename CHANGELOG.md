@@ -6,6 +6,10 @@
   message (`→` sent by you, `<` received, `*` to `all`, `-` broker notice).
   It also colours the kind of each message, the agent state, queue lines and
   error status lines. `NO_COLOR` and `TERM=dumb` remove the colours (#299).
+- Web console: a lease key in an agent row no longer wraps one letter per
+  line. On a desktop the key stays on one line and the other parts give way
+  or move to the next line. The key has a tooltip. The page is wider when
+  the Version column shows (#305).
 
 ## 0.1.6
 

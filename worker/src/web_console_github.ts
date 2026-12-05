@@ -81,7 +81,7 @@ function liveLeaseLink(lease) {
   const key = lease.key;
   const node = document.createElement('span'); node.className = 'lease-line';
   const keyNode = key === 'review' && leaseTarget(lease) ? link(key, repository, lease.pr, 'pull') : leaseLink(key);
-  keyNode.className = 'lease-key'; node.append(keyNode);
+  keyNode.className = 'lease-key'; keyNode.title = key; node.append(keyNode);
   const target = leaseTarget(lease), data = target && githubCached(target)?.data;
   const title = text('span', data?.title || ''); title.className = 'github-title'; title.title = data?.title || '';
   const chips = document.createElement('span'); chips.className = 'lease-chips';
