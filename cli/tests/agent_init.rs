@@ -196,7 +196,7 @@ mod unix {
             "{}",
             result.stderr
         );
-        assert!(!result.stderr.contains(&f.broker.token()));
+        assert!(!result.stderr.contains(f.broker.token()));
         assert!(!agents.exists(), "init wrote {}", agents.display());
     }
 
@@ -230,7 +230,7 @@ mod unix {
             "{}",
             result.stderr
         );
-        assert!(!result.stderr.contains(&f.broker.token()));
+        assert!(!result.stderr.contains(f.broker.token()));
     }
 
     #[test]
