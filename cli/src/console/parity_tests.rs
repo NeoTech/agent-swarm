@@ -233,9 +233,19 @@ fn help_and_newer_broker_guidance_render_in_each_terminal() {
     for width in [100, 160] {
         for light in [false, true] {
             let (text, _) = screen(&model, width, light);
-            assert!(text.contains("worker"), "{text}");
-            assert!(text.contains("reader"), "{text}");
             assert!(text.contains("Search") || text.contains("search"), "{text}");
+        }
+    }
+    // Issue #311: the role help is below the keys; scroll to it.
+    for _ in 0..5 {
+        model.key(KeyCode::PageDown).unwrap();
+        screen(&model, 100, false);
+    }
+    for width in [100, 160] {
+        for light in [false, true] {
+            let (text, _) = screen(&model, width, light);
+            assert!(text.contains("worker: Send messages"), "{text}");
+            assert!(text.contains("reader: Read messages"), "{text}");
         }
     }
 }

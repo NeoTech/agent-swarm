@@ -60,7 +60,76 @@ open an agent WebSocket stream.
 
 ## Controls
 
-- Use Up and Down to select an agent. The fleet shows the role, last seen
+One key table drives the keys, the footer and the help (#311). The footer is
+the bottom border of the status box. It shows the keys of the current view or
+field on one line, the most used first. A narrow terminal cuts the least used
+keys. In the view, `?` is always last. It opens the help over the panes. The
+header, the send box and the status box stay visible. Up and Down scroll the
+help by one line, Page Up and Page Down by one page, and `?` or Esc closes it.
+While the help is open, only these keys and `q` act.
+
+### Global
+
+| Key         | Action                                                   |
+|-------------|----------------------------------------------------------|
+| `?`         | Open or close the help                                   |
+| `q`         | Quit; with a draft, `q` asks first                       |
+| `Ctrl-C`    | Quit at once and keep the draft                          |
+| `Esc`       | Close the help or the message detail                     |
+| `v`         | Next view: Messages, Leases, Traffic, Connections, Audit |
+| `/`         | Search the screen; the old text stays for an edit        |
+| `c`         | Clear the search and all filters                         |
+| `PgUp/PgDn` | Select an older or newer message, or scroll the view     |
+| `Enter`     | In the search: keep the text and close                   |
+| `Esc`       | In the search: clear the text and close                  |
+
+### Fleet
+
+| Key       | Action                                 |
+|-----------|----------------------------------------|
+| `Up/Down` | Select an agent                        |
+| `Space`   | Show only the selected agent           |
+| `r`       | Next role filter                       |
+| `d`       | Next Doing filter                      |
+| `s`       | Show or hide reader and admin services |
+| `g`       | Show or hide gone agents               |
+| `R`       | Show or hide retired agents            |
+
+### Messages
+
+These keys act in the Messages view.
+
+| Key     | Action                   |
+|---------|--------------------------|
+| `Enter` | Show the message as JSON |
+| `f`     | Next message kind filter |
+
+### Audit
+
+These keys act in the Audit view. Space and `/` also filter the audit lines.
+
+| Key | Action                     |
+|-----|----------------------------|
+| `f` | Next operation filter      |
+| `t` | Next time window           |
+| `u` | Read the audit lines again |
+
+### Send
+
+| Key       | Action                                             |
+|-----------|----------------------------------------------------|
+| `m`       | Write to the selected agent, or edit the draft     |
+| `b`       | Write to `all`                                     |
+| `F2`      | Start a message from a template                    |
+| `Up/Down` | In the To field: pick `all` or an agent            |
+| `Tab`     | Change between the To field and the body           |
+| `Enter`   | In the To field: go to the body. In the body: send |
+| `Esc`     | Go back to the view and keep the draft             |
+| `y`       | Confirm a broadcast; any other key cancels         |
+
+### Behaviour
+
+- The fleet shows the role, last seen
   time in the local time zone, relative minutes, live state, live streams
   and unread count. An alias shows with its agent ID: `Pilot [gh-7]`. When
   two or more sessions share one agent name (for example one `gh-<id>`),
@@ -69,16 +138,15 @@ open an agent WebSocket stream.
   (`12 gone, 14 days: g`). Press `g` to show or hide them.
   Lease age becomes yellow at two hours and red at four hours. Press `s` to
   include reader and admin services. The headings show counts. `100+` means more than 100 unread messages.
-- Press `v` to change the view: timeline, leases and queue, traffic,
-  connections, or audit. Lease and queue ages use the broker clock at the
+- The views are timeline, leases and queue, traffic, connections and
+  audit. Lease and queue ages use the broker clock at the
   last update. A queue line shows the kind, PR and state. A merge entry
   also shows `waits for #N` while a dependency is queued, `clean review`
   when its exact head has a clean review result, or `no clean review
   (<warning>)` with the `review_warning` of `docs/protocol.md`, section 20.
-- Press Space to filter to the selected agent. Press `f` to filter the
-  message kind. Press `r` to change the role filter. Press `/` to search
-  the screen, including aliases and lease keys. Enter ends the search.
-  Press `c` to clear the search, agent, role and message kind filters.
+- The search covers the screen, including aliases and lease keys. `/` opens
+  it with the old text. Enter keeps the search and Esc clears it. `c` clears
+  the search and the agent, role, message kind and Doing filters.
   The console saves filters and the services choice in `console.toml` in
   the configured coor home on exit. It saves no messages or drafts there.
 - Each message uses one line: sequence, local time, sender, recipient and
@@ -104,13 +172,13 @@ open an agent WebSocket stream.
   line shows the last action, for example `Sent to X. Message stored.` or the
   reason of a refusal. It stays until the next action replaces it, or for 30
   seconds. A question and `Sending` stay until you answer or the send ends.
-  The key list is in the bottom border of the box (#313).
+  The footer of keys is in the bottom border of the box.
 - When the broker ends the session, the console stops at its next request.
   It restores the terminal and prints `session ended: <reason>`. An unsent
   draft or a refused send stays in the private outbox as a `.refused` file
   for manual recovery ([runbook](runbook.md)). The console never prints the
   token. The credentials file stays private (mode 0600).
-- Press `?` for keys and generic role help. The web console uses the same
+- The help also shows generic role help. The web console uses the same
   role text. The header shows the version and commit from `/health`.
   A newer broker shows `run coor self-update`.
 - Press `q` or Ctrl-C to exit. Normal exit and request failures restore the

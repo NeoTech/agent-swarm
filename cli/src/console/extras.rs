@@ -97,14 +97,6 @@ pub(super) fn queue_text(queue: &Value) -> String {
         super::view::field(queue, "state")
     )
 }
-pub(super) fn help_text() -> String {
-    let roles: Vec<String> = serde_json::from_str(include_str!(
-        "../../../worker/src/console_help.json"
-    ))
-    .unwrap_or_else(|_| vec!["Role help is unavailable: invalid embedded help text.".into()]);
-    format!("Keys\nUp/Down select agent | s services | v view | R show or hide retired agents\ng show or hide gone agents (no live stream; kept 14 days)\nSpace agent filter | r role | d doing | f kind | / search | c clear\nPgUp/PgDn select older/newer message | Enter JSON | Esc close\nm send | b broadcast | To: Up/Down picker | Tab field | F2 template\nEnter send | y confirm broadcast | ? help | q quit\nMessages: → sent by you | < received | * to all | - lease or event\nAudit view (v): f operation | t since | Space agent | / search | u reload\n\n{}", roles.join("\n"))
-}
-
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Filters {
