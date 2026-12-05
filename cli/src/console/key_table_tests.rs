@@ -10,9 +10,37 @@ use ratatui::{backend::TestBackend, Terminal};
 use serde_json::json;
 
 /// Each state with its own set of live keys.
-const STATES: [&str; 11] = [
-    "messages", "leases", "audit", "detail", "help", "search", "to", "body", "confirm", "quit",
+const STATES: [&str; 14] = [
+    "messages",
+    "leases",
+    "audit",
+    "detail",
+    "help",
+    "search",
+    "to",
+    "body",
+    "confirm",
+    "quit",
     "sending",
+    // A send with no confirmed result waits for its retry.
+    "retry",
+    "retry-to",
+    "retry-body",
+];
+
+/// A key of the footer that has nothing to do in this state: the end of a list or of a scroll.
+const END_STOPS: [(&str, KeyCode); 9] = [
+    // No help and no detail is open.
+    ("messages", KeyCode::Esc),
+    ("leases", KeyCode::Esc),
+    ("audit", KeyCode::Esc),
+    ("retry", KeyCode::Esc),
+    // The selection is on the last agent.
+    ("messages", KeyCode::Down),
+    ("leases", KeyCode::Down),
+    ("audit", KeyCode::Down),
+    ("detail", KeyCode::Down),
+    ("retry", KeyCode::Down),
 ];
 
 fn state(name: &str) -> Model {
@@ -27,6 +55,11 @@ fn state(name: &str) -> Model {
         .unwrap();
     // A draft, so that `q` and each edit key have something to act on.
     model.target = "one".into();
+    model.target_index = model
+        .targets()
+        .iter()
+        .position(|(id, _)| id == "one")
+        .unwrap();
     model.body = "text".into();
     model.search = "o".into();
     model.selected = 1;
@@ -42,6 +75,9 @@ fn state(name: &str) -> Model {
         "confirm" => model.mode = Mode::Confirm,
         "quit" => model.mode = Mode::Quit,
         "sending" => model.mode = Mode::Sending,
+        "retry" => model.nonce = Some("nonce".into()),
+        "retry-to" => (model.nonce, model.mode) = (Some("nonce".into()), Mode::Target),
+        "retry-body" => (model.nonce, model.mode) = (Some("nonce".into()), Mode::Compose),
         _ => {}
     }
     model
@@ -117,7 +153,8 @@ fn a_handler_acts_only_on_a_key_of_the_table() {
                 continue;
             }
             // A character is text in a field, and each other key cancels a broadcast.
-            let text = matches!(name, "search" | "to" | "body") && matches!(code, KeyCode::Char(_));
+            let text = matches!(name, "search" | "to" | "body" | "retry-to" | "retry-body")
+                && matches!(code, KeyCode::Char(_));
             if text || name == "confirm" {
                 continue;
             }
@@ -129,6 +166,53 @@ fn a_handler_acts_only_on_a_key_of_the_table() {
             );
         }
     }
+}
+
+#[test]
+fn each_key_of_the_footer_does_something() {
+    for name in STATES {
+        let model = state(name);
+        // Wide enough for each part.
+        let line = help::footer(&model, u16::MAX);
+        let parts: Vec<&str> = line.split(" | ").collect();
+        for key in keys::contexts(&model)
+            .iter()
+            .flat_map(|context| keys::KEYS.iter().filter(move |key| key.context == *context))
+            .filter(|key| parts.contains(&format!("{} {}", key.name, key.label).as_str()))
+        {
+            for code in key.codes {
+                // Help opens at the top, so Up and PgUp stop there.
+                let top = name == "help" && matches!(code, KeyCode::Up | KeyCode::PageUp);
+                if top || END_STOPS.contains(&(name, *code)) {
+                    continue;
+                }
+                let mut model = state(name);
+                // The draw sets the limits of the help scroll.
+                let before = fingerprint(&model);
+                let flow = press(&mut model, *code);
+                assert!(
+                    !matches!(flow, Flow::Continue(None)) || fingerprint(&model) != before,
+                    "{name}: the footer offers {code:?}, and it does nothing"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_waiting_retry_hides_the_keys_that_would_change_it() {
+    for (name, hidden) in [
+        ("retry", &["b broadcast", "F2 template"][..]),
+        ("retry-to", &["Up/Down pick", "F2 template"][..]),
+        ("retry-body", &["F2 template"][..]),
+    ] {
+        let line = help::footer(&state(name), u16::MAX);
+        for part in hidden {
+            assert!(!line.contains(part), "{name}: {line}");
+        }
+    }
+    assert!(help::footer(&state("retry"), u16::MAX).contains("m message"));
+    assert!(help::footer(&state("retry-body"), u16::MAX).contains("Enter send"));
 }
 
 #[test]

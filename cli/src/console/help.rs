@@ -5,7 +5,7 @@ use super::{
 };
 use ratatui::{
     layout::Rect,
-    text::Line,
+    text::{Line, Span},
     widgets::{Block, Clear, Paragraph},
     Frame,
 };
@@ -13,6 +13,8 @@ use std::cell::Cell;
 
 /// The widest help box. A wider terminal keeps the panes visible at both sides.
 const WIDTH: u16 = 90;
+/// A narrower strip at a side shows only cut text, so the help takes the full width instead.
+const SIDE: u16 = 10;
 const SEPARATOR: &str = " | ";
 
 /// The scroll of the help overlay. The draw knows the size, so it writes the limits for the keys.
@@ -36,12 +38,13 @@ impl Scroll {
 }
 
 fn usable(model: &Model, key: &Key) -> bool {
-    // A viewer cannot send, so the footer does not offer it.
-    model.can_send
-        || !matches!(
-            key.action,
-            Action::Message | Action::Broadcast | Action::Template
-        )
+    // A viewer cannot send, so the footer does not offer it. A waiting retry holds some keys.
+    !keys::held(model, key.action)
+        && (model.can_send
+            || !matches!(
+                key.action,
+                Action::Message | Action::Broadcast | Action::Template
+            ))
 }
 
 /// One line of at most `width` columns: the most used keys of the live contexts, `?` last.
@@ -100,16 +103,36 @@ pub(super) fn text() -> Vec<String> {
     lines
 }
 
+/// The screen columns of one character, as Ratatui draws it.
+fn columns(c: char) -> usize {
+    Span::raw(c.encode_utf8(&mut [0; 4]) as &str).width()
+}
+
 /// Break one line at spaces, so that the number of screen rows is known for the scroll.
 fn wrap(line: &str, width: usize) -> Vec<String> {
+    if width == 0 {
+        return vec![line.to_owned()];
+    }
     let mut rows = Vec::new();
     let mut rest: Vec<char> = line.chars().collect();
-    while width > 0 && rest.len() > width {
-        let space = rest[..=width].iter().rposition(|c| *c == ' ');
-        // A word that is longer than the row is cut.
+    loop {
+        // The first character that does not fit in the row.
+        let mut used = 0;
+        let Some(over) = rest.iter().position(|c| {
+            used += columns(*c);
+            used > width
+        }) else {
+            break;
+        };
+        // The last character is wider than the row: it is a row of its own.
+        if over == 0 && rest.len() == 1 {
+            break;
+        }
+        let space = rest[..=over].iter().rposition(|c| *c == ' ');
+        // A word that is longer than the row is cut. A wide glyph in one column still moves on.
         let cut = space
             .filter(|at| rest[..*at].iter().any(|c| *c != ' '))
-            .unwrap_or(width);
+            .unwrap_or(over.max(1));
         rows.push(rest[..cut].iter().collect());
         rest.drain(..cut);
         while rest.first() == Some(&' ') {
@@ -122,7 +145,11 @@ fn wrap(line: &str, width: usize) -> Vec<String> {
 
 /// The overlay, centred over the panes. The header, the send box and the status box stay.
 pub(super) fn draw(frame: &mut Frame, model: &Model, panes: Rect) {
-    let width = panes.width.min(WIDTH);
+    let width = if panes.width < WIDTH + 2 * SIDE {
+        panes.width
+    } else {
+        WIDTH
+    };
     let area = Rect {
         x: panes.x + (panes.width - width) / 2,
         width,
@@ -145,4 +172,21 @@ pub(super) fn draw(frame: &mut Frame, model: &Model, panes: Rect) {
             .block(Block::bordered().title("Help | Up/Down PgUp/PgDn scroll | ? or Esc closes")),
         area,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wrap_counts_display_columns() {
+        // Each of these glyphs takes two columns.
+        assert_eq!(wrap("漢字漢字漢", 4), ["漢字", "漢字", "漢"]);
+        assert_eq!(wrap("ab 漢字 cd", 5), ["ab", "漢字", "cd"]);
+        // A combining mark takes no column.
+        assert_eq!(wrap("e\u{301}e\u{301}", 2), ["e\u{301}e\u{301}"]);
+        // A glyph that is wider than the row does not stop the wrap.
+        assert_eq!(wrap("漢字", 1), ["漢", "字"]);
+        assert_eq!(wrap("one two", 7), ["one two"]);
+    }
 }

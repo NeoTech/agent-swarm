@@ -133,4 +133,10 @@ fn esc_in_search_clears_it() {
     assert_eq!(model.search, "");
     assert!(model.mode == Mode::Browse);
     assert_eq!(model.agents().len(), 2);
+    // Esc also clears the text that was typed in this search.
+    press(
+        &mut model,
+        &[KeyCode::Char('/'), KeyCode::Char('x'), KeyCode::Esc],
+    );
+    assert_eq!(model.search, "");
 }

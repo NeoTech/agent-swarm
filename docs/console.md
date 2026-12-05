@@ -161,10 +161,12 @@ These keys act in the Audit view. Space and `/` also filter the audit lines.
 - Press Enter to send. A fleet broadcast needs `y` to confirm. A different
   key cancels it. The broker permits six fleet broadcasts per channel per
   minute. Each console token permits 60 messages per minute.
-- A failed send keeps its body and retry key. Press Enter to retry. The
-  fields stay locked until the broker confirms storage. Escape returns to
-  the view and keeps the draft. The private outbox also keeps pending sends.
-  A new session does not retry messages from an old token.
+- A failed send keeps its body and retry key. Press Enter to retry. Until
+  then, the keys that would change the target or the text are off, and the
+  footer does not show them: `b`, `F2`, Up/Down in the To field and
+  Backspace. The fields stay locked until the broker confirms storage. Escape
+  returns to the view and keeps the draft. The private outbox also keeps
+  pending sends. A new session does not retry messages from an old token.
 - The status box at the bottom has two lines. The first line shows the feed
   state: current, stale (`Feed unavailable`) or a retention gap. A snapshot
   changes only this part. While the health read fails, the line starts with

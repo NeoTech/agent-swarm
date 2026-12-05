@@ -6,7 +6,8 @@
   footer shows the keys of the current view or field. Help is an overlay that
   scrolls and keeps the status line visible. `/` keeps the old search text for
   an edit, and Esc clears the search. `Enter` and `f` act in the Messages view
-  only (#311).
+  only. While a send waits for retry, the footer does not show the keys that
+  are off (#311).
 - `coor console` keeps a send result or a refusal on the status line until the
   next action, or for 30 seconds. A snapshot changes only the feed state, and a
   failed health read shows as a separate mark. With an unsent draft, `q` asks

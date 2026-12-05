@@ -2,33 +2,33 @@
 │example/repo | broker 0.0.0 abcdef0                                                               │
 │Search:  | role all | doing all | agent all                                                       │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
-┌Flee┌Help | Up/Down PgUp/PgDn scroll | ? or Esc closes───────────────────────────────────────┐────┐
-│> Pi│Global                                                                                  │    │
-│  20│  ?          open or close this help                                                    │    │
-│  1 │  q          quit; with a draft, q asks first                                           │    │
-│  Do│  Ctrl-C     quit at once and keep the draft                                            │    │
-│  is│  Esc        close the help or the message detail                                       │    │
-│  is│  v          next view: Messages, Leases, Traffic, Connections, Audit                   │    │
-│  tw│  /          search the screen; the old text stays for an edit                          │    │
-│  20│  c          clear the search and all filters                                           │    │
-│  0 │  PgUp/PgDn  select an older or newer message, or scroll the view                       │    │
-│  Do│  Enter      in the search: keep the text and close                                     │    │
-│    │  Esc        in the search: clear the text and close                                    │    │
-│    │Fleet                                                                                   │    │
-│    │  Up/Down    select an agent                                                            │    │
-│    │  Space      show only the selected agent                                               │    │
-│    │  r          next role filter                                                           │    │
-│    │  d          next Doing filter                                                          │    │
-│    │  s          show or hide reader and admin services                                     │    │
-│    │  g          show or hide gone agents (no live stream; kept 14 days)                    │    │
-│    │  R          show or hide retired agents                                                │    │
-│    │Messages                                                                                │    │
-│    │  Enter      show the message as JSON                                                   │    │
-│    │  f          next message kind filter                                                   │    │
-│    │  Marks: → sent by you | < received | * to all | - lease or event                       │    │
-│    │Audit                                                                                   │    │
-│    │  f          next operation filter                                                      │    │
-└────└────────────────────────────────────────────────────────────────────────────────────────┘────┘
+┌Help | Up/Down PgUp/PgDn scroll | ? or Esc closes─────────────────────────────────────────────────┐
+│Global                                                                                            │
+│  ?          open or close this help                                                              │
+│  q          quit; with a draft, q asks first                                                     │
+│  Ctrl-C     quit at once and keep the draft                                                      │
+│  Esc        close the help or the message detail                                                 │
+│  v          next view: Messages, Leases, Traffic, Connections, Audit                             │
+│  /          search the screen; the old text stays for an edit                                    │
+│  c          clear the search and all filters                                                     │
+│  PgUp/PgDn  select an older or newer message, or scroll the view                                 │
+│  Enter      in the search: keep the text and close                                               │
+│  Esc        in the search: clear the text and close                                              │
+│Fleet                                                                                             │
+│  Up/Down    select an agent                                                                      │
+│  Space      show only the selected agent                                                         │
+│  r          next role filter                                                                     │
+│  d          next Doing filter                                                                    │
+│  s          show or hide reader and admin services                                               │
+│  g          show or hide gone agents (no live stream; kept 14 days)                              │
+│  R          show or hide retired agents                                                          │
+│Messages                                                                                          │
+│  Enter      show the message as JSON                                                             │
+│  f          next message kind filter                                                             │
+│  Marks: → sent by you | < received | * to all | - lease or event                                 │
+│Audit                                                                                             │
+│  f          next operation filter                                                                │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌Send: m agent | b all─────────────────────────────────────────────────────────────────────────────┐
 │To:  () | Tab field | Enter send | Esc return                                                     │
 │                                                                                                  │

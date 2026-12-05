@@ -104,7 +104,7 @@ impl Model {
         action: Option<Action>,
         key: KeyCode,
     ) -> Result<Option<SendOptions>, CoorError> {
-        // A send that failed keeps its text and its retry key.
+        // A send that failed keeps its text and its retry key (see keys::held for the keys).
         let open = self.nonce.is_none();
         match action {
             Some(Action::Cancel) => self.keep_draft(),
@@ -115,7 +115,7 @@ impl Model {
                     Mode::Target
                 }
             }
-            Some(Action::Pick) if open => {
+            Some(Action::Pick) => {
                 let targets = self.targets();
                 self.target_index = if key == KeyCode::Down {
                     (self.target_index + 1) % targets.len()
@@ -124,7 +124,7 @@ impl Model {
                 };
                 self.target = targets[self.target_index].0.clone();
             }
-            Some(Action::Template) if open => self.use_template(),
+            Some(Action::Template) => self.use_template(),
             Some(Action::Next) => self.mode = Mode::Compose,
             Some(Action::Submit) => {
                 if self.target != "all" {
@@ -135,7 +135,7 @@ impl Model {
                     "Send to the whole fleet? Press y to confirm; any other key cancels.".into(),
                 );
             }
-            Some(Action::Erase) if open => {
+            Some(Action::Erase) => {
                 self.field().pop();
             }
             None if open => {
@@ -175,7 +175,7 @@ impl Model {
             Action::Close if self.help => self.help = false,
             Action::Close => self.expanded = false,
             Action::Detail => self.expanded = !self.expanded,
-            Action::Template if self.can_send && self.nonce.is_none() => self.use_template(),
+            Action::Template if self.can_send => self.use_template(),
             Action::Role => {
                 self.role = (self.role + 1) % ROLES.len();
                 self.selected = 0;

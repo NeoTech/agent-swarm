@@ -171,11 +171,22 @@ pub(super) fn contexts(model: &Model) -> &'static [Context] {
     }
 }
 
+/// A send that waits for its retry keeps its target, text and retry key. These actions would change
+/// them, so they are off: the handler and the footer both ask here.
+pub(super) fn held(model: &Model, action: Action) -> bool {
+    model.nonce.is_some()
+        && matches!(model.mode, Mode::Browse | Mode::Target | Mode::Compose)
+        && matches!(action, A::Broadcast | A::Template | A::Pick | A::Erase)
+}
+
 /// What `code` does now; `None` for a key that is typed text or does nothing.
 pub(super) fn action(model: &Model, code: KeyCode) -> Option<Action> {
-    contexts(model).iter().find_map(|context| {
-        KEYS.iter()
-            .find(|key| key.context == *context && key.codes.contains(&code))
-            .map(|key| key.action)
-    })
+    contexts(model)
+        .iter()
+        .find_map(|context| {
+            KEYS.iter()
+                .find(|key| key.context == *context && key.codes.contains(&code))
+                .map(|key| key.action)
+        })
+        .filter(|action| !held(model, *action))
 }
