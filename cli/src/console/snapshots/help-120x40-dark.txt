@@ -7,7 +7,7 @@ example/repo | broker 0.0.0 abcdef0
 │              │  Esc        close the help or the detail                                               │              ┃
 │              │  Tab        focus Fleet or the view; Shift-Tab too                                     │              ┃
 │              │  Up/Down    move in the focused pane; k and j too                                      │              ┃
-│              │  PgUp/PgDn  move by one page                                                           │              ┃
+│              │  PgUp/PgDn  move by one page; scroll an open detail                                    │              ┃
 │              │  Home/End   oldest or newest line; End follows new ones                                │              ┃
 │              │  1-5        Messages, Leases and queue, Traffic, Connections, Audit                    │              ┃
 │              │  v          next view, in the order of 1 to 5                                          │              ┃
@@ -28,13 +28,13 @@ example/repo | broker 0.0.0 abcdef0
 │              │  Enter      in the filter: keep it and close                                           │              ┃
 │              │  Esc        in the filter: clear it and close                                          │              ┃
 │              │Messages                                                                                │              ┃
-│              │  Enter      show the message as JSON                                                   │              ┃
+│              │  Enter      open the detail of the message                                             │              ┃
+│              │  a          write to the sender of the message                                         │              ┃
+│              │  y          copy the URL, or the body; again shows the text                            │              ┃
+│              │  x          change the detail between text and raw JSON                                │              ┃
 │              │  f          next message kind filter                                                   │              ┃
 │              │  Marks: → sent by you | < received | * to all | - lease or event                       │              ┃
 │              │Audit                                                                                   │              ┃
 │              │  f          next operation filter                                                      │              ┃
-│              │  t          next time window                                                           │              ┃
-│              │  u          read the audit lines again                                                 │              ┃
-│              │  Space, and / with the view focus, also filter the audit lines.                        │              ┃
 └──────────────└────────────────────────────────────────────────────────────────────────────────────────┘━━━━━━━━━━━━━━┛
 Feed current. | Up/Down scroll | PgUp/PgDn page | Esc close | q quit | ? close help

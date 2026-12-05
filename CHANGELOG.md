@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `coor console` opens a detail for the selected item. Enter on an agent shows
+  its version, status, leases with URLs and last 10 messages. Enter on a message
+  shows its fields, the wrapped body and the issue or pull request URL; `x`
+  shows the raw JSON. `a` writes to the sender, and `y` copies the URL or the
+  body (OSC 52). Page Up and Page Down scroll an open detail. At wide width the
+  detail opens in the third column (#312).
 - `coor console` has a layout for each terminal width. Under 100 columns it
   shows one pane at a time with a tab line; from 160 columns it adds a detail
   column that follows the selection. Fleet entries are compact, and Enter shows

@@ -130,7 +130,7 @@ fn a_wide_terminal_has_a_detail_column_that_follows_the_selection() {
     let mut model = fixture();
     let text = screen(&model, 180, 50);
     assert!(text.contains("Detail: message"), "{text}");
-    assert!(text.contains("\"seq\": 1"), "{text}");
+    assert!(text.contains("seq: 1"), "{text}");
     press(&mut model, (180, 50), &[KeyCode::Tab, KeyCode::Down]);
     let text = screen(&model, 180, 50);
     assert!(text.contains("Detail: agent"), "{text}");

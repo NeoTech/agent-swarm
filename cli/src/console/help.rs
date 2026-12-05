@@ -26,6 +26,14 @@ pub(super) struct Scroll {
 }
 
 impl Scroll {
+    /// Keep the limits of a draw of `rows` rows in `height`, and give the first row.
+    pub fn fit(&self, rows: usize, height: usize) -> usize {
+        let narrow = |count: usize| u16::try_from(count).unwrap_or(u16::MAX);
+        let last = narrow(rows).saturating_sub(narrow(height));
+        self.last.set(last);
+        self.page.set(narrow(height));
+        usize::from(self.top.min(last))
+    }
     /// Move by one line or by one page, and stop at the two ends.
     pub fn move_by(&mut self, down: bool, page: bool) {
         let step = if page { self.page.get().max(1) } else { 1 };
@@ -177,12 +185,8 @@ pub(super) fn draw(frame: &mut Frame, model: &Model, panes: Rect) {
     let inner = usize::from(area.width.saturating_sub(2));
     let rows: Vec<String> = text().iter().flat_map(|line| wrap(line, inner)).collect();
     let height = area.height.saturating_sub(2);
-    let last = u16::try_from(rows.len())
-        .unwrap_or(u16::MAX)
-        .saturating_sub(height);
-    model.help_scroll.last.set(last);
-    model.help_scroll.page.set(height);
-    let top = model.help_scroll.top.min(last);
+    let top = model.help_scroll.fit(rows.len(), usize::from(height));
+    let top = u16::try_from(top).unwrap_or(u16::MAX);
     let lines: Vec<Line> = rows.into_iter().map(Line::from).collect();
     frame.render_widget(Clear, area);
     frame.render_widget(

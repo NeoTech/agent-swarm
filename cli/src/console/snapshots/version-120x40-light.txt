@@ -1,5 +1,5 @@
 example/repo | broker 999.0.0 feed123 | run `coor self-update`
-┌Fleet (2) | s services | R retired──────────────────┐┏Messages (2) | Enter JSON━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┌Fleet (2) | s services | R retired──────────────────┐┏Messages (2) | Enter detail━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
 │> Pilot [one] (worker)                              │┃  < 1 · <local> · Pilot → two · hello fleet                    ┃
 │    2 unread | Doing: issue? #5075, issue? #5076    │┃> - 2 · <local> · Pilot → all · took issue:5075                ┃
 │  two (coordinator)                                 │┃                                                                ┃
@@ -37,4 +37,4 @@ example/repo | broker 999.0.0 feed123 | run `coor self-update`
 │                                                    │┃                                                                ┃
 │                                                    │┃                                                                ┃
 └────────────────────────────────────────────────────┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
-Feed current. | m message | / search | q quit | Tab focus | 1-5 view | Up/Down move | Enter JSON | f kind | ? help
+Feed current. | m message | / search | q quit | Tab focus | 1-5 view | Up/Down move | Enter detail | f kind | ? help

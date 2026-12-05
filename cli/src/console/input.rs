@@ -233,8 +233,42 @@ impl Model {
             self.cursor.reset_line();
         }
     }
+    /// True when a detail that Enter opened has the focus: the page keys scroll it.
+    fn detail_open(&self) -> bool {
+        self.profile || (self.expanded && self.panel == 0 && self.cursor.focus == Focus::View)
+    }
+    /// A key of the text to copy by hand.
+    fn copy_key(&mut self, action: Action, key: KeyCode) {
+        match action {
+            Action::Close => self.copy_text = None,
+            Action::HelpLine => self.detail_scroll.move_by(key == KeyCode::Down, false),
+            Action::HelpPage => self.detail_scroll.move_by(key == KeyCode::PageDown, true),
+            _ => {}
+        }
+    }
     /// A key of the view or of the help overlay.
     fn browse(&mut self, action: Action, key: KeyCode) {
+        if self.copy_text.is_some() {
+            return self.copy_key(action, key);
+        }
+        if action == Action::Page && self.detail_open() {
+            return self.detail_scroll.move_by(key == KeyCode::PageDown, true);
+        }
+        // Another item or another form of the detail starts at its top.
+        if matches!(
+            action,
+            Action::Move
+                | Action::Edge
+                | Action::Close
+                | Action::Detail
+                | Action::Profile
+                | Action::Raw
+                | Action::Focus
+                | Action::View
+                | Action::SelectView
+        ) {
+            self.detail_scroll.top = 0;
+        }
         match action {
             Action::Help => {
                 self.help = !self.help;
@@ -248,6 +282,15 @@ impl Model {
             Action::Close => self.close_detail(),
             Action::Detail if self.expanded => self.close_detail(),
             Action::Detail => self.open_detail(),
+            Action::Reply => self.reply(),
+            Action::Copy => self.copy(),
+            Action::Raw => {
+                self.raw = !self.raw;
+                // The detail column of a wide terminal shows it without Enter.
+                if !self.expanded && self.size.get() != Class::Wide {
+                    self.open_detail();
+                }
+            }
             Action::Template if self.can_send => {
                 self.open_send(false);
                 self.use_template();
@@ -299,7 +342,13 @@ impl Model {
                     Focus::Fleet => Focus::View,
                 }
             }
-            Action::Move | Action::Page | Action::Edge => self.move_cursor(key),
+            Action::Move | Action::Page | Action::Edge => {
+                self.move_cursor(key);
+                // An open message must not change when a new one arrives (#312).
+                if self.expanded && self.panel == 0 && self.cursor.focus == Focus::View {
+                    self.open_detail();
+                }
+            }
             Action::AgentOnly if !self.agent().is_empty() => {
                 self.filter_agent = !self.filter_agent;
                 self.agent_filter = self.agent().to_owned();

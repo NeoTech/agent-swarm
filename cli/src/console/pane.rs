@@ -2,6 +2,7 @@
 use super::{
     cursor::Focus,
     detail, extras, feed, find, help,
+    layout::Class,
     model::{Model, ROLES},
     view::{field, safe},
 };
@@ -248,14 +249,13 @@ fn messages(frame: &mut Frame, model: &Model, area: Rect, height: usize) {
         0 => String::new(),
         n => format!(" | {n} new | End"),
     };
-    if model.expanded {
-        let title = format!("Message JSON{new} | Esc closes");
-        let block = block(model, Focus::View, title);
-        detail::paragraph(frame, area, detail::json(model), block);
+    // A wide terminal shows an opened message in its third column.
+    if model.expanded && model.size.get() != Class::Wide {
+        detail::message(frame, model, area, &new);
         return;
     }
     let title = format!(
-        "Messages ({}){new} | Enter JSON{}",
+        "Messages ({}){new} | Enter detail{}",
         visible.len(),
         if model.me_unknown {
             " | own id unknown"

@@ -1,64 +1,140 @@
-//! The detail of the selected agent, message or line (NeoTech/agent-swarm#310); Ratatui Paragraph widget public API and docs/console.md.
-use super::{cursor::Focus, fleet, model::Model, pane, view::safe};
-use crate::message;
+//! The detail pane: wrap, scroll and links of the agent, message or line detail (NeoTech/agent-swarm#310, #312); Ratatui Paragraph widget public API and docs/console.md.
+use super::{cursor::Focus, detail_text, help, model::Model, pane, term::Spot, view::safe};
 use ratatui::{
     layout::Rect,
-    style::{Color, Style},
-    text::Line,
-    widgets::{Block, Paragraph, Wrap},
+    text::{Line, Span},
+    widgets::{Block, Paragraph},
     Frame,
 };
 
-/// The message under the cursor as pretty JSON.
-pub(super) fn json(model: &Model) -> Vec<Line<'static>> {
-    let visible = model.visible();
-    let seqs: Vec<u64> = visible
+/// One line of a detail. `link` is the URL that the text of the line is.
+pub(super) struct Row {
+    pub line: Line<'static>,
+    pub link: Option<String>,
+}
+
+impl From<Line<'static>> for Row {
+    fn from(line: Line<'static>) -> Self {
+        Self { line, link: None }
+    }
+}
+
+impl Row {
+    pub fn text(text: impl Into<String>) -> Self {
+        Line::from(text.into()).into()
+    }
+    pub fn url(url: String) -> Self {
+        Self {
+            line: Line::from(format!("  {url}")),
+            link: Some(url),
+        }
+    }
+}
+
+/// Break a line into screen rows and keep the style of each span.
+fn wrapped(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
+    if line.width() <= width {
+        return vec![line];
+    }
+    let mut source = line
+        .spans
         .iter()
-        .map(|m| message::seq_of(m).unwrap_or(0))
-        .collect();
-    let text = visible
-        .get(model.message_at(&seqs))
-        .and_then(|value| serde_json::to_string_pretty(value).ok())
-        .unwrap_or_else(|| "No message selected.".into());
-    text.lines()
-        .map(|line| {
-            Line::styled(
-                safe(line),
-                Style::default().fg(if line.contains(':') {
-                    Color::Cyan
-                } else {
-                    Color::Yellow
-                }),
-            )
+        .flat_map(|span| span.content.chars().map(move |c| (c, span.style)));
+    help::wrap(&line.to_string(), width)
+        .into_iter()
+        .map(|row| {
+            let mut spans: Vec<Span<'static>> = Vec::new();
+            for wanted in row.chars() {
+                // The wrap drops only the spaces at a break.
+                let Some((_, style)) = source.by_ref().find(|(c, _)| *c == wanted) else {
+                    break;
+                };
+                match spans.last_mut() {
+                    Some(last) if last.style == style => last.content.to_mut().push(wanted),
+                    _ => spans.push(Span::styled(wanted.to_string(), style)),
+                }
+            }
+            Line::from(spans).style(line.style)
         })
         .collect()
 }
 
-pub(super) fn paragraph(frame: &mut Frame, area: Rect, lines: Vec<Line>, block: Block) {
-    let panel = Paragraph::new(lines).wrap(Wrap { trim: false });
-    frame.render_widget(panel.block(block), area);
-}
-
-fn agent_lines(model: &Model) -> Vec<Line<'static>> {
-    match model.agents().get(model.selected) {
-        Some(agent) => fleet::full(model, agent, &[]),
-        None => vec![Line::from("No agent selected.")],
+/// Draw the rows in `area`. An open detail scrolls; a detail that only follows the selection
+/// starts at its top. The visible parts of each URL go to the links of this draw.
+fn show(frame: &mut Frame, model: &Model, area: Rect, block: Block, rows: Vec<Row>, open: bool) {
+    let width = usize::from(area.width.saturating_sub(2)).max(1);
+    let height = usize::from(area.height.saturating_sub(2));
+    let rows: Vec<Row> = rows
+        .into_iter()
+        .flat_map(|row| {
+            let link = row.link;
+            wrapped(row.line, width).into_iter().map(move |line| Row {
+                line,
+                link: link.clone(),
+            })
+        })
+        .collect();
+    let more = rows.len() > height;
+    let top = if open {
+        model.detail_scroll.fit(rows.len(), height)
+    } else {
+        0
+    };
+    let block = match (more, open) {
+        (true, true) => block.title_bottom("PgUp/PgDn scroll"),
+        (true, false) => block.title_bottom("more below"),
+        (false, _) => block,
+    };
+    let mut lines = Vec::new();
+    for (at, row) in rows.into_iter().skip(top).take(height).enumerate() {
+        if let (Some(url), Ok(at)) = (row.link, u16::try_from(at)) {
+            let text = row.line.to_string();
+            let shown = text.trim_start();
+            let indent = u16::try_from(text.len() - shown.len()).unwrap_or(0);
+            model.links.borrow_mut().push(Spot {
+                x: area.x + 1 + indent,
+                y: area.y + 1 + at,
+                text: shown.to_owned(),
+                url,
+            });
+        }
+        lines.push(row.line);
     }
+    frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
 /// The selected agent, in the place of the pane `side`; the title names it.
 pub(super) fn agent(frame: &mut Frame, model: &Model, area: Rect, side: Focus) {
     let title = format!("Agent {} | Esc closes", safe(&model.display(model.agent())));
     let block = pane::block(model, side, title);
-    paragraph(frame, area, agent_lines(model), block);
+    show(frame, model, area, block, detail_text::agent(model), true);
 }
 
-/// The third column of a wide terminal. It follows the selection of the focused pane.
+/// The message under the cursor, opened, in the place of the pane or of the detail column.
+pub(super) fn message(frame: &mut Frame, model: &Model, area: Rect, note: &str) {
+    let name = match model.selected_message() {
+        _ if model.raw => "JSON".to_owned(),
+        Some(message) => message["seq"].to_string(),
+        None => String::new(),
+    };
+    let title = format!("Message {name}{note} | Esc closes");
+    let block = pane::block(model, Focus::View, title);
+    show(frame, model, area, block, detail_text::message(model), true);
+}
+
+/// The third column of a wide terminal. It follows the selection of the focused pane, and it
+/// holds a detail that Enter opened.
 pub(super) fn column(frame: &mut Frame, model: &Model, area: Rect) {
-    let (what, lines) = if model.cursor.focus == Focus::Fleet {
-        ("agent", agent_lines(model))
+    if model.profile {
+        return agent(frame, model, area, Focus::View);
+    }
+    if model.expanded && model.panel == 0 && model.cursor.focus == Focus::View {
+        return message(frame, model, area, "");
+    }
+    let (what, rows) = if model.cursor.focus == Focus::Fleet {
+        ("agent", detail_text::agent(model))
     } else if model.panel == 0 {
-        ("message", json(model))
+        ("message", detail_text::message(model))
     } else {
         let mut rows = model.pane_rows();
         let at = rows.at(model.cursor.line.as_ref());
@@ -67,8 +143,8 @@ pub(super) fn column(frame: &mut Frame, model: &Model, area: Rect) {
         } else {
             Line::from("No line selected.")
         };
-        ("line", vec![line])
+        ("line", vec![line.into()])
     };
     let block = Block::bordered().title(format!("Detail: {what}"));
-    paragraph(frame, area, lines, block);
+    show(frame, model, area, block, rows, false);
 }

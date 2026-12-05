@@ -56,6 +56,19 @@ pub(super) struct Model {
     pub expanded: bool,
     /// The detail of the selected agent is open (#310).
     pub profile: bool,
+    /// `x`: the message detail shows the raw JSON (#312).
+    pub raw: bool,
+    pub detail_scroll: super::help::Scroll,
+    /// The text that the screen shows for a copy by hand.
+    pub copy_text: Option<String>,
+    /// The last text that went to the clipboard: a second `y` shows it.
+    pub copied: Option<String>,
+    /// The OSC 52 sequence that the event loop writes after the draw.
+    pub clipboard: Option<String>,
+    /// True when the terminal can take OSC 52 and OSC 8.
+    pub terminal_copies: bool,
+    /// The URL parts of the last draw.
+    pub links: std::cell::RefCell<Vec<super::term::Spot>>,
     /// The layout of the last draw (#310).
     pub size: std::cell::Cell<super::layout::Class>,
     pub health: Value,
@@ -100,6 +113,13 @@ impl Model {
             help_scroll: super::help::Scroll::default(),
             expanded: false,
             profile: false,
+            raw: false,
+            detail_scroll: super::help::Scroll::default(),
+            copy_text: None,
+            copied: None,
+            clipboard: None,
+            terminal_copies: false,
+            links: Default::default(),
             size: Default::default(),
             health: Value::Null,
             can_send: true,

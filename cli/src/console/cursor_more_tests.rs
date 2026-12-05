@@ -24,7 +24,7 @@ fn the_open_message_stays_when_a_snapshot_adds_messages() {
         .snapshot(snapshot(&["one", "two", "three"], 4, 4))
         .unwrap();
     let text = screen(&model);
-    assert!(text.contains("\"seq\": 3"), "{text}");
+    assert!(text.contains("seq: 3"), "{text}");
     assert!(text.contains("1 new | End"), "{text}");
     press(&mut model, &[KeyCode::Esc]);
     assert_eq!(marked(&model), Some(3));

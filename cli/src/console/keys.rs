@@ -19,6 +19,8 @@ pub(super) enum Context {
     Messages,
     Audit,
     Help,
+    /// The text to copy by hand is on the screen.
+    CopyText,
     Search,
     Filter,
     To,
@@ -72,6 +74,9 @@ pub(super) enum Action {
     Gone,
     Kind,
     Detail,
+    Reply,
+    Copy,
+    Raw,
     Profile,
     Operation,
     Since,
@@ -132,7 +137,7 @@ pub(super) const KEYS: &[Key] = table![
     Global Global [Esc], "Esc" Close "" 0 "close the help or the detail";
     Global Global [Tab, BackTab], "Tab" Focus "focus" 18 "focus Fleet or the view; Shift-Tab too";
     Global Global [Up, Down, ch('k'), ch('j')], "Up/Down" Move "move" 22 "move in the focused pane; k and j too";
-    Global Global [PageUp, PageDown], "PgUp/PgDn" Page "page" 92 "move by one page";
+    Global Global [PageUp, PageDown], "PgUp/PgDn" Page "page" 92 "move by one page; scroll an open detail";
     Global Global [Home, End], "Home/End" Edge "ends" 93 "oldest or newest line; End follows new ones";
     Global Global [ch('1'), ch('2'), ch('3'), ch('4'), ch('5')], "1-5" SelectView "view" 19 "Messages, Leases and queue, Traffic, Connections, Audit";
     Global Global [ch('v')], "v" View "next view" 76 "next view, in the order of 1 to 5";
@@ -146,7 +151,10 @@ pub(super) const KEYS: &[Key] = table![
     Fleet Fleet [ch('s')], "s" Services "services" 80 "show or hide reader and admin services";
     Fleet Fleet [ch('g')], "g" Gone "gone" 85 "show or hide gone agents (no live stream; kept 14 days)";
     Fleet Fleet [ch('R')], "R" Retired "retired" 90 "show or hide retired agents";
-    Cursor Messages [Enter], "Enter" Detail "JSON" 30 "show the message as JSON";
+    Cursor Messages [Enter], "Enter" Detail "detail" 30 "open the detail of the message";
+    Cursor Messages [ch('a')], "a" Reply "answer" 71 "write to the sender of the message";
+    Cursor Messages [ch('y')], "y" Copy "copy" 91 "copy the URL, or the body; again shows the text";
+    Cursor Messages [ch('x')], "x" Raw "JSON" 94 "change the detail between text and raw JSON";
     Messages Messages [ch('f')], "f" Kind "kind" 55 "next message kind filter";
     Audit Audit [ch('f')], "f" Operation "operation" 12 "next operation filter";
     Audit Audit [ch('t')], "t" Since "since" 14 "next time window";
@@ -159,6 +167,10 @@ pub(super) const KEYS: &[Key] = table![
     Help Global [Esc], "Esc" Close "close" 30 "";
     Help Global [ch('q')], "q" Quit "quit" 40 "";
     Help Global [ch('?')], "?" Help "close help" 0 "";
+    CopyText Global [Up, Down], "Up/Down" HelpLine "scroll" 10 "";
+    CopyText Global [PageUp, PageDown], "PgUp/PgDn" HelpPage "page" 20 "";
+    CopyText Global [Esc], "Esc" Close "close" 30 "";
+    CopyText Global [ch('q')], "q" Quit "quit" 40 "";
     Search Global [Enter], "Enter" SearchKeep "keep" 10 "in the search: keep the text and close";
     Search Global [Esc], "Esc" SearchClear "clear" 20 "in the search: clear the text and close";
     Search Global [Backspace], "Backspace" Erase "" 0 "";
@@ -186,6 +198,7 @@ pub(super) const KEYS: &[Key] = table![
 pub(super) fn contexts(model: &Model) -> &'static [Context] {
     let fleet = model.cursor.focus == Focus::Fleet;
     match model.mode {
+        Mode::Browse if model.copy_text.is_some() => &[C::CopyText],
         Mode::Browse if model.help => &[C::Help],
         Mode::Browse if model.panel == super::audit::PANEL && fleet => {
             &[C::Audit, C::FleetPane, C::Global, C::Fleet]
