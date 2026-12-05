@@ -258,9 +258,7 @@ fn event_loop(
                 Update::Sent(Err(err)) if ended::ends_session(&err) => return Err(err),
                 Update::Sent(result) => model.sent(result),
                 Update::Audit(result) => model.audit.loaded(result),
-                Update::Github(number, fetch) => {
-                    model.doing.github.loaded(number, fetch, Instant::now())
-                }
+                Update::Github(number, fetch) => model.github_loaded(number, fetch, Instant::now()),
                 Update::Failed(err) => {
                     if ended::ends_session(&err) {
                         return Err(err);

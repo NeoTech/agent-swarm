@@ -1,5 +1,6 @@
 //! The view search and the live fleet filter of the console (NeoTech/agent-swarm#301); Rust `char::to_lowercase` and Ratatui styled spans, rules in docs/console.md.
 use super::{
+    github::Fetch,
     model::{Mode, Model},
     status,
 };
@@ -195,6 +196,10 @@ impl Model {
             .iter()
             .position(|agent| agent["agent_id"].as_str() == Some(selected.as_str()))
             .unwrap_or(0);
+    }
+    /// Keep one GitHub answer. A PR title can add a match above the selected agent.
+    pub(super) fn github_loaded(&mut self, number: u64, fetch: Fetch, now: Instant) {
+        self.keep_selected(|model| model.doing.github.loaded(number, fetch, now));
     }
     /// Leave the filter field. Enter keeps the filter and Esc clears it.
     pub(super) fn close_filter(&mut self, clear: bool) {

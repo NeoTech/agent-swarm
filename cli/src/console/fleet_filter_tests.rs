@@ -270,3 +270,21 @@ fn the_view_search_matches_each_word_in_the_values_only() {
         assert_eq!(model.visible().len(), count, "{text}");
     }
 }
+
+#[test]
+fn a_github_answer_that_adds_a_match_keeps_the_selection() {
+    let mut model = Model::new("example/repo");
+    model
+        .snapshot(snapshot(vec![agent("gh-7"), agent("quicker-two")]))
+        .unwrap();
+    let mut model = filtered(model, "quicker");
+    assert_eq!(model.agent(), "quicker-two");
+    let issue = Issue {
+        pr: true,
+        title: "Quicker fleet search".into(),
+        ..Issue::default()
+    };
+    model.github_loaded(40, Fetch::Data(Some(issue)), Instant::now());
+    assert_eq!(ids(&model), ["gh-7", "quicker-two"]);
+    assert_eq!(model.agent(), "quicker-two");
+}
