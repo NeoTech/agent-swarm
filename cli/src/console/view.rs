@@ -178,16 +178,6 @@ fn panels(frame: &mut Frame, model: &Model) {
         fleet_area,
         &mut selection,
     );
-    if model.help {
-        frame.render_widget(ratatui::widgets::Clear, rows[1]);
-        frame.render_widget(
-            Paragraph::new(extras::help_text())
-                .wrap(Wrap { trim: false })
-                .block(Block::bordered().title("Help | ? or Esc closes")),
-            rows[1],
-        );
-        return;
-    }
     let (title, lines): (String, Vec<Line>) = if model.expanded && model.panel == 0 {
         let text = model
             .visible()
@@ -313,13 +303,13 @@ fn panels(frame: &mut Frame, model: &Model) {
             }
         }
     };
-    let lines: Vec<_> = if model.panel != 0 && !model.help {
+    let lines: Vec<_> = if model.panel != 0 {
         lines.into_iter().skip(usize::from(model.scroll)).collect()
     } else {
         lines
     };
     let panel = Paragraph::new(lines).block(Block::bordered().title(title));
-    if model.help || model.expanded || model.panel == super::audit::PANEL {
+    if model.expanded || model.panel == super::audit::PANEL {
         frame.render_widget(panel.wrap(Wrap { trim: false }), columns[1]);
     } else {
         frame.render_widget(panel, columns[1]);
@@ -358,6 +348,10 @@ fn panels(frame: &mut Frame, model: &Model) {
         rows[2],
     );
     model.draw_status(frame, rows[3]);
+    // Issue #311: the help is over the panes only, so the status line stays visible.
+    if model.help {
+        super::help::draw(frame, model, rows[1]);
+    }
 }
 
 #[cfg(test)]

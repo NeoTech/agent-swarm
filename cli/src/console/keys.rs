@@ -1,0 +1,192 @@
+//! The one key table of the console: the handler, the footer and the help read it (NeoTech/agent-swarm#311); Crossterm key codes and docs/console.md.
+use super::model::{Mode, Model};
+use crossterm::event::KeyCode;
+
+/// Where a key is live. The last variants are modal: no other context is live with them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Context {
+    Global,
+    Fleet,
+    Messages,
+    Audit,
+    Help,
+    Search,
+    To,
+    Body,
+    Confirm,
+    Quit,
+    Sending,
+}
+
+/// The heading of a key in the help overlay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Group {
+    Global,
+    Fleet,
+    Messages,
+    Audit,
+    Send,
+}
+
+pub(super) const GROUPS: [(Group, &str); 5] = [
+    (Group::Global, "Global"),
+    (Group::Fleet, "Fleet"),
+    (Group::Messages, "Messages"),
+    (Group::Audit, "Audit"),
+    (Group::Send, "Send"),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Action {
+    Help,
+    Quit,
+    ForceQuit,
+    Close,
+    View,
+    SearchOpen,
+    Clear,
+    Scroll,
+    Move,
+    AgentOnly,
+    Role,
+    Doing,
+    Services,
+    Retired,
+    Gone,
+    Kind,
+    Detail,
+    Operation,
+    Since,
+    Reload,
+    Message,
+    Broadcast,
+    Template,
+    HelpLine,
+    HelpPage,
+    SearchKeep,
+    SearchClear,
+    Erase,
+    Field,
+    Pick,
+    Next,
+    Submit,
+    Cancel,
+    Confirm,
+}
+
+pub(super) struct Key {
+    pub context: Context,
+    pub group: Group,
+    /// Empty for Ctrl-C: quit.rs reads the modifier.
+    pub codes: &'static [KeyCode],
+    pub name: &'static str,
+    pub action: Action,
+    /// The footer text. Empty: not in the footer.
+    pub label: &'static str,
+    /// The footer takes the lowest number first.
+    pub rank: u8,
+    /// The help text. Empty: an entry of another context has the same line.
+    pub help: &'static str,
+}
+
+use Action as A;
+use Context as C;
+use Group as G;
+use KeyCode::{Backspace, Down, Enter, Esc, PageDown, PageUp, Tab, Up, F};
+
+const fn ch(c: char) -> KeyCode {
+    KeyCode::Char(c)
+}
+
+macro_rules! table {
+    ($($context:ident $group:ident $codes:expr, $name:literal $action:ident $label:literal $rank:literal $help:literal;)*) => {
+        &[$(Key { context: C::$context, group: G::$group, codes: &$codes, name: $name,
+            action: A::$action, label: $label, rank: $rank, help: $help }),*]
+    };
+}
+
+// context, group, codes, shown name, action, footer label, footer rank, help text
+#[rustfmt::skip]
+pub(super) const KEYS: &[Key] = table![
+    Global Global [ch('?')], "?" Help "help" 0 "open or close this help";
+    Global Global [ch('q')], "q" Quit "quit" 40 "quit; with a draft, q asks first";
+    Global Global [], "Ctrl-C" ForceQuit "" 0 "quit at once and keep the draft";
+    Global Global [Esc], "Esc" Close "" 0 "close the help or the message detail";
+    Global Global [ch('v')], "v" View "view" 20 "next view: Messages, Leases, Traffic, Connections, Audit";
+    Global Global [ch('/')], "/" SearchOpen "search" 25 "search the screen; the old text stays for an edit";
+    Global Global [ch('c')], "c" Clear "clear" 75 "clear the search and all filters";
+    Global Global [PageUp, PageDown], "PgUp/PgDn" Scroll "scroll" 45 "select an older or newer message, or scroll the view";
+    Fleet Fleet [Up, Down], "Up/Down" Move "agent" 10 "select an agent";
+    Fleet Fleet [ch(' ')], "Space" AgentOnly "only agent" 50 "show only the selected agent";
+    Fleet Fleet [ch('r')], "r" Role "role" 65 "next role filter";
+    Fleet Fleet [ch('d')], "d" Doing "doing" 70 "next Doing filter";
+    Fleet Fleet [ch('s')], "s" Services "services" 80 "show or hide reader and admin services";
+    Fleet Fleet [ch('g')], "g" Gone "gone" 85 "show or hide gone agents (no live stream; kept 14 days)";
+    Fleet Fleet [ch('R')], "R" Retired "retired" 90 "show or hide retired agents";
+    Messages Messages [Enter], "Enter" Detail "JSON" 30 "show the message as JSON";
+    Messages Messages [ch('f')], "f" Kind "kind" 55 "next message kind filter";
+    Audit Audit [ch('f')], "f" Operation "operation" 12 "next operation filter";
+    Audit Audit [ch('t')], "t" Since "since" 14 "next time window";
+    Audit Audit [ch('u')], "u" Reload "reload" 16 "read the audit lines again";
+    Global Send [ch('m')], "m" Message "message" 15 "write to the selected agent, or edit the draft";
+    Global Send [ch('b')], "b" Broadcast "broadcast" 60 "write to all";
+    Global Send [F(2)], "F2" Template "template" 95 "start a message from a template";
+    Help Global [Up, Down], "Up/Down" HelpLine "scroll" 10 "";
+    Help Global [PageUp, PageDown], "PgUp/PgDn" HelpPage "page" 20 "";
+    Help Global [Esc], "Esc" Close "close" 30 "";
+    Help Global [ch('q')], "q" Quit "quit" 40 "";
+    Help Global [ch('?')], "?" Help "close help" 0 "";
+    Search Global [Enter], "Enter" SearchKeep "keep" 10 "in the search: keep the text and close";
+    Search Global [Esc], "Esc" SearchClear "clear" 20 "in the search: clear the text and close";
+    Search Global [Backspace], "Backspace" Erase "" 0 "";
+    To Send [Up, Down], "Up/Down" Pick "pick" 10 "in the To field: pick all or an agent";
+    To Send [Tab], "Tab" Field "body" 20 "change between the To field and the body";
+    To Send [Enter], "Enter" Next "next" 30 "in the To field: go to the body";
+    To Send [Esc], "Esc" Cancel "keep draft" 40 "go back to the view and keep the draft";
+    To Send [F(2)], "F2" Template "template" 50 "";
+    To Send [Backspace], "Backspace" Erase "" 0 "";
+    Body Send [Enter], "Enter" Submit "send" 10 "in the body: send";
+    Body Send [Tab], "Tab" Field "to" 20 "";
+    Body Send [Esc], "Esc" Cancel "keep draft" 30 "";
+    Body Send [F(2)], "F2" Template "template" 40 "";
+    Body Send [Backspace], "Backspace" Erase "" 0 "";
+    Confirm Send [ch('y')], "y" Confirm "confirm broadcast" 10 "confirm a broadcast; any other key cancels";
+    Quit Global [ch('q')], "q" Quit "quit and keep draft" 10 "";
+    Quit Global [Esc], "Esc" Cancel "return" 20 "";
+];
+
+/// The live contexts, in the order of the lookup.
+pub(super) fn contexts(model: &Model) -> &'static [Context] {
+    match model.mode {
+        Mode::Browse if model.help => &[C::Help],
+        Mode::Browse if model.panel == super::audit::PANEL => &[C::Audit, C::Global, C::Fleet],
+        Mode::Browse if model.panel == 0 => &[C::Messages, C::Global, C::Fleet],
+        Mode::Browse => &[C::Global, C::Fleet],
+        Mode::Search => &[C::Search],
+        Mode::Target => &[C::To],
+        Mode::Compose => &[C::Body],
+        Mode::Confirm => &[C::Confirm],
+        Mode::Quit => &[C::Quit],
+        Mode::Sending => &[C::Sending],
+    }
+}
+
+/// A send that waits for its retry keeps its target, text and retry key. These actions would change
+/// them, so they are off: the handler and the footer both ask here.
+pub(super) fn held(model: &Model, action: Action) -> bool {
+    model.nonce.is_some()
+        && matches!(model.mode, Mode::Browse | Mode::Target | Mode::Compose)
+        && matches!(action, A::Broadcast | A::Template | A::Pick | A::Erase)
+}
+
+/// What `code` does now; `None` for a key that is typed text or does nothing.
+pub(super) fn action(model: &Model, code: KeyCode) -> Option<Action> {
+    contexts(model)
+        .iter()
+        .find_map(|context| {
+            KEYS.iter()
+                .find(|key| key.context == *context && key.codes.contains(&code))
+                .map(|key| key.action)
+        })
+        .filter(|action| !held(model, *action))
+}

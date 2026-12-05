@@ -15,7 +15,13 @@ mod ended;
 mod extras;
 mod feed;
 mod github;
+mod help;
 mod input;
+#[cfg(test)]
+mod key_table_tests;
+mod keys;
+#[cfg(test)]
+mod keys_tests;
 mod live;
 mod model;
 #[cfg(test)]

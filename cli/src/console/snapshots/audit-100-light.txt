@@ -37,4 +37,4 @@
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
 │Feed current. The session ends on revoke, lost permission or 30 idle days.                        │
 │                                                                                                  │
-└? help | q quit | v view | Space agent | r role | f kind | / search | c clear | PgUp/PgDn─────────┘
+└Up/Down agent | f operation | t since | m message | u reload | v view | / search | q quit | ? help┘

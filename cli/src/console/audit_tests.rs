@@ -1,5 +1,6 @@
 //! Audit view model tests: route filters, request cadence, refusals and token scrub (docs/protocol.md, section 15).
 use super::*;
+use crossterm::event::KeyCode;
 use serde_json::json;
 
 fn model() -> Model {
@@ -31,8 +32,8 @@ fn filters_go_into_the_route() {
     let start = Instant::now();
     assert_eq!(model.audit_due(start).as_deref(), Some("audit"));
     model.audit.loaded(Ok(vec![].into()));
-    assert!(model.audit_key(KeyCode::Char('f')));
-    assert!(model.audit_key(KeyCode::Char('t')));
+    model.key(KeyCode::Char('f')).unwrap();
+    model.key(KeyCode::Char('t')).unwrap();
     model.filter_agent = true;
     model.agent_filter = "one".into();
     assert_eq!(
@@ -40,7 +41,7 @@ fn filters_go_into_the_route() {
         Some("audit?since=1h&agent=one&op=profile_set")
     );
     // Clear resets the audit filters and lets the console clear its own filters.
-    assert!(!model.audit_key(KeyCode::Char('c')));
+    model.key(KeyCode::Char('c')).unwrap();
     assert_eq!((model.audit.op, model.audit.since), (0, 0));
 }
 
@@ -48,20 +49,19 @@ fn filters_go_into_the_route() {
 fn each_filter_cycles_back_to_all() {
     let mut model = model();
     for _ in 0..crate::audit::OPERATIONS.len() {
-        model.audit_key(KeyCode::Char('f'));
+        model.key(KeyCode::Char('f')).unwrap();
         assert_ne!(model.audit.op_name(), "all");
     }
-    model.audit_key(KeyCode::Char('f'));
+    model.key(KeyCode::Char('f')).unwrap();
     assert_eq!(model.audit.op_name(), "all");
     for name in SINCE.iter().skip(1).chain(SINCE.iter().take(1)) {
-        model.audit_key(KeyCode::Char('t'));
+        model.key(KeyCode::Char('t')).unwrap();
         assert_eq!(model.audit.since_name(), *name);
     }
     // Outside the Audit view the keys keep their console meaning.
     model.panel = 0;
-    assert!(!model.audit_key(KeyCode::Char('f')));
     model.key(KeyCode::Char('f')).unwrap();
-    assert_eq!(model.kind, 1);
+    assert_eq!((model.kind, model.audit.op_name()), (1, "all"));
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn requests_follow_the_poll_cadence_and_never_overlap() {
     assert_eq!(model.audit_due(start + Duration::from_secs(5)), None);
     // Fast filter keys give one request after the gap, with the last filter.
     for _ in 0..5 {
-        model.audit_key(KeyCode::Char('f'));
+        model.key(KeyCode::Char('f')).unwrap();
     }
     assert_eq!(model.audit_due(start + GAP / 2), None);
     let route = model.audit_due(start + GAP).unwrap();
@@ -88,7 +88,7 @@ fn requests_follow_the_poll_cadence_and_never_overlap() {
     assert!(model.audit_due(start + GAP + POLL).is_some());
     model.audit.loaded(Ok(vec![].into()));
     // `u` reloads on demand, still after the gap.
-    model.audit_key(KeyCode::Char('u'));
+    model.key(KeyCode::Char('u')).unwrap();
     assert!(model.audit_due(start + GAP * 2 + POLL).is_some());
     model.audit.loaded(Ok(vec![].into()));
     // A new entry into the view loads again.
@@ -109,7 +109,7 @@ fn a_refused_login_shows_one_note_and_stops_the_requests() {
             code: "forbidden".into(),
             message: "no".into(),
         }));
-        model.audit_key(KeyCode::Char('u'));
+        model.key(KeyCode::Char('u')).unwrap();
         assert_eq!(model.audit_due(start + POLL * 10), None);
         let (_, lines) = model.audit_lines();
         assert_eq!(lines.len(), 1);
