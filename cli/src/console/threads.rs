@@ -82,6 +82,9 @@ impl Model {
     /// `t`: show only the thread of the message under the cursor; again shows all.
     pub(super) fn toggle_thread(&mut self) {
         let selected = self.selected_message().and_then(seq_of);
+        // With an open detail or a waiting new message, the cursor does not start to follow
+        // at the end of a thread.
+        let hold = self.expanded || self.new_messages() > 0;
         // An open thread closes also when another filter leaves it no line.
         if self.thread.take().is_none() {
             let Some(seq) = selected else {
@@ -90,7 +93,10 @@ impl Model {
             self.thread = self.thread_roots().get(&seq).copied();
         }
         if let Some(seq) = selected {
-            self.cursor_to(seq);
+            match self.cursor.message.as_mut() {
+                Some(pin) if hold => pin.seq = seq,
+                _ => self.cursor_to(seq),
+            }
             // An open message must not change when a new one arrives (#312).
             if self.expanded {
                 self.open_detail();

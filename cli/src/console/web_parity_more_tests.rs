@@ -69,10 +69,38 @@ fn the_new_count_stays_for_a_message_below_the_cursor() {
     // The lines are 1, 5, 2, 3, 4. The cursor goes to 5; message 4 is still below.
     press(&mut model, &[KeyCode::Down]);
     assert_eq!(selected(&model), 5);
-    assert!(screen(&model, 120, 30).contains("2 new | End"));
+    assert!(screen(&model, 120, 30).contains("1 new | End"));
     press(&mut model, &[KeyCode::Down; 3]);
     assert_eq!(selected(&model), 4);
     assert!(!screen(&model, 120, 30).contains("new | End"));
+}
+
+#[test]
+fn the_new_count_stays_for_an_answer_above_the_screen() {
+    for key in [KeyCode::Up, KeyCode::Down] {
+        let mut model = viewer();
+        snapshot(&mut model, &plain(1..=60));
+        press(&mut model, &[KeyCode::Up; 3]);
+        add(&mut model, json!({"seq":61,"reply_to":1}));
+        press(&mut model, &[key]);
+        assert!(!seqs(&model).contains(&61));
+        let text = screen(&model, 120, 30);
+        assert!(text.contains("1 new | End"), "{key:?}: {text}");
+    }
+}
+
+#[test]
+fn t_twice_under_an_open_detail_keeps_the_new_count() {
+    let mut model = viewer();
+    let mut messages = plain(1..=4);
+    messages[2]["reply_to"] = json!(1);
+    snapshot(&mut model, &messages);
+    press(&mut model, &[KeyCode::Up, KeyCode::Enter]);
+    add(&mut model, json!({"seq":5}));
+    press(&mut model, &[KeyCode::Char('t'), KeyCode::Char('t')]);
+    assert_eq!(selected(&model), 3);
+    let text = screen(&model, 120, 30);
+    assert!(text.contains("1 new | End"), "{text}");
 }
 
 #[test]
