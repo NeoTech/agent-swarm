@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use jiff::{civil, Timestamp};
 
+use crate::host::{worst_reading, UsageNote};
 use crate::preflight::{Level, Outcome, MAX_RETRY};
 use crate::preflight_checks::{run_limited, Check};
-use crate::host::{worst_reading, UsageNote};
 use crate::preflight_tool::{resolve, Format, Profile, Tool, UsageTable};
 
 /// Runs the usage command: argv and time limit to the output, or a short reason.

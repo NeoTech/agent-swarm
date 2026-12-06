@@ -174,6 +174,21 @@ test("the /metrics gauges and presence carry the host values with the stale mark
     assert.equal(gauge.usage_percent, 42);
     // A metric name never holds the host label: the label is a gauge value only.
     assert.ok(Object.keys(metrics.counters).every((name) => !name.includes("h-1a2b3c4d")));
+    // The poll order `metrics` follows the order rule: an admin can send it, a worker cannot.
+    const order = (token, nonce) =>
+      mf.dispatchFetch(`${BASE}/messages`, {
+        method: "POST",
+        headers: { ...bearer(token), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to: "worker-agent",
+          kind: "command",
+          command: { cmd: "metrics", args: ["worker-agent"] },
+          body: "REQ metrics worker-agent",
+          nonce,
+        }),
+      });
+    assert.equal((await order(worker, "poll-worker-0001")).status, 403);
+    assert.equal((await order(admin, "poll-admin-00001")).status, 201);
   } finally {
     await mf.dispose();
   }

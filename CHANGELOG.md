@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- New: host metrics (#364). `coor monitor` sends a host snapshot at each
+  heartbeat: 1-minute load and cores, free memory and disk, running
+  `cargo`/`rustc` processes against `[host] build_limit`, the self-hosted
+  runner state, the usage of the agent's own tool (from its last
+  `coor preflight`), the capacity level and the measurement time.
+  `coor metrics <agent id>` (the `metrics` command, `REQ metrics <id>`)
+  asks one agent for a fresh snapshot and waits for it, or fails with the
+  age of the last one. The web console has a Hosts section (agents by host
+  label, flags, small history charts), `coor who` has a HOST column, and the
+  broker `/metrics` has the `gauges.hosts` values. A snapshot older than 15
+  minutes shows as stale in each. Privacy: an opaque host label only (set
+  `[host] label`, else a random one). No hostname, address, user name,
+  path, process name or secret leaves the host, and the broker refuses each
+  field outside the fixed schema. `[host] report = false` in `config.toml`
+  stops the heartbeat snapshot. See docs/protocol.md, section 28.
+
 - New: `coor help --agent` prints the command reference for an agent: one
   document with the role, syntax, options and exit codes of each command
   (#365). It needs no settings and no network. The text is

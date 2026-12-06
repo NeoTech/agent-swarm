@@ -1164,6 +1164,22 @@ NeoTech/agent-swarm#265). The terminal console shows the same text under
 Last seen in the agent detail, with the retry time of a WAIT, for example
 `WAIT: no build slot (2 min ago); retry after 600 s`.
 
+## Hosts
+
+The web console shows the Hosts section above the Fleet table when an agent
+sent a host snapshot (NeoTech/agent-swarm#364, docs/protocol.md, section
+28). The section groups the agents by their opaque host label. Each agent
+line shows the newest snapshot: load against cores, free memory, free disk,
+builds against the build limit, the runner state, the usage of its own
+tool, the capacity level and the age. Fixed-word badges mark `overloaded`,
+`low-memory`, `low-disk` and `usage-near-limit`. A snapshot older than 15
+minutes shows the `stale` badge and grey italic text, so it does not read as
+current. A host whose agents are all stale shows `(stale)` in its heading.
+Three small charts show the short history of load, free memory and usage
+(up to 24 snapshots). Hover over a chart, or read it with a screen reader,
+to get its newest, low and high values. The Command templates include
+`metrics <agent>`: the agent measures now and answers.
+
 ## Agent versions
 
 The web Fleet table shows Version for each agent. Mobile cards show the

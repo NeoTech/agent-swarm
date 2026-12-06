@@ -183,7 +183,7 @@ Your console identity, web-console-&lt;user&gt;, is shown to everyone.</p></deta
 <label>Mode <select id="send-mode"><option value="msg">Message</option><option value="command">Command</option></select></label>
 <p>Commands ask the fleet to act. The broker does not run them. A fleet may answer unsupported &lt;cmd&gt;.
 Use review #42, pause worker-one, resume worker-one or status.
-Pause stops new work after running work finishes. Resume permits new work. Status asks for a one-line answer.</p>
+Pause stops new work after running work finishes. Resume permits new work. Status asks for a one-line answer. Metrics worker-one asks that agent for a fresh host snapshot.</p>
 <label for="to">To</label><div class="to-combo"><input id="to" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="to-list" aria-describedby="to-hint" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Type an agent, a name, a role or all" required>
 <ul id="to-list" role="listbox" aria-label="Recipients" hidden></ul></div><p id="to-hint" class="muted" aria-live="polite">Type an agent id, a name, a role or all.</p>
 <label>Templates <select id="template"><option value="">Select a template</option></select></label>

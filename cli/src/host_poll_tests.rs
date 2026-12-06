@@ -5,11 +5,20 @@ use std::cell::Cell;
 use super::*;
 
 fn reader(agent: Option<&str>) -> Reader {
-    Reader { agent_id: agent.map(str::to_owned), groups: Vec::new(), all: false }
+    Reader {
+        agent_id: agent.map(str::to_owned),
+        groups: Vec::new(),
+        all: false,
+    }
 }
 
 fn envelope(from: &str, to: &str) -> Envelope {
-    Envelope { seq: 7, from: from.into(), to: to.into(), line: String::new() }
+    Envelope {
+        seq: 7,
+        from: from.into(),
+        to: to.into(),
+        line: String::new(),
+    }
 }
 
 fn words(items: &[&str]) -> Vec<String> {
@@ -19,22 +28,48 @@ fn words(items: &[&str]) -> Vec<String> {
 #[test]
 fn only_a_metrics_command_for_this_agent_is_a_poll() {
     let me = reader(Some("worker-one"));
-    let poll = |args: Value, to: &str| {
-        json!({"kind": "command", "to": to, "command": {"cmd": "metrics", "args": args}})
-    };
-    assert!(is_poll(&poll(json!(["worker-one"]), "worker-one"), &envelope("lead", "worker-one"), &me));
-    assert!(is_poll(&poll(json!(["worker-one"]), "all"), &envelope("lead", "all"), &me));
-    assert!(is_poll(&poll(json!([]), "worker-one"), &envelope("lead", "worker-one"), &me));
+    let poll = |args: Value, to: &str| json!({"kind": "command", "to": to, "command": {"cmd": "metrics", "args": args}});
+    assert!(is_poll(
+        &poll(json!(["worker-one"]), "worker-one"),
+        &envelope("lead", "worker-one"),
+        &me
+    ));
+    assert!(is_poll(
+        &poll(json!(["worker-one"]), "all"),
+        &envelope("lead", "all"),
+        &me
+    ));
+    assert!(is_poll(
+        &poll(json!([]), "worker-one"),
+        &envelope("lead", "worker-one"),
+        &me
+    ));
     // Another agent, a broadcast with no argument, two arguments, a message and another command: no poll.
-    assert!(!is_poll(&poll(json!(["worker-two"]), "all"), &envelope("lead", "all"), &me));
-    assert!(!is_poll(&poll(json!([]), "all"), &envelope("lead", "all"), &me));
-    assert!(!is_poll(&poll(json!(["worker-one", "x"]), "worker-one"), &envelope("lead", "worker-one"), &me));
+    assert!(!is_poll(
+        &poll(json!(["worker-two"]), "all"),
+        &envelope("lead", "all"),
+        &me
+    ));
+    assert!(!is_poll(
+        &poll(json!([]), "all"),
+        &envelope("lead", "all"),
+        &me
+    ));
+    assert!(!is_poll(
+        &poll(json!(["worker-one", "x"]), "worker-one"),
+        &envelope("lead", "worker-one"),
+        &me
+    ));
     let text = json!({"kind": "msg", "to": "worker-one", "body": "REQ metrics worker-one"});
     assert!(!is_poll(&text, &envelope("lead", "worker-one"), &me));
     let status = json!({"kind": "command", "command": {"cmd": "status", "args": []}});
     assert!(!is_poll(&status, &envelope("lead", "worker-one"), &me));
     // A monitor without an agent id answers nothing.
-    assert!(!is_poll(&poll(json!(["worker-one"]), "all"), &envelope("lead", "all"), &reader(None)));
+    assert!(!is_poll(
+        &poll(json!(["worker-one"]), "all"),
+        &envelope("lead", "all"),
+        &reader(None)
+    ));
 }
 
 #[test]
@@ -45,8 +80,17 @@ fn the_answer_goes_to_the_asker() {
 
 #[test]
 fn the_arguments_are_checked() {
-    let (request, _) = parse(&words(&["worker-one", "--timeout", "5", "--json"])).unwrap().unwrap();
-    assert_eq!(request, Request { agent: "worker-one".into(), timeout: 5, json: true });
+    let (request, _) = parse(&words(&["worker-one", "--timeout", "5", "--json"]))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        request,
+        Request {
+            agent: "worker-one".into(),
+            timeout: 5,
+            json: true
+        }
+    );
     let (request, _) = parse(&words(&["worker-one"])).unwrap().unwrap();
     assert_eq!(request.timeout, DEFAULT_TIMEOUT);
     assert!(parse(&words(&[])).unwrap().is_none());
@@ -84,23 +128,45 @@ fn the_wait_returns_the_fresh_snapshot() {
             _ => json!({"snapshot": {"reply_to": 40, "host": "lab-7"}}),
         })
     };
-    let got = wait_for(40, Duration::from_secs(5), Duration::from_millis(1), &mut read).unwrap();
+    let got = wait_for(
+        40,
+        Duration::from_secs(5),
+        Duration::from_millis(1),
+        &mut read,
+    )
+    .unwrap();
     assert_eq!(got["host"], "lab-7");
     assert_eq!(calls.get(), 3);
 }
 
 #[test]
 fn the_wait_ends_with_a_clear_timeout() {
-    let mut stale = || Ok(json!({"snapshot": {"reply_to": null, "age_ms": 1_200_000, "stale": true}}));
+    let mut stale =
+        || Ok(json!({"snapshot": {"reply_to": null, "age_ms": 1_200_000, "stale": true}}));
     let started = Instant::now();
-    let last = wait_for(40, Duration::from_millis(30), Duration::from_millis(5), &mut stale).unwrap_err();
+    let last = wait_for(
+        40,
+        Duration::from_millis(30),
+        Duration::from_millis(5),
+        &mut stale,
+    )
+    .unwrap_err();
     assert!(started.elapsed() < Duration::from_secs(2));
     let text = timeout_error("worker-one", 30, last.as_ref()).to_string();
-    assert!(text.contains("no fresh host snapshot from worker-one within 30 s"), "{text}");
+    assert!(
+        text.contains("no fresh host snapshot from worker-one within 30 s"),
+        "{text}"
+    );
     assert!(text.contains("1200 s old (stale)"), "{text}");
     // No snapshot at all, and read errors: the wait still ends.
     let mut failing = || Err(CoorError::BrokerUnreachable("down".into()));
-    let last = wait_for(40, Duration::from_millis(20), Duration::from_millis(5), &mut failing).unwrap_err();
+    let last = wait_for(
+        40,
+        Duration::from_millis(20),
+        Duration::from_millis(5),
+        &mut failing,
+    )
+    .unwrap_err();
     assert!(last.is_none());
     let text = timeout_error("worker-one", 1, None).to_string();
     assert!(text.contains("the broker has no snapshot of it"), "{text}");

@@ -64,7 +64,11 @@ fn age(ts: &str) -> Option<Duration> {
 }
 
 /// Send one snapshot. The answer is the stored view of the broker.
-pub fn report(client: &Client, settings: &Settings, reply_to: Option<u64>) -> Result<Value, CoorError> {
+pub fn report(
+    client: &Client,
+    settings: &Settings,
+    reply_to: Option<u64>,
+) -> Result<Value, CoorError> {
     let agent = settings
         .agent_id
         .as_deref()
@@ -74,9 +78,83 @@ pub fn report(client: &Client, settings: &Settings, reply_to: Option<u64>) -> Re
     Ok(answer["snapshot"].clone())
 }
 
+/// The host snapshot state of one `coor monitor` (#364): on or off for the connection, and a
+/// poll seen in the message that is being delivered. Each method gives a note, never an error.
+#[derive(Debug, Default)]
+pub struct MonitorHost {
+    on: bool,
+    poll: Option<(String, String)>,
+}
+
+impl MonitorHost {
+    /// At each connect: on when the broker lists the feature, the settings have an agent id
+    /// and `[host] report` is not `false`.
+    pub fn connect(&mut self, health: &Value, settings: &Settings) -> Option<String> {
+        self.on = false;
+        let listed = matches!(
+            features::support(health, FEATURE),
+            Ok(features::Support::Listed)
+        );
+        if !listed || settings.agent_id.is_none() {
+            return None;
+        }
+        match host::reports(&settings.home) {
+            Ok(on) => {
+                self.on = on;
+                None
+            }
+            Err(err) => Some(format!("no host snapshot: {err}")),
+        }
+    }
+
+    /// True when the connection sends heartbeat snapshots.
+    pub fn is_on(&self) -> bool {
+        self.on
+    }
+
+    /// One heartbeat snapshot. A refusal of the route (403 or 404) turns it off for the connection.
+    pub fn beat(&mut self, client: &Client, settings: &Settings) -> Option<String> {
+        if !self.on {
+            return None;
+        }
+        let err = report(client, settings, None).err()?;
+        if matches!(
+            err,
+            CoorError::Refused {
+                status: 403 | 404,
+                ..
+            }
+        ) {
+            self.on = false;
+        }
+        Some(format!("could not send the host snapshot: {err}"))
+    }
+
+    /// Keep a poll for this agent from the message that is being delivered.
+    pub fn see(&mut self, value: &Value, envelope: &Envelope, reader: &Reader) {
+        if is_poll(value, envelope, reader) {
+            let ts = value["ts"].as_str().unwrap_or("").to_owned();
+            self.poll = Some((envelope.from.clone(), ts));
+        }
+    }
+
+    /// Answer the kept poll after the cursor moved; a failure never stops delivery.
+    pub fn answer(&mut self, client: &Client, settings: &Settings, seq: u64) -> Option<String> {
+        let (from, ts) = self.poll.take()?;
+        let err = answer(client, settings, seq, &from, &ts).err()?;
+        Some(format!("metrics poll {seq}: {err}"))
+    }
+}
+
 /// Answer a poll: measure now, store the snapshot with `reply_to`, then send one message to the asker
 /// with the retry key `metrics-<seq>`, so that a second run sends no second message.
-pub fn answer(client: &Client, settings: &Settings, seq: u64, from: &str, ts: &str) -> Result<(), CoorError> {
+pub fn answer(
+    client: &Client,
+    settings: &Settings,
+    seq: u64,
+    from: &str,
+    ts: &str,
+) -> Result<(), CoorError> {
     if age(ts).is_some_and(|age| age > MAX_POLL_AGE) {
         return Ok(());
     }
@@ -92,7 +170,9 @@ pub fn answer(client: &Client, settings: &Settings, seq: u64, from: &str, ts: &s
     let reply = json!({"to": answer_to(from), "kind": "msg", "body": text, "nonce": format!("metrics-{seq}"), "reply_to": seq});
     client.post_json("messages", &reply)?;
     if snapshot.is_none() {
-        return Err(CoorError::Protocol(format!("the metrics poll {seq} got no snapshot: {text}")));
+        return Err(CoorError::Protocol(format!(
+            "the metrics poll {seq} got no snapshot: {text}"
+        )));
     }
     Ok(())
 }
@@ -113,7 +193,9 @@ pub fn parse(args: &[String]) -> Result<Option<(Request, settings::Overrides)>, 
     while let Some(word) = words.next() {
         match word {
             Word::Plain(value) if agent.is_none() => agent = Some(value),
-            Word::Plain(_) => return Err(CoorError::Usage("coor metrics takes one agent id".into())),
+            Word::Plain(_) => {
+                return Err(CoorError::Usage("coor metrics takes one agent id".into()))
+            }
             Word::Option(name, inline) => match name.as_str() {
                 "help" => {
                     no_value(&name, &inline)?;
@@ -129,7 +211,9 @@ pub fn parse(args: &[String]) -> Result<Option<(Request, settings::Overrides)>, 
                         .parse()
                         .ok()
                         .filter(|t| (1..=600).contains(t))
-                        .ok_or_else(|| CoorError::Usage("--timeout must be 1 to 600 seconds".into()))?;
+                        .ok_or_else(|| {
+                            CoorError::Usage("--timeout must be 1 to 600 seconds".into())
+                        })?;
                 }
                 _ if settings_option(&mut flags, &mut words, &name, inline.clone())? => {}
                 _ => return Err(unknown("metrics", &name)),
@@ -142,7 +226,14 @@ pub fn parse(args: &[String]) -> Result<Option<(Request, settings::Overrides)>, 
     if !message::is_agent_id(&agent) {
         return Err(CoorError::Usage("coor metrics needs an agent id".into()));
     }
-    Ok(Some((Request { agent, timeout, json }, flags)))
+    Ok(Some((
+        Request {
+            agent,
+            timeout,
+            json,
+        },
+        flags,
+    )))
 }
 
 /// The snapshot that answers the poll `seq`, if the read has it.
@@ -184,7 +275,11 @@ pub fn timeout_error(agent: &str, timeout: u64, last: Option<&Value>) -> CoorErr
         Some(view) => format!(
             "its last snapshot is {} s old{}",
             view["age_ms"].as_u64().unwrap_or(0) / 1000,
-            if view["stale"] == true { " (stale)" } else { "" }
+            if view["stale"] == true {
+                " (stale)"
+            } else {
+                ""
+            }
         ),
     };
     CoorError::BrokerUnreachable(format!(
@@ -219,7 +314,11 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     match wait_for(seq, wait, Duration::from_secs(2), &mut read) {
         Ok(snapshot) if request.json => Ok(format!("{snapshot}\n")),
         Ok(snapshot) => Ok(format!("{} {}\n", request.agent, host::summary(&snapshot))),
-        Err(last) => Err(timeout_error(&request.agent, request.timeout, last.as_ref())),
+        Err(last) => Err(timeout_error(
+            &request.agent,
+            request.timeout,
+            last.as_ref(),
+        )),
     }
 }
 

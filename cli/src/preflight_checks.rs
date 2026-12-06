@@ -314,3 +314,12 @@ pub fn builtin_checks(limits: &Limits) -> Vec<Check> {
     checks.extend(tool_checks(limits, &runs));
     checks
 }
+
+/// Print one check result on stderr.
+pub fn show(check: &Check) {
+    let state = match check.outcome {
+        Outcome::Wait { .. } => "WAIT",
+        Outcome::Ready(_) => "ok",
+    };
+    eprintln!("preflight: {:<8} {state} ({})", check.name, check.detail);
+}

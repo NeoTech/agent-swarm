@@ -66,7 +66,16 @@ mod unix {
         let doctor = run::coor(&coor, &["doctor"]);
         assert_eq!(doctor.code, Some(0), "{}", doctor.stderr);
 
-        // A second run, also with the same token, changes nothing.
+        // A second run, also with the same token, changes nothing. The usage record of the
+        // preflight (#364, `host-usage-*.json`) is runtime state of each preflight, not a setting.
+        let snapshot = |root: &std::path::Path| {
+            let mut files = snapshot(root);
+            files.retain(|(path, _, _)| {
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                !name.starts_with("host-usage-")
+            });
+            files
+        };
         let before = snapshot(&root);
         let second = f.init(&["bot"], None);
         assert_eq!(second.code, Some(0), "{}", second.stderr);

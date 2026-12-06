@@ -1,0 +1,57 @@
+# 364: host metrics
+
+Issue: #364. Decided by coor364-mk.
+
+## Chosen
+
+- **A separate route, not the stream heartbeat.** `coor monitor` posts the
+  snapshot to `POST .../host` after each connect and at each heartbeat
+  (5 minutes). The WebSocket heartbeat frame stays unchanged, so an older
+  broker and the stream parser see no new field. The broker lists the
+  feature `host-metrics`; the monitor sends nothing to a broker without it.
+- **Fixed schema, refused at the edge and in the object.** 13 fields, each a
+  number, a fixed word, an RFC 3339 time or `null`. An unknown field is
+  `400`. The CLI builds the body from numbers only: the process table gives
+  two counts (`cargo`/`rustc` processes and the runner state), never a name.
+- **Opaque label.** `[host] label`, else a random `h-<8 hex>` kept in
+  `<home>/host-label`. The label pattern has no dot, slash or capital, so a
+  host name, an address, a path or a token form cannot fit.
+- **Usage from the own tool only (#358).** `coor preflight` writes the worst
+  reading of the tool that it resolved to a record file for each agent. The
+  snapshot reads that file and never runs a usage command itself, so a
+  heartbeat costs no tool call. PR #360 (#358) was not merged when this was
+  built; this change does not depend on it and does not copy it.
+- **Stale by the broker clock.** 15 minutes, three missed heartbeats. The
+  history keeps 24 snapshots (2 hours) for at most 24 hours.
+- **Poll as an operator command.** `REQ metrics <id>` is a `command` message
+  with `cmd: metrics`, so the existing order rule of the broker applies (admin,
+  coordinator, the holder of `coordinator:main`, a full console login). The
+  agent posts a snapshot with `reply_to = <seq>`; `coor metrics` waits for that
+  `reply_to` in the read route. The text answer uses the nonce
+  `metrics-<seq>`, so a replay sends no second message. A poll older than
+  15 minutes gets no answer.
+- **Gauges as values.** `/metrics` carries `gauges.hosts.<agent>` with the
+  label as a value, not in a metric name.
+
+## Dropped
+
+- Host data in the stream `heartbeat` frame: it changes the stream protocol
+  for each reader and has no answer path for a poll.
+- Run the usage command at each heartbeat: it costs tool calls and can read a
+  second tool.
+- The hostname or a hash of it as the label: a short hash of a known host
+  name can be guessed.
+- `HOST_LABEL` of `agent.env` (#329) as the label: its default is the host
+  name, so it is not opaque. The two labels stay apart.
+- Count `coor agent init` as a change when its preflight writes the usage
+  record: the record is state of each preflight, like the monitor cursor.
+  The "second run changes nothing" test of #329 skips `host-usage-*.json`.
+
+## Limits
+
+- `endpoint` is always `null` until #355 gives the local-model endpoint
+  health.
+- The terminal console (`coor console`) does not show the Hosts view yet. The
+  web console, `coor who`, `coor metrics` and `/metrics` show the snapshots.
+- The measurement runs inside the monitor loop (`ps` and `df`, each at most
+  the probe timeout) once in 5 minutes.

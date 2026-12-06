@@ -31,14 +31,26 @@ pub fn worst_reading(readings: &[Reading]) -> Option<&Reading> {
         .max_by(|a, b| a.used.total_cmp(&b.used).then(a.reset.cmp(&b.reset)))
 }
 
-/// Keep the preflight result of the agent for its host snapshot. No agent id: nothing to keep.
-/// A failed write is one `preflight:` line; the result stands.
-pub fn save_preflight(home: &Path, own: Option<&Settings>, outcome: &Outcome, note: Option<&UsageNote>) {
-    let Some((settings, agent)) = own.and_then(|s| s.agent_id.as_deref().map(|a| (s, a))) else {
+/// Keep the preflight result of the agent for its host snapshot (#364): the snapshot reads the
+/// usage of its own tool from this record. `broker` is the settings of the broker report; without
+/// it the settings load again. No agent id: nothing to keep. A failed write is one `preflight:`
+/// line; the result stands.
+pub fn save_preflight(
+    home: &Path,
+    broker: Option<Settings>,
+    flags: &settings::Overrides,
+    env: &dyn Fn(&str) -> Option<String>,
+    outcome: &Outcome,
+    note: Option<&UsageNote>,
+) {
+    let Some(own) = broker.or_else(|| settings::load(flags, env).ok()) else {
+        return;
+    };
+    let Some(agent) = own.agent_id.as_deref() else {
         return;
     };
     let record = usage_record(outcome, note, Timestamp::now());
-    if let Err(err) = write_usage(&usage_path(home, &settings.channel, agent), &record) {
+    if let Err(err) = write_usage(&usage_path(home, &own.channel, agent), &record) {
         eprintln!("preflight: {err}");
     }
 }
@@ -84,20 +96,34 @@ pub fn load_config(home: &Path) -> Result<HostConfig, CoorError> {
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(err) => return Err(CoorError::Config(format!("cannot read {}: {err}", path.display()))),
+        Err(err) => {
+            return Err(CoorError::Config(format!(
+                "cannot read {}: {err}",
+                path.display()
+            )))
+        }
     };
     let bad = |why: String| CoorError::Config(format!("{}: [host] {why}", path.display()));
     let file: HostFile = toml::from_str(&text).map_err(|err| bad(err.message().to_string()))?;
     let config = file.host;
-    if config.label.as_deref().is_some_and(|label| !is_label(label)) {
-        return Err(bad("label must be 1 to 32 of a-z, 0-9 and - (an opaque label, not a host name)".into()));
+    if config
+        .label
+        .as_deref()
+        .is_some_and(|label| !is_label(label))
+    {
+        return Err(bad(
+            "label must be 1 to 32 of a-z, 0-9 and - (an opaque label, not a host name)".into(),
+        ));
     }
     if config.build_limit == Some(0) {
         return Err(bad("build_limit must be 1 or more".into()));
     }
     if let Some(level) = config.capacity.as_deref() {
         if !CAPACITY_LEVELS.contains(&level) {
-            return Err(bad(format!("capacity must be one of {}", CAPACITY_LEVELS.join(", "))));
+            return Err(bad(format!(
+                "capacity must be one of {}",
+                CAPACITY_LEVELS.join(", ")
+            )));
         }
     }
     Ok(config)
@@ -118,12 +144,20 @@ pub fn host_label(home: &Path, config: &HostConfig) -> Result<String, CoorError>
             )))
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-        Err(err) => return Err(CoorError::Io(format!("cannot read {}: {err}", path.display()))),
+        Err(err) => {
+            return Err(CoorError::Io(format!(
+                "cannot read {}: {err}",
+                path.display()
+            )))
+        }
     }
     let mut bytes = [0u8; 4];
     getrandom::fill(&mut bytes)
         .map_err(|err| CoorError::Io(format!("no random source for the host label: {err}")))?;
-    let label = format!("h-{}", bytes.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    let label = format!(
+        "h-{}",
+        bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    );
     std::fs::write(&path, format!("{label}\n"))
         .map_err(|err| CoorError::Io(format!("cannot write {}: {err}", path.display())))?;
     Ok(label)
@@ -200,9 +234,17 @@ pub struct Processes {
 pub fn parse_processes(text: &str) -> Processes {
     let (mut builds, mut listener, mut worker) = (0, false, false);
     for line in text.lines() {
-        let first = line.split("\",").next().unwrap_or(line).trim().trim_matches('"');
+        let first = line
+            .split("\",")
+            .next()
+            .unwrap_or(line)
+            .trim()
+            .trim_matches('"');
         let base = first.rsplit(['/', '\\']).next().unwrap_or(first);
-        let name = base.strip_suffix(".exe").unwrap_or(base).to_ascii_lowercase();
+        let name = base
+            .strip_suffix(".exe")
+            .unwrap_or(base)
+            .to_ascii_lowercase();
         match name.as_str() {
             "cargo" | "rustc" => builds += 1,
             "runner.listener" => listener = true,
@@ -251,7 +293,9 @@ pub fn snapshot(inputs: &Inputs) -> Value {
     let usage = inputs.usage.as_ref();
     let usage_value = usage.and_then(|record| {
         let tool = record.tool.as_deref()?;
-        let percent = record.percent.filter(|p| p.is_finite() && (0.0..=100.0).contains(p))?;
+        let percent = record
+            .percent
+            .filter(|p| p.is_finite() && (0.0..=100.0).contains(p))?;
         Some(json!({
             "tool": tool,
             "percent": percent,
@@ -313,7 +357,10 @@ pub fn summary(view: &Value) -> String {
         Value::Null => "-".to_owned(),
         value => value.to_string(),
     };
-    let usage = match (view["usage"]["tool"].as_str(), view["usage"]["percent"].as_f64()) {
+    let usage = match (
+        view["usage"]["tool"].as_str(),
+        view["usage"]["percent"].as_f64(),
+    ) {
         (Some(tool), Some(percent)) => format!("{tool} {percent}%"),
         _ => "-".into(),
     };

@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAGE};
 use crate::error::CoorError;
-use crate::preflight_checks::{builtin_checks, Check};
+use crate::preflight_checks::{builtin_checks, show};
 use crate::preflight_tool::{Tool, UsageTable};
 use crate::preflight_usage::tool_usage_note;
 use crate::{credentials, http, message, settings};
@@ -303,14 +303,6 @@ pub fn broker_outcome(
     }
 }
 
-fn show(check: &Check) {
-    let state = match check.outcome {
-        Outcome::Wait { .. } => "WAIT",
-        Outcome::Ready(_) => "ok",
-    };
-    eprintln!("preflight: {:<8} {state} ({})", check.name, check.detail);
-}
-
 /// Run the checks, report to the broker and print the result line. The answer is the exit code.
 pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
     let mut flags = settings::Overrides::default();
@@ -357,10 +349,9 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
     }
     let mut outcome = combine(&results);
     // A host that must wait does not run the usage command.
-    let (check, note) = match outcome {
-        Outcome::Ready(_) => tool_usage_note(&limits.usage, tool, model.as_deref(), env),
-        Outcome::Wait { .. } => (None, None),
-    };
+    let (check, note) = matches!(outcome, Outcome::Ready(_))
+        .then(|| tool_usage_note(&limits.usage, tool, model.as_deref(), env))
+        .unwrap_or_default();
     if let Some(check) = check {
         show(&check);
         outcome = combine(&[outcome, check.outcome]);
@@ -368,9 +359,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
     if let Some(settings) = &broker {
         outcome = report_to_broker(settings, &outcome)?;
     }
-    // Issue #364: the host snapshot of this agent reads the usage of its own tool from this record.
-    let own = broker.or_else(|| settings::load(&flags, env).ok());
-    crate::host::save_preflight(&home, own.as_ref(), &outcome, note.as_ref());
+    crate::host::save_preflight(&home, broker, &flags, env, &outcome, note.as_ref());
     println!("{}", outcome.line());
     Ok(outcome.exit_code())
 }

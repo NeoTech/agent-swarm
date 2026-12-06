@@ -155,7 +155,14 @@ export function hostView(agent: string, body: string, at: number, now: number): 
   const snapshot = JSON.parse(body) as HostSnapshot;
   const age = Math.max(0, now - at);
   const stale = age > HOST_STALE_MS;
-  return { agent_id: agent, ...snapshot, at: new Date(at).toISOString(), age_ms: age, stale, flags: hostFlags(snapshot, stale) };
+  return {
+    agent_id: agent,
+    ...snapshot,
+    at: new Date(at).toISOString(),
+    age_ms: age,
+    stale,
+    flags: hostFlags(snapshot, stale),
+  };
 }
 
 /** One point of the short history: the numbers that the console draws. */
@@ -208,7 +215,10 @@ export class HostDesk {
       )
       .toArray();
     return new Map(
-      rows.map((row) => [String(row["agent"]), hostView(String(row["agent"]), String(row["body"]), Number(row["at"]), now)]),
+      rows.map((row) => [
+        String(row["agent"]),
+        hostView(String(row["agent"]), String(row["body"]), Number(row["at"]), now),
+      ]),
     );
   }
 

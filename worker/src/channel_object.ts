@@ -146,7 +146,10 @@ export class Channel implements DurableObject {
           {
             ...this.metrics.snapshot(now),
             // Issue #364: the host gauges of each agent, with the stale mark.
-            gauges: { ...(this.metrics.gauges(streams, now, this.workflow) as object), hosts: this.console.hosts.gauges(now) },
+            gauges: {
+              ...(this.metrics.gauges(streams, now, this.workflow) as object),
+              hosts: this.console.hosts.gauges(now),
+            },
           },
           { headers: { "Cache-Control": "no-store" } },
         );

@@ -41,8 +41,14 @@ fn inputs() -> Inputs {
             memory_mb: Some(2048),
             swap_percent: Some(3.0),
         },
-        processes: Some(Processes { builds: 2, runner: "idle" }),
-        config: HostConfig { build_limit: Some(3), ..HostConfig::default() },
+        processes: Some(Processes {
+            builds: 2,
+            runner: "idle",
+        }),
+        config: HostConfig {
+            build_limit: Some(3),
+            ..HostConfig::default()
+        },
         usage: Some(UsageRecord {
             capacity: "full".into(),
             tool: Some("claude".into()),
@@ -58,7 +64,12 @@ fn inputs() -> Inputs {
 #[test]
 fn the_snapshot_has_exactly_the_fixed_fields() {
     let value = snapshot(&inputs());
-    let mut keys: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
     keys.sort_unstable();
     let mut fixed = FIELDS.to_vec();
     fixed.sort_unstable();
@@ -83,7 +94,18 @@ fn the_snapshot_has_exactly_the_fixed_fields() {
 #[test]
 fn every_string_value_is_a_label_a_fixed_word_or_a_time() {
     let value = snapshot(&inputs());
-    let fixed = ["idle", "busy", "none", "full", "review-only", "one-build", "claude", "agy", "codex", "grok"];
+    let fixed = [
+        "idle",
+        "busy",
+        "none",
+        "full",
+        "review-only",
+        "one-build",
+        "claude",
+        "agy",
+        "codex",
+        "grok",
+    ];
     let mut strings = Vec::new();
     for (key, item) in value.as_object().unwrap() {
         match item {
@@ -116,16 +138,38 @@ fn no_host_name_path_user_or_token_leaves_the_host() {
     let mut planted = inputs();
     planted.processes = Some(parse_processes(table));
     let text = snapshot(&planted).to_string();
-    for secret in ["alice", "/Users", "/home", "example.com", "secret-build-box", "ghp_", "GH_TOKEN", "Runner", "tasklist"] {
+    for secret in [
+        "alice",
+        "/Users",
+        "/home",
+        "example.com",
+        "secret-build-box",
+        "ghp_",
+        "GH_TOKEN",
+        "Runner",
+        "tasklist",
+    ] {
         assert!(!text.contains(secret), "{secret} in {text}");
     }
-    assert_eq!(planted.processes, Some(Processes { builds: 2, runner: "idle" }));
+    assert_eq!(
+        planted.processes,
+        Some(Processes {
+            builds: 2,
+            runner: "idle"
+        })
+    );
 
     // A real measure on a home whose path names a host and holds a token file: none of it leaves.
     let home = scratch("privacy-build-box.example.com");
-    std::fs::write(home.join("credentials"), "token = \"coor_secret_XXXXXXXX\"\n").unwrap();
+    std::fs::write(
+        home.join("credentials"),
+        "token = \"coor_secret_XXXXXXXX\"\n",
+    )
+    .unwrap();
     std::fs::write(home.join("config.toml"), "[host]\nlabel = \"lab-7\"\n").unwrap();
-    let measured = measure(&home, &channel(), "worker-one", Some(9)).unwrap().to_string();
+    let measured = measure(&home, &channel(), "worker-one", Some(9))
+        .unwrap()
+        .to_string();
     let mut secrets = vec![
         home.display().to_string(),
         "example.com".into(),
@@ -147,7 +191,10 @@ fn no_host_name_path_user_or_token_leaves_the_host() {
         }
     }
     for secret in &secrets {
-        assert!(!measured.contains(secret.as_str()), "{secret} in {measured}");
+        assert!(
+            !measured.contains(secret.as_str()),
+            "{secret} in {measured}"
+        );
     }
     assert!(measured.contains("\"host\":\"lab-7\""));
     assert!(measured.contains("\"reply_to\":9"));
@@ -159,14 +206,30 @@ fn the_host_label_is_opaque_and_stays() {
     for good in ["a", "h-0a1b2c3d", "lab-7", &"x".repeat(32)] {
         assert!(is_label(good), "{good}");
     }
-    for bad in ["", "-a", "Build-Box", "box.example.com", "10.0.0.1", "a/b", "a b", "a_b", &"x".repeat(33)] {
+    for bad in [
+        "",
+        "-a",
+        "Build-Box",
+        "box.example.com",
+        "10.0.0.1",
+        "a/b",
+        "a b",
+        "a_b",
+        &"x".repeat(33),
+    ] {
         assert!(!is_label(bad), "{bad}");
     }
     let home = scratch("label");
     let first = host_label(&home, &HostConfig::default()).unwrap();
-    assert!(is_label(&first) && first.starts_with("h-") && first.len() == 10, "{first}");
+    assert!(
+        is_label(&first) && first.starts_with("h-") && first.len() == 10,
+        "{first}"
+    );
     assert_eq!(host_label(&home, &HostConfig::default()).unwrap(), first);
-    let set = HostConfig { label: Some("lab-7".into()), ..HostConfig::default() };
+    let set = HostConfig {
+        label: Some("lab-7".into()),
+        ..HostConfig::default()
+    };
     assert_eq!(host_label(&home, &set).unwrap(), "lab-7");
     // A file that does not hold a label is an error, not a label.
     std::fs::write(home.join(LABEL_FILE), "box.example.com\n").unwrap();
@@ -191,7 +254,10 @@ fn the_host_table_is_checked() {
         "[host]\nnote = \"free text\"\n",
     ] {
         write(bad);
-        assert!(matches!(load_config(&home), Err(CoorError::Config(_))), "{bad}");
+        assert!(
+            matches!(load_config(&home), Err(CoorError::Config(_))),
+            "{bad}"
+        );
     }
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -199,10 +265,28 @@ fn the_host_table_is_checked() {
 #[test]
 fn processes_count_builds_and_the_runner_state() {
     let ps = "launchd\n/usr/bin/cargo\nrustc\nrustc\n/opt/runner/Runner.Listener\nRunner.Worker\n";
-    assert_eq!(parse_processes(ps), Processes { builds: 3, runner: "busy" });
+    assert_eq!(
+        parse_processes(ps),
+        Processes {
+            builds: 3,
+            runner: "busy"
+        }
+    );
     let windows = "\"cargo.exe\",\"10\",\"Console\",\"1\",\"9 K\"\n\"Runner.Listener.exe\",\"11\",\"Services\",\"0\",\"9 K\"\n";
-    assert_eq!(parse_processes(windows), Processes { builds: 1, runner: "idle" });
-    assert_eq!(parse_processes(""), Processes { builds: 0, runner: "none" });
+    assert_eq!(
+        parse_processes(windows),
+        Processes {
+            builds: 1,
+            runner: "idle"
+        }
+    );
+    assert_eq!(
+        parse_processes(""),
+        Processes {
+            builds: 0,
+            runner: "none"
+        }
+    );
     // A name that only contains cargo is not a build.
     assert_eq!(parse_processes("cargo-watch\nmy-rustc-wrapper\n").builds, 0);
 }
@@ -210,12 +294,24 @@ fn processes_count_builds_and_the_runner_state() {
 #[test]
 fn the_usage_comes_from_the_own_tool_record_only() {
     let readings = vec![
-        Reading { label: "session".into(), used: 40.0, reset: None },
-        Reading { label: "week".into(), used: 88.04, reset: Some("2026-12-08T00:00:00Z".parse().unwrap()) },
+        Reading {
+            label: "session".into(),
+            used: 40.0,
+            reset: None,
+        },
+        Reading {
+            label: "week".into(),
+            used: 88.04,
+            reset: Some("2026-12-08T00:00:00Z".parse().unwrap()),
+        },
     ];
     let worst = worst_reading(&readings).unwrap();
     assert_eq!(worst.label, "week");
-    let note = UsageNote { tool: Tool::Agy, used: worst.used, reset: worst.reset };
+    let note = UsageNote {
+        tool: Tool::Agy,
+        used: worst.used,
+        reset: worst.reset,
+    };
     let now: Timestamp = "2026-12-06T20:00:00Z".parse().unwrap();
     let record = usage_record(&Outcome::Ready(Level::ReviewOnly), Some(&note), now);
     assert_eq!(record.tool.as_deref(), Some("agy"));
@@ -224,7 +320,10 @@ fn the_usage_comes_from_the_own_tool_record_only() {
     assert_eq!(record.resets_at.as_deref(), Some("2026-12-08T00:00:00Z"));
     // A WAIT is capacity none; no usage note gives no usage.
     let wait = usage_record(&Outcome::wait("no build slot", Some(60)), None, now);
-    assert_eq!((wait.capacity.as_str(), wait.tool, wait.percent), ("none", None, None));
+    assert_eq!(
+        (wait.capacity.as_str(), wait.tool, wait.percent),
+        ("none", None, None)
+    );
 
     // Each agent has its own record: the snapshot of one agent never shows the usage of another.
     let home = scratch("usage");
@@ -237,7 +336,11 @@ fn the_usage_comes_from_the_own_tool_record_only() {
     assert!(two["usage"].is_null(), "{two}");
     assert!(two["capacity"].is_null());
     // A bad record is no usage, not an error.
-    std::fs::write(usage_path(&home, &channel(), "worker-two"), "{\"capacity\":\"full\",\"extra\":1}").unwrap();
+    std::fs::write(
+        usage_path(&home, &channel(), "worker-two"),
+        "{\"capacity\":\"full\",\"extra\":1}",
+    )
+    .unwrap();
     assert!(measure(&home, &channel(), "worker-two", None).unwrap()["usage"].is_null());
     let _ = std::fs::remove_dir_all(&home);
 }
