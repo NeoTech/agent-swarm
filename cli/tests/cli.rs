@@ -158,3 +158,18 @@ fn console_build_includes_console_help() {
     assert!(String::from_utf8_lossy(&out.stdout).contains("Usage: coor console"));
     assert!(!home.exists(), "help must not create a settings folder");
 }
+
+/// NeoTech/agent-swarm#365: `coor help --agent` prints the reference for an
+/// agent and needs no settings, no credential and no network.
+#[test]
+fn help_agent_prints_the_reference() {
+    let out = coor(&["help", "--agent"]);
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.starts_with("# coor command reference for agents"),
+        "{text}"
+    );
+    assert!(text.contains("## coor lease"), "{text}");
+    assert!(out.stderr.is_empty());
+}

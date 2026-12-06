@@ -7,6 +7,8 @@ use std::fmt;
 pub enum Command {
     /// `coor help`, `coor --help`, `coor -h` or no arguments.
     Help,
+    /// `coor help --agent`: the command reference for an agent (NeoTech/agent-swarm#365).
+    AgentHelp,
     /// `coor --version` or `coor version`.
     Version,
     /// A subcommand with its arguments. `main` runs each subcommand: monitor, send,
@@ -214,7 +216,10 @@ where
         Some(word) => word,
     };
     match first.as_str() {
-        "help" | "--help" | "-h" => Ok(Command::Help),
+        "help" | "--help" | "-h" => match args.next().as_deref() {
+            Some("--agent") => Ok(Command::AgentHelp),
+            _ => Ok(Command::Help),
+        },
         "version" | "--version" | "-V" => Ok(Command::Version),
         word => match Subcommand::from_word(word) {
             Some(name) => Ok(Command::Sub {
@@ -226,13 +231,16 @@ where
     }
 }
 
+/// The command reference for agents (NeoTech/agent-swarm#365). The same file is in docs/.
+pub const AGENT_REFERENCE: &str = include_str!("../../docs/agent-reference.md");
+
 /// The help text.
 pub fn help_text() -> String {
     let mut text = String::from("coor - coordination broker client for coding agents\n\nUsage: coor <command> [args]\n\nCommands:\n");
     for sub in Subcommand::ALL {
         text.push_str(&format!("  {:<8} {}\n", sub.word(), sub.summary()));
     }
-    text.push_str("  help     show this text\n  version  show the version\n");
+    text.push_str("  help     show this text ('help --agent': the reference for an agent)\n  version  show the version\n");
     text.push_str("\nRun 'coor monitor --help', 'coor send --help', 'coor lease --help', 'coor install --help', 'coor token --help', 'coor next --help' or 'coor agent init --help' for the options.\n");
     text
 }
@@ -246,6 +254,30 @@ mod tests {
         assert_eq!(parse(Vec::<String>::new()), Ok(Command::Help));
         assert_eq!(parse(["--help"]), Ok(Command::Help));
         assert_eq!(parse(["-h"]), Ok(Command::Help));
+    }
+
+    #[test]
+    fn help_agent_gives_the_agent_reference() {
+        assert_eq!(parse(["help", "--agent"]), Ok(Command::AgentHelp));
+        assert_eq!(parse(["--help", "--agent"]), Ok(Command::AgentHelp));
+        assert_eq!(parse(["help", "other"]), Ok(Command::Help));
+    }
+
+    /// Each subcommand has a section in the reference: a new command without
+    /// one fails here.
+    #[test]
+    fn agent_reference_has_a_section_for_each_command() {
+        for sub in Subcommand::ALL {
+            let heading = format!("\n## coor {}\n", sub.word());
+            assert!(
+                AGENT_REFERENCE.contains(&heading),
+                "docs/agent-reference.md has no section '{}'",
+                heading.trim()
+            );
+        }
+        for word in ["help", "version"] {
+            assert!(AGENT_REFERENCE.contains(&format!("\n## coor {word}\n")));
+        }
     }
 
     #[test]
