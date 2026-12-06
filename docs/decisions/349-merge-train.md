@@ -12,6 +12,7 @@ Source: issue #349. Related: [the review and merge queues](82-review-merge-queue
 [dependency order](186-merge-order-after.md),
 [the red-main hold](190-red-main-hold.md),
 [the queue limits](334-queue-limits.md),
+[the refresh order](352-queue-refresh-order.md),
 [the removal of the GitHub App](96-remove-github-app.md),
 the [threat model](19-threat-model.md) and `docs/protocol.md`, section 20.
 
@@ -277,7 +278,9 @@ void: from any live state (timeout, head moved, base moved, conflict, admin)
   that are left, on the advanced train base (below).
 - `stopped`: the landing stopped after some members merged (section 9).
 - `void`: the train ends without a landing. Its members go back to
-  `waiting` at their old place, except a member that caused the void.
+  `waiting` at their old place, except a member that caused the void and
+  leaves the queue. A member with a base conflict stays in the queue while
+  `refresh_order` is on (section 9, case 4).
 
 A merge entry gets one new state, `train`, and the field `train` (the
 train id). The invariants (`worker/src/queue_invariants.ts`) get these
@@ -306,6 +309,14 @@ entry) and adds an entry while:
   entry at the head of the order forms a train of one;
 - the entry has no `after` PR in the queue that is not already a member.
 
+While the rule `refresh_order` is on, an entry with the `conflict` flag
+([decision 352](352-queue-refresh-order.md)) is not eligible. It does not
+join a train. The formation skips it, as `next` does, and does not end
+there. The entry keeps its place. It can join a train after a new head
+replaces it in place, or after a `conflict` report clears the flag. An
+open refresh order has an effect only through this flag. While
+`refresh_order` is off, no entry is skipped for a flag.
+
 The first entry that fails a rule ends the formation (the order is kept;
 no later entry passes an earlier one). The answer is the train with its
 lease. A retry by the holder returns the same train.
@@ -326,7 +337,7 @@ refuses with 409 `train_off` while `train` is off and no train is live.
 | `train_result` | `base`, `train`, `candidate`, `run`, `result` | `ci-reporter` or admin | Records the result of one candidate. A result for an unknown candidate, a void train or an older run gets 409 `stale_result`. The same report again changes nothing. |
 | `train_land` | `base`, `train`, `lease_id`, `pr`, `head`, `main_head`, optional `base_moved` | train lease holder | The member merged on GitHub. `main_head` is the merge commit of this PR. Before it sends `train_land`, the merger checks that the first parent of `main_head` is the train base (section 8, step 5.5). The broker removes the entry, as a merge `release` does, and sets `base_head` to `main_head`. With `base_moved: true` (the check failed), the broker removes the entry, keeps `base_head` unchanged, stores `main_head` in the event only (it does not use it), and sets the state to `stopped` with the reason `base moved` (section 9, cases 3 and 6). Only in `green` or `landing`, and only for the next member of the landing set (the full set, or the tested prefix), in order. |
 | `train_done` | `base`, `train`, `lease_id`, `main_head`, `tree_match` | train lease holder | Ends the landing of a set after its last `train_land`. After the full set, the train ends (`landed`). After a tested prefix, the train goes to `building` with the members that are left. `main_head` is the `main_head` of the last `train_land`. `tree_match` is the result of the tree check of section 8. `false` writes the event `train_untested` and sets no hold by itself. |
-| `train_stop` | `base`, `train`, `reason`; holder also `lease_id` | train lease holder, coordinator or admin | Voids the train. In `landing` after one or more `train_land`, the state is `stopped` instead (section 9, case 6). The reason names a case of section 9 (`head moved: #N`, `solo path: #N`, `merge commit unknown: #N`), or is the free text of a coordinator or admin. |
+| `train_stop` | `base`, `train`, `reason`; holder also `lease_id` | train lease holder, coordinator or admin | Voids the train. In `landing` after one or more `train_land`, the state is `stopped` instead (section 9, case 6). The reason names a case of section 9 (`head moved: #N`, `solo path: #N`, `base conflict: #N`, `merge commit unknown: #N`), or is the free text of a coordinator or admin. |
 
 `check` gets a train form: the holder sends `train` and `lease_id`
 immediately before each `gh pr merge`. It refuses with 409 `merge_hold`,
@@ -351,7 +362,9 @@ New events to `all`: `train_formed`, `train_testing`, `train_result`,
 `train_split`, `train_landed`, `train_stopped`, `train_void` and
 `train_untested`. A member that leaves a train for a red result or a
 conflict also gets the directed event `train_removed` to the agent of its
-entry, with the reason. The body has the train id, the base, the member
+entry, with the reason. A member with a base conflict while `refresh_order`
+is on is the exception: it stays in the queue and gets the refresh order of
+decision 352 (section 9, case 4). The body has the train id, the base, the member
 PRs and heads, the candidate commit and the run; never a token.
 
 New audit operations (activity table): `train_stop` (who, train, reason)
@@ -413,8 +426,9 @@ runners. It is an option, not the default.
 
 1. **Read.** `next` gives the train. For each member, read the PR at
    GitHub: open, not a draft, `MERGEABLE`, head equals the entry head, the
-   merge loop conditions of the repository. A member that fails: `cancel`
-   its entry (the train re-forms; section 9, case 1). Also read the
+   merge loop conditions of the repository. A member that GitHub reads as
+   `CONFLICTING`: section 9, case 4. A member that fails for a different
+   reason: `cancel` its entry (the train re-forms; section 9, case 1). Also read the
    changed files (`gh pr view <N> --json files`). A member that is not
    `solo` and changes a path under a prefix of `train_solo_paths`: send
    `train_stop` (reason `solo path: #N`) and set `solo` on its entry
@@ -461,7 +475,7 @@ runners. It is an option, not the default.
    2. Read the PR at GitHub again, immediately before its merge (open,
       `MERGEABLE`, head, no hold label, no `Maintainer:` line, the merge
       loop conditions). A member that fails the read leaves the train
-      (case 1 or 5).
+      (case 1 or 5; case 4 for `CONFLICTING`).
    3. `check` (train form).
    4. `gh pr merge <N> --merge --match-head-commit <head> --delete-branch`
       (the repository's merge rule).
@@ -508,7 +522,7 @@ gives the same tree in the normal case; step 6 proves it for each train.
 | 1. A member head moves while it is in a train | Step 1 or 5 reads a new head; `gh pr merge --match-head-commit` refuses. | Before the landing: `train_stop` (reason `head moved: #N`), the train is void, the member leaves the queue (its review is for the old head), the others go back to `waiting`. During the landing: case 6. |
 | 2. The gate times out | The broker alarm at the `start_deadline` of an open candidate (no runner) or at its `deadline` (the run started and did not end). `train_timeout_min` is at least `train_job_min` + 15 (section 5), so a slow red run ends as a red result before the alarm. | The train is void. Its members go back to `waiting` at their old place. Event `train_void` (reason `gate timeout`). A late `train_result` gets 409 `stale_result`. Two timeouts in a row on one base set the manual hold with the reason `train gate timeout` (a runner fault is likely). |
 | 3. The base moves by hand (outside the train) | Step 2 or step 5.1: `origin/<base>` is not `base_head`, the train base. Step 5.5: the first parent of the merge commit of a member is not `base_head`. The train base advances only with each `train_land` of this train without `base_moved`, and only to a merge commit whose first parent is the train base, so a landing of the train itself is not a move and a hand commit never goes into the train base. | Before a landing: no landing; the train is void with the reason `base moved`, and it forms again on the new base. During a landing: the merger sends `train_land` with `base_moved: true` (section 8, step 5.6); the broker keeps `base_head`, the members that merged stay merged, and the state is `stopped` (case 6). The commit outside the train is reported, as `coor queue merge audit` does now. |
-| 4. A member does not merge into the candidate | Step 2: git conflict. | The member leaves the train (`train_removed`, reason `conflicts in candidate`); its entry is cancelled; the merger sets the repository's conflict label. The train is built again without it. |
+| 4. A member does not merge into the candidate, or into the base | Step 2: git conflict. The merger aborts the merge and tries the head alone on `base_head`: a conflict there is a base conflict, and a clean merge is a conflict between members. Step 1 or 5.2: GitHub reads the PR as `CONFLICTING` (a base conflict). | The result depends on the kind of conflict and on `refresh_order` (table below). |
 | 5. A hold starts (manual, red-main, `HOLD`, `FREEZE`) | `check` answers `merge_hold`; the merger reads the channel. | No landing. The gate can finish. At the end of the hold, the merger lands if the base did not move; else case 3. |
 | 6. The landing stops after some members merged | `gh pr merge` refuses, step 5.5 finds a moved base, or the lease holder stops. | `train_stop`, or `train_land` with `base_moved: true`: state `stopped`. The landed members stay landed. With `bisect`, the landed part is not always a tested prefix: the post-merge run of `main` (kept as a backstop, section 11) covers it. The others go back to `waiting`. |
 | 7. The tree on `main` differs from the tested tree | Step 6. | `train_done` with `tree_match: false`, event `train_untested`. The post-merge run of `main` decides. The merger opens an issue with both commits. |
@@ -518,6 +532,15 @@ gives the same tree in the normal case; step 6 proves it for each train.
 | 11. A duplicated or late result | Same candidate and run again, or an older run. | Same result: no change, no event. Older run, unknown candidate, or a candidate that closed without a result (section 6.1): 409 `stale_result`. This applies to `train_started` too. |
 | 12. A member changes a gate script path | Step 1: a member that is not `solo` changes a path under a prefix of `train_solo_paths`. | `train_stop` (reason `solo path: #N`): the train is void. The merger sets `solo` on the entry (section 10, rule 2). The members go back to `waiting`, and the `solo` entry forms a train of one when it is at the head of the order. |
 | 13. The merge commit is not known | Step 5.5: `mergeCommit` stays empty after the retries. | `train_stop` (reason `merge commit unknown: #N`). After an earlier `train_land`: state `stopped` (case 6). Before it: the train is void. The PR is merged on GitHub, so the next step 1 reads it as not open and cancels its entry (case 1). The post-merge run of `main` covers the landed commit. |
+
+Case 4 by kind and setting. In each row the merger sets the repository's
+conflict label.
+
+| Conflict | `refresh_order` | Result |
+| --- | --- | --- |
+| Base | on | No cancel. The merger sends `train_stop` (reason `base conflict: #N`): the train is void, or `stopped` after a `train_land` (case 6). The members that did not land go back to `waiting` at their old place. Then the merger sends `conflict` for the PR, head and base (the broker takes it only for a `waiting` entry). The entry has the `conflict` flag, is skipped and keeps its place (section 6.2). The refresh order goes out as decision 352 says. If a different `next` takes the entry into a train before the report, the report gets 409 `queue_held`, and that holder finds the same conflict. |
+| Base | off | The member leaves the train (`train_removed`, reason `conflicts in candidate`); its entry is cancelled. The train is built again without it. |
+| Between members | on or off | The same as base with the rule off. No `conflict` report: the PR merges into the base, so the flag would be false. The cancel stays because the PR cannot land after the earlier member of this train. The cost: its owner enqueues it again and it loses its place, also when the earlier member does not land. |
 
 ## 10. Safety rules
 
@@ -600,7 +623,7 @@ gives the same tree in the normal case; step 6 proves it for each train.
 | Holder | Credential | Used for |
 | --- | --- | --- |
 | Broker (Worker) | None for GitHub (decision 96) | Train state, rules, events, alarm. |
-| Merger agent | Its coor token (`worker` or higher) and its own GitHub credential | `next`, `rules`, `train_built`, `check`, `train_land` (with `main_head`, and `base_moved` when the parent check fails), `train_done`, `train_stop`, `solo` set; git push of `coor-train/*`; `gh workflow run`; `gh pr view` (files, merge commit); `gh pr merge`. |
+| Merger agent | Its coor token (`worker` or higher) and its own GitHub credential | `next`, `rules`, `train_built`, `check`, `train_land` (with `main_head`, and `base_moved` when the parent check fails), `train_done`, `train_stop`, `solo` set, `conflict`; git push of `coor-train/*`; `gh workflow run`; `gh pr view` (files, merge commit); `gh pr merge`. |
 | Gate workflow | `COOR_CI_TOKEN` (`ci-reporter`), a repository secret; the `GITHUB_TOKEN` of the run, read-only | `train_started` and `train_result` only. |
 | Admin | Admin token or the admin secret | The train rules, `solo` clear, `train_stop`, `train_result` correction. |
 | Coordinator | `coordinator` token or the `coordinator:main` lease | `train_stop` and the manual hold. |
@@ -608,7 +631,7 @@ gives the same tree in the normal case; step 6 proves it for each train.
 ## 13. Stages
 
 Each stage is one draft PR with its tests. No source file passes 400
-lines (`workflow_desk.ts` has 388 lines now, so the train code goes into
+lines (`workflow_desk.ts` has 399 lines now, so the train code goes into
 new modules: `train_state.ts`, `train_desk.ts`, `train_split.ts`).
 
 1. **Design** (this record). The review checked the "Docs" rows of section
@@ -659,6 +682,9 @@ new modules: `train_state.ts`, `train_desk.ts`, `train_split.ts`).
      `land` send `train_stop` with the reason `merge commit unknown: #N`;
    - the mode off changes nothing (same state, answers and events as
      before, a recorded fixture);
+   - case 4 with `refresh_order` on and off: a base conflict with the rule
+     on keeps the entry and its place; a flagged entry does not join a train
+     and does not end the formation; a new head clears the flag;
    - each case of section 9;
    - a property test of random formation, built, started, result, land,
      stop and expiry sequences against the invariants of 6.1.
@@ -707,7 +733,8 @@ new modules: `train_state.ts`, `train_desk.ts`, `train_split.ts`).
   train from entries that have no counted review.
 - **A train that skips a blocked entry.** A later PR would pass an earlier
   one in the order, and the dependency rule of #186 would need a second
-  meaning.
+  meaning. A flagged entry (section 6.2) is not eligible, so the skip of
+  decision 352 stays.
 - **An admin cancel of a running train member.** `train_stop` voids the
   whole train, so no member is half in a train.
 - **Remove a PR on its first red run.** One flaky run would remove a good
