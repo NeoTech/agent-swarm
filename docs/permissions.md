@@ -73,9 +73,10 @@ role `ci-reporter` reports the post-merge result of a base branch
   it. Each role that can send (row 2) can set `human: true`. That flag alone does not ring the bell
   (`docs/decisions/232-human-bell.md`).
 - Rows 19 and 20: the churn routes (NeoTech/agent-swarm#332,
-  `docs/protocol.md`, section 7). A person in the console can also do row
-  20: a GitHub console session or a full web login. A read-only web login
-  cannot.
+  `docs/protocol.md`, section 7). Row 19 needs the read permission: the
+  list has the release reasons, so the `bridge` role cannot read it. A
+  person in the console can also do row 20: a GitHub console session or a
+  full web login. A read-only web login and the admin secret cannot.
 - Rows 16 and 17: the red-main hold (NeoTech/agent-swarm#190, section 1c).
   The role `ci-reporter` can also do row 16. A manual clear (row 13) does
   not lift a red-main hold. Only a later green result (row 16) or an admin

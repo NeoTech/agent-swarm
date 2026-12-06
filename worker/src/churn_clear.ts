@@ -12,13 +12,6 @@ const KEEP_MS = CHURN_LIMITS.churn_window_min[1] * 60_000;
 /** The most clears that one channel keeps. The oldest goes first. */
 const MAX_CLEARS = 2000;
 
-/** One stored clear: the key, the broker time and the actor. */
-export interface ChurnClear {
-  key: string;
-  cleared_ms: number;
-  by: string;
-}
-
 /** True when the caller may clear an item: an admin token or a person in a console with write access. An agent token never can. */
 export function canClearChurn(caller: Caller): boolean {
   return caller.role === "admin" || (caller.role === "console" && caller.fullDetails !== false);
@@ -32,17 +25,22 @@ function actorOf(caller: Caller): string {
 export class ChurnClears {
   constructor(private readonly storage: LogStorage) {
     storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS churn_clears (key TEXT PRIMARY KEY, cleared_ms INTEGER NOT NULL, by TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS churn_clears (key TEXT PRIMARY KEY, cleared_ms INTEGER NOT NULL, through_ms INTEGER NOT NULL, by TEXT NOT NULL)",
     );
   }
 
-  /** Store one clear. A new clear of the same key replaces the old one. */
-  record(key: string, by: string, now: number): void {
+  /**
+   * Store one clear. `through` is the release time of the last counted cycle of the item: the clear hides
+   * the cycles up to it, so a cycle released later (also in the same millisecond as the clear) shows the
+   * key again. A new clear of the same key replaces the old one.
+   */
+  record(key: string, through: number, by: string, now: number): void {
     const sql = this.storage.sql;
     sql.exec(
-      "INSERT INTO churn_clears VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET cleared_ms = excluded.cleared_ms, by = excluded.by",
+      "INSERT INTO churn_clears VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET cleared_ms = excluded.cleared_ms, through_ms = excluded.through_ms, by = excluded.by",
       key,
       now,
+      through,
       by,
     );
     sql.exec("DELETE FROM churn_clears WHERE cleared_ms < ?", now - KEEP_MS);
@@ -52,10 +50,10 @@ export class ChurnClears {
     );
   }
 
-  /** The time of the last clear of each key. */
-  times(): Map<string, number> {
-    const rows = this.storage.sql.exec("SELECT key, cleared_ms FROM churn_clears").toArray();
-    return new Map(rows.map((row) => [String(row["key"]), Number(row["cleared_ms"])]));
+  /** For each cleared key: the release time of the last cycle that its clear hides. */
+  through(): Map<string, number> {
+    const rows = this.storage.sql.exec("SELECT key, through_ms FROM churn_clears").toArray();
+    return new Map(rows.map((row) => [String(row["key"]), Number(row["through_ms"])]));
   }
 }
 
@@ -66,7 +64,7 @@ export function churnBox(
   rules: Partial<ChurnRules> | undefined,
   now: number,
 ): Churn[] {
-  const cleared = new ChurnClears(storage).times();
+  const cleared = new ChurnClears(storage).through();
   return churning(new LeaseCycles(storage).list(), live, churnRules(rules), now).filter(
     (item) => item.last_ms > (cleared.get(item.key) ?? -Infinity),
   );
@@ -107,10 +105,10 @@ export function serveChurn(
   if (fields === null || fields.length !== 1 || typeof key !== "string" || keyFamily(key) === null)
     return errorResponse(400, "bad_request", 'the churn clear takes one field "key" with a lease key');
   return storage.transactionSync(() => {
-    const listed = churnBox(storage, liveLeases(storage, now), rules, now).some((item) => item.key === key);
-    if (!listed) return Response.json({ key, cleared: false });
+    const listed = churnBox(storage, liveLeases(storage, now), rules, now).find((item) => item.key === key);
+    if (listed === undefined) return Response.json({ key, cleared: false });
     const by = actorOf(caller);
-    new ChurnClears(storage).record(key, by, now);
+    new ChurnClears(storage).record(key, listed.last_ms, by, now);
     console.log(audit.record(caller.actor, "churn_clear", key, null, now));
     return Response.json({ key, cleared: true, cleared_ms: now, by });
   });

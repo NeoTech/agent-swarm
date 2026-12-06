@@ -553,15 +553,18 @@ take. A restore does not copy the records.
 
 **Churn clear** (#332). `GET .../churn` answers
 `{"broker_time":<ms>,"churn":[...]}` with the items of section 21. Each role
-that lists the leases can read it. `POST .../churn/clear` with the body
+that reads the channel can read it (not `bridge`: the items have the release
+reasons). `POST .../churn/clear` with the body
 `{"key":"<lease key>"}` clears one item. Only an `admin` token, a GitHub
 console session and a full web login can clear. Each other role, and a
 read-only web login, gets `403`. A body with a different field or a bad key
 gets `400`. The broker keeps the key, the broker time and the actor, and
 answers `{"key":...,"cleared":true,"cleared_ms":<ms>,"by":"<actor>"}`. It
 writes a `churn_clear` audit entry. A key that is not in the box changes
-nothing and answers `{"key":...,"cleared":false}`. A cleared key stays out of
-the `churn` list until a short hold of it is released after the clear. The
+nothing and answers `{"key":...,"cleared":false}`. The broker keeps with the
+clear the release time of the last counted hold of the item. A cleared key
+stays out of the `churn` list until a short hold of it is released after
+that time. The count of the item then includes the holds before the clear. The
 broker keeps a clear for 24 hours and at most 2000 clears. A restore does not
 copy them.
 

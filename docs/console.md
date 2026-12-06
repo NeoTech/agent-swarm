@@ -948,8 +948,9 @@ can also clear. An agent token below `admin` and a read-only web login
 cannot (HTTP 403). The item leaves the box at once in the web console, and
 at the next snapshot (5 seconds) in `coor console`. The broker keeps the
 time and the actor of the clear, and writes a `churn_clear` audit entry. A
-new short hold of the key after the clear shows the item again. The
-detection rules do not change. `coor churn list` prints the items of the box
+new short hold of the key after the clear shows the item again, and its
+count includes the holds before the clear. The detection rules do not
+change. `coor churn list` prints the items of the box
 for a script or for a person without the console (`--json` gives the broker
 answer).
 

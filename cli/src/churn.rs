@@ -116,11 +116,16 @@ pub fn format_list(answer: &Value) -> Result<String, CoorError> {
     Ok(text)
 }
 
-/// The text of a clear answer.
-pub fn format_clear(key: &str, answer: &Value) -> String {
+/// The text of a clear answer. An answer without the boolean `cleared` is bad broker data.
+pub fn format_clear(key: &str, answer: &Value) -> Result<String, CoorError> {
     match answer["cleared"].as_bool() {
-        Some(true) => format!("Cleared {key} from the Churning box.\n"),
-        _ => format!("{key} is not in the Churning box. Nothing changed.\n"),
+        Some(true) => Ok(format!("Cleared {key} from the Churning box.\n")),
+        Some(false) => Ok(format!(
+            "{key} is not in the Churning box. Nothing changed.\n"
+        )),
+        None => Err(CoorError::Protocol(
+            "the churn clear answer has no 'cleared' field".into(),
+        )),
     }
 }
 
@@ -134,10 +139,10 @@ pub fn apply(client: &Client, action: &Action) -> Result<String, CoorError> {
             Ok(format!("{text}\n"))
         }
         Action::List(false) => format_list(&client.get_json("churn")?),
-        Action::Clear(key) => Ok(format_clear(
+        Action::Clear(key) => format_clear(
             key,
             &client.post_json("churn/clear", &json!({ "key": key }))?,
-        )),
+        ),
     }
 }
 

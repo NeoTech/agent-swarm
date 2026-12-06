@@ -75,11 +75,17 @@ fn the_list_has_one_line_for_each_item_and_no_control_character() {
 #[test]
 fn the_clear_says_whether_the_box_changed() {
     assert_eq!(
-        format_clear("issue:5540", &json!({"key":"issue:5540","cleared":true})),
+        format_clear("issue:5540", &json!({"key":"issue:5540","cleared":true})).unwrap(),
         "Cleared issue:5540 from the Churning box.\n"
     );
     assert_eq!(
-        format_clear("issue:5540", &json!({"key":"issue:5540","cleared":false})),
+        format_clear("issue:5540", &json!({"key":"issue:5540","cleared":false})).unwrap(),
         "issue:5540 is not in the Churning box. Nothing changed.\n"
     );
+    for bad in [json!({}), json!({"cleared": "yes"})] {
+        assert!(
+            matches!(format_clear("issue:1", &bad), Err(CoorError::Protocol(_))),
+            "{bad}"
+        );
+    }
 }

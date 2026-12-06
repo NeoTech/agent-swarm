@@ -49,8 +49,8 @@ const ACTIONS: Record<string, Action> = {
   "/lease/release": "lease",
   "/lease/heartbeat": "lease",
   "/lease/list": "list_leases",
-  // Issue #332: each reader of the leases reads the Churning box; an admin or a person clears one item.
-  "/churn/list": "list_leases",
+  // Issue #332: each reader of the channel reads the Churning box (it has the release reasons); an admin or a person clears one item.
+  "/churn/list": "read",
   "/churn/clear": "churn_clear",
   "/bridge/lease": "bridge",
   "/profiles": "admin",
