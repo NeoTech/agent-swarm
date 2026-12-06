@@ -39,6 +39,8 @@ role `ci-reporter` reports the post-merge result of a base branch
 | 16. Report the post-merge result of a base (`coor queue merge main-result`) | no | no | no | no | yes | no |
 | 17. Clear the red-main hold of a base (`coor queue merge main-clear`) | no | no | no | no | yes, with a reason | no |
 | 18. Report its own preflight result (`coor preflight`) | yes | yes | yes | yes | yes | no |
+| 19. List the Churning box (`coor churn list`) | yes | yes | yes | yes | yes | no |
+| 20. Clear one item of the Churning box (`coor churn clear`) | no | no | no | no | yes, logged | no |
 
 - A "no" is HTTP 403 with the code `forbidden`. The request changes nothing.
 - Row 6, `worker`: the answer is HTTP 403 with the code `not_holder`.
@@ -70,6 +72,11 @@ role `ci-reporter` reports the post-merge result of a base branch
   `console` login cannot set it: its text messages ring the bell without
   it. Each role that can send (row 2) can set `human: true`. That flag alone does not ring the bell
   (`docs/decisions/232-human-bell.md`).
+- Rows 19 and 20: the churn routes (NeoTech/agent-swarm#332,
+  `docs/protocol.md`, section 7). Row 19 needs the read permission: the
+  list has the release reasons, so the `bridge` role cannot read it. A
+  person in the console can also do row 20: a GitHub console session or a
+  full web login. A read-only web login and the admin secret cannot.
 - Rows 16 and 17: the red-main hold (NeoTech/agent-swarm#190, section 1c).
   The role `ci-reporter` can also do row 16. A manual clear (row 13) does
   not lift a red-main hold. Only a later green result (row 16) or an admin
@@ -348,6 +355,7 @@ The broker writes one audit line to its log for each of these operations:
 | Kill switch | `kill_switch` | `each token of the channel: <n> revoked` |
 | Console allow-list add or remove (#121) | `console_allow` or `console_deny` | `console access for github:<login>` |
 | Access request of an outside account, and its decision (#336) | `access_request`, `access_approve`, `access_deny` or `access_revoke` | `access for github:<login>` |
+| Churn item clear (#332) | `churn_clear` | the lease key |
 | Role change | a `token_revoke` line and a `token_issue` line | (section 4) |
 
 The line starts with `coor: audit` and one space, and then has one JSON object:

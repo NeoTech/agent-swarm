@@ -40,6 +40,7 @@ export const AUDIT_OPERATIONS = [
   "access_approve",
   "access_deny",
   "access_revoke",
+  "churn_clear",
 ] as const;
 export type AuditWhat = (typeof AUDIT_OPERATIONS)[number];
 

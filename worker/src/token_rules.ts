@@ -33,7 +33,8 @@ export type Action =
   | "admin"
   | "recover"
   | "report_main"
-  | "preflight";
+  | "preflight"
+  | "churn_clear";
 const NEEDS: Record<Exclude<Action, "bridge">, (typeof AGENT_ROLES)[number]> = {
   stream: "reader",
   console: "admin",
@@ -55,6 +56,8 @@ const NEEDS: Record<Exclude<Action, "bridge">, (typeof AGENT_ROLES)[number]> = {
   report_main: "admin",
   // The last `coor preflight` result of the caller (NeoTech/agent-swarm#265): each agent role, no console or service role.
   preflight: "reader",
+  // Clear one item of the Churning box (NeoTech/agent-swarm#332): an admin, or a person in the console. No other agent role.
+  churn_clear: "admin",
 };
 
 export function isRole(value: unknown): value is Role {
@@ -70,7 +73,17 @@ export function permits(role: Role, action: Action): boolean {
   // a leaked token can hold merges, but it cannot read, send, take a lease or clear a hold.
   if (role === "ci-reporter") return action === "report_main" || action === "identify";
   if (role === "console")
-    return ["console", "identify", "read", "list_leases", "send", "presence", "metrics", "audit"].includes(action);
+    return [
+      "console",
+      "identify",
+      "read",
+      "list_leases",
+      "send",
+      "presence",
+      "metrics",
+      "audit",
+      "churn_clear",
+    ].includes(action);
   if (action === "console") return false;
   // A channel-admin reads the audit lines of its own channel (NeoTech/agent-swarm#155).
   if (role === "channel-admin")

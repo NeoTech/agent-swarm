@@ -277,6 +277,9 @@ fn main() -> ExitCode {
             Subcommand::Status => {
                 finish(name, coor::status::run(&args, &env).map(|text| show(&text)))
             }
+            Subcommand::Churn => {
+                finish(name, coor::churn::run(&args, &env).map(|text| show(&text)))
+            }
             Subcommand::Doctor => finish(
                 name,
                 doctor::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),

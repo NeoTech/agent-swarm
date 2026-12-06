@@ -94,3 +94,67 @@ test("the feed shows the release reason, and a release without a reason shows no
   assert.ok(lines.some((line) => /released issue:2646 - needs a person: Hurco WinMax evidence$/.test(line)));
   assert.ok(lines.some((line) => /m3-codex → all · .*released issue:2646$/.test(line)));
 });
+
+// Issue #332: a person clears one item of the box after they act on it.
+const clearButtons = (ui) =>
+  descendants(ui.el("churn-list"), "button").filter((button) => button.className === "churn-clear");
+const writable = (clear, snapshot) =>
+  browser({
+    channels: ["neotech/camcraft"],
+    now,
+    writable: true,
+    snapshot: async (path) => (path.endsWith("/churn/clear") ? clear : { ok: true, json: async () => snapshot() }),
+  });
+/** The 5 second poll of the page. */
+const poll = async (ui) => {
+  await ui.intervals.find((entry) => entry.ms === 5000).fn();
+  await ui.settle();
+};
+
+test("a writable console has a Clear button on each item; the item leaves the box at once", async () => {
+  const item = { key: "issue:5540", cycles: 3, agents: ["m3-codex"], last_ms: now - 2 * MIN };
+  let current = { ...base, churn: [...churn, item] };
+  const ui = await writable({ ok: true, json: async () => ({ key: "issue:5540", cleared: true }) }, () => current);
+  assert.equal(clearButtons(ui).length, 2);
+  await clearButtons(ui)
+    .find((node) => node.title.includes("issue:5540"))
+    .onclick();
+  const request = ui.requests.find((entry) => entry.path.endsWith("/churn/clear"));
+  assert.equal(request.path, "/v1/channels/neotech/camcraft/churn/clear");
+  assert.equal(request.options.method, "POST");
+  assert.deepEqual(JSON.parse(request.options.body), { key: "issue:5540" });
+  const text = ui.el("churn-list").textContent;
+  assert.doesNotMatch(text, /issue:5540/, "the cleared item leaves the box before the next snapshot");
+  assert.match(text, /issue:2646/, "the other item stays");
+  assert.match(ui.el("status").textContent, /Cleared issue:5540/);
+  await poll(ui);
+  assert.doesNotMatch(
+    ui.el("churn-list").textContent,
+    /issue:5540/,
+    "a snapshot from before the clear keeps it hidden",
+  );
+  current = { ...base, churn: [...churn, { ...item, cycles: 4, last_ms: now - MIN }] };
+  await poll(ui);
+  assert.match(ui.el("churn-list").textContent, /issue:5540 · 4 cycles/, "a newer release shows it again");
+});
+
+test("a clear of an item that already left the box says that nothing changed", async () => {
+  const ui = await writable({ ok: true, json: async () => ({ key: "issue:2646", cleared: false }) }, () => ({
+    ...base,
+    churn,
+  }));
+  await clearButtons(ui)[0].onclick();
+  assert.match(ui.el("status").textContent, /issue:2646 is not in the Churning box now\. Nothing changed\./);
+  assert.doesNotMatch(ui.el("churn-list").textContent, /issue:2646/);
+  assert.equal(badges(ui.el("leases")).length, 0, "the badge goes with the item");
+});
+
+test("a refused clear keeps the item and says why; a read-only console has no Clear button", async () => {
+  const ui = await writable({ ok: false, status: 403, json: async () => ({}) }, () => ({ ...base, churn }));
+  await clearButtons(ui)[0].onclick();
+  assert.match(ui.el("churn-list").textContent, /issue:2646/);
+  assert.equal(clearButtons(ui)[0].disabled, false);
+  assert.match(ui.el("status").textContent, /Clear failed: Request refused: HTTP 403/);
+  const viewer = await open({ ...base, churn });
+  assert.equal(clearButtons(viewer).length, 0);
+});

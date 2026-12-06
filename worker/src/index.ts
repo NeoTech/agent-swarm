@@ -26,6 +26,7 @@ import { parseReplayQuery, parseSendBody } from "./validate.js";
 
 import { containsWebSecret, webCredential, webPage, type WebConsoleEnv } from "./web_console.js";
 import { consoleRoute } from "./console_routes.js";
+import { churnRoute } from "./churn_routes.js";
 import { workflowRoute } from "./workflow_routes.js";
 
 export { Channel } from "./channel_object.js";
@@ -190,8 +191,11 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if (
     basic &&
     !(
-      parts.length === 3 &&
-      ((resource === "console" && request.method === "GET") || (resource === "messages" && request.method === "POST"))
+      (parts.length === 3 &&
+        ((resource === "console" && request.method === "GET") ||
+          (resource === "messages" && request.method === "POST"))) ||
+      // Issue #332: a person clears one item of the Churning box.
+      (parts.length === 4 && resource === "churn" && parts[3] === "clear" && request.method === "POST")
     )
   )
     return errorResponse(403, "forbidden", "web console scope refuses this request");
@@ -309,6 +313,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if (resource === "leases" || (resource === "heartbeat" && parts.length === 3)) {
     return leases(request, url, stub, channel.display, credential, parts.slice(2), env.COOR_ADMIN_SECRET);
   }
+  if (resource === "churn") return churnRoute(request, url, stub, credential, parts.slice(3));
   if (resource === "next" && parts.length === 3) return next(request, url, stub, channel.display, credential);
   if (resource === "bridge" && parts.length === 4 && parts[3] === "leases")
     return bridgeRoute(request, url, stub, channel.display, credential, env.COOR_ADMIN_SECRET);
