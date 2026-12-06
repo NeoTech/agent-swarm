@@ -31,6 +31,8 @@ pub mod doctor;
 pub mod endpoint;
 pub mod error;
 pub mod features;
+pub mod host;
+pub mod host_poll;
 pub mod http;
 pub mod inbox;
 pub mod install;

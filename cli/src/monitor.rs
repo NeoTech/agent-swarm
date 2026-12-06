@@ -12,6 +12,7 @@ use crate::http::{self, Client};
 use crate::message::{self, Reader, Refusal};
 use crate::settings::Settings;
 use crate::status;
+use crate::{features, host_poll};
 use crate::stream::{Incoming, Stream};
 
 #[path = "monitor_replay.rs"]
@@ -77,6 +78,9 @@ struct Session<'a> {
     /// reconnect wait starts again at its smallest value, so a broker that
     /// accepts and then drops each connection does not get a request storm.
     healthy: bool,
+    /// Issue #364: send a host snapshot at the connect and at each heartbeat. Off when the
+    /// broker does not list `host-metrics`, the agent has no id, or `[host] report = false`.
+    host: bool,
     out: &'a mut dyn Write,
     diag: &'a mut dyn Write,
 }
@@ -112,6 +116,7 @@ pub fn run(
         no_status: options.no_status,
         remaining: options.limit,
         healthy: false,
+        host: false,
         out,
         diag,
     };
@@ -188,6 +193,37 @@ impl Session<'_> {
         }
     }
 
+    /// True when this connection sends host snapshots (#364).
+    fn wants_host(&mut self, health: &Value) -> bool {
+        let listed = matches!(
+            features::support(health, host_poll::FEATURE),
+            Ok(features::Support::Listed)
+        );
+        if !listed || self.settings.agent_id.is_none() {
+            return false;
+        }
+        match crate::host::reports(&self.settings.home) {
+            Ok(on) => on,
+            Err(err) => {
+                self.note(&format!("no host snapshot: {err}"));
+                false
+            }
+        }
+    }
+
+    /// Send one host snapshot. A refusal of the route turns the snapshot off for this connection.
+    fn host_heartbeat(&mut self) {
+        if !self.host {
+            return;
+        }
+        if let Err(err) = host_poll::report(&self.client, self.settings, None) {
+            if matches!(err, CoorError::Refused { status: 403 | 404, .. }) {
+                self.host = false;
+            }
+            self.note(&format!("could not send the host snapshot: {err}"));
+        }
+    }
+
     fn position(&self) -> u64 {
         self.cursor.get().unwrap_or(0)
     }
@@ -195,7 +231,8 @@ impl Session<'_> {
     /// One connection: subscribe after the cursor, then read until the
     /// connection ends (`Err`) or the message limit is reached (`Ok`).
     fn connect_and_read(&mut self) -> Result<(), CoorError> {
-        http::compatible_health(&self.settings.endpoint)?;
+        let health = http::compatible_health(&self.settings.endpoint)?;
+        self.host = self.wants_host(&health);
         if self.cursor.get().is_none() {
             // First run for this channel: start at the newest message. The
             // broker supplies an earlier position for an unread direct message.
@@ -213,6 +250,7 @@ impl Session<'_> {
         )?;
         stream.send_json(&json!({"op": "subscribe", "after": self.position()}))?;
         self.flush_outbox();
+        self.host_heartbeat();
         let idle_limit = self.timings.heartbeat * 2 + self.timings.connect;
         let mut last_seen = Instant::now();
         let mut next_heartbeat = Instant::now() + self.timings.heartbeat;
@@ -222,6 +260,7 @@ impl Session<'_> {
                 stream.send_json(&json!({"op": "heartbeat"}))?;
                 stream.ping()?;
                 self.flush_outbox();
+                self.host_heartbeat();
                 next_heartbeat = now + self.timings.heartbeat;
             }
             if now.duration_since(last_seen) > idle_limit {
@@ -299,11 +338,14 @@ impl Session<'_> {
     /// can read stops the monitor and does not move the cursor, so the
     /// newer coor gets it after the update.
     fn deliver(&mut self, seq: u64, value: &Value) -> Result<bool, CoorError> {
-        let (mut printed, mut signal) = (false, None);
+        let (mut printed, mut signal, mut poll) = (false, None, None);
         match message::parse_envelope(value, &self.settings.channel) {
             Ok(envelope) => {
                 if !self.no_status {
                     signal = status::signal(value, &envelope, &self.reader);
+                }
+                if host_poll::is_poll(value, &envelope, &self.reader) {
+                    poll = Some((envelope.from.clone(), value["ts"].as_str().unwrap_or("").to_owned()));
                 }
                 if self.reader.wants(&envelope) {
                     writeln!(self.out, "{}", if value["kind"] == "ack" {
@@ -328,6 +370,12 @@ impl Session<'_> {
         // Issue #268: after the cursor moves, so a broker that refuses the status cannot stop delivery.
         if let Some(note) = signal.and_then(|s| status::report(&self.client, &s)) {
             self.note(&note);
+        }
+        // Issue #364: answer a poll after the cursor moves; a failure never stops delivery.
+        if let Some((from, ts)) = poll {
+            if let Err(err) = host_poll::answer(&self.client, self.settings, seq, &from, &ts) {
+                self.note(&format!("metrics poll {seq}: {err}"));
+            }
         }
         if printed {
             if let Some(left) = self.remaining.as_mut() {

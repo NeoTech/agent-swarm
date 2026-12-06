@@ -8,6 +8,7 @@ use jiff::{civil, Timestamp};
 
 use crate::preflight::{Level, Outcome, MAX_RETRY};
 use crate::preflight_checks::{run_limited, Check};
+use crate::host::{worst_reading, UsageNote};
 use crate::preflight_tool::{resolve, Format, Profile, Tool, UsageTable};
 
 /// Runs the usage command: argv and time limit to the output, or a short reason.
@@ -311,6 +312,16 @@ pub fn usage_check(
     now: Timestamp,
     run: &Runner<'_>,
 ) -> Check {
+    usage_check_readings(profile, model, now, run).0
+}
+
+/// [`usage_check`] with the readings it judged (none on a failure).
+pub fn usage_check_readings(
+    profile: &Profile,
+    model: Option<&str>,
+    now: Timestamp,
+    run: &Runner<'_>,
+) -> (Check, Vec<Reading>) {
     let failed = |why: String| Check {
         name: "usage".into(),
         outcome: Outcome::wait(&format!("usage: {why}"), Some(profile.retry)),
@@ -318,7 +329,7 @@ pub fn usage_check(
     };
     let output = match run(&profile.command, Duration::from_secs(profile.timeout)) {
         Ok(output) => output,
-        Err(why) => return failed(why),
+        Err(why) => return (failed(why), Vec::new()),
     };
     let readings = match profile.format {
         Format::UsedLines => parse_used_lines(&output, &profile.limits, &profile.required, now),
@@ -336,10 +347,10 @@ pub fn usage_check(
                     check.detail
                 );
             }
-            check
+            (check, readings)
         }
-        Ok(_) => failed("no limit to check".into()),
-        Err(why) => failed(why),
+        Ok(_) => (failed("no limit to check".into()), Vec::new()),
+        Err(why) => (failed(why), Vec::new()),
     }
 }
 
@@ -350,25 +361,39 @@ pub fn tool_usage(
     model: Option<&str>,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Option<Check> {
+    tool_usage_note(table, flag, model, env).0
+}
+
+/// [`tool_usage`] with the usage note of the resolved tool (#364): `None` when the
+/// tool is unclear, not checked, or its usage command failed.
+pub fn tool_usage_note(
+    table: &UsageTable,
+    flag: Option<Tool>,
+    model: Option<&str>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> (Option<Check>, Option<UsageNote>) {
     let tool = match resolve(flag, table, env) {
         Ok(tool) => tool,
         Err(reason) => {
-            return Some(Check {
+            let check = Check {
                 name: "tool".into(),
                 outcome: Outcome::wait(&reason, None),
                 detail: reason,
-            })
+            };
+            return (Some(check), None);
         }
     };
     let profile = table.profile(tool);
     if let Some(why) = &profile.skip {
         eprintln!("preflight: usage: not checked ({why})");
-        return None;
+        return (None, None);
     }
-    Some(usage_check(
-        &profile,
-        model,
-        jiff::Timestamp::now(),
-        &run_command,
-    ))
+    let (check, readings) =
+        usage_check_readings(&profile, model, jiff::Timestamp::now(), &run_command);
+    let note = worst_reading(&readings).map(|worst| UsageNote {
+        tool,
+        used: worst.used,
+        reset: worst.reset,
+    });
+    (Some(check), note)
 }

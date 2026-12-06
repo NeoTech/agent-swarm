@@ -9,7 +9,7 @@ use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAG
 use crate::error::CoorError;
 use crate::preflight_checks::{builtin_checks, Check};
 use crate::preflight_tool::{Tool, UsageTable};
-use crate::preflight_usage::tool_usage;
+use crate::preflight_usage::tool_usage_note;
 use crate::{credentials, http, message, settings};
 
 /// Exit code of `READY full`.
@@ -357,15 +357,20 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
     }
     let mut outcome = combine(&results);
     // A host that must wait does not run the usage command.
-    if let Outcome::Ready(_) = outcome {
-        if let Some(check) = tool_usage(&limits.usage, tool, model.as_deref(), env) {
-            show(&check);
-            outcome = combine(&[outcome, check.outcome]);
-        }
+    let (check, note) = match outcome {
+        Outcome::Ready(_) => tool_usage_note(&limits.usage, tool, model.as_deref(), env),
+        Outcome::Wait { .. } => (None, None),
+    };
+    if let Some(check) = check {
+        show(&check);
+        outcome = combine(&[outcome, check.outcome]);
     }
-    if let Some(settings) = broker {
-        outcome = report_to_broker(&settings, &outcome)?;
+    if let Some(settings) = &broker {
+        outcome = report_to_broker(settings, &outcome)?;
     }
+    // Issue #364: the host snapshot of this agent reads the usage of its own tool from this record.
+    let own = broker.or_else(|| settings::load(&flags, env).ok());
+    crate::host::save_preflight(&home, own.as_ref(), &outcome, note.as_ref());
     println!("{}", outcome.line());
     Ok(outcome.exit_code())
 }

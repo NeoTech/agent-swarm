@@ -280,6 +280,10 @@ fn main() -> ExitCode {
             Subcommand::Status => {
                 finish(name, coor::status::run(&args, &env).map(|text| show(&text)))
             }
+            Subcommand::Metrics => finish(
+                name,
+                coor::host_poll::run(&args, &env).map(|text| show(&text)),
+            ),
             Subcommand::Churn => {
                 finish(name, coor::churn::run(&args, &env).map(|text| show(&text)))
             }
