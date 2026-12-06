@@ -1,0 +1,262 @@
+{
+  "about": "The verdict and counts lines of real NeoTech/Camcraft reviews of the PRs that waited on 2026-12-06 (read-only gh reads), with the findings that coor digest reads from them (NeoTech/agent-swarm#351). The parser is strict: a review is read only from exactly one canonical findings line (see canonical_forms). state: clean (counted, no hold), open (counted or not, holds the mark), unreadable (no canonical line, more than one, or a line that contradicts it: fails closed, not counted), not_built (never counted). blockers and should_fix are checked only when the state is not unreadable. Each text is the review's own lines, verbatim; long lines are cut at the end.",
+  "cases": [
+    {
+      "source": "NeoTech/Camcraft#5848 review 6210522763",
+      "text": "Not built - needs a maintainer look (not built: needs maintainer look at `.github/workflows/release.yml` and `xtask/tests/release_site_tests.rs` first). This is not a counted clean review.\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT (inline).",
+      "state": "not_built",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5871 review 6210874522",
+      "text": "**Not built - needs a maintainer look** (touches `.github/workflows/`, `.github/scripts/`, `scripts/`, and process files `.claude/skills/runners/SKILL.md`, `docs/process/release.md`, `xtask/`).\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 3 NIT (in body; this kit denies `gh api` inline review comments).",
+      "state": "not_built",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5896 review 6211758740",
+      "text": "Not built - needs a maintainer look\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 3 NIT (overall body; inline review API unavailable in this kit).\nNot built: outside pull request changing a process file (`.claude/skills/camcraft-mcp/SKILL.md`); read-only review per AGENTS.md **Outside PRs are reviewed with `/review-prs`**.",
+      "state": "not_built",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#4258 review 6208902201",
+      "text": "Verdict: Not built - needs a maintainer look. Not a counted review: every command row is Not run.\nFindings: 0 BLOCKER, 2 SHOULD-FIX, 1 NIT (inline)",
+      "state": "not_built",
+      "blockers": 0,
+      "should_fix": 2
+    },
+    {
+      "source": "NeoTech/Camcraft#5738 review 6207015089",
+      "text": "Verdict: **clean** - 0 BLOCKER, 0 SHOULD-FIX, 0 NIT, 1 checked.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5669 review 6209786325",
+      "text": "Counted review of `33dc373ddf1114f52256b2191f9f4bd352602bb6`: **clean**. 0 BLOCKER, 0 SHOULD-FIX, 1 NIT.\n### Findings",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5785 review 6210630463",
+      "text": "Counted review of `ebc3952f0d48d4b2f3da071e32a0e4908a4d6387`: **clean**. 0 BLOCKER, 0 SHOULD-FIX, 1 NIT.\n### Findings",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5796 review 6211317433",
+      "text": "Clean: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT. This is the second counted review for this `P1`, on the current head `662c5039b`.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5885 review 6211879461",
+      "text": "Verdict: clean. 0 BLOCKER, 0 SHOULD-FIX, 2 NIT (1 inline, 1 below), 1 checked.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#4733 review 6211311903",
+      "text": "Verdict: clean. 0 BLOCKER, 0 SHOULD-FIX, 0 NIT.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5654 review 6201542802",
+      "text": "Counted review of head `65a1bf30c735b1235ac5e1dde96916570f373833` (one commit on `main` `69bc6b5d2`; a trial merge with current `upstream/main` is clean).\n**Verdict: clean.** No BLOCKER, no SHOULD-FIX.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5105 review 6185330069",
+      "text": "Verdict: Ready to merge. 0 BLOCKER, 0 SHOULD-FIX, 2 NIT. This is an outside fork PR: the maintainer merges by hand.\n### Findings",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5742 review 6208834710",
+      "text": "Verdict: clean - 0 BLOCKER, 1 SHOULD-FIX, 1 NIT (inline). The BLOCKER of review 6207378084 on 9d8f88637 (later-region pass restart) is fixed on this head: mutation A turns both later-region pins red.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5653 review 6201995538",
+      "text": "**Verdict: Ready to merge** (outside PR under the safety floor: the maintainer decides). 0 BLOCKER, 1 SHOULD-FIX, 0 NIT.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5737 review 6207000627",
+      "text": "**Verdict: clean on my rows.** Findings: 0 BLOCKER, 1 SHOULD-FIX, 1 NIT (inline). No label set: the pre-check 6206974582 (alex-review5737) names two blockers on this head.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5834 review 6210249164",
+      "text": "**Verdict: changes requested** - 1 BLOCKER, 1 SHOULD-FIX, 1 NIT.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5537 review 6194314733",
+      "text": "**Verdict: Needs changes.** 2 BLOCKER, 0 SHOULD-FIX, 0 NIT.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5629 review 7437180408",
+      "text": "Needs changes before merge.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5702 review 6208181570",
+      "text": "Needs changes before merge. This is an evidenced blocker report; the full safety-floor review is incomplete.\nFindings: 2 BLOCKER, 0 SHOULD-FIX, 0 NIT (1 inline, 1 in this body).",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5894 review 6212466759",
+      "text": "**Verdict: clean (no blocker).** Level: **normal**.\n### Findings\n1. **SHOULD-FIX (same class, not in the named scope of #5619).** `OpParams::RotaryOffset` (`types/params.rs:1157`) and `OpParams::MultiAxisRough` (`:1201`) also carry `strategy: PocketStrategy`.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5653 review 6202508385",
+      "text": "**Verdict: clean.** No blocker. One SHOULD-FIX (inline): the note can name tabs on a path that cuts none.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5019 review 7368287278",
+      "text": "**Verdict: Ready.** No BLOCKER. Two SHOULD-FIX findings and one NIT follow.\n**Findings**",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5475 review 6195543727",
+      "text": "**Counted review, level normal.** Clean: no BLOCKER. One NIT inline.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5552 review 6195870797",
+      "text": "**Review of head `050d9b31969cca2e84d0a62fbb17a2b3df22c4c6`: no BLOCKER. The PR was read and not built, so it needs a maintainer look.**\nFindings (inline):\nSHOULD-FIX: step 3 cites the guard by place, not by its bold name.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#4600 review 6188398360",
+      "text": "Findings: 1 existing BLOCKER, 0 SHOULD-FIX, 0 NIT; 0 inline comments.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5906 review 6212594194",
+      "text": "Ready to merge (after the maintainer's word, as before)\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT",
+      "state": "clean",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5757 review 6207486983",
+      "text": "Verdict: clean. Counted review 1 of the 2 that a `P1` PR needs on this head. The maintainer decides the merge (P1 / safety floor).\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT",
+      "state": "clean",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5804 review 6209004725",
+      "text": "Ready to merge (process PR, tightens a rule; no rule is loosened)\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 1 NIT (inline)",
+      "state": "clean",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5881 review 6212267463",
+      "text": "Ready to merge\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT (inline)",
+      "state": "clean",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5105 review 6204522676",
+      "text": "Ready to merge: the DELTA has no blocker. This safety PR waits for the maintainer's word.\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT (inline).",
+      "state": "clean",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5757 review 6207759904",
+      "text": "Ready to merge\nFindings: 0 BLOCKER, 1 SHOULD-FIX, 0 NIT (inline)",
+      "state": "open",
+      "blockers": 0,
+      "should_fix": 1
+    },
+    {
+      "source": "NeoTech/Camcraft#5757 review 6212499561",
+      "text": "Ready to merge (second counted review of this head; delta review, class NEW CODE: one test-only commit 3b34dfd2a after b3f501f4e).\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT (inline: 1 `checked:`)",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5881 review 6211239115",
+      "text": "Ready to merge (from this reviewer; no blocker)\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT (inline); 1 checked: comment.",
+      "state": "unreadable",
+      "blockers": 0,
+      "should_fix": 0
+    },
+    {
+      "source": "NeoTech/Camcraft#5075 review 6194942563",
+      "text": "Ready to merge (counted review, first on this head). The diff touches `crates/cl/src`, so the PR waits for the maintainer's word.\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 1 NIT (inline)",
+      "state": "clean",
+      "blockers": 0,
+      "should_fix": 0
+    }
+  ],
+  "canonical_forms": {
+    "pattern": "^(Findings|New findings):\\s*(\\d+) BLOCKER,\\s*(\\d+) SHOULD-FIX,\\s*(\\d+) NIT( \\(inline\\))?\\.?$",
+    "labels": [
+      "Findings:",
+      "New findings:"
+    ],
+    "tags": [
+      "BLOCKER",
+      "SHOULD-FIX",
+      "NIT"
+    ],
+    "endings": [
+      "",
+      ".",
+      " (inline)",
+      " (inline)."
+    ],
+    "note": "Only these cases and the singular tags. The real reviews use no other form. Each other line held."
+  }
+}
