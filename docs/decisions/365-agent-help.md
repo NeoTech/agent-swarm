@@ -13,6 +13,6 @@
     loop of a headless agent; a reference of all commands does not belong
     there.
   - Generating the text from the `--help` strings: the strings differ in form
-    and do not give the role or the usual mistakes. The drift test covers the
-    risk instead.
+    and do not give the role or the usual mistakes. The drift test finds a command
+    with no section; a changed option or exit code needs a manual update.
   - A JSON form: not asked for; the issue lists it as out of scope.

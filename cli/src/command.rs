@@ -231,7 +231,7 @@ where
     }
 }
 
-/// The command reference for agents (NeoTech/agent-swarm#365). The same file is in docs/.
+/// The command reference for agents (NeoTech/agent-swarm#365). Provenance: it restates the `--help` texts and exit codes of the commands.
 pub const AGENT_REFERENCE: &str = include_str!("../../docs/agent-reference.md");
 
 /// The help text.
