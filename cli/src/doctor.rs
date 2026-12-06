@@ -81,8 +81,8 @@ pub fn run(
         )
         .map_err(|err| CoorError::Io(format!("cannot write to stderr: {err}")))?,
     }
-    let identity =
-        http::Client::new(&settings.endpoint, &settings.channel, &token).get_json("identity")?;
+    let client = http::Client::new(&settings.endpoint, &settings.channel, &token);
+    let identity = client.get_json("identity")?;
     let role = match identity["role"].as_str() {
         Some(
             role @ ("reader" | "sender" | "worker" | "coordinator" | "admin" | "channel-admin"
@@ -104,6 +104,10 @@ pub fn run(
             )
             .map_err(|err| CoorError::Io(format!("cannot write to stderr: {err}")))?;
         }
+    }
+    // The agent id pattern of the channel notes (#338): a warning, not a failure.
+    if let Some(agent) = identity["agent"].as_str() {
+        crate::notes::doctor_check(&client, agent, diag)?;
     }
     Ok(format!(
         "settings=ok\ncredentials=ok\nbroker=ok\nprotocol={PROTOCOL_VERSION}\nrole={role}\n"

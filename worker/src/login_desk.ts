@@ -10,6 +10,7 @@ import type { TokenTable } from "./token_table.js";
 import { CONSOLE_IDLE_DAYS, type ConsoleSessions } from "./console_sessions.js";
 import { isSeal } from "./console_seal.js";
 import { consolePermits, ensureConsoleAllow } from "./console_allow.js";
+import { ensureNotes, patternRefusal } from "./channel_notes.js";
 
 export class LoginDesk {
   constructor(
@@ -26,6 +27,7 @@ export class LoginDesk {
       "CREATE TABLE IF NOT EXISTS console_sessions (token_id TEXT PRIMARY KEY, account INTEGER NOT NULL, login TEXT NOT NULL)",
     );
     ensureConsoleAllow(sql);
+    ensureNotes(sql);
   }
 
   config(): Response {
@@ -173,6 +175,12 @@ export class LoginDesk {
         .toArray().length > 0
     )
       return errorResponse(409, "agent_conflict", "revoke the old agent credential or choose a console alias");
+    // The agent id pattern of the channel notes (#338) checks each new agent id. A refresh keeps its old id,
+    // and a console session is not an agent.
+    if (role !== "console" && refresh === undefined) {
+      const refusal = patternRefusal(this.sql, agent);
+      if (refusal !== null) return refusal;
+    }
     // Existing manually issued agent names can predate the reserved namespace. A revoked or
     // expired row no longer holds the name (#214).
     const actor = `github:${login}`;

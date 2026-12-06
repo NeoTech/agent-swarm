@@ -165,7 +165,10 @@ pub fn run(
         env,
         diag,
         login::sign_in,
-        |args, env, diag| doctor::run(args, env, diag).map(|_| ()),
+        |args, env, diag| {
+            doctor::run(args, env, diag)?;
+            Ok(crate::notes::after_join(args, env, diag))
+        },
         stored_agent,
     )
 }
@@ -199,7 +202,7 @@ fn onboard(
         &[String],
         &dyn Fn(&str) -> Option<String>,
         &mut dyn Write,
-    ) -> Result<(), CoorError>,
+    ) -> Result<String, CoorError>,
     stored_agent: impl FnOnce(&settings::Settings) -> Option<String>,
 ) -> Result<String, CoorError> {
     let home = settings::home_dir(
@@ -263,9 +266,10 @@ fn onboard(
         "--agent-id".into(),
         identity.agent.clone(),
     ];
-    check(&args, env, diag)?;
+    // The check gives the channel notes (#338): they follow the connected line.
+    let notes = check(&args, env, diag)?;
     Ok(format!(
-        "Connected to {} as {} ({}). Agents: run coor monitor.\n",
+        "Connected to {} as {} ({}). Agents: run coor monitor.\n{notes}",
         settings.channel.as_str(),
         identity.agent,
         identity.role

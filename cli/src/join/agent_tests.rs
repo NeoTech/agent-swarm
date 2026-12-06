@@ -116,7 +116,7 @@ fn a_short_alias_keeps_the_account_of_the_stored_token() {
             },
             |_, _, _| {
                 assert!(check, "no check after a refused agent_id");
-                Ok(())
+                Ok(String::new())
             },
             |_| stored.map(str::to_owned),
         )

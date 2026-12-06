@@ -347,6 +347,7 @@ The broker writes one audit line to its log for each of these operations:
 | GitHub login token issue | `token_login` | `token <token id> (<role>) for <agent>` |
 | Kill switch | `kill_switch` | `each token of the channel: <n> revoked` |
 | Console allow-list add or remove (#121) | `console_allow` or `console_deny` | `console access for github:<login>` |
+| Channel notes set or removed (#338) | `notes_set`, `why` is `pattern <pattern>`, `no pattern` or `cleared` | `channel notes` |
 | Role change | a `token_revoke` line and a `token_issue` line | (section 4) |
 
 The line starts with `coor: audit` and one space, and then has one JSON object:

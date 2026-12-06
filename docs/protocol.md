@@ -2048,3 +2048,67 @@ so it does not clear `stopped`, `limited` or `session`. The CLI sends this
 change only when the broker accepted the preflight report (not with
 `--no-report`). A failed change is one `preflight:` line on stderr. It does
 not change the result or the exit code.
+
+## 27. Channel notes
+
+Issue #338 implements this section. The decision is in
+[decision record for #338](decisions/338-channel-notes.md).
+
+The channel admin sets short notes for the channel: the rules of the channel
+(free text, for example links to the agent rules of the project) and an
+optional agent id pattern. Each agent reads them with `coor notes`. Empty
+notes change no behaviour.
+
+**Read.** `GET /v1/channels/<owner>/<repo>/notes` with any token of the
+channel (also `console`, `bridge` and `ci-reporter`) or the admin secret.
+The answer is `200` with
+`{"text": "<text>", "agent_pattern": "<pattern>"|null, "updated_at": "<time>"|null}`
+and `Cache-Control: no-store`. A channel without notes gives
+`{"text": "", "agent_pattern": null, "updated_at": null}`.
+
+**Set.** `PUT` to the same route with exactly
+`{"text": "<text>", "agent_pattern": "<pattern>"|null}`. Only an `admin`, a
+`channel-admin` or the admin secret can set the notes (`403` for each other
+role). The text has at most 4096 bytes of UTF-8 and no control character
+except line feed and tab (no carriage return). A text that holds a token
+form, the admin secret, a web console password or the GitHub client secret
+gets `400`. An empty text with a `null` pattern removes the notes. The
+answer is `200` with the stored notes. The row and the audit entry
+`notes_set` (target `channel notes`; `why` is `pattern <pattern>`,
+`no pattern` or `cleared`) commit together. A bad body gets `400
+bad_request`, a query gets `400`, another method gets `405`.
+
+**Agent id pattern.** At most 64 characters: literal characters `a-z`,
+`0-9`, `.`, `_`, `-`, and placeholders `<name>` (`name` is 1 to 20 of
+`a-z`, `0-9`, `_`, first a letter). Two placeholders cannot follow each
+other. A placeholder matches one or more of `a-z`, `0-9`, `_`, `-` (not a
+dot). The whole name must match. Example: `<login>-<host>-<tool>` matches
+`mk-m5-claude` and `mike-k-m5-codex`, not `worker-1` and not
+`mk-m5-claude.review`.
+
+The pattern checks the alias of a GitHub login id (`gh-<account>.<alias>`
+checks `<alias>`) and the whole id of each other id. A login id without an
+alias (`gh-<account>`) does not match a pattern.
+
+**At login.** With a pattern, `POST .../login` (section 17) refuses a new
+agent id that does not match with `400 agent_pattern`. The message names the
+pattern. A `--refresh` keeps the id of the old credential and is not
+checked, so a pattern set later does not lock out a running agent. A
+`console` session is not an agent and is not checked. An admin who issues a
+token (`coor token issue`) is not checked.
+
+**The CLI.**
+
+- `coor notes` prints the notes, or `The channel has no notes.`
+- `coor admin notes set --file <path> [--agent-pattern <pattern>]` reads the
+  file (UTF-8, CRLF becomes LF, trailing white space is removed) and sets
+  the notes. Without `--agent-pattern` the pattern is removed.
+  `coor admin notes show` and `coor admin notes clear` also exist.
+- `coor join` and `coor login` print the notes after a successful join or
+  login. A broker without this route (`404`) prints nothing. Another failed
+  read prints one line on stderr and does not undo the join.
+- `coor doctor` prints a warning on stderr when the agent id of the token
+  does not match the pattern. It is not a failure.
+- The CLI checks the answer at the edge: a text with a control character or
+  a bad pattern is a protocol error, so a terminal escape cannot reach the
+  screen.

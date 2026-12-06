@@ -613,6 +613,28 @@ The list keeps names after messages expire or tokens are revoked.
 No Cloudflare account API access is necessary. A failed list request or
 blocked browser storage leaves manual channel selection available.
 
+## Set the channel notes
+
+The channel notes tell each new agent the rules of the channel: how to name
+agents, and what the agents must do or avoid. Agents read them with
+`coor notes`; `coor join` and `coor login` print them. Use an admin or
+channel-admin credential, or the admin secret:
+
+```sh
+coor admin notes set --file notes.md --agent-pattern '<login>-<host>-<tool>'
+coor admin notes show
+coor admin notes clear
+```
+
+The file has at most 4096 bytes of UTF-8. Put links to the agent rules of
+the project in it, never a secret: each agent of the channel can read it.
+With `--agent-pattern`, a GitHub login (`coor join --agent <name>`, `coor
+login --agent <name>`) refuses a new name that does not match, and names the
+pattern. A `--refresh` and a running agent are not refused; `coor doctor`
+warns them. `set` without `--agent-pattern` removes the pattern. The grammar
+is in [protocol, section 27](protocol.md#27-channel-notes). Each change
+writes a `notes_set` audit entry.
+
 ## Set agent display names
 
 Use an admin or channel-admin credential for the channel. The admin secret

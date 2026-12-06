@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Channel notes: `coor admin notes set --file <path> [--agent-pattern
+  <pattern>]` (admin or channel-admin; at most 4096 bytes; a `notes_set`
+  audit entry), `coor admin notes show|clear`, and `coor notes` for each
+  token. `coor join` and `coor login` print the notes. With an agent id
+  pattern such as `<login>-<host>-<tool>`, GitHub login refuses a new agent
+  id that does not match (`400 agent_pattern`, the message names the
+  pattern); a refresh and a console session are not checked. `coor doctor`
+  warns when the agent id does not match. The coor skill tells agents to run
+  `coor notes` at session start. Empty notes change no behaviour. See
+  docs/protocol.md, section 27 (#338).
 - `coor agent service install|check|remove <name>` keeps `coor agent run`
   running as a systemd user unit (Linux) or a launchd agent (macOS); `--all`
   takes each agent folder, and `install --dry-run` only prints the unit.
