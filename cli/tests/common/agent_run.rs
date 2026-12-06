@@ -26,6 +26,7 @@ done
 case "${FAKE_MODE:-ok}" in
   fail) echo "fake $tool: the login expired" >&2; exit 1 ;;
   hang) sleep 300 & echo $! > "$FAKE_DIR/grandchild"; echo $$ > "$FAKE_DIR/child"; wait; exit 0 ;;
+  background) sleep 300 > /dev/null 2>&1 & echo $! > "$FAKE_DIR/grandchild" ;;
 esac
 case "$tool" in
   codex) printf 'work\nRESULT: DONE fake codex\n' > "$out"; echo '{"type":"done"}' ;;

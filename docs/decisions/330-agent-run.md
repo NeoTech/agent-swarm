@@ -12,6 +12,16 @@ follows the fleet loop of the account `mkinney` (the notes in #330 and #328).
   session runs. When the process ends, the monitor ends with it. A different
   monitor on the folder is refused at the start (the cursor lock), and a
   second loop is refused by `loop.lock` in the agent folder.
+- **A rendezvous channel.** The monitor sends a line only when the loop takes
+  it, and moves its cursor after the send. A line that the loop did not take
+  before an exit (or a SIGKILL) is read again after the restart. The loop
+  takes the waiting lines once more before it exits.
+- **The whole process group ends with each session.** Also after a normal
+  exit: a build that a session left in the background must not run into the
+  next round.
+- **A failed round is a fast failure.** A session that cannot start or a
+  record that cannot be written counts as a fast failure, not as an exit. A
+  service restart would only fail again.
 - **Two monitor options.** `skip_backlog`: a cursor that the stream refuses
   as more than 1000 messages behind jumps to the last 500 messages, with one
   line that names the skipped range. A plain `coor monitor` still pages

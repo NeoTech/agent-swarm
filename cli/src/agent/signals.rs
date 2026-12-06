@@ -60,3 +60,12 @@ pub fn end_group(child: &mut Child, grace: Duration) {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+/// End the rest of a process group whose leader has ended: SIGTERM, then
+/// SIGKILL after a short time. An empty group gets no signal (`kill` fails
+/// without effect).
+pub fn end_rest(pid: u32) {
+    kill_group(pid, "TERM");
+    std::thread::sleep(Duration::from_millis(300));
+    kill_group(pid, "KILL");
+}

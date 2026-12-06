@@ -97,7 +97,9 @@ pub fn parse(value: &Value, me: &str, now: i64) -> Option<Msg> {
                 .chars()
                 .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '#' | '.' | '_' | '-'))
                 .take(44)
-                .collect();
+                .collect::<String>()
+                .trim_end_matches(['.', ',', ':', ';', '!'])
+                .to_string();
             (word, scope, false)
         }
         _ => return None,
@@ -148,6 +150,8 @@ impl Holds {
             msg.word.as_str()
         };
         let scope = msg.scope.to_ascii_lowercase();
+        let me_lower = me.to_ascii_lowercase();
+        let me = me_lower.as_str();
         let other_agent = !scope.is_empty()
             && scope != "all"
             && scope != "merges"

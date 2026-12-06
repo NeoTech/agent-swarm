@@ -127,6 +127,17 @@ mod unix {
     }
 
     #[test]
+    fn a_process_that_a_session_leaves_in_the_background_ends_with_the_session() {
+        let agent = Agent::new("claude", &[]);
+        let ran = agent.run(&["--rounds", "1"], "background");
+        assert_eq!(ran.code, Some(0), "{}", agent.log());
+        let sleeper = read(&agent.fake.join("grandchild"));
+        assert!(!sleeper.trim().is_empty());
+        wait_for("the background process ended", || !alive(&sleeper));
+        assert!(agent.log().contains("RESULT: DONE fake claude"));
+    }
+
+    #[test]
     fn sigterm_ends_the_session_its_processes_and_the_monitor() {
         let agent = Agent::new("grok", &[]);
         let mut child = agent.spawn(&[], "hang");

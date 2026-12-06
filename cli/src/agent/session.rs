@@ -71,8 +71,8 @@ fn command(run: &Run, args: &[String]) -> Command {
     command
 }
 
-/// Run one child to its end. `pump` handles the loop events while it runs.
-fn wait_child(
+/// Run one child to its end, in its own process group. `pump` handles the loop events while it runs.
+pub fn wait_child(
     mut command: Command,
     stdout: File,
     stderr: File,
@@ -89,6 +89,9 @@ fn wait_child(
             .try_wait()
             .map_err(|err| CoorError::Io(format!("cannot wait for the session: {err}")))?
         {
+            // A process that the session left in the background (a build,
+            // a shell) must not run on into the next round.
+            signals::end_rest(child.id());
             return Ok((status.code(), false, false));
         }
         if signals::requested() {

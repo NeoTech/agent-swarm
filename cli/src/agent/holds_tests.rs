@@ -30,6 +30,8 @@ fn hold_all_own_issue_and_freeze_stop_and_plain_hold_or_merges_do_not() {
         ("all", "HOLD bot: rebase"),
         ("bot", "FREEZE v1"),
         ("all", "FREEZE"),
+        ("all", "HOLD all."),
+        ("bot", "HOLD #330."),
     ];
     for (to, body) in stops {
         let mut holds = Holds::default();

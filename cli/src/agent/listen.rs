@@ -1,7 +1,8 @@
 //! The monitor of `coor agent run` (NeoTech/agent-swarm#330) in a thread of the same process: its lines come to the loop over a channel; the loop applies the stop words and writes the inbox file of the next session.
 
 use std::io::Write;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -29,7 +30,7 @@ pub enum Event {
 /// A writer that sends each full line to the loop.
 struct Sink {
     buf: Vec<u8>,
-    tx: Sender<Event>,
+    tx: SyncSender<Event>,
     note: bool,
 }
 
@@ -58,7 +59,10 @@ impl Write for Sink {
 
 /// Start the one monitor of the agent. It ends with the process.
 pub fn start(settings: Settings, token: Token) -> Receiver<Event> {
-    let (tx, rx) = mpsc::channel();
+    // A rendezvous channel: a send returns only when the loop took the
+    // line, and the monitor moves its cursor only after the send. So a line
+    // that the loop did not take is read again after a restart.
+    let (tx, rx) = mpsc::sync_channel(0);
     std::thread::spawn(move || {
         let options = MonitorOptions {
             skip_backlog: true,
@@ -94,7 +98,9 @@ pub fn key_names(key: &str, n: u64) -> bool {
 impl Loop<'_> {
     /// Handle each event that the monitor sent, and end old holds.
     pub fn pump(&mut self) {
-        while let Ok(event) = self.events.try_recv() {
+        // A short wait for each line: the monitor sends the next one only
+        // after the loop took this one (a rendezvous channel).
+        while let Ok(event) = self.events.recv_timeout(Duration::from_millis(5)) {
             match event {
                 Event::Line(text) => self.on_line(&text),
                 Event::Note(text) => {
@@ -122,6 +128,10 @@ impl Loop<'_> {
     }
 
     fn on_line(&mut self, text: &str) {
+        // `ack <seq> by <agent>`: the monitor form of an acknowledgement.
+        if text.starts_with("ack ") {
+            return;
+        }
         let Ok(value) = serde_json::from_str::<Value>(text) else {
             self.log.line("monitor: a line that is not JSON is ignored");
             return;
@@ -219,7 +229,7 @@ mod tests {
 
     #[test]
     fn the_sink_sends_full_lines_only() {
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = mpsc::sync_channel(8);
         let mut sink = Sink {
             buf: Vec::new(),
             tx,

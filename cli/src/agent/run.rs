@@ -176,6 +176,8 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
     ));
     let result = agent.main(args.rounds);
     agent.release_left("at the end of the loop");
+    // The lines that the monitor holds now: handle them before the exit.
+    agent.pump();
     agent.log.line(&match &result {
         Ok(_) if signals::requested() => "end: SIGTERM".to_string(),
         Ok(_) => "end".to_string(),
@@ -344,7 +346,16 @@ impl Loop<'_> {
                 }
             };
             started += 1;
-            let sleep = self.round(&level)?;
+            // A round that fails (a session that cannot start, a record
+            // that cannot be written) is a fast failure, not the loop end:
+            // a restart would only fail again.
+            let sleep = match self.round(&level) {
+                Ok(sleep) => sleep,
+                Err(err) => {
+                    self.fast_failure(&format!("the round failed: {err}"));
+                    Duration::from_secs(self.limit(keys::IDLE_SLEEP_S))
+                }
+            };
             if !rounds.is_some_and(|n| started >= n) {
                 self.wait(sleep);
             }

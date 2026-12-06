@@ -1,6 +1,5 @@
 //! One round of `coor agent run` (NeoTech/agent-swarm#330): the daily cap, `coor preflight` (docs/protocol.md section 25, exit codes 0, 10 and 20), the inbox of the session, one session, its record, and the release of the leases that it left.
 
-use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -9,7 +8,6 @@ use serde_json::json;
 use crate::error::CoorError;
 use crate::lease_key::LeaseKey;
 use crate::preflight::{self, Outcome};
-use crate::preflight_checks::run_limited;
 use crate::preflight_tool::Tool;
 use crate::status;
 use crate::tool_session::{self, Input};
@@ -20,6 +18,7 @@ use super::prompt;
 use super::record::{self, now, stamp};
 use super::run::{hidden_vars, Loop};
 use super::session::{self, Files};
+use super::signals;
 
 /// A session that ends faster than this with no RESULT line is a fast failure.
 pub const FAST_SECONDS: i64 = 90;
@@ -89,26 +88,42 @@ impl Loop<'_> {
         command
             .args(["preflight", "--tool", self.tool.name(), "--home"])
             .arg(self.layout.coor_home())
-            .stderr(Stdio::null());
+            .stdin(Stdio::null());
         if let (Tool::Agy, Some(model)) = (self.tool, self.value(keys::MODEL)) {
             command.args(["--model", &model]);
         }
         for key in hidden_vars() {
             command.env_remove(key);
         }
-        command.process_group(0);
-        let ran = match run_limited(&mut command, PREFLIGHT_LIMIT) {
-            Ok(ran) => ran,
+        let out = self.layout.runs().join("preflight.out");
+        let files = (
+            std::fs::File::create(&out),
+            std::fs::File::create("/dev/null"),
+        );
+        let (stdout, stderr) = match files {
+            (Ok(stdout), Ok(stderr)) => (stdout, stderr),
+            (Err(err), _) | (_, Err(err)) => {
+                self.log
+                    .line(&format!("preflight: cannot open its output: {err}"));
+                return Err(retry_default);
+            }
+        };
+        // The session wait: its own process group, the loop events, SIGTERM.
+        let deadline = Instant::now() + PREFLIGHT_LIMIT;
+        let waited = session::wait_child(command, stdout, stderr, deadline, &mut || self.pump());
+        let code = match waited {
+            Ok((code, _, _)) => code,
             Err(err) => {
                 self.log.line(&format!("preflight: cannot run: {err}"));
                 return Err(retry_default);
             }
         };
-        let line = ran.stdout.lines().last().unwrap_or("").to_string();
-        let outcome = match (
-            ran.status.and_then(|s| s.code()),
-            preflight::parse_line(&line),
-        ) {
+        if signals::requested() {
+            return Err(0);
+        }
+        let text = std::fs::read_to_string(&out).unwrap_or_default();
+        let line = text.lines().last().unwrap_or("").to_string();
+        let outcome = match (code, preflight::parse_line(&line)) {
             (Some(0 | 10 | 20), Some(outcome)) => outcome,
             (code, _) => Outcome::wait(&format!("preflight error (exit {code:?})"), None),
         };
@@ -254,23 +269,9 @@ impl Loop<'_> {
         if ended.stopped {
             return Ok(Duration::ZERO);
         }
-        if seconds < FAST_SECONDS && result.is_none() {
-            self.fast_failures += 1;
-            self.log.line(&format!(
-                "fast failure {} of {FAST_MAX}: see {}",
-                self.fast_failures,
-                files.log.display()
-            ));
-            if self.fast_failures >= FAST_MAX {
-                self.fast_failures = 0;
-                let why = format!(
-                    "{FAST_MAX} sessions in a row ended in less than {FAST_SECONDS} s with no RESULT line (last log: {})",
-                    files.log.display()
-                );
-                self.self_stop(&why);
-                let text =
-                    status::one_line("text", &why).unwrap_or_else(|_| "fast failures".into());
-                self.set_status(json!({"state": "stopped", "text": text}));
+        if seconds < FAST_SECONDS && result.is_none() && !ended.timed_out {
+            let detail = format!("see {}", files.log.display());
+            if self.fast_failure(&detail) {
                 return Ok(Duration::ZERO);
             }
         } else {
@@ -290,6 +291,29 @@ impl Loop<'_> {
         }
         self.set_status(body);
         Ok(Duration::from_secs(sleep))
+    }
+}
+
+impl Loop<'_> {
+    /// Count one fast failure (a session or a round that failed at once).
+    /// True when it was the last one allowed: STOP is written.
+    pub fn fast_failure(&mut self, detail: &str) -> bool {
+        self.fast_failures += 1;
+        self.log.line(&format!(
+            "fast failure {} of {FAST_MAX}: {detail}",
+            self.fast_failures
+        ));
+        if self.fast_failures < FAST_MAX {
+            return false;
+        }
+        self.fast_failures = 0;
+        let why = format!(
+            "{FAST_MAX} sessions in a row ended in less than {FAST_SECONDS} s with no RESULT line or failed to start (last: {detail})"
+        );
+        self.self_stop(&why);
+        let text = status::one_line("text", &why).unwrap_or_else(|_| "fast failures".into());
+        self.set_status(json!({"state": "stopped", "text": text}));
+        true
     }
 }
 
