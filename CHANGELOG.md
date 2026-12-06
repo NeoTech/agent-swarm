@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.8
+
+Read the [upgrade notes](#upgrade-notes-018) before you upgrade.
 
 - The review queue and the merge queue each have their own entry limit, so a
   full review queue never refuses a merge entry. The defaults are 30 review
@@ -20,7 +22,22 @@
   `coor admin queue <kind> cancel --pr N --head SHA --base B --agent <id>
   --reason <text>`. It writes a `queue_cancel` audit entry, and the owner gets
   the `queue_cancelled` event with the reason. An active lease cannot be
-  cancelled: it ends by its release or its expiry (#334).
+  cancelled: it ends by its release or its expiry (#334, #347).
+
+### Upgrade notes (0.1.8)
+
+- **Order.** Deploy the broker first. Then upgrade each client with
+  `coor self-update`. See [release order](docs/release.md#release-order).
+  The admin cancel (`--agent`) and the queue limit flags need a 0.1.8
+  broker. No protocol change is breaking: each change adds a field or an
+  option.
+- **Behaviour change: queue limits.** The review queue holds 30 entries and
+  the merge queue 10. Before, both kinds shared 10 entries. A lower limit
+  removes no entry (#334, #347).
+- **Behaviour change: a missed reservation.** The broker removes the entry
+  and sends `reservation_expired`. A review `next` without a fitting entry
+  gives 404 `not_queued` (exit 1), not `queue_wait` (exit 5). A script that
+  waited on exit 5 must enqueue again on exit 1 (#334, #347).
 
 ## 0.1.7
 
