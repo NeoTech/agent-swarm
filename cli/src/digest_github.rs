@@ -48,7 +48,7 @@ pub fn linked_issues(body: &str, repo: &str) -> Vec<u64> {
 
 pub(crate) fn ci_state(rollup: &Value) -> Ci {
     let Some(items) = rollup.as_array().filter(|items| !items.is_empty()) else {
-        return Ci::None;
+        return Ci::Unknown;
     };
     let mut pending = false;
     for item in items {
@@ -263,7 +263,8 @@ fn read_issue_labels(
     Ok(labels)
 }
 
-/// The digest entries and the count of PRs that already have his word.
+/// The digest entries and the count of PRs that have his merge decision
+/// for their head.
 pub fn collect(
     repo: &str,
     rules: &DigestRules,
@@ -274,16 +275,15 @@ pub fn collect(
     let list = words(&[
         "pr", "list", "--repo", repo, "--state", "open", "--limit", &limit, "--json", fields,
     ]);
-    let mut prs: Vec<Pr> = parse_prs(&gh(&list)?, repo)?
-        .into_iter()
-        .filter(|p| !p.draft)
-        .collect();
+    let listed = parse_prs(&gh(&list)?, repo)?;
     let mut notes_out = Vec::new();
-    if prs.len() >= LIST_LIMIT {
+    // The limit counts each PR that GitHub gave, drafts too.
+    if listed.len() >= LIST_LIMIT {
         notes_out.push(format!(
             "GitHub gave {LIST_LIMIT} PRs, the limit; the list can be cut"
         ));
     }
+    let mut prs: Vec<Pr> = listed.into_iter().filter(|p| !p.draft).collect();
     let collab_path = format!("repos/{repo}/collaborators");
     let jq = ".[] | select(.permissions.push) | .login";
     let collaborators: Vec<String> = gh(&words(&["api", "--paginate", &collab_path, "--jq", jq]))?
@@ -329,7 +329,7 @@ pub fn collect(
         }
         let priority = digest_eval::best_priority(&labels, rules);
         let entry = digest_eval::evaluate(pr, reasons, &notes, rules, &collaborators, priority);
-        if entry.word == digest_eval::Word::ForHead {
+        if entry.word == digest_eval::Word::Merge {
             with_word += 1;
         } else {
             entries.push(entry);
@@ -338,3 +338,7 @@ pub fn collect(
     digest_eval::sort(&mut entries);
     Ok((entries, with_word, notes_out))
 }
+
+#[cfg(test)]
+#[path = "digest_github_tests.rs"]
+mod tests;

@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::digest_github::linked_issues;
+use crate::digest_render::POST_MARKER;
 use crate::digest_rules::camcraft;
 
 const HEAD: &str = "c0bc61782fc91c55a11a77ee46ed5677c60872e4";
@@ -29,7 +30,7 @@ fn pr() -> Pr {
         created_at: 1000,
         body: "Fixes #5795\n\nAgent: m3-writer · mkinney\n".into(),
         files: vec!["crates/ui/src/panel.rs".into()],
-        ci: Ci::None,
+        ci: Ci::Unknown,
         linked: vec![5795],
     }
 }
@@ -161,7 +162,7 @@ fn a_clean_review_at_the_head_by_another_agent_counts() {
     let e = eval(pr(), vec![Reason::SafetyPath], &[review(HEAD, "h1-grok")]);
     assert_eq!(e.counted.len(), 1);
     assert_eq!(e.counted[0].agent, "h1-grok");
-    assert!(e.ready());
+    assert!(e.reviewed());
 }
 
 #[test]
@@ -178,7 +179,9 @@ fn reviews_that_do_not_count() {
     let notes = [own, outsider, blocker, changes, no_agent];
     let e = eval(pr(), vec![Reason::SafetyPath], &notes);
     assert!(e.counted.is_empty());
-    assert_eq!(e.missing, vec!["reviews 0/1".to_string()]);
+    assert_eq!(e.missing.len(), 2, "{:?}", e.missing);
+    assert!(e.missing[0].starts_with("findings open at c0bc61782fc9: 2 BLOCKER"));
+    assert_eq!(e.missing[1], "reviews 0/1");
 }
 
 #[test]
@@ -186,9 +189,9 @@ fn p1_needs_two_reviews_by_different_agents() {
     let one = [review(HEAD, "h1-grok"), review(HEAD, "h1-grok")];
     let e = eval(pr(), vec![Reason::P1], &one);
     assert_eq!((e.counted.len(), e.needed), (1, 2));
-    assert!(!e.ready());
+    assert!(!e.reviewed());
     let two = [review(HEAD, "h1-grok"), review(HEAD, "h2-tbob")];
-    assert!(eval(pr(), vec![Reason::P1], &two).ready());
+    assert!(eval(pr(), vec![Reason::P1], &two).reviewed());
 }
 
 #[test]
@@ -198,13 +201,13 @@ fn a_moved_head_voids_the_review_and_the_maintainer_line() {
     assert!(e.counted.is_empty());
     assert_eq!(e.old_reviews, vec![OLD.to_string()]);
     assert_eq!(e.word, Word::OldHead(OLD.into()));
-    assert!(!e.ready());
+    assert!(!e.reviewed());
 }
 
 #[test]
 fn a_maintainer_line_for_the_head_is_his_word_only_from_his_account() {
     let given = eval(pr(), vec![Reason::P1], &[word_note("neotech", HEAD)]);
-    assert_eq!(given.word, Word::ForHead);
+    assert_eq!(given.word, Word::Merge);
     let other = eval(pr(), vec![Reason::P1], &[word_note("mkinney", HEAD)]);
     assert_eq!(other.word, Word::None);
     let mut wrong_pr = word_note("NeoTech", HEAD);
@@ -217,7 +220,7 @@ fn the_ready_mark_needs_each_condition_except_the_word() {
     let notes = [review(HEAD, "h1-grok")];
     let mut p = pr();
     p.labels.push("needs-maintainer".into());
-    assert!(eval(p, vec![Reason::Label("needs-maintainer".into())], &notes).ready());
+    assert!(eval(p, vec![Reason::Label("needs-maintainer".into())], &notes).reviewed());
     let mut conflicting = pr();
     conflicting.mergeable = "CONFLICTING".into();
     conflicting.labels.push("conflicts".into());
@@ -234,7 +237,7 @@ fn the_ready_mark_needs_each_condition_except_the_word() {
     );
     let mut rework = pr();
     rework.labels.push("needs-rework".into());
-    assert!(!eval(rework, vec![Reason::SafetyPath], &notes).ready());
+    assert!(!eval(rework, vec![Reason::SafetyPath], &notes).reviewed());
 }
 
 #[test]
@@ -307,7 +310,7 @@ fn an_open_change_request_of_a_collaborator_stops_the_ready_mark() {
     let mut approve = request.clone();
     approve.state = "APPROVED".into();
     let later = [request, approve, review(HEAD, "h1-grok")];
-    assert!(eval(pr(), vec![Reason::SafetyPath], &later).ready());
+    assert!(eval(pr(), vec![Reason::SafetyPath], &later).reviewed());
 }
 
 #[test]

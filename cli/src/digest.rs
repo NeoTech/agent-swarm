@@ -13,12 +13,15 @@ use crate::issue_source::{run_program, ENV_GH};
 pub const USAGE: &str = "\
 Usage: coor digest [--repo <owner/repo>] [--rules <file>] [--post <issue>]
 
-List each open PR that waits for the maintainer's word, ready PRs first, then
-by priority and age. For each PR: the reasons that it waits, the full head,
-the counted reviews at that head, the merge and CI state, a READY mark when
-each condition except his word is true, and the Maintainer: line to approve
-it, prefilled with the PR and the head. The command changes no label and
-approves nothing.
+List each open PR that waits for the maintainer's word, REVIEWED PRs first,
+then by priority and age. For each PR: the reasons that it waits, the full
+head, the counted reviews at that head, the merge and CI state, his word for
+the head when it is not a merge decision, a REVIEWED mark, and the
+Maintainer: line, prefilled with the PR and the head. REVIEWED means: the
+counted reviews at the head, no open change request or finding, MERGEABLE,
+no block label, no failed or pending check. It does not read the author's
+quick gate, the label events or the review level rows, and it is not a
+merge check. The command changes no label and approves nothing.
 
   --repo <owner/repo>  the GitHub repository (default: NeoTech/Camcraft)
   --rules <file>       the wait rules (default: .coor/digest.toml of the
@@ -199,7 +202,11 @@ pub fn run_with(args: &[String], gh: Gh<'_>, now: i64) -> Result<String, CoorErr
         return Ok(USAGE.to_string());
     }
     let (rules, source) = load_rules(&parsed, gh)?;
-    let (entries, with_word, notes) = collect(&parsed.repo, &rules, gh)?;
+    let (entries, with_word, mut notes) = collect(&parsed.repo, &rules, gh)?;
+    if source != RulesSource::BuiltIn && parsed.repo.eq_ignore_ascii_case(DEFAULT_REPO) {
+        let dropped = digest_rules::dropped_holds(&rules, &digest_rules::camcraft()?);
+        notes.splice(0..0, dropped);
+    }
     let mut text = digest_render::render(
         &parsed.repo,
         &source.label(),

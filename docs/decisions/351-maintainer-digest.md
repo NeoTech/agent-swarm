@@ -26,18 +26,27 @@
    sha> · <decision> · "<his words>" · <UTC date>` line of the account
    `NeoTech`).
 5. **Counted review** = a `<!-- pr-reviewer: <sha> -->` marker for the
-   current head, an `Agent:` line with an id that is not the id of the PR
-   body's `Agent:` line, a collaborator account (push access), no change
-   request and no `<N> BLOCKER` with N > 0. One agent counts one time. Both
-   issue comments and PR reviews are read, because the reviewer agents post
-   both.
-6. **Ready mark** = not draft, `MERGEABLE`, enough counted reviews, no
-   `needs-rework` or `conflicts`, CI not failed or pending. A head with no
-   check counts (`CI none`): Camcraft runs its quick gate on the author's
-   host, not as a PR check.
-7. **His word for the head ends the wait.** A PR with a `Maintainer:` line of
-   the maintainer account for its current head is not listed, only counted.
-   A line for an older head shows as "head moved, a new line is needed".
+   current head as the first line that is not empty (Camcraft review.md,
+   Review law item 2), an `Agent:` line with an id that is not the id of the
+   PR body's `Agent:` line, a collaborator account (push access), no change
+   request and no blocker. One agent counts one time. Both issue comments
+   and PR reviews are read, because the reviewer agents post both.
+6. **`REVIEWED` mark, not `READY`.** The mark says only what the command
+   reads: enough counted reviews at the head, no open change request or
+   finding, not draft, `MERGEABLE`, no `needs-rework` or `conflicts`, no
+   failed or pending check. The header line names what it does not read
+   (the author's quick gate, the label events, the review level rows). A
+   head with no check is `CI unknown`: it does not hold the mark, because
+   Camcraft runs its quick gate on the author's host, but it is never shown
+   as a pass.
+7. **Only a merge decision for the head ends the wait.** The rules key
+   `merge_decisions` lists the decisions that approve a merge (Camcraft:
+   `merge`, `yes, merge`, `merge approved`, `approve merge`, `approved for
+   merge`; the whole decision field, any case). The newest line of the
+   maintainer account for the head decides. A PR with such a line is not
+   listed, only counted. Each other decision keeps the PR listed with the
+   decision shown. A line for an older head shows as "head moved, a new line
+   is needed". Without `merge_decisions`, no line hides a PR.
 8. **Three lines for each PR** (summary, head and reviews, prefilled line).
    The issue asked for one line. The full head and the review links make one
    line too long to read, and the `Maintainer:` line must stand alone so that
@@ -52,7 +61,21 @@
     safety PR. The independent review of this change found these gaps.
 11. **A posted digest is never his word.** A comment that starts with
     `<!-- coor-digest -->` and a line with `<decision>` are skipped.
-12. **`--post`** edits the comment of the same account whose first line is
+12. **Findings hold the mark.** A review or a plain comment of a
+    collaborator with the marker of a head as its first line and a
+    `BLOCKER` or `SHOULD-FIX` finding (a `<n> BLOCKER` count, a tag word
+    without a count, or `changes requested`) is open until a later clean
+    counted review of a different (the current) head. Camcraft says that
+    only a `BLOCKER` is a change request and that a review with only
+    `SHOULD-FIX` findings is clean. The digest still counts such a review,
+    but it holds the mark: the maintainer asked for rework of `SHOULD-FIX`
+    findings before (NeoTech/Camcraft#5552), and in doubt the mark is off.
+13. **Built-in holds that a rules file drops are named.** For
+    NeoTech/Camcraft, each built-in safety path or word, maintainer path,
+    wait or block label that a rules file drops, each merge decision that it
+    adds, and each weaker P1, review, process or outside rule gives one
+    `note:` line.
+14. **`--post`** edits the comment of the same account whose first line is
     `<!-- coor-digest -->`, else adds one. The digest is in a code block with
     a fence longer than each backtick run of the text.
 
@@ -71,6 +94,14 @@ out of the code, so other repositories can use it.
 - **Parse the Camcraft process files at run time.** Prose rules change words
   often; a parser of prose would break silently. A small data file is
   checked at load and fails clean.
+- **Read the quick gate record and the label events for a `READY` mark.**
+  The quick gate record of the author is free text in many shapes, and the
+  label event rule needs the "Removed by" column of the Camcraft labels
+  table. A narrower mark that says exactly what it covers is honest; a
+  `READY` that reads half of the merge conditions is not.
+- **Hide each PR with a `Maintainer:` line for its head.** The live run
+  hid NeoTech/Camcraft#5702 ("build and review"), #5738 ("build and
+  review") and #5552 ("rework ... first"): none of these is a merge word.
 - **Quick gate, review level rows, review audit, label events.** These need
   reads of free text in many shapes. The digest is a help; the merger still
   reads each merge loop condition at GitHub before a merge. Listed as limits

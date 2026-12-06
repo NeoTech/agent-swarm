@@ -21,17 +21,35 @@ its own login. The command does not need a broker, a channel or a token.
 Each PR that waits has three lines:
 
 ```text
-READY #5831 P3 mkinney · fix(motion): ... · waits: safety-path
-      head c0bc61782fc91c55a11a77ee46ed5677c60872e4 · reviews 1/1 at head: h1-grok <link> · MERGEABLE · CI none
+REVIEWED #5831 P3 mkinney · fix(motion): ... · waits: safety-path
+      head c0bc61782fc91c55a11a77ee46ed5677c60872e4 · reviews 1/1 at head: h1-grok <link> · MERGEABLE · CI unknown
       Maintainer: #5831 · c0bc61782fc91c55a11a77ee46ed5677c60872e4 · <decision> · "<his words>" · 2026-12-06
 ```
 
-- **Mark.** `READY` when each merge condition is true except his word.
-  `wait` when one more condition is not true. Then the second line ends with
-  `not ready:` and the conditions: `conflicting`, `unknown`, `reviews 1/2`,
-  `label needs-rework`, `label conflicts`, `CI fail`, `CI pending`,
-  `change request open` (the last approve or change request of a
-  collaborator other than the author is a change request).
+- **Mark.** `REVIEWED` when each condition that the digest reads is true:
+  the counted reviews at the head, no open change request or finding,
+  `MERGEABLE`, not a draft, no block label, and no failed or pending check.
+  It is not a merge check and does not say that the PR can merge. It does
+  not read the author's quick gate (merge loop condition 4), the label
+  events (condition 3) or the review level rows; and a head with no check is
+  `CI unknown`, not a pass. The header line of the digest says this too.
+  `wait` when one condition is not true. Then the second line ends with
+  `not reviewed:` and the conditions: `conflicting`, `unknown`,
+  `reviews 1/2`, `label needs-rework`, `label conflicts`, `CI fail`,
+  `CI pending`, `draft`, `change request open` (the last approve or change
+  request of a GitHub review of a collaborator other than the author is a
+  change request), and `findings open at <head>: <n> BLOCKER, <n>
+  SHOULD-FIX <link>`.
+- **Findings.** A review or a plain comment of a collaborator whose first
+  line is the marker of a head, with a `BLOCKER` or a `SHOULD-FIX`, holds
+  the mark: the `<n> BLOCKER` and `<n> SHOULD-FIX` counts of Camcraft's
+  `Findings:` line, a tag word without a count (counts as one), or the words
+  `changes requested` (a blocker). A GitHub `CHANGES_REQUESTED` state is not
+  necessary. The findings end only when a clean counted review of the
+  current head comes later and the findings were on a different head. A
+  withdrawal in a comment is not read: the findings stay open. A review with
+  `SHOULD-FIX` findings only still counts as a review (Camcraft: a clean
+  review), but it holds the mark.
 - **Priority.** The priority label of the PR. A PR without one takes the
   highest priority label of an open issue that it links (`Fixes #N`,
   `Refs #N`). `P-` means none.
@@ -53,21 +71,31 @@ READY #5831 P3 mkinney · fix(motion): ... · waits: safety-path
   (2 for a `P1`, else 1). A review counts when it has the marker
   `<!-- pr-reviewer: <full head> -->` for the current head, an
   `Agent: <id> · <account>` line whose id is not the id of the `Agent:` line
-  of the PR body, a collaborator account, no change request and no
-  `<N> BLOCKER` with N above 0. When the PR body has no `Agent:` line, a
+  of the PR body, a collaborator account, no change request and no blocker.
+  The marker counts only as the first line that is not empty (Camcraft
+  review.md, Review law item 2); a record that quotes it further down is not
+  a review. When the PR body has no `Agent:` line, a
   review of the author's own account does not count. Two reviews of one
   agent count one time.
   A clean review of an older head shows as `reviewed at old head <sha>`.
 - **Merge and CI.** GitHub's `mergeable` value and the state of the checks
-  of the head (`none`, `pass`, `pending`, `fail`).
+  of the head (`unknown` when the head has no check, `pass`, `pending`,
+  `fail`).
+- **His word.** A `Maintainer:` line for the head whose decision is not a
+  merge decision shows as `his word for this head (not a merge decision):
+  "<decision>"`.
 - **The prefilled line.** The `Maintainer:` line to approve the PR at this
   head, with the UTC date. He replaces `<decision>` and `<his words>`.
 
-Order: ready PRs first, then by priority, then the oldest first.
+Order: `REVIEWED` PRs first, then by priority, then the oldest first.
 
-A PR that has a `Maintainer:` line of the maintainer account for its current
-head waits no more. It is not listed; the head line counts it. When the line
-names an older head, the PR is listed with `Maintainer: line is for old head
+Only a `Maintainer:` line of the maintainer account for the current head
+whose decision is a merge decision of the rules (`merge_decisions`; the
+whole decision field, any case) ends the wait. That PR is not listed; the
+head line counts it. The newest line for the head decides. Each other
+decision ("build and review", "rework the findings first", "merge after the
+rework") keeps the PR listed, with the decision shown. When the line names
+an older head, the PR is listed with `Maintainer: line is for old head
 <sha>: head moved, a new line is needed` (the newest line names the head).
 A posted digest and a line that still holds `<decision>` or `<his words>`
 are never read as his word. Drafts are not listed.
@@ -85,6 +113,10 @@ The rules come from, in this order:
 
 A rules file has the same keys as the built-in profile. A read error other
 than "not found" stops the command; it does not fall back to the profile.
+For NeoTech/Camcraft, a rules file that drops a built-in hold (a safety
+path or word, a maintainer path, a wait or block label, a weaker P1, review,
+process or outside rule, or an added merge decision) gives one `note:` line
+for each.
 
 ## `--post <issue>`
 
@@ -100,9 +132,16 @@ still reads each merge loop condition at GitHub before a merge.
 
 - It does not check the quick gate of the author, the review level rows, the
   review audit, the label events (who removed a hold label) or the broker's
-  review slot holder.
+  review slot holder. The `REVIEWED` mark does not cover them.
+- A process PR waits only by a `Loosened rules:` line in its body. A process
+  PR that the review found to loosen a rule (merge loop condition 5) is not
+  seen.
+- A head that follows a reviewed head or a `Maintainer:` line in class SAME
+  or MECHANICAL is not read as that head: the review and the line count only
+  for the exact head.
 - `P1` is read from the labels of today, also of a closed linked issue. An
   issue that had `P1` when the PR opened and lost it later is not seen.
-  `Fixes` lines in commit messages are not read.
+  `Fixes` and `Refs` lines in commit messages are not read; only the PR
+  body and GitHub's closing references are.
 - A breaking PR waits for the cut, not for his word. The digest does not
   list it for that reason.

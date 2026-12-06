@@ -125,15 +125,15 @@ fn the_digest_lists_each_waiting_pr_with_its_line() {
     let text = run_with(&[], &gh, NOW).expect("digest");
     assert!(text.contains("rules: built-in Camcraft profile"), "{text}");
     assert!(
-        text.contains("2 open PRs wait for the maintainer's word; 1 ready"),
+        text.contains("2 open PRs wait for the maintainer's word; 1 marked REVIEWED"),
         "{text}"
     );
     assert!(
-        text.contains("1 more PRs have a Maintainer: line"),
+        text.contains("1 more PRs have a Maintainer: line with a merge decision"),
         "{text}"
     );
-    let ready = text.find("READY #11 P3 mkinney").expect("ready #11");
-    let wait = text.find("wait  #12 P1").expect("waiting #12");
+    let ready = text.find("REVIEWED #11 P3 mkinney").expect("reviewed #11");
+    let wait = text.find("wait     #12 P1").expect("waiting #12");
     assert!(ready < wait, "{text}");
     assert!(
         text.contains(&format!(
@@ -144,17 +144,19 @@ fn the_digest_lists_each_waiting_pr_with_its_line() {
     assert!(text.contains(&format!(
         "      Maintainer: #11 · {HEAD} · <decision> · \"<his words>\" · 2026-12-06"
     )));
-    assert!(text.contains("not ready: reviews 1/2"), "{text}");
+    assert!(text.contains("not reviewed: reviews 1/2"), "{text}");
     assert!(
         !text.contains("#10 ") && !text.contains("#14 ") && !text.contains('\u{1b}'),
         "{text}"
     );
     let log = calls.lock().expect("calls");
-    let diffs: Vec<&str> = log
+    let mut diffs: Vec<&str> = log
         .iter()
         .filter(|c| c.len() > 2 && c[0] == "pr" && c[1] == "diff")
         .map(|c| c[2].as_str())
         .collect();
+    // The diffs are read in threads: their order changes from run to run.
+    diffs.sort_unstable();
     assert_eq!(diffs, vec!["10", "12"], "a path hit reads no diff");
     assert!(
         log.iter().all(|c| !c.contains(&"-X".to_string())),
@@ -176,21 +178,14 @@ fn a_rules_file_of_the_repository_replaces_the_profile() {
         "{text}"
     );
     assert!(!text.contains("#11 "), "{text}");
+    assert!(
+        text.contains("note: the rules drop the built-in safety path crates/sim/\n"),
+        "{text}"
+    );
     let broken = fake(&calls, Some("version = 9"));
     assert!(matches!(
         run_with(&[], &broken, NOW),
         Err(CoorError::Config(_))
-    ));
-}
-
-#[test]
-fn a_failed_rules_read_is_an_error_not_the_profile() {
-    let gh = |_: &[String]| -> Result<String, CoorError> {
-        Err(CoorError::Transport("HTTP 500".into()))
-    };
-    assert!(matches!(
-        run_with(&[], &gh, NOW),
-        Err(CoorError::Transport(_))
     ));
 }
 
@@ -270,7 +265,7 @@ fn the_post_fence_is_longer_than_each_backtick_run() {
 #[test]
 fn ci_states_are_read_from_the_rollup() {
     let ci = |rollup: Value| ci_state(&rollup);
-    assert_eq!(ci(json!([])), Ci::None);
+    assert_eq!(ci(json!([])), Ci::Unknown);
     assert_eq!(
         ci(json!([{"status": "COMPLETED", "conclusion": "SUCCESS"}])),
         Ci::Pass

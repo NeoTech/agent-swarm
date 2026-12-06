@@ -34,10 +34,17 @@ fn short(sha: &str) -> &str {
     sha.get(..12).unwrap_or(sha)
 }
 
+/// What the `REVIEWED` mark covers, and what it does not.
+pub const MARK_COVERS: &str = "REVIEWED: the counted reviews at the head, no open change request or finding, MERGEABLE, no block label, no failed or pending check. Not read: the author's quick gate, the label events, the review level rows. CI unknown (no check) is not a pass";
+
 /// One block of three lines for each PR.
 pub fn entry_block(entry: &Entry, now: i64) -> String {
     let pr = &entry.pr;
-    let mark = if entry.ready() { "READY" } else { "wait " };
+    let mark = if entry.reviewed() {
+        "REVIEWED"
+    } else {
+        "wait    "
+    };
     let priority = entry
         .priority
         .map_or_else(|| "P-".to_string(), |i| format!("P{}", i + 1));
@@ -72,14 +79,19 @@ pub fn entry_block(entry: &Entry, now: i64) -> String {
         one_line(&pr.mergeable),
         pr.ci.word()
     ));
-    if let Word::OldHead(old) = &entry.word {
-        detail.push_str(&format!(
+    match &entry.word {
+        Word::OldHead(old) => detail.push_str(&format!(
             " · Maintainer: line is for old head {}: head moved, a new line is needed",
             short(old)
-        ));
+        )),
+        Word::ForHead(decision) => detail.push_str(&format!(
+            " · his word for this head (not a merge decision): \"{}\"",
+            one_line(decision)
+        )),
+        Word::None | Word::Merge => {}
     }
-    if !entry.ready() {
-        detail.push_str(&format!(" · not ready: {}", entry.missing.join(", ")));
+    if !entry.reviewed() {
+        detail.push_str(&format!(" · not reviewed: {}", entry.missing.join(", ")));
     }
     out.push_str(&detail);
     out.push('\n');
@@ -90,8 +102,9 @@ pub fn entry_block(entry: &Entry, now: i64) -> String {
     out
 }
 
-/// The whole digest. `with_word` counts the PRs that already have a
-/// `Maintainer:` line for their head (they wait no more and are not listed).
+/// The whole digest. `with_word` counts the PRs that have a `Maintainer:`
+/// line with a merge decision for their head (they wait no more and are not
+/// listed).
 pub fn render(
     repo: &str,
     rules: &str,
@@ -100,15 +113,15 @@ pub fn render(
     with_word: usize,
     notes: &[String],
 ) -> String {
-    let ready = entries.iter().filter(|e| e.ready()).count();
+    let reviewed = entries.iter().filter(|e| e.reviewed()).count();
     let mut out = format!(
-        "coor digest of {repo} at {} (rules: {rules}; read-only)\n{} open PRs wait for the maintainer's word; {ready} ready (each condition true except his word).\n",
+        "coor digest of {repo} at {} (rules: {rules}; read-only)\n{} open PRs wait for the maintainer's word; {reviewed} marked REVIEWED. The mark is not a merge check.\n{MARK_COVERS}.\n",
         format_time(now),
         entries.len()
     );
     if with_word > 0 {
         out.push_str(&format!(
-            "{with_word} more PRs have a Maintainer: line for their head and are not listed.\n"
+            "{with_word} more PRs have a Maintainer: line with a merge decision for their head and are not listed.\n"
         ));
     }
     for note in notes {

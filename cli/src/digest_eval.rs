@@ -1,16 +1,19 @@
-//! The decision part of `coor digest` (NeoTech/agent-swarm#351): the wait reasons, the counted reviews at the head, the `Maintainer:` line and the ready mark of each open PR, by the rules of NeoTech/Camcraft docs/process/merge.md (merge loop conditions 1 to 5) and the merge-ready skill.
+//! The decision part of `coor digest` (NeoTech/agent-swarm#351): the wait reasons, the counted reviews at the head, the `Maintainer:` line and the reviewed mark of each open PR, by the rules of NeoTech/Camcraft docs/process/merge.md (merge loop conditions 1 to 5) and the merge-ready skill.
 
 use std::collections::HashMap;
 
-use crate::digest_render::POST_MARKER;
+pub use crate::digest_review::{maintainer_word, open_change_request, open_findings};
 use crate::digest_rules::DigestRules;
-pub use crate::digest_text::{agent_id, diff_hits, has_blocker, is_sha, reviewer_marker};
+pub use crate::digest_text::{
+    agent_id, diff_hits, findings, has_blocker, is_merge_decision, is_sha, maintainer_line,
+    reviewer_marker, Findings,
+};
 
 /// The CI state of a PR head, from the GitHub status check rollup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ci {
-    /// The head has no check.
-    None,
+    /// The head has no check: CI is unknown, not a pass.
+    Unknown,
     Pass,
     Pending,
     Fail,
@@ -19,7 +22,7 @@ pub enum Ci {
 impl Ci {
     pub fn word(self) -> &'static str {
         match self {
-            Ci::None => "none",
+            Ci::Unknown => "unknown",
             Ci::Pass => "pass",
             Ci::Pending => "pending",
             Ci::Fail => "fail",
@@ -100,19 +103,24 @@ impl Reason {
     }
 }
 
-/// A counted review: the agent id and the link.
+/// A counted review: the agent id, the link and the time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Counted {
     pub agent: String,
     pub url: String,
+    pub at: i64,
 }
 
-/// The maintainer's word for a PR.
+/// The maintainer's word for a PR, from his newest `Maintainer:` line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Word {
     None,
-    /// A `Maintainer:` line for the current head: the PR no longer waits.
-    ForHead,
+    /// A merge decision of the rules for the current head: the PR no
+    /// longer waits for his word.
+    Merge,
+    /// A line for the current head with a different decision ("build and
+    /// review", "rework first"): the PR still waits; the decision is shown.
+    ForHead(String),
     /// Only a line for an older head: the head moved, a new line is needed.
     OldHead(String),
 }
@@ -129,12 +137,14 @@ pub struct Entry {
     /// Heads of clean reviews that are not the current head.
     pub old_reviews: Vec<String>,
     pub word: Word,
-    /// Each condition that is not true, except the maintainer's word.
+    /// Each condition of the reviewed mark that is not true.
     pub missing: Vec<String>,
 }
 
 impl Entry {
-    pub fn ready(&self) -> bool {
+    /// The reviewed mark: each condition that the digest reads is true
+    /// (see `evaluate`). It does not say that the PR can merge.
+    pub fn reviewed(&self) -> bool {
         self.missing.is_empty()
     }
 }
@@ -145,7 +155,7 @@ fn has_label(pr: &Pr, name: &str) -> bool {
         .any(|label| label.eq_ignore_ascii_case(name))
 }
 
-fn same_login(a: &str, b: &str) -> bool {
+pub(crate) fn same_login(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)
 }
 
@@ -221,49 +231,7 @@ pub fn reasons(
     out
 }
 
-/// The heads that the maintainer named in `Maintainer: #<PR> · <sha> · ...` lines.
-pub fn maintainer_heads(notes: &[Note], pr: u64, maintainer: &str) -> Vec<String> {
-    let prefix = format!("Maintainer: #{pr} ");
-    notes
-        .iter()
-        .filter(|note| same_login(&note.author, maintainer))
-        // A posted digest holds prefilled lines: they are not his word.
-        .filter(|note| !note.body.trim_start().starts_with(POST_MARKER))
-        .flat_map(|note| note.body.lines())
-        .filter(|line| !line.contains("<decision>") && !line.contains("<his words>"))
-        .filter_map(|line| {
-            let rest = line.trim().strip_prefix(prefix.as_str())?;
-            let sha = rest
-                .trim_start()
-                .strip_prefix('·')?
-                .trim()
-                .split(' ')
-                .next()?;
-            is_sha(sha).then(|| sha.to_ascii_lowercase())
-        })
-        .collect()
-}
-
-/// True when the last deciding review (approve or change request) of a
-/// collaborator other than the author requests changes.
-pub fn open_change_request(pr: &Pr, notes: &[Note], collaborators: &[String]) -> bool {
-    let mut last: HashMap<String, bool> = HashMap::new();
-    for note in notes {
-        let deciding = note.state == "APPROVED" || note.state == "CHANGES_REQUESTED";
-        if deciding
-            && !same_login(&note.author, &pr.author)
-            && collaborators.iter().any(|c| same_login(c, &note.author))
-        {
-            last.insert(
-                note.author.to_ascii_lowercase(),
-                note.state == "CHANGES_REQUESTED",
-            );
-        }
-    }
-    last.values().any(|open| *open)
-}
-
-/// Read the counted reviews, the maintainer's word and the ready mark.
+/// Read the counted reviews, the maintainer's word and the reviewed mark.
 pub fn evaluate(
     pr: Pr,
     reasons: Vec<Reason>,
@@ -305,6 +273,7 @@ pub fn evaluate(
             counted.push(Counted {
                 agent,
                 url: note.url.clone(),
+                at: note.at,
             });
         }
     }
@@ -313,18 +282,12 @@ pub fn evaluate(
     } else {
         rules.reviews
     };
-    let heads = maintainer_heads(notes, pr.number, &rules.maintainer);
-    let word = if heads.contains(&head) {
-        Word::ForHead
-    } else if let Some(last) = heads.last() {
-        Word::OldHead(last.clone())
-    } else {
-        Word::None
-    };
+    let word = maintainer_word(notes, pr.number, &head, rules);
     let mut missing = Vec::new();
     if open_change_request(&pr, notes, collaborators) {
         missing.push("change request open".to_string());
     }
+    missing.extend(open_findings(notes, collaborators, &head, &counted));
     if pr.draft {
         missing.push("draft".to_string());
     }
@@ -354,11 +317,11 @@ pub fn evaluate(
     }
 }
 
-/// Ready first, then the priority (a PR without one last), then the oldest.
+/// Reviewed first, then the priority (a PR without one last), then the oldest.
 pub fn sort(entries: &mut [Entry]) {
     entries.sort_by_key(|e| {
         (
-            !e.ready(),
+            !e.reviewed(),
             e.priority.unwrap_or(usize::MAX),
             e.pr.created_at,
             e.pr.number,
@@ -369,3 +332,7 @@ pub fn sort(entries: &mut [Entry]) {
 #[cfg(test)]
 #[path = "digest_eval_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "digest_review_tests.rs"]
+mod review_tests;

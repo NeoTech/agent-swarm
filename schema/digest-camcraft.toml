@@ -10,6 +10,13 @@ version = 1
 # The account whose `Maintainer: #<PR> · <full head> · ...` line counts.
 maintainer = "NeoTech"
 
+# The decisions of a `Maintainer:` line that approve a merge of that exact
+# head (the whole decision field, any case, end `.` or `!` ignored). A PR
+# with such a line for its head waits no more and is not listed. A line with
+# each other decision ("build and review", "rework the findings first") is
+# shown on the PR, which stays listed. In doubt, it stays listed.
+merge_decisions = ["merge", "yes, merge", "merge approved", "approve merge", "approved for merge"]
+
 # Labels that hold a PR for the maintainer (one wait reason each).
 wait_labels = ["needs-maintainer", "held-for-merge"]
 

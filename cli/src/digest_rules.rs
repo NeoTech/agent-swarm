@@ -20,6 +20,11 @@ pub struct DigestRules {
     pub version: u32,
     /// The account whose `Maintainer:` line counts.
     pub maintainer: String,
+    /// The decisions of a `Maintainer:` line that approve a merge of that
+    /// head (the whole decision field, any case). A line with each other
+    /// decision keeps the PR listed. Empty: no line hides a PR.
+    #[serde(default)]
+    pub merge_decisions: Vec<String>,
     #[serde(default)]
     pub wait_labels: Vec<String>,
     #[serde(default)]
@@ -92,12 +97,73 @@ pub fn parse(text: &str, what: &str) -> Result<DigestRules, CoorError> {
         || empty(&rules.safety_words)
         || empty(&rules.maintainer_paths)
         || empty(&rules.priorities)
+        || empty(&rules.merge_decisions)
     {
         return Err(CoorError::Config(format!(
-            "the digest rules ({what}) have an empty path, word or label"
+            "the digest rules ({what}) have an empty path, word, label or decision"
         )));
     }
     Ok(rules)
+}
+
+/// Each built-in hold that a rules file drops, one note each: a safety
+/// path or word, a maintainer path, a wait or block label that the profile
+/// has and the file has not, a merge decision that the file adds, and a
+/// weaker P1, review count, process or outside rule.
+pub fn dropped_holds(rules: &DigestRules, profile: &DigestRules) -> Vec<String> {
+    let mut out = Vec::new();
+    let lists: [(&str, &[String], &[String]); 5] = [
+        ("safety path", &profile.safety_paths, &rules.safety_paths),
+        ("safety word", &profile.safety_words, &rules.safety_words),
+        (
+            "maintainer path",
+            &profile.maintainer_paths,
+            &rules.maintainer_paths,
+        ),
+        ("wait label", &profile.wait_labels, &rules.wait_labels),
+        ("block label", &profile.block_labels, &rules.block_labels),
+    ];
+    for (what, built_in, file) in lists {
+        for item in built_in {
+            if !file.iter().any(|f| f.eq_ignore_ascii_case(item)) {
+                out.push(format!(
+                    "the rules drop the built-in {what} {}",
+                    one_line(item)
+                ));
+            }
+        }
+    }
+    for item in &rules.merge_decisions {
+        if !profile
+            .merge_decisions
+            .iter()
+            .any(|d| d.eq_ignore_ascii_case(item))
+        {
+            out.push(format!(
+                "the rules add the merge decision \"{}\"",
+                one_line(item)
+            ));
+        }
+    }
+    let weaker = [
+        ("p1", rules.p1.is_none() && profile.p1.is_some()),
+        ("reviews", rules.reviews < profile.reviews),
+        ("p1_reviews", rules.p1_reviews < profile.p1_reviews),
+        (
+            "process_marker",
+            rules.process_marker.is_none() && profile.process_marker.is_some(),
+        ),
+        (
+            "outside_waits",
+            !rules.outside_waits && profile.outside_waits,
+        ),
+    ];
+    for (key, is_weaker) in weaker {
+        if is_weaker {
+            out.push(format!("the rules weaken the built-in {key}"));
+        }
+    }
+    out
 }
 
 /// The built-in Camcraft profile.
