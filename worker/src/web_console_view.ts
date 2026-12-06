@@ -49,8 +49,14 @@ function leaseAge(taken, now, kind) {
   return {text: minutes < 60 ? minutes + 'm' : Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm',
     tone: age >= red * 3600000 ? 'lease-age-red' : age >= amber * 3600000 ? 'lease-age-yellow' : ''};
 }
+// Issue #357: the holder of a lease works in a session (a status session that is not stale): no age warning.
+function holderWorking(lease) {
+  const holder = agents.find(item => item.agent_id === lease.holder);
+  return !!holder && !!holder.status && holder.status.state === 'session' && holder.status.stale !== true;
+}
 function agedLease(lease, grouped = false) {
   const age = leaseAge(lease.taken_ms, brokerTime, lease.kind);
+  if (holderWorking(lease)) age.tone = '';
   const node = liveLeaseLink(lease);
   if (age.tone) node.className += ' ' + age.tone;
   if (grouped) node.className += ' lease-grouped';
@@ -146,7 +152,7 @@ function sectionChanged(section, key) {
 }
 function leaseShown(lease) {
   const target = leaseTarget(lease);
-  return [lease.key, lease.pr, lease.kind, holder(lease), leaseAge(lease.taken_ms, brokerTime, lease.kind), target && githubCached(target)?.data, churnOf(lease.key)];
+  return [lease.key, lease.pr, lease.kind, holder(lease), leaseAge(lease.taken_ms, brokerTime, lease.kind), holderWorking(lease), target && githubCached(target)?.data, churnOf(lease.key)];
 }
 // Issue #149: a redraw that the user did not start keeps the screen position (keepScroll, web_console_scroll.ts).
 function localTime(value) {

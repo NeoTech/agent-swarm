@@ -12,6 +12,7 @@ use crate::preflight_tool::Tool;
 use crate::status;
 use crate::tool_session::{self, Input};
 
+use super::beat::{self, Beat};
 use super::env_file as keys;
 use super::listen::NEW_INBOX;
 use super::prompt;
@@ -241,9 +242,11 @@ impl Loop<'_> {
             "session start {ts}: {} level {level}, inbox {inbox}, prompt from {source}",
             self.tool.name()
         ));
-        self.set_status(
-            json!({"state": "session", "text": format!("session {ts} ({})", self.tool.name())}),
-        );
+        let body =
+            json!({"state": "session", "text": format!("session {ts} ({})", self.tool.name())});
+        self.set_status(body.clone());
+        let every = beat::interval(self.value(keys::SESSION_BEAT_S).as_deref());
+        self.session_beat = Some(Beat::new(body, Instant::now(), every));
         let hide = hidden_vars();
         let pause = Duration::from_secs(self.limit(keys::SLEEP_S).min(60));
         let run = session::Run {
@@ -255,7 +258,12 @@ impl Loop<'_> {
             hide: &hide,
             coor_home: &self.layout.coor_home(),
         };
-        let ended = session::run(&run, &mut || self.pump())?;
+        let ended = session::run(&run, &mut || {
+            self.pump();
+            self.beat_session();
+        });
+        self.session_beat = None;
+        let ended = ended?;
         let seconds = now() - start;
         let result = ended.result.clone().map(|r| clean(&r));
         let code = match (ended.code, ended.timed_out, ended.stopped) {
@@ -311,6 +319,17 @@ impl Loop<'_> {
 }
 
 impl Loop<'_> {
+    /// Send the session status again when its interval passed since the last send (#357).
+    pub fn beat_session(&mut self) {
+        if let Some(body) = self
+            .session_beat
+            .as_mut()
+            .and_then(|b| b.due(Instant::now()))
+        {
+            self.set_status(body);
+        }
+    }
+
     /// Count one fast failure (a session or a round that failed at once).
     /// True when it was the last one allowed: STOP is written.
     pub fn fast_failure(&mut self, detail: &str) -> bool {
