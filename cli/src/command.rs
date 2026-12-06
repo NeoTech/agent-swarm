@@ -7,6 +7,8 @@ use std::fmt;
 pub enum Command {
     /// `coor help`, `coor --help`, `coor -h` or no arguments.
     Help,
+    /// `coor help --agent`: the command reference for an agent (NeoTech/agent-swarm#365).
+    AgentHelp,
     /// `coor --version` or `coor version`.
     Version,
     /// A subcommand with its arguments. `main` runs each subcommand: monitor, send,
@@ -43,11 +45,12 @@ pub enum Subcommand {
     Agent,
     Notes,
     Churn,
+    Digest,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 26] = [
+    pub const ALL: [Subcommand; 27] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -74,6 +77,7 @@ impl Subcommand {
         Subcommand::Agent,
         Subcommand::Notes,
         Subcommand::Churn,
+        Subcommand::Digest,
     ];
 
     /// The word on the command line.
@@ -105,6 +109,7 @@ impl Subcommand {
             Subcommand::Agent => "agent",
             Subcommand::Notes => "notes",
             Subcommand::Churn => "churn",
+            Subcommand::Digest => "digest",
         }
     }
 
@@ -119,6 +124,7 @@ impl Subcommand {
             Subcommand::Agent => "NeoTech/agent-swarm#328",
             Subcommand::Notes => "NeoTech/agent-swarm#338",
             Subcommand::Churn => "NeoTech/agent-swarm#332",
+            Subcommand::Digest => "NeoTech/agent-swarm#351",
             Subcommand::Console | Subcommand::Inbox => "NeoTech/agent-swarm#101",
             Subcommand::Backup | Subcommand::Recovery => "NeoTech/agent-swarm#20",
             Subcommand::Monitor | Subcommand::Send => "NeoTech/agent-swarm#3",
@@ -151,6 +157,7 @@ impl Subcommand {
                 "show the channel rules and agent id pattern (read at session start)"
             }
             Subcommand::Churn => "list the Churning box or clear one item (admin or person)",
+            Subcommand::Digest => "list the open PRs that wait for the maintainer (read-only)",
             Subcommand::Inbox => "print unread messages and acknowledge delivery",
             Subcommand::Monitor => {
                 "print one line for each channel message; replay from the cursor"
@@ -209,7 +216,10 @@ where
         Some(word) => word,
     };
     match first.as_str() {
-        "help" | "--help" | "-h" => Ok(Command::Help),
+        "help" | "--help" | "-h" => match args.next().as_deref() {
+            Some("--agent") => Ok(Command::AgentHelp),
+            _ => Ok(Command::Help),
+        },
         "version" | "--version" | "-V" => Ok(Command::Version),
         word => match Subcommand::from_word(word) {
             Some(name) => Ok(Command::Sub {
@@ -221,13 +231,16 @@ where
     }
 }
 
+/// The command reference for agents (NeoTech/agent-swarm#365). Provenance: it restates the `--help` texts and exit codes of the commands.
+pub const AGENT_REFERENCE: &str = include_str!("../../docs/agent-reference.md");
+
 /// The help text.
 pub fn help_text() -> String {
     let mut text = String::from("coor - coordination broker client for coding agents\n\nUsage: coor <command> [args]\n\nCommands:\n");
     for sub in Subcommand::ALL {
         text.push_str(&format!("  {:<8} {}\n", sub.word(), sub.summary()));
     }
-    text.push_str("  help     show this text\n  version  show the version\n");
+    text.push_str("  help     show this text ('help --agent': the reference for an agent)\n  version  show the version\n");
     text.push_str("\nRun 'coor monitor --help', 'coor send --help', 'coor lease --help', 'coor install --help', 'coor token --help', 'coor next --help' or 'coor agent init --help' for the options.\n");
     text
 }
@@ -241,6 +254,30 @@ mod tests {
         assert_eq!(parse(Vec::<String>::new()), Ok(Command::Help));
         assert_eq!(parse(["--help"]), Ok(Command::Help));
         assert_eq!(parse(["-h"]), Ok(Command::Help));
+    }
+
+    #[test]
+    fn help_agent_gives_the_agent_reference() {
+        assert_eq!(parse(["help", "--agent"]), Ok(Command::AgentHelp));
+        assert_eq!(parse(["--help", "--agent"]), Ok(Command::AgentHelp));
+        assert_eq!(parse(["help", "other"]), Ok(Command::Help));
+    }
+
+    /// Each subcommand has a section in the reference: a new command without
+    /// one fails here.
+    #[test]
+    fn agent_reference_has_a_section_for_each_command() {
+        for sub in Subcommand::ALL {
+            let heading = format!("\n## coor {}\n", sub.word());
+            assert!(
+                AGENT_REFERENCE.contains(&heading),
+                "docs/agent-reference.md has no section '{}'",
+                heading.trim()
+            );
+        }
+        for word in ["help", "version"] {
+            assert!(AGENT_REFERENCE.contains(&format!("\n## coor {word}\n")));
+        }
     }
 
     #[test]

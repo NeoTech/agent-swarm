@@ -34,7 +34,7 @@ role `ci-reporter` reports the post-merge result of a base branch
 | 11. List the review and merge queue (`coor queue ... list`) | yes | yes | yes | yes | yes | no |
 | 12. Enqueue, take, check, release or cancel its own queue entry | no | no | yes | yes | yes | no |
 | 13. Set or clear a manual merge hold | no | no | only the holder of `coordinator:main`, with a reason | yes, with a reason | yes, with a reason | no |
-| 14. Change queue limits, the rule `require_clean_review` or the priority of an entry. Cancel the waiting or reserved queue entry of a different agent (#334) | no | no | no | no | yes, with a reason | no |
+| 14. Change queue limits, the rules `require_clean_review` and `refresh_order` or the priority of an entry. Cancel the waiting or reserved queue entry of a different agent (#334) | no | no | no | no | yes, with a reason | no |
 | 15. Send a message that rings the console bell (`coor send --notify`) | no | no | yes | yes | yes | no |
 | 16. Report the post-merge result of a base (`coor queue merge main-result`) | no | no | no | no | yes | no |
 | 17. Clear the red-main hold of a base (`coor queue merge main-clear`) | no | no | no | no | yes, with a reason | no |
@@ -68,6 +68,14 @@ role `ci-reporter` reports the post-merge result of a base branch
   active review lease, with its `lease_id`, gives a verdict. A different
   agent gets HTTP 409 with the code `not_holder`, and the broker records
   nothing.
+- Row 12 also includes the refresh order of NeoTech/agent-swarm#352
+  (`docs/protocol.md`, section 20.1), with the rule `refresh_order` on.
+  The `conflict` report is data, not an action on an own entry: each
+  `worker`, `coordinator` or `admin` can report a conflict for any merge
+  entry, so `next` skips that entry until a new head or
+  `--conflicting false` comes. A `refresh_ack` comes only from the agent of
+  the entry. A different agent gets HTTP 403 with the code `not_holder`,
+  and the fallback order to `all` still goes out.
 - Row 15: the `notify` field of `docs/protocol.md`, section 23. A
   `console` login cannot set it: its text messages ring the bell without
   it. Each role that can send (row 2) can set `human: true`. That flag alone does not ring the bell

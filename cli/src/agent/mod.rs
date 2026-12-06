@@ -19,6 +19,8 @@ pub mod service_unit;
 
 // The loop of #330 runs on Unix only: it needs process groups and SIGTERM.
 #[cfg(unix)]
+mod beat;
+#[cfg(unix)]
 pub mod holds;
 #[cfg(unix)]
 mod listen;

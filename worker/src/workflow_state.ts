@@ -29,6 +29,14 @@ export interface Entry {
   expires_at?: number;
   /** The verdict of a released review: only in the `queue_released` event and answer, never stored (#185). */
   verdict?: Verdict;
+  /** A merge entry that GitHub reports as conflicting, while the refresh rule is on (#352). Stored only when true. */
+  conflicting?: true;
+  /** The broker time of the directed refresh order of this head (#352). One order for each head. */
+  refresh_ordered_at?: number;
+  /** The broker time of the fallback order to `all`, when no ACK came in time (#352). */
+  refresh_fallback_at?: number;
+  /** True after an ACK of the order: no fallback (#352). */
+  refresh_acked?: true;
 }
 
 /** The queue state of one channel. */
@@ -48,6 +56,8 @@ export interface State {
     /** The entry limits of each kind (#334). Absent until an admin sets them: then queue_invariants.ts defaults apply. */
     review_queue_max?: number;
     merge_queue_max?: number;
+    /** The refresh order rule (#352). Stored only when on: an absent rule is off. */
+    refresh_order?: true;
   };
   manual: { hold: boolean; reason: string } | null;
   /** The review results of the review slots (#185). Absent in the state of an older broker and when empty. */

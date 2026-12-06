@@ -1,0 +1,236 @@
+//! `coor digest` (NeoTech/agent-swarm#351): a read-only list of the open PRs that wait for the maintainer's word; GitHub data from the GitHub CLI manual (`gh pr list --json`, `gh pr diff`, `gh api`), wait rules from crate::digest_rules.
+
+use std::time::Duration;
+
+use crate::args::{no_value, unknown, Word, Words};
+use crate::channel::Channel;
+use crate::digest_github::collect;
+use crate::digest_render::{self, POST_MARKER};
+use crate::digest_rules::{self, DigestRules, RulesSource, REPO_RULES_PATH};
+use crate::error::{one_line, CoorError};
+use crate::issue_source::{run_program, ENV_GH};
+
+pub const USAGE: &str = "\
+Usage: coor digest [--repo <owner/repo>] [--rules <file>] [--post <issue>]
+
+List each open PR that waits for the maintainer's word, REVIEWED PRs first,
+then by priority and age. For each PR: the reasons that it waits, the full
+head, the counted reviews at that head, the merge and CI state, his word for
+the head when it is not a merge decision, a REVIEWED mark, and the
+Maintainer: line, prefilled with the PR and the head. REVIEWED means: the
+counted reviews at the head, no open change request or finding, MERGEABLE,
+no block label, no failed or pending check. It does not read the author's
+quick gate, the label events or the review level rows, and it is not a
+merge check. The command changes no label and approves nothing.
+
+  --repo <owner/repo>  the GitHub repository (default: NeoTech/Camcraft)
+  --rules <file>       the wait rules (default: .coor/digest.toml of the
+                       repository, else the built-in Camcraft profile)
+  --post <issue>       also write the digest as one comment on this issue;
+                       a repeat run edits the same comment
+
+The data comes from the GitHub CLI (`gh`, or the program in COOR_GH) with its
+own login.
+";
+
+/// The longest comment that GitHub takes.
+const MAX_COMMENT_CHARS: usize = 65_536;
+/// The default repository: the first customer.
+pub const DEFAULT_REPO: &str = "NeoTech/Camcraft";
+
+/// The parsed options.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DigestArgs {
+    pub repo: String,
+    pub rules: Option<String>,
+    pub post: Option<u64>,
+    pub help: bool,
+}
+
+/// Parse the words after `coor digest`.
+pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
+    let mut parsed = DigestArgs {
+        repo: DEFAULT_REPO.into(),
+        rules: None,
+        post: None,
+        help: false,
+    };
+    let mut seen: Vec<String> = Vec::new();
+    let mut words = Words::new(args);
+    while let Some(word) = words.next() {
+        let (name, inline) = match word {
+            Word::Plain(_) => return Err(CoorError::Usage("digest takes no word".into())),
+            Word::Option(name, inline) => (name, inline),
+        };
+        if seen.contains(&name) {
+            return Err(CoorError::Usage(format!("repeated option --{name}")));
+        }
+        seen.push(name.clone());
+        match name.as_str() {
+            "help" => {
+                no_value(&name, &inline)?;
+                parsed.help = true;
+            }
+            "repo" => {
+                parsed.repo = Channel::option(&name, &words.value(&name, inline)?)?
+                    .as_str()
+                    .to_string();
+            }
+            "rules" => parsed.rules = Some(words.value(&name, inline)?),
+            "post" => {
+                let value = words.value(&name, inline)?;
+                let issue = value.trim_start_matches('#').parse::<u64>().ok();
+                parsed.post = Some(
+                    issue
+                        .filter(|n| *n > 0)
+                        .ok_or_else(|| CoorError::Usage("--post needs an issue number".into()))?,
+                );
+            }
+            _ => return Err(unknown("digest", &name)),
+        }
+    }
+    Ok(parsed)
+}
+
+/// One call of the GitHub CLI: the arguments in, stdout out.
+pub type Gh<'a> = &'a (dyn Fn(&[String]) -> Result<String, CoorError> + Sync);
+
+pub(crate) fn words(items: &[&str]) -> Vec<String> {
+    items.iter().map(|w| w.to_string()).collect()
+}
+
+pub(crate) fn bad(what: &str) -> CoorError {
+    CoorError::Protocol(format!("the answer of GitHub has {what}"))
+}
+
+/// The rules: a file, the file of the repository, or the built-in profile.
+pub fn load_rules(
+    parsed: &DigestArgs,
+    gh: Gh<'_>,
+) -> Result<(DigestRules, RulesSource), CoorError> {
+    if let Some(path) = &parsed.rules {
+        let text = std::fs::read_to_string(path)
+            .map_err(|err| CoorError::Io(format!("cannot read the rules {path}: {err}")))?;
+        return Ok((
+            digest_rules::parse(&text, path)?,
+            RulesSource::File(path.clone()),
+        ));
+    }
+    let path = format!("repos/{}/contents/{REPO_RULES_PATH}", parsed.repo);
+    match gh(&words(&[
+        "api",
+        "-H",
+        "Accept: application/vnd.github.raw+json",
+        &path,
+    ])) {
+        Ok(text) => Ok((
+            digest_rules::parse(&text, REPO_RULES_PATH)?,
+            RulesSource::Repo,
+        )),
+        Err(err) if err.to_string().contains("HTTP 404") => {
+            Ok((digest_rules::camcraft()?, RulesSource::BuiltIn))
+        }
+        Err(err) => Err(err),
+    }
+}
+
+fn is_login(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 50
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-[]".contains(&b))
+}
+
+/// Write the digest as one comment on the issue: edit the comment of this
+/// account that starts with the marker, or add one. The answer is its link.
+pub fn post(repo: &str, issue: u64, digest: &str, gh: Gh<'_>) -> Result<String, CoorError> {
+    let login = gh(&words(&["api", "user", "--jq", ".login"]))?
+        .trim()
+        .to_string();
+    if !is_login(&login) {
+        return Err(bad("no valid login for this account"));
+    }
+    let path = format!("repos/{repo}/issues/{issue}/comments");
+    let jq = format!(
+        ".[] | select(.user.login == \"{login}\") | select(.body | startswith(\"{POST_MARKER}\")) | .id"
+    );
+    let found = gh(&words(&["api", "--paginate", &path, "--jq", &jq]))?;
+    let comment = digest_render::post_body(digest);
+    if comment.chars().count() > MAX_COMMENT_CHARS {
+        return Err(CoorError::Usage(format!(
+            "the digest is longer than a GitHub comment ({MAX_COMMENT_CHARS} characters); print it without --post"
+        )));
+    }
+    let body = format!("body={comment}");
+    let link = match found
+        .lines()
+        .next()
+        .and_then(|id| id.trim().parse::<u64>().ok())
+    {
+        Some(id) => {
+            let edit = format!("repos/{repo}/issues/comments/{id}");
+            gh(&words(&[
+                "api",
+                "-X",
+                "PATCH",
+                &edit,
+                "-f",
+                &body,
+                "--jq",
+                ".html_url",
+            ]))?
+        }
+        None => gh(&words(&[
+            "api",
+            "-X",
+            "POST",
+            &path,
+            "-f",
+            &body,
+            "--jq",
+            ".html_url",
+        ]))?,
+    };
+    Ok(one_line(link.trim()))
+}
+
+/// Run `coor digest` with this GitHub CLI call and this time.
+pub fn run_with(args: &[String], gh: Gh<'_>, now: i64) -> Result<String, CoorError> {
+    let parsed = parse(args)?;
+    if parsed.help {
+        return Ok(USAGE.to_string());
+    }
+    let (rules, source) = load_rules(&parsed, gh)?;
+    let (entries, with_word, mut notes) = collect(&parsed.repo, &rules, gh)?;
+    if source != RulesSource::BuiltIn && parsed.repo.eq_ignore_ascii_case(DEFAULT_REPO) {
+        let dropped = digest_rules::dropped_holds(&rules, &digest_rules::camcraft()?);
+        notes.splice(0..0, dropped);
+    }
+    let mut text = digest_render::render(
+        &parsed.repo,
+        &source.label(),
+        now,
+        &entries,
+        with_word,
+        &notes,
+    );
+    if let Some(issue) = parsed.post {
+        let link = post(&parsed.repo, issue, &text, gh)?;
+        text.push_str(&format!("\nposted: {link}\n"));
+    }
+    Ok(text)
+}
+
+/// Run `coor digest`.
+pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<String, CoorError> {
+    let program = env(ENV_GH)
+        .filter(|p| !p.trim().is_empty())
+        .unwrap_or_else(|| "gh".into());
+    let gh = move |args: &[String]| run_program(&program, args, Duration::from_secs(120));
+    run_with(args, &gh, crate::next::system_now())
+}
+
+#[cfg(test)]
+#[path = "digest_tests.rs"]
+mod tests;

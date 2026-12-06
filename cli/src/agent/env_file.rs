@@ -28,6 +28,8 @@ pub const MODEL: &str = "MODEL";
 pub const PREFLIGHT: &str = "PREFLIGHT";
 /// `1` permits a Claude or GPT model in agy.
 pub const AGY_ALLOW_CLAUDE_GPT: &str = "AGY_ALLOW_CLAUDE_GPT";
+/// Seconds between two sends of the `session` status while a session runs (#357).
+pub const SESSION_BEAT_S: &str = "SESSION_BEAT_S";
 
 /// The keys in the order of the file.
 pub const KEYS: [&str; 13] = [

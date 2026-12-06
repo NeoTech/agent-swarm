@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+- New: `coor help --agent` prints the command reference for an agent: one
+  document with the role, syntax, options and exit codes of each command
+  (#365). It needs no settings and no network. The text is
+  `docs/agent-reference.md`; a test fails when a command has no section.
+- Fix: an agent in a long session no longer shows as idle with the old
+  preflight WAIT note (#357). The agent loop sends the `session` status
+  again every 15 minutes while a session runs, so the status does not go
+  stale after 4 hours and a lost send is tried again. The console (TUI and
+  web) shows no age mark on the lease of a holder whose `session` status is
+  fresh. The optional agent.env key `SESSION_BEAT_S` sets the interval (at
+  most 3600 s). A round that fails sets the status `sleeping`, so no
+  `session` status stays after it.
+- New optional channel rule `refresh_order` (off by default; an admin sets it
+  with `coor queue merge rules --refresh-order true --reason <text>`). When a
+  merge entry that is first of its base has a conflict report
+  (`coor queue merge conflict --pr <N> --head <SHA> --base <branch>
+  --conflicting true`, from the agent that reads GitHub), the broker sends one
+  directed `ORDER refresh #<N> <head>` to the agent of the entry, and, with no
+  `coor queue merge refresh-ack` in 10 minutes, once to `all` as a free task.
+  `next` skips the conflicting entry meanwhile. A new `enqueue` head of that PR
+  replaces the entry in place, so it keeps the front. With the rule off,
+  nothing changes (#352).
+
+## 0.1.9
+
+Read the [upgrade notes](#upgrade-notes-019) before you upgrade.
+
+- New command `coor digest [--repo <owner/repo>] [--rules <file>] [--post
+  <issue>]`: a read-only list of each open PR that waits for the
+  maintainer's word (default NeoTech/Camcraft). Each PR shows the wait
+  reasons, the full head, the counted reviews at that head, the merge and CI
+  state (`CI unknown` when the head has no check), his word for the head when
+  it is not a merge decision, a `REVIEWED` mark (counted reviews at the head,
+  no open change request or finding, `MERGEABLE`, no block label, no failed
+  or pending check; the quick gate, the label events and the review level are
+  not read), and the `Maintainer:` line, prefilled with the PR and the head.
+  Only a line with a merge decision for the head hides a PR. `REVIEWED`
+  PRs come first, then priority, then age. The rules come from
+  `.coor/digest.toml` of the repository, else a built-in Camcraft profile.
+  `--post` writes the digest as one comment that a repeat run edits. See
+  [docs/digest.md](docs/digest.md) (#351, #354).
 - The GitHub permission check no longer revokes a console session. A failed or
   unavailable check suspends it: the broker serves none of its requests
   (403 `session_suspended`, `session suspended: <reason>. <what to do>`),
@@ -9,7 +50,21 @@
   check resumes the session with no new sign-in. The audit history has
   `console_suspend` and `console_resume` entries. Only a revoke command, a
   refresh or the leak check revokes a console session. A suspended session
-  can revoke itself and use no other route (#303).
+  can revoke itself and use no other route (#303, #308).
+
+### Upgrade notes (0.1.9)
+
+- **Order.** Deploy the broker first. Then upgrade each client with
+  `coor self-update`. See [release order](docs/release.md#release-order).
+  `coor digest` is a client command and needs no broker change. The
+  suspend behaviour is in the Worker. No protocol change is breaking: the
+  change adds the `session_suspended` answer and the `suspended` field.
+- **Behaviour change: console sessions.** A failed or unavailable GitHub
+  permission check revoked the session before. It now suspends the session
+  and answers `403 session_suspended`. A suspended session counts in the
+  `token_limit` of the agent and the channel until it resumes or you revoke
+  it, so a stale session can fill the limit. A client must handle
+  `403 session_suspended` (#303, #308).
 
 ## 0.1.8
 
