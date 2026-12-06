@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.9
+
+Read the [upgrade notes](#upgrade-notes-019) before you upgrade.
+
 - New command `coor digest [--repo <owner/repo>] [--rules <file>] [--post
   <issue>]`: a read-only list of each open PR that waits for the
   maintainer's word (default NeoTech/Camcraft). Each PR shows the wait
@@ -15,7 +19,7 @@
   PRs come first, then priority, then age. The rules come from
   `.coor/digest.toml` of the repository, else a built-in Camcraft profile.
   `--post` writes the digest as one comment that a repeat run edits. See
-  [docs/digest.md](docs/digest.md) (#351).
+  [docs/digest.md](docs/digest.md) (#351, #354).
 - The GitHub permission check no longer revokes a console session. A failed or
   unavailable check suspends it: the broker serves none of its requests
   (403 `session_suspended`, `session suspended: <reason>. <what to do>`),
@@ -23,7 +27,21 @@
   check resumes the session with no new sign-in. The audit history has
   `console_suspend` and `console_resume` entries. Only a revoke command, a
   refresh or the leak check revokes a console session. A suspended session
-  can revoke itself and use no other route (#303).
+  can revoke itself and use no other route (#303, #308).
+
+### Upgrade notes (0.1.9)
+
+- **Order.** Deploy the broker first. Then upgrade each client with
+  `coor self-update`. See [release order](docs/release.md#release-order).
+  `coor digest` is a client command and needs no broker change. The
+  suspend behaviour is in the Worker. No protocol change is breaking: the
+  change adds the `session_suspended` answer and the `suspended` field.
+- **Behaviour change: console sessions.** A failed or unavailable GitHub
+  permission check revoked the session before. It now suspends the session
+  and answers `403 session_suspended`. A suspended session counts in the
+  `token_limit` of the agent and the channel until it resumes or you revoke
+  it, so a stale session can fill the limit. A client must handle
+  `403 session_suspended` (#303, #308).
 
 ## 0.1.8
 
