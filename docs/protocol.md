@@ -1448,11 +1448,13 @@ Each command has `kind` (`review` or `merge`) and `op`:
 | `check`, `release` | `pr`, `head`, `base`, `lease_id`; review `release` only: optional `verdict` | worker |
 | `cancel` | `pr`, `head`, `base` (waiting or reserved entry only); admin only: `agent` and `reason` together cancel the entry of that agent | worker; admin with `agent` |
 | `list` | none | reader |
-| `rules` | optional `review_limit`, `host_limit`, `agent_limit`, `require_clean_review`, `churn_cycles` (2 to 32), `churn_window_min` (10 to 1440), `churn_short_min` (1 to 240), `review_queue_max` and `merge_queue_max` (1 to 100); `reason` | admin |
+| `rules` | optional `review_limit`, `host_limit`, `agent_limit`, `require_clean_review`, `refresh_order`, `churn_cycles` (2 to 32), `churn_window_min` (10 to 1440), `churn_short_min` (1 to 240), `review_queue_max` and `merge_queue_max` (1 to 100); `reason` | admin |
 | `hold` | `hold` (boolean), `reason` | holder of `coordinator:main`, coordinator or admin |
 | `priority` | `pr`, `head`, `base`, `priority`, `reason` | admin |
 | `main_result` | `base`, `head`, `run`, `result` (kind `merge`) | `ci-reporter` or admin |
 | `main_clear` | `base`, `reason`, optional `reset` (kind `merge`) | admin |
+| `conflict` | `pr`, `head`, `base`, `conflicting` (boolean) (kind `merge`; needs the rule `refresh_order`) | worker |
+| `refresh_ack` | `pr`, `head`, `base` (kind `merge`; needs the rule `refresh_order`) | worker |
 
 The head is a full lowercase 40 digit SHA. A host is an opaque ID of 1 to
 64 ASCII letters, digits, `_` or `-`. Use the same ID for each agent on one
@@ -1764,6 +1766,39 @@ refuses lease changes with `outage_active`. The marker uses broker times
 and permits at most four hours of grace. The review hard limit stays.
 See the [recovery decision](decisions/20-recovery.md) and
 [runbook](runbook.md) for the proposed rules and recovery checks.
+
+### 20.1 Refresh order of a conflicting PR (#352)
+
+The rule `refresh_order` is off by default. An admin turns it on with
+`coor queue merge rules --refresh-order true --reason <text>`. The `rules`
+answer and `list` show `refresh_order: true` only while it is on. With the
+rule off, `conflict` and `refresh_ack` give HTTP 409 `rule_off`, and the
+queue works as before.
+
+The broker does not read GitHub. An agent that reads the PR state (the
+merger, the coordinator) reports it with `coor queue merge conflict --pr <N>
+--head <SHA> --base <branch> --conflicting true`. The report is data, bound
+to one head: a report for an old head finds no entry (404). Then:
+
+- A waiting merge entry that is first of its base and has a conflict report
+  gets one directed `refresh_order` event to the agent of the entry. The
+  event body has `order`: `ORDER refresh #<N> <head>`. The broker sends it in
+  the same transaction as the report (or later, when the entry becomes the
+  first). It sends one order for each head, however often the report is
+  repeated.
+- If no `coor queue merge refresh-ack` of the entry comes in 10 minutes
+  (broker clock), the broker sends the same order once more, to `all`, as a
+  free task. The channel alarm wakes the broker at that time.
+- `next` skips an entry with a conflict report and serves the next ready
+  entry. If only such entries are ready, `next` gives 409 `queue_wait` (exit
+  5).
+- A merge `enqueue` of a new head of the same PR replaces the ordered entry
+  in place: it keeps its id and its place at the front, loses the conflict
+  report and the order state, and sends `queue_refreshed`. The usual rules
+  for a new head follow: the delta class (SAME / MECHANICAL / DELTA) and,
+  with `require_clean_review`, a clean review of the new head.
+- `conflicting: false` clears the skip. It does not allow a second order for
+  the same head.
 
 ## 21. Console and inbox
 

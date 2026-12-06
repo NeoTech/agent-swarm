@@ -4,7 +4,7 @@ use crate::error::CoorError;
 use crate::{credentials, http, settings};
 use serde_json::{json, Map, Value};
 
-const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n       coor queue merge main-result --base <branch> --head <SHA> --run <N> --result <green|red> [settings]\n       coor queue merge main-clear --base <branch> --reason <text> [--reset] [settings]\n       coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --branch <name>         head branch of the PR (enqueue only, optional): links\n                          the entry to the issue lease of that branch\n  --after <PR[,PR]>       merge enqueue only, optional, repeatable: serve this\n                          entry only after each named PR left the merge queue;\n                          a PR that is not in the queue does not block\n  --lease-id <ID>         generation from next (check and release)\n  --verdict <clean|changes>  review release only, optional: the result of the\n                          review of this head; a merge entry shows it\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n  --require-clean-review <true|false> --reason <text>  rules (admin): refuse a\n                          merge without a clean review of its head\n  --review-queue-max <1-100> --merge-queue-max <1-100>
+const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n       coor queue merge main-result --base <branch> --head <SHA> --run <N> --result <green|red> [settings]\n       coor queue merge main-clear --base <branch> --reason <text> [--reset] [settings]\n       coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --branch <name>         head branch of the PR (enqueue only, optional): links\n                          the entry to the issue lease of that branch\n  --after <PR[,PR]>       merge enqueue only, optional, repeatable: serve this\n                          entry only after each named PR left the merge queue;\n                          a PR that is not in the queue does not block\n  --lease-id <ID>         generation from next (check and release)\n  --verdict <clean|changes>  review release only, optional: the result of the\n                          review of this head; a merge entry shows it\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n  --require-clean-review <true|false> --reason <text>  rules (admin): refuse a\n                          merge without a clean review of its head\n  --refresh-order <true|false> --reason <text>  rules (admin): when a PR that\n                          GitHub reports as conflicting is at the front of the\n                          merge queue, order its refresh once\n  --conflicting <true|false>  conflict (merge): report the conflict state of a\n                          queued PR head; refresh-ack: stop the 10 minute\n                          fallback of an order\n  --review-queue-max <1-100> --merge-queue-max <1-100>
                           rules (admin): the most entries of each queue kind
                           (defaults 30 and 10); a full review queue never
                           refuses a merge
@@ -85,6 +85,8 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
                 | "agent-limit"
                 | "verdict"
                 | "require-clean-review"
+                | "refresh-order"
+                | "conflicting"
                 | "churn-cycles"
                 | "churn-window-min"
                 | "churn-short-min"
@@ -118,7 +120,9 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
                                 return Err(CoorError::Usage("--result needs green or red".into()))
                             }
                         },
-                        "hold" | "require-clean-review" => boolean(&name, &value)?,
+                        "hold" | "require-clean-review" | "refresh-order" | "conflicting" => {
+                            boolean(&name, &value)?
+                        }
                         "verdict" if !["clean", "changes"].contains(&value.as_str()) => {
                             return Err(CoorError::Usage("--verdict needs clean or changes".into()))
                         }
@@ -148,6 +152,7 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
     let op = match plain[1].as_str() {
         "main-result" => "main_result",
         "main-clear" => "main_clear",
+        "refresh-ack" => "refresh_ack",
         op => op,
     };
     let allowed: &[&str] = match op {
@@ -162,6 +167,7 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
             "host_limit",
             "agent_limit",
             "require_clean_review",
+            "refresh_order",
             "churn_cycles",
             "churn_window_min",
             "churn_short_min",
@@ -173,6 +179,9 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
         "priority" => &["pr", "head", "base", "priority", "reason"],
         "main_result" => &["base", "head", "run", "result"],
         "main_clear" => &["base", "reason", "reset"],
+        // The refresh order of a conflicting PR (#352).
+        "conflict" => &["pr", "head", "base", "conflicting"],
+        "refresh_ack" => &["pr", "head", "base"],
         _ => return Err(CoorError::Usage("unknown queue operation".into())),
     };
     if body.keys().any(|k| !allowed.contains(&k.as_str())) {
@@ -180,7 +189,17 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
             "option does not fit queue operation".into(),
         ));
     }
-    if ["enqueue", "check", "release", "cancel", "priority"].contains(&op) {
+    if [
+        "enqueue",
+        "check",
+        "release",
+        "cancel",
+        "priority",
+        "conflict",
+        "refresh_ack",
+    ]
+    .contains(&op)
+    {
         for key in ["pr", "head", "base"] {
             if !body.contains_key(key) {
                 return Err(CoorError::Usage(format!("queue {op} needs --{key}")));
@@ -190,6 +209,7 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
     let needs: &[&str] = match op {
         "main_result" => &["base", "head", "run", "result"],
         "main_clear" => &["base", "reason"],
+        "conflict" => &["conflicting"],
         _ => &[],
     };
     if let Some(key) = needs.iter().find(|key| !body.contains_key(**key)) {
@@ -199,6 +219,12 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
         )));
     }
     if !needs.is_empty() && plain[0] != "merge" {
+        return Err(CoorError::Usage(format!(
+            "use coor queue merge {}",
+            plain[1]
+        )));
+    }
+    if ["conflict", "refresh_ack"].contains(&op) && plain[0] != "merge" {
         return Err(CoorError::Usage(format!(
             "use coor queue merge {}",
             plain[1]
@@ -270,7 +296,18 @@ fn check_answer(answer: &Value, request: &Value) -> Result<(), CoorError> {
         return Err(bad());
     }
     let op = request["op"].as_str().unwrap_or("");
-    if !["enqueue", "next", "check", "release", "cancel", "priority"].contains(&op) {
+    if ![
+        "enqueue",
+        "next",
+        "check",
+        "release",
+        "cancel",
+        "priority",
+        "conflict",
+        "refresh_ack",
+    ]
+    .contains(&op)
+    {
         return Ok(());
     }
     for key in ["kind", "pr", "head", "base", "lease_id"] {
@@ -344,3 +381,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
 #[cfg(test)]
 #[path = "queue_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "queue_refresh_tests.rs"]
+mod refresh_tests;

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- New optional channel rule `refresh_order` (off by default; an admin sets it
+  with `coor queue merge rules --refresh-order true --reason <text>`). When a
+  merge entry that is first of its base has a conflict report
+  (`coor queue merge conflict --pr <N> --head <SHA> --base <branch>
+  --conflicting true`, from the agent that reads GitHub), the broker sends one
+  directed `ORDER refresh #<N> <head>` to the agent of the entry, and, with no
+  `coor queue merge refresh-ack` in 10 minutes, once to `all` as a free task.
+  `next` skips the conflicting entry meanwhile. A new `enqueue` head of that PR
+  replaces the entry in place, so it keeps the front. With the rule off,
+  nothing changes (#352).
+
 - The GitHub permission check no longer revokes a console session. A failed or
   unavailable check suspends it: the broker serves none of its requests
   (403 `session_suspended`, `session suspended: <reason>. <what to do>`),
