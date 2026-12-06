@@ -3,7 +3,7 @@
 ## Unreleased
 
 - The SIGTERM, SIGKILL and SIGHUP tests of `coor agent run`
-  (`cli/tests/agent_run_stop.rs`) do not fail sometimes on a slow runner.
+  (`cli/tests/agent_run_stop.rs`) do not fail at random on a slow runner.
   They waited only for the `grandchild` pid file and then read the `child`
   pid file, which the fake tool writes later. They now wait, for at most
   10 s, until the two files hold a complete pid of a live process. The fake
