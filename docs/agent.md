@@ -211,6 +211,11 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
 Optional keys of `agent.env` for the loop: `DAILY_MAX`, `MODEL`,
 `PREFLIGHT=off` (no preflight, for a test host) and `AGY_ALLOW_CLAUDE_GPT=1`.
 
+An agent with a model on its own hardware (an OpenAI-compatible endpoint)
+adds a `[model]` table to the `config.toml` of its COOR_HOME. Each preflight
+of the loop then checks the endpoint, and a down endpoint is a WAIT. See
+[local model agents](local-models.md).
+
 ## coor agent service
 
 ```bash

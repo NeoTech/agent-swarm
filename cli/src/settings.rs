@@ -56,6 +56,9 @@ pub(crate) struct ConfigFile {
     /// Read by `coor preflight` (#265, #286). Listed here so that the file stays valid.
     #[allow(dead_code)]
     preflight: Option<toml::Table>,
+    /// Read by `coor preflight`, `coor doctor` and `coor model` (#355).
+    #[allow(dead_code)]
+    model: Option<toml::Table>,
     /// Read by `coor update-order` (#274).
     #[allow(dead_code)]
     remote_update: Option<bool>,

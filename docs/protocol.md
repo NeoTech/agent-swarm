@@ -39,6 +39,8 @@ version 1.
 | `GET /v1/channels/<owner>/<repo>/tokens` | list the tokens (admin) | 13 |
 | `POST /v1/channels/<owner>/<repo>/tokens/revoke` | revoke tokens (admin) | 13 |
 | `POST /v1/channels/<owner>/<repo>/next` | the dispatcher: take the lease of the next free issue | 14 |
+| `GET /v1/channels/<owner>/<repo>/model` | the model of each agent and the per-model, per-role tally | 28 |
+| `POST /v1/channels/<owner>/<repo>/model` | add one tally event for the model of the caller | 28 |
 
 - Channel requests must have the header `Authorization: Bearer <token>`.
   Keep the token out of URLs, query strings and messages (Research 5/7).
@@ -772,6 +774,7 @@ lists the optional features of the broker in `features`:
 | `inbox` | the console inbox | 21 |
 | `login` | the GitHub device login | 17 |
 | `metrics` | `GET /metrics` | 19 |
+| `models` | `GET .../model`, `POST .../model` and the `model` field of a preflight report | 28 |
 | `next` | `POST .../next` | 14 |
 | `preflight` | `POST .../preflight` | 25 |
 | `presence` | `GET .../presence` | 16 |
@@ -1974,9 +1977,12 @@ The checks run in this order. The first WAIT wins. Else one
    swap (`max_swap_percent`, default 90). A value that the host does not
    give (for example on Windows) is not checked. Each name in `binaries`
    must run with `--version`. `gh_login = true` adds `gh auth status`.
-2. The usage of the AI tool (#286), after the built-in checks pass. See
+2. The model endpoint (#355), when `config.toml` has a `[model]` table
+   with `class = "local"`. A failed check gives
+   `WAIT endpoint down: <host:port> <reason> retry=60`. See section 28.
+3. The usage of the AI tool (#286), after the built-in checks pass. See
    "Tool usage" below.
-3. The broker. `coor preflight` sends the result with
+4. The broker. `coor preflight` sends the result with
    `POST /v1/channels/<owner>/<repo>/preflight`. `--no-report` skips this
    step and its checks.
 
@@ -2042,6 +2048,7 @@ The old keys `preflight_hook` and `hook_timeout` are removed. A
 
 The report body is `{"result": "ready", "level": "full" | "review-only"}`
 or `{"result": "wait", "reason": "<text>", "retry": <seconds> | null}`.
+Both forms can also have `model` (section 28).
 The reason has 1 to 200 characters (Unicode code points, not UTF-16
 units), no control character and no text of the token form. The retry is
 a whole number from 1 to 86400. Each other field, a mixed body, a query or a method other than `POST` gets `400` or
@@ -2220,3 +2227,94 @@ token (`coor token issue`) is not checked.
 - The CLI checks the answer at the edge: a text with a refused character
   (see **Set**) or a bad pattern is a protocol error, so a terminal escape
   cannot reach the screen.
+
+## 28. Local model agents
+
+NeoTech/agent-swarm#355. Some agents run a model on the owner's own
+hardware behind an OpenAI-compatible endpoint (for example vLLM). Such an
+agent can hold **every role and every queue** that a hosted agent can hold.
+No lease, queue, review slot, merge lease or dispatcher step reads the model
+class. The model gives no role and takes none away. A local agent follows
+the same rules as every agent.
+
+**Registration.** An agent declares its model in the `[model]` table of its
+`config.toml`:
+
+```toml
+[model]
+class = "local"            # or "hosted"
+id = "qwen3-35b-a3b"       # the id that GET /v1/models lists
+endpoint = "10.0.0.5:8000" # local only: host:port, never credentials
+timeout = 5                # seconds for one check, 1 to 60 (default 5)
+```
+
+`coor preflight` sends the model with each report, as the `model` field:
+
+| Field | Value |
+| --- | --- |
+| `class` | `hosted` or `local` |
+| `id` | 1 to 128 characters: letters, digits and `. _ : / + -` |
+| `endpoint` | local only: `host:port` (host name, IPv4 or `[IPv6]`, port 1 to 65535) |
+| `endpoint_state` | local only: `up` or `down` |
+| `endpoint_reason` | only when down: one reason of the table below |
+
+The broker stores the model with the preflight result of the agent. An
+endpoint with a `@`, a scheme, a path or a token is refused with `400`: a
+URL such as `http://user:secret@host:8000` never reaches the broker store.
+The CLI refuses it in `config.toml` before any request, and its error does
+not repeat the text.
+
+**Endpoint check.** The broker runs on Cloudflare and cannot reach a host
+on a private network. The CLI on the agent host checks the endpoint at each
+preflight. The agent loop (`coor agent run`) runs a preflight before each
+round, so this is the heartbeat of the endpoint. The check and its reasons:
+
+| Step | Failure | Reason |
+| --- | --- | --- |
+| Resolve the host | no address | `host not found` |
+| Open the TCP port within the time limit | refused or unreachable | `port closed` |
+| `GET /v1/models` within the time limit | no complete answer in time | `timeout` |
+| The answer is `200` with JSON `{"data": [{"id": ...}]}` | another status, not JSON, no `data` list | `not an OpenAI endpoint` |
+| The list has the declared `id` | not listed | `model not served` |
+
+A failed check is capacity NONE: the preflight result is
+`WAIT endpoint down: <host:port> <reason> retry=60`, and the agent takes no
+new work. The broker also gives this WAIT when a report says
+`endpoint_state: "down"`, also for a `READY` report. An operator pause wins
+over it. A down endpoint releases no lease: the holds of the agent stay
+visible until the agent releases them or they expire. The next preflight
+with a good check gives the declared level back.
+
+**Display.** `GET .../presence` has `model` (the stored model) for each
+stream of an agent with a model. `coor who` prints it on the next line:
+`model: local <id> · endpoint down: <host:port> <reason>`, indented by two spaces.
+`coor doctor` prints `model=<class> <id>` and, for a local model,
+`endpoint=up <host:port>` or `endpoint=down <host:port> <reason>`.
+`coor model check` runs only the check (exit 0 up, 20 down) and sends
+nothing.
+
+**Tally.** The broker counts, for each model id, class and role:
+
+| Event | Source |
+| --- | --- |
+| `task` | each new lease (`201` of a take or of `next`); the role is the lease kind (`work`, `review`, `coordinator`, ...) |
+| `pr`, `finding`, `rework`, `contradicted` | the agent: `POST .../model` |
+
+`POST .../model` takes `{"event": "<event>", "role": "<role>", "count":
+<1 to 100>}`. The role is 1 to 32 characters: a lowercase letter, then
+lowercase letters, digits or `-`. The model is the stored model of the
+caller, never a field: an agent without a model record gets `409 no_model`.
+A channel holds at most 1024 tally rows; a new row after that gets `413`.
+Each agent role (`reader` and up) can record. `GET .../model` (each reader
+and a console session) answers `{"agents": [...], "tally": [...]}`: the
+stored model of each agent with `agent_id` and `at`, and one row for each
+model id, class and role with the counts `task`, `pr`, `finding`, `rework`
+and `contradicted`. coor does not route by these numbers. The owner reads
+them (`coor model summary`).
+
+**Compatibility.** The feature name is `models` (section 12). A broker
+without it refuses the `model` field of a preflight report with `400`. The
+CLI then prints `preflight: the broker does not take the model record;
+update the broker` and sends the result again without the model.
+`coor model summary` and `coor model record` exit with code 3 on such a
+broker.

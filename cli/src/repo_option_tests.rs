@@ -227,6 +227,13 @@ fn cases() -> Vec<Case> {
             }),
         ),
         (
+            "model.rs",
+            Box::new(|e, v| {
+                crate::model::run(&words(&["summary", "--channel", v]), e, &mut Vec::new())
+                    .map(|_| ())
+            }),
+        ),
+        (
             "churn.rs",
             Box::new(|e, v| ok(crate::churn::run(&words(&["list", "--channel", v]), e))),
         ),

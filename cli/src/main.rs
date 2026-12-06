@@ -327,6 +327,10 @@ fn main() -> ExitCode {
             Subcommand::Preflight => {
                 finish(name, coor::preflight::run(&args, &env).map(ExitCode::from))
             }
+            Subcommand::Model => finish(
+                name,
+                coor::model::run(&args, &env, &mut std::io::stdout().lock()).map(ExitCode::from),
+            ),
             Subcommand::UpdateOrder => finish(
                 name,
                 coor::update_order::run(&args, &env, &install_release).map(ExitCode::from),

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Local model agents (#355). An agent declares its model in a `[model]`
+  table of `config.toml`: `class` (`hosted` or `local`), `id`, and for a
+  local model its `endpoint` (`host:port`, never credentials) and
+  `timeout`. `coor preflight` checks the endpoint of a local model (the TCP
+  port, then `GET /v1/models` must list the id) and sends the model with
+  its report. A failed check is
+  `WAIT endpoint down: <host:port> <reason> retry=60` (reasons: `port
+  closed`, `not an OpenAI endpoint`, `model not served`, `timeout`, `host
+  not found`); the leases of the agent stay. The next good check gives the
+  level back. A local agent holds every role and every queue as a hosted
+  agent does. `coor who` and `coor doctor` show the endpoint state. New
+  command `coor model check|summary|record <event>` and new routes
+  `GET .../model` and `POST .../model`: the per-model and per-role counts
+  of tasks, PRs, findings, rework rounds and contradicted reviews. New
+  broker feature `models`. See [docs/local-models.md](docs/local-models.md).
+  Deploy the broker first: an older broker refuses the model field, and
+  the CLI then sends the report again without it.
+
 ## 0.1.9
 
 Read the [upgrade notes](#upgrade-notes-019) before you upgrade.

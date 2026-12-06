@@ -45,6 +45,10 @@ mod login_options;
 pub mod merge_audit;
 mod merge_audit_run;
 pub mod message;
+pub mod model;
+pub mod model_check;
+#[cfg(test)]
+mod model_check_tests;
 pub mod monitor;
 pub mod next;
 pub mod next_args;
@@ -55,6 +59,7 @@ pub mod pick_issue;
 pub mod pick_rules;
 pub mod preflight;
 pub mod preflight_checks;
+mod preflight_report;
 #[cfg(test)]
 mod preflight_tests;
 pub mod preflight_tool;

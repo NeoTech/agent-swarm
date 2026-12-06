@@ -112,9 +112,22 @@ pub fn run(
     {
         crate::notes::doctor_check(&client, agent, diag)?;
     }
-    Ok(format!(
+    let mut text = format!(
         "settings=ok\ncredentials=ok\nbroker=ok\nprotocol={PROTOCOL_VERSION}\nrole={role}\n"
-    ))
+    );
+    // Issue #355: the model of the [model] table; a local model also gets its endpoint check.
+    if let Some(model) = crate::model_check::load(&settings.home)? {
+        let health = crate::model_check::health(&model);
+        let class = if model.local { "local" } else { "hosted" };
+        text.push_str(&format!("model={class} {}\n", model.id));
+        if let Some(endpoint) = &model.endpoint {
+            text.push_str(&match health {
+                Ok(()) => format!("endpoint=up {endpoint}\n"),
+                Err(down) => format!("endpoint=down {endpoint} {}\n", down.word()),
+            });
+        }
+    }
+    Ok(text)
 }
 
 #[cfg(windows)]

@@ -19,6 +19,7 @@ import { LoginDesk } from "./login_desk.js";
 import { MessageLog } from "./log.js";
 import { Operations } from "./operations.js";
 import { presence } from "./presence.js";
+import { ModelTally } from "./agent_model.js";
 import { type Envelope, type Refusal, errorResponse, refusalResponse } from "./protocol.js";
 import { type Caller, permits } from "./token_rules.js";
 import { SEEN_PATH } from "./token_leaks.js";
@@ -43,6 +44,7 @@ export class Channel implements DurableObject {
   private readonly gate: Gate;
   private readonly login: LoginDesk;
   private readonly workflow: WorkflowDesk;
+  private readonly tally: ModelTally;
 
   constructor(
     private readonly state: DurableObjectState,
@@ -57,6 +59,7 @@ export class Channel implements DurableObject {
     this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit);
     const tokens = new TokenTable(state.storage);
     this.console = new ConsoleDesk(state.storage, this.log);
+    this.tally = new ModelTally(state.storage);
     const sessions = new ConsoleSessions(state.storage, tokens, this.audit, githubVerifier(env));
     this.gate = new Gate(tokens, this.audit, (c, version, now) => this.console.admitted(c, version, now), sessions);
     this.admin = new ChannelAdmin(state.storage, this.gate, this.audit, this.aliases, sessions);
@@ -197,9 +200,21 @@ export class Channel implements DurableObject {
         return answer;
       }
       if (url.pathname === "/presence" && request.method === "GET")
-        return presence(this.state.getWebSockets(), now, this.aliases, this.console.versions, () =>
-          this.console.activityTimes(),
+        return presence(
+          this.state.getWebSockets(),
+          now,
+          this.aliases,
+          this.console.versions,
+          () => this.console.activityTimes(),
+          (agent) => this.console.preflight.model(agent),
         );
+      if (url.pathname === "/model" && request.method === "GET")
+        return Response.json(
+          { agents: this.console.preflight.models(), tally: this.tally.rows() },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      if (url.pathname === "/model/record" && request.method === "POST")
+        return this.tally.record(this.console.preflight.model(caller.agent), command);
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
         if (!query.ok) return refusalResponse(query.refusal);
@@ -234,6 +249,9 @@ export class Channel implements DurableObject {
     if (answer instanceof Response) return answer;
     if (answer === null) return errorResponse(500, "internal", "the broker could not complete the request");
     if (answer.auditLine !== undefined) console.log(answer.auditLine);
+    // Issue #355: a new lease is one task of its kind for the model of the holder. No lease reads the model.
+    if (answer.status === 201 && (path === "/lease/take" || path === "/lease/next"))
+      this.tally.taken(this.console.preflight.model(caller.agent), (answer.body as { kind?: unknown } | null)?.kind);
     for (const message of answer.messages) this.broadcast(message, now);
     await this.scheduleAlarm();
     return Response.json(answer.body, { status: answer.status });
