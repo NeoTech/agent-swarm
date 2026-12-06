@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The SIGTERM, SIGKILL and SIGHUP tests of `coor agent run`
+  (`cli/tests/agent_run_stop.rs`) do not fail at random on a slow runner.
+  They waited only for the `grandchild` pid file and then read the `child`
+  pid file, which the fake tool writes later. They now wait, for at most
+  10 s, until the two files hold a complete pid of a live process. The fake
+  tool writes each pid file to a temp name and renames it. Only tests
+  change (#341).
 - Channel notes: `coor admin notes set --file <path> [--agent-pattern
   <pattern>]` (admin or channel-admin; at most 4096 bytes; a `notes_set`
   audit entry), `coor admin notes show|clear`, and `coor notes` for each
