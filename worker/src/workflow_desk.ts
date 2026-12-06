@@ -10,7 +10,7 @@ import { BROKER_AGENT, type Envelope } from "./protocol.js";
 import type { WorkflowInput } from "./workflow_rules.js";
 import { type MainOutcome, holdText, mainCommand, redHold } from "./main_result.js";
 import { type Blocks, clearLeft, dependencyRefusal, noteLeft, waitsFor, withWaits } from "./queue_order.js";
-import { applyRules, cancelTarget, rulesView } from "./queue_admin.js";
+import { applyRules, cancelPick, cancelTarget, ownReview, rulesView } from "./queue_admin.js";
 import {
   QUEUE_TTL_MS,
   RESERVE_MS,
@@ -264,16 +264,9 @@ export class WorkflowDesk {
       return entry(e, 201);
     }
     if (i.op === "cancel") {
-      // With `agent`, an admin cancels the entry of that agent, with a reason and an audit entry (#334).
-      if (i.agent !== undefined && c.role !== "admin")
-        return fail("forbidden", "only an admin can cancel the queue entry of a different agent", 403);
-      const target = i.agent === undefined ? mine : s.entries.find((e) => match(e) && e.agent === i.agent);
-      if (!target)
-        return i.agent === undefined
-          ? fail("not_holder", "you have no queue entry for this PR and head")
-          : fail("not_found", `${i.agent} has no queue entry for this PR, head and base`, 404);
-      // An active lease ends by its release or its expiry, never by a cancel: no two agents can hold it.
-      if (target.state === "active") return fail("not_holder", "an active lease needs its lease_id for release");
+      const picked = cancelPick(s.entries, i, c, mine);
+      if ("error" in picked) return fail(picked.error, picked.message, picked.status);
+      const target = picked.target;
       s.entries = s.entries.filter((e) => e !== target);
       if (target.kind === "merge") noteLeft(s.entries, target.pr);
       event("queue_cancelled", target, i.reason);
@@ -321,17 +314,13 @@ export class WorkflowDesk {
       return entry(active);
     }
     let e: Entry | undefined;
-    if (i.kind === "review")
-      e = s.entries.find(
-        (e) =>
-          e.kind === "review" &&
-          e.agent === c.agent &&
-          e.state === "reserved" &&
-          (i.pr === undefined || e.pr === i.pr) &&
-          (i.head === undefined || e.head === i.head) &&
-          (i.base === undefined || e.base === i.base),
-      );
-    else {
+    if (i.kind === "review") {
+      const asked = s.entries.filter((e) => ownReview(e, c.agent, i));
+      // A missed reservation removed the entry (#334): an agent that only polls `next` must not wait forever.
+      if (asked.length === 0)
+        return fail("not_queued", "you have no review entry for this request: enqueue again", 404);
+      e = asked.find((e) => e.state === "reserved");
+    } else {
       const base = i.base ?? "main";
       if (mergeSlotHeld(s.entries, base)) return fail("lease_held", "the merge lease of this base is held");
       const allowed = s.entries.filter((e) => e.kind === "merge" && e.base === base && this.allowed(s, e));

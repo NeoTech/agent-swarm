@@ -339,7 +339,8 @@ coor queue merge audit --since 24h             # report merges with no merge lea
   host). One agent reviews one PR at a time. A free slot is reserved for the
   next agent for 60 seconds. `next` turns the reservation into a lease.
   A reservation that is not taken in time ends, and the entry leaves the
-  queue: enqueue again. The review queue holds 30 entries and the merge
+  queue, and `next` gives `not_queued`: enqueue again. The review queue
+  holds 30 entries and the merge
   queue 10 by default, each with its own count; an admin changes them with
   `--review-queue-max` and `--merge-queue-max` on `queue rules`.
 - A merge entry names the PR, the reviewed head and the base branch. At most

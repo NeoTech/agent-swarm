@@ -307,7 +307,8 @@ coor queue review list
   A `review_ready` event reserves a slot for 60 seconds. Check its PR on
   GitHub, then run `next`. The event is status data, not approval. A
   reservation that you do not take in time ends and your entry leaves the
-  queue (`reservation_expired`): enqueue again if you still want the review.
+  queue (`reservation_expired`). Then `next` fails with `not_queued`:
+  enqueue again if you still want the review.
 - Keep the generation from `next`. Immediately before each review post,
   run `check` with the exact PR, head, base and generation. Then check the
   GitHub head. Exit 4 means stop. Do not post under an expired lease.

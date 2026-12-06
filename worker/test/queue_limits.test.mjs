@@ -113,7 +113,10 @@ test("a reservation that is not taken in its window ends: the broker does not re
     f.at(T0 + tick * MIN);
     assert.deepEqual(f.list().entries, []);
   }
-  assert.equal(code(f.run({ op: "next", ...f.id("review", 5593) }, "uma-mk")), "queue_wait");
+  // A polling agent learns that its entry is gone: not `queue_wait` (exit 5, "wait"), which would never end.
+  const gone = f.run({ op: "next", ...f.id("review", 5593) }, "uma-mk");
+  assert.deepEqual([gone.status, code(gone)], [404, "not_queued"]);
+  assert.equal(code(f.run({ op: "next", kind: "review" }, "uma-mk")), "not_queued");
   // A live agent enqueues again and gets a new reservation.
   assert.equal(good(f.enqueue("review", 5593, "uma-mk")).state, "reserved");
 });
@@ -129,6 +132,9 @@ test("a missed reservation frees its slot for the next waiting entry", () => {
     entries.map((e) => [e.pr, e.state]),
     [[2, "reserved"]],
   );
+  // A waiting entry still gives queue_wait: the agent waits for its reservation.
+  good(f.enqueue("review", 3, "agent-c"));
+  assert.equal(code(f.run({ op: "next", ...f.id("review", 3) }, "agent-c")), "queue_wait");
 });
 
 test("an admin cancels the waiting or reserved entry of a different agent, with a reason and an audit entry", () => {

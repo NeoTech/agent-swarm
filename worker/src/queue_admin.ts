@@ -1,5 +1,6 @@
-// The admin queue rules and the admin cancel of NeoTech/agent-swarm#334 for worker/src/workflow_desk.ts: the stored rules, the rules in force and the audit text; broker state only.
+// The admin queue rules, the admin cancel and the own-review check of `next` of NeoTech/agent-swarm#334 for worker/src/workflow_desk.ts: the stored rules, the rules in force and the audit text; broker state only.
 import { queueMax } from "./queue_invariants.js";
+import type { Caller } from "./token_rules.js";
 import type { WorkflowInput } from "./workflow_rules.js";
 import type { Entry, State } from "./workflow_state.js";
 
@@ -33,6 +34,46 @@ export function applyRules(rules: State["rules"], i: WorkflowInput): string {
 /** The rules for an answer: the stored rules and the entry limits in force, also when they are the defaults. */
 export function rulesView(rules: State["rules"]): State["rules"] {
   return { ...rules, review_queue_max: queueMax(rules, "review"), merge_queue_max: queueMax(rules, "merge") };
+}
+
+/** True if `e` is a review entry of `agent`, in any state, that fits the PR, head and base of a `next` request. */
+export function ownReview(e: Entry, agent: string, i: WorkflowInput): boolean {
+  return (
+    e.kind === "review" &&
+    e.agent === agent &&
+    (i.pr === undefined || e.pr === i.pr) &&
+    (i.head === undefined || e.head === i.head) &&
+    (i.base === undefined || e.base === i.base)
+  );
+}
+
+type Pick = { target: Entry } | { error: string; message: string; status: number };
+
+/**
+ * The entry that a `cancel` removes, or the refusal. Without `agent` it is the own entry of the caller. With
+ * `agent`, only an admin cancels the entry of that agent (#334). An active lease ends by its release or its
+ * expiry, never by a cancel: so no two agents can hold it.
+ */
+export function cancelPick(entries: readonly Entry[], i: WorkflowInput, c: Caller, mine: Entry | undefined): Pick {
+  if (i.agent !== undefined && c.role !== "admin")
+    return {
+      error: "forbidden",
+      message: "only an admin can cancel the queue entry of a different agent",
+      status: 403,
+    };
+  const target =
+    i.agent === undefined
+      ? mine
+      : entries.find(
+          (e) => e.kind === i.kind && e.pr === i.pr && e.head === i.head && e.base === i.base && e.agent === i.agent,
+        );
+  if (target === undefined)
+    return i.agent === undefined
+      ? { error: "not_holder", message: "you have no queue entry for this PR and head", status: 409 }
+      : { error: "not_found", message: `${i.agent} has no queue entry for this PR, head and base`, status: 404 };
+  if (target.state === "active")
+    return { error: "not_holder", message: "an active lease needs its lease_id for release", status: 409 };
+  return { target };
 }
 
 /** The audit target of an admin cancel: the queue key, the PR, the head, the owner and the state. */

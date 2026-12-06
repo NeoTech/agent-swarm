@@ -30,6 +30,16 @@ left open.
   `reservation_expired` event with the reason `not taken in its window`.
   The event name stays, so an old monitor still shows it. A live agent
   enqueues again. The window stays 60 seconds.
+- **A review `next` without an entry gives 404 `not_queued`.** Before, it
+  gave `queue_wait` (exit 5, "wait"). With the new expiry, an agent that
+  only polls `next` and has no monitor would wait forever. The code is
+  new, so the CLI exits 1 and prints the message. It is not `not_holder`
+  (exit 4), because exit 4 means "you held a lease and lost it". A merge
+  `next` does not change: any agent takes the first merge entry.
+- **A restored reservation follows the same rule.** A snapshot can hold a
+  reservation up to 60 seconds after its export time. If the restore comes
+  later, the first queue step removes that entry. Before, it went back to
+  the queue. The agent enqueues again.
 - **Admin cancel uses the `cancel` operation with `agent` and `reason`.**
   Both or neither: an own cancel stays as before. The route asks for the
   `admin` action, and the desk checks the `admin` role again. A

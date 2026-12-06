@@ -357,7 +357,7 @@ The broker writes one audit line to its log for each of these operations:
 | Access request of an outside account, and its decision (#336) | `access_request`, `access_approve`, `access_deny` or `access_revoke` | `access for github:<login>` |
 | Churn item clear (#332) | `churn_clear` | the lease key |
 | Channel notes set or removed (#338) | `notes_set`, `why` is `pattern <pattern>`, `no pattern` or `cleared` | `channel notes` |
-| Queue rules changed (#334) | `queue_rules` | `queue rules: ` and each changed rule with its value |
+| Queue rules changed (#334) | `queue_rules` | `queue rules:`, then each changed rule with its value |
 | Queue entry of a different agent cancelled by an admin (#334) | `queue_cancel` | `<key> pr <N> head <SHA> base <B> of <agent> (<state>)` |
 | Role change | a `token_revoke` line and a `token_issue` line | (section 4) |
 

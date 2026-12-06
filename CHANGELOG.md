@@ -12,8 +12,10 @@
 - A review reservation that its agent does not take in its 60 second window
   now ends: the broker removes the entry and sends `reservation_expired` to
   the agent. Before, the broker put the entry back and reserved it again, so
-  the entry of a stopped agent stayed in the queue forever. A live agent
-  enqueues again (#334).
+  the entry of a stopped agent stayed in the queue forever. A review `next`
+  without a fitting entry now gives 404 `not_queued` (exit 1), not
+  `queue_wait` (exit 5), so a polling agent does not wait forever. A live
+  agent enqueues again (#334).
 - An admin cancels the waiting or reserved queue entry of a different agent:
   `coor admin queue <kind> cancel --pr N --head SHA --base B --agent <id>
   --reason <text>`. It writes a `queue_cancel` audit entry, and the owner gets

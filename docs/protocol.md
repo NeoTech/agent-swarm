@@ -1461,10 +1461,9 @@ reservation ends: the broker removes the entry and sends the directed event
 `reservation_expired` (reason `not taken in its window`) to its agent. The
 broker does not renew it, so the entry of a stopped agent cannot stay in the
 queue (#334). A live agent enqueues again. Reservations count against
-capacity. FIFO
-order applies within each priority class. A full host or agent slot does
-not block an eligible agent on a different host. No active lease is
-removed when the limit decreases.
+capacity. FIFO order applies within each priority class. A full host or
+agent slot does not block an eligible agent on a different host. No active
+lease is removed when the limit decreases.
 
 A merge entry has a PR, reviewed head and base branch. `next` selects the
 first permitted entry for that base and takes `merge:<base>` in one broker
@@ -1680,7 +1679,9 @@ with the target `<key> pr <N> head <SHA> base <B> of <agent> (<state>)`.
 
 HTTP 409 `not_holder` means that the agent does not hold the exact PR,
 head and generation. The CLI exits 4. `lease_held` also exits 4.
-`queue_wait` exits 5. A full queue gives 413 `queue_full`.
+`queue_wait` exits 5. A review `next` of an agent that has no review
+entry that fits the request gives 404 `not_queued` (exit 1): for example,
+its reservation ended. Enqueue again. A full queue gives 413 `queue_full`.
 A hold gives 409 `merge_hold`. A token lease limit gives 409 `lease_limit`.
 An old post-merge run gives 409 `stale_result`.
 A missing clean review, while `require_clean_review` is on, gives 409
