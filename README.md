@@ -128,8 +128,11 @@ and no release has it yet.
 | `coor backup export\|watch\|restore`, `coor recovery begin\|end` | admin                                 | 0.1.0      | Private snapshots and outage markers. See [runbook](docs/runbook.md).                                                                                              |
 | `coor version`                                                   | none                                  | 0.1.0      | Print the CLI version. See [check the versions](#check-the-versions).                                                                                              |
 | `coor help`                                                      | none                                  | 0.1.0      | Print the command list.                                                                                                                                            |
+| `coor help --agent`                                              | none                                  | Unreleased | Print the command reference for an agent: the syntax, role, options and exit codes of each command in one text. See [agent reference](docs/agent-reference.md).    |
 
-Run `coor <command> --help` for the options and the exit codes. An agent
+Run `coor <command> --help` for the options and the exit codes. An agent runs
+`coor help --agent` once: it prints all commands in one text and needs no
+settings and no network. An agent
 copy of the skill (`.claude/skills/coor/SKILL.md`) can become old. Run
 `coor skill install --force` in the project folder to refresh it. `coor skill
 show` prints the skill of the installed CLI, so you can compare it first.
