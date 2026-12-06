@@ -22,7 +22,7 @@ import {
   reviewSlotHeld,
   sameEntry,
 } from "./queue_invariants.js";
-import { awaitsRefresh, enqueueRefreshed, nextFallback, refreshCommand, sendOrders } from "./queue_refresh.js";
+import { awaitsRefresh, clearRefresh, enqueueRefreshed, nextFallback, refreshCommand, sendOrders } from "./queue_refresh.js";
 import { queueGauges } from "./queue_gauges.js";
 import { recordReview, reviewFields, reviewRefusal, withReviews } from "./review_record.js";
 import { type Entry, type Event, type State, emptyState as empty } from "./workflow_state.js";
@@ -355,6 +355,7 @@ export class WorkflowDesk {
     e.state = "active";
     e.lease_id ??= randomLeaseId();
     delete e.reserved_until;
+    clearRefresh(e); // the backup accepts the order state only on a waiting entry (review of PR 356)
     e.taken_at = now;
     e.hard_limit = now + hardLimitMs(e.kind);
     e.expires_at = Math.min(now + QUEUE_TTL_MS, e.hard_limit);

@@ -48,20 +48,25 @@ function fallbackAt(e: Entry): number {
   return (e.refresh_ordered_at ?? 0) + ACK_WAIT_MS;
 }
 
-/** The time of the next fallback order, or null if none waits. The alarm of the channel needs it. */
+/**
+ * The time of the next fallback order, or null if none waits. The alarm of the channel needs it. Only a front entry
+ * counts, as in `sendOrders`: an ordered entry that lost the front (a `fix-hold` entry passed it) gets no fallback
+ * now, and a past time for it would fire the alarm again and again (review of PR 356). The request that gives the
+ * entry its front back sets the alarm again.
+ */
 export function nextFallback(s: State): number | null {
   if (s.rules.refresh_order !== true) return null;
-  const due = s.entries
+  const due = fronts(s)
     .filter((e) => e.conflicting === true && e.refresh_acked !== true && e.refresh_fallback_at === undefined)
     .filter((e) => e.refresh_ordered_at !== undefined)
     .map(fallbackAt);
-  // An entry that is not at the front yet waits for the front, not for the clock: the alarm is early, never late.
   return due.length === 0 ? null : Math.min(...due);
 }
 
 /**
- * The entry that a new head of a PR replaces in place: a waiting merge entry of the same PR and base whose order was
- * sent, with a different head. The entry keeps its id, so it stays at the front (#352). Only with the rule on.
+ * The entry that a new head of a PR replaces in place: a waiting merge entry of the same PR and base with a conflict
+ * report or a sent order, with a different head. The entry keeps its id, so it keeps its place (#352): an owner that
+ * refreshes before the entry is first does not lose it (review of PR 356). Only with the rule on.
  */
 function orderedEntry(s: State, pr: number, base: string, head: string): Entry | undefined {
   if (s.rules.refresh_order !== true) return undefined;
@@ -72,8 +77,19 @@ function orderedEntry(s: State, pr: number, base: string, head: string): Entry |
       e.base === base &&
       e.state === "waiting" &&
       e.head !== head &&
-      e.refresh_ordered_at !== undefined,
+      (e.conflicting === true || e.refresh_ordered_at !== undefined),
   );
+}
+
+/**
+ * Clear the conflict report and the order state of an entry. A new head needs it, and so does an entry that leaves
+ * `waiting`: the backup accepts the state only on a waiting merge entry (review of PR 356).
+ */
+export function clearRefresh(e: Entry): void {
+  delete e.conflicting;
+  delete e.refresh_ordered_at;
+  delete e.refresh_fallback_at;
+  delete e.refresh_acked;
 }
 
 /** Give the entry its new head and clear its order state: the next conflict on the new head is a new order. */
@@ -81,10 +97,7 @@ function refreshInPlace(e: Entry, head: string, agent: string, now: number, even
   e.head = head;
   e.agent = agent;
   e.enqueued_at = now;
-  delete e.conflicting;
-  delete e.refresh_ordered_at;
-  delete e.refresh_fallback_at;
-  delete e.refresh_acked;
+  clearRefresh(e);
   event("queue_refreshed", e);
   return e;
 }
@@ -112,6 +125,8 @@ export function refreshCommand(
   if (e === undefined) return fail(404, "not_found", "no merge entry has this PR, head and base");
   if (e.state !== "waiting") return fail(409, "queue_held", "the merge entry is not waiting: it needs no refresh");
   if (i.op === "refresh_ack") {
+    // Only the agent of the entry ACKs its order: an ACK of another agent would stop the fallback (review of PR 356).
+    if (e.agent !== agent) return fail(403, "not_holder", "only the agent of the entry ACKs its refresh order");
     if (e.refresh_ordered_at === undefined) return fail(409, "not_ordered", "no refresh order was sent for this entry");
     if (e.refresh_acked !== true) {
       e.refresh_acked = true;

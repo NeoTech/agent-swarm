@@ -199,3 +199,66 @@ test("a backup keeps the rule and the order state", () => {
   assert.equal(parsed.entries[0].conflicting, true);
   assert.equal(parsed.entries[0].refresh_ordered_at, T0);
 });
+
+// Review of PR 356, finding 1: an entry that leaves `waiting` loses its order state, so the backup round trip works.
+const ruleOff = { op: "rules", kind: "review", reason: "r", refresh_order: false };
+for (const [name, after] of [
+  ["conflicting false", (f) => good(f.conflict(10, false))],
+  ["the rule off", (f) => good(f.run(ruleOff, "admin-a", "admin"))],
+]) {
+  test(`a conflicting entry taken by next after ${name} survives a backup round trip`, () => {
+    const f = fixture();
+    good(f.enqueue(10, "owner-a"));
+    good(f.conflict(10));
+    after(f);
+    const taken = good(f.run({ op: "next", kind: "merge" }, "merger-a"));
+    assert.equal(taken.pr, 10);
+    assert.deepEqual([taken.conflicting, taken.refresh_ordered_at], [undefined, undefined]);
+    const parsed = parseWorkflowState(JSON.parse(JSON.stringify(exportWorkflow(f.store))), T0 + MIN);
+    assert.equal(parsed.entries[0].state, "active");
+  });
+}
+
+// Review of PR 356, finding 2: an ordered entry that lost the front does not set the alarm in the past.
+test("an ordered entry passed by a fix-hold entry wants no alarm until it is first again", () => {
+  const f = fixture();
+  good(f.enqueue(10, "owner-a"));
+  good(f.enqueue(11, "owner-b"));
+  good(f.conflict(10));
+  const fix = { op: "priority", ...f.id(11), priority: "fix-hold", reason: "fix" };
+  good(f.run(fix, "admin-a", "admin"));
+  f.at(T0 + 30 * MIN);
+  assert.equal(orders(f.tick()).length, 0);
+  const wanted = f.desk.nextExpiry();
+  assert.ok(wanted === null || wanted >= T0 + 30 * MIN, `alarm in the past: ${wanted}`);
+  // #11 leaves the queue: #10 is first again and its fallback goes out in the same transaction.
+  const cancel = f.run({ op: "cancel", ...f.id(11) }, "owner-b");
+  good(cancel);
+  assert.deepEqual(
+    orders(cancel).map((m) => m.to),
+    ["all"],
+  );
+});
+
+// Review of PR 356, finding 4: a conflicting entry that is not first takes a new head in place.
+test("an owner that refreshes before the entry is first keeps the place", () => {
+  const f = fixture();
+  good(f.enqueue(10, "owner-a"));
+  good(f.enqueue(11, "owner-b"));
+  const old = f.list()[1];
+  good(f.conflict(11));
+  assert.equal(good(f.enqueue(11, "owner-b", HEAD2)).id, old.id);
+  assert.deepEqual([f.list()[1].head, f.list()[1].conflicting], [HEAD2, undefined]);
+});
+
+// Review of PR 356, finding 5: only the agent of the entry ACKs its order.
+test("an ACK from a different agent is refused and the fallback still goes out", () => {
+  const f = fixture();
+  good(f.enqueue(10, "owner-a"));
+  good(f.conflict(10));
+  const answer = f.ack(10, "other-a");
+  assert.equal(answer.status, 403);
+  assert.equal(answer.body.error.code, "not_holder");
+  f.at(T0 + 10 * MIN);
+  assert.equal(orders(f.tick()).length, 1);
+});
