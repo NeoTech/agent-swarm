@@ -24,7 +24,9 @@ change it. Issue #353.
   its `run-name`, which must hold the commit. No branch is pushed.
 - **A run is used again.** A green or red gate run of a commit that exists is
   the result. So a second bisect (after a crash or a time limit) starts no
-  new run for a commit that has one.
+  new run for a commit that has one. A reused run can be old: an old flaky
+  red run of a middle commit can move the search. Cancel or re-run that gate
+  run on GitHub, then run the bisect again.
 - **The report is sent one time.** The PR comment has a marker with the two
   commits; a second run reads the comments first. Each message has a retry
   key from the two commits, so the broker stores it one time (Prime
@@ -45,7 +47,8 @@ change it. Issue #353.
 - **A run that is not green or red** (cancelled, timed out, skipped) is no
   result. The command starts one new run. A second such run stops the
   bisect with an error. A flaky gate must not blame a wrong PR.
-- **Limits.** At most 250 commits (one compare page). `--poll-secs` 5 to
+- **Limits.** At most 250 commits (one compare page), with the commits of
+  the merged branches. `--poll-secs` 5 to
   600 (default 30), `--timeout-min` 1 to 720 (default 120) for each commit.
 - **Text from GitHub is data.** A run URL must be `https://` printable
   ASCII, else it shows as `(no URL)`. The PR body gives only an agent id

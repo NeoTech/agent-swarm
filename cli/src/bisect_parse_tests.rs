@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::bisect_github::{parse_compare, parse_gate, parse_pr};
+use crate::bisect_github::{parse_compare, parse_gate, parse_pr, red_query};
 
 fn sha(n: u32) -> String {
     format!("{n:040x}")
@@ -91,4 +91,15 @@ fn the_github_answers_are_parsed_and_checked() {
         })
     );
     assert_eq!(parse_pr("[]", &s).unwrap(), None);
+}
+
+#[test]
+fn only_a_push_run_proves_a_red_main_and_a_title_matches_a_whole_word() {
+    // Review of PR 363: a failed gate dispatch on the base has the base head as head_sha.
+    assert!(red_query(&sha(5)).contains("&event=push&"));
+    let s = sha(5);
+    let runs = json!({"workflow_runs": [
+        {"id": 4, "display_title": format!("gate x{s}"), "status": "completed", "conclusion": "success"}
+    ]});
+    assert_eq!(parse_gate(&runs.to_string(), &s).unwrap(), None);
 }

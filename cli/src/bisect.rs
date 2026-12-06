@@ -35,7 +35,7 @@ own login. Each step can be done again: a gate run of a commit is used again,
 the PR comment and the messages are sent one time.
 ";
 
-/// The most merge commits that one bisect reads: the size of one compare page.
+/// The most commits (merges and the commits of their branches) that one bisect reads: the size of one compare page.
 pub const MAX_LINE: usize = 250;
 
 /// The parsed options.

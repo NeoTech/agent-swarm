@@ -44,7 +44,11 @@ pub fn parse_gate(text: &str, sha: &str) -> Result<Option<GateRun>, CoorError> {
         .ok_or_else(|| bad_answer("workflow run list"))?;
     let newest = runs
         .iter()
-        .filter(|r| r["display_title"].as_str().is_some_and(|t| t.contains(sha)))
+        .filter(|r| {
+            r["display_title"]
+                .as_str()
+                .is_some_and(|t| t.split_whitespace().any(|w| w == sha))
+        })
         .filter_map(|r| Some((r["id"].as_u64()?, r)))
         .max_by_key(|(id, _)| *id);
     Ok(newest.map(|(id, r)| {
@@ -142,6 +146,12 @@ pub fn parse_pr(text: &str, sha: &str) -> Result<Option<MergedPr>, CoorError> {
         }))
 }
 
+/// The run list query of a failed post-merge run at `sha`. Only `push` runs count: a gate dispatch on the base
+/// has the head of the base as its `head_sha`, so a failed dispatch would look like a red post-merge run.
+pub fn red_query(sha: &str) -> String {
+    format!("head_sha={sha}&event=push&status=failure&per_page=1")
+}
+
 /// The real GitHub: the GitHub CLI with its own login.
 pub struct GhCli {
     pub program: String,
@@ -174,11 +184,8 @@ impl GitHub for GhCli {
         parse_first_head(&self.read_path(self.runs(&self.post_merge, &query))?)
     }
     fn red_at(&self, sha: &str) -> Result<bool, CoorError> {
-        let query = format!("head_sha={sha}&status=failure&per_page=1");
-        Ok(
-            parse_first_head(&self.read_path(self.runs(&self.post_merge, &query))?)?.as_deref()
-                == Some(sha),
-        )
+        parse_first_head(&self.read_path(self.runs(&self.post_merge, &red_query(sha)))?)
+            .map(|head| head.as_deref() == Some(sha))
     }
     fn commits(&self, good: &str, bad: &str) -> Result<Vec<Commit>, CoorError> {
         parse_compare(&self.read_path(format!(
@@ -215,7 +222,11 @@ impl GitHub for GhCli {
     fn has_comment(&self, pr: u64, marker: &str) -> Result<bool, CoorError> {
         let path = format!("repos/{}/issues/{pr}/comments?per_page=100", self.repo);
         let words = ["--paginate", "--jq", ".[].body", &path];
-        Ok(self.api(&words.map(str::to_string))?.contains(marker))
+        // The marker must be a whole line, as the comment of `comment` writes it.
+        Ok(self
+            .api(&words.map(str::to_string))?
+            .lines()
+            .any(|line| line.trim() == marker))
     }
     fn comment(&self, pr: u64, body: &str) -> Result<(), CoorError> {
         let path = format!("repos/{}/issues/{pr}/comments", self.repo);

@@ -1821,8 +1821,8 @@ a red `main_result` event. The command does these steps, in this order:
 2. It reads the stored result of the base (`--base`, default `main`). The
    result must be `red`. Its `head` is the red commit (or `--bad`).
 3. It checks the red commit against GitHub: the post-merge workflow
-   (`--post-merge`, default `--workflow`) must have a failed run at that
-   commit. Else it stops with `not_red`. A false report of a leaked
+   (`--post-merge`, default `--workflow`) must have a failed `push` run at
+   that commit. A failed gate dispatch does not count. Else it stops with `not_red`. A false report of a leaked
    `ci-reporter` token thus starts no gate run.
 4. The green commit is `--good`, or the head of the newest successful `push`
    run of the post-merge workflow on the base.
