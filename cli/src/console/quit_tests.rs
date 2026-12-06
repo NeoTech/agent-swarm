@@ -146,6 +146,37 @@ fn a_failed_health_read_is_one_mark_apart_from_the_other_status_parts() {
 }
 
 #[test]
+fn a_suspension_shows_the_reason_keeps_the_draft_and_a_good_snapshot_clears_it() {
+    // Issue #303: the suspension text goes through the status-line model of #313.
+    let mut model = with_draft("one", "rebase please");
+    model.say("Draft kept. Press m to edit.".into());
+    model.feed_failed(&CoorError::Refused {
+        status: 403,
+        code: "session_suspended".into(),
+        message: "session suspended: GitHub is not available. No action is needed.".into(),
+    });
+    let shown = screen(&model);
+    assert!(
+        shown.contains("session suspended: GitHub is not available."),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("The console tries again every 30"),
+        "{shown}"
+    );
+    assert!(shown.contains("Draft kept. Press m to edit."), "{shown}");
+    assert!(!shown.contains("Feed current."), "{shown}");
+    assert_eq!(
+        (model.target.as_str(), model.body.as_str()),
+        ("one", "rebase please")
+    );
+    model.snapshot(snapshot()).unwrap();
+    let shown = screen(&model);
+    assert!(!shown.contains("session suspended"), "{shown}");
+    assert!(shown.contains("Feed current."), "{shown}");
+}
+
+#[test]
 fn q_with_a_draft_asks_first_and_the_draft_is_in_the_outbox_after_the_quit() {
     let home = Home::new();
     let mut model = with_draft("one", "please stop after this PR");

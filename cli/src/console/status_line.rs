@@ -57,6 +57,14 @@ impl Model {
         self.status.feed = text;
         self.status.feed_alert = true;
     }
+    /// A failed snapshot read. A suspended session (#303) shows the broker reason and what to
+    /// do; the view and the draft stay, and the next good snapshot clears it.
+    pub(super) fn feed_failed(&mut self, err: &CoorError) {
+        self.feed_warn(match super::ended::suspended(err) {
+            Some(text) => super::ended::suspended_status(text),
+            None => format!("Feed unavailable: {err}. The view is stale."),
+        });
+    }
     pub(super) fn health_read(&mut self, answer: Result<Value, CoorError>) {
         match answer {
             Ok(health) => {

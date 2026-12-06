@@ -535,12 +535,16 @@ Enable GitHub sign-in for the channel. The operator runs `coor login --console`
 and `coor console`. Release binaries and default source builds include the
 console. Only repository admins and maintainers can get a session, and the
 write collaborators that the broker admin puts on the console allow-list of
-the channel. A session has no fixed expiry. It ends on revoke, on a loss of
-`admin` or `maintain` permission (or of `push` or the list entry for a
-session that only the allow-list admits), or after 30 days with no request.
-The broker checks the permission about every 15 minutes. If GitHub does not
-answer that check, a session that only the allow-list admits ends at once;
-an `admin` or `maintain` session ends after 24 hours with no good check.
+the channel. A session has no fixed expiry. It ends on revoke, on a
+refresh, or after 30 days with no request. The broker checks the permission
+about every 15 minutes. A loss of `admin` or `maintain` permission (or of
+`push` or the list entry for a session that only the allow-list admits)
+suspends the session: the broker serves none of its requests (except the
+revoke of that session), and a later good check resumes it (#303). If GitHub does not answer that check, a
+session that only the allow-list admits is suspended at once; an `admin` or
+`maintain` session is suspended after 24 hours with no good check. The audit
+history has `console_suspend` and `console_resume` entries. The idle
+limit still runs during a suspension.
 List sessions with `coor token list --console`. End one with
 `coor token revoke <token_id>`, or each session of one GitHub login with
 `coor token revoke --console-login <login>`. See the

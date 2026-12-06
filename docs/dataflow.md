@@ -215,7 +215,9 @@ gives at most a `worker` agent token. A console session needs `admin` or
 `maintain`, or `push` for a login on the console allow-list of the channel
 (`coor admin console allow`, #121). The broker checks this again about every 15 minutes, and fails
 closed after 24 hours without a successful check. A session that only the
-allow-list admits fails closed at once when GitHub does not answer. `coor token revoke
+allow-list admits fails closed at once when GitHub does not answer. Fail
+closed suspends the session: no request is served until a good check
+resumes it, except the revoke of that session (#303). `coor token revoke
 --console-login <login>` ends a session. The web console is
 separate: it uses Basic auth with the Worker secrets `COOR_WEB_CONSOLE_AUTH`
 and `COOR_WEB_CONSOLE_VIEW`, and works over all channels of the broker.

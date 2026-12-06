@@ -104,7 +104,8 @@ export class Channel implements DurableObject {
       const command: unknown = request.method === "POST" ? await request.json() : null;
       // No await from here to the work: a revocation cannot go between the check of the token and the work.
       const now = Date.now();
-      const admitted = this.gate.admit(header, action, now);
+      const ownRevoke = url.pathname === "/identity/revoke" && request.method === "POST";
+      const admitted = this.gate.admit(header, action, now, ownRevoke);
       if (!admitted.ok) return refusalResponse(admitted.refusal);
       const caller = admitted.value;
       if (url.pathname === "/inbox") {

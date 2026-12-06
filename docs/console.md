@@ -15,27 +15,78 @@ permission for the channel repository, or `push` permission for a login on
 the [console allow-list](#console-allow-list) of the channel. Manually
 issued admin tokens cannot open the console feed.
 
-One session reads one channel. It has no fixed expiry. It ends when one of
-these occurs:
+One session reads one channel. It has no fixed expiry. It ends only when
+one of these occurs:
 
-- An admin revokes it (see [Console sessions](#console-sessions)).
+- An admin revokes it (see [Console sessions](#console-sessions)), or the
+  holder revokes it.
+- A new sign-in with `coor login --console --refresh` replaces it.
+- The leak check finds its token in a request
+  (see [A token in a request](#a-token-in-a-request)).
+- The session makes no request for 30 days (the idle limit).
+
+The GitHub permission check never ends a session (#303). It **suspends**
+the session. The broker serves no request of a suspended session (its one
+exception is the revoke of that session, below), but the token stays live. The session resumes with no new sign-in when a later
+check succeeds. The broker checks the permission again about every 15
+minutes while the session makes requests. A suspended session checks again
+at its next request, at most once each minute. The check suspends the
+session when:
+
 - GitHub no longer reports `admin` or `maintain` permission for the account,
-  or `push` permission for a login on the allow-list.
-  The broker checks this again in the background about every 15 minutes
-  while the session makes requests. The check that finds the loss revokes
-  the session before it answers the request. Other requests of the same
-  session that come while the check runs wait for it, and get the same
-  result.
+  or `push` permission for a login on the allow-list. The check that finds
+  the loss suspends the session before it answers the request. Other
+  requests of the same session that come while the check runs wait for it,
+  and get the same result.
+- GitHub reports no access to the repository, no longer accepts the sign-in,
+  or reports a different account.
 - A session that only the allow-list admits (GitHub reports `push`) gets
   no answer from GitHub at its check: an outage, a timeout or a rate limit.
 - An admin removes the login from the allow-list and GitHub reports only
   `push`, or does not answer. The next request of the session checks GitHub
   at once.
-- The session makes no request for 30 days (the idle limit).
+- An `admin` or `maintain` session has no successful check for 24 hours.
+- The broker cannot read the sealed GitHub sign-in, or the broker has no
+  GitHub OAuth app configuration.
+
+A request of a suspended session gets HTTP 403 with the code
+`session_suspended` and the message
+`session suspended: <reason>. <what to do>`. `coor console` shows this text
+in its status line at once and keeps the view and the draft. It tries again
+every 30 seconds, and the status line clears when the session resumes. If
+the session is suspended when `coor console` starts, it prints the text and
+stops; the session stays. The audit history has a `console_suspend` entry
+when a session is suspended (one entry for each new reason) and a
+`console_resume` entry when it resumes. `coor token list --console` shows
+`console.suspended` with the `reason` and the start time (`since`).
+
+What to do depends on the reason:
+
+| Reason | What to do |
+| --- | --- |
+| GitHub did not answer, or no good check for 24 hours | Nothing. The session resumes after the next good check. |
+| The permission or the repository access is gone | Ask a repository admin to give back the access. The session resumes after the next good check. |
+| GitHub no longer accepts the sign-in, a different account, or the broker cannot read the sign-in | `coor login --console --refresh`. The new session replaces the suspended one. |
+| GitHub sign-in is not enabled on the broker | Ask the broker operator to set the GitHub app of the Worker. |
+
+A suspended session makes no request, so the 30-day idle limit still
+runs: a session suspended for 30 days ends. A suspended session counts
+against the limit of 8 live tokens for each agent (`409 token_limit`). Use
+`--refresh` for a new sign-in, so that the new session replaces the
+suspended one.
+
+A suspended session can revoke itself with `POST .../identity/revoke`
+([protocol](protocol.md), section 13): this only lowers access. It can use
+no other route. The request needs the token of that session, and `coor` has
+no command for it. An admin can also revoke a suspended session, for
+example with `coor token revoke --console-login <login>` when the
+`credentials` file with the token is lost.
 
 Each login requires fresh GitHub approval and a repository permission
 check. `coor login --console --refresh` still rotates a live session, but a
-session no longer needs it. If the CLI cannot write the new session to the
+session no longer needs it. The audit history has a `token_revoke` entry by
+`github:<login>` with the reason `replaced by a new sign-in of the same
+account`. If the CLI cannot write the new session to the
 `credentials` file, it revokes the new token and says so on stderr (#254).
 The refresh already ended the old session, so run `coor login --console`
 again. A session issued before this change keeps its
@@ -45,10 +96,9 @@ The broker keeps the GitHub OAuth token of a session only in a sealed form.
 The key comes from the console token, which the broker does not store. The
 broker can open the seal only while the console sends a request. If GitHub
 does not answer a check (an outage or a rate limit), an `admin` or
-`maintain` session stays, and the next check is 15 minutes later. Such a
-session with no successful check for 24 hours ends. A session that only the
-allow-list admits ends at once (#121). A broker with no GitHub OAuth app configuration ends each
-session at its next check. The decision is in [decision 154](decisions/154-console-sessions.md).
+`maintain` session stays, and the next check is 15 minutes later. The
+decisions are in [decision 154](decisions/154-console-sessions.md) and
+[decision 303](decisions/303-suspend-not-revoke.md).
 
 The CLI keeps console tokens in `[console_tokens]` in the private
 `credentials` file. Agent tokens stay in `[tokens]`. Console login does
@@ -460,12 +510,15 @@ order. The console saves the Outdated choice and the order in `console.toml`.
   draft or a refused send stays in the private outbox as a `.refused` file
   for manual recovery ([runbook](runbook.md)). The console never prints the
   token. The credentials file stays private (mode 0600).
+- When the broker suspends the session (#303), the console stays open. The
+  status line shows `session suspended: <reason>. <what to do>` at once.
+  The view and the draft stay. The console tries again every 30 seconds.
 - The help also shows generic role help. The web console uses the same
   role text. The header shows the version and commit from `/health`.
   A newer broker shows `run coor self-update`.
 - Press `q` or Ctrl-C to exit. Normal exit and request failures restore the
   terminal. A network failure marks the view as stale. An access refusal
-  closes the console.
+  closes the console. A suspension does not.
 - A draft is unsent text in the message field. With a draft, the first `q`
   does not exit. It asks `Unsent draft to <target>. q again quits and keeps it
   in the outbox; Esc returns.` A second `q` keeps the draft and exits. Ctrl-C
@@ -742,15 +795,17 @@ coor token revoke --console-login ExampleUser --reason "left the team"
 The `console` field has the GitHub `login`, `created_at`, `last_used_at`
 and `checked_at` (the last successful permission check). `expires_at` is the idle
 limit. `state` is `live`, `revoked` or `expired`. An ended session also
-has `ended` and, for a revoke, `revoke_reason`.
+has `ended` and, for a revoke, `revoke_reason`. A suspended session is
+`live` and has `console.suspended` with `reason` and `since`.
 
 `coor token revoke --console-login <login>` revokes each console session of
 that GitHub login, with each alias. It does not revoke agent tokens of the
 same account. Use `--agent gh-<id>.console` for one console identity.
 A console with a revoked session stops at its next request with
-`session ended: revoked by <actor>: <reason>`. A session that the permission
-check ended shows the actor `broker (GitHub permission check)` and the
-reason. The audit history has a `token_revoke` entry for each revoke.
+`session ended: revoked by <actor>: <reason>`. The audit history has a
+`token_revoke` entry for each revoke. The permission check does not revoke
+(#303). A session that a broker before #303 revoked by its check shows the
+actor `broker (GitHub permission check)` and the reason.
 
 ### Console allow-list
 
@@ -768,8 +823,8 @@ coor admin console deny ExampleUser --channel example/repo
   permission for the login at each console sign-in, each refresh and each
   permission check. A login on the list with `pull` or no access is
   refused. If GitHub does not answer the permission check of such a
-  session, the session ends at once (it does not get the 24-hour grace of
-  `admin` and `maintain`).
+  session, the session is suspended at once (it does not get the 24-hour
+  grace of `admin` and `maintain`).
 - `admin` and `maintain` keep console access without the list.
 - Only the broker admin secret or an `admin` token can change the list. A
   `channel-admin` token can list it.
@@ -777,12 +832,13 @@ coor admin console deny ExampleUser --channel example/repo
   (`list` shows it). A different account that later takes the login is
   refused. To give the login to the new account, run `deny` and `allow`.
 - `deny` makes each session of the login check GitHub at its next request.
-  The check ends a session that has only `push`, with the reason
+  The check suspends a session that has only `push`, with the reason
   `GitHub permission is push and the login is not on the console allow-list`.
-  If GitHub does not answer that check, the session also ends. This is
-  true also for an `admin` or `maintain` session of the login: it stays
-  only when GitHub answers. Other requests of the session wait for the
-  check.
+  If GitHub does not answer that check, the session is also suspended. This
+  is true also for an `admin` or `maintain` session of the login: it stays
+  in use only when GitHub answers. Other requests of the session wait for
+  the check. An `allow` again resumes a suspended session at its next good
+  check. To end the sessions, use `coor token revoke --console-login`.
 - Each change writes a `console_allow` or `console_deny` audit entry
   (`coor admin audit --op console_allow`).
 
