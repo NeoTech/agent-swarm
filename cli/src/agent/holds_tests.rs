@@ -55,13 +55,26 @@ fn hold_all_own_issue_and_freeze_stop_and_plain_hold_or_merges_do_not() {
         );
         assert!(holds.stopping().is_none(), "{body}");
     }
-    // A HOLD or FREEZE to all that names a different agent is not for this one.
-    for body in ["HOLD worker-3: rebase", "FREEZE worker-3"] {
+    // A HOLD to all that names a different word is not applied, but it is
+    // never silent: the effect has a log line and goes to the inbox.
+    for (body, scope) in [
+        ("HOLD worker-3: rebase", "worker-3"),
+        ("HOLD everything", "everything"),
+    ] {
         let mut holds = Holds::default();
-        assert_eq!(
-            apply(&mut holds, &text(1, "lead", "all", body)),
-            Effect::Ignore(String::new())
+        let effect = apply(&mut holds, &text(1, "lead", "all", body));
+        assert!(
+            matches!(&effect, Effect::NotApplied(why) if why.contains(&format!("scope '{scope}'"))),
+            "{body}: {effect:?}"
         );
+        assert!(holds.stopping().is_none(), "{body}");
+    }
+    // A FREEZE to all stops each agent, also with a word after it.
+    for body in ["FREEZE now", "FREEZE worker-3", "FREEZE: now"] {
+        let mut holds = Holds::default();
+        let effect = apply(&mut holds, &text(1, "boss", "all", body));
+        assert!(matches!(effect, Effect::Stop(_)), "{body}: {effect:?}");
+        assert_eq!(holds.stopping().unwrap().label(), "FREEZE from boss");
     }
     // Lower case is not a stop word.
     let mut holds = Holds::default();

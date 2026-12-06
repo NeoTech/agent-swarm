@@ -165,6 +165,10 @@ impl Loop<'_> {
                 self.log.line(&format!("inbox: {from}"));
                 self.add_inbox(text);
             }
+            Effect::NotApplied(why) => {
+                self.log.line(&why);
+                self.add_inbox(text);
+            }
             Effect::Ignore(why) if !why.is_empty() => self.log.line(&why),
             Effect::Ignore(_) => {}
         }

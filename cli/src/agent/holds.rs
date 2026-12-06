@@ -126,6 +126,9 @@ pub enum Effect {
     Ended(Vec<String>),
     /// A different direct message: the next session reads it.
     Inbox,
+    /// A HOLD to all that names a different agent: a log line (the
+    /// reason), and the next session reads it.
+    NotApplied(String),
     /// Nothing to do, with the reason for the log (empty: no log line).
     Ignore(String),
 }
@@ -170,8 +173,16 @@ impl Holds {
                         msg.seq, msg.from
                     ));
                 }
-                if !direct && other_agent {
-                    return Effect::Ignore(String::new());
+                // A FREEZE to all stops each agent, also with a word after
+                // it (`FREEZE now`): the loop cannot tell an agent id from a
+                // free word, and to stop is the safe side. A HOLD to all
+                // that names a different word is not applied, but visibly:
+                // a log line, and the next session reads it.
+                if !direct && other_agent && kind == Kind::Hold {
+                    return Effect::NotApplied(format!(
+                        "HOLD seq {} from {}: scope '{}' is not this agent; not applied",
+                        msg.seq, msg.from, scope
+                    ));
                 }
                 let issue = scope.strip_prefix('#').and_then(|n| n.parse::<u64>().ok());
                 let stop = match kind {

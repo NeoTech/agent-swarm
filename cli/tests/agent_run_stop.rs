@@ -171,6 +171,31 @@ mod unix {
         agent.assert_no_token(&[]);
     }
 
+    #[test]
+    fn a_broadcast_stop_word_with_a_word_after_it_is_never_silent() {
+        let agent = Agent::new("claude", &[]);
+        std::fs::write(agent.root().join("STOP"), "x\n").unwrap();
+        let mut child = agent.spawn(&[], "ok");
+        subscribed(&agent);
+        push(&agent, "lead", "all", "HOLD everything");
+        agent.wait_log(
+            "HOLD seq 1 from lead: scope 'everything' is not this agent; not applied",
+            10,
+        );
+        push(&agent, "boss", "all", "FREEZE now");
+        agent.wait_log("FREEZE from boss (seq 2 from boss): no new round", 10);
+        std::fs::remove_file(agent.root().join("STOP")).unwrap();
+        agent.wait_log("pause: FREEZE from boss", 10);
+        no_session_for(&agent, 1000);
+        term(&child);
+        assert!(child.wait().unwrap().success());
+        let inbox = std::fs::read_dir(agent.root().join("inbox.d"))
+            .unwrap()
+            .map(|e| read(&e.unwrap().path()))
+            .collect::<String>();
+        assert!(inbox.contains("HOLD everything"), "{inbox}");
+    }
+
     /// Start a session that hangs; answer the loop, the tool pid and the
     /// pid of the process that the tool started.
     fn hanging(agent: &Agent) -> (std::process::Child, String, String) {
