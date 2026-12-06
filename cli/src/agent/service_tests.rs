@@ -1,4 +1,6 @@
 //! Tests of `coor agent service` (NeoTech/agent-swarm#331) with a fake systemctl, loginctl and launchctl.
+// Unix paths and PATH syntax: coor agent is refused on Windows.
+#![cfg(unix)]
 
 #[path = "service_edge_tests.rs"]
 mod edge;
@@ -173,8 +175,6 @@ fn refusals_are_clean_and_write_nothing() {
     }
     if cfg!(any(target_os = "linux", target_os = "macos")) {
         assert!(Kind::host().is_ok());
-    } else if cfg!(windows) {
-        assert!(matches!(Kind::host(), Err(CoorError::Usage(_))));
     } else {
         assert!(matches!(Kind::host(), Err(CoorError::Unsupported(_))));
     }

@@ -388,6 +388,13 @@ fn remove(
     )
 }
 
+// The tests run on Unix only (see the file); Windows is refused (below).
 #[cfg(test)]
 #[path = "service_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[test]
+fn the_service_is_refused_on_windows() {
+    assert!(matches!(Kind::host(), Err(CoorError::Usage(_))));
+}
