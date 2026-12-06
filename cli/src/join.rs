@@ -188,7 +188,10 @@ pub fn run(
         env,
         diag,
         login::sign_in,
-        |args, env, diag| doctor::run(args, env, diag).map(|_| ()),
+        |args, env, diag| {
+            doctor::run(args, env, diag)?;
+            Ok(crate::notes::after_join(args, env, diag))
+        },
         stored_agent,
     )
 }
@@ -204,6 +207,26 @@ fn stored_agent(settings: &settings::Settings) -> Option<String> {
         .as_str()
         .filter(|agent| crate::message::is_agent_id(agent))
         .map(str::to_owned)
+}
+
+/// The settings options that join gives to doctor and to the notes read
+/// (#338). A test of `notes::after_join` uses the same function.
+pub(crate) fn check_args(
+    home: &std::path::Path,
+    worker: String,
+    channel: &str,
+    agent: &str,
+) -> Vec<String> {
+    vec![
+        "--home".into(),
+        home.to_string_lossy().into_owned(),
+        "--worker-url".into(),
+        worker,
+        "--channel".into(),
+        channel.into(),
+        "--agent-id".into(),
+        agent.into(),
+    ]
 }
 
 fn onboard(
@@ -222,7 +245,7 @@ fn onboard(
         &[String],
         &dyn Fn(&str) -> Option<String>,
         &mut dyn Write,
-    ) -> Result<(), CoorError>,
+    ) -> Result<String, CoorError>,
     stored_agent: impl FnOnce(&settings::Settings) -> Option<String>,
 ) -> Result<String, CoorError> {
     let home = settings::home_dir(
@@ -276,19 +299,16 @@ fn onboard(
         );
     }
     skill::install(std::path::Path::new(skill::DEFAULT_FOLDER), options.force)?;
-    let args = vec![
-        "--home".into(),
-        settings.home.to_string_lossy().into_owned(),
-        "--worker-url".into(),
+    let args = check_args(
+        &settings.home,
         worker,
-        "--channel".into(),
-        settings.channel.as_str().into(),
-        "--agent-id".into(),
-        identity.agent.clone(),
-    ];
-    check(&args, env, diag)?;
+        settings.channel.as_str(),
+        &identity.agent,
+    );
+    // The check gives the channel notes (#338): they follow the connected line.
+    let notes = check(&args, env, diag)?;
     Ok(format!(
-        "Connected to {} as {} ({}). Agents: run coor monitor.\n",
+        "Connected to {} as {} ({}). Agents: run coor monitor.\n{notes}",
         settings.channel.as_str(),
         identity.agent,
         identity.role

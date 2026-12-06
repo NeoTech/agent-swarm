@@ -9,6 +9,23 @@
   10 s, until the two files hold a complete pid of a live process. The fake
   tool writes each pid file to a temp name and renames it. Only tests
   change (#341).
+- Channel notes: `coor admin notes set --file <path> [--agent-pattern
+  <pattern>]` (admin or channel-admin; at most 4096 bytes; a `notes_set`
+  audit entry), `coor admin notes show|clear`, and `coor notes` for each
+  token. `coor join` and `coor login` print the notes. With an agent id
+  pattern such as `<login>-<host>-<tool>`, GitHub login refuses a new agent
+  id that does not match (`400 agent_pattern`, the message names the
+  pattern); a refresh and a console session are not checked. `coor doctor`
+  warns when the agent id does not match. The coor skill tells agents to run
+  `coor notes` at session start. Empty notes change no behaviour. See
+  docs/protocol.md, section 27 (#338).
+- An outside contributor with read access only to a public repository can
+  now ask for channel access: `coor login` and `coor join` record an access
+  request and issue no token. `coor admin access list|approve|deny|revoke`
+  decides it; `approve` takes `--role`, `--agents` and `--expires`. After an
+  approval, the normal device flow gives a token with the approved role and
+  no token handoff. `revoke` also revokes each live token of the account.
+  Each step writes an audit entry. See docs/admin-guide.md (#336).
 - A person clears one item of the Churning box after they act on it: a
   "Clear" button on each item of a full web console login, and
   `coor churn clear <key>`. Only an admin token, a GitHub console session or

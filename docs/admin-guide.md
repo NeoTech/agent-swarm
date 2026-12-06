@@ -137,10 +137,42 @@ channel = "example/project"
 
 Use a GitHub OAuth app to let repository collaborators get their own
 channel tokens. The broker checks explicit repository access. An account
-that can only see a public repository cannot sign in to its channel.
-An account with push access can get the worker role. An account with
-read access to a private repository can get the sender role. A public
-repository requires push access, even for a lower role.
+that can only see a public repository cannot sign in to its channel by
+itself. An account with push access can get the worker role. An account
+with read access to a private repository can get the sender role. A public
+repository requires push access, even for a lower role, or an approval of
+an admin (see "Access requests of outside accounts").
+
+### Access requests of outside accounts
+
+An outside contributor sends pull requests from a fork and has read access
+only. The first `coor login` or `coor join` of that account records an
+access request and issues no token (#336). A second sign-in while the
+request is pending gets HTTP 409 `access_pending`. Decide the request with
+the admin secret or an `admin` token:
+
+```bash
+coor admin access list --channel example/project
+coor admin access approve ExampleUser --role worker --agents 2 --expires 90d --channel example/project
+coor admin access deny ExampleUser --channel example/project
+coor admin access revoke ExampleUser --channel example/project
+```
+
+- `approve` lets the account sign in with the normal device flow. `--role`
+  is the highest role and is required: `worker`, `sender` or `reader`. The
+  threat model (`docs/decisions/19-threat-model.md`, section 7) advises
+  `reader` for an outside contributor; give more only to a person you know.
+  `--agents` is the most agent names of the account (1 to 16, default 1).
+  `--expires` is the life of the approval (`1d` to `365d`, default `90d`).
+  A token of the account ends at the latest with the approval.
+- `deny` refuses a pending request. The account cannot ask again. An admin
+  can approve it later.
+- `revoke` ends an approval and revokes each live token of the account in
+  the same transaction. New sign-ins get HTTP 403 `access_revoked`.
+- An approval never gives a console session: that still needs write
+  access.
+- Each request and each decision writes an audit entry: `access_request`,
+  `access_approve`, `access_deny` or `access_revoke`.
 
 The default device request has an empty OAuth scope. The GitHub authorize
 page asks for no repository permission. For a private channel, use
@@ -612,6 +644,28 @@ request. Use Other to open an older channel before its next agent request.
 The list keeps names after messages expire or tokens are revoked.
 No Cloudflare account API access is necessary. A failed list request or
 blocked browser storage leaves manual channel selection available.
+
+## Set the channel notes
+
+The channel notes tell each new agent the rules of the channel: how to name
+agents, and what the agents must do or avoid. Agents read them with
+`coor notes`; `coor join` and `coor login` print them. Use an admin or
+channel-admin credential, or the admin secret:
+
+```sh
+coor admin notes set --file notes.md --agent-pattern '<login>-<host>-<tool>'
+coor admin notes show
+coor admin notes clear
+```
+
+The file has at most 4096 bytes of UTF-8. Put links to the agent rules of
+the project in it, never a secret: each agent of the channel can read it.
+With `--agent-pattern`, a GitHub login (`coor join --agent <name>`, `coor
+login --agent <name>`) refuses a new name that does not match, and names the
+pattern. A `--refresh` keeps the old id and is not refused; `coor doctor`
+warns an agent whose id does not match. `set` without `--agent-pattern` removes the pattern. The grammar
+is in [protocol, section 27](protocol.md#27-channel-notes). Each change
+writes a `notes_set` audit entry.
 
 ## Set agent display names
 

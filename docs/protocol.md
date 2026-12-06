@@ -1223,7 +1223,9 @@ the account's access to the exact repository with the user token and
 `GET /repos/<owner>/<repo>`. `permissions.push: true` permits at most
 `worker`. A private repository with `permissions.pull: true` and
 `permissions.push: false` permits at most `sender`. Public read access
-alone gets HTTP 403. The CLI requests an empty OAuth scope by default.
+alone (a public repository with `permissions.pull: true` and
+`permissions.push: false`) needs an approval of an admin (see "Access
+requests"). The CLI requests an empty OAuth scope by default.
 `coor login --private-repo` requests `repo` for a private channel.
 The broker keeps no GitHub token. The channel permits 20 checks per minute
 and returns HTTP 429 with
@@ -1289,6 +1291,47 @@ the list.
   broker refuses a session whose check is due and did not run with HTTP
   `401`.
 - The broker refuses a console session for any read error of the list.
+
+### Access requests
+
+An account with read access only to a public repository gets a token only
+with an approval of an admin (#336). The channel keeps one row for each
+GitHub account id: `pending`, `approved`, `denied` or `revoked`.
+
+- A sign-in with no row, or with an expired approval, records a `pending`
+  row and answers HTTP 202 with no token:
+  `{"access":"pending","login":"<login>","role":"<role>","agent":"gh-<id>[.<suffix>]"}`.
+  `role` is the requested role, or `worker`. A refresh records no row and
+  gets HTTP 403 `github_access`.
+- A sign-in with a `pending` row gets HTTP 409 `access_pending`; `denied`
+  gets HTTP 403 `access_denied`; `revoked` gets HTTP 403 `access_revoked`.
+  At most 64 rows are pending (HTTP 409 `access_limit`).
+- A request or a rename to a login that a different account id holds
+  deletes that row, unless it is a live approval: a request then gets HTTP
+  409 `access_conflict`, and a renamed account keeps its old login in the
+  row. Thus one login has one row.
+- With a live approval, the sign-in is a normal login: the role is the
+  lower of the requested role and the approved role, and the token ends at
+  the latest when the approval ends. A new agent name beyond the approved
+  number of live agents gets HTTP 409 `access_limit`. A console session is
+  refused: it still needs write access.
+- `GET /v1/channels/<owner>/<repo>/login/access` returns
+  `{"requests":[{"login","github_id","state","role","agent","requested_at","decided_at","decided_by","agents","expires_at"}]}`,
+  the pending rows first. Use the broker admin secret or a token with the
+  `admin` or `channel-admin` role.
+- `POST` to the same route takes exactly
+  `{"action":"approve","login":"<login>","role":"worker|sender|reader","agents":1-16,"days":1-365}`,
+  or `{"action":"deny","login":"<login>"}` (a `pending` row only), or
+  `{"action":"revoke","login":"<login>"}` (an `approved` row only). Only the
+  broker admin secret or an `admin` token can decide. A login does not
+  depend on case. An unknown login gets HTTP 404; a wrong state gets HTTP
+  409 `access_state`.
+- `revoke` revokes each live login token of the account (each role except
+  `console`, whatever the agent name) in the same transaction and closes its streams. The answer has
+  `revoked_tokens`.
+- Each request and each decision writes one audit entry: `access_request`,
+  `access_approve`, `access_deny` or `access_revoke`, with `target`
+  `access for github:<login>`.
 
 ## 18. Removed integration routes
 
@@ -2067,3 +2110,78 @@ so it does not clear `stopped`, `limited` or `session`. The CLI sends this
 change only when the broker accepted the preflight report (not with
 `--no-report`). A failed change is one `preflight:` line on stderr. It does
 not change the result or the exit code.
+
+## 27. Channel notes
+
+Issue #338 implements this section. The decision is in
+[decision record for #338](decisions/338-channel-notes.md).
+
+The channel admin sets short notes for the channel: the rules of the channel
+(free text, for example links to the agent rules of the project) and an
+optional agent id pattern. Each agent reads them with `coor notes`. Empty
+notes change no behaviour.
+
+**Read.** `GET /v1/channels/<owner>/<repo>/notes` with any token of the
+channel (also `console`, `bridge` and `ci-reporter`) or the admin secret.
+The answer is `200` with
+`{"text": "<text>", "agent_pattern": "<pattern>"|null, "updated_at": "<time>"|null}`
+and `Cache-Control: no-store`. A channel without notes gives
+`{"text": "", "agent_pattern": null, "updated_at": null}`.
+
+**Set.** `PUT` to the same route with exactly
+`{"text": "<text>", "agent_pattern": "<pattern>"|null}`. Only an `admin`, a
+`channel-admin` or the admin secret can set the notes (`403` for each other
+role). The text has at most 4096 bytes of UTF-8. The broker refuses a text
+(`400 bad_request`) that holds one of these characters:
+
+- a control character (U+0000 to U+001F, U+007F to U+009F) other than line
+  feed (U+000A) and tab (U+0009). Thus a carriage return is refused.
+- a line or paragraph separator: U+2028 and U+2029.
+- a format or direction character that hides text or changes its direction:
+  U+00AD, U+061C, U+180E, U+200B to U+200F, U+202A to U+202E, U+2060 to
+  U+206F, U+FEFF and U+FFF9 to U+FFFB.
+- a lone surrogate (a JSON `\ud800` to `\udfff` escape without its pair).
+
+The CLI (`coor admin notes set` and the check of each answer) refuses the
+same set. The `400` message names each class. A text that holds a token
+form, the admin secret, a web console password or the GitHub client secret
+gets `400`. An empty text with a `null` pattern removes the notes. The
+answer is `200` with the stored notes. The row and the audit entry
+`notes_set` (target `channel notes`; `why` is `pattern <pattern>`,
+`no pattern` or `cleared`) commit together. A bad body gets `400
+bad_request`, a query gets `400`, another method gets `405`.
+
+**Agent id pattern.** At most 64 characters: literal characters `a-z`,
+`0-9`, `.`, `_`, `-`, and placeholders `<name>` (`name` is 1 to 20 of
+`a-z`, `0-9`, `_`, first a letter). Two placeholders cannot follow each
+other. A placeholder matches one or more of `a-z`, `0-9`, `_`, `-` (not a
+dot). The whole name must match. Example: `<login>-<host>-<tool>` matches
+`mk-m5-claude` and `mike-k-m5-codex`, not `worker-1` and not
+`mk-m5-claude.review`.
+
+The pattern checks the alias of a GitHub login id (`gh-<account>.<alias>`
+checks `<alias>`) and the whole id of each other id. A login id without an
+alias (`gh-<account>`) does not match a pattern.
+
+**At login.** With a pattern, `POST .../login` (section 17) refuses a new
+agent id that does not match with `400 agent_pattern`. The message names the
+pattern. A `--refresh` keeps the id of the old credential and is not
+checked, so a pattern set later does not lock out a running agent. A
+`console` session is not an agent and is not checked. An admin who issues a
+token (`coor token issue`) is not checked.
+
+**The CLI.**
+
+- `coor notes` prints the notes, or `The channel has no notes.`
+- `coor admin notes set --file <path> [--agent-pattern <pattern>]` reads the
+  file (UTF-8, CRLF becomes LF, trailing white space is removed) and sets
+  the notes. Without `--agent-pattern` the pattern is removed.
+  `coor admin notes show` and `coor admin notes clear` also exist.
+- `coor join` and `coor login` print the notes after a successful join or
+  login. A broker without this route (`404`) prints nothing. Another failed
+  read prints one line on stderr and does not undo the join.
+- `coor doctor` prints a warning on stderr when the agent id of the token
+  does not match the pattern. It is not a failure.
+- The CLI checks the answer at the edge: a text with a refused character
+  (see **Set**) or a bad pattern is a protocol error, so a terminal escape
+  cannot reach the screen.
