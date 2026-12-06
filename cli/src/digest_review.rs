@@ -77,10 +77,9 @@ pub fn open_findings(
         let ended = sha != head && counted.iter().any(|c| c.at > note.at);
         if !ended {
             out.push(format!(
-                "findings open at {}: {} BLOCKER, {} SHOULD-FIX {}",
+                "findings open at {}: {} {}",
                 sha.get(..12).unwrap_or(&sha),
-                found.blockers,
-                found.should_fix,
+                found.describe(),
                 note.url
             ));
         }

@@ -167,13 +167,86 @@ fn a_blocker_without_a_count_is_a_blocker() {
     assert!(e.counted.is_empty(), "{:?}", e.counted);
     assert_eq!(e.missing.len(), 3, "{:?}", e.missing);
     assert_eq!(
-        findings("**BLOCKER**: x. Findings: 2 BLOCKERS"),
+        findings("**BLOCKER**: x.\n**Findings:** 2 BLOCKERS"),
         Findings {
             blockers: 2,
-            should_fix: 0
+            should_fix: 0,
+            unreadable: false
         }
     );
     assert!(!findings("Findings: 0 BLOCKER, 0 SHOULD-FIX, 3 NIT. No BLOCKER.").any());
+}
+
+#[test]
+fn only_the_findings_line_gives_the_counts() {
+    // NeoTech/Camcraft#5702 review 6208181570: an issue number ends a
+    // BLOCKER line, and the next line starts with `BLOCKER:`.
+    let text = "Needs changes before merge.\n\
+        Findings: 2 BLOCKER, 0 SHOULD-FIX, 0 NIT (1 inline, 1 in this body).\n\
+        BLOCKER: crates/app/src/operation/generate.rs:1094 - posts without a warning; #5781.\n\
+        BLOCKER: PR body - add `Process change: yes`.\n\
+        The new finding #5781 does not add a Fixes/Refs link.";
+    let found = findings(text);
+    assert_eq!(
+        (found.blockers, found.should_fix, found.unreadable),
+        (2, 0, false)
+    );
+    let probe =
+        findings("Findings: 1 BLOCKER, 0 SHOULD-FIX.\nBLOCKER: a.rs:1 - x; #5781.\nBLOCKER: b");
+    assert_eq!(probe.blockers, 1);
+    // A `#` number on the counts line itself is not a count either.
+    assert!(findings("Findings: #5781 BLOCKER").unreadable);
+}
+
+#[test]
+fn a_clean_delta_review_that_quotes_old_counts_is_counted() {
+    let body = format!(
+        "<!-- pr-reviewer: {HEAD} -->\nAgent: r1 · qsmits\n\
+         The earlier review found 2 BLOCKER, 5 SHOULD-FIX, 3 NIT. Each is fixed.\n\
+         > Findings: 2 BLOCKER, 5 SHOULD-FIX, 3 NIT.\n\
+         ```text\nFindings: 4 BLOCKER\n```\n\
+         | 1 | BLOCKER: the lease leaks | fixed |\n\
+         The changes requested in the earlier review are done.\n\
+         Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT.\nVerdict: clean\n"
+    );
+    let e = eval(pr(), &[note("qsmits", &body, 1)]);
+    assert_eq!(e.counted.len(), 1, "{:?}", e.missing);
+    assert!(e.reviewed(), "{:?}", e.missing);
+    // A delta review's own `New findings:` line gives its counts.
+    let delta = findings("Earlier: 2 BLOCKER.\nNew findings: 0 BLOCKER, 1 SHOULD-FIX, 1 NIT.");
+    assert_eq!(
+        (delta.blockers, delta.should_fix, delta.unreadable),
+        (0, 1, false)
+    );
+}
+
+#[test]
+fn changes_requested_counts_only_on_the_verdict_line() {
+    let prose = "The changes requested in the earlier review are done.\nFindings: 0 BLOCKER, 0 SHOULD-FIX\nVerdict: clean";
+    assert!(!findings(prose).any());
+    assert!(!has_blocker(prose));
+    let verdict = "Findings: 0 BLOCKER, 1 SHOULD-FIX\nVerdict: **changes requested**";
+    assert_eq!(findings(verdict).blockers, 1);
+    assert_eq!(
+        findings("Needs changes before merge.\nFindings: 0 BLOCKER").blockers,
+        1
+    );
+}
+
+#[test]
+fn a_review_without_a_findings_line_fails_closed() {
+    let body = format!("<!-- pr-reviewer: {HEAD} -->\nAgent: r1 · qsmits\nLooks good to me.\n");
+    let e = eval(pr(), &[note("qsmits", &body, 1)]);
+    assert!(e.counted.is_empty());
+    assert!(!e.reviewed());
+    assert_eq!(
+        e.missing,
+        vec![
+            "findings open at c0bc61782fc9: findings unreadable https://x/n/1".to_string(),
+            "reviews 0/1".to_string()
+        ]
+    );
+    assert!(has_blocker("Findings: none"));
 }
 
 #[test]

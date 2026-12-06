@@ -39,13 +39,19 @@ REVIEWED #5831 P3 mkinney · fix(motion): ... · waits: safety-path
   `CI pending`, `draft`, `change request open` (the last approve or change
   request of a GitHub review of a collaborator other than the author is a
   change request), and `findings open at <head>: <n> BLOCKER, <n>
-  SHOULD-FIX <link>`.
+  SHOULD-FIX <link>` (or
+  `findings open at <head>: findings unreadable <link>`).
 - **Findings.** A review or a plain comment of a collaborator whose first
   line is the marker of a head, with a `BLOCKER` or a `SHOULD-FIX`, holds
-  the mark: the `<n> BLOCKER` and `<n> SHOULD-FIX` counts of Camcraft's
-  `Findings:` line, a tag word without a count (counts as one), or the words
-  `changes requested` (a blocker). A GitHub `CHANGES_REQUESTED` state is not
-  necessary. The findings end only when a clean counted review of the
+  the mark. The counts come only from the review's own counts line:
+  the first `Findings: <n> BLOCKER, <n> SHOULD-FIX, <n> NIT` line (or
+  `New findings:` of a delta review) outside a `>` quote and a code block.
+  Counts in other text (quoted earlier counts, `BLOCKER:` lines, `#5781`)
+  are not read. Without a counts line that has a `BLOCKER` count, the
+  findings are `findings unreadable`: open, and the review is not counted.
+  `changes requested` is a blocker only on a `Verdict:` line or the verdict
+  line `Needs changes before merge`. A GitHub `CHANGES_REQUESTED` state is
+  a change request; it is not necessary. The findings end only when a clean counted review of the
   current head comes later and the findings were on a different head. A
   withdrawal in a comment is not read: the findings stay open. A review with
   `SHOULD-FIX` findings only still counts as a review (Camcraft: a clean

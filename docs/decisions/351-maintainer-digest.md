@@ -63,9 +63,20 @@
     `<!-- coor-digest -->` and a line with `<decision>` are skipped.
 12. **Findings hold the mark.** A review or a plain comment of a
     collaborator with the marker of a head as its first line and a
-    `BLOCKER` or `SHOULD-FIX` finding (a `<n> BLOCKER` count, a tag word
-    without a count, or `changes requested`) is open until a later clean
-    counted review of a different (the current) head. Camcraft says that
+    `BLOCKER` or `SHOULD-FIX` finding is open until a later clean
+    counted review of a different (the current) head. The counts come only
+    from the review's own counts line: the first `Findings:` (or
+    `New findings:`) line outside a `>` quote and a code block. A count
+    elsewhere in the text is not read: a delta review quotes the earlier
+    counts, and NeoTech/Camcraft#5702 has `#5781.` before a `BLOCKER:`
+    line. A number with `#` before it is never a count. A text without a
+    counts line that has a `BLOCKER` count is `findings unreadable`: open,
+    and the review is not counted. A missing `SHOULD-FIX` count is zero.
+    `changes requested` is a blocker only on a `Verdict:` line (or
+    Camcraft's verdict line `Needs changes before merge`), never in other
+    text. Dropped: the largest count from the whole text (an earlier
+    review's quoted counts held a clean review), and `changes requested`
+    anywhere (prose about earlier findings held a clean review). Camcraft says that
     only a `BLOCKER` is a change request and that a review with only
     `SHOULD-FIX` findings is clean. The digest still counts such a review,
     but it holds the mark: the maintainer asked for rework of `SHOULD-FIX`

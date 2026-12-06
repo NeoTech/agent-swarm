@@ -30,7 +30,7 @@ fn pr_json(number: u64, head: &str, labels: &[&str], files: &[&str], created: &s
 }
 
 fn review_line(sha: &str, agent: &str) -> String {
-    json!({"a": "mkinney", "b": format!("<!-- pr-reviewer: {sha} -->\nAgent: {agent} · mkinney\n0 BLOCKER"), "u": format!("https://x/r/{agent}"), "s": "COMMENTED"}).to_string()
+    json!({"a": "mkinney", "b": format!("<!-- pr-reviewer: {sha} -->\nAgent: {agent} · mkinney\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT"), "u": format!("https://x/r/{agent}"), "s": "COMMENTED"}).to_string()
 }
 
 /// A fake GitHub: four PRs. #10 is plain (no wait), #11 is a reviewed

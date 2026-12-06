@@ -179,9 +179,11 @@ fn reviews_that_do_not_count() {
     let notes = [own, outsider, blocker, changes, no_agent];
     let e = eval(pr(), vec![Reason::SafetyPath], &notes);
     assert!(e.counted.is_empty());
-    assert_eq!(e.missing.len(), 2, "{:?}", e.missing);
+    assert_eq!(e.missing.len(), 3, "{:?}", e.missing);
     assert!(e.missing[0].starts_with("findings open at c0bc61782fc9: 2 BLOCKER"));
-    assert_eq!(e.missing[1], "reviews 0/1");
+    // No Findings line: in doubt, the findings are open.
+    assert!(e.missing[1].starts_with("findings open at c0bc61782fc9: findings unreadable"));
+    assert_eq!(e.missing[2], "reviews 0/1");
 }
 
 #[test]

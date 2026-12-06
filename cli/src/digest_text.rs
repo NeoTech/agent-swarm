@@ -40,61 +40,118 @@ pub fn reviewer_marker(text: &str) -> Option<String> {
 pub struct Findings {
     pub blockers: u32,
     pub should_fix: u32,
+    /// False when the text has no `Findings:` line with a `BLOCKER` count.
+    /// In doubt, the findings are open.
+    pub unreadable: bool,
 }
 
 impl Findings {
     pub fn any(self) -> bool {
-        self.blockers > 0 || self.should_fix > 0
+        self.unreadable || self.blockers > 0 || self.should_fix > 0
+    }
+
+    /// The findings for the digest line.
+    pub fn describe(self) -> String {
+        if self.unreadable {
+            "findings unreadable".to_string()
+        } else {
+            format!("{} BLOCKER, {} SHOULD-FIX", self.blockers, self.should_fix)
+        }
     }
 }
 
-/// The count of one finding tag. The largest `<N> <TAG>` count wins. A tag
-/// word without a count (`- BLOCKER cli/a.rs:12 ...`) counts as one: in
-/// doubt, the finding is open.
-fn tag_count(words: &[&str], tag: &str) -> u32 {
-    let clean = |word: &str| -> String {
-        word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-')
-            .to_string()
-    };
-    let mut counted: Option<u32> = None;
-    let mut bare = false;
-    for (i, word) in words.iter().enumerate() {
-        let word = clean(word);
-        if !(word == tag || word == format!("{tag}S")) {
+/// The lines of the review's own text: not in a fenced code block and not
+/// in a `>` quote. A quote of an earlier review is not this review's word.
+/// Each line is given without its leading list and emphasis marks.
+fn own_lines(text: &str) -> Vec<&str> {
+    let mut fenced = false;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with("```") || line.starts_with("~~~") {
+            fenced = !fenced;
             continue;
         }
-        match i
-            .checked_sub(1)
-            .and_then(|j| clean(words[j]).parse::<u32>().ok())
-        {
-            Some(n) => counted = Some(counted.map_or(n, |c| c.max(n))),
-            None => bare = true,
+        if fenced || line.starts_with('>') {
+            continue;
         }
+        out.push(line.trim_start_matches(['-', '*', '_', '#', ' ']));
     }
-    match counted {
-        Some(n) => n,
-        None => u32::from(bare),
-    }
+    out
 }
 
-/// The findings of a review text: `<N> BLOCKER` and `<N> SHOULD-FIX` counts
-/// (Camcraft's `Findings: <n> BLOCKER, <n> SHOULD-FIX, <n> NIT` line), a tag
-/// word without a count, and a `changes requested` verdict (a blocker).
+/// The rest of a line after a label, in any case (`Findings:` or
+/// `New findings:` of a delta review).
+fn after_label<'a>(line: &'a str, labels: &[&str]) -> Option<&'a str> {
+    labels.iter().find_map(|label| {
+        let head = line.get(..label.len())?;
+        head.eq_ignore_ascii_case(label)
+            .then(|| line.get(label.len()..))
+            .flatten()
+    })
+}
+
+/// The `<N>` before the first `<TAG>` (or `<TAG>S`) of a findings line. A
+/// number with `#` before it is an issue reference, never a count.
+fn line_count(line: &str, tag: &str) -> Option<u32> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let tag_at = words.iter().position(|word| {
+        let word = word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-');
+        word == tag || word == format!("{tag}S")
+    })?;
+    let number = words.get(tag_at.checked_sub(1)?)?;
+    number
+        .trim_start_matches(['*', '_', '(', ':'])
+        .trim_end_matches(['*', '_', ',', '.', ';', ':', ')'])
+        .parse::<u32>()
+        .ok()
+}
+
+/// True for a verdict line that asks for changes: `Verdict: changes
+/// requested` or Camcraft's one-line verdict `Needs changes before merge`.
+fn requests_changes(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    lower.starts_with("needs changes")
+        || after_label(line, &["Verdict:"]).is_some_and(|rest| {
+            let rest = rest.to_ascii_lowercase();
+            rest.contains("changes requested") || rest.contains("needs changes")
+        })
+}
+
+/// The findings of a review text, read only from the review's own counts
+/// line (Camcraft's `Findings: <n> BLOCKER, <n> SHOULD-FIX, <n> NIT`; the
+/// first one, outside quotes and code blocks) and its verdict line. A count
+/// elsewhere in the text (a quote of an earlier review, a `BLOCKER:` line,
+/// `#5781.`) is not read. Without a counts line that has a `BLOCKER` count,
+/// the findings are unreadable: in doubt, they are open. A missing
+/// `SHOULD-FIX` count is zero. A verdict that asks for changes is a blocker.
 pub fn findings(text: &str) -> Findings {
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let mut found = Findings {
-        blockers: tag_count(&words, "BLOCKER"),
-        should_fix: tag_count(&words, "SHOULD-FIX"),
+    let lines = own_lines(text);
+    let counts = lines
+        .iter()
+        .find_map(|line| after_label(line, &["Findings:", "New findings:"]));
+    let mut found = match counts.and_then(|line| Some((line, line_count(line, "BLOCKER")?))) {
+        Some((line, blockers)) => Findings {
+            blockers,
+            should_fix: line_count(line, "SHOULD-FIX").unwrap_or(0),
+            unreadable: false,
+        },
+        None => Findings {
+            unreadable: true,
+            ..Findings::default()
+        },
     };
-    if found.blockers == 0 && text.to_ascii_lowercase().contains("changes requested") {
+    if found.blockers == 0 && lines.iter().any(|line| requests_changes(line)) {
         found.blockers = 1;
     }
     found
 }
 
-/// True when a review text reports a blocker.
+/// True when a review text reports a blocker or its findings are
+/// unreadable.
 pub fn has_blocker(text: &str) -> bool {
-    findings(text).blockers > 0
+    let found = findings(text);
+    found.unreadable || found.blockers > 0
 }
 
 /// One `Maintainer: #<PR> · <full head sha> · <decision> · ...` line.
