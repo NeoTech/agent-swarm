@@ -25,7 +25,7 @@ visibility alone does not give access to the channel.
 An account with read access only to a public repository (an outside
 contributor) gets no token. The first sign-in records an access request,
 and coor prints the command that an admin runs:
-`coor admin access approve <login>`. After the approval, run the same
+`coor admin access approve <login> --role reader` (or `sender`, `worker`). After the approval, run the same
 `coor login` or `coor join` again: the normal device flow then gives a
 token with the approved role. See "Access requests of outside accounts" in
 `docs/admin-guide.md` (#336).

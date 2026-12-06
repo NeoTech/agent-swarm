@@ -1288,8 +1288,10 @@ GitHub account id: `pending`, `approved`, `denied` or `revoked`.
 - A sign-in with a `pending` row gets HTTP 409 `access_pending`; `denied`
   gets HTTP 403 `access_denied`; `revoked` gets HTTP 403 `access_revoked`.
   At most 64 rows are pending (HTTP 409 `access_limit`).
-- A request for a login that a different account id holds deletes that row,
-  unless it is a live approval (HTTP 409 `access_conflict`).
+- A request or a rename to a login that a different account id holds
+  deletes that row, unless it is a live approval: a request then gets HTTP
+  409 `access_conflict`, and a renamed account keeps its old login in the
+  row. Thus one login has one row.
 - With a live approval, the sign-in is a normal login: the role is the
   lower of the requested role and the approved role, and the token ends at
   the latest when the approval ends. A new agent name beyond the approved
@@ -1306,8 +1308,8 @@ GitHub account id: `pending`, `approved`, `denied` or `revoked`.
   broker admin secret or an `admin` token can decide. A login does not
   depend on case. An unknown login gets HTTP 404; a wrong state gets HTTP
   409 `access_state`.
-- `revoke` revokes each live login token of the account (not a console
-  session) in the same transaction and closes its streams. The answer has
+- `revoke` revokes each live login token of the account (each role except
+  `console`, whatever the agent name) in the same transaction and closes its streams. The answer has
   `revoked_tokens`.
 - Each request and each decision writes one audit entry: `access_request`,
   `access_approve`, `access_deny` or `access_revoke`, with `target`

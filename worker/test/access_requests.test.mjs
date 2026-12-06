@@ -221,3 +221,51 @@ test("an admin denies a request; a denied account cannot request again; a collab
   assert.equal((await exchange(privateReader, {})).body.role, "sender");
   assert.equal((await access(secret)).body.requests.length, 1);
 });
+
+test("revoke and the agent limit see each agent name of the account, and only that account", async (t) => {
+  const { mf, secret, account, exchange, access } = await outsideBroker(t);
+  const github = account("OutsideUser", 777);
+  const neighbour = account("Neighbour", 7770);
+  for (const token of [github, neighbour]) assert.equal((await exchange(token, { agent: "w1" })).status, 202);
+  assert.equal((await access(secret, approve("OutsideUser", { agents: 2 }))).status, 200);
+  assert.equal((await access(secret, approve("Neighbour"))).status, 200);
+  // An alias that starts with "console" is a normal agent name: it counts and it is revoked.
+  const consolex = await exchange(github, { agent: "consolex" });
+  assert.equal(consolex.status, 201);
+  assert.equal(consolex.body.agent, "gh-777.consolex");
+  assert.equal((await exchange(github, { agent: "w1" })).status, 201);
+  assert.equal((await exchange(github, { agent: "consoley" })).body.error.code, "access_limit");
+  const other = await exchange(neighbour, { agent: "w1" });
+  assert.equal(other.status, 201);
+  const revoked = await access(secret, { action: "revoke", login: "OutsideUser" });
+  assert.equal(revoked.body.revoked_tokens, 2);
+  assert.equal((await send(mf, { kind: "msg", to: "all", body: "x" }, { token: consolex.body.token })).status, 401);
+  // gh-7770 is a different account: its token stays live.
+  assert.equal((await send(mf, { kind: "msg", to: "all", body: "x" }, { token: other.body.token })).status, 201);
+});
+
+test("a login keeps one row: a rename deletes the stale row of the old owner, and a live approval conflicts", async (t) => {
+  const { secret, account, exchange, access } = await outsideBroker(t);
+  const stale = account("Taken", 30);
+  assert.equal((await exchange(stale, {})).status, 202);
+  const alice = account("Alice", 31);
+  assert.equal((await exchange(alice, {})).status, 202);
+  assert.equal((await access(secret, approve("Alice"))).status, 200);
+  // Alice renames to the login of the stale pending row and signs in.
+  const renamed = account("Taken", 31);
+  assert.equal((await exchange(renamed, {})).status, 201);
+  const rows = (await access(secret)).body.requests;
+  assert.deepEqual(
+    rows.map((row) => [row.login, row.github_id, row.state]),
+    [["Taken", 31, "approved"]],
+  );
+  // The admin can still act on the login.
+  assert.equal((await access(secret, { action: "revoke", login: "Taken" })).status, 200);
+  assert.equal((await access(secret, approve("Taken"))).status, 200);
+  // A new account with the login of a live approval is refused.
+  const thief = account("Taken", 32);
+  const refused = await exchange(thief, {});
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error.code, "access_conflict");
+  assert.equal((await access(secret)).body.requests.length, 1);
+});

@@ -47,9 +47,19 @@ path was a token that an admin issues by hand and hands over (#336).
 - **Limits.** At most 64 pending rows (HTTP 409 `access_limit`). The
   existing limit of 20 GitHub checks per minute and channel also applies.
   Approved, denied and revoked rows are bounded by admin actions.
-- **Login reuse.** A request for a login that a different account id holds
-  deletes that row, unless it is a live approval (HTTP 409
-  `access_conflict`).
+- **Login reuse.** One login keeps one row. A request or a rename to a
+  login that a different account id holds deletes that row, unless it is a
+  live approval: then a request gets HTTP 409 `access_conflict`, and a
+  renamed account keeps its old login in the row.
+- **Agent names.** The token role decides what is a console session, not
+  the name: `gh-<id>.consolex` is an agent. It counts for `--agents` and
+  `revoke` ends it.
+- **Known limits.** Any GitHub account can make one pending row. Many new
+  accounts can fill the 64 rows in some minutes (20 checks per minute).
+  Then a real contributor gets `access_limit` until an admin denies rows.
+  A refresh keeps its agent name and skips the agent count: a token from
+  the time when the account had write access can be refreshed under the
+  approval. Both are accepted for now.
 - **Admin route.** `GET|POST /v1/channels/<owner>/<repo>/login/access`, as
   the console allow-list: a `channel-admin` can list, only the admin secret
   or an `admin` token can decide.

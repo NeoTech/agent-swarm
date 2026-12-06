@@ -82,7 +82,7 @@ pub(crate) fn pending_request(answer: &Value) -> Option<String> {
         .as_str()
         .filter(|role| matches!(*role, "reader" | "sender" | "worker"))?;
     Some(format!(
-        "access request recorded for {login} ({role}), no token; an admin runs 'coor admin access approve {login}', then run this command again"
+        "access request recorded for {login} ({role}), no token; an admin runs 'coor admin access approve {login} --role reader' (or sender, worker), then run this command again"
     ))
 }
 

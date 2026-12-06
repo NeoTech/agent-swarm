@@ -75,7 +75,7 @@ fn a_pending_answer_names_the_approve_command_and_stays_short() {
         "access": "pending", "login": "OutsideUser", "role": "worker", "agent": "gh-777.w1"
     }))
     .unwrap();
-    assert!(text.contains("coor admin access approve OutsideUser"));
+    assert!(text.contains("coor admin access approve OutsideUser --role reader"));
     assert!(text.contains("no token"));
     // The error line of the CLI has at most 300 characters (error.rs): the end must stay.
     let line = CoorError::Refused {

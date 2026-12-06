@@ -75,7 +75,9 @@ export function outsideAccess(
 ): Grant | NoGrant {
   ensureAccessRequests(sql);
   const row = sql.exec("SELECT * FROM access_requests WHERE account = ?", account).toArray()[0];
-  if (row !== undefined && row["login"] !== login)
+  // A rename follows the login, but one login keeps one row: a stale row of the old owner goes,
+  // and a live approval of a different account keeps the old login of this row.
+  if (row !== undefined && row["login"] !== login && !holdsLogin(sql, login, account, now))
     sql.exec("UPDATE access_requests SET login = ? WHERE account = ?", login, account);
   if (live(row, now)) {
     const role = String(row?.["role"]);
@@ -93,17 +95,12 @@ export function outsideAccess(
     };
   if (refresh)
     return { response: errorResponse(403, "github_access", "the access of this account is not approved or expired") };
-  // A request for the login of a different account: a freed login can be in use again.
-  const other = sql
-    .exec("SELECT account, state, expires_ms FROM access_requests WHERE login = ? AND account != ?", login, account)
-    .toArray()[0];
-  if (other !== undefined) {
-    if (live(other, now))
-      return {
-        response: errorResponse(409, "access_conflict", "a different account holds an approval for this login"),
-      };
-    sql.exec("DELETE FROM access_requests WHERE account = ?", Number(other["account"]));
-  }
+  if (holdsLogin(sql, login, account, now))
+    return { response: errorResponse(409, "access_conflict", "a different account holds an approval for this login") };
+  if (holdsLogin(sql, login, account, now))
+    return {
+      response: errorResponse(409, "access_conflict", "a different account holds an approval for this login"),
+    };
   const pending = Number(
     sql.exec("SELECT COUNT(*) AS n FROM access_requests WHERE state = 'pending'").toArray()[0]?.["n"] ?? 0,
   );
@@ -129,26 +126,46 @@ export function outsideAccess(
   };
 }
 
-/** True if `agent` is a GitHub login agent of `account` (`gh-<id>` or `gh-<id>.<alias>`), not a console session. */
+/**
+ * True if a live approval of a different account holds `login`. Each other
+ * row with this login is stale (GitHub gave the login to a new account) and
+ * is deleted, so that the admin commands find one row for each login.
+ */
+function holdsLogin(sql: Sql, login: string, account: number, now: number): boolean {
+  const others = sql.exec("SELECT * FROM access_requests WHERE login = ? AND account != ?", login, account).toArray();
+  if (others.some((other) => live(other, now))) return true;
+  for (const other of others) sql.exec("DELETE FROM access_requests WHERE account = ?", Number(other["account"]));
+  return false;
+}
+
+/** True if `agent` is a GitHub login agent of `account`: `gh-<id>` or `gh-<id>.<alias>`. */
 function ofAccount(agent: string, account: number): boolean {
   const prefix = `gh-${account}`;
-  return (agent === prefix || agent.startsWith(`${prefix}.`)) && !agent.startsWith(`${prefix}.console`);
+  return agent === prefix || agent.startsWith(`${prefix}.`);
+}
+
+/**
+ * The live login tokens of an account that are not console sessions. The
+ * role of the row decides, not the name: `gh-<id>.consolex` is an agent (#336).
+ */
+function liveTokens(sql: Sql, account: number, now: number): { id: string; agent: string }[] {
+  return sql
+    .exec(
+      "SELECT id, agent FROM tokens WHERE revoked_ms IS NULL AND expires_ms > ? AND role != 'console' AND issued_by LIKE 'github:%'",
+      now,
+    )
+    .toArray()
+    .map((r) => ({ id: String(r["id"]), agent: String(r["agent"]) }))
+    .filter((r) => ofAccount(r.agent, account));
 }
 
 /** The distinct live agents of an account other than `agent`. */
 export function otherAgents(sql: Sql, account: number, agent: string, now: number): number {
-  const prefix = `gh-${account}`;
-  const rows = sql
-    .exec(
-      "SELECT DISTINCT agent FROM tokens WHERE (agent = ? OR substr(agent, 1, ?) = ?) AND revoked_ms IS NULL AND expires_ms > ?",
-      prefix,
-      prefix.length + 1,
-      `${prefix}.`,
-      now,
-    )
-    .toArray()
-    .map((r) => String(r["agent"]));
-  return rows.filter((name) => name !== agent && ofAccount(name, account)).length;
+  return new Set(
+    liveTokens(sql, account, now)
+      .map((r) => r.agent)
+      .filter((name) => name !== agent),
+  ).size;
 }
 
 export interface AccessEntry {
@@ -296,11 +313,7 @@ export class AccessRequests {
         account,
       );
       // Each live login token of the account ends with the approval.
-      const ids = sql
-        .exec("SELECT id, agent FROM tokens WHERE revoked_ms IS NULL AND issued_by LIKE 'github:%'")
-        .toArray()
-        .filter((r) => ofAccount(String(r["agent"]), account))
-        .map((r) => String(r["id"]));
+      const ids = liveTokens(sql, account, now).map((r) => r.id);
       for (const id of ids)
         sql.exec("UPDATE tokens SET revoked_ms = ?, revoked_by = ? WHERE id = ?", now, caller.actor, id);
       const auditLine = this.audit.record(caller.actor, "access_revoke", target, `${ids.length} tokens revoked`, now, {
