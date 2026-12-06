@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- New optional channel rule `bisect_red_main` (off by default; an admin sets
+  it with `coor queue merge rules --bisect-red-main true --reason <text>`)
+  and new command `coor queue merge bisect --workflow <file>` for the merger
+  agent. When the post-merge result of a base is red and the red run covers
+  more than one merge, the command runs the gate (`workflow_dispatch` with
+  the input `ref`) on the merge commits in between, by bisect. It reports the
+  first red merge commit: a comment on its PR, a directed message to the
+  agent of the PR and a line to `all`. It reverts nothing. It checks the red
+  result against GitHub first. With the rule off, it does nothing
+  (`docs/protocol.md`, section 20.2) (#353).
 - New optional channel rule `refresh_order` (off by default; an admin sets it
   with `coor queue merge rules --refresh-order true --reason <text>`). When a
   merge entry that is first of its base has a conflict report

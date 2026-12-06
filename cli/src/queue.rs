@@ -4,7 +4,7 @@ use crate::error::CoorError;
 use crate::{credentials, http, settings};
 use serde_json::{json, Map, Value};
 
-const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n       coor queue merge main-result --base <branch> --head <SHA> --run <N> --result <green|red> [settings]\n       coor queue merge main-clear --base <branch> --reason <text> [--reset] [settings]\n       coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --branch <name>         head branch of the PR (enqueue only, optional): links\n                          the entry to the issue lease of that branch\n  --after <PR[,PR]>       merge enqueue only, optional, repeatable: serve this\n                          entry only after each named PR left the merge queue;\n                          a PR that is not in the queue does not block\n  --lease-id <ID>         generation from next (check and release)\n  --verdict <clean|changes>  review release only, optional: the result of the\n                          review of this head; a merge entry shows it\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n  --require-clean-review <true|false> --reason <text>  rules (admin): refuse a\n                          merge without a clean review of its head\n  --refresh-order <true|false> --reason <text>  rules (admin): when a PR that\n                          GitHub reports as conflicting is at the front of the\n                          merge queue, order its refresh once\n  --conflicting <true|false>  conflict (merge): report the conflict state of a\n                          queued PR head; refresh-ack: stop the 10 minute\n                          fallback of an order\n  --review-queue-max <1-100> --merge-queue-max <1-100>
+const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n       coor queue merge main-result --base <branch> --head <SHA> --run <N> --result <green|red> [settings]\n       coor queue merge main-clear --base <branch> --reason <text> [--reset] [settings]\n       coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]\n       coor queue merge bisect --workflow <file> [options] (see --help)\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --branch <name>         head branch of the PR (enqueue only, optional): links\n                          the entry to the issue lease of that branch\n  --after <PR[,PR]>       merge enqueue only, optional, repeatable: serve this\n                          entry only after each named PR left the merge queue;\n                          a PR that is not in the queue does not block\n  --lease-id <ID>         generation from next (check and release)\n  --verdict <clean|changes>  review release only, optional: the result of the\n                          review of this head; a merge entry shows it\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n  --require-clean-review <true|false> --reason <text>  rules (admin): refuse a\n                          merge without a clean review of its head\n  --refresh-order <true|false> --reason <text>  rules (admin): when a PR that\n                          GitHub reports as conflicting is at the front of the\n                          merge queue, order its refresh once\n  --conflicting <true|false>  conflict (merge): report the conflict state of a\n                          queued PR head; refresh-ack: stop the 10 minute\n                          fallback of an order\n  --review-queue-max <1-100> --merge-queue-max <1-100>
                           rules (admin): the most entries of each queue kind
                           (defaults 30 and 10); a full review queue never
                           refuses a merge
@@ -86,6 +86,7 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
                 | "verdict"
                 | "require-clean-review"
                 | "refresh-order"
+                | "bisect-red-main"
                 | "conflicting"
                 | "churn-cycles"
                 | "churn-window-min"
@@ -120,9 +121,11 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
                                 return Err(CoorError::Usage("--result needs green or red".into()))
                             }
                         },
-                        "hold" | "require-clean-review" | "refresh-order" | "conflicting" => {
-                            boolean(&name, &value)?
-                        }
+                        "hold"
+                        | "require-clean-review"
+                        | "refresh-order"
+                        | "bisect-red-main"
+                        | "conflicting" => boolean(&name, &value)?,
                         "verdict" if !["clean", "changes"].contains(&value.as_str()) => {
                             return Err(CoorError::Usage("--verdict needs clean or changes".into()))
                         }
@@ -168,6 +171,7 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
             "agent_limit",
             "require_clean_review",
             "refresh_order",
+            "bisect_red_main",
             "churn_cycles",
             "churn_window_min",
             "churn_short_min",
@@ -359,6 +363,10 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     // The audit reads GitHub and the log; it is no broker queue operation (#187).
     if args.len() >= 2 && args[0] == "merge" && args[1] == "audit" {
         return crate::merge_audit::run(&args[2..], env);
+    }
+    // The red-main bisect reads GitHub and starts gate runs; it is no broker queue operation (#353).
+    if args.len() >= 2 && args[0] == "merge" && args[1] == "bisect" {
+        return crate::bisect::run(&args[2..], env);
     }
     let (flags, body, help) = parse(args)?;
     if help {
