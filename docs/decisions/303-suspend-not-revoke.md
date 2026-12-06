@@ -61,9 +61,32 @@ the broker must not revoke an admin token unless a revoke command was given.
    `coor login --console` (no `--refresh`) adds a session. The hint of the
    suspension says `--refresh`, which replaces the session. The holder can
    revoke the suspended session with its token, and an admin can also revoke.
-3. **The leak check still revokes.** A token seen in a request is a
-   credential leak, and a suspension would not help. It is not a permission
-   check and is out of the scope of #303.
+3. **Two revokes without a revoke command stay.** The leak check
+   (`worker/src/gate.ts`, actor `broker (leak check)`) revokes a token that
+   it sees in a request: that is a credential leak, and a suspension would
+   not help. It is not a permission check and is out of the scope of #303.
+   The refresh (`worker/src/login_desk.ts`) revokes the old session of the
+   same account after it issues the new one: see "Refresh" above.
+
+The maintainer answers 1 and 3 on #303 (an `ASK:` comment) before the merge.
+
+## Costs
+
+- **A suspended session stays live.** It is not revoked, so the token stays
+  `live` until a revoke command or the 30-day idle limit. A refused request
+  does not move the last-use time, so a session that stays suspended ends
+  30 days after its last served request.
+- **It counts against the token limit.** A suspended session is one of the
+  8 live tokens of its agent (`worker/src/token_table.ts`). When the limit is
+  full, the `409 token_limit` text says that a suspended console session
+  counts and that a token can revoke itself or an admin can revoke it. The
+  suspension hint says `coor login --console --refresh`, which replaces the
+  session and does not add one.
+- **Suspension rows stay until the next prune.** A row in
+  `console_suspended` of a token that the token table no longer keeps is
+  deleted only when a new session starts, as for `console_session_state`.
+  The token check comes first and the token list filters revoked tokens, so
+  this is storage only.
 
 ## Dropped
 
