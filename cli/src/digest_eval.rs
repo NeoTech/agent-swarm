@@ -336,3 +336,7 @@ mod tests;
 #[cfg(test)]
 #[path = "digest_review_tests.rs"]
 mod review_tests;
+
+#[cfg(test)]
+#[path = "digest_verdict_tests.rs"]
+mod verdict_tests;

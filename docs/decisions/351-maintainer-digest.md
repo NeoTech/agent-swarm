@@ -69,9 +69,27 @@
     `New findings:`) line outside a `>` quote and a code block. A count
     elsewhere in the text is not read: a delta review quotes the earlier
     counts, and NeoTech/Camcraft#5702 has `#5781.` before a `BLOCKER:`
-    line. A number with `#` before it is never a count. A text without a
-    counts line that has a `BLOCKER` count is `findings unreadable`: open,
-    and the review is not counted. A missing `SHOULD-FIX` count is zero.
+    line. A number with `#` before it is never a count. A count is `<n>
+    <TAG>`, `no <TAG>` or `<TAG>: <n>`, in any case and in the plural. A
+    `Findings:` line without a `BLOCKER` count that can be read, or with a
+    `SHOULD-FIX` that is named but cannot be read, is `findings
+    unreadable`: open, and the review is not counted. A `SHOULD-FIX` that
+    is not named is zero. Without a `Findings:` line, the review's first
+    own clean verdict line in Camcraft's forms (`Verdict: clean`, `Clean:`,
+    `Ready to merge`, `Counted review of <sha>: clean`, `No findings`) or
+    its verdict line that asks for changes gives the counts; a `SHOULD-FIX`
+    that is not on that line is zero only when no own line names one. Each
+    other text is `findings unreadable`. The accepted forms come from the
+    real reviews of the PRs that waited on 2026-12-06
+    (`schema/digest-review-cases.json`). A review whose own verdict line
+    starts with `Not built` is never counted, whatever its counts say, and
+    shows `not built - maintainer look` (Camcraft PR-reviewer.md: "Not
+    built" is never a clean counted review; NeoTech/Camcraft#5848 had a
+    false `REVIEWED` mark). Dropped: the `Findings:` line as the only
+    source (four clean reviews of the current head, NeoTech/Camcraft#5738,
+    NeoTech/Camcraft#5669, NeoTech/Camcraft#5796 and
+    NeoTech/Camcraft#5785, were held), and a `SHOULD-FIX` count that
+    cannot be read as zero (it failed open).
     `changes requested` is a blocker only on a `Verdict:` line (or
     Camcraft's verdict line `Needs changes before merge`), never in other
     text. Dropped: the largest count from the whole text (an earlier

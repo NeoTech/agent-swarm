@@ -40,15 +40,35 @@ REVIEWED #5831 P3 mkinney · fix(motion): ... · waits: safety-path
   request of a GitHub review of a collaborator other than the author is a
   change request), and `findings open at <head>: <n> BLOCKER, <n>
   SHOULD-FIX <link>` (or
-  `findings open at <head>: findings unreadable <link>`).
+  `findings open at <head>: findings unreadable <link>`), and
+  `not built - maintainer look at <head> <link>`.
+- **Not built.** A review whose own verdict line (outside a `>` quote and a
+  code block) starts with `Not built` (`Not built - needs a maintainer
+  look`, `Not built: ...`, `Verdict: Not built ...`) is never counted and
+  never gives `REVIEWED` (Camcraft PR-reviewer.md: "Not built" is never a
+  clean counted review). The line shows `not built - maintainer look`. A
+  `not built` later in a line (`Run: read only, not built`) is not the
+  verdict.
 - **Findings.** A review or a plain comment of a collaborator whose first
   line is the marker of a head, with a `BLOCKER` or a `SHOULD-FIX`, holds
-  the mark. The counts come only from the review's own counts line:
-  the first `Findings: <n> BLOCKER, <n> SHOULD-FIX, <n> NIT` line (or
-  `New findings:` of a delta review) outside a `>` quote and a code block.
+  the mark. The counts come only from the review's own lines, outside a `>`
+  quote and a code block: the first `Findings: <n> BLOCKER, <n> SHOULD-FIX,
+  <n> NIT` line (or `New findings:` of a delta review) that names a tag.
+  A count is `<n> <TAG>`, `no <TAG>` or `<TAG>: <n>`, in any case and also
+  in the plural (`2 BLOCKERS`, `2 should-fixes`). A `BLOCKER` count that is
+  not there or cannot be read, or a `SHOULD-FIX` that is named but has no
+  count that can be read (`one SHOULD-FIX`, `#12 SHOULD-FIX`), gives
+  `findings unreadable`: open, and the review is not counted. Without a
+  `Findings:` line, the first own verdict line gives the counts: a clean
+  verdict (`Verdict: clean ...`, `Verdict: Ready ...`, `Clean: ...`,
+  `Clean - ...`, `Ready to merge ...`, `Counted review of <sha>: clean ...`,
+  `No findings`) or a verdict that asks for changes. There a `BLOCKER` that is
+  not named is zero, and a `SHOULD-FIX` that is not named is zero only when
+  no own line of the review names `SHOULD-FIX`. Each other text is
+  `findings unreadable`. The real review texts that pin these forms are in
+  `schema/digest-review-cases.json`.
   Counts in other text (quoted earlier counts, `BLOCKER:` lines, `#5781`)
-  are not read. Without a counts line that has a `BLOCKER` count, the
-  findings are `findings unreadable`: open, and the review is not counted.
+  are not read.
   `changes requested` is a blocker only on a `Verdict:` line or the verdict
   line `Needs changes before merge`. A GitHub `CHANGES_REQUESTED` state is
   a change request; it is not necessary. The findings end only when a clean counted review of the

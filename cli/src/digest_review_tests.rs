@@ -171,7 +171,8 @@ fn a_blocker_without_a_count_is_a_blocker() {
         Findings {
             blockers: 2,
             should_fix: 0,
-            unreadable: false
+            unreadable: false,
+            not_built: false
         }
     );
     assert!(!findings("Findings: 0 BLOCKER, 0 SHOULD-FIX, 3 NIT. No BLOCKER.").any());

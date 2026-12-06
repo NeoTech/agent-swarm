@@ -53,7 +53,8 @@ pub fn open_change_request(pr: &Pr, notes: &[Note], collaborators: &[String]) ->
 /// The review notes with open findings, one text each: a note of a
 /// collaborator whose first line is the marker of a head, with a
 /// `BLOCKER` or a `SHOULD-FIX` finding (a plain comment is enough; a GitHub
-/// `CHANGES_REQUESTED` state is not necessary). It ends only when a clean
+/// `CHANGES_REQUESTED` state is not necessary), or with a `Not built`
+/// verdict (shown as `not built - maintainer look`). It ends only when a clean
 /// counted review of a different (the current) head comes later. A
 /// withdrawal in a comment is not read: in doubt, it stays open.
 pub fn open_findings(
@@ -75,14 +76,19 @@ pub fn open_findings(
             continue;
         }
         let ended = sha != head && counted.iter().any(|c| c.at > note.at);
-        if !ended {
-            out.push(format!(
-                "findings open at {}: {} {}",
-                sha.get(..12).unwrap_or(&sha),
+        if ended {
+            continue;
+        }
+        let short = sha.get(..12).unwrap_or(&sha);
+        out.push(if found.not_built {
+            format!("{} at {short} {}", found.describe(), note.url)
+        } else {
+            format!(
+                "findings open at {short}: {} {}",
                 found.describe(),
                 note.url
-            ));
-        }
+            )
+        });
     }
     out
 }
