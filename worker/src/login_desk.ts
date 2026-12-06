@@ -11,6 +11,7 @@ import { CONSOLE_IDLE_DAYS, type ConsoleSessions } from "./console_sessions.js";
 import { isSeal } from "./console_seal.js";
 import { consolePermits, ensureConsoleAllow } from "./console_allow.js";
 import { ensureNotes, patternRefusal } from "./channel_notes.js";
+import { type Grant, lowerRole, otherAgents, outsideAccess } from "./access_requests.js";
 
 export class LoginDesk {
   constructor(
@@ -98,7 +99,7 @@ export class LoginDesk {
       !Number.isSafeInteger(account) ||
       account <= 0 ||
       !githubLogin(login) ||
-      !["pull", "push", "maintain", "admin"].includes(String(permission)) ||
+      !["public", "pull", "push", "maintain", "admin"].includes(String(permission)) ||
       (requestedRole !== undefined &&
         requestedRole !== "reader" &&
         requestedRole !== "sender" &&
@@ -155,14 +156,16 @@ export class LoginDesk {
         "github_access",
         "console requires admin or maintain permission, or push permission and a place on the console allow-list",
       );
-    const role =
-      cap === "console"
-        ? "console"
-        : cap === "reader" || cap === "sender"
-          ? cap
-          : permission !== "pull"
-            ? "worker"
-            : "sender";
+    // An account with read access to a public repository only needs an approval of an admin (#336).
+    let grant: Grant | undefined;
+    if (permission === "public" && cap !== "console") {
+      const access = outsideAccess(this.sql, this.audit, account, login, cap, agent, refresh !== undefined, now);
+      if ("response" in access)
+        return access.auditLine === undefined ? access.response : { ...access, auditLine: access.auditLine };
+      grant = access;
+    }
+    const top = grant !== undefined ? grant.role : permission !== "pull" ? "worker" : "sender";
+    const role = cap === "console" ? "console" : cap === "reader" || cap === "sender" ? lowerRole(cap, top) : top;
 
     if (
       role === "console" &&
@@ -199,7 +202,15 @@ export class LoginDesk {
     // A console session with a sealed GitHub grant has no fixed life: it ends on revoke, on a lost
     // permission, or after 30 days with no request (#154). Without a seal it keeps the old 15 minutes.
     const lasting = role === "console" && sealed !== undefined && this.sessions !== undefined;
-    const ttl_days = role !== "console" ? 30 : lasting ? CONSOLE_IDLE_DAYS : 15 / 1440;
+    if (grant !== undefined && refresh === undefined && otherAgents(this.sql, account, agent, now) >= grant.agents)
+      return errorResponse(409, "access_limit", "the approval of this account allows no more agents");
+    // A token of an approved outside account ends at the latest with its approval.
+    const ttl_days =
+      role !== "console"
+        ? Math.min(30, grant === undefined ? 30 : (grant.expires_ms - now) / 86_400_000)
+        : lasting
+          ? CONSOLE_IDLE_DAYS
+          : 15 / 1440;
     const issued = this.tokens.issue(id, hash, { agent, role, limits: defaultLimits(role), ttl_days }, actor, now);
     if (!issued.ok) return refusalResponse(issued.refusal);
     // Rotation ends the previous console session in the issuance transaction, after the new token exists.

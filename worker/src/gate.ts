@@ -34,6 +34,8 @@ const ACTIONS: Record<string, Action> = {
   "/console": "console",
   // The console allow-list (#121). A channel-admin can read it; only an admin can change it.
   "/console/allow": "admin",
+  // The access requests of outside accounts (#336). A channel-admin can read them; only an admin can decide.
+  "/access/requests": "admin",
   "/inbox": "read",
   "/send": "send",
   "/replay": "read",
@@ -49,6 +51,9 @@ const ACTIONS: Record<string, Action> = {
   "/lease/release": "lease",
   "/lease/heartbeat": "lease",
   "/lease/list": "list_leases",
+  // Issue #332: each reader of the channel reads the Churning box (it has the release reasons); an admin or a person clears one item.
+  "/churn/list": "read",
+  "/churn/clear": "churn_clear",
   "/bridge/lease": "bridge",
   "/profiles": "admin",
   "/profile": "profile",
@@ -123,7 +128,7 @@ export class Gate {
     }
     let caller: Caller;
     if (credential.kind === "web") {
-      if (action !== "console" && !(action === "send" && credential.writable))
+      if (action !== "console" && !((action === "send" || action === "churn_clear") && credential.writable))
         return refuse(403, "forbidden", "web console scope refuses this request");
       const actor = `web-console:${credential.user}`;
       caller = {

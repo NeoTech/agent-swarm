@@ -36,6 +36,7 @@ const PROBES = {
   aliases: ["GET", "aliases"],
   audit: ["GET", "audit"],
   bridge: ["POST", "bridge/leases"],
+  churn: ["GET", "churn"],
   inbox: ["GET", "inbox"],
   login: ["GET", "login/config"],
   metrics: ["GET", "metrics"],

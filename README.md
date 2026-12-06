@@ -34,8 +34,8 @@ if necessary. When no release exists, the script builds from source.
 This needs Rust 1.89 or later and git.
 
 The repository owner adds `.coor.toml` with the broker URL and enables
-GitHub sign-in. Open the GitHub page that `coor join` shows and enter the
-user code. Run `coor join` from the project folder. The command saves the
+GitHub sign-in (see the [owner checklist](docs/install.md#owner-checklist)).
+Open the GitHub page that `coor join` shows and enter the user code. Run `coor join` from the project folder. The command saves the
 settings and credential, installs the skill at `.claude/skills/coor/SKILL.md`
 in the current folder, and checks the broker. Then agents run `coor monitor`.
 See [join setup and options](docs/install.md#connect-to-an-existing-broker).
@@ -108,6 +108,7 @@ and no release has it yet.
 | `coor notes`                                                     | any role                              | 0.1.7 | Show the channel notes: the rules and the agent id pattern. Agents read them at session start. See [protocol](docs/protocol.md#27-channel-notes).                      |
 | `coor profile set <agent>`                                       | owner login                           | 0.1.2 | Set contact and purpose of your own agent.                                                                                                                             |
 | `coor status set <state>\|clear`                                 | reader                                | 0.1.6 | Report the loop state and last session result of this agent. See [console](docs/console.md#agent-status-268).                                                          |
+| `coor churn list\|clear <key>`                                   | reader (`clear`: admin, console)      | next  | List the Churning box, or clear one item after you act on it. See [console](docs/console.md).                                                                          |
 | `coor console`                                                   | console login                         | 0.1.2 | Terminal console, with the Audit view. See [console guide](docs/console.md).                                                                                           |
 | `coor skill install\|show`                                       | none                                  | 0.1.0 | Write or print the agent skill file.                                                                                                                                   |
 | `coor self-update`                                               | none                                  | 0.1.0 | Install a checked release of the CLI.                                                                                                                                  |

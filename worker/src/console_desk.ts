@@ -12,7 +12,8 @@ import { record } from "./github_login.js";
 import { socketState } from "./commands.js";
 import { liveState, liveStreams } from "./live_state.js";
 import { AgentStatus } from "./agent_status.js";
-import { type ChurnRules, LeaseCycles, churnRules, churning } from "./lease_churn.js";
+import type { ChurnRules } from "./lease_churn.js";
+import { churnBox } from "./churn_clear.js";
 const isGroupName = (value: string): boolean => /^[a-z][a-z0-9-]{0,31}$/.test(value);
 /** The activity event of a lease route; a heartbeat updates Last seen only (docs/console.md). */
 export const leaseEvent = (path: string): string | undefined =>
@@ -234,8 +235,8 @@ export class ConsoleDesk {
       {
         ...snapshot,
         queue,
-        // Issue #264: the lease keys that agents take and release again and again.
-        churn: churning(new LeaseCycles(this.storage).list(), snapshot.leases, churnRules(queue.rules), now),
+        // Issue #264: the lease keys that agents take and release again and again; issue #332: less the cleared items.
+        churn: churnBox(this.storage, snapshot.leases, queue.rules, now),
         metrics: { ...metrics.snapshot(now), gauges: metrics.gauges(streams, now, workflow) },
       },
       { headers: { "Cache-Control": "no-store" } },

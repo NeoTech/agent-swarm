@@ -551,6 +551,23 @@ with the queue `rules` operation (section 20). The console snapshot has the
 `churn` list (section 21). The churn state changes no lease and refuses no
 take. A restore does not copy the records.
 
+**Churn clear** (#332). `GET .../churn` answers
+`{"broker_time":<ms>,"churn":[...]}` with the items of section 21. Each role
+that reads the channel can read it (not `bridge`: the items have the release
+reasons). `POST .../churn/clear` with the body
+`{"key":"<lease key>"}` clears one item. Only an `admin` token, a GitHub
+console session and a full web login can clear. Each other role, and a
+read-only web login, gets `403`. A body with a different field or a bad key
+gets `400`. The broker keeps the key, the broker time and the actor, and
+answers `{"key":...,"cleared":true,"cleared_ms":<ms>,"by":"<actor>"}`. It
+writes a `churn_clear` audit entry. A key that is not in the box changes
+nothing and answers `{"key":...,"cleared":false}`. The broker keeps with the
+clear the release time of the last counted hold of the item. A cleared key
+stays out of the `churn` list until a short hold of it is released after
+that time. The count of the item then includes the holds before the clear. The
+broker keeps a clear for 24 hours and at most 2000 clears. A restore does not
+copy them.
+
 **No token in a stored text.** The broker refuses a lease key, a module, a
 branch, a reason or a channel name that holds a text of the token form (`400`), as it
 refuses such a message body (section 13). Each reader gets these texts in
@@ -751,6 +768,7 @@ lists the optional features of the broker in `features`:
 | `aliases` | the channel alias routes | 22 |
 | `audit` | `GET .../audit` | 15 |
 | `bridge` | `POST .../bridge/leases` | 24 |
+| `churn` | `GET .../churn` and `POST .../churn/clear` | 7 |
 | `inbox` | the console inbox | 21 |
 | `login` | the GitHub device login | 17 |
 | `metrics` | `GET /metrics` | 19 |
@@ -1205,7 +1223,9 @@ the account's access to the exact repository with the user token and
 `GET /repos/<owner>/<repo>`. `permissions.push: true` permits at most
 `worker`. A private repository with `permissions.pull: true` and
 `permissions.push: false` permits at most `sender`. Public read access
-alone gets HTTP 403. The CLI requests an empty OAuth scope by default.
+alone (a public repository with `permissions.pull: true` and
+`permissions.push: false`) needs an approval of an admin (see "Access
+requests"). The CLI requests an empty OAuth scope by default.
 `coor login --private-repo` requests `repo` for a private channel.
 The broker keeps no GitHub token. The channel permits 20 checks per minute
 and returns HTTP 429 with
@@ -1271,6 +1291,47 @@ the list.
   broker refuses a session whose check is due and did not run with HTTP
   `401`.
 - The broker refuses a console session for any read error of the list.
+
+### Access requests
+
+An account with read access only to a public repository gets a token only
+with an approval of an admin (#336). The channel keeps one row for each
+GitHub account id: `pending`, `approved`, `denied` or `revoked`.
+
+- A sign-in with no row, or with an expired approval, records a `pending`
+  row and answers HTTP 202 with no token:
+  `{"access":"pending","login":"<login>","role":"<role>","agent":"gh-<id>[.<suffix>]"}`.
+  `role` is the requested role, or `worker`. A refresh records no row and
+  gets HTTP 403 `github_access`.
+- A sign-in with a `pending` row gets HTTP 409 `access_pending`; `denied`
+  gets HTTP 403 `access_denied`; `revoked` gets HTTP 403 `access_revoked`.
+  At most 64 rows are pending (HTTP 409 `access_limit`).
+- A request or a rename to a login that a different account id holds
+  deletes that row, unless it is a live approval: a request then gets HTTP
+  409 `access_conflict`, and a renamed account keeps its old login in the
+  row. Thus one login has one row.
+- With a live approval, the sign-in is a normal login: the role is the
+  lower of the requested role and the approved role, and the token ends at
+  the latest when the approval ends. A new agent name beyond the approved
+  number of live agents gets HTTP 409 `access_limit`. A console session is
+  refused: it still needs write access.
+- `GET /v1/channels/<owner>/<repo>/login/access` returns
+  `{"requests":[{"login","github_id","state","role","agent","requested_at","decided_at","decided_by","agents","expires_at"}]}`,
+  the pending rows first. Use the broker admin secret or a token with the
+  `admin` or `channel-admin` role.
+- `POST` to the same route takes exactly
+  `{"action":"approve","login":"<login>","role":"worker|sender|reader","agents":1-16,"days":1-365}`,
+  or `{"action":"deny","login":"<login>"}` (a `pending` row only), or
+  `{"action":"revoke","login":"<login>"}` (an `approved` row only). Only the
+  broker admin secret or an `admin` token can decide. A login does not
+  depend on case. An unknown login gets HTTP 404; a wrong state gets HTTP
+  409 `access_state`.
+- `revoke` revokes each live login token of the account (each role except
+  `console`, whatever the agent name) in the same transaction and closes its streams. The answer has
+  `revoked_tokens`.
+- Each request and each decision writes one audit entry: `access_request`,
+  `access_approve`, `access_deny` or `access_revoke`, with `target`
+  `access for github:<login>`.
 
 ## 18. Removed integration routes
 
@@ -1683,7 +1744,8 @@ item has `key`, `cycles` (the counted short holds), `agents` (the holders,
 in order of their first counted hold), `last_ms` (the release time of the
 last counted hold), `last_reason` (its reason, or null) and `reasons` (each
 distinct reason of the counted holds and its `count`, the most frequent
-first). A broker before #264 sends no `churn` field.
+first). A broker before #264 sends no `churn` field. A cleared item (section
+7, "Churn clear") is not in the list.
 
 ## 22. Agent display names
 

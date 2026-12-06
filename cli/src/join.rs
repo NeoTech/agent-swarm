@@ -13,6 +13,8 @@ use crate::{doctor, login, settings, skill};
 mod agent_tests;
 mod config;
 #[cfg(test)]
+mod hint_tests;
+#[cfg(test)]
 mod tests;
 
 const USAGE: &str = "Usage: coor join <owner/repo> [--worker-url <https-url>] [--agent <name>] [--role reader|sender|worker] [--home <dir>] [--force]\n";
@@ -85,6 +87,10 @@ fn channel(name: &str) -> Result<Channel, CoorError> {
     })
 }
 
+/// The owner checklist in docs/install.md that a discovery error links to (#337).
+const OWNER_GUIDE: &str =
+    "https://github.com/NeoTech/agent-swarm/blob/main/docs/install.md#owner-checklist";
+
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Discovery {
@@ -92,10 +98,27 @@ struct Discovery {
     channel: Option<String>,
 }
 
+/// The discovery error for a repository without a usable `.coor.toml`: the
+/// problem, the `--worker-url` way, and what to ask the owner (#337). Only
+/// the problem changes, so the text fits the one-line limit of the error
+/// display (`error::one_line`). The link comes last: no punctuation follows it.
+fn owner_hint(problem: &str) -> String {
+    format!(
+        "{problem}. With a broker URL from the owner, run \
+         coor join <owner/repo> --worker-url <https-url>. If not, ask the owner \
+         to add .coor.toml and enable GitHub sign-in: {OWNER_GUIDE}"
+    )
+}
+
+fn fetch_failed() -> CoorError {
+    CoorError::Transport(owner_hint("cannot read .coor.toml"))
+}
+
 fn fetch(url: &str) -> Result<Option<String>, CoorError> {
-    let failed =
-        |_| CoorError::Transport("cannot read .coor.toml; use --worker-url <https-url>".into());
-    let mut answer = crate::http::agent().get(url).call().map_err(failed)?;
+    let mut answer = crate::http::agent()
+        .get(url)
+        .call()
+        .map_err(|_| fetch_failed())?;
     match answer.status().as_u16() {
         404 => Ok(None),
         200 => answer
@@ -104,10 +127,8 @@ fn fetch(url: &str) -> Result<Option<String>, CoorError> {
             .limit(16_384)
             .read_to_string()
             .map(Some)
-            .map_err(failed),
-        _ => Err(CoorError::Transport(
-            "repository discovery failed; use --worker-url <https-url>".into(),
-        )),
+            .map_err(|_| fetch_failed()),
+        _ => Err(fetch_failed()),
     }
 }
 
@@ -126,18 +147,20 @@ fn discover(
             "https://raw.githubusercontent.com/{}/HEAD/.coor.toml",
             repo.as_str()
         ))?;
-        match get(&url)? {
-            None => Discovery::default(),
-            Some(text) => toml::from_str(&text).map_err(|_| {
-                CoorError::Config(
-                    "invalid repository .coor.toml; use --worker-url <https-url>".into(),
-                )
-            })?,
-        }
+        let text = get(&url)?.ok_or_else(|| {
+            CoorError::Config(owner_hint(
+                // GitHub gives 404 also for a private repository or a wrong name.
+                "no public .coor.toml in this repository, so no coor broker yet",
+            ))
+        })?;
+        toml::from_str(&text)
+            .map_err(|_| CoorError::Config(owner_hint(".coor.toml is not valid")))?
     };
-    let worker = options.worker.clone().or(file.worker_url).ok_or_else(|| {
-        CoorError::Config("no broker in .coor.toml; use --worker-url <https-url>".into())
-    })?;
+    let worker = options
+        .worker
+        .clone()
+        .or(file.worker_url)
+        .ok_or_else(|| CoorError::Config(owner_hint(".coor.toml has no worker_url")))?;
     let endpoint = Endpoint::parse(&worker)?;
     if !endpoint.tls() {
         return Err(CoorError::Config(

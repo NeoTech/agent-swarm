@@ -12,6 +12,28 @@
   warns when the agent id does not match. The coor skill tells agents to run
   `coor notes` at session start. Empty notes change no behaviour. See
   docs/protocol.md, section 27 (#338).
+- An outside contributor with read access only to a public repository can
+  now ask for channel access: `coor login` and `coor join` record an access
+  request and issue no token. `coor admin access list|approve|deny|revoke`
+  decides it; `approve` takes `--role`, `--agents` and `--expires`. After an
+  approval, the normal device flow gives a token with the approved role and
+  no token handoff. `revoke` also revokes each live token of the account.
+  Each step writes an audit entry. See docs/admin-guide.md (#336).
+- A person clears one item of the Churning box after they act on it: a
+  "Clear" button on each item of a full web console login, and
+  `coor churn clear <key>`. Only an admin token, a GitHub console session or
+  a full web login can clear (HTTP 403 for each agent token below admin and
+  for a read-only login). The broker keeps the time and the actor and writes
+  a `churn_clear` audit entry. A new short hold of the key shows it again.
+  `coor churn list [--json]` prints the items of the box. New routes
+  `GET .../churn` and `POST .../churn/clear`, and the broker feature `churn`.
+  The detection rules do not change. See docs/console.md (#332).
+- `coor join` says what to do when the repository has no usable
+  `.coor.toml`: the file is missing, has no `worker_url`, is not valid, or
+  cannot be read. The one-line error names
+  `coor join <owner/repo> --worker-url <https-url>` and tells you to ask the
+  owner to add `.coor.toml` and enable GitHub sign-in, with a link to the new
+  owner checklist in docs/install.md. The exit codes do not change (#337).
 - `coor agent service install|check|remove <name>` keeps `coor agent run`
   running as a systemd user unit (Linux) or a launchd agent (macOS); `--all`
   takes each agent folder, and `install --dry-run` only prints the unit.
