@@ -7,6 +7,9 @@ use crate::preflight_tool::Tool;
 
 /// The deny rules of each claude and grok session: no privilege change, no
 /// history rewrite, no merge or close (the review rules decide those).
+/// A guide, not a security control: an allowed program (`find`, `awk`,
+/// `python3`, `node`, `make`, `cargo`) can run any command
+/// (docs/decisions/330-agent-run.md).
 pub const DENY: [&str; 11] = [
     "Bash(sudo:*)",
     "Bash(su:*)",

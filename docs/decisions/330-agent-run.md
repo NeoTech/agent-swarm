@@ -44,11 +44,43 @@ follows the fleet loop of the account `mkinney` (the notes in #330 and #328).
   `COOR_HOME` of the agent and loses `COOR_WORKER_URL`, `COOR_CHANNEL`,
   `COOR_AGENT_ID` and the tool markers of the shell. grok and agy lose the
   API key variables (subscription login only).
-- **Process group and SIGTERM.** Each session runs in its own process group.
-  The time limit and SIGTERM send SIGTERM to the group, then SIGKILL after
-  10 s. The signal handler uses the C `signal()` function through a small
-  `extern "C"` block. This adds no crate. The kill uses the `kill` program,
-  as the preflight usage check already does.
+- **Process group, SIGTERM and SIGHUP.** Each session runs in its own
+  process group. The time limit, SIGTERM and SIGHUP (a closed terminal) send
+  SIGTERM to the group, then SIGKILL after 10 s. The signal handler uses the
+  C `signal()` function through a small `extern "C"` block. This adds no
+  crate. The kill uses the `kill` program, as the preflight usage check
+  already does.
+- **A watchdog leads the process group (review of #335, S1).** A small
+  `/bin/sh` process starts first, in a new process group, and the session
+  joins that group. The watchdog reads a pipe that only the loop holds (the
+  pipe is close-on-exec). When the loop ends in any way (SIGKILL, an OOM
+  kill, a panic), the pipe closes, and the watchdog sends TERM to its group,
+  then KILL after 2 s. It ignores HUP, INT and TERM, so it is the last
+  member of the group. This works on launchd too, which signals only the
+  process group of the job, and in a terminal. The loop reaps the watchdog
+  only after its own last signal to the group, so the group id is never
+  free while the loop signals it (no pid reuse, review N2).
+- **A FREEZE to all stops, whatever word follows (review S3).** The loop
+  cannot tell an agent id from a free word (`FREEZE now`), and to stop is
+  the safe side: UNFREEZE ends it. A HOLD to all that names a different word
+  is not applied (`HOLD <agent id>` stays a targeted hold), but the loop
+  logs why and puts it in the inbox. No stop word is dropped without a log
+  line.
+- **The preflight stderr is kept (review S2).** In `runs/preflight.err`. On
+  an error, its last line (at most 300 characters) goes to `loop.log`
+  through `Log::line`, which removes a token.
+- **The claude deny list is a guide, not a security control (review N4).**
+  The allow list has `Bash(find:*)`, `Bash(awk:*)`, `Bash(python3:*)`,
+  `Bash(node:*)`, `Bash(make:*)` and `Bash(cargo:*)`, and each of them can
+  run any command. So `sudo`, a force push or `gh pr merge` stay possible
+  through them. The deny list stops the direct call only. The controls are
+  the token rights on the broker, the GitHub rights of the account and the
+  branch rules of the repository.
+- **Login checks (review N3).** Only codex has a login file that coor can
+  check without reading a credential (`auth.json`). claude can keep its
+  login in the macOS Keychain, and the login files of grok and agy are not
+  documented. For them coor checks only the login folder. A logged-out tool
+  ends in 5 fast failures and a `STOP` with the reason.
 - **The prompt is in the skill.** The marked section of `SKILL.md`. The loop
   reads the skill file of the clone first, so a repository replaces the
   prompt with `coor skill install` and an edit.
@@ -65,7 +97,12 @@ follows the fleet loop of the account `mkinney` (the notes in #330 and #328).
   monitor heartbeat would keep a lease that a session left.
 - **For #331.** The loop exits 0 on SIGTERM and on `--rounds`, 2 on a
   refusal at the start. A service can restart on failure and stop on exit 2.
-  The unit needs a PATH that finds the tool and coor.
+  The unit needs a PATH that finds the tool and coor. What stays for #331:
+  the watchdog does not help when something kills the watchdog itself, or
+  the whole machine stops. So the unit must still end the whole tree: on
+  systemd keep `KillMode=control-group` (the default); on launchd do not set
+  `AbandonProcessGroup`, and the loop needs `/bin/sh` and `kill` on the
+  PATH of the unit.
 
 ## Dropped
 
@@ -82,3 +119,9 @@ follows the fleet loop of the account `mkinney` (the notes in #330 and #328).
 - **An agy settings file and overrides of the claude tool lists.** Not in the
   issue. The lists are constants in `tool_session.rs`.
 - **The `libc` or `signal-hook` crates.** Not needed for one flag.
+- **`PR_SET_PDEATHSIG` (Linux) and a kqueue `NOTE_EXIT` (macOS).** Each
+  covers one platform and only the direct child, not the processes that the
+  session starts. The watchdog covers both platforms and the whole group.
+- **A pid file of the session group, reaped at the next start.** It acts
+  only when the service starts the loop again, and a group id in a file can
+  belong to a different process by then.

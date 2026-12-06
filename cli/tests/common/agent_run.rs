@@ -10,14 +10,18 @@ use coor::agent::env_file::AgentEnv;
 use super::agent::Fixture;
 use super::run;
 
-/// One fake program for the four tools. FAKE_MODE: ok, fail, hang.
+/// One fake program for the four tools. FAKE_MODE: ok, fail, hang. It
+/// records the name of each variable, but the value only of the variables
+/// that a test reads: the shell of the developer can hold a token.
 const FAKE: &str = r#"#!/bin/sh
 tool=$(basename "$0")
 call="$FAKE_DIR/call.$tool.$$"
 stdin=$(wc -c | tr -d " ")
 { echo "tool=$tool"; echo "cwd=$(pwd)"; echo "stdin=$stdin"
   for a in "$@"; do printf 'arg=%s\n' "$a"; done
-  env | sort | sed 's/^/env=/'; } > "$call"
+  awk 'BEGIN { for (k in ENVIRON) { v = "<hidden>"
+    if (k ~ /^(COOR_HOME|CODEX_HOME|CLAUDE_CONFIG_DIR)$/) v = ENVIRON[k]
+    print "env=" k "=" v } }' | sort; } > "$call"
 out=""; resume=""
 while [ $# -gt 0 ]; do
   case "$1" in -o) out="$2" ;; --conversation) resume=1 ;; esac

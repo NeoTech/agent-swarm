@@ -175,7 +175,15 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
   `grok -p` (no API key, `--always-approve` with the deny list, web off) and
   `agy -p` (no API key; resumed in the same conversation up to 8 times until
   the answer has a `RESULT:` line; a Claude or GPT `MODEL` needs
-  `AGY_ALLOW_CLAUDE_GPT=1`). A missing program or login is refused.
+  `AGY_ALLOW_CLAUDE_GPT=1`). A missing program or a missing login folder
+  (`TOOL_CONFIG_DIR`) is refused. Only codex gets a check of the login
+  itself (`auth.json` in `CODEX_HOME`). For claude (the login can be in the
+  macOS Keychain), grok and agy, coor checks only that the folder exists:
+  a logged-out tool fails fast, and after 5 fast failures the loop writes
+  the reason to `STOP`.
+- **Preflight.** Its output goes to `runs/preflight.out`, its stderr to
+  `runs/preflight.err`. On an error the loop logs the last stderr line
+  (`preflight stderr: ...`).
 - **After the session.** The answer goes to `runs/<stamp>.result.md`, its
   output to `runs/<stamp>.log`, and one line to `runs/sessions.tsv`. The loop
   releases each lease of the agent (no session holds it now), reports the
@@ -183,14 +191,21 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
   `RESULT: DONE`.
 - **Pauses.** The `STOP` file; `HOLD all`, `HOLD #N` of its own work (a
   direct message, or a lease on N), `HOLD <agent id>` and `FREEZE`. A
+  `FREEZE` to all pauses each agent, also with a word after it
+  (`FREEZE now`). A `HOLD` to all that names a different word (`HOLD
+  worker-3`, `HOLD everything`) does not pause: the loop logs `scope '...'
+  is not this agent; not applied` and the next session reads it. A
   `HOLD` without a scope and `HOLD merges` do not pause: they go to the next
   session. `GO` of the same sender ends its HOLDs and `UNFREEZE` its FREEZE.
   A HOLD ends after 4 hours. The holds are kept in `holds.json`.
   `DAILY_MAX` sessions in one UTC day pause until the next day. After 5
   sessions in a row that end in less than 90 s with no `RESULT:` line, the
   loop writes the reason to `STOP`.
-- **Stop.** SIGTERM or Ctrl-C ends the session and each process of it (its
-  own process group), releases the leases, and ends the loop with exit 0.
+- **Stop.** SIGTERM, SIGHUP or Ctrl-C ends the session and each process of
+  it (its own process group), releases the leases, and ends the loop with
+  exit 0. When the loop ends without that step (SIGKILL, a crash), a
+  watchdog in the process group of the session ends the group within about
+  2 s.
 - **Log.** `loop.log` in the agent folder and stderr. No line holds a token.
 
 Optional keys of `agent.env` for the loop: `DAILY_MAX`, `MODEL`,
