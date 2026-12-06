@@ -34,7 +34,7 @@ role `ci-reporter` reports the post-merge result of a base branch
 | 11. List the review and merge queue (`coor queue ... list`) | yes | yes | yes | yes | yes | no |
 | 12. Enqueue, take, check, release or cancel its own queue entry | no | no | yes | yes | yes | no |
 | 13. Set or clear a manual merge hold | no | no | only the holder of `coordinator:main`, with a reason | yes, with a reason | yes, with a reason | no |
-| 14. Change queue limits, the rule `require_clean_review` or the priority of an entry | no | no | no | no | yes, with a reason | no |
+| 14. Change queue limits, the rule `require_clean_review` or the priority of an entry. Cancel the waiting or reserved queue entry of a different agent (#334) | no | no | no | no | yes, with a reason | no |
 | 15. Send a message that rings the console bell (`coor send --notify`) | no | no | yes | yes | yes | no |
 | 16. Report the post-merge result of a base (`coor queue merge main-result`) | no | no | no | no | yes | no |
 | 17. Clear the red-main hold of a base (`coor queue merge main-clear`) | no | no | no | no | yes, with a reason | no |
@@ -357,6 +357,8 @@ The broker writes one audit line to its log for each of these operations:
 | Access request of an outside account, and its decision (#336) | `access_request`, `access_approve`, `access_deny` or `access_revoke` | `access for github:<login>` |
 | Churn item clear (#332) | `churn_clear` | the lease key |
 | Channel notes set or removed (#338) | `notes_set`, `why` is `pattern <pattern>`, `no pattern` or `cleared` | `channel notes` |
+| Queue rules changed (#334) | `queue_rules` | `queue rules: ` and each changed rule with its value |
+| Queue entry of a different agent cancelled by an admin (#334) | `queue_cancel` | `<key> pr <N> head <SHA> base <B> of <agent> (<state>)` |
 | Role change | a `token_revoke` line and a `token_issue` line | (section 4) |
 
 The line starts with `coor: audit` and one space, and then has one JSON object:

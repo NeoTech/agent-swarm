@@ -1432,9 +1432,9 @@ Each command has `kind` (`review` or `merge`) and `op`:
 | `enqueue` | `pr`, `head`, `base`; review also needs `host`; optional `branch`; merge only: optional `after` | worker |
 | `next` | optional `pr`, `head`, `base` (merge base defaults to `main`) | worker |
 | `check`, `release` | `pr`, `head`, `base`, `lease_id`; review `release` only: optional `verdict` | worker |
-| `cancel` | `pr`, `head`, `base` (waiting or reserved entry only) | worker |
+| `cancel` | `pr`, `head`, `base` (waiting or reserved entry only); admin only: `agent` and `reason` together cancel the entry of that agent | worker; admin with `agent` |
 | `list` | none | reader |
-| `rules` | optional `review_limit`, `host_limit`, `agent_limit`, `require_clean_review`, `churn_cycles` (2 to 32), `churn_window_min` (10 to 1440), `churn_short_min` (1 to 240); `reason` | admin |
+| `rules` | optional `review_limit`, `host_limit`, `agent_limit`, `require_clean_review`, `churn_cycles` (2 to 32), `churn_window_min` (10 to 1440), `churn_short_min` (1 to 240), `review_queue_max` and `merge_queue_max` (1 to 100); `reason` | admin |
 | `hold` | `hold` (boolean), `reason` | holder of `coordinator:main`, coordinator or admin |
 | `priority` | `pr`, `head`, `base`, `priority`, `reason` | admin |
 | `main_result` | `base`, `head`, `run`, `result` (kind `merge`) | `ci-reporter` or admin |
@@ -1443,14 +1443,25 @@ Each command has `kind` (`review` or `merge`) and `op`:
 The head is a full lowercase 40 digit SHA. A host is an opaque ID of 1 to
 64 ASCII letters, digits, `_` or `-`. Use the same ID for each agent on one
 build host. Do not send a hostname or machine detail. Reasons follow the
-existing one-line reason rule. The queue has at most 10 entries across both
-kinds. Limits are from 1 to 32. Defaults: two reviews per channel, one per host, 32 per
-agent. Only an admin can change these limits.
+existing one-line reason rule. Each kind has its own entry limit (#334):
+`review_queue_max` (default 30) and `merge_queue_max` (default 10), each
+from 1 to 100. A full review queue never refuses a merge entry, and a full
+merge queue never refuses a review entry. A lower limit removes no entry: it
+only refuses new entries of that kind. The `list` and `rules` answers show
+both limits in force, also when they are the defaults. The stored state
+has them only after an admin sets them. The other limits are from 1 to 32.
+Defaults: two reviews per channel, one per host, 32 per agent. Only an admin
+can change these limits. Each `rules` change has the audit line
+`queue_rules`; its target names each changed rule and its value.
 A review entry is the logical lease key `review:<pr>`. At most one agent
 can review one PR. Each free slot is reserved for the next eligible agent
 for 60 seconds. The broker stores a directed `review_ready` event before
 it sends it. `next` converts that reservation into a lease. A missed
-reservation goes to the back. Reservations count against capacity. FIFO
+reservation ends: the broker removes the entry and sends the directed event
+`reservation_expired` (reason `not taken in its window`) to its agent. The
+broker does not renew it, so the entry of a stopped agent cannot stay in the
+queue (#334). A live agent enqueues again. Reservations count against
+capacity. FIFO
 order applies within each priority class. A full host or agent slot does
 not block an eligible agent on a different host. No active lease is
 removed when the limit decreases.
@@ -1657,6 +1668,15 @@ the stored entry. It does not detect changed heads, closed PRs or change
 requests on GitHub. The agent must stop when GitHub no longer permits the
 action. Cancel a waiting entry or release an active lease, then enqueue
 the new reviewed head when permitted. Expiry and invitations use the object alarm.
+
+An admin cancels the waiting or reserved entry of a different agent with
+`agent` and `reason` (`coor queue <kind> cancel --pr N --head SHA --base B
+--agent <id> --reason <text>`). A token below admin gets 403 `forbidden`.
+No entry of that agent with this PR, head and base gives 404 `not_found`.
+An active lease gives 409 `not_holder`: it ends only by its release or its
+expiry, so no two agents can hold it. The `queue_cancelled` event goes to
+the owner of the entry and has the reason. The audit line is `queue_cancel`
+with the target `<key> pr <N> head <SHA> base <B> of <agent> (<state>)`.
 
 HTTP 409 `not_holder` means that the agent does not hold the exact PR,
 head and generation. The CLI exits 4. `lease_held` also exits 4.

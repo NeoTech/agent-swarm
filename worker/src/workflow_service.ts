@@ -37,7 +37,7 @@ export async function serveQueue(
     i.op === "main_result"
       ? // The post-merge workflow (#190): the narrow role ci-reporter, or an admin. The desk checks the role again.
         "report_main"
-      : i.op === "rules" || i.op === "priority" || i.op === "main_clear"
+      : i.op === "rules" || i.op === "priority" || i.op === "main_clear" || (i.op === "cancel" && i.agent !== undefined)
         ? "admin"
         : i.op === "hold"
           ? // A worker token can hold the coordinator lease; the desk checks the lease or the role (NeoTech/agent-swarm#189).

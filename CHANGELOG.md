@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- The review queue and the merge queue each have their own entry limit, so a
+  full review queue never refuses a merge entry. The defaults are 30 review
+  entries and 10 merge entries (before: 10 entries for both kinds together).
+  An admin sets them with `coor admin queue <kind> rules --review-queue-max
+  <1-100> --merge-queue-max <1-100> --reason <text>`. Each `queue rules`
+  change now writes a `queue_rules` audit entry. `list` and `rules` show both
+  limits in force (#334).
+- A review reservation that its agent does not take in its 60 second window
+  now ends: the broker removes the entry and sends `reservation_expired` to
+  the agent. Before, the broker put the entry back and reserved it again, so
+  the entry of a stopped agent stayed in the queue forever. A live agent
+  enqueues again (#334).
+- An admin cancels the waiting or reserved queue entry of a different agent:
+  `coor admin queue <kind> cancel --pr N --head SHA --base B --agent <id>
+  --reason <text>`. It writes a `queue_cancel` audit entry, and the owner gets
+  the `queue_cancelled` event with the reason. An active lease cannot be
+  cancelled: it ends by its release or its expiry (#334).
+
 ## 0.1.7
 
 Read the [upgrade notes](#upgrade-notes-017) before you upgrade.

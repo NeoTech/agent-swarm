@@ -330,6 +330,7 @@ coor queue merge next                         # takes merge:main for the first e
 coor queue merge check --pr 4410 --head <SHA> --base main --lease-id <ID>
 coor queue merge release --pr 4410 --head <SHA> --base main --lease-id <ID>
 coor queue merge cancel --pr 4410 --head <SHA> --base main   # waiting or reserved entry
+coor admin queue review cancel --pr 4410 --head <SHA> --base main --agent <id> --reason <text>  # admin
 coor queue merge list
 coor queue merge audit --since 24h             # report merges with no merge lease
 ```
@@ -337,6 +338,10 @@ coor queue merge audit --since 24h             # report merges with no merge lea
 - A review entry needs a host ID (the same ID for each agent on one build
   host). One agent reviews one PR at a time. A free slot is reserved for the
   next agent for 60 seconds. `next` turns the reservation into a lease.
+  A reservation that is not taken in time ends, and the entry leaves the
+  queue: enqueue again. The review queue holds 30 entries and the merge
+  queue 10 by default, each with its own count; an admin changes them with
+  `--review-queue-max` and `--merge-queue-max` on `queue rules`.
 - A merge entry names the PR, the reviewed head and the base branch. At most
   one agent holds `merge:<base>`. A merge lease has a hard limit of 10
   minutes. A review lease expires 15 minutes after the last heartbeat and has a
