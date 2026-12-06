@@ -26,6 +26,8 @@ fn home(key: &str) -> Option<String> {
     (key == "HOME").then(|| "/h".to_string())
 }
 
+// Unix path text; `coor agent run` refuses on Windows.
+#[cfg(unix)]
 #[test]
 fn each_tool_runs_headless_with_its_profile() {
     let claude = plan(&input(Tool::Claude, Some("opus"), &home)).unwrap();
