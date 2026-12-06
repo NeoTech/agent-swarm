@@ -13,6 +13,8 @@ use crate::{doctor, login, settings, skill};
 mod agent_tests;
 mod config;
 #[cfg(test)]
+mod hint_tests;
+#[cfg(test)]
 mod tests;
 
 const USAGE: &str = "Usage: coor join <owner/repo> [--worker-url <https-url>] [--agent <name>] [--role reader|sender|worker] [--home <dir>] [--force]\n";
@@ -85,6 +87,10 @@ fn channel(name: &str) -> Result<Channel, CoorError> {
     })
 }
 
+/// The owner checklist in docs/install.md that a discovery error links to (#337).
+const OWNER_GUIDE: &str =
+    "https://github.com/NeoTech/agent-swarm/blob/main/docs/install.md#owner-checklist";
+
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Discovery {
@@ -92,10 +98,27 @@ struct Discovery {
     channel: Option<String>,
 }
 
+/// The discovery error for a repository without a usable `.coor.toml`: the
+/// problem, the `--worker-url` way, and what to ask the owner (#337). Only
+/// the problem changes, so the text fits the one-line limit of the error
+/// display (`error::one_line`). The link comes last: no punctuation follows it.
+fn owner_hint(problem: &str) -> String {
+    format!(
+        "{problem}. With a broker URL from the owner, run \
+         coor join <owner/repo> --worker-url <https-url>. If not, ask the owner \
+         to add .coor.toml and enable GitHub sign-in: {OWNER_GUIDE}"
+    )
+}
+
+fn fetch_failed() -> CoorError {
+    CoorError::Transport(owner_hint("cannot read .coor.toml"))
+}
+
 fn fetch(url: &str) -> Result<Option<String>, CoorError> {
-    let failed =
-        |_| CoorError::Transport("cannot read .coor.toml; use --worker-url <https-url>".into());
-    let mut answer = crate::http::agent().get(url).call().map_err(failed)?;
+    let mut answer = crate::http::agent()
+        .get(url)
+        .call()
+        .map_err(|_| fetch_failed())?;
     match answer.status().as_u16() {
         404 => Ok(None),
         200 => answer
@@ -104,10 +127,8 @@ fn fetch(url: &str) -> Result<Option<String>, CoorError> {
             .limit(16_384)
             .read_to_string()
             .map(Some)
-            .map_err(failed),
-        _ => Err(CoorError::Transport(
-            "repository discovery failed; use --worker-url <https-url>".into(),
-        )),
+            .map_err(|_| fetch_failed()),
+        _ => Err(fetch_failed()),
     }
 }
 
@@ -126,18 +147,20 @@ fn discover(
             "https://raw.githubusercontent.com/{}/HEAD/.coor.toml",
             repo.as_str()
         ))?;
-        match get(&url)? {
-            None => Discovery::default(),
-            Some(text) => toml::from_str(&text).map_err(|_| {
-                CoorError::Config(
-                    "invalid repository .coor.toml; use --worker-url <https-url>".into(),
-                )
-            })?,
-        }
+        let text = get(&url)?.ok_or_else(|| {
+            CoorError::Config(owner_hint(
+                // GitHub gives 404 also for a private repository or a wrong name.
+                "no public .coor.toml in this repository, so no coor broker yet",
+            ))
+        })?;
+        toml::from_str(&text)
+            .map_err(|_| CoorError::Config(owner_hint(".coor.toml is not valid")))?
     };
-    let worker = options.worker.clone().or(file.worker_url).ok_or_else(|| {
-        CoorError::Config("no broker in .coor.toml; use --worker-url <https-url>".into())
-    })?;
+    let worker = options
+        .worker
+        .clone()
+        .or(file.worker_url)
+        .ok_or_else(|| CoorError::Config(owner_hint(".coor.toml has no worker_url")))?;
     let endpoint = Endpoint::parse(&worker)?;
     if !endpoint.tls() {
         return Err(CoorError::Config(
@@ -165,7 +188,10 @@ pub fn run(
         env,
         diag,
         login::sign_in,
-        |args, env, diag| doctor::run(args, env, diag).map(|_| ()),
+        |args, env, diag| {
+            doctor::run(args, env, diag)?;
+            Ok(crate::notes::after_join(args, env, diag))
+        },
         stored_agent,
     )
 }
@@ -181,6 +207,26 @@ fn stored_agent(settings: &settings::Settings) -> Option<String> {
         .as_str()
         .filter(|agent| crate::message::is_agent_id(agent))
         .map(str::to_owned)
+}
+
+/// The settings options that join gives to doctor and to the notes read
+/// (#338). A test of `notes::after_join` uses the same function.
+pub(crate) fn check_args(
+    home: &std::path::Path,
+    worker: String,
+    channel: &str,
+    agent: &str,
+) -> Vec<String> {
+    vec![
+        "--home".into(),
+        home.to_string_lossy().into_owned(),
+        "--worker-url".into(),
+        worker,
+        "--channel".into(),
+        channel.into(),
+        "--agent-id".into(),
+        agent.into(),
+    ]
 }
 
 fn onboard(
@@ -199,7 +245,7 @@ fn onboard(
         &[String],
         &dyn Fn(&str) -> Option<String>,
         &mut dyn Write,
-    ) -> Result<(), CoorError>,
+    ) -> Result<String, CoorError>,
     stored_agent: impl FnOnce(&settings::Settings) -> Option<String>,
 ) -> Result<String, CoorError> {
     let home = settings::home_dir(
@@ -253,19 +299,16 @@ fn onboard(
         );
     }
     skill::install(std::path::Path::new(skill::DEFAULT_FOLDER), options.force)?;
-    let args = vec![
-        "--home".into(),
-        settings.home.to_string_lossy().into_owned(),
-        "--worker-url".into(),
+    let args = check_args(
+        &settings.home,
         worker,
-        "--channel".into(),
-        settings.channel.as_str().into(),
-        "--agent-id".into(),
-        identity.agent.clone(),
-    ];
-    check(&args, env, diag)?;
+        settings.channel.as_str(),
+        &identity.agent,
+    );
+    // The check gives the channel notes (#338): they follow the connected line.
+    let notes = check(&args, env, diag)?;
     Ok(format!(
-        "Connected to {} as {} ({}). Agents: run coor monitor.\n",
+        "Connected to {} as {} ({}). Agents: run coor monitor.\n{notes}",
         settings.channel.as_str(),
         identity.agent,
         identity.role

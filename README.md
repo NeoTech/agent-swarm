@@ -34,8 +34,8 @@ if necessary. When no release exists, the script builds from source.
 This needs Rust 1.89 or later and git.
 
 The repository owner adds `.coor.toml` with the broker URL and enables
-GitHub sign-in. Open the GitHub page that `coor join` shows and enter the
-user code. Run `coor join` from the project folder. The command saves the
+GitHub sign-in (see the [owner checklist](docs/install.md#owner-checklist)).
+Open the GitHub page that `coor join` shows and enter the user code. Run `coor join` from the project folder. The command saves the
 settings and credential, installs the skill at `.claude/skills/coor/SKILL.md`
 in the current folder, and checks the broker. Then agents run `coor monitor`.
 See [join setup and options](docs/install.md#connect-to-an-existing-broker).
@@ -105,8 +105,11 @@ and no release has it yet.
 | `coor preflight [--tool claude\|agy\|codex\|grok]`               | reader                                | 0.1.6 | Check the host and AI usage: `READY full` (exit 0), `READY review-only` (10) or `WAIT <reason>` (20). See [preflight](docs/protocol.md#25-agent-preflight-status).     |
 | `coor who`                                                       | any role                              | 0.1.0 | List the open streams of the channel and the live state of each agent. `--live` omits gone agents.                                                                     |
 | `coor doctor`                                                    | any role                              | 0.1.0 | Check settings, broker, protocol and role. See [doctor](docs/doctor.md).                                                                                               |
+| `coor notes`                                                     | any role                              | 0.1.7 | Show the channel notes: the rules and the agent id pattern. Agents read them at session start. See [protocol](docs/protocol.md#27-channel-notes).                      |
 | `coor profile set <agent>`                                       | owner login                           | 0.1.2 | Set contact and purpose of your own agent.                                                                                                                             |
 | `coor status set <state>\|clear`                                 | reader                                | 0.1.6 | Report the loop state and last session result of this agent. See [console](docs/console.md#agent-status-268).                                                          |
+| `coor agent init\|run\|service <name>`                           | worker (agent token)                  | 0.1.7 | Make the folder of a headless agent, run its loop, or keep the loop running as a service. Not on Windows. See [agent](docs/agent.md).                                  |
+| `coor churn list\|clear <key>`                                   | reader (`clear`: admin, console)      | 0.1.7 | List the Churning box, or clear one item after you act on it. See [console](docs/console.md).                                                                          |
 | `coor console`                                                   | console login                         | 0.1.2 | Terminal console, with the Audit view. See [console guide](docs/console.md).                                                                                           |
 | `coor skill install\|show`                                       | none                                  | 0.1.0 | Write or print the agent skill file.                                                                                                                                   |
 | `coor self-update`                                               | none                                  | 0.1.0 | Install a checked release of the CLI.                                                                                                                                  |
@@ -115,6 +118,8 @@ and no release has it yet.
 | `coor admin audit`                                               | admin, channel-admin, coordinator     | 0.1.3 | Read the audit lines of the channel (last 30 days). A console login reads them in `coor console`.                                                                      |
 | `coor admin profile set\|show\|list`                             | admin, channel-admin                  | 0.1.2 | Set or read owner, name, contact, purpose and groups.                                                                                                                  |
 | `coor admin alias set\|remove\|list`                             | admin, channel-admin                  | 0.1.2 | Display names of agents.                                                                                                                                               |
+| `coor admin notes set\|show\|clear`                              | admin, channel-admin                  | 0.1.7 | Set the channel notes from a file, with an optional agent id pattern that GitHub login checks.                                                                         |
+| `coor admin access list\|approve\|deny\|revoke`                  | admin (`list`: channel-admin)         | 0.1.7 | Decide the access requests of accounts with read access only to a public repository. See [admin guide](docs/admin-guide.md).                                           |
 | `coor admin console allow\|deny\|list <github-login>`            | admin (`list`: channel-admin)         | 0.1.5 | Console allow-list for write collaborators. See [console guide](docs/console.md).                                                                                      |
 | `coor admin cloudflare ...`, `coor admin login ...`              | Cloudflare token, broker admin secret | 0.1.0 | Set up the account, the Worker and GitHub sign-in. See [admin guide](docs/admin-guide.md).                                                                             |
 | `coor install`                                                   | Cloudflare token                      | 0.1.0 | Deploy the broker to your own Cloudflare account. See [install](docs/install.md).                                                                                      |
@@ -325,6 +330,7 @@ coor queue merge next                         # takes merge:main for the first e
 coor queue merge check --pr 4410 --head <SHA> --base main --lease-id <ID>
 coor queue merge release --pr 4410 --head <SHA> --base main --lease-id <ID>
 coor queue merge cancel --pr 4410 --head <SHA> --base main   # waiting or reserved entry
+coor admin queue review cancel --pr 4410 --head <SHA> --base main --agent <id> --reason <text>  # admin
 coor queue merge list
 coor queue merge audit --since 24h             # report merges with no merge lease
 ```
@@ -332,6 +338,11 @@ coor queue merge audit --since 24h             # report merges with no merge lea
 - A review entry needs a host ID (the same ID for each agent on one build
   host). One agent reviews one PR at a time. A free slot is reserved for the
   next agent for 60 seconds. `next` turns the reservation into a lease.
+  A reservation that is not taken in time ends, and the entry leaves the
+  queue, and `next` gives `not_queued`: enqueue again. The review queue
+  holds 30 entries and the merge
+  queue 10 by default, each with its own count; an admin changes them with
+  `--review-queue-max` and `--merge-queue-max` on `queue rules`.
 - A merge entry names the PR, the reviewed head and the base branch. At most
   one agent holds `merge:<base>`. A merge lease has a hard limit of 10
   minutes. A review lease expires 15 minutes after the last heartbeat and has a

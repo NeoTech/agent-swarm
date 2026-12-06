@@ -274,8 +274,14 @@ fn main() -> ExitCode {
                 finish(name, coor::backup::run(&args, &env).map(|text| show(&text)))
             }
             Subcommand::Who => finish(name, who::run(&args, &env).map(|text| show(&text))),
+            Subcommand::Notes => {
+                finish(name, coor::notes::run(&args, &env).map(|text| show(&text)))
+            }
             Subcommand::Status => {
                 finish(name, coor::status::run(&args, &env).map(|text| show(&text)))
+            }
+            Subcommand::Churn => {
+                finish(name, coor::churn::run(&args, &env).map(|text| show(&text)))
             }
             Subcommand::Doctor => finish(
                 name,

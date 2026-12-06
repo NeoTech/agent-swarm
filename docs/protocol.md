@@ -551,6 +551,23 @@ with the queue `rules` operation (section 20). The console snapshot has the
 `churn` list (section 21). The churn state changes no lease and refuses no
 take. A restore does not copy the records.
 
+**Churn clear** (#332). `GET .../churn` answers
+`{"broker_time":<ms>,"churn":[...]}` with the items of section 21. Each role
+that reads the channel can read it (not `bridge`: the items have the release
+reasons). `POST .../churn/clear` with the body
+`{"key":"<lease key>"}` clears one item. Only an `admin` token, a GitHub
+console session and a full web login can clear. Each other role, and a
+read-only web login, gets `403`. A body with a different field or a bad key
+gets `400`. The broker keeps the key, the broker time and the actor, and
+answers `{"key":...,"cleared":true,"cleared_ms":<ms>,"by":"<actor>"}`. It
+writes a `churn_clear` audit entry. A key that is not in the box changes
+nothing and answers `{"key":...,"cleared":false}`. The broker keeps with the
+clear the release time of the last counted hold of the item. A cleared key
+stays out of the `churn` list until a short hold of it is released after
+that time. The count of the item then includes the holds before the clear. The
+broker keeps a clear for 24 hours and at most 2000 clears. A restore does not
+copy them.
+
 **No token in a stored text.** The broker refuses a lease key, a module, a
 branch, a reason or a channel name that holds a text of the token form (`400`), as it
 refuses such a message body (section 13). Each reader gets these texts in
@@ -751,6 +768,7 @@ lists the optional features of the broker in `features`:
 | `aliases` | the channel alias routes | 22 |
 | `audit` | `GET .../audit` | 15 |
 | `bridge` | `POST .../bridge/leases` | 24 |
+| `churn` | `GET .../churn` and `POST .../churn/clear` | 7 |
 | `inbox` | the console inbox | 21 |
 | `login` | the GitHub device login | 17 |
 | `metrics` | `GET /metrics` | 19 |
@@ -1219,7 +1237,9 @@ the account's access to the exact repository with the user token and
 `GET /repos/<owner>/<repo>`. `permissions.push: true` permits at most
 `worker`. A private repository with `permissions.pull: true` and
 `permissions.push: false` permits at most `sender`. Public read access
-alone gets HTTP 403. The CLI requests an empty OAuth scope by default.
+alone (a public repository with `permissions.pull: true` and
+`permissions.push: false`) needs an approval of an admin (see "Access
+requests"). The CLI requests an empty OAuth scope by default.
 `coor login --private-repo` requests `repo` for a private channel.
 The broker keeps no GitHub token. The channel permits 20 checks per minute
 and returns HTTP 429 with
@@ -1285,6 +1305,47 @@ the list.
   broker refuses a session whose check is due and did not run with HTTP
   `401`.
 - The broker refuses a console session for any read error of the list.
+
+### Access requests
+
+An account with read access only to a public repository gets a token only
+with an approval of an admin (#336). The channel keeps one row for each
+GitHub account id: `pending`, `approved`, `denied` or `revoked`.
+
+- A sign-in with no row, or with an expired approval, records a `pending`
+  row and answers HTTP 202 with no token:
+  `{"access":"pending","login":"<login>","role":"<role>","agent":"gh-<id>[.<suffix>]"}`.
+  `role` is the requested role, or `worker`. A refresh records no row and
+  gets HTTP 403 `github_access`.
+- A sign-in with a `pending` row gets HTTP 409 `access_pending`; `denied`
+  gets HTTP 403 `access_denied`; `revoked` gets HTTP 403 `access_revoked`.
+  At most 64 rows are pending (HTTP 409 `access_limit`).
+- A request or a rename to a login that a different account id holds
+  deletes that row, unless it is a live approval: a request then gets HTTP
+  409 `access_conflict`, and a renamed account keeps its old login in the
+  row. Thus one login has one row.
+- With a live approval, the sign-in is a normal login: the role is the
+  lower of the requested role and the approved role, and the token ends at
+  the latest when the approval ends. A new agent name beyond the approved
+  number of live agents gets HTTP 409 `access_limit`. A console session is
+  refused: it still needs write access.
+- `GET /v1/channels/<owner>/<repo>/login/access` returns
+  `{"requests":[{"login","github_id","state","role","agent","requested_at","decided_at","decided_by","agents","expires_at"}]}`,
+  the pending rows first. Use the broker admin secret or a token with the
+  `admin` or `channel-admin` role.
+- `POST` to the same route takes exactly
+  `{"action":"approve","login":"<login>","role":"worker|sender|reader","agents":1-16,"days":1-365}`,
+  or `{"action":"deny","login":"<login>"}` (a `pending` row only), or
+  `{"action":"revoke","login":"<login>"}` (an `approved` row only). Only the
+  broker admin secret or an `admin` token can decide. A login does not
+  depend on case. An unknown login gets HTTP 404; a wrong state gets HTTP
+  409 `access_state`.
+- `revoke` revokes each live login token of the account (each role except
+  `console`, whatever the agent name) in the same transaction and closes its streams. The answer has
+  `revoked_tokens`.
+- Each request and each decision writes one audit entry: `access_request`,
+  `access_approve`, `access_deny` or `access_revoke`, with `target`
+  `access for github:<login>`.
 
 ## 18. Removed integration routes
 
@@ -1385,9 +1446,9 @@ Each command has `kind` (`review` or `merge`) and `op`:
 | `enqueue` | `pr`, `head`, `base`; review also needs `host`; optional `branch`; merge only: optional `after` | worker |
 | `next` | optional `pr`, `head`, `base` (merge base defaults to `main`) | worker |
 | `check`, `release` | `pr`, `head`, `base`, `lease_id`; review `release` only: optional `verdict` | worker |
-| `cancel` | `pr`, `head`, `base` (waiting or reserved entry only) | worker |
+| `cancel` | `pr`, `head`, `base` (waiting or reserved entry only); admin only: `agent` and `reason` together cancel the entry of that agent | worker; admin with `agent` |
 | `list` | none | reader |
-| `rules` | optional `review_limit`, `host_limit`, `agent_limit`, `require_clean_review`, `churn_cycles` (2 to 32), `churn_window_min` (10 to 1440), `churn_short_min` (1 to 240); `reason` | admin |
+| `rules` | optional `review_limit`, `host_limit`, `agent_limit`, `require_clean_review`, `churn_cycles` (2 to 32), `churn_window_min` (10 to 1440), `churn_short_min` (1 to 240), `review_queue_max` and `merge_queue_max` (1 to 100); `reason` | admin |
 | `hold` | `hold` (boolean), `reason` | holder of `coordinator:main`, coordinator or admin |
 | `priority` | `pr`, `head`, `base`, `priority`, `reason` | admin |
 | `main_result` | `base`, `head`, `run`, `result` (kind `merge`) | `ci-reporter` or admin |
@@ -1396,17 +1457,27 @@ Each command has `kind` (`review` or `merge`) and `op`:
 The head is a full lowercase 40 digit SHA. A host is an opaque ID of 1 to
 64 ASCII letters, digits, `_` or `-`. Use the same ID for each agent on one
 build host. Do not send a hostname or machine detail. Reasons follow the
-existing one-line reason rule. The queue has at most 10 entries across both
-kinds. Limits are from 1 to 32. Defaults: two reviews per channel, one per host, 32 per
-agent. Only an admin can change these limits.
+existing one-line reason rule. Each kind has its own entry limit (#334):
+`review_queue_max` (default 30) and `merge_queue_max` (default 10), each
+from 1 to 100. A full review queue never refuses a merge entry, and a full
+merge queue never refuses a review entry. A lower limit removes no entry: it
+only refuses new entries of that kind. The `list` and `rules` answers show
+both limits in force, also when they are the defaults. The stored state
+has them only after an admin sets them. The other limits are from 1 to 32.
+Defaults: two reviews per channel, one per host, 32 per agent. Only an admin
+can change these limits. Each `rules` change has the audit line
+`queue_rules`; its target names each changed rule and its value.
 A review entry is the logical lease key `review:<pr>`. At most one agent
 can review one PR. Each free slot is reserved for the next eligible agent
 for 60 seconds. The broker stores a directed `review_ready` event before
 it sends it. `next` converts that reservation into a lease. A missed
-reservation goes to the back. Reservations count against capacity. FIFO
-order applies within each priority class. A full host or agent slot does
-not block an eligible agent on a different host. No active lease is
-removed when the limit decreases.
+reservation ends: the broker removes the entry and sends the directed event
+`reservation_expired` (reason `not taken in its window`) to its agent. The
+broker does not renew it, so the entry of a stopped agent cannot stay in the
+queue (#334). A live agent enqueues again. Reservations count against
+capacity. FIFO order applies within each priority class. A full host or
+agent slot does not block an eligible agent on a different host. No active
+lease is removed when the limit decreases.
 
 A merge entry has a PR, reviewed head and base branch. `next` selects the
 first permitted entry for that base and takes `merge:<base>` in one broker
@@ -1611,9 +1682,20 @@ requests on GitHub. The agent must stop when GitHub no longer permits the
 action. Cancel a waiting entry or release an active lease, then enqueue
 the new reviewed head when permitted. Expiry and invitations use the object alarm.
 
+An admin cancels the waiting or reserved entry of a different agent with
+`agent` and `reason` (`coor queue <kind> cancel --pr N --head SHA --base B
+--agent <id> --reason <text>`). A token below admin gets 403 `forbidden`.
+No entry of that agent with this PR, head and base gives 404 `not_found`.
+An active lease gives 409 `not_holder`: it ends only by its release or its
+expiry, so no two agents can hold it. The `queue_cancelled` event goes to
+the owner of the entry and has the reason. The audit line is `queue_cancel`
+with the target `<key> pr <N> head <SHA> base <B> of <agent> (<state>)`.
+
 HTTP 409 `not_holder` means that the agent does not hold the exact PR,
 head and generation. The CLI exits 4. `lease_held` also exits 4.
-`queue_wait` exits 5. A full queue gives 413 `queue_full`.
+`queue_wait` exits 5. A review `next` of an agent that has no review
+entry that fits the request gives 404 `not_queued` (exit 1): for example,
+its reservation ended. Enqueue again. A full queue gives 413 `queue_full`.
 A hold gives 409 `merge_hold`. A token lease limit gives 409 `lease_limit`.
 An old post-merge run gives 409 `stale_result`.
 A missing clean review, while `require_clean_review` is on, gives 409
@@ -1697,7 +1779,8 @@ item has `key`, `cycles` (the counted short holds), `agents` (the holders,
 in order of their first counted hold), `last_ms` (the release time of the
 last counted hold), `last_reason` (its reason, or null) and `reasons` (each
 distinct reason of the counted holds and its `count`, the most frequent
-first). A broker before #264 sends no `churn` field.
+first). A broker before #264 sends no `churn` field. A cleared item (section
+7, "Churn clear") is not in the list.
 
 ## 22. Agent display names
 
@@ -2062,3 +2145,78 @@ so it does not clear `stopped`, `limited` or `session`. The CLI sends this
 change only when the broker accepted the preflight report (not with
 `--no-report`). A failed change is one `preflight:` line on stderr. It does
 not change the result or the exit code.
+
+## 27. Channel notes
+
+Issue #338 implements this section. The decision is in
+[decision record for #338](decisions/338-channel-notes.md).
+
+The channel admin sets short notes for the channel: the rules of the channel
+(free text, for example links to the agent rules of the project) and an
+optional agent id pattern. Each agent reads them with `coor notes`. Empty
+notes change no behaviour.
+
+**Read.** `GET /v1/channels/<owner>/<repo>/notes` with any token of the
+channel (also `console`, `bridge` and `ci-reporter`) or the admin secret.
+The answer is `200` with
+`{"text": "<text>", "agent_pattern": "<pattern>"|null, "updated_at": "<time>"|null}`
+and `Cache-Control: no-store`. A channel without notes gives
+`{"text": "", "agent_pattern": null, "updated_at": null}`.
+
+**Set.** `PUT` to the same route with exactly
+`{"text": "<text>", "agent_pattern": "<pattern>"|null}`. Only an `admin`, a
+`channel-admin` or the admin secret can set the notes (`403` for each other
+role). The text has at most 4096 bytes of UTF-8. The broker refuses a text
+(`400 bad_request`) that holds one of these characters:
+
+- a control character (U+0000 to U+001F, U+007F to U+009F) other than line
+  feed (U+000A) and tab (U+0009). Thus a carriage return is refused.
+- a line or paragraph separator: U+2028 and U+2029.
+- a format or direction character that hides text or changes its direction:
+  U+00AD, U+061C, U+180E, U+200B to U+200F, U+202A to U+202E, U+2060 to
+  U+206F, U+FEFF and U+FFF9 to U+FFFB.
+- a lone surrogate (a JSON `\ud800` to `\udfff` escape without its pair).
+
+The CLI (`coor admin notes set` and the check of each answer) refuses the
+same set. The `400` message names each class. A text that holds a token
+form, the admin secret, a web console password or the GitHub client secret
+gets `400`. An empty text with a `null` pattern removes the notes. The
+answer is `200` with the stored notes. The row and the audit entry
+`notes_set` (target `channel notes`; `why` is `pattern <pattern>`,
+`no pattern` or `cleared`) commit together. A bad body gets `400
+bad_request`, a query gets `400`, another method gets `405`.
+
+**Agent id pattern.** At most 64 characters: literal characters `a-z`,
+`0-9`, `.`, `_`, `-`, and placeholders `<name>` (`name` is 1 to 20 of
+`a-z`, `0-9`, `_`, first a letter). Two placeholders cannot follow each
+other. A placeholder matches one or more of `a-z`, `0-9`, `_`, `-` (not a
+dot). The whole name must match. Example: `<login>-<host>-<tool>` matches
+`mk-m5-claude` and `mike-k-m5-codex`, not `worker-1` and not
+`mk-m5-claude.review`.
+
+The pattern checks the alias of a GitHub login id (`gh-<account>.<alias>`
+checks `<alias>`) and the whole id of each other id. A login id without an
+alias (`gh-<account>`) does not match a pattern.
+
+**At login.** With a pattern, `POST .../login` (section 17) refuses a new
+agent id that does not match with `400 agent_pattern`. The message names the
+pattern. A `--refresh` keeps the id of the old credential and is not
+checked, so a pattern set later does not lock out a running agent. A
+`console` session is not an agent and is not checked. An admin who issues a
+token (`coor token issue`) is not checked.
+
+**The CLI.**
+
+- `coor notes` prints the notes, or `The channel has no notes.`
+- `coor admin notes set --file <path> [--agent-pattern <pattern>]` reads the
+  file (UTF-8, CRLF becomes LF, trailing white space is removed) and sets
+  the notes. Without `--agent-pattern` the pattern is removed.
+  `coor admin notes show` and `coor admin notes clear` also exist.
+- `coor join` and `coor login` print the notes after a successful join or
+  login. A broker without this route (`404`) prints nothing. Another failed
+  read prints one line on stderr and does not undo the join.
+- `coor doctor` prints a warning on stderr when the agent id of the token
+  does not match the pattern. It is not a failure.
+- The CLI checks the answer at the edge: a text with a refused character
+  (see **Set**) or a bad pattern is a protocol error, so a terminal escape
+  cannot reach the screen.

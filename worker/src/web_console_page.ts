@@ -152,7 +152,7 @@ function openChannel() {
   if (!channel) {
     setStatus('Use owner/repo for the channel.'); return;
   }
-  repository = channel.join('/'); agents = []; leases = []; queueEntries = []; churn = []; aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
+  repository = channel.join('/'); agents = []; leases = []; queueEntries = []; churn = []; clearedHere.clear(); aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
   hideProfile();
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
   render(); updatedAt = null; updateClock();

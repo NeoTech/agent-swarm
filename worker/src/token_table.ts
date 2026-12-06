@@ -163,7 +163,7 @@ export class TokenTable {
       if (sql.exec("SELECT id FROM tokens WHERE id = ?", id).toArray()[0] !== undefined) {
         return refuse(500, "internal", "the broker could not complete the request");
       }
-      const expires = now + input.ttl_days * DAY_MS;
+      const expires = Math.round(now + input.ttl_days * DAY_MS);
       const l = input.limits;
       sql.exec(
         "INSERT INTO tokens (id, hash, agent, role, issued_ms, expires_ms, issued_by, rate, body_bytes, streams, leases) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

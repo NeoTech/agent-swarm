@@ -996,6 +996,20 @@ churn numbers with `coor queue review rules --churn-cycles <N>
 --churn-window-min <minutes> --churn-short-min <minutes> --reason <text>`.
 The defaults are 3 holds, 120 minutes and 5 minutes.
 
+A person clears one item of the box after they act on it (#332). A full web
+login has a "Clear" button on each item. The CLI command is
+`coor churn clear <key>` (for example `coor churn clear 5540` or
+`coor churn clear issue:5540`). An admin token or a GitHub console session
+can also clear. An agent token below `admin` and a read-only web login
+cannot (HTTP 403). The item leaves the box at once in the web console, and
+at the next snapshot (5 seconds) in `coor console`. The broker keeps the
+time and the actor of the clear, and writes a `churn_clear` audit entry. A
+new short hold of the key after the clear shows the item again, and its
+count includes the holds before the clear. The detection rules do not
+change. `coor churn list` prints the items of the box
+for a script or for a person without the console (`--json` gives the broker
+answer).
+
 Select the "?" next to "Fleet role" to show the role help. It opens as a
 panel over the page and does not move the Fleet table. Close or Escape
 closes it. The Admin help section of a full login also has the role help.

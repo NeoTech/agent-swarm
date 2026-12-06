@@ -34,11 +34,13 @@ role `ci-reporter` reports the post-merge result of a base branch
 | 11. List the review and merge queue (`coor queue ... list`) | yes | yes | yes | yes | yes | no |
 | 12. Enqueue, take, check, release or cancel its own queue entry | no | no | yes | yes | yes | no |
 | 13. Set or clear a manual merge hold | no | no | only the holder of `coordinator:main`, with a reason | yes, with a reason | yes, with a reason | no |
-| 14. Change queue limits, the rule `require_clean_review` or the priority of an entry | no | no | no | no | yes, with a reason | no |
+| 14. Change queue limits, the rule `require_clean_review` or the priority of an entry. Cancel the waiting or reserved queue entry of a different agent (#334) | no | no | no | no | yes, with a reason | no |
 | 15. Send a message that rings the console bell (`coor send --notify`) | no | no | yes | yes | yes | no |
 | 16. Report the post-merge result of a base (`coor queue merge main-result`) | no | no | no | no | yes | no |
 | 17. Clear the red-main hold of a base (`coor queue merge main-clear`) | no | no | no | no | yes, with a reason | no |
 | 18. Report its own preflight result (`coor preflight`) | yes | yes | yes | yes | yes | no |
+| 19. List the Churning box (`coor churn list`) | yes | yes | yes | yes | yes | no |
+| 20. Clear one item of the Churning box (`coor churn clear`) | no | no | no | no | yes, logged | no |
 
 - A "no" is HTTP 403 with the code `forbidden`. The request changes nothing.
 - Row 6, `worker`: the answer is HTTP 403 with the code `not_holder`.
@@ -70,6 +72,11 @@ role `ci-reporter` reports the post-merge result of a base branch
   `console` login cannot set it: its text messages ring the bell without
   it. Each role that can send (row 2) can set `human: true`. That flag alone does not ring the bell
   (`docs/decisions/232-human-bell.md`).
+- Rows 19 and 20: the churn routes (NeoTech/agent-swarm#332,
+  `docs/protocol.md`, section 7). Row 19 needs the read permission: the
+  list has the release reasons, so the `bridge` role cannot read it. A
+  person in the console can also do row 20: a GitHub console session or a
+  full web login. A read-only web login and the admin secret cannot.
 - Rows 16 and 17: the red-main hold (NeoTech/agent-swarm#190, section 1c).
   The role `ci-reporter` can also do row 16. A manual clear (row 13) does
   not lift a red-main hold. Only a later green result (row 16) or an admin
@@ -352,6 +359,11 @@ The broker writes one audit line to its log for each of these operations:
 | Console allow-list add or remove (#121) | `console_allow` or `console_deny` | `console access for github:<login>` |
 | Console session suspend or resume by the permission check (#303) | `console_suspend` or `console_resume`, `who` is `broker (GitHub permission check)`, `why` is the reason | `token <token id> (console)` |
 | Console session replaced by a new sign-in (#303) | `token_revoke`, `who` is `github:<login>`, `why` is `replaced by a new sign-in of the same account` | `token <token id> (console)` |
+| Access request of an outside account, and its decision (#336) | `access_request`, `access_approve`, `access_deny` or `access_revoke` | `access for github:<login>` |
+| Churn item clear (#332) | `churn_clear` | the lease key |
+| Channel notes set or removed (#338) | `notes_set`, `why` is `pattern <pattern>`, `no pattern` or `cleared` | `channel notes` |
+| Queue rules changed (#334) | `queue_rules` | `queue rules:`, then each changed rule with its value |
+| Queue entry of a different agent cancelled by an admin (#334) | `queue_cancel` | `<key> pr <N> head <SHA> base <B> of <agent> (<state>)` |
 | Role change | a `token_revoke` line and a `token_issue` line | (section 4) |
 
 The line starts with `coor: audit` and one space, and then has one JSON object:
@@ -377,7 +389,8 @@ The channel keeps each entry in its storage for 30 days. The entry and the
 operation commit in one transaction. The security entries (`token_issue`,
 `token_revoke`, `kill_switch`, `token_login`, `console_login`,
 `profile_set`, `console_allow`, `console_deny`, `console_suspend`,
-`console_resume`) have their own cap of 20,000 entries. The other entries have
+`console_resume`, `access_request`, `access_approve`, `access_deny`,
+`access_revoke`) have their own cap of 20,000 entries. The other entries have
 a cap of 5,000 entries. Thus many commands or messages cannot push a token
 entry out within the 30 days. A `coordinator`, an `admin` or a
 `channel-admin` token of the channel, or a GitHub console session (role

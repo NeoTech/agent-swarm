@@ -4,7 +4,14 @@ use crate::error::CoorError;
 use crate::{credentials, http, settings};
 use serde_json::{json, Map, Value};
 
-const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n       coor queue merge main-result --base <branch> --head <SHA> --run <N> --result <green|red> [settings]\n       coor queue merge main-clear --base <branch> --reason <text> [--reset] [settings]\n       coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --branch <name>         head branch of the PR (enqueue only, optional): links\n                          the entry to the issue lease of that branch\n  --after <PR[,PR]>       merge enqueue only, optional, repeatable: serve this\n                          entry only after each named PR left the merge queue;\n                          a PR that is not in the queue does not block\n  --lease-id <ID>         generation from next (check and release)\n  --verdict <clean|changes>  review release only, optional: the result of the\n                          review of this head; a merge entry shows it\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n  --require-clean-review <true|false> --reason <text>  rules (admin): refuse a\n                          merge without a clean review of its head\n  --churn-cycles <2-32> --churn-window-min <10-1440> --churn-short-min <1-240>\n                          rules (admin): a lease key churns at this many holds\n                          shorter than the short minutes, released in the\n                          window (defaults 3, 120 and 5)\n  main-result             the post-merge result of --head on --base (role\n                          ci-reporter or admin); --run is the run number. A red\n                          result holds the merges of the base until a later\n                          green run or an admin main-clear\n  main-clear              lift the red hold of --base (admin); --reset also\n                          forgets the stored run, so any run number counts again\n\nCheck the lease immediately before posting a review or merging. Exit 4 means\nyou do not hold the exact PR, head and generation. Check GitHub reviews, head\nand checks before each merge. A queue entry gives no approval.\n";
+const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n       coor queue merge main-result --base <branch> --head <SHA> --run <N> --result <green|red> [settings]\n       coor queue merge main-clear --base <branch> --reason <text> [--reset] [settings]\n       coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --branch <name>         head branch of the PR (enqueue only, optional): links\n                          the entry to the issue lease of that branch\n  --after <PR[,PR]>       merge enqueue only, optional, repeatable: serve this\n                          entry only after each named PR left the merge queue;\n                          a PR that is not in the queue does not block\n  --lease-id <ID>         generation from next (check and release)\n  --verdict <clean|changes>  review release only, optional: the result of the\n                          review of this head; a merge entry shows it\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n  --require-clean-review <true|false> --reason <text>  rules (admin): refuse a\n                          merge without a clean review of its head\n  --review-queue-max <1-100> --merge-queue-max <1-100>
+                          rules (admin): the most entries of each queue kind
+                          (defaults 30 and 10); a full review queue never
+                          refuses a merge
+  --agent <id> --reason <text>  cancel (admin): cancel the waiting or reserved
+                          entry of a different agent; an active lease ends only
+                          by its release or its expiry
+  --churn-cycles <2-32> --churn-window-min <10-1440> --churn-short-min <1-240>\n                          rules (admin): a lease key churns at this many holds\n                          shorter than the short minutes, released in the\n                          window (defaults 3, 120 and 5)\n  main-result             the post-merge result of --head on --base (role\n                          ci-reporter or admin); --run is the run number. A red\n                          result holds the merges of the base until a later\n                          green run or an admin main-clear\n  main-clear              lift the red hold of --base (admin); --reset also\n                          forgets the stored run, so any run number counts again\n\nCheck the lease immediately before posting a review or merging. Exit 4 means\nyou do not hold the exact PR, head and generation. Check GitHub reviews, head\nand checks before each merge. A queue entry gives no approval.\n";
 
 fn number(text: &str, cap: u64) -> Result<Value, CoorError> {
     text.parse::<u64>()
@@ -81,6 +88,9 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
                 | "churn-cycles"
                 | "churn-window-min"
                 | "churn-short-min"
+                | "review-queue-max"
+                | "merge-queue-max"
+                | "agent"
                 | "run"
                 | "result" => {
                     let value = words.value(&name, inline)?;
@@ -96,6 +106,11 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
                         "churn-cycles" => number(&value, 32)?,
                         "churn-window-min" => number(&value, 1440)?,
                         "churn-short-min" => number(&value, 240)?,
+                        // The entry limits of each kind (#334); the broker checks the same range.
+                        "review-queue-max" | "merge-queue-max" => number(&value, 100)?,
+                        "agent" if !crate::message::is_agent_id(&value) => {
+                            return Err(CoorError::Usage("--agent needs an agent id".into()))
+                        }
                         "run" => number(&value, crate::message::MAX_SEQ)?,
                         "result" => match value.as_str() {
                             "green" | "red" => json!(value),
@@ -140,7 +155,7 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
         "next" => &["pr", "head", "base"],
         "check" => &["pr", "head", "base", "lease_id"],
         "release" => &["pr", "head", "base", "lease_id", "verdict"],
-        "cancel" => &["pr", "head", "base"],
+        "cancel" => &["pr", "head", "base", "agent", "reason"],
         "list" => &[],
         "rules" => &[
             "review_limit",
@@ -150,6 +165,8 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
             "churn_cycles",
             "churn_window_min",
             "churn_short_min",
+            "review_queue_max",
+            "merge_queue_max",
             "reason",
         ],
         "hold" => &["hold", "reason"],
@@ -212,6 +229,12 @@ fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorErro
                 key.replace('_', "-")
             )));
         }
+    }
+    // An admin cancel names the agent of the entry and says why; an own cancel has neither (#334).
+    if op == "cancel" && body.contains_key("agent") != body.contains_key("reason") {
+        return Err(CoorError::Usage(
+            "queue cancel takes --agent and --reason together".into(),
+        ));
     }
     if let Some(head) = body.get("head").and_then(Value::as_str) {
         if head.len() != 40

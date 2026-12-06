@@ -38,6 +38,16 @@ export const AUDIT_OPERATIONS = [
   "console_deny",
   "console_suspend",
   "console_resume",
+  "access_request",
+  "access_approve",
+  "access_deny",
+  "access_revoke",
+  "churn_clear",
+  // The channel notes and their agent id pattern (NeoTech/agent-swarm#338).
+  "notes_set",
+  // The queue rules and the admin cancel of the entry of a different agent (NeoTech/agent-swarm#334).
+  "queue_rules",
+  "queue_cancel",
 ] as const;
 export type AuditWhat = (typeof AUDIT_OPERATIONS)[number];
 
@@ -53,6 +63,10 @@ const SECURITY_OPERATIONS: ReadonlySet<AuditWhat> = new Set([
   "console_deny",
   "console_suspend",
   "console_resume",
+  "access_request",
+  "access_approve",
+  "access_deny",
+  "access_revoke",
 ]);
 /** The table of each class and its cap. `audit_entries` also keeps the security entries from before the split. */
 const TABLES = [

@@ -1,6 +1,6 @@
 {
   "name": "coor-broker",
-  "version": "0.1.6",
+  "version": "0.1.8",
   "private": true,
   "license": "Apache-2.0",
   "description": "coor broker: Cloudflare Worker with one Durable Object for each channel",

@@ -18,9 +18,14 @@ const ROUTES = [
   { path: "identity", internal: "/identity" },
   { path: "identity/revoke", body: {}, internal: "/identity/revoke" },
   { path: "presence", internal: "/presence" },
+  // The channel notes (#338): each token reads them.
+  { path: "notes", internal: "/notes" },
   { path: "metrics", internal: "/metrics" },
   { path: "audit", internal: "/audit" },
   { path: "leases", internal: "/lease/list" },
+  // Issue #332: the Churning box. A clear of a key that does not churn changes nothing and answers 200.
+  { path: "churn", internal: "/churn/list" },
+  { path: "churn/clear", body: { key: "issue:1" }, internal: "/churn/clear" },
   // These two routes return before the action table of the channel object (the blocker of the second review).
   { path: "health", internal: "/health" },
   { path: "queue", body: { op: "list", kind: "merge" }, internal: "/workflow" },

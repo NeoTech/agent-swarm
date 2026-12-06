@@ -10,7 +10,8 @@ export interface LoginEnv {
 export interface GitHubIdentity {
   id: number;
   login: string;
-  permission: "admin" | "maintain" | "push" | "pull";
+  /** `public`: read access to a public repository only, which each account has (#336). */
+  permission: "admin" | "maintain" | "push" | "pull" | "public";
 }
 
 export function githubLogin(value: unknown): value is string {
@@ -82,6 +83,9 @@ export async function verifyGitHub(
     // response proves read access when the account cannot push.
     if (privateRepo === true && access["pull"] === true && access["push"] === false)
       return { ok: true, value: { id, login, permission: "pull" } };
+    // Read access to a public repository gives no access by itself. An admin must approve the account (#336).
+    if (privateRepo === false && access["pull"] === true && access["push"] === false)
+      return { ok: true, value: { id, login, permission: "public" } };
     return denied();
   } catch {
     // Never expose GitHub response content, headers or exception messages.

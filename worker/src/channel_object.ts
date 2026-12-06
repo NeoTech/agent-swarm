@@ -5,6 +5,7 @@ import { Aliases } from "./aliases.js";
 import { serveDirectory } from "./channel_directory.js";
 import { sendChannel } from "./channel_send.js";
 import { ConsoleDesk, leaseEvent } from "./console_desk.js";
+import { serveChurn } from "./churn_clear.js";
 import { ConsoleSessions, githubVerifier } from "./console_sessions.js";
 import { AuditLog } from "./audit.js";
 import { closeSocket, describe, sendFrame } from "./socket_output.js";
@@ -132,6 +133,8 @@ export class Channel implements DurableObject {
           caller.fullDetails !== false,
         );
       }
+      if (url.pathname.startsWith("/churn/"))
+        return serveChurn(url.pathname, command, caller, now, this.state.storage, this.workflow, this.audit);
       if (url.pathname === "/login/config")
         return request.method === "GET" ? this.login.config() : this.login.configure(command);
       if (action === "audit" && request.method === "GET") return this.gate.auditHistory(url.searchParams, now);

@@ -9,7 +9,7 @@ fn options(words: &[&str]) -> Options {
     parse(&words.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap()
 }
 
-fn mock(status: u16, body: &str) -> (String, std::thread::JoinHandle<()>) {
+pub(super) fn mock(status: u16, body: &str) -> (String, std::thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/file", listener.local_addr().unwrap());
     let body = body.to_string();
@@ -216,14 +216,14 @@ fn onboarding_writes_assigned_identity_and_project_skill_then_checks() {
             );
             assert!(!user.join(skill::DEFAULT_FOLDER).exists());
             assert!(!home.join(skill::DEFAULT_FOLDER).exists());
-            Ok(())
+            Ok("Channel notes (test)\n".into())
         },
         |_| None,
     )
     .unwrap();
     assert_eq!(
         result,
-        "Connected to example/repo as gh-123-worker-1 (worker). Agents: run coor monitor.\n"
+        "Connected to example/repo as gh-123-worker-1 (worker). Agents: run coor monitor.\nChannel notes (test)\n"
     );
     assert!(!result.contains("fake-"));
     std::fs::remove_dir_all(user).unwrap();
@@ -301,7 +301,7 @@ fn join_writes_the_token_id_over_a_different_agent_id() {
                 token: crate::credentials::Token::new("fake-token-243").unwrap(),
             })
         },
-        |_, _, _| Ok(()),
+        |_, _, _| Ok(String::new()),
         |_| Some("gh-7.worker-short".into()),
     );
     assert!(result.unwrap().contains("as gh-7.worker-short"));

@@ -2,8 +2,32 @@
 
 import { type OrderEntry, dependencyRefusal } from "./queue_order.js";
 
-/** The most entries of the queue: `enqueue` refuses an eleventh entry. */
-export const MAX_ENTRIES = 10;
+/** The default most review entries of a channel (#334). An admin sets `review_queue_max` with `queue rules`. */
+export const DEFAULT_REVIEW_QUEUE_MAX = 30;
+/** The default most merge entries of a channel (#334). An admin sets `merge_queue_max` with `queue rules`. */
+export const DEFAULT_MERGE_QUEUE_MAX = 10;
+/** The highest value of `review_queue_max` and `merge_queue_max`. */
+export const QUEUE_MAX_CAP = 100;
+/** The most entries of the queue across both kinds: the cap of each kind. A snapshot with more is refused. */
+export const MAX_ENTRIES = 2 * QUEUE_MAX_CAP;
+
+/** The entry limits of the queue rules: stored only when an admin sets them. */
+export interface QueueMaxRules {
+  review_queue_max?: number;
+  merge_queue_max?: number;
+}
+
+/** The most entries of one kind in force: `enqueue` refuses one more entry of that kind (#334). */
+export function queueMax(rules: QueueMaxRules, kind: QueueEntry["kind"]): number {
+  return kind === "review"
+    ? (rules.review_queue_max ?? DEFAULT_REVIEW_QUEUE_MAX)
+    : (rules.merge_queue_max ?? DEFAULT_MERGE_QUEUE_MAX);
+}
+
+/** True if `value` is a valid queue entry limit: a whole number from 1 to QUEUE_MAX_CAP. */
+export function isQueueMax(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= QUEUE_MAX_CAP;
+}
 /** The life of a review reservation that its agent did not take. */
 export const RESERVE_MS = 60_000;
 /** The heartbeat window of an active queue lease. */

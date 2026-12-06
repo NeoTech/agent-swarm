@@ -155,16 +155,32 @@ test("merge next cannot skip the first entry or accept a wrong supplied head", a
 
 test("a full queue refuses more entries and can free capacity", async (t) => {
   const f = await fixture(t);
+  const rules = { op: "rules", kind: "review", review_queue_max: 10, reason: "capacity" };
+  assert.equal((await f.call(rules)).status, 403, "a worker cannot change the limits");
+  good(await f.call(rules, "admin-a", "admin"));
   for (let pr = 1; pr <= 10; pr++) good(await f.enqueue(pr));
   const full = await f.enqueue(11);
   assert.equal(full.status, 413);
   assert.equal(full.body.error.code, "queue_full");
   const listed = good(await f.call({ op: "list", kind: "review" }));
   assert.equal(listed.entries.length, 10);
+  // A full review queue does not refuse a merge (#334).
+  good(await f.enqueue(1, "agent-a", "merge"));
   good(await f.call({ op: "cancel", kind: "review", pr: 10, head: HEAD, base: "main" }));
   good(await f.enqueue(11));
   const lease = good(await f.next(1));
   good(await f.call(f.identity(lease)));
+});
+
+test("only an admin token cancels the queue entry of a different agent (#334)", async (t) => {
+  const f = await fixture(t);
+  good(await f.enqueue(7, "agent-b", "merge"));
+  const cancel = { op: "cancel", kind: "merge", pr: 7, head: HEAD, base: "main", agent: "agent-b", reason: "stopped" };
+  for (const role of ["worker", "coordinator", "channel-admin"])
+    assert.equal((await f.call(cancel, "agent-c", role)).status, 403, role);
+  const answer = good(await f.call(cancel, "admin-a", "admin"));
+  assert.equal(answer.agent, "agent-b");
+  assert.equal(good(await f.call({ op: "list", kind: "merge" })).entries.length, 0);
 });
 
 test("removed GitHub delivery and issue cache routes return 404", async (t) => {

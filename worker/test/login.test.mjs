@@ -118,9 +118,9 @@ for (const prefix of ["gho_", "ghu_"]) {
     assert.ok(![githubToken, appSecret, secret, issued.token].some((value) => logged.includes(value)));
 
     push = false;
-    // A public reader has pull=true even without collaborator access.
-    assert.equal((await exchange({})).status, 403);
-    assert.equal((await exchange({}, githubToken, channel, issued.token)).status, 403);
+    // A public reader has pull=true even without collaborator access: the sign-in only records an access request (#336).
+    assert.equal((await exchange({})).status, 202);
+    assert.equal((await exchange({}, githubToken, channel, issued.token)).status, 409);
     privateRepo = true;
     const renewed = await exchange({}, githubToken, channel, issued.token);
     assert.equal(renewed.status, 201);
