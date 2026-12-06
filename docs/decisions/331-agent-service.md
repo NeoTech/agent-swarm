@@ -63,6 +63,13 @@ today, and the section "For #331" of `docs/decisions/330-agent-run.md`.
   run. A new text restarts a running service (systemd `restart`; launchd
   `bootout`, then `bootstrap`), because `install` must make the new text
   take effect. The report says that the running session ends.
+- **A mark for an install that did not end (review of #339).** Before it
+  writes a new text, `install` writes `.<unit file>.coor-pending` next to the
+  unit, and deletes it when the manager calls end. While the mark is there,
+  `check` reports drift and `install` handles the text as new (reload and
+  restart; launchd unload and load). One rule covers both managers. Dropped:
+  `NeedDaemonReload` of systemd (it does not see a failed restart, and
+  launchd has no equal).
 - **Linger is a note.** `install` and `check` print a note when
   `loginctl show-user <uid> --property=Linger` is not `yes`. coor does not
   run `enable-linger`: it can need an administrator, and it changes the

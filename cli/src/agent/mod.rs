@@ -14,6 +14,7 @@ pub mod run_args;
 pub mod service;
 pub mod service_args;
 mod service_ctl;
+mod service_files;
 pub mod service_unit;
 
 // The loop of #330 runs on Unix only: it needs process groups and SIGTERM.

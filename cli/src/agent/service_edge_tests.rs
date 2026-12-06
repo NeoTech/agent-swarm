@@ -157,6 +157,54 @@ fn a_slow_launchd_unload_is_waited_for_and_a_stuck_one_is_an_error() {
     std::fs::remove_dir_all(&f.dir).unwrap();
 }
 
+#[test]
+fn a_partly_failed_install_is_drift_until_an_install_ends() {
+    let cases = [
+        (Kind::Systemd, "daemon-reload", "restart coor-agent-bot"),
+        (Kind::Systemd, " restart ", "restart coor-agent-bot"),
+        (Kind::Launchd, "bootout", "bootout gui/501/coor.agent.bot"),
+    ];
+    for (i, (kind, broken, repair)) in cases.into_iter().enumerate() {
+        let f = fixture(&format!("partial-{i}"), kind);
+        let mut fake = Fake::default();
+        go(&f, &args(Action::Install, Some("bot")), &mut fake)
+            .0
+            .unwrap();
+        // A new text is written, then the manager fails: the old text runs.
+        std::fs::write(unit_file(&f), "old\n").unwrap();
+        fake.fail_on = Some(broken);
+        let (result, _) = go(&f, &args(Action::Install, Some("bot")), &mut fake);
+        assert!(result.is_err(), "{broken}");
+        fake.fail_on = None;
+        fake.calls.clear();
+        let (result, out) = go(&f, &args(Action::Check, Some("bot")), &mut fake);
+        assert_eq!(result.unwrap(), EXIT_FAILURE, "{broken}: {out}");
+        assert!(out.contains("did not end"), "{broken}: {out}");
+        assert!(fake.changes().is_empty(), "{:?}", fake.calls);
+        // The next install loads the text again.
+        let (result, out) = go(&f, &args(Action::Install, Some("bot")), &mut fake);
+        assert_eq!(result.unwrap(), 0, "{broken}: {out}");
+        assert!(
+            fake.calls.iter().any(|c| c.contains(repair)),
+            "{broken}: {:?}",
+            fake.calls
+        );
+        let (result, out) = go(&f, &args(Action::Check, Some("bot")), &mut fake);
+        assert_eq!(result.unwrap(), 0, "{broken}: {out}");
+        // remove leaves no file of a failed install.
+        std::fs::write(unit_file(&f), "old\n").unwrap();
+        fake.fail_on = Some(broken);
+        let (result, _) = go(&f, &args(Action::Install, Some("bot")), &mut fake);
+        assert!(result.is_err(), "{broken}");
+        fake.fail_on = None;
+        go(&f, &args(Action::Remove, Some("bot")), &mut fake)
+            .0
+            .unwrap();
+        assert_eq!(std::fs::read_dir(&f.host.unit_dir).unwrap().count(), 0);
+        std::fs::remove_dir_all(&f.dir).unwrap();
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn the_unit_keeps_the_coor_link_on_path_and_else_the_real_program() {

@@ -6,7 +6,7 @@
   running as a systemd user unit (Linux) or a launchd agent (macOS); `--all`
   takes each agent folder, and `install --dry-run` only prints the unit.
   `install` is idempotent, and `check` writes nothing and exits 1 on a
-  difference. The unit holds no token,
+  difference, also after an install that did not end. The unit holds no token,
   and a stop ends the whole process tree. It refuses a host without that
   manager before any write, and prints a note when systemd linger is off.
   Not supported on Windows. See docs/agent.md (#331).

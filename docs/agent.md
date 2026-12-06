@@ -255,6 +255,9 @@ program, else its real path):
 - **A second install** changes nothing. A changed text (a hand edit, a new
   coor path) is written again, and a running service restarts with it: the
   running session ends.
+- **A partly failed install** (a manager call fails after the new text is
+  written) leaves a `.coor-pending` file next to the unit. `check` reports it
+  as drift, and the next `install` loads the text again.
 - **remove** stops the service (the running session ends) and deletes the
   unit. The agent folder stays. To pause at an idle point instead, write
   `STOP` in the agent folder first.

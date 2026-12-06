@@ -11,6 +11,9 @@ use super::env_file::{self as keys, AgentEnv};
 use super::layout::{self, Layout};
 use super::service_args::{Action, ServiceArgs};
 use super::service_ctl::{Manager, Runner, SystemRunner};
+use super::service_files::{
+    delete_if_there, first_difference, io, pending_mark, read_text, write_text,
+};
 use super::service_unit::{self, Kind, Spec};
 
 /// The facts of the host that the service text uses.
@@ -23,10 +26,6 @@ pub struct Host {
     pub coor: PathBuf,
     /// The PATH of the caller: only to find the folder of the tool.
     pub path: Option<String>,
-}
-
-fn io<'a>(what: &'a str, path: &'a Path) -> impl FnOnce(std::io::Error) -> CoorError + 'a {
-    move |err| CoorError::Io(format!("cannot {what} {}: {err}", path.display()))
 }
 
 fn say(out: &mut dyn Write, line: &str) -> Result<(), CoorError> {
@@ -208,48 +207,6 @@ pub fn expected(
     Ok((service_unit::render(host.kind, &spec)?, warning))
 }
 
-/// The text of a file, None when it does not exist.
-fn read_text(path: &Path) -> Result<Option<String>, CoorError> {
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(io("read", path)(err)),
-    }
-}
-
-/// Write `text` to `path` through a new file and a rename (mode 644).
-fn write_text(path: &Path, text: &str) -> Result<(), CoorError> {
-    let dir = path
-        .parent()
-        .ok_or_else(|| CoorError::Io(format!("{} has no folder", path.display())))?;
-    std::fs::create_dir_all(dir).map_err(io("make", dir))?;
-    let tmp = dir.join(format!(
-        ".{}.coor-new",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("unit")
-    ));
-    std::fs::write(&tmp, text).map_err(io("write", &tmp))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644))
-            .map_err(io("set the mode of", &tmp))?;
-    }
-    std::fs::rename(&tmp, path).map_err(io("write", path))
-}
-
-/// The first line number where two texts differ.
-fn first_difference(a: &str, b: &str) -> usize {
-    let (mut left, mut right) = (a.lines(), b.lines());
-    let mut line = 1;
-    loop {
-        match (left.next(), right.next()) {
-            (None, None) => return line,
-            (x, y) if x == y => line += 1,
-            _ => return line,
-        }
-    }
-}
-
 fn install(
     host: &Host,
     agents: &Path,
@@ -263,14 +220,18 @@ fn install(
         return Err(CoorError::Config(why));
     }
     let file = host.unit_dir.join(host.kind.file_name(name));
-    let changed = read_text(&file)?.as_deref() != Some(text.as_str());
+    // A mark of an install that did not end: load the text again.
+    let mark = pending_mark(&file);
+    let changed = mark.exists() || read_text(&file)?.as_deref() != Some(text.as_str());
     let mut done = Vec::new();
     if changed {
+        write_text(&mark, "install did not end\n")?;
         write_text(&file, &text)?;
         manager.reload()?;
         done.push(format!("write {}", file.display()));
     }
     done.extend(manager.start(name, &file, changed)?);
+    delete_if_there(&mark)?;
     for action in &done {
         say(out, &format!("install: {action}"))?;
     }
@@ -326,6 +287,11 @@ fn check(
         )),
         Some(_) => {}
     }
+    if pending_mark(&file).exists() {
+        drift.push(format!(
+            "the last install of {unit} did not end: it can run an old text"
+        ));
+    }
     let state = manager.state(name)?;
     if !state.enabled {
         let word = match host.kind {
@@ -367,14 +333,11 @@ fn remove(
     if manager.stop(name)? {
         done.push(format!("stop {unit} (the running session ends)"));
     }
-    match std::fs::remove_file(&file) {
-        Ok(()) => {
-            manager.reload()?;
-            done.push(format!("delete {}", file.display()));
-        }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-        Err(err) => return Err(io("delete", &file)(err)),
+    if delete_if_there(&file)? {
+        manager.reload()?;
+        done.push(format!("delete {}", file.display()));
     }
+    delete_if_there(&pending_mark(&file))?;
     for action in &done {
         say(out, &format!("remove: {action}"))?;
     }

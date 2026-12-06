@@ -26,6 +26,8 @@ pub(super) struct Fake {
     /// the job (a slow stop); bootout then answers error 36.
     pub(super) slow_unload: u32,
     pub(super) unloading: Option<u32>,
+    /// A call that contains this text answers with an error.
+    pub(super) fail_on: Option<&'static str>,
     pub(super) calls: Vec<String>,
 }
 
@@ -45,6 +47,9 @@ impl Runner for Fake {
             stdout: String::new(),
             stderr: "Failed to connect to bus: No medium found\n".into(),
         });
+        if self.fail_on.is_some_and(|part| line.contains(part)) {
+            return fail;
+        }
         let rest: Vec<&str> = args.iter().copied().filter(|a| *a != "--user").collect();
         match (program, rest.as_slice()) {
             ("id", _) => ok("501\n"),
