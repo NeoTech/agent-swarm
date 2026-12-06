@@ -1,0 +1,50 @@
+# The built-in rules of `coor digest` (NeoTech/agent-swarm#351): which open
+# PRs wait for the maintainer's word. This profile mirrors NeoTech/Camcraft
+# docs/process/merge.md (merge loop conditions 3 to 5), docs/process/review.md
+# ("A safety PR is read from the diff") and the merge-ready skill, step 3.
+# A repository replaces it with its own file at `.coor/digest.toml`
+# (same format), or a person with `coor digest --rules <file>`.
+
+version = 1
+
+# The account whose `Maintainer: #<PR> · <full head> · ...` line counts.
+maintainer = "NeoTech"
+
+# Labels that hold a PR for the maintainer (one wait reason each).
+wait_labels = ["needs-maintainer", "held-for-merge"]
+
+# Labels that stop a merge for a reason that is not the maintainer's word.
+# A PR with one of them gets no ready mark.
+block_labels = ["needs-rework", "conflicts"]
+
+# Priority labels, first is highest. A PR without one takes the highest
+# priority label of an open issue that it links (Fixes/Refs #N).
+priorities = ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8"]
+
+# The priority that waits for the maintainer, and the counted reviews it needs.
+p1 = "P1"
+p1_reviews = 2
+reviews = 1
+
+# Test 1 of "A safety PR is read from the diff": changed path prefixes.
+safety_paths = [
+    "crates/motion/",
+    "crates/pathkernel/",
+    "crates/sim/",
+    "crates/post/",
+    "crates/gcode/",
+    "crates/cl/",
+    "assets/posts/",
+]
+
+# Test 2: words in a changed line, a file name or a hunk header (any case).
+safety_words = ["collision", "collid", "gouge"]
+
+# A change under one of these path prefixes waits for the maintainer.
+maintainer_paths = [".github/"]
+
+# A PR body with this text is a process PR that loosens a rule.
+process_marker = "Loosened rules:"
+
+# A PR from an author without push access waits (outside PR).
+outside_waits = true
