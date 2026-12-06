@@ -42,7 +42,7 @@ fn reasons_of(pr: &Pr, diff: DiffCheck) -> Vec<Reason> {
 fn review(sha: &str, agent: &str) -> Note {
     Note {
         author: "mkinney".into(),
-        body: format!("<!-- pr-reviewer: {sha} -->\nAgent: {agent} · mkinney\nFindings: 0 BLOCKER, 0 SHOULD-FIX\nReady to merge"),
+        body: format!("<!-- pr-reviewer: {sha} -->\nAgent: {agent} · mkinney\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT\nReady to merge"),
         url: format!("https://github.com/NeoTech/Camcraft/pull/5831#review-{agent}"),
         state: String::new(),
         at: 0,
@@ -288,8 +288,9 @@ fn linked_issues_and_agent_lines_are_read_from_the_text() {
     );
     assert_eq!(agent_id("Agent:  · x"), None);
     assert_eq!(reviewer_marker("<!-- pr-reviewer: abc -->"), None);
-    assert!(has_blocker("Findings: 1 BLOCKER, 0 NIT"));
-    assert!(!has_blocker("Findings: 0 BLOCKER, 3 NIT"));
+    assert!(has_blocker("Findings: 1 BLOCKER, 0 SHOULD-FIX, 0 NIT"));
+    assert!(!has_blocker("Findings: 0 BLOCKER, 0 SHOULD-FIX, 3 NIT"));
+    assert!(has_blocker("Findings: 0 BLOCKER, 3 NIT"));
 }
 
 #[test]

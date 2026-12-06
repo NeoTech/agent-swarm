@@ -42,35 +42,38 @@ REVIEWED #5831 P3 mkinney · fix(motion): ... · waits: safety-path
   SHOULD-FIX <link>` (or
   `findings open at <head>: findings unreadable <link>`), and
   `not built - maintainer look at <head> <link>`.
-- **Not built.** A review whose own verdict line (outside a `>` quote and a
-  code block) starts with `Not built` (`Not built - needs a maintainer
-  look`, `Not built: ...`, `Verdict: Not built ...`) is never counted and
-  never gives `REVIEWED` (Camcraft PR-reviewer.md: "Not built" is never a
-  clean counted review). The line shows `not built - maintainer look`. A
-  `not built` later in a line (`Run: read only, not built`) is not the
-  verdict.
-- **Findings.** A review or a plain comment of a collaborator whose first
-  line is the marker of a head, with a `BLOCKER` or a `SHOULD-FIX`, holds
-  the mark. The counts come only from the review's own lines, outside a `>`
-  quote and a code block: the first `Findings: <n> BLOCKER, <n> SHOULD-FIX,
-  <n> NIT` line (or `New findings:` of a delta review) that names a tag.
-  A count is `<n> <TAG>`, `no <TAG>` or `<TAG>: <n>`, in any case and also
-  in the plural (`2 BLOCKERS`, `2 should-fixes`). A `BLOCKER` count that is
-  not there or cannot be read, or a `SHOULD-FIX` that is named but has no
-  count that can be read (`one SHOULD-FIX`, `#12 SHOULD-FIX`), gives
-  `findings unreadable`: open, and the review is not counted. Without a
-  `Findings:` line, the first own verdict line gives the counts: a clean
-  verdict (`Verdict: clean ...`, `Verdict: Ready ...`, `Clean: ...`,
-  `Clean - ...`, `Ready to merge ...`, `Counted review of <sha>: clean ...`,
-  `No findings`) or a verdict that asks for changes. There a `BLOCKER` that is
-  not named is zero, and a `SHOULD-FIX` that is not named is zero only when
-  no own line of the review names `SHOULD-FIX`. Each other text is
-  `findings unreadable`. The real review texts that pin these forms are in
-  `schema/digest-review-cases.json`.
-  Counts in other text (quoted earlier counts, `BLOCKER:` lines, `#5781`)
-  are not read.
-  `changes requested` is a blocker only on a `Verdict:` line or the verdict
-  line `Needs changes before merge`. A GitHub `CHANGES_REQUESTED` state is
+- **Not built.** A review with an own line (outside a `>` quote and a code
+  block) that starts with `Not built` is never counted and never gives
+  `REVIEWED` (Camcraft PR-reviewer.md: "Not built" is never a clean counted
+  review). The line can have a number list mark (`1.`, `2)`) or one label
+  of words (`Verdict:`, `Result:`, `Status:`, `Verdict - x`, `Verdict — x`)
+  before it. The line shows `not built - maintainer look`. A `not built`
+  later in a line (`Run: read only, not built`) is not the verdict.
+- **Findings.** The parser is strict and fails closed. A review or a plain
+  comment of a collaborator whose first line is the marker of a head is
+  read only from its own lines, outside a `>` quote and a code block. Its
+  findings can be read only when exactly one own line is a canonical
+  findings line, read in full by one anchored form:
+
+  ```text
+  ^(Findings|New findings):\s*<n> BLOCKER,\s*<n> SHOULD-FIX,\s*<n> NIT( \(inline\))?\.?$
+  ```
+
+  Only this case and the singular tags (the forms of the real reviews in
+  `schema/digest-review-cases.json`). Each other text is `findings
+  unreadable`: open, and the review is not counted. That includes no
+  canonical line, two of them, another own line that starts with
+  `Findings:` or `New findings:`, an own line that starts with a tag whose
+  count is 0 (`BLOCKER: x.rs:3`, `### SHOULD-FIX`), and a negated clean
+  verdict (`Ready to merge: no.`, `Clean: no.`, `Verdict: ready? No.`,
+  `Verdict: not clean`). A clean verdict line without the canonical line
+  (`Verdict: clean. 0 BLOCKER, ...`) is not read.
+  Counts in other text (quoted earlier counts, `BLOCKER` later in a line,
+  `#5781`) are not read.
+  `changes requested`, `needs changes` and `needs rework` are a blocker
+  only on an own verdict line (`Verdict: ...`, `Status: ...`) or at the
+  start of an own line (`Needs changes before merge`). A GitHub
+  `CHANGES_REQUESTED` state is
   a change request; it is not necessary. The findings end only when a clean counted review of the
   current head comes later and the findings were on a different head. A
   withdrawal in a comment is not read: the findings stay open. A review with

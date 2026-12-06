@@ -89,7 +89,7 @@ fn a_line_for_the_head_that_is_not_a_merge_decision_keeps_the_pr_listed() {
     let line = |decision: &str| {
         json!({"a": "NeoTech", "b": format!("Maintainer: #22 · {HEAD} · {decision} · \"Yes, build and review (Recommended)\" · 2026-12-05T23:09Z"), "u": "u", "t": "2026-12-05T23:09:00Z"}).to_string()
     };
-    let review = json!({"a": "qsmits", "b": format!("<!-- pr-reviewer: {HEAD} -->\nAgent: r1 · qsmits\nFindings: 0 BLOCKER"), "u": "https://x/r1", "s": "COMMENTED", "t": "2026-12-05T22:00:00Z"}).to_string();
+    let review = json!({"a": "qsmits", "b": format!("<!-- pr-reviewer: {HEAD} -->\nAgent: r1 · qsmits\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT"), "u": "https://x/r1", "s": "COMMENTED", "t": "2026-12-05T22:00:00Z"}).to_string();
     let safety = Value::Array(vec![pr_json(22, &["crates/sim/a.rs"])]);
     let build = line("build and review");
     let text = digest_of(safety.clone(), |j| {

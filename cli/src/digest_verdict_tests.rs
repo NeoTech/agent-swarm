@@ -129,83 +129,179 @@ fn not_built_counts_only_at_the_start_of_the_review_s_own_line() {
     );
 }
 
+fn assert_held(text: &str) {
+    let found = findings(text);
+    assert!(found.unreadable, "{text}: {found:?}");
+    assert!(has_blocker(text), "{text}");
+    assert_eq!(found.describe(), "findings unreadable", "{text}");
+    let e = eval(&[review(text, 1)]);
+    assert!(e.counted.is_empty(), "{text}: {:?}", e.counted);
+    assert!(!e.reviewed(), "{text}");
+}
+
 #[test]
-fn a_should_fix_count_in_each_written_form_is_read() {
-    for (text, should_fix) in [
-        ("Findings: 0 BLOCKER, 2 SHOULD-FIXES, 0 NIT", 2),
-        ("Findings: 0 BLOCKER, 2 should-fix", 2),
-        ("Findings: 0 BLOCKER, SHOULD-FIX: 2", 2),
-        ("Findings: 0 BLOCKER, no SHOULD-FIX", 0),
-        ("Findings: 0 BLOCKER", 0),
+fn only_the_canonical_findings_line_is_read() {
+    for (text, blockers, should_fix) in [
+        ("Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT", 0, 0),
+        ("Findings: 0 BLOCKER, 0 SHOULD-FIX, 3 NIT.", 0, 0),
+        ("Findings: 0 BLOCKER, 2 SHOULD-FIX, 1 NIT (inline)", 0, 2),
+        ("Findings: 1 BLOCKER, 0 SHOULD-FIX, 0 NIT (inline).", 1, 0),
+        ("New findings: 0 BLOCKER, 2 SHOULD-FIX, 2 NIT.", 0, 2),
+        ("Findings:  0 BLOCKER,  0 SHOULD-FIX,  0 NIT", 0, 0),
+        ("- Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT", 0, 0),
+        (
+            "Ready to merge\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT",
+            0,
+            0,
+        ),
     ] {
         let found = findings(text);
         assert!(!found.unreadable, "{text}");
-        assert_eq!(found.should_fix, should_fix, "{text}");
+        assert_eq!(
+            (found.blockers, found.should_fix),
+            (blockers, should_fix),
+            "{text}"
+        );
     }
-    let blockers = findings("Findings: 2 blockers, 0 SHOULD-FIX");
-    assert_eq!((blockers.blockers, blockers.unreadable), (2, false));
-    assert_eq!(findings("Findings: BLOCKER: 3, 0 SHOULD-FIX").blockers, 3);
+    let e = eval(&[review(
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT (inline)",
+        1,
+    )]);
+    assert!(e.reviewed(), "{:?}", e.missing);
 }
 
+/// Delta review of PR #354 at 2b952cb, SHOULD-FIX 1 (the `<TAG>: <n>`
+/// order) and each other counts form: held.
 #[test]
-fn an_unreadable_should_fix_count_fails_closed() {
+fn each_other_counts_form_is_unreadable() {
     for text in [
-        "Findings: 0 BLOCKER, some SHOULD-FIX, 0 NIT",
-        "Findings: 0 BLOCKER, one SHOULD-FIX",
-        "Findings: 0 BLOCKER, #12 SHOULD-FIX",
-        "Findings: 0 BLOCKER, SHOULD-FIX: many",
-    ] {
-        let found = findings(text);
-        assert!(found.unreadable, "{text}");
-        assert!(found.any(), "{text}");
-        assert_eq!(found.describe(), "findings unreadable", "{text}");
-    }
-    // Only a BLOCKER stops the count; an unreadable count stops it too.
-    assert!(has_blocker("Findings: 0 BLOCKER, one SHOULD-FIX"));
-}
-
-#[test]
-fn a_clean_verdict_without_a_findings_line_counts() {
-    for text in [
-        "Clean: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT.",
-        "Verdict: clean",
-        "Verdict: **clean** - 0 BLOCKER, 0 SHOULD-FIX, 0 NIT, 1 checked.",
-        "No findings.",
-        "Counted review of `33dc373dd`: **clean**. 0 BLOCKER, 0 SHOULD-FIX, 1 NIT.",
-    ] {
-        assert!(!findings(text).any(), "{text}: {:?}", findings(text));
-        let e = eval(&[review(text, 1)]);
-        assert!(e.reviewed(), "{text}: {:?}", e.missing);
-    }
-}
-
-#[test]
-fn an_ambiguous_verdict_stays_held() {
-    for text in [
-        // A clean verdict, but a SHOULD-FIX line without a count.
-        "Verdict: clean\nSHOULD-FIX: the pin is missing.",
+        "Findings: BLOCKER: 0, SHOULD-FIX: 2",
+        "Findings: BLOCKER: 0, SHOULD-FIX: 2, NIT: 1",
+        "Findings: SHOULD-FIX: 0, BLOCKER: 2, NIT: 0",
+        "Findings: NIT: 0, BLOCKER: 2",
+        "Findings: BLOCKER: 1, SHOULD-FIX: 0",
+        "findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT",
+        "Findings: 0 blocker, 0 should-fix, 0 nit",
+        "Findings: 0 BLOCKERS, 0 SHOULD-FIXES, 0 NITS",
+        "Findings: 0 SHOULD-FIX, 0 BLOCKER, 0 NIT",
+        "Findings: 0 BLOCKER, 0 NIT",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX",
+        "Findings: no BLOCKER, no SHOULD-FIX, no NIT",
+        "Findings: 0 BLOCKER, one SHOULD-FIX, 0 NIT",
+        "Findings: 0 BLOCKER, #12 SHOULD-FIX, 0 NIT",
+        "Findings: 0 BLOCKER, -1 SHOULD-FIX, 0 NIT",
+        "Findings: 0 BLOCKER, 99999999999 SHOULD-FIX, 0 NIT",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT, 1 checked.",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT (1 inline, 1 below).",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT. Not counted: the build failed.",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT?",
+        "**Findings:** 0 BLOCKER, 0 SHOULD-FIX, 0 NIT",
+        "Findings (inline): 0 BLOCKER, 0 SHOULD-FIX, 0 NIT",
+        "Findings: none",
         "Looks good to me.",
-        "The verdict is clean.",
-        "Clean merge with main.",
-        "Counted review of `33dc373dd` (a trial merge is clean).",
-        "> Verdict: clean",
     ] {
-        let found = findings(text);
-        assert!(found.unreadable, "{text}: {found:?}");
-        assert!(!eval(&[review(text, 1)]).reviewed(), "{text}");
+        assert_held(text);
     }
 }
 
+/// Delta review SHOULD-FIX 2: an own line that starts with a tag whose
+/// count is 0 contradicts the counts.
 #[test]
-fn the_first_own_counts_line_wins_and_a_quote_is_not_read() {
-    let two = "Findings: 1 BLOCKER, 0 SHOULD-FIX\nFindings: 0 BLOCKER, 0 SHOULD-FIX";
-    assert_eq!(findings(two).blockers, 1);
-    let two = "Findings: 0 BLOCKER, 0 SHOULD-FIX\nFindings: 1 BLOCKER, 0 SHOULD-FIX";
-    assert_eq!(findings(two).blockers, 0);
-    let quoted = "> Verdict: changes requested\nFindings: 0 BLOCKER, 0 SHOULD-FIX";
-    assert_eq!(findings(quoted).blockers, 0);
-    let listed = "- Verdict: changes requested\nFindings: 0 BLOCKER, 0 SHOULD-FIX";
+fn a_tag_line_against_a_zero_count_is_unreadable() {
+    for text in [
+        "Verdict: clean\n### BLOCKER\n1. a real blocker at x.rs:3",
+        "Verdict: clean\n## BLOCKER\n- the lease can double",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT\n### BLOCKER\n1. a real blocker at x.rs:3",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT\nBLOCKER: x.rs:3 - the lease can double",
+        "Findings: 0 BLOCKER, 0 NIT.\n### SHOULD-FIX\n1. the pin is missing",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT\n### SHOULD-FIX\n1. the pin is missing",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT\n1. **SHOULD-FIX (same class).** x",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT\n## Blockers\n- one",
+    ] {
+        assert_held(text);
+    }
+    // A tag later in a line, in a quote or in a table is not a finding line.
+    let text = "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT\nThe BLOCKER of review 1 is fixed.\n\
+                > BLOCKER: old\n| 1 | BLOCKER: the lease leaks | fixed |";
+    assert!(!findings(text).any(), "{:?}", findings(text));
+}
+
+#[test]
+fn exactly_one_own_findings_line_counts() {
+    for text in [
+        "Findings: 1 BLOCKER, 0 SHOULD-FIX, 0 NIT\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT\nFindings: 1 BLOCKER, 0 SHOULD-FIX, 0 NIT",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT\nFindings: see below",
+        "New findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT\nFindings: 2 BLOCKER, 0 SHOULD-FIX",
+    ] {
+        assert_held(text);
+    }
+    let quoted = "> Findings: 3 BLOCKER, 0 SHOULD-FIX, 0 NIT\n\
+                  ```\nFindings: 4 BLOCKER, 0 SHOULD-FIX, 0 NIT\n```\n\
+                  Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT";
+    assert!(!findings(quoted).any(), "{:?}", findings(quoted));
+    let listed = "- Verdict: changes requested\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT";
     assert_eq!(findings(listed).blockers, 1);
-    let quoted_counts = "> Findings: 3 BLOCKER\nFindings: 0 BLOCKER, 0 SHOULD-FIX";
-    assert_eq!(findings(quoted_counts).blockers, 0);
+    let quoted = "> Verdict: changes requested\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT";
+    assert_eq!(findings(quoted).blockers, 0);
+}
+
+/// Delta review NIT 3: a clean verdict alone is never read, and a negated
+/// clean verdict holds a review with a clean findings line too.
+#[test]
+fn a_clean_verdict_is_not_a_findings_line_and_a_negated_one_holds() {
+    for verdict in [
+        "Verdict: clean",
+        "Verdict: clean. 0 BLOCKER, 0 SHOULD-FIX, 0 NIT.",
+        "Clean: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT.",
+        "No findings.",
+        "Ready to merge",
+        "Counted review of `33dc373dd`: **clean**. 0 BLOCKER, 0 SHOULD-FIX, 1 NIT.",
+        "> Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT",
+        "```\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT\n```",
+    ] {
+        assert_held(verdict);
+    }
+    for verdict in [
+        "Ready to merge: no.",
+        "Clean: no.",
+        "Verdict: ready? No.",
+        "Verdict: Clean? No: the lease can double.",
+        "**Verdict: not clean** - see below.",
+        "Verdict: not ready to merge",
+    ] {
+        assert_held(verdict);
+        assert_held(&format!(
+            "{verdict}\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT"
+        ));
+    }
+    // A clean word with more text is not a negation.
+    for verdict in [
+        "Ready to merge (no blocker)",
+        "**Verdict: clean (no blocker).**",
+    ] {
+        let text = format!("{verdict}\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT");
+        assert!(!findings(&text).any(), "{verdict}");
+    }
+}
+
+/// Delta review NIT 4: `Not built` after a word label, a number list mark
+/// or a dash is read.
+#[test]
+fn not_built_after_a_label_a_number_or_a_dash_is_read() {
+    for verdict in [
+        "Result: Not built - the runner is down.",
+        "Status: not built (no runner).",
+        "1. Not built - needs a maintainer look",
+        "2) **Not built**: x",
+        "Verdict — Not built, read only.",
+        "Verdict - not built",
+        "**Verdict**: Not built",
+    ] {
+        let text = format!("{verdict}\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT");
+        let found = findings(&text);
+        assert!(found.not_built, "{verdict}");
+        assert!(has_blocker(&text), "{verdict}");
+        assert!(!eval(&[review(&text, 1)]).reviewed(), "{verdict}");
+    }
 }

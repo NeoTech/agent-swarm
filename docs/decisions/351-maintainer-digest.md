@@ -64,35 +64,39 @@
 12. **Findings hold the mark.** A review or a plain comment of a
     collaborator with the marker of a head as its first line and a
     `BLOCKER` or `SHOULD-FIX` finding is open until a later clean
-    counted review of a different (the current) head. The counts come only
-    from the review's own counts line: the first `Findings:` (or
-    `New findings:`) line outside a `>` quote and a code block. A count
-    elsewhere in the text is not read: a delta review quotes the earlier
-    counts, and NeoTech/Camcraft#5702 has `#5781.` before a `BLOCKER:`
-    line. A number with `#` before it is never a count. A count is `<n>
-    <TAG>`, `no <TAG>` or `<TAG>: <n>`, in any case and in the plural. A
-    `Findings:` line without a `BLOCKER` count that can be read, or with a
-    `SHOULD-FIX` that is named but cannot be read, is `findings
-    unreadable`: open, and the review is not counted. A `SHOULD-FIX` that
-    is not named is zero. Without a `Findings:` line, the review's first
-    own clean verdict line in Camcraft's forms (`Verdict: clean`, `Clean:`,
-    `Ready to merge`, `Counted review of <sha>: clean`, `No findings`) or
-    its verdict line that asks for changes gives the counts; a `SHOULD-FIX`
-    that is not on that line is zero only when no own line names one. Each
-    other text is `findings unreadable`. The accepted forms come from the
-    real reviews of the PRs that waited on 2026-12-06
-    (`schema/digest-review-cases.json`). A review whose own verdict line
-    starts with `Not built` is never counted, whatever its counts say, and
-    shows `not built - maintainer look` (Camcraft PR-reviewer.md: "Not
-    built" is never a clean counted review; NeoTech/Camcraft#5848 had a
-    false `REVIEWED` mark). Dropped: the `Findings:` line as the only
-    source (four clean reviews of the current head, NeoTech/Camcraft#5738,
-    NeoTech/Camcraft#5669, NeoTech/Camcraft#5796 and
-    NeoTech/Camcraft#5785, were held), and a `SHOULD-FIX` count that
-    cannot be read as zero (it failed open).
-    `changes requested` is a blocker only on a `Verdict:` line (or
-    Camcraft's verdict line `Needs changes before merge`), never in other
-    text. Dropped: the largest count from the whole text (an earlier
+    counted review of a different (the current) head. The parser is strict
+    and fails closed. The counts come only from exactly one own canonical
+    findings line (outside a `>` quote and a code block), read in full by
+    one anchored form: `^(Findings|New findings):\s*<n> BLOCKER,\s*<n>
+    SHOULD-FIX,\s*<n> NIT( \(inline\))?\.?$`, in the case and the singular
+    of the real reviews (Camcraft PR-reviewer.md: "one line with the
+    counts: `Findings: <n> BLOCKER, <n> SHOULD-FIX, <n> NIT (inline)`").
+    Each other text is `findings unreadable`: open, and the review is not
+    counted. That includes two canonical lines, another own `Findings:` line,
+    an own line that starts with a tag whose count is 0 (`BLOCKER: x.rs:3`,
+    `### SHOULD-FIX`), and a negated clean verdict (`Ready to merge: no.`,
+    `Verdict: ready? No.`). A count elsewhere in the text is not read: a
+    delta review quotes the earlier counts, and NeoTech/Camcraft#5702 has
+    `#5781.` before a `BLOCKER:` line. The accepted and the held forms come
+    from the real reviews of the PRs that waited on 2026-12-06
+    (`schema/digest-review-cases.json`). A review with an own line that
+    starts with `Not built` (also after a number list mark or one label of
+    words: `Result:`, `Status:`, `Verdict — x`) is never counted, whatever
+    its counts say, and shows `not built - maintainer look` (Camcraft
+    PR-reviewer.md: "Not built" is never a clean counted review;
+    NeoTech/Camcraft#5848 had a false `REVIEWED` mark).
+    Dropped: a lenient count reader (`<TAG>: <n>`, `no <TAG>`, any case, the
+    plural). Each delta review found a new form that failed open (the
+    `<TAG>: <n>` order took the count of the item before it). Dropped: the
+    clean-verdict fallback for a review without a `Findings:` line. A clean
+    word can be negated (`Clean: no.`) and a blocker can be on another line,
+    so it failed open. The cost: reviews that do not follow the template
+    (NeoTech/Camcraft#4733, NeoTech/Camcraft#5738, a `Findings:` line with
+    `(inline: 1 checked:)`) are held, and the maintainer reads them. In
+    doubt, the mark is off.
+    `changes requested`, `needs changes` and `needs rework` are a blocker
+    only on an own verdict line (or Camcraft's verdict line `Needs changes
+    before merge`), never in other text. Dropped: the largest count from the whole text (an earlier
     review's quoted counts held a clean review), and `changes requested`
     anywhere (prose about earlier findings held a clean review). Camcraft says that
     only a `BLOCKER` is a change request and that a review with only

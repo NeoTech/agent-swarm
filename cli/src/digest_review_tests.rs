@@ -6,6 +6,7 @@ use crate::digest_rules::camcraft;
 
 const HEAD: &str = "c0bc61782fc91c55a11a77ee46ed5677c60872e4";
 const OLD: &str = "85a1a6c7ed4bb7e9a3a7b6e1c3c87e3fbd11a0d2";
+const CLEAN: &str = "0 BLOCKER, 0 SHOULD-FIX, 0 NIT";
 
 fn rules() -> DigestRules {
     camcraft().expect("built-in profile")
@@ -141,7 +142,10 @@ fn a_comment_review_with_a_blocker_count_stops_the_mark() {
 
 #[test]
 fn should_fix_findings_count_the_review_but_stop_the_mark() {
-    let e = eval(pr(), &[review(HEAD, "r1", "0 BLOCKER, 2 SHOULD-FIX", 1)]);
+    let e = eval(
+        pr(),
+        &[review(HEAD, "r1", "0 BLOCKER, 2 SHOULD-FIX, 0 NIT", 1)],
+    );
     assert_eq!(
         e.counted.len(),
         1,
@@ -167,7 +171,7 @@ fn a_blocker_without_a_count_is_a_blocker() {
     assert!(e.counted.is_empty(), "{:?}", e.counted);
     assert_eq!(e.missing.len(), 3, "{:?}", e.missing);
     assert_eq!(
-        findings("**BLOCKER**: x.\n**Findings:** 2 BLOCKERS"),
+        findings("BLOCKER: x.rs:1 - x.\nFindings: 2 BLOCKER, 0 SHOULD-FIX, 0 NIT"),
         Findings {
             blockers: 2,
             should_fix: 0,
@@ -175,7 +179,9 @@ fn a_blocker_without_a_count_is_a_blocker() {
             not_built: false
         }
     );
-    assert!(!findings("Findings: 0 BLOCKER, 0 SHOULD-FIX, 3 NIT. No BLOCKER.").any());
+    // Not the canonical line: bold label, plural tag, text after the counts.
+    assert!(findings("**BLOCKER**: x.\n**Findings:** 2 BLOCKERS").unreadable);
+    assert!(findings("Findings: 0 BLOCKER, 0 SHOULD-FIX, 3 NIT. No BLOCKER.").unreadable);
 }
 
 #[test]
@@ -187,14 +193,13 @@ fn only_the_findings_line_gives_the_counts() {
         BLOCKER: crates/app/src/operation/generate.rs:1094 - posts without a warning; #5781.\n\
         BLOCKER: PR body - add `Process change: yes`.\n\
         The new finding #5781 does not add a Fixes/Refs link.";
+    // Its counts line has a free text in parentheses: not canonical, held.
     let found = findings(text);
-    assert_eq!(
-        (found.blockers, found.should_fix, found.unreadable),
-        (2, 0, false)
+    assert!(found.unreadable && found.stops_count(), "{found:?}");
+    let probe = findings(
+        "Findings: 1 BLOCKER, 0 SHOULD-FIX, 0 NIT.\nBLOCKER: a.rs:1 - x; #5781.\nBLOCKER: b",
     );
-    let probe =
-        findings("Findings: 1 BLOCKER, 0 SHOULD-FIX.\nBLOCKER: a.rs:1 - x; #5781.\nBLOCKER: b");
-    assert_eq!(probe.blockers, 1);
+    assert_eq!((probe.blockers, probe.unreadable), (1, false));
     // A `#` number on the counts line itself is not a count either.
     assert!(findings("Findings: #5781 BLOCKER").unreadable);
 }
@@ -208,7 +213,7 @@ fn a_clean_delta_review_that_quotes_old_counts_is_counted() {
          ```text\nFindings: 4 BLOCKER\n```\n\
          | 1 | BLOCKER: the lease leaks | fixed |\n\
          The changes requested in the earlier review are done.\n\
-         Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT.\nVerdict: clean\n"
+         Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT.\nReady to merge\n"
     );
     let e = eval(pr(), &[note("qsmits", &body, 1)]);
     assert_eq!(e.counted.len(), 1, "{:?}", e.missing);
@@ -223,15 +228,20 @@ fn a_clean_delta_review_that_quotes_old_counts_is_counted() {
 
 #[test]
 fn changes_requested_counts_only_on_the_verdict_line() {
-    let prose = "The changes requested in the earlier review are done.\nFindings: 0 BLOCKER, 0 SHOULD-FIX\nVerdict: clean";
+    let prose = "The changes requested in the earlier review are done.\n\
+                 Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT\nVerdict: clean";
     assert!(!findings(prose).any());
     assert!(!has_blocker(prose));
-    let verdict = "Findings: 0 BLOCKER, 1 SHOULD-FIX\nVerdict: **changes requested**";
-    assert_eq!(findings(verdict).blockers, 1);
-    assert_eq!(
-        findings("Needs changes before merge.\nFindings: 0 BLOCKER").blockers,
-        1
-    );
+    for verdict in [
+        "Verdict: **changes requested**",
+        "Needs changes before merge.",
+        "Status: changes requested",
+        "1. Verdict — needs changes",
+    ] {
+        let text = format!("Findings: 0 BLOCKER, 1 SHOULD-FIX, 0 NIT\n{verdict}");
+        assert_eq!(findings(&text).blockers, 1, "{verdict}");
+        assert!(has_blocker(&text), "{verdict}");
+    }
 }
 
 #[test]
@@ -252,22 +262,22 @@ fn a_review_without_a_findings_line_fails_closed() {
 
 #[test]
 fn old_head_findings_end_only_with_a_later_clean_review_of_the_head() {
-    let request = review(OLD, "r2", "1 BLOCKER", 5);
-    let later = review(HEAD, "r1", "0 BLOCKER", 9);
+    let request = review(OLD, "r2", "1 BLOCKER, 0 SHOULD-FIX, 0 NIT", 5);
+    let later = review(HEAD, "r1", CLEAN, 9);
     assert!(eval(pr(), &[request.clone(), later]).reviewed());
-    let earlier = review(HEAD, "r1", "0 BLOCKER", 1);
+    let earlier = review(HEAD, "r1", CLEAN, 1);
     assert!(!eval(pr(), &[earlier, request]).reviewed());
     // On the same head, a later clean review does not end the request.
-    let same = review(HEAD, "r2", "1 BLOCKER", 5);
-    let clean = review(HEAD, "r1", "0 BLOCKER", 9);
+    let same = review(HEAD, "r2", "1 BLOCKER, 0 SHOULD-FIX, 0 NIT", 5);
+    let clean = review(HEAD, "r1", CLEAN, 9);
     assert!(!eval(pr(), &[same, clean]).reviewed());
 }
 
 #[test]
 fn findings_of_a_non_collaborator_are_data() {
-    let mut drive_by = review(HEAD, "x", "3 BLOCKER", 2);
+    let mut drive_by = review(HEAD, "x", "3 BLOCKER, 0 SHOULD-FIX, 0 NIT", 2);
     drive_by.author = "drive-by".into();
-    let e = eval(pr(), &[review(HEAD, "r1", "0 BLOCKER", 1), drive_by]);
+    let e = eval(pr(), &[review(HEAD, "r1", CLEAN, 1), drive_by]);
     assert!(e.reviewed(), "{:?}", e.missing);
 }
 
@@ -291,7 +301,7 @@ fn the_marker_counts_only_on_the_first_line() {
 
 #[test]
 fn pending_ci_and_a_draft_stop_the_mark_and_unknown_ci_is_shown() {
-    let clean = [review(HEAD, "r1", "0 BLOCKER", 1)];
+    let clean = [review(HEAD, "r1", CLEAN, 1)];
     let mut pending = pr();
     pending.ci = Ci::Pending;
     assert_eq!(
