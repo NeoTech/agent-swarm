@@ -33,6 +33,8 @@ test("the model parser takes a hosted id, and a local id with host:port and its 
   });
   assert.equal(parseModel(LOCAL).ok, true);
   for (const reason of ENDPOINT_REASONS) assert.equal(parseModel(down(reason)).ok, true, reason);
+  // A model server with an API key that refuses the check (401/403) has its own reason (review of #362).
+  assert.equal(parseModel(down("key refused")).ok, true);
   for (const endpoint of ["localhost:8000", "gpu-box.lan:1", "[::1]:65535", "192.168.1.20:8000"])
     assert.equal(parseEndpoint(endpoint).ok, true, endpoint);
   for (const bad of [

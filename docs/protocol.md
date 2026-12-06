@@ -2315,6 +2315,7 @@ round, so this is the heartbeat of the endpoint. The check and its reasons:
 | Resolve the host | no address | `host not found` |
 | Open the TCP port within the time limit | refused or unreachable | `port closed` |
 | `GET /v1/models` within the time limit | no complete answer in time | `timeout` |
+| The answer is not `401` or `403` (the CLI sends `model_key` of `~/.coor/credentials` as a bearer token, to this endpoint only) | the server refuses the key or needs one | `key refused` |
 | The answer is `200` with JSON `{"data": [{"id": ...}]}` | another status, not JSON, no `data` list | `not an OpenAI endpoint` |
 | The list has the declared `id` | not listed | `model not served` |
 

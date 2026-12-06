@@ -37,8 +37,22 @@ model on your own hardware. The wire format is in
    ```
 
    Give `host:port` only. Do not put a user, a password, an API key or a
-   token in the endpoint: coor refuses it. Keep an API key of the model
-   server in the configuration of the tool that runs the model session.
+   token in the endpoint: coor refuses it.
+
+   If the model server needs an API key (for example vLLM with
+   `--api-key`), add it to `~/.coor/credentials` of the agent (file mode
+   0600), next to the token:
+
+   ```toml
+   model_key = "<the API key of the model server>"
+   ```
+
+   The check sends it as `Authorization: Bearer <key>` to the model
+   endpoint only. coor never sends it to the broker and never prints it.
+   The check uses plain HTTP, so use a key only on a network that you
+   trust.
+   The tool that runs the model session needs the key in its own
+   configuration too.
 3. Check the endpoint: `coor model check`. It prints
    `endpoint up: 10.0.0.5:8000` and exits with 0, or prints the reason and
    exits with 20. It sends nothing to the broker.
@@ -62,6 +76,7 @@ Then its tasks count in the same summary.
 | `host not found` | The host name has no address. | Check the name, or use the IP address. |
 | `port closed` | Nothing accepts on the port. | Start the model server. Check the port and the firewall. |
 | `timeout` | The port accepts, but no complete answer comes in time. | Check the load of the server. Increase `timeout` (at most 60 s). |
+| `key refused` | The server answers `401` or `403`: it needs an API key, or the key is wrong. | Set `model_key` in `~/.coor/credentials` (see Setup). |
 | `not an OpenAI endpoint` | The answer is not `200` with a JSON `data` list. | Check that the port is the API of the model server. |
 | `model not served` | `/v1/models` does not list the `id`. | Load the model, or correct `id`. |
 
@@ -82,14 +97,18 @@ good check gives the level back.
 - Each new lease counts one `task` for the model of the holder. The role is
   the lease kind (`work`, `research`, `review`, `fixup`, `file`,
   `coordinator`).
-- An agent adds the other events itself:
+- An agent adds the other events itself. Give the lease kind as the role,
+  so that the tasks and the other events of one role are in one row:
 
   ```text
-  coor model record pr --role worker
-  coor model record finding --role reviewer --count 3
-  coor model record rework --role worker
-  coor model record contradicted --role reviewer
+  coor model record pr --role work
+  coor model record finding --role review --count 3
+  coor model record rework --role work
+  coor model record contradicted --role review
   ```
+
+  The broker does not check the role word. A different word (for example
+  `worker`) makes a separate row with no `task` count.
 
 - `coor model summary` prints one row for each model id, class and role,
   and the model of each agent. `--json` prints the broker answer.

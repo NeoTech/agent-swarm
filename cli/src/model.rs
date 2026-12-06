@@ -21,7 +21,8 @@ check    check the endpoint of the [model] table in config.toml: the TCP port,
          down. No broker request.
 summary  the model of each agent and the counts per model id and role.
 record   add <event> for the model of this agent: task, pr, finding, rework
-         or contradicted. --role is a lowercase name (worker, reviewer, ...).
+         or contradicted. --role is a lowercase name; give the lease kind
+         (work, review, ...) so it shares the row of the task counts.
          --count is 1 to 100 (default 1). coor preflight registers the model.
 
 config.toml:
@@ -30,6 +31,9 @@ config.toml:
   id = \"qwen3-35b-a3b\"       # the id that /v1/models lists
   endpoint = \"10.0.0.5:8000\" # host:port only: never a user, password or token
   timeout = 5                # seconds, 1 to 60
+
+credentials (mode 0600), only when the model server needs an API key:
+  model_key = \"...\"          # sent to the model endpoint only, never to the broker
 ";
 
 const EVENTS: [&str; 5] = ["task", "pr", "finding", "rework", "contradicted"];

@@ -47,8 +47,11 @@ mod merge_audit_run;
 pub mod message;
 pub mod model;
 pub mod model_check;
+mod model_check_http;
 #[cfg(test)]
 mod model_check_tests;
+#[cfg(test)]
+mod model_key_tests;
 pub mod monitor;
 pub mod next;
 pub mod next_args;

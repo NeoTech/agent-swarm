@@ -18,7 +18,9 @@
   of tasks, PRs, findings, rework rounds and contradicted reviews. New
   broker feature `models`. See [docs/local-models.md](docs/local-models.md).
   Deploy the broker first: an older broker refuses the model field, and
-  the CLI then sends the report again without it.
+  the CLI then sends the report again without it. A model server with an
+  API key: put `model_key` in `~/.coor/credentials`; a `401` or `403`
+  answer gives the reason `key refused`.
 
 - Fix: an agent in a long session no longer shows as idle with the old
   preflight WAIT note (#357). The agent loop sends the `session` status

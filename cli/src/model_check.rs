@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::credentials::Token;
 use crate::error::CoorError;
+use crate::model_check_http::{complete, model_ids, status};
 use crate::preflight::Outcome;
 use crate::preflight_checks::Check;
 use crate::settings;
@@ -28,6 +30,7 @@ pub enum Down {
     ModelNotServed,
     Timeout,
     HostNotFound,
+    KeyRefused,
 }
 
 impl Down {
@@ -38,6 +41,7 @@ impl Down {
             Down::ModelNotServed => "model not served",
             Down::Timeout => "timeout",
             Down::HostNotFound => "host not found",
+            Down::KeyRefused => "key refused",
         }
     }
 }
@@ -64,6 +68,8 @@ pub struct ModelConfig {
     pub id: String,
     pub endpoint: Option<String>,
     pub timeout: Duration,
+    /// The API key of the model server (`model_key` in ~/.coor/credentials). It goes to that server only.
+    pub key: Option<Token>,
 }
 
 /// The result of one endpoint check.
@@ -140,7 +146,11 @@ pub fn load(home: &Path) -> Result<Option<ModelConfig>, CoorError> {
     let table: ModelTable = value
         .try_into()
         .map_err(|err: toml::de::Error| bad(err.message().to_owned()))?;
-    parse(table).map(Some).map_err(bad)
+    let mut model = parse(table).map_err(bad)?;
+    if model.local {
+        model.key = crate::credentials::load_model_key(home)?;
+    }
+    Ok(Some(model))
 }
 
 fn parse(table: ModelTable) -> Result<ModelConfig, String> {
@@ -167,6 +177,7 @@ fn parse(table: ModelTable) -> Result<ModelConfig, String> {
         id: table.id,
         endpoint: table.endpoint,
         timeout: Duration::from_secs(seconds),
+        key: None,
     })
 }
 
@@ -184,10 +195,21 @@ fn io_down(err: &std::io::Error) -> Down {
     }
 }
 
+/// Check one endpoint with no API key. See [`check_with_key`].
+pub fn check(endpoint: &str, model_id: &str, limit: Duration) -> Health {
+    check_with_key(endpoint, model_id, limit, None)
+}
+
 /// Check one endpoint: the TCP port answers, and `GET /v1/models` lists `model_id`, all within `limit`.
+/// A `key` goes as a bearer token to this endpoint only; `401` or `403` gives `key refused`.
 ///
 /// The host name lookup uses the system resolver and is not under `limit`; give an IP address to avoid it.
-pub fn check(endpoint: &str, model_id: &str, limit: Duration) -> Health {
+pub fn check_with_key(
+    endpoint: &str,
+    model_id: &str,
+    limit: Duration,
+    key: Option<&Token>,
+) -> Health {
     let deadline = Instant::now() + limit;
     let addrs: Vec<_> = endpoint
         .to_socket_addrs()
@@ -208,8 +230,12 @@ pub fn check(endpoint: &str, model_id: &str, limit: Duration) -> Health {
     stream
         .set_write_timeout(Some(left(deadline)?))
         .map_err(|e| io_down(&e))?;
+    // Token::new allows visible ASCII only, so the key cannot add a header line.
+    let authorization = key
+        .map(|key| format!("Authorization: {}\r\n", key.authorization()))
+        .unwrap_or_default();
     let request = format!(
-        "GET /v1/models HTTP/1.1\r\nHost: {endpoint}\r\nAccept: application/json\r\nUser-Agent: coor\r\nConnection: close\r\n\r\n"
+        "GET /v1/models HTTP/1.1\r\nHost: {endpoint}\r\nAccept: application/json\r\nUser-Agent: coor\r\n{authorization}Connection: close\r\n\r\n"
     );
     stream
         .write_all(request.as_bytes())
@@ -236,95 +262,14 @@ pub fn check(endpoint: &str, model_id: &str, limit: Duration) -> Health {
             break;
         }
     }
+    if matches!(status(&answer), Some(401 | 403)) {
+        return Err(Down::KeyRefused);
+    }
     let ids = model_ids(&answer).ok_or(Down::NotOpenAi)?;
     if ids.iter().any(|id| id == model_id) {
         Ok(())
     } else {
         Err(Down::ModelNotServed)
-    }
-}
-
-/// The parts of an answer head: the status line, the body start, chunked or not, and `Content-Length`.
-struct Head<'a> {
-    status: &'a str,
-    body: usize,
-    chunked: bool,
-    length: Option<usize>,
-}
-
-fn head(answer: &[u8]) -> Option<Head<'_>> {
-    let split = answer.windows(4).position(|w| w == b"\r\n\r\n")?;
-    let text = std::str::from_utf8(&answer[..split]).ok()?;
-    let mut lines = text.split("\r\n");
-    let status = lines.next()?;
-    let (mut chunked, mut length) = (false, None);
-    for line in lines {
-        let Some((name, value)) = line.split_once(':') else {
-            continue;
-        };
-        let name = name.trim();
-        if name.eq_ignore_ascii_case("transfer-encoding") {
-            chunked |= value.to_ascii_lowercase().contains("chunked");
-        } else if name.eq_ignore_ascii_case("content-length") {
-            length = value.trim().parse().ok();
-        }
-    }
-    Some(Head {
-        status,
-        body: split + 4,
-        chunked,
-        length,
-    })
-}
-
-/// True when the whole answer is in: all `Content-Length` bytes, or the last chunk.
-fn complete(answer: &[u8]) -> bool {
-    let Some(head) = head(answer) else {
-        return false;
-    };
-    let raw = &answer[head.body..];
-    if head.chunked {
-        dechunk(raw).is_some()
-    } else {
-        head.length.is_some_and(|length| raw.len() >= length)
-    }
-}
-
-/// The model ids of a `200` answer whose body is `{"data": [{"id": ...}, ...]}`; `None` for anything else.
-fn model_ids(answer: &[u8]) -> Option<Vec<String>> {
-    let head = head(answer)?;
-    let mut words = head.status.split(' ');
-    if !words.next()?.starts_with("HTTP/1.") || words.next()? != "200" {
-        return None;
-    }
-    let chunked = head.chunked;
-    let raw = match head.length {
-        Some(length) if !chunked => answer.get(head.body..head.body.checked_add(length)?)?,
-        _ => &answer[head.body..],
-    };
-    let body = if chunked { dechunk(raw)? } else { raw.to_vec() };
-    let value: Value = serde_json::from_slice(&body).ok()?;
-    let data = value.get("data")?.as_array()?;
-    Some(
-        data.iter()
-            .filter_map(|m| m.get("id").and_then(Value::as_str).map(str::to_owned))
-            .collect(),
-    )
-}
-
-/// Decode a chunked body (RFC 9112, section 7.1). Trailers are not read.
-fn dechunk(mut raw: &[u8]) -> Option<Vec<u8>> {
-    let mut body = Vec::new();
-    loop {
-        let end = raw.windows(2).position(|w| w == b"\r\n")?;
-        let size_text = std::str::from_utf8(&raw[..end]).ok()?;
-        let size = usize::from_str_radix(size_text.split(';').next()?.trim(), 16).ok()?;
-        raw = &raw[end + 2..];
-        if size == 0 {
-            return Some(body);
-        }
-        body.extend_from_slice(raw.get(..size)?);
-        raw = raw.get(size + 2..)?;
     }
 }
 
@@ -347,7 +292,9 @@ pub fn report_value(model: &ModelConfig, health: &Health) -> Value {
 /// Run the check of a model config. A hosted model has no endpoint and is always up.
 pub fn health(model: &ModelConfig) -> Health {
     match (&model.endpoint, model.local) {
-        (Some(endpoint), true) => check(endpoint, &model.id, model.timeout),
+        (Some(endpoint), true) => {
+            check_with_key(endpoint, &model.id, model.timeout, model.key.as_ref())
+        }
         _ => Ok(()),
     }
 }

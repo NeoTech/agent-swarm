@@ -12,6 +12,7 @@ export const ENDPOINT_REASONS = [
   "model not served",
   "timeout",
   "host not found",
+  "key refused",
 ] as const;
 export type EndpointReason = (typeof ENDPOINT_REASONS)[number];
 /** The tally events. `task` also counts by itself at each new lease. */

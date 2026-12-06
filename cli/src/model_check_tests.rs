@@ -182,6 +182,7 @@ fn f_the_endpoint_comes_back_and_the_check_is_up_again() {
         id: "qwen3-35b-a3b".into(),
         endpoint: Some(address.clone()),
         timeout: CLOSED_LIMIT,
+        key: None,
     };
     let down = health(&model);
     assert_eq!(down, Err(Down::PortClosed));

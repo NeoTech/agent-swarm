@@ -23,8 +23,10 @@
    check it.
 3. **Capacity NONE is `WAIT`.** A down endpoint gives
    `WAIT endpoint down: <host:port> <reason> retry=60`. The broker also
-   forces this WAIT when a report has a down endpoint and says READY, so a
-   wrong client cannot give work to a down model. An operator pause wins.
+   forces this WAIT when a report has a down endpoint and says READY, so
+   the stored result and the display agree. The WAIT is advisory, as each
+   preflight result is: no lease route reads it, so a client that does not
+   run preflight or ignores WAIT can still take a lease. An operator pause wins.
    No lease is released: the holds stay visible until release or expiry.
 4. **No role check reads the model.** No lease, queue, review slot, merge
    lease or dispatcher code reads the model class. The test
@@ -38,14 +40,23 @@
 6. **A fifth reason, `host not found`.** The issue lists four reasons. A
    host name that does not resolve is none of them. `port closed` would
    send the operator to the wrong fix.
-7. **Tally.** A table of counts for each model id, class, role and event.
+7. **A sixth reason, `key refused`, and an optional `model_key`.** A model
+   server started with an API key (vLLM `--api-key`) answers `401` on
+   `/v1/models`. Without this, the check said `not an OpenAI endpoint` at
+   each round and the agent waited for ever (review of #362). The key is
+   read from `~/.coor/credentials` (mode 0600, the Prime Directive store)
+   and goes as a bearer token to the model endpoint only, never to the
+   broker. `401` or `403` gives `key refused`. Dropped: treat `401` as up
+   (the check then cannot see if the model is served), and a key in
+   `config.toml` (that file is not a secret store).
+8. **Tally.** A table of counts for each model id, class, role and event.
    The broker counts `task` itself at each new lease (`201` of a take or of
    `next`; a renewal is not a task), with the lease kind as the role. The
    broker cannot see PRs, findings, rework rounds or contradicted reviews,
    so the agent records them with `coor model record <event> --role
    <role>`. The model comes from the stored record of the caller, never
    from a field. At most 1024 rows for each channel.
-8. **Feature `models`.** An older broker refuses the `model` field with
+9. **Feature `models`.** An older broker refuses the `model` field with
    `400`. The CLI prints one line and sends the result again without it, so
    a client that is updated before the broker keeps its agents running.
 
