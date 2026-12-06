@@ -1,14 +1,16 @@
-//! Console panels using Ratatui layout and widgets; public Ratatui documentation and docs/console.md.
+//! The screen of the console: header, panes by width class and footer; Ratatui layout and widgets, public Ratatui documentation and docs/console.md.
 use super::{
-    extras, live,
-    model::{Mode, Model, ROLES},
-    status,
+    arrange::Section,
+    colour,
+    cursor::Focus,
+    detail, fleet,
+    layout::{self, Class},
+    model::{Mode, Model},
+    pane,
 };
 use ratatui::{
-    layout::{Constraint, Direction, Layout},
-    style::{Color, Style},
-    text::Line,
-    widgets::{Block, List, ListItem, ListState, Paragraph, Wrap},
+    layout::{Constraint, Direction, Layout, Rect},
+    widgets::Paragraph,
     Frame,
 };
 use serde_json::Value;
@@ -22,358 +24,127 @@ pub(super) fn field(value: &Value, key: &str) -> String {
         .map(safe)
         .unwrap_or_else(|| value[key].to_string())
 }
-fn held<'a>(model: &'a Model, id: &str) -> Vec<&'a Value> {
-    let now = model.data["broker_time"].as_i64().unwrap_or(0);
-    model.data["leases"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|lease| {
-            lease["holder"] == id
-                && lease["expires_ms"]
-                    .as_i64()
-                    .is_some_and(|expiry| expiry > now)
-        })
-        .collect()
-}
-fn summary(model: &Model, message: &Value) -> String {
-    let body = if message["kind"] == "lease" {
-        let event = &message["lease"];
-        let action = event["op"]
-            .as_str()
-            .or_else(|| event["action"].as_str())
-            .unwrap_or("");
-        let verb = match action {
-            "take" => "took",
-            "release" => "released",
-            "expire" => "expired",
-            "renew" => "renewed",
-            other => other,
-        };
-        if verb.is_empty() {
-            field(message, "body")
-        } else {
-            // Issue #264: a release shows the reason of its holder.
-            format!(
-                "{verb} {}{}",
-                event["key"]
-                    .as_str()
-                    .map_or_else(|| field(event, "key"), |key| model.shown_key(key)),
-                super::churn::reason(event)
-            )
-        }
-    } else {
-        field(message, "body")
-    };
-    safe(&format!(
-        "{} · {} · {} → {} · {}",
-        message["seq"],
-        extras::short_time(message["ts"].as_str().unwrap_or("")),
-        model.display(message["from"].as_str().unwrap_or("")),
-        model.display(message["to"].as_str().unwrap_or("")),
-        body
-    ))
-}
 pub(super) fn draw(frame: &mut Frame, model: &Model) {
+    panels(frame, model);
+    // Issue #299: one place removes the colour of every panel for NO_COLOR.
+    if !model.colour {
+        colour::strip(frame.buffer_mut());
+    }
+}
+fn panels(frame: &mut Frame, model: &Model) {
+    model.links.borrow_mut().clear();
+    let (class, notice) = model.arrange.shape(frame.area());
+    model.size.set(class);
+    if class == Class::TooSmall {
+        frame.render_widget(Paragraph::new(layout::TOO_SMALL), frame.area());
+        return;
+    }
+    let footer = model.status_lines(frame.area().width, frame.area().height);
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(4),
-            Constraint::Min(6),
-            Constraint::Length(5),
-            Constraint::Length(4),
+            Constraint::Length(1),
+            Constraint::Length(u16::from(class == Class::Narrow)),
+            Constraint::Length(u16::from(notice.is_some())),
+            Constraint::Min(0),
+            Constraint::Length(u16::try_from(footer.len()).unwrap_or(1)),
         ])
         .split(frame.area());
-    let broker = if model.health.is_null() {
-        &model.data["broker"]
-    } else {
-        &model.health
-    };
-    let update = if crate::install::version::is_newer(
-        broker["version"].as_str().unwrap_or(""),
-        crate::VERSION,
-    ) == Some(true)
-    {
-        " | run `coor self-update`"
-    } else {
-        ""
-    };
+    if class == Class::Narrow {
+        frame.render_widget(Paragraph::new(layout::tabs(model)), rows[1]);
+    }
+    // Issue #321: one line says that the chosen layout does not fit.
+    if let Some(notice) = notice {
+        frame.render_widget(Paragraph::new(notice), rows[2]);
+    }
+    let body = rows[3];
+    panes(frame, model, class, body);
+    // After the panes: the bell counts what this draw does not show.
     frame.render_widget(
-        Paragraph::new(
-            format!(
-                "{} | broker {} {}{}\nSearch: {} | role {} | doing {} | agent {}",
-                model.channel,
-                field(broker, "version"),
-                field(broker, "commit"),
-                update,
-                model.search,
-                ROLES[model.role],
-                super::doing::FILTERS[model.doing.filter],
-                if model.filter_agent {
-                    if model.agent_filter.is_empty() {
-                        model.agent()
-                    } else {
-                        &model.agent_filter
-                    }
-                } else {
-                    "all"
-                }
-            )
-            .lines()
-            .map(|line| Line::from(safe(line)))
-            .collect::<Vec<_>>(),
-        )
-        .block(Block::bordered().title("coor console")),
+        Paragraph::new(layout::header(model, rows[0].width)),
         rows[0],
     );
-    let columns = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(45), Constraint::Percentage(55)])
-        .split(rows[1]);
-    let now = model.data["broker_time"].as_i64().unwrap_or(0);
-    let agents: Vec<ListItem> = model
-        .agents()
-        .iter()
-        .map(|agent| {
-            let id = agent["agent_id"].as_str().unwrap_or("");
-            // Issue #238: the alias and the agent id, the live state, and a warning for a shared name.
-            let name = model.display(id);
-            let name = if name == id {
-                name
-            } else {
-                format!("{name} [{id}]")
-            };
-            let state = live::state(agent)
-                .map(|s| format!("{s} | "))
-                .unwrap_or_default();
-            let shared = match agent["streams"].as_u64() {
-                Some(n) if n > 1 => format!(" | {n} sessions use this name"),
-                _ => String::new(),
-            };
-            let mut lines = vec![
-                Line::from(safe(&format!("{name} ({})", field(agent, "role")))),
-                Line::from(extras::seen(agent["last_seen"].as_str().unwrap_or(""), now)),
-                Line::from(format!(
-                    "{state}{} streams | {}{} unread{shared}",
-                    agent["streams"],
-                    agent["unread"],
-                    if agent["unread_more"] == true {
-                        "+"
-                    } else {
-                        ""
-                    }
-                )),
-                super::doing::line(&model.doing_items(id)),
-            ];
-            // Issue #265: the last preflight result is under Last seen, as in the web Fleet.
-            if let Some(line) = super::preflight_view::line(agent, now) {
-                lines.insert(2, line);
-            }
-            // Issue #275: an outdated client gets the update mark of the web Fleet.
-            if let Some(line) = super::version_view::line(agent, &model.data["broker"]) {
-                lines.insert(1, line);
-            }
-            lines.extend(status::lines(agent, now));
-            // Issue #293: a PR lease shows as pr:N and follows the issue lease it references.
-            for (lease, grouped) in model.grouped(&held(model, id)) {
-                let mark = if grouped { "↳ " } else { "" };
-                lines.push(model.lease_line(
-                    format!("{mark}{}", model.lease_text(lease, now)),
-                    lease,
-                    extras::lease_color(lease, now),
-                ));
-            }
-            ListItem::new(lines)
-        })
-        .collect();
-    let count = agents.len();
-    let mut selection = ListState::default().with_selected((count > 0).then_some(model.selected));
-    // Issue #238: gone agents are folded into a count; g shows them.
-    let gone = match (model.show_gone, model.gone_count()) {
-        (true, _) => " | g hides gone".to_owned(),
-        (false, 0) => String::new(),
-        (false, n) => format!(" | {n} gone, 14 days: g"),
-    };
-    // Issue #264: the Churning box is above the fleet when a lease churns.
-    let fleet_area = super::churn::draw_box(frame, model, columns[0]);
-    frame.render_stateful_widget(
-        List::new(agents)
-            .block(
-                Block::bordered().title(format!("Fleet ({count}){gone} | s services | R retired")),
-            )
-            .highlight_style(Style::default().add_modifier(ratatui::style::Modifier::BOLD))
-            .highlight_symbol("> "),
-        fleet_area,
-        &mut selection,
-    );
+    frame.render_widget(Paragraph::new(footer), rows[4]);
+    // Issue #311: the help is over the panes only, so the footer stays visible.
     if model.help {
-        frame.render_widget(ratatui::widgets::Clear, rows[1]);
-        frame.render_widget(
-            Paragraph::new(extras::help_text())
-                .wrap(Wrap { trim: false })
-                .block(Block::bordered().title("Help | ? or Esc closes")),
-            rows[1],
-        );
-        return;
+        super::help::draw(frame, model, body);
     }
-    let (title, lines): (String, Vec<Line>) = if model.expanded && model.panel == 0 {
-        let text = model
-            .visible()
-            .iter()
-            .rev()
-            .nth(usize::from(model.scroll))
-            .and_then(|value| serde_json::to_string_pretty(value).ok())
-            .unwrap_or_else(|| "No message selected.".into());
-        (
-            "Message JSON | Esc closes".into(),
-            text.lines()
-                .map(|line| {
-                    Line::styled(
-                        safe(line),
-                        Style::default().fg(if line.contains(':') {
-                            Color::Cyan
-                        } else {
-                            Color::Yellow
-                        }),
-                    )
-                })
-                .collect(),
-        )
-    } else {
-        match model.panel {
-            1 => {
-                let leases: Vec<_> = model.data["leases"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|lease| {
-                        lease["expires_ms"]
-                            .as_i64()
-                            .is_some_and(|expiry| expiry > now)
-                    })
-                    .filter(|lease| !model.filter_agent || lease["holder"] == model.agent_filter)
-                    .filter(|lease| {
-                        model.role == 0
-                            || model.data["agents"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .any(|a| {
-                                    a["agent_id"] == lease["holder"]
-                                        && a["role"] == ROLES[model.role]
-                                })
-                    })
-                    .filter(|lease| model.matches(lease))
-                    .collect();
-                let mut lines: Vec<_> = model
-                    .grouped(&leases)
-                    .into_iter()
-                    .map(|(lease, grouped)| model.lease_panel_line(lease, grouped, now))
-                    .collect();
-                for queue in model.data["queue"]["entries"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|q| model.matches(q))
-                {
-                    // A merge entry says which queued PR it waits for (#186) and its review state (#185).
-                    lines.push(Line::from(safe(&extras::queue_text(queue))));
-                }
-                (format!("Leases ({}) and queue", leases.len()), lines)
-            }
-            2 => (
-                "Traffic".into(),
-                super::traffic::traffic_lines(model)
-                    .into_iter()
-                    .filter(|line| {
-                        model.search.is_empty()
-                            || line.to_lowercase().contains(&model.search.to_lowercase())
-                    })
-                    .map(Line::from)
-                    .collect(),
-            ),
-            super::audit::PANEL => model.audit_lines(),
-            3 => (
-                "Connections".into(),
-                model.data["activity"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|a| {
-                        model.matches(a)
-                            && (!model.filter_agent || a["agent"] == model.agent_filter)
-                    })
-                    .map(|a| {
-                        Line::from(safe(&format!(
-                            "{} {} {}",
-                            extras::local_time(a["ts"].as_str().unwrap_or("")),
-                            field(a, "agent"),
-                            field(a, "event")
-                        )))
-                    })
-                    .collect(),
-            ),
-            _ => {
-                let height = usize::from(columns[1].height.saturating_sub(2));
-                let visible = model.visible();
-                (
-                    format!("Messages ({}) | Enter JSON", visible.len()),
-                    visible
-                        .iter()
-                        .rev()
-                        .skip(usize::from(model.scroll))
-                        .take(height)
-                        .rev()
-                        .map(|m| Line::from(summary(model, m)))
-                        .collect(),
-                )
-            }
-        }
-    };
-    let lines: Vec<_> = if model.panel != 0 && !model.help {
-        lines.into_iter().skip(usize::from(model.scroll)).collect()
-    } else {
-        lines
-    };
-    let panel = Paragraph::new(lines).block(Block::bordered().title(title));
-    if model.help || model.expanded || model.panel == super::audit::PANEL {
-        frame.render_widget(panel.wrap(Wrap { trim: false }), columns[1]);
-    } else {
-        frame.render_widget(panel, columns[1]);
+    // Issue #300: the send modal is over the view and leaves the footer.
+    super::send_modal::draw(frame, model, rows[0].union(body));
+    super::actions::draw_copy(frame, model, rows[0].union(body));
+    // A link must not be written over a box that covers its cells.
+    if model.help || model.copy_text.is_some() || model.mode != Mode::Browse {
+        model.links.borrow_mut().clear();
     }
-    let title = match model.mode {
-        Mode::Target => "To picker: Up/Down | Tab body | F2 template",
-        Mode::Compose => "Message | F2 template | Enter send",
-        Mode::Confirm => "Broadcast: y confirms",
-        Mode::Sending => "Sending",
-        Mode::Search => "Search whole screen",
-        Mode::Browse => {
-            if model.can_send {
-                "Send: m agent | b all"
+}
+
+/// A pane of a layout with more than one pane on the screen.
+#[derive(Clone, Copy)]
+enum Part {
+    Fleet,
+    View,
+    Detail,
+}
+
+/// The panes of one layout (#310, #321). A hidden section gives its space to the others.
+fn panes(frame: &mut Frame, model: &Model, class: Class, area: Rect) {
+    let fleet = !model.arrange.hidden(Section::Fleet);
+    let view = !model.arrange.hidden(Section::View);
+    let detail = class.detail_area();
+    // The share of each pane when all show.
+    let (shares, direction) = match class {
+        Class::Wide => ([28, 44, 28], Direction::Horizontal),
+        Class::Stacked { detail: true } => ([30, 40, 30], Direction::Vertical),
+        Class::Stacked { detail: false } => ([40, 60, 0], Direction::Vertical),
+        Class::Normal => ([45, 55, 0], Direction::Horizontal),
+        Class::TooSmall => return,
+        Class::Narrow | Class::Zoom => return one_pane(frame, model, area),
+    };
+    let parts: Vec<(Part, u32)> = [
+        (Part::Fleet, fleet),
+        (Part::View, view),
+        (Part::Detail, detail),
+    ]
+    .into_iter()
+    .zip(shares)
+    .filter(|((_, shown), _)| *shown)
+    .map(|((part, _), share)| (part, share))
+    .collect();
+    let total: u32 = parts.iter().map(|(_, share)| share).sum();
+    let areas = Layout::default()
+        .direction(direction)
+        .constraints(parts.iter().map(|(_, share)| {
+            if total == 100 {
+                Constraint::Percentage(u16::try_from(*share).unwrap_or(100))
             } else {
-                "Viewer: sending disabled"
+                Constraint::Ratio(*share, total.max(1))
             }
+        }))
+        .split(area);
+    for ((part, _), area) in parts.iter().zip(areas.iter()) {
+        match part {
+            // With no view pane and no detail area, the agent detail takes the place of Fleet.
+            Part::Fleet if model.profile && !view && !detail => {
+                detail::agent(frame, model, *area, Focus::Fleet)
+            }
+            Part::Fleet => fleet::draw(frame, model, *area),
+            Part::View if model.profile && !detail => {
+                detail::agent(frame, model, *area, Focus::View)
+            }
+            Part::View => pane::draw(frame, model, *area),
+            // Issue #312: an opened detail is in its own area, so the view stays.
+            Part::Detail => detail::column(frame, model, *area),
         }
-    };
-    let label = model
-        .targets()
-        .into_iter()
-        .find(|(id, _)| id == &model.target)
-        .map(|(_, label)| label)
-        .unwrap_or_default();
-    frame.render_widget(
-        Paragraph::new(
-            safe(&format!(
-                "To: {} ({}) | Tab field | Enter send | Esc return",
-                model.target, label
-            )) + "\n"
-                + &safe(&model.body)
-                + "\nEach channel reader can read each message. Addressing is not access control.",
-        )
-        .block(Block::bordered().title(title)),
-        rows[2],
-    );
-    frame.render_widget(Paragraph::new(format!("{}\n? help | q quit | v view | Space agent | r role | f kind | / search | c clear | PgUp/PgDn",safe(&model.status))).block(Block::bordered()),rows[3]);
+    }
+}
+
+/// A narrow terminal or a zoom: only the focused pane.
+fn one_pane(frame: &mut Frame, model: &Model, area: Rect) {
+    match model.cursor.focus {
+        Focus::View => pane::draw(frame, model, area),
+        Focus::Fleet if model.profile => detail::agent(frame, model, area, Focus::Fleet),
+        Focus::Fleet => fleet::draw(frame, model, area),
+    }
 }
 
 #[cfg(test)]

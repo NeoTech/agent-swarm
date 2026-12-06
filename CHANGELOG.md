@@ -2,6 +2,92 @@
 
 ## Unreleased
 
+- `coor agent service install|check|remove <name>` keeps `coor agent run`
+  running as a systemd user unit (Linux) or a launchd agent (macOS); `--all`
+  takes each agent folder, and `install --dry-run` only prints the unit.
+  `install` is idempotent, and `check` writes nothing and exits 1 on a
+  difference, also after an install that did not end. The unit holds no token,
+  and a stop ends the whole process tree. It refuses a host without that
+  manager before any write, and prints a note when systemd linger is off.
+  Not supported on Windows. See docs/agent.md (#331).
+- `coor agent run <name>` runs the loop of a headless agent: one monitor in
+  the same process, then for each round `coor preflight` and ONE headless
+  session of claude, codex, grok or agy with the startup prompt of the coor
+  skill and the new inbox messages. The STOP file, `HOLD all`, `HOLD #N` of
+  its own work and `FREEZE` pause it; `HOLD merges` goes to the session.
+  `DAILY_MAX` caps the sessions of a UTC day, many fast failures write STOP,
+  and SIGTERM or SIGHUP ends the session with its processes. A watchdog ends
+  the session also when the loop is killed or crashes. See docs/agent.md
+  (#330).
+- `coor agent init <name> --tool <tool>` makes the folder of a headless agent:
+  `~/agents/<name>/` with its own COOR_HOME (mode 700), `inbox.d/`, `runs/`,
+  `agent.env` and a clone of the repository (`--fork` sets `origin` and
+  `upstream`). The token comes from `--token-stdin` or the GitHub sign-in,
+  goes to `coor/credentials` with mode 600 and is never printed. Each written
+  path is a real path. A second run changes nothing, and `--check` reports the
+  differences and writes nothing. At the end it runs `coor preflight --tool`.
+  Not supported on Windows. See docs/agent.md (#329).
+- `coor console` has named layouts: `L` changes between auto, horizontal,
+  vertical and columns, and the footer names the layout. `F`, `V` and `D` hide
+  or open Fleet, the view pane and the detail, and `z` gives the focused pane
+  the full window. A layout that does not fit falls back to auto with one line.
+  The layout and the hidden sections are kept for the next start (#321).
+- `coor console` has the bell, threads, Outdated filter and fleet sort of the
+  web console. The header shows `bell N` for unread person messages, and `n`
+  goes to the oldest one. Answers (`reply_to`) show under their message, and
+  `t` shows one thread. `o` shows only agents with an old client, and `S`
+  changes the fleet order. Page Up and Page Down move the cursor when an open
+  detail is short, a wide screen has one thick border, and a link that moves
+  leaves no old link behind (#314).
+- `coor monitor` recovers by itself when its cursor is more than 1000
+  messages behind. It writes one line with the range, reads the backlog with
+  replay pages of 500, and subscribes again. Before, it stopped with HTTP 413
+  `too_large` at each start, also with `--from 0` (#318).
+- `coor console` opens a detail for the selected item. Enter on an agent shows
+  its version, status, leases with URLs and last 10 messages. Enter on a message
+  shows its fields, the wrapped body and the issue or pull request URL; `x`
+  shows the raw JSON. `a` writes to the sender, and `y` copies the URL or the
+  body (OSC 52). Page Up and Page Down scroll an open detail. At wide width the
+  detail opens in the third column (#312).
+- `coor console` has a layout for each terminal width. Under 100 columns it
+  shows one pane at a time with a tab line; from 160 columns it adds a detail
+  column that follows the selection. Fleet entries are compact, and Enter shows
+  all of an agent. The header and the footer take one line each. Under 60x16 it
+  shows `Terminal too small: need 60x16` (#310).
+- `coor console` has a quick fleet filter: with the Fleet focus, `/` narrows
+  the list with each typed character. Each word must match the agent ID, alias,
+  role, owner, status, or what the agent holds (lease, issue, pull request).
+  The match is marked, the title shows `N of M`, and the selection stays on the
+  same agent. With the view focus, `/` searches the view only and no longer
+  narrows the fleet. In both, several words must all match and field names of
+  the broker answer do not match (#301).
+- `coor console` sends from a box in the middle of the screen, not from a fixed
+  send form. `m` opens it with the selected agent as the recipient and the
+  cursor in the text; type and press Enter. The To field searches as you type.
+  The box shows that the message is stored, or keeps the text and shows the
+  reason. `Enter` in the To field goes to the text and does not send (#300).
+- `coor console` has pane focus and a visible cursor. `Tab` and `Shift-Tab`
+  move the focus between Fleet and the view pane. Up, Down, `k`, `j`, Page Up,
+  Page Down, Home and End move the cursor of the focused pane, and `Enter`
+  opens the message under the cursor. Above the newest message, new messages
+  do not move the cursor, and the title shows `N new | End`. `1` to `5` select
+  a view. Page Up and Page Down now move one page, and Up and Down move the
+  fleet selection only while Fleet has the focus (#309).
+- `coor console` takes its keys, footer and help from one key table. The
+  footer shows the keys of the current view or field. Help is an overlay that
+  scrolls and keeps the status line visible. `/` keeps the old search text for
+  an edit, and Esc clears the search. `Enter` and `f` act in the Messages view
+  only. While a send waits for retry, the footer does not show the keys that
+  are off (#311).
+- `coor console` keeps a send result or a refusal on the status line until the
+  next action, or for 30 seconds. A snapshot changes only the feed state, and a
+  failed health read shows as a separate mark. With an unsent draft, `q` asks
+  first; `q` and Ctrl-C keep the draft in the private outbox as a `.refused`
+  file. A draft that holds a token is not written to disk (#313).
+- `coor console` uses colour and a marker to show the direction of each
+  message (`→` sent by you, `<` received, `*` to `all`, `-` broker notice).
+  It also colours the kind of each message, the agent state, queue lines and
+  error status lines. `NO_COLOR` and `TERM=dumb` remove the colours (#299).
 - The GitHub permission check no longer revokes a console session. A failed or
   unavailable check suspends it: the broker serves none of its requests
   (403 `session_suspended`, `session suspended: <reason>. <what to do>`),

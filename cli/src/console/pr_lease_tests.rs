@@ -1,6 +1,7 @@
 //! Tests of PR leases in the terminal console (issue #293): the same rules as worker/test/web_console_pr_lease.test.mjs and the cases of schema/pr-lease-refs.json.
 use super::super::{
     github::{self, Fetch},
+    layout_tests::agent_detail,
     model::Model,
     view,
 };
@@ -77,7 +78,7 @@ fn a_lease_on_a_pull_request_shows_pr_n_with_its_title_and_link() {
     let mut wanted = load(&mut model);
     wanted.sort_unstable();
     assert_eq!(wanted, [4081, 5380], "one read for each lease, no more");
-    let fleet = screen(&model);
+    let fleet = agent_detail(&mut model);
     assert!(
         fleet.contains("pr:5380 Rework the cutter | 1 min"),
         "{fleet}"
@@ -87,9 +88,10 @@ fn a_lease_on_a_pull_request_shows_pr_n_with_its_title_and_link() {
         "an issue lease is unchanged: {fleet}"
     );
     assert!(!fleet.contains("issue:5380"), "{fleet}");
+    let feed = screen(&model);
     assert!(
-        fleet.contains("took pr:5380"),
-        "the message names the PR: {fleet}"
+        feed.contains("took pr:5380"),
+        "the message names the PR: {feed}"
     );
     model.panel = 1;
     let leases = screen(&model);
@@ -144,16 +146,18 @@ fn the_pr_field_of_an_issue_lease_groups_the_pr_lease() {
         .doing
         .github
         .loaded(9, Fetch::Data(github::parse(&answer(9))), start);
-    let text = screen(&model);
+    let text = agent_detail(&mut model);
     let issue = row(&text, "issue:9 |").unwrap();
-    assert_eq!(row(&text, "↳ pr:5380").unwrap(), issue + 1, "{text}");
+    // Issue #312: the URL of the issue is between them; the PR URL shows once, at its lease.
+    assert_eq!(row(&text, "↳ pr:5380").unwrap(), issue + 2, "{text}");
+    assert_eq!(text.matches("/pull/5380").count(), 1, "{text}");
 }
 
 #[test]
 fn without_github_data_a_lease_keeps_its_issue_key() {
     let mut model = model(json!([lease("issue:5380", "uma")]));
     model.github_wanted(Instant::now());
-    let text = screen(&model);
+    let text = agent_detail(&mut model);
     assert!(text.contains("issue:5380 | 1 min"), "{text}");
     model.panel = 1;
     assert!(!screen(&model).contains("/pull/"));

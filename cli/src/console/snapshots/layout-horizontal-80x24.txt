@@ -1,0 +1,24 @@
+example/repo | broker null null                                                 
+┌Fleet (12) | s services | R retired───────────────────────────────────────────┐
+│> agent-01 (worker) | live                                                    │
+│    Doing: issue? #100                                                        │
+│  agent-02 (worker) | live                                                    │
+│    Doing: issue? #101                                                        │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+┏Messages (1) | Enter detail━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃> * 1 · TTTTTTTT · agent-01 → all · rebased and CI runs; END-OF-BODY          ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+┌Detail: message───────────────────────────────────────────────────────────────┐
+│seq: 1                                                                        │
+│time: LLLLLLLLLLLLLLLLLLLLLLLLLL                                              │
+│from: agent-01                                                                │
+│to: all                                                                       │
+│kind: msg                                                                     │
+└more below────────────────────────────────────────────────────────────────────┘
+Feed current. | m message | / search | q quit | Tab focus | 1-5 view | ? help   

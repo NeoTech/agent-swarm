@@ -39,6 +39,28 @@ pub(super) fn serve_stream(stream: TcpStream, state: &Arc<State>, authorized: bo
     };
     let generation = state.generation.load(Ordering::SeqCst);
     state.subscribes.lock().unwrap().push(after);
+    // The backlog limit of the broker (worker/src/stream_replay.ts).
+    let max_backlog = state.max_backlog.load(Ordering::SeqCst);
+    let first_kept = state.first_kept.load(Ordering::SeqCst);
+    let backlog = state
+        .log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|m| {
+            m["seq"]
+                .as_u64()
+                .is_some_and(|s| s > after && s >= first_kept)
+        })
+        .count() as u64;
+    if max_backlog > 0 && backlog > max_backlog {
+        let refusal = error_body(
+            "too_large",
+            "more messages are after the cursor than the backlog limit",
+        );
+        let _ = ws.send(Message::text(refusal.to_string()));
+        return;
+    }
     let _ = ws
         .get_ref()
         .set_read_timeout(Some(Duration::from_millis(5)));

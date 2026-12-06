@@ -1,0 +1,24 @@
+example/repo | broker 0.0.0 abcdef0
+Fleet  [1 Messages]  2 Leases  3 Traffic  4 Conn  5 Audit
+┏Message 2 | Esc closes━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃seq: 2                                                                        ┃
+┃time: <local time>                                              ┃
+┃from: Pilot [one]                                                             ┃
+┃to: all                                                                       ┃
+┃kind: lease                                                                   ┃
+┃                                                                              ┃
+┃lease change                                                                  ┃
+┃                                                                              ┃
+┃lease:                                                                        ┃
+┃  holder: one                                                                 ┃
+┃  key: issue:5075                                                             ┃
+┃  op: take                                                                    ┃
+┃                                                                              ┃
+┃  https://github.com/example/repo/issues/5075                                 ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┃                                                                              ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+Feed current. | m message | / search | q quit | Tab focus | 1-5 view | ? help

@@ -43,7 +43,11 @@ fn fixture() -> Model {
 }
 
 fn screen(model: &Model, width: u16, light: bool) -> (String, Buffer) {
-    let mut terminal = Terminal::new(TestBackend::new(width, 40)).unwrap();
+    sized(model, (width, 40), light)
+}
+
+fn sized(model: &Model, (width, height): (u16, u16), light: bool) -> (String, Buffer) {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     let palette = if light {
         Style::default().fg(Color::Black).bg(Color::White)
     } else {
@@ -86,6 +90,9 @@ fn fleet_renders_aliases_roles_and_lease_age_colours_in_each_terminal() {
     let mut model = fixture();
     model.data["leases"][0]["taken_ms"] = json!(NOW - 10_800_000);
     model.data["leases"][1]["taken_ms"] = json!(NOW - 18_000_000);
+    // Issue #310: the leases of an agent are in its detail.
+    model.cursor.focus = super::cursor::Focus::Fleet;
+    model.profile = true;
     for width in [100, 160] {
         for light in [false, true] {
             let (text, buffer) = screen(&model, width, light);
@@ -118,6 +125,8 @@ fn message_rows_are_compact_and_enter_shows_pretty_json() {
     }
     model.key(KeyCode::Enter).unwrap();
     assert!(model.expanded);
+    // Issue #312: the detail is text first; `x` gives the JSON.
+    model.key(KeyCode::Char('x')).unwrap();
     for width in [100, 160] {
         for light in [false, true] {
             let (text, buffer) = screen(&model, width, light);
@@ -132,22 +141,22 @@ fn message_rows_are_compact_and_enter_shows_pretty_json() {
 }
 
 #[test]
-fn search_aliases_and_roles_filter_the_fleet_and_clear_resets_filters() {
+fn aliases_leases_and_roles_filter_the_fleet_and_clear_resets_filters() {
     let mut model = fixture();
-    model.search = "pilot".into();
+    model.fleet_filter = "pilot".into();
     assert_eq!(model.agents().len(), 1);
     assert_eq!(model.agent(), "one");
     assert!(!model.visible().is_empty());
-    model.search = "issue:5075".into();
+    model.fleet_filter = "issue:5075".into();
     assert_eq!(model.agents().len(), 1);
     assert_eq!(model.agent(), "one");
-    model.search.clear();
+    model.fleet_filter.clear();
     model.role = ROLES.iter().position(|role| *role == "reader").unwrap();
     assert_eq!(model.agents().len(), 1);
     assert_eq!(model.agent(), "service");
     model.key(KeyCode::Char('c')).unwrap();
     assert_eq!(model.role, 0);
-    assert!(model.search.is_empty());
+    assert!(model.search.is_empty() && model.fleet_filter.is_empty());
     assert!(!model.filter_agent);
     assert_eq!(model.agents().len(), 2);
 }
@@ -156,7 +165,8 @@ fn search_aliases_and_roles_filter_the_fleet_and_clear_resets_filters() {
 fn filters_round_trip_in_an_isolated_home_without_drafts_or_messages() {
     let home = home();
     let mut model = fixture();
-    model.search = "Pilot".into();
+    model.search = "hello".into();
+    model.fleet_filter = "Pilot".into();
     model.role = 1;
     model.kind = 2;
     model.show_services = true;
@@ -169,6 +179,7 @@ fn filters_round_trip_in_an_isolated_home_without_drafts_or_messages() {
     let mut restored = fixture();
     restored.restore_filters(&home).unwrap();
     assert_eq!(restored.search, model.search);
+    assert_eq!(restored.fleet_filter, model.fleet_filter);
     assert_eq!(restored.role, model.role);
     assert_eq!(restored.kind, model.kind);
     assert_eq!(restored.show_services, model.show_services);
@@ -233,15 +244,25 @@ fn help_and_newer_broker_guidance_render_in_each_terminal() {
     for width in [100, 160] {
         for light in [false, true] {
             let (text, _) = screen(&model, width, light);
-            assert!(text.contains("worker"), "{text}");
-            assert!(text.contains("reader"), "{text}");
             assert!(text.contains("Search") || text.contains("search"), "{text}");
+        }
+    }
+    // Issue #311: the role help is below the keys; scroll to it.
+    for _ in 0..5 {
+        model.key(KeyCode::PageDown).unwrap();
+        screen(&model, 100, false);
+    }
+    for width in [100, 160] {
+        for light in [false, true] {
+            let (text, _) = screen(&model, width, light);
+            assert!(text.contains("worker: Send messages"), "{text}");
+            assert!(text.contains("reader: Read messages"), "{text}");
         }
     }
 }
 
 #[test]
-fn parity_parts_have_screen_snapshots_at_both_widths_and_palettes() {
+fn parity_parts_have_screen_snapshots_at_each_size_and_palette() {
     for part in [
         "fleet", "messages", "filters", "send", "help", "version", "audit",
     ] {
@@ -249,11 +270,15 @@ fn parity_parts_have_screen_snapshots_at_both_widths_and_palettes() {
         model.help = false;
         model.expanded = false;
         model.search.clear();
+        model.fleet_filter.clear();
         model.mode = Mode::Browse;
+        model.feed_current();
         model.health = json!({"version":"0.0.0","commit":"abcdef0"});
         match part {
+            // A narrow terminal shows the fleet only while the fleet has the focus.
+            "fleet" => model.cursor.focus = super::cursor::Focus::Fleet,
             "messages" => model.expanded = true,
-            "filters" => model.search = "Pilot".into(),
+            "filters" => model.fleet_filter = "Pilot".into(),
             "send" => {
                 model.target = "one".into();
                 model.body = "Maintenance at 18:00.".into();
@@ -274,9 +299,9 @@ fn parity_parts_have_screen_snapshots_at_both_widths_and_palettes() {
             }
             _ => {}
         }
-        for width in [100, 160] {
+        for (width, height) in [(80, 24), (120, 40), (180, 50)] {
             for light in [false, true] {
-                let (mut text, _) = screen(&model, width, light);
+                let (mut text, _) = sized(&model, (width, height), light);
                 for stamp in [
                     "2027-01-01T23:55:00Z",
                     "2027-01-01T23:56:00Z",
@@ -291,7 +316,7 @@ fn parity_parts_have_screen_snapshots_at_both_widths_and_palettes() {
                 let palette = if light { "light" } else { "dark" };
                 let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                     .join("src/console/snapshots")
-                    .join(format!("{part}-{width}-{palette}.txt"));
+                    .join(format!("{part}-{width}x{height}-{palette}.txt"));
                 if std::env::var_os("UPDATE_CONSOLE_SNAPSHOTS").is_some() {
                     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
                     std::fs::write(&path, format!("{text}\n")).unwrap();

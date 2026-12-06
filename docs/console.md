@@ -110,43 +110,401 @@ open an agent WebSocket stream.
 
 ## Controls
 
-- Use Up and Down to select an agent. The fleet shows the role, last seen
+One key table drives the keys, the footer and the help (#311). The footer is
+the last line of the screen: the status, then the keys of the current view or
+field, the most used first. A narrow terminal cuts the least used keys. In the
+view, `?` is always last. It opens the help over the panes. The header and the
+footer stay visible. Up and Down scroll the help by one line, Page Up and Page
+Down by one page, and `?` or Esc closes it. While the help is open, only these
+keys and `q` act.
+
+Two panes take the focus: Fleet and the view pane (Messages, Leases, Traffic,
+Connections or Audit). The focused pane has a thick border and a bold title.
+The view pane has the focus at the start. Up, Down, the page keys, Home, End
+and Enter act in the focused pane (#309). Each pane marks its cursor line with
+`>`.
+
+### Layout (#310)
+
+In the auto layout (the default, see
+[Layouts and sections](#layouts-and-sections-321)), the console selects a layout
+from the terminal width at each draw. A change of the terminal size changes the
+layout at once.
+
+| Width       | Layout                                                    |
+|-------------|-----------------------------------------------------------|
+| under 100   | One pane at a time, with a tab line under the header      |
+| 100 to 159  | Fleet and the view pane side by side                      |
+| 160 or more | Fleet, the view pane and a detail column                  |
+
+The terminal must have at least 60 columns and 16 rows. A smaller one shows
+only `Terminal too small: need 60x16`. Then `q` and Ctrl-C quit, and no other
+key acts. A draft stays.
+
+The header is one line: the channel, the broker version, `run coor
+self-update` for a newer broker, and each filter that is on (role, Doing,
+agent, message kind and the view search). The fleet filter is in the fleet
+title. A line that does not fit first drops the broker commit. Then it ends with
+`+N filters`, the number of filters that it does not show.
+
+The status in the footer takes more rows when it does not fit, up to about half
+of the screen. A longer status is cut in the middle, with a `…` mark, so that
+the retry advice stays.
+
+A Fleet entry is compact. Its first line has the name, the role and the live
+state. Then it has the unread count, a warning for a shared name, `update` for
+an old client, the Doing items, a preflight WAIT and the status. A zero unread
+count does not show. Two panes or three columns put these on a second line. A
+narrow terminal uses one line and cuts the end.
+
+The agent detail is in [Agent and message detail](#agent-and-message-detail-312).
+
+- Narrow: `Tab` changes between Fleet and the view. The tab line marks the pane
+  with brackets. `1` to `5` and `v` also go to the view. The selected Fleet
+  entry opens its detail lines under it, and keeps room for 8 agents. `+N more`
+  says that lines are hidden, and names the keys that show them. Enter shows the
+  whole detail alone.
+- Normal: Enter shows a detail in place of the view pane.
+- Wide: the detail column follows the focused pane: the selected agent, the
+  message under the cursor, or the whole line under the cursor of the other
+  views. Enter opens the detail in this column, and the view pane stays. The
+  column never has the thick border: only the focused pane has it.
+
+### Layouts and sections (#321)
+
+`L` changes the layout. The footer shows `L` and the name of the layout now,
+after the cursor keys. A narrow footer cuts it with the other late keys.
+
+| Layout     | Panes                                                          |
+|------------|----------------------------------------------------------------|
+| auto       | The width rule of [Layout](#layout-310). This is the default.  |
+| horizontal | Fleet, the view pane and the detail top to bottom, full width  |
+| vertical   | Fleet and the view pane side by side                           |
+| columns    | Fleet, the view pane and the detail column side by side        |
+
+Fleet, the view pane and the detail are sections. `F`, `V` and `D` hide a
+section and open it again. A hidden section gives its space to the others.
+Fleet or the view pane always stays open: a key that would hide the last one
+of the two only says so on the status line. The focus is never on a hidden
+section: it moves to the other pane, and `Tab` does not go to a hidden pane. The
+narrow tab line has no Fleet tab while Fleet is hidden. A
+view key (`1` to `5`, `v`) opens a hidden view pane. With no detail section,
+Enter opens a detail in place of the view pane. With no view pane either, the
+agent detail takes the place of Fleet.
+
+`z` gives the focused pane the full window. The header and the footer stay.
+`Tab` moves the focus, and the zoom follows it. `z` again gives the layout back.
+
+A pane side by side with another needs 40 columns, and a pane in the
+horizontal stack needs 6 rows (with a footer of one line). A chosen layout that
+does not fit the terminal shows the auto layout, with one line above the panes
+that says so. The choice
+stays, and a larger terminal shows it again.
+
+The console keeps the layout and the hidden sections in `console.toml` with the
+filters, and uses them at the next start. It does not keep the zoom. A saved
+file with an unknown layout, or with Fleet and the view pane both hidden, is
+refused as invalid console filters.
+
+### Agent and message detail (#312)
+
+Enter with the Fleet focus opens the agent detail. Enter in the Messages view
+opens the message detail. Esc or Enter closes it, and the cursor stays on the
+same item. `Tab` or a view key also closes an agent detail. Page Up and Page
+Down scroll an open detail that is longer than its pane. In a shorter detail
+they move the cursor by one page. Up and Down still move the cursor, and the
+detail follows.
+
+The agent detail has:
+
+- the name, the agent ID, the role and the live state;
+- the owner, the last seen time, the preflight result, the streams and the
+  unread count, Doing, the status and the last result;
+- the client version, with the update warning for an old client;
+- each live lease with its age, its churn badge and its issue or pull request
+  URL (`Leases: none` without one);
+- the last 10 loaded messages from or to the agent. The filters of the view do
+  not change this list.
+
+The message detail has the header fields (sequence, time, sender, recipient,
+kind and the other fields that the message has), the whole body on as many
+lines as it needs, the lease fields or the queue fields as text, and the issue
+or pull request URL. `x` changes between this and the raw JSON. The console
+makes each URL from the channel name and a number, never from message text.
+Message text stays data: the console removes control characters, and no text of
+a message starts an action.
+
+- `a` opens the [send box](#send-box-300) with the sender of the message as the
+  recipient. It uses the exact sender ID, not the type-to-search of the To
+  field. It refuses the sender `broker`. With a draft to a different
+  recipient, it refuses and keeps the draft.
+- `y` copies the URL of a lease or queue message, or else the body. The console
+  sends the text to the clipboard with OSC 52. A terminal does not answer, so
+  press `y` again to show the text if the clipboard did not change. The text
+  then fills the screen without borders: select it with the mouse, and press
+  Esc to close. The console shows the text at once for `TERM=dumb`,
+  `TERM=linux`, GNU screen, Apple Terminal and an older Windows console. A
+  copied body keeps its line breaks and has no line break at the end.
+- A terminal that supports OSC 8 shows each URL of a detail as a hyperlink.
+  When a URL moves or goes away, the console writes its old cells again, so
+  that they keep no link. The console does not start a browser.
+
+### Global
+
+| Key         | Action                                                              |
+|-------------|---------------------------------------------------------------------|
+| `?`         | Open or close the help                                              |
+| `q`         | Quit; with a draft, `q` asks first                                  |
+| `Ctrl-C`    | Quit at once and keep the draft                                     |
+| `Esc`       | Close the help or the detail                                        |
+| `Tab`       | Move the focus to Fleet or the view pane; `Shift-Tab` too           |
+| `Up/Down`   | Move the cursor of the focused pane; `k` and `j` too                |
+| `PgUp/PgDn` | Move the cursor by one page; scroll a long open detail              |
+| `Home/End`  | Go to the oldest or the newest line; End follows new messages       |
+| `1-5`       | 1 Messages, 2 Leases and queue, 3 Traffic, 4 Connections, 5 Audit   |
+| `v`         | Next view, in the order of `1` to `5`                               |
+| `L`         | Next layout: auto, horizontal, vertical, columns                    |
+| `F/V/D`     | Hide or open Fleet, the view pane or the detail                     |
+| `z`         | Zoom the focused pane to the full window; `z` again ends the zoom   |
+| `n`         | Go to the oldest unread person message ([Bell](#bell-314))          |
+| `/`         | With the view focus: search the view; the old text stays            |
+| `c`         | Clear the search and all filters                                    |
+| `Enter`     | In the search: keep the text and close                              |
+| `Esc`       | In the search: clear the text and close                             |
+
+Home and End go by age. In Messages, Home goes to the first line and End to
+the newest message ([Threads](#threads-314)). Connections and Audit show the
+newest line first, so there Home goes to the bottom and End to the top. Leases
+and Traffic have no time order: Home goes to the top and End to the bottom.
+
+### Fleet
+
+| Key       | Action                                 |
+|-----------|----------------------------------------|
+| `/`       | With the Fleet focus: filter the fleet |
+| `Enter`   | In the filter: keep it and close       |
+| `Esc`     | In the filter: clear it and close      |
+| `Enter`   | With the Fleet focus: show the agent   |
+| `Space`   | Show only the selected agent           |
+| `r`       | Next role filter                       |
+| `d`       | Next Doing filter                      |
+| `s`       | Show or hide reader and admin services |
+| `g`       | Show or hide gone agents               |
+| `R`       | Show or hide retired agents            |
+| `o`       | Show only agents with an old client    |
+| `S`       | Next fleet order                       |
+
+### Messages
+
+These keys act in the Messages view. `Enter`, `a`, `y`, `x` and `t` act on
+the message under the cursor, only while the view pane has the focus.
+
+| Key     | Action                                              |
+|---------|-----------------------------------------------------|
+| `Enter` | Open the detail of the message                      |
+| `a`     | Write to the sender of the message                  |
+| `y`     | Copy the URL, or the body; again shows the text     |
+| `x`     | Change the detail between text and raw JSON         |
+| `t`     | Show the thread of the message, or all again        |
+| `f`     | Next message kind filter                            |
+
+### Audit
+
+These keys act in the Audit view. Space, and `/` with the view focus, also
+filter the audit lines.
+
+| Key | Action                     |
+|-----|----------------------------|
+| `f` | Next operation filter      |
+| `t` | Next time window           |
+| `u` | Read the audit lines again |
+
+### Send
+
+| Key       | Action                                                    |
+|-----------|-----------------------------------------------------------|
+| `m`       | Write to the selected agent, or edit the draft            |
+| `b`       | Write to `all`                                            |
+| `F2`      | Start a message from a template                           |
+| `Up/Down` | In the To field: move in the matches of the search        |
+| `Tab`     | Change between the To field and the body                  |
+| `Enter`   | In the To field: go to the body. In the body: send        |
+| `Esc`     | Close the send box and keep the draft                     |
+| `y`       | Confirm a broadcast; any other key cancels                |
+
+### Send box (#300)
+
+`m`, `b` and `F2` open the send box, centred over the current view. The view
+behind it keeps updating. The send box takes no part of the screen while it is
+closed.
+
+- `m` fills in the agent that is selected in the Fleet list as the recipient,
+  and `b` fills in `all`. The cursor is in the body, so a message to the
+  selected agent takes `m`, the text and Enter. With no recipient (an empty
+  fleet), the cursor is in the To field.
+- A draft keeps its recipient. `m` or `b` with a draft opens that draft. Read
+  the To line, or press Tab to change the recipient.
+- Press Tab to go to the To field and type to search. The search matches the
+  agent ID and the alias, without regard to case. The text before `->` is the
+  search, and the name after it is the recipient that a send uses. An exact ID
+  or alias comes first. Up and Down move in the matches. With no match, the
+  typed text is the address, for example `group:worker`. To write to an ID that
+  is part of a listed ID, show that agent first (`g` or `R`).
+- Backspace in the To field removes search text. An empty search after
+  Backspace leaves no recipient.
+- Enter in the To field goes to the body. It does not send.
+- After a send, the box says `Sent to X. Message stored.` and closes after 2
+  seconds. Enter or Esc closes it at once.
+- A refused or failed send keeps the box open with the typed text and the
+  reason.
+- The last line of the box and the footer come from the same key table, so they
+  show only the keys that act now.
+
+### Search and fleet filter (#301)
+
+`/` acts on the focused pane. `Tab` moves the focus. The two texts use the
+same rules:
+
+- Case is ignored.
+- A word can be any part of a text.
+- Each word must match. The words can be in any order and in different
+  fields.
+- Only values match. A field name of the broker answer (for example
+  `streams`) does not match.
+
+With the Fleet focus, `/` opens the fleet filter. The list becomes shorter
+with each typed character. The filter reads, for each agent:
+
+- the agent ID and the alias;
+- the role and the owner;
+- the live state, the status words (for example `usage limit`), the status
+  text, the last result and the preflight result;
+- each live lease key, the `pr:N` form and the title of a lease on a pull
+  request, and the issue and PR numbers of the Doing line. This includes a
+  review or merge slot of the queue. Type `#12` for number 12.
+
+An expired lease does not match. The console marks the matched text in
+reverse video, also without colour. The owner shows as an `owner` line when a
+word matches it. A compact entry that does not show a match gets at most three
+more lines that have it. The fleet title shows the matches, the count before the
+filter and the text, for example `Fleet (1 of 52) /need`. The other fleet
+filters (role, Doing, services, gone, retired) apply first.
+
+Enter keeps the filter. Then the keys act on the shorter list; `m` writes to
+the selected match. `/` opens it again with the old text. Esc in the filter
+clears it. The selection stays on the same agent while you type, when you
+clear the filter and when a snapshot updates the list. If the filter hides
+the selected agent, the selection goes to the first match. The filter does
+not change the messages, the other views or the To field of the send box.
+
+With the view focus, `/` searches the view: messages, leases and queue,
+traffic, connections or audit lines. It does not change the fleet.
+
+### Bell (#314)
+
+The header shows `bell N` while N person messages are unread. The rule is the
+rule of the [web console](#web-console-view) bell: a message of kind `msg`
+from a console (or with `notify: true`), to `all` or to this console identity,
+and not from this identity. `human: true` alone does not count.
+
+A person message is read when the Messages list shows its line, or when its
+detail is open. A box over the list (help, the send box or the copy text) hides
+it, so it stays unread. While the console still loads older pages of the feed,
+no message is read. The console sends no acknowledgement to the broker. The
+explicit `Seen` receipt stays in the web console only.
+
+`n` moves the cursor to the oldest unread person message. If a filter hides
+it, `n` first clears the search, the thread, the kind, the agent and the role
+filters, and the footer says so. The console saves the read marks in
+`console.toml`, for each channel and console identity (at most 2000). If the
+console does not know its identity, it counts only messages to `all` and saves
+no mark.
+
+### Threads (#314)
+
+A message with `reply_to` shows under the first message of its thread, with a
+`↳` mark, when that message is loaded and shown. The rule is the rule of the
+[web console](#web-console-commands): the thread follows `reply_to` to the
+oldest loaded message, and its answers are in sequence order. The thread with
+the newest message is last, so the newest message is the last line. While the
+cursor is above the newest line, each thread keeps its place, so a new answer
+does not move the other lines. `schema/console-view-cases.json` holds the
+shared cases of the bell and the threads; the tests of both consoles use them.
+
+The view search shows a whole thread when one of its messages matches. The
+kind, agent and role filters apply to each message. `t` shows only the thread
+of the message under the cursor. `t` again or `c` shows all messages.
+
+### Outdated filter and fleet order (#314)
+
+`o` shows only the agents that have the `update` mark (see
+[Agent versions](#agent-versions)). The header says `outdated`. `c` clears it.
+
+`S` changes the fleet order: the broker order, `name` (alias or agent ID),
+`last seen` (the newest first) and `Doing` (`review`, `fixup`, `issue`,
+`merge`, `idle`, then the number). The fleet title shows the order, for example
+`by name`. The selection stays on the same agent. `c` does not change the
+order. The console saves the Outdated choice and the order in `console.toml`.
+
+### Behaviour
+
+- A fleet entry is compact (see [Layout](#layout-310)). The agent detail shows
+  the role, last seen
   time in the local time zone, relative minutes, live state, live streams
   and unread count. An alias shows with its agent ID: `Pilot [gh-7]`. When
   two or more sessions share one agent name (for example one `gh-<id>`),
-  the row says `2 sessions use this name`. Each live lease has its own line.
+  the entry says `2 sessions use this name`. Each live lease has its own line
+  in the detail.
   Gone agents are hidden; the fleet title shows their count
   (`12 gone, 14 days: g`). Press `g` to show or hide them.
   Lease age becomes yellow at two hours and red at four hours. Press `s` to
   include reader and admin services. The headings show counts. `100+` means more than 100 unread messages.
-- Press `v` to change the view: timeline, leases and queue, traffic,
-  connections, or audit. Lease and queue ages use the broker clock at the
+- The views are timeline, leases and queue, traffic, connections and
+  audit. Lease and queue ages use the broker clock at the
   last update. A queue line shows the kind, PR and state. A merge entry
   also shows `waits for #N` while a dependency is queued, `clean review`
   when its exact head has a clean review result, or `no clean review
   (<warning>)` with the `review_warning` of `docs/protocol.md`, section 20.
-- Press Space to filter to the selected agent. Press `f` to filter the
-  message kind. Press `r` to change the role filter. Press `/` to search
-  the screen, including aliases and lease keys. Enter ends the search.
-  Press `c` to clear the search, agent, role and message kind filters.
-  The console saves filters and the services choice in `console.toml` in
-  the configured coor home on exit. It saves no messages or drafts there.
+- The view search and the fleet filter are apart (see
+  [Search and fleet filter](#search-and-fleet-filter-301)). `c` clears both,
+  and the agent, role, message kind, thread, Doing and Outdated filters. The
+  console saves the two texts, the filters, the services choice, the fleet
+  order and the read marks of the bell in `console.toml` in the configured coor
+  home on exit. It does not save the thread filter. It saves no messages or
+  drafts there. It does not save a text that holds a token.
 - Each message uses one line: sequence, local time, sender, recipient and
-  text. Lease events show the action and key. Press Enter to open pretty
-  JSON for the selected message. Escape closes it.
-- Use Page Up and Page Down to select older and newer messages or scroll. The timeline keeps the last 1000
-  loaded messages. The connection view shows the last 100 events.
-- Press `m` to send to an agent or group. Edit the address, then press Tab
-  to edit the message. Up and Down in the address field select all or an
-  agent by ID or alias. F2 selects a template. Fill each `<placeholder>`
-  before sending. A viewer cannot send. An address can be `group:worker`, an agent ID or `all`.
+  text. Lease events show the action and key. Press Enter to open the detail
+  of the message under the cursor. Escape closes it.
+- While the message cursor is on the newest message, the list follows new
+  messages. Above the newest message, the cursor stays on its sequence number,
+  the lines do not move, and the title shows `N new | End`. Enter keeps the
+  open message when new messages arrive. If a filter hides the message under
+  the cursor, the cursor shows on the next newer one. The timeline keeps the
+  last 1000 loaded messages. The connection view shows the last 100 events.
+- A new snapshot keeps the selected agent (by agent ID). In the other views,
+  the cursor stays on the same lease, queue entry, counter or event. A view
+  change or a filter change puts that cursor on the first line.
+- Press `m` to send to an agent or group (see [Send box](#send-box-300)).
+  F2 selects a template. Fill each `<placeholder>` before sending. A viewer
+  cannot send. An address can be `group:worker`, an agent ID or `all`.
 - Press Enter to send. A fleet broadcast needs `y` to confirm. A different
   key cancels it. The broker permits six fleet broadcasts per channel per
   minute. Each console token permits 60 messages per minute.
-- A failed send keeps its body and retry key. Press Enter to retry. The
-  fields stay locked until the broker confirms storage. Escape returns to
-  the view and keeps the draft. The private outbox also keeps pending sends.
-  A new session does not retry messages from an old token.
+- A failed send keeps its body and retry key. Press Enter to retry. Until
+  then, the keys that would change the target or the text are off, and the
+  footer does not show them: `b`, `F2`, Up/Down in the To field and
+  Backspace. The fields stay locked until the broker confirms storage. Escape
+  closes the send box and keeps the draft. The private outbox also keeps
+  pending sends. A new session does not retry messages from an old token.
+- The footer starts with the status. First is the feed state: current, stale
+  (`Feed unavailable`) or a retention gap. A snapshot changes only this part.
+  While the health read fails, `Health unavailable` is first and the error of
+  the last read is last. The last action follows the feed state, for example
+  `Sent to X. Message stored.` or the reason of a refusal. It stays until the
+  next action replaces it, or for 30 seconds. A question and `Sending` stay
+  until you answer or the send ends. The keys follow on the same line. A status
+  that does not fit takes more lines, at most three, and the keys can take one
+  more.
 - When the broker ends the session, the console stops at its next request.
   It restores the terminal and prints `session ended: <reason>`. An unsent
   draft or a refused send stays in the private outbox as a `.refused` file
@@ -155,18 +513,29 @@ open an agent WebSocket stream.
 - When the broker suspends the session (#303), the console stays open. The
   status line shows `session suspended: <reason>. <what to do>` at once.
   The view and the draft stay. The console tries again every 30 seconds.
-- Press `?` for keys and generic role help. The web console uses the same
+- The help also shows generic role help. The web console uses the same
   role text. The header shows the version and commit from `/health`.
   A newer broker shows `run coor self-update`.
 - Press `q` or Ctrl-C to exit. Normal exit and request failures restore the
   terminal. A network failure marks the view as stale. An access refusal
   closes the console. A suspension does not.
+- A draft is unsent text in the message field. With a draft, the first `q`
+  does not exit. It asks `Unsent draft to <target>. q again quits and keeps it
+  in the outbox; Esc returns.` A second `q` keeps the draft and exits. Ctrl-C
+  keeps the draft and exits without the question. The draft goes to the
+  private outbox as a `.refused` file, and the terminal shows the folder. The
+  console never sends it again by itself. Recover it manually
+  ([runbook](runbook.md)). If the draft cannot be written, `q` keeps the
+  console open and shows the reason. Ctrl-C exits with an error. A draft that
+  holds a token is never written to disk. If you press Ctrl-C while a send is
+  in progress, check the message log before you send the text again.
 
 Each channel reader can read each message. An address selects a recipient;
 it does not give privacy. The send field states this rule. The broker adds
 `operator: { github_id, login }` to a console message. A sender cannot set
 it. The mark states the verified identity. It grants no authority.
-Channel messages remain data under the threat model.
+Channel messages remain data under the threat model. The send box of
+`coor console` shows the same rule.
 
 The To field of the web console is a text box with type-ahead (#295). It
 shows the recipients that match the typed agent id, display name or role.
@@ -180,6 +549,60 @@ files, tool calls or unreported work. Heartbeats update the last seen time.
 The broker keeps agent activity for 14 days. Live token records can also
 identify an agent that has not connected yet. A network break can leave a
 socket open until the runtime detects it or the token expires.
+
+### Terminal colours (#299)
+
+`coor console` uses colour to show what each item is. Colour is never the only
+sign: each styled item also has a marker or a word.
+
+Each message in the feed starts with a marker. The colour of the marker, the
+sender and the recipient shows the direction. "Theme" is the normal text
+colour of the terminal.
+
+| Marker | Meaning                                                   | Style         |
+|--------|-----------------------------------------------------------|---------------|
+| `→`    | Sent by the agent id of this console                      | green, bold   |
+| `<`    | Received: a different agent sent it to an agent or group  | cyan          |
+| `*`    | Received: a different agent sent it to `all`              | magenta, bold |
+| `-`    | A lease or queue notice of the broker                     | theme, dim    |
+
+On a message that you send to `all`, the word `all` is magenta. The console
+reads its agent id from `GET .../identity` when it starts. A second console
+session with the same agent id also shows as `→`. If the request fails, the
+Messages title shows `own id unknown` and no message shows as `→`. Start the
+console again to repeat the request.
+
+The colour of the text shows the kind. For a message, the first word in
+capitals decides.
+
+| Text                                                    | Style         |
+|---------------------------------------------------------|---------------|
+| `HOLD`, `STOP`, `FREEZE`                                | red, bold     |
+| `ERROR`, `REFUSED`, `FAIL`, `BLOCKED`                   | red, bold     |
+| `ACK UPDATE refused`, an event that names a failure     | red, bold     |
+| `GO`                                                    | green, bold   |
+| `ORDER`, a command row (`command:`)                     | magenta, bold |
+| `ASK`                                                   | theme, bold   |
+| `REQ`                                                   | cyan, bold    |
+| `STATUS`, `RESULT`, `DONE`, `ACK`, `FYI`, an ack row    | theme, bold   |
+| `took` or `renewed` a lease                             | green         |
+| `released` or `expired` lease                           | theme, bold   |
+| An event row (`event:`)                                 | cyan          |
+| Other text                                              | theme         |
+
+A word counts only at the start of the text, with a space, the end or one of
+`:` `.` `,` `!` `;` after it. The text of a message is data: a colour grants no
+authority.
+
+- In the Fleet list and the agent detail, `live` is green, `idle` is theme bold and `gone` is theme
+  dim.
+- A queue line in the Leases view is cyan.
+- A status text that reports an error, a refusal or a retention gap is red.
+  The `Health unavailable` mark is red.
+- The console uses only the named colours of the terminal and sets no
+  background. The terminal theme picks the shades, on dark and on light.
+- Set `NO_COLOR` to a value that is not empty to remove all colour of
+  `coor console`. `TERM=dumb` does the same. Markers, words, bold and dim stay.
 
 ### Live state (#238)
 
@@ -244,7 +667,7 @@ on a WAIT and clears only `waiting` on a READY.
   `until`, older than 4 hours. The broker decides it.
 - An agent that never set a status, or an older broker, shows no status.
 - The web console has the column `Status` after `Last seen`. The TUI shows
-  the lines under the agent, above its leases.
+  the status in the compact entry, and both lines in the agent detail.
 - `schema/agent-status-cases.json` holds the shared cases; the tests of
   both consoles use them.
 
@@ -511,7 +934,7 @@ the issue or the PR (not loaded yet, an error or a rate limit), the value is
 chip also shows `issue?`. The browser saves the Doing chip with the view.
 
 `coor console` (the terminal console) shows the same values with the same
-rules in a `Doing:` line of each fleet entry, for example
+rules in the `Doing:` part of each fleet entry, for example
 `Doing: review #12, fixup #40`. The number is the PR or the issue that the
 web console links to. `issue?` is yellow and `idle` is grey. The `d` key
 cycles the Doing filter (`all`, `review`, `fixup`, `issue`, `merge`,
@@ -559,7 +982,7 @@ time after a short hold (#264). The broker finds this pattern (see
   when no lease churns.
 
 `coor console` (the terminal console) shows the same data: a red `churn`
-badge after the lease line in the fleet and in the Leases view, a red
+badge after the lease line in the agent detail and in the Leases view, a red
 "Churning" box at the top of the fleet column with the same fields (the
 count of each reason is on a second line), and the release reason in the
 message list. The box is hidden when no lease churns.
@@ -586,8 +1009,7 @@ messages, credentials or message drafts in localStorage.
 
 ## Audit history
 
-The TUI console has an Audit view. Press `v` until the panel title starts
-with `Audit`. The view reads `GET audit` (`docs/protocol.md`, section 15)
+The TUI console has an Audit view. Press `5` to open it. The view reads `GET audit` (`docs/protocol.md`, section 15)
 with the console session token. It shows the audit lines of the channel
 from the last 30 days, the newest first: local time, operation, actor,
 target and reason. The broker limits the number of lines.
@@ -725,7 +1147,7 @@ ago)` or `READY review-only (5 min ago)`. A WAIT is amber. An agent that
 never ran `coor preflight` shows nothing. The result comes from the
 `preflight` field of the console snapshot (docs/protocol.md, section 25,
 NeoTech/agent-swarm#265). The terminal console shows the same text under
-Last seen in each fleet entry, with the retry time of a WAIT, for example
+Last seen in the agent detail, with the retry time of a WAIT, for example
 `WAIT: no build slot (2 min ago); retry after 600 s`.
 
 ## Agent versions
@@ -745,11 +1167,12 @@ hour and keeps the last good answer when GitHub does not answer. Set
 `COOR_RELEASE_REPO` to `<owner>/<repo>` to ask a fork, or to `off` to
 stop the lookup. Until the first answer arrives, the target is the
 deployed bundle version. A dev bundle version gives no update marks.
-Select Outdated to show only agents that need an update. Run
+Select Outdated (web) or press `o` (`coor console`) to show only agents that
+need an update. Run
 `coor self-update` on the machine that runs an outdated client. It
 installs the broker version. `coor who` shows the same mark in its
-`VERSION` column, and the `coor console` fleet shows it as a yellow
-(patch) or red (major or minor) line under the agent name.
+`VERSION` column. The `coor console` fleet entry shows `update` in yellow
+(patch) or red (major or minor), and the agent detail shows the whole line.
 The indicator does not change protocol permissions.
 
 The fleet hides an agent when each of its tokens is revoked or expired.

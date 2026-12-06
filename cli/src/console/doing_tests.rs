@@ -279,7 +279,8 @@ fn the_fleet_shows_doing_and_the_d_key_filters_it() {
     assert!(text.contains("Doing: review #8, fixup #40"), "{text}");
     assert!(text.contains("Doing: issue? #6"), "{text}");
     assert!(text.contains("Doing: idle"), "{text}");
-    assert!(text.contains("doing all"), "{text}");
+    // The header names only a filter that is on.
+    assert!(!text.contains("doing all"), "{text}");
     let ids = |model: &Model| -> Vec<String> {
         model
             .agents()

@@ -17,7 +17,8 @@ fn lease_colours_change_at_exact_boundaries_and_expired_rows_are_hidden() {
     let mut model = fixture();
     model.data["leases"][0]["expires_ms"] = json!(NOW);
     model.data["leases"][1]["expires_ms"] = json!(NOW - 1);
-    for width in [100, 160] {
+    // Below the wide class: the JSON of the detail column has its own colours.
+    for width in [100, 159] {
         let (_, buffer) = screen(&model, width, false);
         assert!(!buffer
             .content
@@ -55,12 +56,14 @@ fn a_search_text_with_a_token_is_not_saved_to_disk() {
     let token = format!("coor1.{}.{}", "0123456789abcdef", "B".repeat(43));
     let mut model = fixture();
     model.search = format!("find {token}");
+    model.fleet_filter = token.to_string();
     model.save_filters(&home).unwrap();
     let text = std::fs::read_to_string(home.join("console.toml")).unwrap();
     assert!(!text.contains(&token));
     let mut restored = fixture();
     restored.restore_filters(&home).unwrap();
     assert_eq!(restored.search, "");
+    assert_eq!(restored.fleet_filter, "");
     std::fs::remove_dir_all(home).unwrap();
 }
 
@@ -68,7 +71,7 @@ fn a_search_text_with_a_token_is_not_saved_to_disk() {
 fn role_help_uses_each_entry_from_the_shared_web_text() {
     let roles: Vec<String> =
         serde_json::from_str(include_str!("../../../worker/src/console_help.json")).unwrap();
-    let text = super::super::extras::help_text();
+    let text = super::super::help::text().join("\n");
     for role in roles {
         assert!(text.contains(&role));
     }
@@ -87,6 +90,7 @@ fn older_and_unknown_broker_versions_do_not_offer_an_update() {
 #[test]
 fn narrowing_search_keeps_a_valid_selection_for_the_agent_filter() {
     let mut model = fixture();
+    model.key(KeyCode::Tab).unwrap();
     model.key(KeyCode::Down).unwrap();
     assert_eq!(model.agent(), "two");
     model.key(KeyCode::Char('/')).unwrap();

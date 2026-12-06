@@ -97,43 +97,26 @@ pub(super) fn queue_text(queue: &Value) -> String {
         super::view::field(queue, "state")
     )
 }
-pub(super) fn help_text() -> String {
-    let roles: Vec<String> = serde_json::from_str(include_str!(
-        "../../../worker/src/console_help.json"
-    ))
-    .unwrap_or_else(|_| vec!["Role help is unavailable: invalid embedded help text.".into()]);
-    format!("Keys\nUp/Down select agent | s services | v view | R show or hide retired agents\ng show or hide gone agents (no live stream; kept 14 days)\nSpace agent filter | r role | d doing | f kind | / search | c clear\nPgUp/PgDn select older/newer message | Enter JSON | Esc close\nm send | b broadcast | To: Up/Down picker | Tab field | F2 template\nEnter send | y confirm broadcast | ? help | q quit\nAudit view (v): f operation | t since | Space agent | / search | u reload\n\n{}", roles.join("\n"))
-}
-
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Filters {
     search: String,
+    fleet: String,
     agent: String,
     role: usize,
     services: bool,
     kind: usize,
     doing: usize,
+    outdated: bool,
+    sort: usize,
+    // Issue #321: the layout and the hidden sections; the zoom is not kept.
+    layout: usize,
+    hide_fleet: bool,
+    hide_view: bool,
+    hide_detail: bool,
+    seen: super::bell::Marks,
 }
 impl Model {
-    pub fn matches(&self, value: &Value) -> bool {
-        let mut text = value.to_string();
-        for id in ["agent_id", "from", "to", "holder", "agent"] {
-            text.push_str(&self.display(value[id].as_str().unwrap_or("")));
-        }
-        if let Some(id) = value["agent_id"].as_str() {
-            for lease in self.data["leases"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|l| l["holder"] == id)
-            {
-                text.push_str(&lease.to_string());
-            }
-        }
-        self.search.is_empty() || text.to_lowercase().contains(&self.search.to_lowercase())
-    }
-
     pub fn targets(&self) -> Vec<(String, String)> {
         let mut targets = vec![("all".into(), "all".into())];
         // Issues #162 and #238: a retired or gone agent is not a target until R or g shows it.
@@ -153,18 +136,34 @@ impl Model {
         };
         let filters: Filters = toml::from_str(&text)
             .map_err(|_| CoorError::Config("invalid console filters".into()))?;
-        if filters.search.len() > 256
+        let arrange = super::arrange::Arrange {
+            layout: filters.layout,
+            hide_fleet: filters.hide_fleet,
+            hide_view: filters.hide_view,
+            hide_detail: filters.hide_detail,
+            zoom: false,
+        };
+        if filters.search.len() > super::find::MAX_BYTES
+            || filters.fleet.len() > super::find::MAX_BYTES
             || filters.role >= ROLES.len()
             || filters.kind > 3
             || filters.doing >= super::doing::FILTERS.len()
+            || filters.sort >= super::fleet_order::SORTS.len()
+            || !arrange.valid()
             || (!filters.agent.is_empty() && !crate::message::is_agent_id(&filters.agent))
         {
             return Err(CoorError::Config("invalid console filters".into()));
         }
         self.search = filters.search;
+        self.fleet_filter = filters.fleet;
         self.role = filters.role;
         self.kind = filters.kind;
         self.doing.filter = filters.doing;
+        self.outdated = filters.outdated;
+        self.sort = filters.sort;
+        self.arrange = arrange;
+        self.keep_focus_visible();
+        self.restore_marks(&filters.seen);
         self.show_services = filters.services;
         // Resolve against the unfiltered snapshot, then use an independent ID for the filter.
         self.agent_filter = filters.agent;
@@ -173,20 +172,31 @@ impl Model {
     }
     pub fn save_filters(&self, home: &Path) -> Result<(), CoorError> {
         // A search text with a token form is not kept on disk: the file is not private (#154).
-        let search = if crate::message::contains_token(&self.search) {
-            ""
-        } else {
-            self.search.as_str()
+        let safe = |text: &str| {
+            if crate::message::contains_token(text) {
+                String::new()
+            } else {
+                text.to_owned()
+            }
         };
-        let filters = serde_json::json!({"search":search,"agent":if self.filter_agent { self.agent_filter.as_str() } else { "" },"role":self.role,"services":self.show_services,"kind":self.kind,"doing":self.doing.filter});
+        let (search, fleet) = (safe(&self.search), safe(&self.fleet_filter));
+        let filters = serde_json::json!({"search":search,"fleet":fleet,"agent":if self.filter_agent { self.agent_filter.as_str() } else { "" },"role":self.role,"services":self.show_services,"kind":self.kind,"doing":self.doing.filter});
         let text = format!(
-            "search = {}\nagent = {}\nrole = {}\nservices = {}\nkind = {}\ndoing = {}\n",
+            "search = {}\nfleet = {}\nagent = {}\nrole = {}\nservices = {}\nkind = {}\ndoing = {}\noutdated = {}\nsort = {}\nlayout = {}\nhide_fleet = {}\nhide_view = {}\nhide_detail = {}\n{}",
             filters["search"],
+            filters["fleet"],
             filters["agent"],
             filters["role"],
             filters["services"],
             filters["kind"],
-            filters["doing"]
+            filters["doing"],
+            self.outdated,
+            self.sort,
+            self.arrange.layout,
+            self.arrange.hide_fleet,
+            self.arrange.hide_view,
+            self.arrange.hide_detail,
+            self.marks_toml(home)
         );
         std::fs::write(home.join("console.toml"), text)
             .map_err(|_| CoorError::Io("cannot save console filters".into()))

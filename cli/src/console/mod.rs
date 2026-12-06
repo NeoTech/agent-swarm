@@ -1,27 +1,68 @@
 //! Optional human console using the Ratatui and Crossterm public APIs; broker contract in docs/console.md.
 use crate::{credentials, error::CoorError, http, inbox, send, settings};
-use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use crossterm::event::{self, Event, KeyEventKind};
+use ratatui::backend::Backend;
 use serde_json::Value;
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
+mod actions;
+mod arrange;
 mod audit;
+mod bell;
 mod churn;
+mod colour;
+#[cfg(test)]
+mod colour_tests;
+mod cursor;
+#[cfg(test)]
+mod cursor_tests;
+mod detail;
+#[cfg(test)]
+mod detail_tests;
+mod detail_text;
 mod doing;
 mod ended;
 mod extras;
+mod feed;
+mod find;
+mod fleet;
+#[cfg(test)]
+mod fleet_filter_tests;
+mod fleet_order;
 mod github;
+mod help;
+mod input;
+#[cfg(test)]
+mod key_table_tests;
+mod keys;
+#[cfg(test)]
+mod keys_tests;
+mod layout;
+#[cfg(test)]
+mod layout_tests;
 mod live;
+#[cfg(test)]
+mod modal_tests;
 mod model;
+mod pane;
 #[cfg(test)]
 mod parity_tests;
 mod pr_lease;
 mod preflight_view;
+mod quit;
+mod recipient;
+mod send_modal;
 mod status;
+mod status_line;
+mod term;
+mod threads;
 mod traffic;
 mod version_view;
 mod view;
-use model::{Mode, Model};
+#[cfg(test)]
+mod web_parity_tests;
+use model::Model;
 
 /// The snapshot poll; the web console polls at the same rate.
 const POLL: Duration = Duration::from_secs(5);
@@ -146,6 +187,36 @@ fn github_reader(repo: String, requests: Receiver<Vec<u64>>, updates: Sender<Upd
     }
 }
 
+/// The sequences that Ratatui does not draw: a copy (OSC 52) and the links (OSC 8).
+fn after_draw(
+    terminal: &mut ratatui::DefaultTerminal,
+    model: &mut Model,
+    linked: &mut (ratatui::layout::Size, Vec<term::Spot>),
+    stale: &[term::Stale],
+) -> std::io::Result<()> {
+    if let Some(sequence) = model.clipboard.take() {
+        let mut out = std::io::stdout();
+        out.write_all(sequence.as_bytes())?;
+        out.flush()?;
+    }
+    if !model.terminal_copies {
+        return Ok(());
+    }
+    if !stale.is_empty() {
+        // Ratatui writes only the cells that changed, so the others keep their old link.
+        let cells = stale.iter().map(|(x, y, cell)| (*x, *y, cell));
+        terminal.backend_mut().draw(cells)?;
+        Backend::flush(terminal.backend_mut())?;
+    }
+    // A write at each draw would clear a mouse selection of the link.
+    let now = (terminal.size()?, model.links.borrow().clone());
+    if *linked != now {
+        term::link(&mut std::io::stdout(), &now.1)?;
+        *linked = now;
+    }
+    Ok(())
+}
+
 struct Restore;
 impl Drop for Restore {
     fn drop(&mut self) {
@@ -180,11 +251,17 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), 
     let mut model = Model::new(settings.channel.as_str());
     model.health = http::health(&settings.endpoint)?;
     model.snapshot(first)?;
+    model.colour = colour::enabled(env);
+    model.terminal_copies = term::capable(env);
+    // Issue #299: the feed marks the messages of this agent id as sent.
+    model.identify(
+        http::Client::new(&settings.endpoint, &settings.channel, &token).get_json("identity"),
+    );
     model.restore_filters(&settings.home)?;
     let filter_home = settings.home.clone();
     let (end_settings, end_token) = (settings.clone(), token.clone());
     let mut terminal = ratatui::try_init().map_err(io_error)?;
-    let _restore = Restore;
+    let restore = Restore;
     let (requests, receive) = mpsc::channel();
     let (updates, incoming) = mpsc::channel();
     let (github_requests, github_receive) = mpsc::channel();
@@ -198,18 +275,19 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), 
         &requests,
         &github_requests,
         &incoming,
+        &|draft| ended::keep_note(&end_settings, &end_token, draft),
     );
     let _ = requests.send(Request::Stop);
+    // The note of a kept draft must be on the normal screen.
+    drop(restore);
+    if let Ok(Some(note)) = &result {
+        eprintln!("coor: {note}");
+    }
     model.save_filters(&filter_home)?;
     // A session that the broker ended says why and keeps the unsent draft (#154).
-    result.map_err(|err| {
-        let draft = ended::Draft {
-            target: model.target.clone(),
-            body: model.body.clone(),
-            nonce: model.nonce.clone(),
-        };
-        ended::session_ended(err, &end_settings, &end_token, &draft)
-    })
+    result
+        .map(drop)
+        .map_err(|err| ended::session_ended(err, &end_settings, &end_token, &model.draft()))
 }
 
 fn event_loop(
@@ -218,48 +296,47 @@ fn event_loop(
     requests: &Sender<Request>,
     github: &Sender<Vec<u64>>,
     updates: &Receiver<Update>,
-) -> Result<(), CoorError> {
+    keep: quit::Keep,
+) -> Result<Option<String>, CoorError> {
+    // The links on the screen now; they are written again only when they change.
+    let mut linked: (ratatui::layout::Size, Vec<term::Spot>) = Default::default();
     loop {
         for update in updates.try_iter() {
             match update {
                 Update::Snapshot(snapshot) => model.snapshot(snapshot)?,
-                Update::Health(health) => model.health = health,
-                Update::HealthFailed(err) => {
-                    model.status = format!(
-                        "{} Health unavailable: {err}. Broker build may be stale.",
-                        model.status
-                    )
-                }
+                Update::Health(health) => model.health_read(Ok(health)),
+                Update::HealthFailed(err) => model.health_read(Err(err)),
                 Update::Sent(Err(err)) if ended::ends_session(&err) => return Err(err),
                 Update::Sent(result) => model.sent(result),
                 Update::Audit(result) => model.audit.loaded(result),
-                Update::Github(number, fetch) => {
-                    model.doing.github.loaded(number, fetch, Instant::now())
-                }
+                Update::Github(number, fetch) => model.github_loaded(number, fetch, Instant::now()),
                 Update::Failed(err) => {
                     if ended::ends_session(&err) {
                         return Err(err);
                     }
-                    model.status = match ended::suspended(&err) {
-                        Some(text) => ended::suspended_status(text),
-                        None => format!("Feed unavailable: {err}. The view is stale."),
-                    };
+                    model.feed_failed(&err);
                 }
             }
         }
         let wanted = model.github_wanted(Instant::now());
         // The Doing line is optional: a stopped reader leaves `issue?` and keeps the console.
         if !wanted.is_empty() && github.send(wanted).is_err() {
-            model.status = "GitHub reader stopped; Doing shows issue?.".into();
+            model.warn("GitHub reader stopped; Doing shows issue?.".into());
         }
         if let Some(route) = model.audit_due(Instant::now()) {
             requests
                 .send(Request::Audit(route))
                 .map_err(|_| CoorError::Transport("console session ended; sign in again".into()))?;
         }
+        model.expire(Instant::now());
+        let mut stale = Vec::new();
         terminal
-            .draw(|frame| view::draw(frame, model))
+            .draw(|frame| {
+                view::draw(frame, model);
+                stale = term::stale(&linked.1, &model.links.borrow(), frame.buffer_mut());
+            })
             .map_err(io_error)?;
+        after_draw(terminal, model, &mut linked, &stale).map_err(io_error)?;
         if !event::poll(Duration::from_millis(100)).map_err(io_error)? {
             continue;
         }
@@ -269,16 +346,12 @@ fn event_loop(
         if key.kind != KeyEventKind::Press {
             continue;
         }
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            return Ok(());
-        }
-        if model.mode == Mode::Browse && key.code == KeyCode::Char('q') {
-            return Ok(());
-        }
-        if let Some(options) = model.key(key.code)? {
-            requests
+        match quit::on_key(model, key, keep)? {
+            quit::Flow::Quit(note) => return Ok(note),
+            quit::Flow::Continue(Some(options)) => requests
                 .send(Request::Send(options))
-                .map_err(|_| CoorError::Transport("console session ended; sign in again".into()))?;
+                .map_err(|_| CoorError::Transport("console session ended; sign in again".into()))?,
+            quit::Flow::Continue(None) => {}
         }
     }
 }

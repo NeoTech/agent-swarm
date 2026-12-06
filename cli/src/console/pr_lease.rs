@@ -119,12 +119,19 @@ impl Model {
     /// The GitHub link of a PR lease: `https://github.com/<channel>/pull/<N>`.
     pub(super) fn pr_url(&self, lease: &Value) -> Option<String> {
         let number = self.pr_number(lease["key"].as_str().unwrap_or(""))?;
+        self.github_url("pull", number)
+    }
+    /// `https://github.com/<channel>/<kind>/<number>`, when the channel is a repository.
+    pub(super) fn github_url(&self, kind: &str, number: u64) -> Option<String> {
         if !repo_path(&self.channel) {
             return None;
         }
         // Display text only; the checked builder still refuses a token in it.
-        crate::url_check::checked_url(format!("https://github.com/{}/pull/{number}", self.channel))
-            .ok()
+        crate::url_check::checked_url(format!(
+            "https://github.com/{}/{kind}/{number}",
+            self.channel
+        ))
+        .ok()
     }
     /// One line of the Leases view: `[↳ ]<lease text> | <holder>[ | <PR link>]`.
     pub(super) fn lease_panel_line(&self, lease: &Value, grouped: bool, now: i64) -> Line<'static> {

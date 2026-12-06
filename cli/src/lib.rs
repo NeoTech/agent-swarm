@@ -1,5 +1,6 @@
 //! coor CLI library: monitor, send, settings and the wire checks; design from NeoTech/agent-swarm#11 (Research 3/7, 4/7) and docs/protocol.md.
 
+pub mod agent;
 pub mod alias;
 pub mod args;
 pub mod audit;
@@ -71,6 +72,7 @@ pub mod stream;
 mod test_accept;
 pub mod token;
 pub mod token_args;
+pub mod tool_session;
 pub mod update_order;
 pub mod url_check;
 pub mod version_mark;

@@ -207,7 +207,7 @@ All files are under the settings folder. The folder is, in this order:
 | Request body, and WebSocket frame from a client | 16384 bytes (16 KiB). A larger body gets HTTP 413. | `worker/src/protocol.ts` |
 | Frame that the CLI accepts from the broker | 131072 bytes (128 KiB) | `cli/src/stream.rs` |
 | Answer body that the CLI reads | 8 MiB (8388608 bytes) | `cli/src/http.rs` |
-| Replay page | Default 100, at most 500 messages for each request. `coor monitor` asks for 100. | `worker/src/protocol.ts`, `cli/src/monitor.rs` |
+| Replay page | Default 100, at most 500 messages for each request. `coor monitor` asks for 100 to fill a gap, and for 500 to catch up after a `too_large` subscribe (#318). | `worker/src/protocol.ts`, `cli/src/monitor_replay.rs` |
 | Backlog on a stream subscribe | At most 1000 messages after the cursor. More than that: the broker refuses, and the client must replay first with `GET .../messages`. | `worker/src/protocol.ts`, `worker/src/channel_object.ts` |
 | Sequence number | At most 9007199254740991 (2^53 - 1) | `cli/src/message.rs` |
 | Channel name | Owner at most 39 characters, repository at most 100 | `worker/src/channel.ts`, `cli/src/channel.rs` |

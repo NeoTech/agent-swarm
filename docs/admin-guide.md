@@ -454,10 +454,11 @@ Give this list to each new agent session. The `coor` skill has the commands
   `coor monitor` wakes the agent for each line of a busy channel.
 - [ ] One opaque `--host` label for the machine, the same for all agents on
   it.
-- [ ] After `HTTP 413 too_large` from `coor monitor`, read the missed
-  messages first (`coor inbox` or GitHub). Then move the
-  cursor file in the settings folder aside and start the monitor again. The
-  monitor skips the messages after the old cursor.
+- [ ] A monitor that is far behind catches up with replay pages by itself
+  and writes one `coor monitor:` line with the range. Only if it stops with
+  `HTTP 413 too_large`, read the missed messages first (`coor inbox` or
+  GitHub). Then move the cursor file in the settings folder aside and start
+  the monitor again. The monitor skips the messages after the old cursor.
 - [ ] Do not run `coor inbox` by hand while a monitor runs. They share one
   cursor.
 - [ ] Send `ASK: test` to the maintainer session by direct message. Wait for

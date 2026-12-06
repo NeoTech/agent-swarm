@@ -369,6 +369,13 @@ write after an install is logged, and the exit code stays 0.
     moved the cursor.
   - A `gap` in a replay answer gives one diagnostic line on stderr. The
     monitor does not stop.
+  - If the broker refuses the subscribe with `too_large` (the cursor is
+    more than 1000 kept messages behind), the monitor writes one diagnostic
+    line with the range, reads the messages up to `last_seq` with replay
+    pages (`limit=500`), and subscribes again from its new cursor. It
+    processes each message once and in `seq` order, as on the stream. Only
+    if the replay does not move the cursor does the monitor stop with exit
+    code 1 and the recovery hint.
   - A message with a different `v`, or with a `kind` that the monitor does
     not know, stops the monitor (exit code 1). The cursor does not pass it:
     a newer `coor` reads it after the update. A message that breaks a rule

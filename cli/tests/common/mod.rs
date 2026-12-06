@@ -1,6 +1,10 @@
 //! A local mock broker for the CLI tests: the routes of docs/protocol.md (sections 1, 5 to 8, 11 and 13) on 127.0.0.1, with no network and no real account.
 #![allow(dead_code)]
 
+#[cfg(unix)]
+pub mod agent;
+#[cfg(unix)]
+pub mod agent_run;
 pub mod cloudflare;
 pub mod cloudflare_wire;
 pub mod install;
@@ -73,6 +77,8 @@ pub struct State {
     pub inbox_after: Mutex<Option<u64>>,
     /// Text frames that the next stream sends as they are.
     pub raw_frames: Mutex<Vec<String>>,
+    /// The stream refuses a subscribe with more kept messages after it (0: no limit).
+    pub max_backlog: AtomicU64,
     /// The lease table of the lease routes.
     pub leases: leases::Leases,
     /// More tokens, each with its agent id (see `Broker::agent_home`).

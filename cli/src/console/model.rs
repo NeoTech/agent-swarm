@@ -1,6 +1,5 @@
-//! Console state and input rules using Crossterm key events; docs/console.md and Ratatui documentation.
-use crate::{error::CoorError, message, send::SendOptions};
-use crossterm::event::KeyCode;
+//! Console state, snapshot and filter rules; docs/console.md. Input rules are in input.rs.
+use crate::{error::CoorError, message};
 use serde_json::Value;
 use std::collections::VecDeque;
 
@@ -19,10 +18,16 @@ pub(super) const ROLES: [&str; 8] = [
 pub(super) enum Mode {
     Browse,
     Search,
+    /// The text of the fleet filter takes the keys.
+    Filter,
     Target,
     Compose,
     Confirm,
     Sending,
+    /// `q` with an unsent draft waits for a second `q` or Esc.
+    Quit,
+    /// The send modal shows that the message is stored, until this time or a key.
+    Sent(std::time::Instant),
 }
 pub(super) struct Model {
     pub channel: String,
@@ -36,22 +41,60 @@ pub(super) struct Model {
     pub show_gone: bool,
     pub kind: usize,
     pub panel: usize,
+    /// `o`: the fleet shows only agents with an old client (#314).
+    pub outdated: bool,
+    /// The fleet order of `S`, an index of fleet_order::SORTS.
+    pub sort: usize,
+    /// `t`: the first message of the only thread that the list shows.
+    pub thread: Option<u64>,
+    pub bell: super::bell::Bell,
+    /// The search of the view pane.
     pub search: String,
+    /// The filter of the fleet list; the view search does not change the fleet.
+    pub fleet_filter: String,
     pub target: String,
     pub body: String,
-    pub status: String,
+    pub status: super::status_line::Status,
     pub mode: Mode,
-    pub scroll: u16,
+    pub cursor: super::cursor::Cursor,
     pub role: usize,
     pub help: bool,
+    pub help_scroll: super::help::Scroll,
     pub expanded: bool,
+    /// The detail of the selected agent is open (#310).
+    pub profile: bool,
+    /// `x`: the message detail shows the raw JSON (#312).
+    pub raw: bool,
+    pub detail_scroll: super::help::Scroll,
+    /// The text that the screen shows for a copy by hand.
+    pub copy_text: Option<String>,
+    /// The last text that went to the clipboard: a second `y` shows it.
+    pub copied: Option<String>,
+    /// The OSC 52 sequence that the event loop writes after the draw.
+    pub clipboard: Option<String>,
+    /// True when the terminal can take OSC 52 and OSC 8.
+    pub terminal_copies: bool,
+    /// The URL parts of the last draw.
+    pub links: std::cell::RefCell<Vec<super::term::Spot>>,
+    /// The layout, the hidden sections and the zoom that the user chose (#321).
+    pub arrange: super::arrange::Arrange,
+    /// The layout of the last draw (#310).
+    pub size: std::cell::Cell<super::layout::Class>,
     pub health: Value,
     pub can_send: bool,
-    pub target_index: usize,
+    /// The search text of the To field.
+    pub query: String,
+    /// Why the send modal did not send.
+    pub refusal: Option<String>,
     pub template: usize,
     pub nonce: Option<String>,
     pub audit: super::audit::Audit,
     pub doing: super::doing::Doing,
+    /// The agent id of this console session; empty when the broker did not say.
+    pub me: String,
+    pub me_unknown: bool,
+    /// False when NO_COLOR or a terminal without colour asks for plain text.
+    pub colour: bool,
 }
 impl Model {
     pub fn new(channel: &str) -> Self {
@@ -67,25 +110,52 @@ impl Model {
             show_gone: false,
             kind: 0,
             panel: 0,
+            outdated: false,
+            sort: 0,
+            thread: None,
+            bell: Default::default(),
             search: String::new(),
+            fleet_filter: String::new(),
             target: String::new(),
             body: String::new(),
-            status: "Connecting".into(),
+            status: super::status_line::Status::connecting(),
             mode: Mode::Browse,
-            scroll: 0,
+            cursor: Default::default(),
             role: 0,
             help: false,
+            help_scroll: super::help::Scroll::default(),
             expanded: false,
+            profile: false,
+            raw: false,
+            detail_scroll: super::help::Scroll::default(),
+            copy_text: None,
+            copied: None,
+            clipboard: None,
+            terminal_copies: false,
+            links: Default::default(),
+            arrange: Default::default(),
+            size: Default::default(),
             health: Value::Null,
             can_send: true,
-            target_index: 0,
+            query: String::new(),
+            refusal: None,
             template: 0,
             nonce: None,
             audit: super::audit::Audit::default(),
             doing: super::doing::Doing::default(),
+            me: String::new(),
+            me_unknown: false,
+            colour: true,
         }
     }
     pub fn agents(&self) -> Vec<&Value> {
+        let mut agents = self.unfiltered_agents();
+        agents.retain(|agent| self.fleet_matches(agent));
+        self.sort_agents(&mut agents);
+        agents
+    }
+    /// The fleet before the text filter; the fleet title counts it.
+    pub fn unfiltered_agents(&self) -> Vec<&Value> {
         self.data["agents"]
             .as_array()
             .into_iter()
@@ -98,8 +168,8 @@ impl Model {
                         || !matches!(agent["role"].as_str(), Some("reader" | "admin"))
                 } else {
                     agent["role"] == ROLES[self.role]
-                }) && self.matches(agent)
-                    && self.doing_shown(agent)
+                }) && self.doing_shown(agent)
+                    && self.version_shown(agent)
             })
             .collect()
     }
@@ -131,18 +201,18 @@ impl Model {
         while self.messages.len() > 1000 {
             self.messages.pop_front();
         }
-        self.status = if data["gap"].is_null() {
-            "Feed current. Lost permission suspends the session; revoke or 30 idle days end it."
-                .into()
+        if data["gap"].is_null() {
+            self.feed_current();
         } else {
-            format!(
+            self.feed_warn(format!(
                 "Retention gap: {}. Older messages have expired.",
                 data["gap"]
-            )
-        };
+            ));
+        }
         self.can_send = data["can_send"].as_bool().unwrap_or(true)
             && !matches!(data["role"].as_str(), Some("viewer" | "reader"));
         self.data = data;
+        self.drop_old_thread();
         self.selected = self
             .agents()
             .iter()
@@ -158,8 +228,9 @@ impl Model {
         } else {
             &self.agent_filter
         };
-        self.messages
-            .iter()
+        let shown = self
+            .in_threads()
+            .into_iter()
             .filter(|m| {
                 (!self.filter_agent
                     || m["from"] == agent
@@ -167,7 +238,6 @@ impl Model {
                     || m["lease"]["holder"] == agent
                     || m["body"].as_str().is_some_and(|body| body.contains(agent)))
                     && (self.kind == 0 || m["kind"] == kinds[self.kind])
-                    && self.matches(m)
                     && (self.role == 0
                         || self.data["agents"]
                             .as_array()
@@ -175,211 +245,8 @@ impl Model {
                             .flatten()
                             .any(|a| a["agent_id"] == m["from"] && a["role"] == ROLES[self.role]))
             })
-            .collect()
-    }
-    fn send(&mut self) -> Result<Option<SendOptions>, CoorError> {
-        if !self.can_send {
-            self.status = "Viewer access: sending is disabled.".into();
-            return Ok(None);
-        }
-        if super::extras::has_placeholders(&self.body) {
-            self.status = "Fill each <placeholder> before sending.".into();
-            return Ok(None);
-        }
-        let mut options = SendOptions::new(&self.target, &self.body);
-        if let Err(err) = crate::send::check(&options) {
-            self.status = err.to_string();
-            return Ok(None);
-        }
-        if self.nonce.is_none() {
-            self.nonce = Some(message::new_nonce().map_err(CoorError::Io)?);
-        }
-        options.nonce = self.nonce.clone();
-        self.mode = Mode::Sending;
-        self.status = "Sending; the broker must confirm storage.".into();
-        Ok(Some(options))
-    }
-    pub fn sent(&mut self, result: Result<(), CoorError>) {
-        match result {
-            Ok(()) => {
-                self.body.clear();
-                self.nonce = None;
-                self.mode = Mode::Browse;
-                self.status = format!("Sent to {}. Message stored.", self.target);
-            }
-            Err(err) => {
-                self.mode = Mode::Compose;
-                self.status = format!("{err}. Enter retries the same message and key.");
-            }
-        }
-    }
-    pub fn key(&mut self, key: KeyCode) -> Result<Option<SendOptions>, CoorError> {
-        if self.mode == Mode::Browse && (self.audit_key(key) || self.doing_key(key)) {
-            return Ok(None);
-        }
-        match self.mode {
-            Mode::Confirm => {
-                if key == KeyCode::Char('y') {
-                    return self.send();
-                }
-                self.mode = Mode::Compose;
-                self.status = "Broadcast canceled.".into();
-            }
-            Mode::Sending => {}
-            Mode::Search => match key {
-                KeyCode::Esc | KeyCode::Enter => self.mode = Mode::Browse,
-                KeyCode::Backspace => {
-                    self.search.pop();
-                }
-                KeyCode::Char(ch)
-                    if !ch.is_control() && self.search.len() + ch.len_utf8() <= 256 =>
-                {
-                    self.search.push(ch)
-                }
-                _ => {}
-            },
-            Mode::Target | Mode::Compose => {
-                match key {
-                    KeyCode::Esc => {
-                        self.mode = Mode::Browse;
-                        self.status = "Draft kept. Press m to edit.".into();
-                    }
-                    KeyCode::Tab => {
-                        self.mode = if self.mode == Mode::Target {
-                            Mode::Compose
-                        } else {
-                            Mode::Target
-                        }
-                    }
-                    KeyCode::Up | KeyCode::Down
-                        if self.mode == Mode::Target && self.nonce.is_none() =>
-                    {
-                        let targets = self.targets();
-                        self.target_index = if key == KeyCode::Down {
-                            (self.target_index + 1) % targets.len()
-                        } else {
-                            (self.target_index + targets.len() - 1) % targets.len()
-                        };
-                        self.target = targets[self.target_index].0.clone();
-                    }
-                    KeyCode::F(2) if self.nonce.is_none() => {
-                        self.body = super::extras::TEMPLATES[self.template].into();
-                        self.template = (self.template + 1) % super::extras::TEMPLATES.len();
-                        self.mode = Mode::Compose;
-                    }
-                    KeyCode::Enter => {
-                        if self.mode == Mode::Target {
-                            self.mode = Mode::Compose;
-                        } else if self.target == "all" {
-                            self.mode = Mode::Confirm;
-                            self.status = "Send to the whole fleet? Press y to confirm; any other key cancels.".into();
-                        } else {
-                            return self.send();
-                        }
-                    }
-                    KeyCode::Backspace if self.nonce.is_none() => {
-                        if self.mode == Mode::Target {
-                            self.target.pop();
-                        } else {
-                            self.body.pop();
-                        }
-                    }
-                    KeyCode::Char(ch) if !ch.is_control() && self.nonce.is_none() => {
-                        let text = if self.mode == Mode::Target {
-                            &mut self.target
-                        } else {
-                            &mut self.body
-                        };
-                        if text.len() + ch.len_utf8() <= message::MAX_BODY_BYTES {
-                            text.push(ch);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            Mode::Browse => match key {
-                KeyCode::Char('?') => self.help = !self.help,
-                KeyCode::Esc => {
-                    self.help = false;
-                    self.expanded = false;
-                }
-                KeyCode::Enter => self.expanded = !self.expanded,
-                KeyCode::F(2) if self.can_send && self.nonce.is_none() => {
-                    self.body = super::extras::TEMPLATES[self.template].into();
-                    self.template = (self.template + 1) % super::extras::TEMPLATES.len();
-                    self.mode = Mode::Compose;
-                }
-                KeyCode::Char('r') => {
-                    self.role = (self.role + 1) % ROLES.len();
-                    self.selected = 0;
-                }
-                KeyCode::Char('c') => {
-                    self.search.clear();
-                    self.filter_agent = false;
-                    self.role = 0;
-                    self.kind = 0;
-                    self.doing.filter = 0;
-                    self.scroll = 0;
-                }
-                KeyCode::Char('s') => {
-                    self.show_services = !self.show_services;
-                    self.selected = 0;
-                }
-                KeyCode::Char('R') => {
-                    self.show_retired = !self.show_retired;
-                    self.selected = 0;
-                }
-                KeyCode::Char('g') => {
-                    self.show_gone = !self.show_gone;
-                    self.selected = 0;
-                }
-                KeyCode::Char('v') => {
-                    self.panel = (self.panel + 1) % (super::audit::PANEL + 1);
-                    self.scroll = 0;
-                }
-                KeyCode::Up => self.selected = self.selected.saturating_sub(1),
-                KeyCode::Down => {
-                    self.selected = (self.selected + 1).min(self.agents().len().saturating_sub(1))
-                }
-                KeyCode::Char(' ') if !self.agent().is_empty() => {
-                    self.filter_agent = !self.filter_agent;
-                    self.agent_filter = self.agent().to_owned();
-                    self.scroll = 0;
-                }
-                KeyCode::Char('f') => {
-                    self.kind = (self.kind + 1) % 4;
-                    self.scroll = 0;
-                }
-                KeyCode::Char('/') => {
-                    self.mode = Mode::Search;
-                    self.search.clear();
-                }
-                KeyCode::PageUp => self.scroll = self.scroll.saturating_add(1),
-                KeyCode::PageDown => self.scroll = self.scroll.saturating_sub(1),
-                KeyCode::Char('m') | KeyCode::Char('b') if !self.can_send => {
-                    self.status = "Viewer access: sending is disabled.".into();
-                }
-                KeyCode::Char('m') | KeyCode::Char('b') if self.nonce.is_none() => {
-                    if self.body.is_empty() {
-                        self.target = if key == KeyCode::Char('b') {
-                            "all".into()
-                        } else {
-                            self.agent().into()
-                        };
-                    }
-                    self.target_index = self
-                        .targets()
-                        .iter()
-                        .position(|(id, _)| id == &self.target)
-                        .unwrap_or(0);
-                    self.mode = Mode::Target;
-                }
-                KeyCode::Char('m') => self.mode = Mode::Compose,
-                _ => {}
-            },
-        }
-        self.selected = self.selected.min(self.agents().len().saturating_sub(1));
-        Ok(None)
+            .collect();
+        self.thread_order(shown)
     }
 }
 

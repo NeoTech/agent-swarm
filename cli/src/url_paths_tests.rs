@@ -141,6 +141,29 @@ const ALLOWED: &[(&str, &str)] = &[
     ),
     ("install/cf_api.rs", "url.strip_prefix(\"http://\")"),
     ("install/cf_api.rs", "is refused: it is for tests"),
+    // The clone base of `coor agent init` (#329): git makes the request, not
+    // coor; init_args.rs refuses a token or a password in the base.
+    (
+        "agent/init.rs",
+        "pub const GITHUB: &str = \"https://github.com\";",
+    ),
+    (
+        "agent/init_args.rs",
+        "let scheme = [\"https://\", \"ssh://\", \"file://\"]",
+    ),
+    (
+        "agent/init_args.rs",
+        "must be an https://, ssh:// or file:// address",
+    ),
+    // The redaction of the user and password in the stderr of git (a text
+    // search, not a request).
+    ("agent/git.rs", "while let Some(at) = rest.find(\"://\") {"),
+    // The DOCTYPE of the launchd plist of `coor agent service` (#331): a
+    // name in a file, never fetched.
+    (
+        "agent/service_unit.rs",
+        "<!DOCTYPE plist PUBLIC \\\"-//Apple//DTD PLIST 1.0//EN\\\"",
+    ),
 ];
 
 const BUILDERS: &[&str] = &[

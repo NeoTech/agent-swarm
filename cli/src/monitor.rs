@@ -14,8 +14,10 @@ use crate::settings::Settings;
 use crate::status;
 use crate::stream::{Incoming, Stream};
 
-/// The number of messages in one replay request.
-const REPLAY_PAGE: u32 = 100;
+#[path = "monitor_replay.rs"]
+mod replay;
+use replay::CatchUp;
+
 /// The longest wait of one read. It bounds the time to see a dead stream.
 const MAX_READ_WAIT: Duration = Duration::from_secs(30);
 
@@ -53,6 +55,12 @@ pub struct MonitorOptions {
     /// Set the cursor to this sequence number before the start.
     pub from: Option<u64>,
     pub timings: Timings,
+    /// `coor agent run` (#330): a cursor that the stream refuses as too far
+    /// behind jumps forward to the last page and names the skipped range.
+    pub skip_backlog: bool,
+    /// `coor agent run` (#330): send no status change on HOLD or GO; the
+    /// loop sets the status by its own scope rules.
+    pub no_status: bool,
 }
 
 struct Session<'a> {
@@ -62,6 +70,8 @@ struct Session<'a> {
     cursor: Cursor,
     reader: Reader,
     timings: &'a Timings,
+    skip_backlog: bool,
+    no_status: bool,
     remaining: Option<u64>,
     /// True when the last connection gave one frame or more. Only then the
     /// reconnect wait starts again at its smallest value, so a broker that
@@ -98,6 +108,8 @@ pub fn run(
             all: options.all,
         },
         timings: &options.timings,
+        skip_backlog: options.skip_backlog,
+        no_status: options.no_status,
         remaining: options.limit,
         healthy: false,
         out,
@@ -115,6 +127,20 @@ pub fn run(
         let err = match session.connect_and_read() {
             Ok(()) => return Ok(()),
             Err(err) => err,
+        };
+        // A cursor far behind: page the backlog, then subscribe again (#318).
+        let err = if replay::is_backlog_refusal(&err) {
+            match session.catch_up() {
+                Ok(CatchUp::Done) => return Ok(()),
+                Ok(CatchUp::Moved) => continue,
+                Ok(CatchUp::Stuck) => {
+                    session.note("the catch-up with replay pages did not move the cursor");
+                    err
+                }
+                Err(catch_up_err) => catch_up_err,
+            }
+        } else {
+            err
         };
         if !err.is_transient() {
             if let Some(hint) = cursor::too_large_hint(&err, session.cursor.path()) {
@@ -267,40 +293,6 @@ impl Session<'_> {
         self.deliver(seq, &value)
     }
 
-    /// Get the messages between the cursor and `target` with replay calls.
-    /// `Ok(true)` means: the message limit is reached.
-    fn fill_gap(&mut self, target: u64) -> Result<bool, CoorError> {
-        while self.position() + 1 < target {
-            let before = self.position();
-            let page = self.client.replay(before, REPLAY_PAGE)?;
-            if let Some((from, to)) = page.gap {
-                self.note(&format!(
-                    "the broker deleted the messages {from} to {to} before this monitor read them"
-                ));
-            }
-            for value in &page.messages {
-                match message::seq_of(value) {
-                    Some(seq) if seq > self.position() => {
-                        if self.deliver(seq, value)? {
-                            return Ok(true);
-                        }
-                    }
-                    Some(_) => {}
-                    None => self.note("dropped a replay message with a bad 'seq'"),
-                }
-            }
-            if self.position() == before {
-                self.note(&format!(
-                    "the messages {} to {} are not in the broker log",
-                    before + 1,
-                    target - 1
-                ));
-                break;
-            }
-        }
-        Ok(false)
-    }
-
     /// Print one message if it is for this reader, then move the cursor.
     /// The cursor is written after the print: a crash between the two can
     /// repeat a line, but cannot lose one. A message that only a newer coor
@@ -310,7 +302,9 @@ impl Session<'_> {
         let (mut printed, mut signal) = (false, None);
         match message::parse_envelope(value, &self.settings.channel) {
             Ok(envelope) => {
-                signal = status::signal(value, &envelope, &self.reader);
+                if !self.no_status {
+                    signal = status::signal(value, &envelope, &self.reader);
+                }
                 if self.reader.wants(&envelope) {
                     writeln!(self.out, "{}", if value["kind"] == "ack" {
                         format!("ack {} by {}", value["reply_to"], envelope.from)

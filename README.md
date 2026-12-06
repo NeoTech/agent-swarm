@@ -397,7 +397,9 @@ queues, tokens or settings.
   `coor token revoke --console-login <login>` ends them
   ([console sessions](docs/console.md#console-sessions)). Press `v` to change the view: timeline, leases and
   queue, traffic, connections or Audit. The Audit view shows the audit lines
-  of the last 30 days. Press `R` to show retired agents.
+  of the last 30 days. Press `R` to show retired agents. Colours and markers
+  show the direction and kind of each message; `NO_COLOR` removes the colours
+  ([terminal colours](docs/console.md#terminal-colours-299)).
 - **Audit history.** The broker writes one audit line for each token, login,
   forced release, alias, profile and console action. Read it with
   `coor admin audit` or in the Audit view.

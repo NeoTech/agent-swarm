@@ -1,0 +1,50 @@
+example/repo | broker 0.0.0 abcdef0
+┌Fleet (2) | s services | R retired──────────┌Help | Up/Down PgUp/PgDn scroll | ? or Esc closes───────────────────────────────────────┐il: message─────────────────────────────────┐
+│> Pilot [one] (worker)                      │Global                                                                                  │ 2                                          │
+│    2 unread | Doing: issue? #5075, issue? #│  ?          open or close this help                                                    │: <local time>                │
+│  two (coordinator)                         │  q          quit; with a draft, q asks first                                           │: Pilot [one]                               │
+│    Doing: idle                             │  Ctrl-C     quit at once and keep the draft                                            │all                                         │
+│                                            │  Esc        close the help or the detail                                               │: lease                                     │
+│                                            │  Tab        focus Fleet or the view; Shift-Tab too                                     │                                            │
+│                                            │  Up/Down    move in the focused pane; k and j too                                      │e change                                    │
+│                                            │  PgUp/PgDn  move by one page; scroll a long open detail                                │                                            │
+│                                            │  Home/End   oldest or newest line; End follows new ones                                │e:                                          │
+│                                            │  1-5        Messages, Leases and queue, Traffic, Connections, Audit                    │lder: one                                   │
+│                                            │  v          next view, in the order of 1 to 5                                          │y: issue:5075                               │
+│                                            │  L          next layout: auto, horizontal, vertical, columns                           │: take                                      │
+│                                            │  F/V/D      hide or open Fleet, the view pane or the detail                            │                                            │
+│                                            │  z          zoom the focused pane to the full window; z again ends the zoom            │tps://github.com/example/repo/issues/5075   │
+│                                            │  /          with the view focus: search the view; the old text stays                   │                                            │
+│                                            │  c          clear the search and all filters                                           │                                            │
+│                                            │  n          go to the oldest unread person message (bell)                              │                                            │
+│                                            │  Enter      in the search: keep the text and close                                     │                                            │
+│                                            │  Esc        in the search: clear the text and close                                    │                                            │
+│                                            │  The session ends on revoke, lost permission or 30 idle days.                          │                                            │
+│                                            │Fleet                                                                                   │                                            │
+│                                            │  /          with the Fleet focus: filter the fleet as you type                         │                                            │
+│                                            │  Enter      with the Fleet focus: show the selected agent                              │                                            │
+│                                            │  Space      show only the selected agent                                               │                                            │
+│                                            │  r          next role filter                                                           │                                            │
+│                                            │  d          next Doing filter                                                          │                                            │
+│                                            │  s          show or hide reader and admin services                                     │                                            │
+│                                            │  g          show or hide gone agents (no live stream; kept 14 days)                    │                                            │
+│                                            │  R          show or hide retired agents                                                │                                            │
+│                                            │  o          show only agents with an old client                                        │                                            │
+│                                            │  S          next fleet order: broker, name, last seen, Doing                           │                                            │
+│                                            │  Enter      in the filter: keep it and close                                           │                                            │
+│                                            │  Esc        in the filter: clear it and close                                          │                                            │
+│                                            │Messages                                                                                │                                            │
+│                                            │  t          show only the thread of the message; again all                             │                                            │
+│                                            │  Enter      open the detail of the message                                             │                                            │
+│                                            │  a          write to the sender of the message                                         │                                            │
+│                                            │  y          copy the URL, or the body; again shows the text                            │                                            │
+│                                            │  x          change the detail between text and raw JSON                                │                                            │
+│                                            │  f          next message kind filter                                                   │                                            │
+│                                            │  Marks: → sent by you | < received | * to all | - lease or event | ↳ answer            │                                            │
+│                                            │Audit                                                                                   │                                            │
+│                                            │  f          next operation filter                                                      │                                            │
+│                                            │  t          next time window                                                           │                                            │
+│                                            │  u          read the audit lines again                                                 │                                            │
+│                                            │  Space, and / with the view focus, also filter the audit lines.                        │                                            │
+└────────────────────────────────────────────└────────────────────────────────────────────────────────────────────────────────────────┘────────────────────────────────────────────┘
+Feed current. | Up/Down scroll | PgUp/PgDn page | Esc close | q quit | ? close help

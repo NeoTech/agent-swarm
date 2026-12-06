@@ -1,0 +1,50 @@
+example/repo | broker 0.0.0 abcdef0
+┌Fleet (2) | s services | R retired──────────────┐┏Messages (2) | Enter detail━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌Detail: message─────────────────────────────────┐
+│> Pilot [one] (worker)                          │┃  < 1 · <local> · Pilot → two · hello fleet                                  ┃│seq: 2                                          │
+│    2 unread | Doing: issue? #5075, issue? #5076│┃> - 2 · <local> · Pilot → all · took issue:5075                              ┃│time: <local time>                │
+│  two (coordinator)                             │┃                                                                              ┃│from: Pilot [one]                               │
+│    Doing: idle                                 │┃                                                                              ┃│to: all                                         │
+│                                                │┃                                                                              ┃│kind: lease                                     │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│lease change                                    │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│lease:                                          │
+│                                                │┃                                                                              ┃│  holder: one                                   │
+│                                                │┃                                                                              ┃│  key: issue:5075                               │
+│                                                │┃                                                                              ┃│  op: take                                      │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│  https://github.com/example/repo/issues/5075   │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃ ┌Send──────────────────────────────────────────────────────────────────────┐ ┃│                                                │
+│                                                │┃ │To: _  ->  Pilot [one]                                                    │ ┃│                                                │
+│                                                │┃ │  all                                                                     │ ┃│                                                │
+│                                                │┃ │> Pilot [one]                                                             │ ┃│                                                │
+│                                                │┃ │  two                                                                     │ ┃│                                                │
+│                                                │┃ │  service                                                                 │ ┃│                                                │
+│                                                │┃ │Message:                                                                  │ ┃│                                                │
+│                                                │┃ │Maintenance at 18:00.                                                     │ ┃│                                                │
+│                                                │┃ │                                                                          │ ┃│                                                │
+│                                                │┃ │                                                                          │ ┃│                                                │
+│                                                │┃ │Each channel reader can read each message. Addressing is not access       │ ┃│                                                │
+│                                                │┃ │control.                                                                  │ ┃│                                                │
+│                                                │┃ │Up/Down pick | Tab body | Enter next | Esc keep draft | F2 template       │ ┃│                                                │
+│                                                │┃ └──────────────────────────────────────────────────────────────────────────┘ ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+│                                                │┃                                                                              ┃│                                                │
+└────────────────────────────────────────────────┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛└────────────────────────────────────────────────┘
+Feed current. | Up/Down pick | Tab body | Enter next | Esc keep draft | F2 template

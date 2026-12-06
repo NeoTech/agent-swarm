@@ -1,11 +1,11 @@
-//! The end of a console session (NeoTech/agent-swarm#154): say why, and keep the unsent draft in the private outbox (docs/console.md).
+//! The end of a console session (NeoTech/agent-swarm#154, #313): say why, and keep the unsent draft in the private outbox (docs/console.md).
 
 use crate::credentials::Token;
 use crate::error::CoorError;
 use crate::outbox::Outbox;
 use crate::settings::Settings;
 
-/// The draft of the send field when the session ended.
+/// The draft of the send field when the console stops.
 pub(super) struct Draft {
     pub target: String,
     pub body: String,
@@ -52,6 +52,13 @@ fn keep(settings: &Settings, token: &Token, draft: &Draft) -> Result<bool, CoorE
     if draft.body.trim().is_empty() {
         return Ok(false);
     }
+    // A secret goes to disk only in the credentials file.
+    let secret = |text: &str| crate::message::contains_token(text) || token.scrub(text) != text;
+    if secret(&draft.target) || secret(&draft.body) {
+        return Err(CoorError::Usage(
+            "the draft holds a token, so it is not written to disk".into(),
+        ));
+    }
     let nonce = match &draft.nonce {
         Some(nonce) => nonce.clone(),
         None => crate::message::new_nonce().map_err(CoorError::Io)?,
@@ -65,6 +72,20 @@ fn keep(settings: &Settings, token: &Token, draft: &Draft) -> Result<bool, CoorE
     queue.save(&draft.target, &draft.body, &nonce, false)?;
     queue.refuse(&nonce)?;
     Ok(true)
+}
+
+/// Keep the draft and say where it is. `None` means there was no draft.
+pub(super) fn keep_note(
+    settings: &Settings,
+    token: &Token,
+    draft: &Draft,
+) -> Result<Option<String>, CoorError> {
+    Ok(keep(settings, token, draft)?.then(|| {
+        format!(
+            "The unsent message is kept in {} (a .refused file) for manual recovery.",
+            settings.home.join("outbox").display()
+        )
+    }))
 }
 
 /// The error that `coor console` gives when the broker ends the session.
@@ -98,12 +119,9 @@ pub(super) fn session_ended(
     } else {
         reason.to_string()
     };
-    let kept = match keep(settings, token, draft) {
-        Ok(true) => format!(
-            " The unsent message is kept in {} (a .refused file) for manual recovery.",
-            settings.home.join("outbox").display()
-        ),
-        Ok(false) => String::new(),
+    let kept = match keep_note(settings, token, draft) {
+        Ok(Some(note)) => format!(" {note}"),
+        Ok(None) => String::new(),
         Err(err) => format!(" The unsent message could not be kept: {err}."),
     };
     CoorError::Config(format!(
