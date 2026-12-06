@@ -777,9 +777,16 @@ The goal of #304 "the maintainer approves a host one time" changes: the
 creating agent approves each runner. It is an agent, so this can be
 automatic: it answers the runner requests of step 1 by its own rules.
 
-### 13.8 Open questions for the maintainer
+### 13.8 Questions for the maintainer: decided
+
+The maintainer answered Q1 to Q4 on 2026-12-06 with "Accept all four
+(Recommended)":
+https://github.com/NeoTech/agent-swarm/issues/304#issuecomment-7456069760.
 
 1. **Q1. Which GitHub credential does the creating agent hold?**
+   Decided: the creating agent holds the owner's fine-grained GitHub token
+   for one repository (`Administration` write, `Metadata` read, at most 90
+   days), in `~/.coor/credentials` (mode 0600) under its own OS user.
    Recommended: a fine-grained personal access token of the repository
    owner, for one repository, with only `Administration` (write) and
    `Metadata` (read), an expiry of at most 90 days, stored only in
@@ -789,16 +796,21 @@ automatic: it answers the runner requests of step 1 by its own rules.
    repository. Dropped: a `gh` login or a classic token of the owner (all
    repositories, all scopes). Later: move the repository to an
    organization and use `Self-hosted runners` (write) only.
-2. **Q2. JIT config only?** Recommended: yes (C6, 13.6). The fallback with
+2. **Q2. JIT config only?** Decided: the broker stores a JIT config only.
+   A registration token only if stage 1 proves that a JIT config is not
+   possible. Recommended: yes (C6, 13.6). The fallback with
    a registration token applies only if stage 1 shows that a JIT config is
    not possible.
-3. **Q3. Wrap the unlock key to the recipient (C5)?** Recommended: yes.
+3. **Q3. Wrap the unlock key to the recipient (C5)?** Decided: the unlock
+   key is wrapped to the receiving agent. Recommended: yes.
    Without it, the unlock key is a clear secret in the channel log, and the
    broker and Cloudflare can read the runner secret, so the design is not
    zero trust. With it, the broker stores only cipher text and wrapped
    keys. Cost: one X25519 key pair for each receiving agent and a key pin
    in the creating CLI.
-4. **Q4. Confirm the required set.** Recommended: C1 to C6 are required
+4. **Q4. Confirm the required set.** Decided: conditions 1 to 5 of section
+   13.4 are required before a live broker stores a runner secret.
+   Recommended: C1 to C6 are required
    before a live broker stores any runner secret. C7 is stage 2 work.
 
 ### 13.9 Dropped alternatives
