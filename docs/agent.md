@@ -263,11 +263,10 @@ program, else its real path):
   whose agent folder is gone.
 - **Refusals.** Windows; a host without systemd or launchd; `systemd --user`
   with no user manager (for example a plain `su` shell); systemd older than
-  240; a Mac with no gui
-  session of the user; a systemd path with a space, a quote, `%`, `$`, `\`
-  or `;`.
+  240; a Mac with no gui session of the user; a systemd path with a space, a
+  quote, `%`, `$`, `\` or `;`.
 
-### Windows
+## Windows
 
 `coor agent` is not supported on Windows. The agent loop and its service need
 systemd (Linux) or launchd (macOS). On Windows, `coor agent init` stops with

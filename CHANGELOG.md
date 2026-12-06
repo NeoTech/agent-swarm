@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `coor agent service install|check|remove <name>` keeps `coor agent run`
+  running as a systemd user unit (Linux) or a launchd agent (macOS); `--all`
+  takes each agent folder, and `install --dry-run` only prints the unit.
+  `install` is idempotent, and `check` writes nothing and exits 1 on a
+  difference. The unit holds no token,
+  and a stop ends the whole process tree. It refuses a host without that
+  manager before any write, and prints a note when systemd linger is off.
+  Not supported on Windows. See docs/agent.md (#331).
 - `coor agent run <name>` runs the loop of a headless agent: one monitor in
   the same process, then for each round `coor preflight` and ONE headless
   session of claude, codex, grok or agy with the startup prompt of the coor
