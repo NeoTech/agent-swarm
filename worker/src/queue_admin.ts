@@ -28,6 +28,10 @@ export function applyRules(rules: State["rules"], i: WorkflowInput): string {
   if (i.require_clean_review === true) rules.require_clean_review = true;
   if (i.require_clean_review === false) delete rules.require_clean_review;
   if (i.require_clean_review !== undefined) changed.push(`require_clean_review ${i.require_clean_review}`);
+  // The refresh order rule (#352): stored only when on, as require_clean_review.
+  if (i.refresh_order === true) rules.refresh_order = true;
+  if (i.refresh_order === false) delete rules.refresh_order;
+  if (i.refresh_order !== undefined) changed.push(`refresh_order ${i.refresh_order}`);
   return `queue rules: ${changed.length === 0 ? "no change" : changed.join(", ")}`;
 }
 

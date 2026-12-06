@@ -8,6 +8,16 @@
   stale after 4 hours and a lost send is tried again. The console (TUI and
   web) shows no age mark on the lease of a holder whose `session` status is
   fresh.
+- New optional channel rule `refresh_order` (off by default; an admin sets it
+  with `coor queue merge rules --refresh-order true --reason <text>`). When a
+  merge entry that is first of its base has a conflict report
+  (`coor queue merge conflict --pr <N> --head <SHA> --base <branch>
+  --conflicting true`, from the agent that reads GitHub), the broker sends one
+  directed `ORDER refresh #<N> <head>` to the agent of the entry, and, with no
+  `coor queue merge refresh-ack` in 10 minutes, once to `all` as a free task.
+  `next` skips the conflicting entry meanwhile. A new `enqueue` head of that PR
+  replaces the entry in place, so it keeps the front. With the rule off,
+  nothing changes (#352).
 
 ## 0.1.9
 

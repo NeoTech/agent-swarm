@@ -20,7 +20,9 @@ export interface WorkflowInput {
     | "hold"
     | "priority"
     | "main_result"
-    | "main_clear";
+    | "main_clear"
+    | "conflict"
+    | "refresh_ack";
   kind: "review" | "merge";
   pr?: number;
   head?: string;
@@ -54,6 +56,10 @@ export interface WorkflowInput {
   /** The entry limits of each kind (#334), 1 to QUEUE_MAX_CAP. Only on `rules`. */
   review_queue_max?: number;
   merge_queue_max?: number;
+  /** The channel rule that orders a refresh of a conflicting PR at the front of the merge queue (#352). Only on `rules`. */
+  refresh_order?: boolean;
+  /** `conflict` only: GitHub reports the PR as CONFLICTING (true) or not (false) (#352). */
+  conflicting?: boolean;
   /** `cancel` only: the agent of the entry. An admin cancels the entry of a different agent with a reason (#334). */
   agent?: string;
 }
@@ -74,6 +80,7 @@ const FIELDS: Record<WorkflowInput["op"], string[]> = {
     "churn_short_min",
     "review_queue_max",
     "merge_queue_max",
+    "refresh_order",
     "reason",
   ],
   hold: ["hold", "reason"],
@@ -81,11 +88,15 @@ const FIELDS: Record<WorkflowInput["op"], string[]> = {
   // The post-merge result of a base and its admin clear (NeoTech/agent-swarm#190).
   main_result: ["base", "head", "run", "result"],
   main_clear: ["base", "reason", "reset"],
+  // The refresh order of a conflicting PR (#352).
+  conflict: ["pr", "head", "base", "conflicting"],
+  refresh_ack: ["pr", "head", "base"],
 };
 /** The fields that each operation needs. */
 const NEEDED: Partial<Record<WorkflowInput["op"], string[]>> = {
   main_result: ["base", "head", "run", "result"],
   main_clear: ["base", "reason"],
+  conflict: ["conflicting"],
 };
 /** The most dependencies of one merge entry. */
 export const MAX_AFTER = 16;
@@ -123,7 +134,11 @@ export function parseWorkflow(text: string): Result<WorkflowInput> {
     if (key === "lease_id" && (typeof value !== "string" || !/^[A-Za-z0-9_-]{16}$/.test(value))) return bad();
     if (key.endsWith("_limit") && (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 32))
       return bad();
-    if ((key === "hold" || key === "require_clean_review") && typeof value !== "boolean") return bad();
+    if (
+      (key === "hold" || key === "require_clean_review" || key === "refresh_order" || key === "conflicting") &&
+      typeof value !== "boolean"
+    )
+      return bad();
     if (key === "verdict" && !VERDICTS.includes(value as Verdict)) return bad();
     if (key.startsWith("churn_") && !isChurnRule(key as keyof ChurnRules, value)) return bad();
     if (key.endsWith("_queue_max") && !isQueueMax(value)) return bad();
@@ -135,9 +150,13 @@ export function parseWorkflow(text: string): Result<WorkflowInput> {
     if (key === "reset" && typeof value !== "boolean") return bad();
   }
   if ((NEEDED[op as WorkflowInput["op"]] ?? []).some((k) => v[k] === undefined)) return bad();
-  if ((op === "main_result" || op === "main_clear") && v["kind"] !== "merge") return bad();
   if (
-    ["enqueue", "check", "release", "cancel", "priority"].includes(op) &&
+    (op === "main_result" || op === "main_clear" || op === "conflict" || op === "refresh_ack") &&
+    v["kind"] !== "merge"
+  )
+    return bad();
+  if (
+    ["enqueue", "check", "release", "cancel", "priority", "conflict", "refresh_ack"].includes(op) &&
     (v["pr"] === undefined || v["head"] === undefined || v["base"] === undefined)
   )
     return bad();
