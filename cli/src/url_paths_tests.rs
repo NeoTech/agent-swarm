@@ -158,6 +158,12 @@ const ALLOWED: &[(&str, &str)] = &[
     // The redaction of the user and password in the stderr of git (a text
     // search, not a request).
     ("agent/git.rs", "while let Some(at) = rest.find(\"://\") {"),
+    // The DOCTYPE of the launchd plist of `coor agent service` (#331): a
+    // name in a file, never fetched.
+    (
+        "agent/service_unit.rs",
+        "<!DOCTYPE plist PUBLIC \\\"-//Apple//DTD PLIST 1.0//EN\\\"",
+    ),
 ];
 
 const BUILDERS: &[&str] = &[

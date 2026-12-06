@@ -7,14 +7,14 @@ It has three parts (NeoTech/agent-swarm#328):
 | --- | --- |
 | `coor agent init <name>` | Available (#329). This page. |
 | `coor agent run <name>` | Available (#330). See [coor agent run](#coor-agent-run). |
-| `coor agent service install\|uninstall\|status <name>` | Coming in #331. |
+| `coor agent service install\|check\|remove <name>` | Available (#331). See [coor agent service](#coor-agent-service). |
 
 A new contributor runs these commands:
 
 ```bash
 coor join <owner/repo>
 coor agent init <name> --tool codex
-coor agent service install <name>   # coming in #331
+coor agent service install <name>
 ```
 
 ## coor agent init
@@ -211,7 +211,65 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
 Optional keys of `agent.env` for the loop: `DAILY_MAX`, `MODEL`,
 `PREFLIGHT=off` (no preflight, for a test host) and `AGY_ALLOW_CLAUDE_GPT=1`.
 
-### Windows
+## coor agent service
+
+```bash
+coor agent service install <name>      # write, enable and start the service
+coor agent service check <name>        # change nothing; exit 1 on a difference
+coor agent service remove <name>       # stop, disable, delete the unit
+coor agent service install --all       # each agent folder with an agent.env
+coor agent service install <name> --dry-run   # print the unit only
+```
+
+`status` is a name for `check` and `uninstall` a name for `remove`.
+
+The service runs `coor agent run <name> --agents-dir <folder>` with the coor
+program that ran `install` (the `coor` link on PATH when it is the same
+program, else its real path):
+
+| Host | File | Manager |
+| --- | --- | --- |
+| Linux | `~/.config/systemd/user/coor-agent-<name>.service` | `systemctl --user` |
+| macOS | `~/Library/LaunchAgents/coor.agent.<name>.plist` | `launchctl`, domain `gui/<uid>` |
+
+- **Restart.** systemd: `Restart=on-failure` after 30 s, but not after exit 2
+  (a refusal at the start: a bad `agent.env`, no login, a second loop).
+  launchd: `KeepAlive` with `SuccessfulExit` false, 30 s apart. launchd
+  cannot skip one exit code, so a refusal starts again every 30 s; see
+  `service.log`.
+- **Stop.** systemd keeps `KillMode=control-group`; launchd keeps
+  `AbandonProcessGroup` false. A stop sends SIGTERM to the loop. The loop
+  ends the session group; after 30 s the manager kills the rest of the tree.
+- **PATH.** The folder of coor, the folder of the tool (from the PATH of the
+  shell that runs `install`), `~/.local/bin`, `~/.cargo/bin`, `~/bin`, then
+  the system folders (on macOS also `/opt/homebrew/bin`). The PATH of the
+  shell is not copied. `install` refuses when the tool is not on the PATH
+  of the shell.
+- **No token.** The unit has no token and no `COOR_*` value. The loop reads
+  the credentials of the agent folder.
+- **Log.** stdout and stderr of the loop go to `service.log` in the agent
+  folder. The loop log stays `loop.log`.
+- **Boot.** A systemd user unit starts at boot only with linger. `install`
+  and `check` print a note when linger is off: `loginctl enable-linger`.
+  A launchd agent starts when the user logs in.
+- **A second install** changes nothing. A changed text (a hand edit, a new
+  coor path) is written again, and a running service restarts with it: the
+  running session ends.
+- **A partly failed install** (a manager call fails after the new text is
+  written) leaves a `.coor-pending` file next to the unit. `check` reports it
+  as drift, and the next `install` loads the text again.
+- **remove** stops the service (the running session ends) and deletes the
+  unit. The agent folder stays. To pause at an idle point instead, write
+  `STOP` in the agent folder first.
+- **`--all`** goes on past a broken agent, prints `error: agent <name>: ...`
+  and exits 1 at the end. `check --all` and `remove --all` also take a unit
+  whose agent folder is gone.
+- **Refusals.** Windows; a host without systemd or launchd; `systemd --user`
+  with no user manager (for example a plain `su` shell); systemd older than
+  240; a Mac with no gui session of the user; a systemd path with a space, a
+  quote, `%`, `$`, `\` or `;`.
+
+## Windows
 
 `coor agent` is not supported on Windows. The agent loop and its service need
 systemd (Linux) or launchd (macOS). On Windows, `coor agent init` stops with

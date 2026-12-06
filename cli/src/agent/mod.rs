@@ -11,6 +11,11 @@ pub mod init;
 pub mod init_args;
 pub mod layout;
 pub mod run_args;
+pub mod service;
+pub mod service_args;
+mod service_ctl;
+mod service_files;
+pub mod service_unit;
 
 // The loop of #330 runs on Unix only: it needs process groups and SIGTERM.
 #[cfg(unix)]
@@ -36,7 +41,8 @@ Usage: coor agent <command> [args]
 Commands:
   init <name>  make or check the folder of a headless agent (--help for options)
   run <name>   run the loop of the agent: one headless session for each round
-  service      coming in NeoTech/agent-swarm#331
+  service      install|check|remove <name>|--all: keep the loop running as a
+               systemd user unit or a launchd agent (--help for options)
 
 coor agent is not supported on Windows.
 ";
@@ -77,9 +83,13 @@ pub fn run(
             }
             run_loop(&args, env)
         }
-        Some("service") => Err(CoorError::Usage(
-            "coor agent service is not built yet (NeoTech/agent-swarm#331)".into(),
-        )),
+        Some("service") => {
+            let args = service_args::parse_service(&words[1..])?;
+            if args.help {
+                return show(out, service_args::SERVICE_USAGE);
+            }
+            service::run(&args, env, out)
+        }
         Some(word) => Err(CoorError::Usage(format!(
             "unknown agent command '{word}'; run 'coor agent --help'"
         ))),
