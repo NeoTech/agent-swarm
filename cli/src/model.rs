@@ -1,4 +1,4 @@
-//! `coor model` (NeoTech/agent-swarm#355): the endpoint check of a local model, the per-model and per-role summary and the tally events; wire format in docs/protocol.md, section 27.
+//! `coor model` (NeoTech/agent-swarm#355): the endpoint check of a local model, the per-model and per-role summary and the tally events; wire format in docs/protocol.md, section 28.
 
 use std::fmt::Write as _;
 use std::io::Write;
@@ -174,7 +174,10 @@ pub fn run(
             };
             let body = json!({"event": event, "role": role, "count": count});
             let answer = client(&flags, env)?.post_json("model", &body)?;
-            let id = answer["model"]["id"].as_str().unwrap_or("?");
+            let id = answer["model"]["id"]
+                .as_str()
+                .filter(|id| printable(id))
+                .unwrap_or("?");
             write(
                 out,
                 &format!("recorded {event} x{count} for {id} as {role}\n"),

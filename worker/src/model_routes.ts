@@ -1,4 +1,4 @@
-// The model route of NeoTech/agent-swarm#355 (docs/protocol.md, section 27); RFC 9110 methods, validated at the Worker edge.
+// The model route of NeoTech/agent-swarm#355 (docs/protocol.md, section 28); RFC 9110 methods, validated at the Worker edge.
 import { parseTally } from "./agent_model.js";
 import { readJsonText } from "./body.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";

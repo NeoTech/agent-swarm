@@ -249,11 +249,17 @@ export class Channel implements DurableObject {
     if (answer instanceof Response) return answer;
     if (answer === null) return errorResponse(500, "internal", "the broker could not complete the request");
     if (answer.auditLine !== undefined) console.log(answer.auditLine);
-    // Issue #355: a new lease is one task of its kind for the model of the holder. No lease reads the model.
-    if (answer.status === 201 && (path === "/lease/take" || path === "/lease/next"))
-      this.tally.taken(this.console.preflight.model(caller.agent), (answer.body as { kind?: unknown } | null)?.kind);
     for (const message of answer.messages) this.broadcast(message, now);
     await this.scheduleAlarm();
+    // Issue #355: a new lease is one task of its kind for the model of the holder. No lease reads the model.
+    // The lease is stored and sent: a failed count is one log line, never a failed lease answer.
+    if (answer.status === 201 && (path === "/lease/take" || path === "/lease/next")) {
+      try {
+        this.tally.taken(this.console.preflight.model(caller.agent), (answer.body as { kind?: unknown } | null)?.kind);
+      } catch (error) {
+        console.error("coor: model tally failed:", error instanceof Error ? error.name : "unknown error");
+      }
+    }
     return Response.json(answer.body, { status: answer.status });
   }
 

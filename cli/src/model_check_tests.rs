@@ -118,7 +118,7 @@ fn d_a_model_id_that_is_not_listed_is_model_not_served() {
 #[test]
 fn e_a_port_that_accepts_but_does_not_answer_is_timeout() {
     // The listener is never accepted from: the kernel completes the connection, and no byte comes back.
-    let (listener, address) = free_listener();
+    let (_kept_open, address) = free_listener();
     let start = Instant::now();
     assert_eq!(
         check(&address, "qwen3-35b-a3b", Duration::from_millis(300)),
@@ -126,7 +126,8 @@ fn e_a_port_that_accepts_but_does_not_answer_is_timeout() {
     );
     // The time limit holds: the check does not hang.
     assert!(start.elapsed() < Duration::from_secs(3));
-    // An answer that stops in the middle also ends at the limit.
+    // An answer that stops in the middle also ends at the limit (a new listener, so the stub gets this check).
+    let (listener, address) = free_listener();
     let silent = std::thread::spawn(move || {
         if let Ok((mut socket, _)) = listener.accept() {
             let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 999\r\n\r\n{\"data\"");
@@ -138,6 +139,38 @@ fn e_a_port_that_accepts_but_does_not_answer_is_timeout() {
         Err(Down::Timeout)
     );
     silent.join().expect("silent server");
+}
+
+#[test]
+fn a_server_that_keeps_the_connection_open_after_the_answer_is_healthy() {
+    // The server ignores `Connection: close`: the check stops at Content-Length (and at the last chunk), not at EOF.
+    let (first, second) = MODELS.split_at(20);
+    let chunked = format!(
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{first}\r\n{:x}\r\n{second}\r\n0\r\n\r\n",
+        first.len(),
+        second.len()
+    );
+    for answer in [http("200 OK", "application/json", MODELS), chunked] {
+        let (listener, address) = free_listener();
+        let server = std::thread::spawn(move || {
+            if let Ok((mut socket, _)) = listener.accept() {
+                let mut byte = [0u8; 1];
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") && socket.read(&mut byte).unwrap_or(0) == 1 {
+                    request.push(byte[0]);
+                }
+                let _ = socket.write_all(answer.as_bytes());
+                std::thread::sleep(Duration::from_millis(1500));
+            }
+        });
+        let start = Instant::now();
+        assert_eq!(
+            check(&address, "qwen3-35b-a3b", Duration::from_secs(1)),
+            Ok(())
+        );
+        assert!(start.elapsed() < Duration::from_millis(900));
+        server.join().expect("open server");
+    }
 }
 
 #[test]
@@ -199,6 +232,19 @@ fn an_endpoint_with_credentials_is_refused_and_the_error_does_not_repeat_it() {
         assert!(err.contains("credentials"), "{err}");
         assert!(!err.contains("hunter2"), "{err}");
     }
+    // The same host rule as the broker (worker/src/agent_model.ts), so that the broker never refuses a model
+    // that the CLI took.
+    for bad in [
+        "gpu.:8000",
+        "-gpu:8000",
+        "gpu-:8000",
+        "[fe80::1%en0]:8000",
+        "a..b:80",
+    ] {
+        assert!(endpoint_ok(bad).is_err(), "{bad}");
+    }
+    let long_label = format!("{}:80", "a".repeat(64));
+    assert!(endpoint_ok(&long_label).is_err());
     for good in [
         "10.0.0.5:8000",
         "gpu-box.lan:1",

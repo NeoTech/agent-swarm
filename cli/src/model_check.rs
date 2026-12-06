@@ -20,7 +20,7 @@ pub const ENDPOINT_RETRY: u64 = 60;
 /// The largest `/v1/models` answer that the check reads.
 const MAX_ANSWER: usize = 1 << 20;
 
-/// Why an endpoint check failed. The words are the reasons of docs/protocol.md, section 27.
+/// Why an endpoint check failed. The words are the reasons of docs/protocol.md, section 28.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Down {
     PortClosed,
@@ -77,6 +77,29 @@ fn model_id_ok(id: &str) -> bool {
         && !crate::message::contains_token(id)
 }
 
+/// A host name or IPv4 address: labels of 1 to 63 letters, digits and `-`, not at a label end (the broker rule).
+fn host_name_ok(host: &str) -> bool {
+    (1..=253).contains(&host.len())
+        && host.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+}
+
+/// An IPv6 address in brackets, with no zone (`%en0`): the broker rule.
+fn ipv6_ok(host: &str) -> bool {
+    host.strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .is_some_and(|inner| {
+            (2..=45).contains(&inner.len())
+                && inner
+                    .chars()
+                    .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.')
+        })
+}
+
 /// Check an endpoint: `host:port` only. The error never repeats the text, because it can hold a secret.
 pub fn endpoint_ok(text: &str) -> Result<(), String> {
     if text.contains('@') || crate::message::contains_token(text) {
@@ -89,11 +112,7 @@ pub fn endpoint_ok(text: &str) -> Result<(), String> {
         return Err("the endpoint needs a port: host:port".into());
     };
     let port_ok = port.len() <= 5 && port.parse::<u16>().is_ok_and(|p| p >= 1);
-    let host_ok = !host.is_empty()
-        && (host.starts_with('[') && host.ends_with(']')
-            || host
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'));
+    let host_ok = host_name_ok(host) || ipv6_ok(host);
     if !port_ok || !host_ok {
         return Err("the endpoint must be host:port with a port from 1 to 65535".into());
     }
@@ -166,6 +185,8 @@ fn io_down(err: &std::io::Error) -> Down {
 }
 
 /// Check one endpoint: the TCP port answers, and `GET /v1/models` lists `model_id`, all within `limit`.
+///
+/// The host name lookup uses the system resolver and is not under `limit`; give an IP address to avoid it.
 pub fn check(endpoint: &str, model_id: &str, limit: Duration) -> Health {
     let deadline = Instant::now() + limit;
     let addrs: Vec<_> = endpoint
@@ -210,6 +231,10 @@ pub fn check(endpoint: &str, model_id: &str, limit: Duration) -> Health {
         if answer.len() > MAX_ANSWER {
             return Err(Down::NotOpenAi);
         }
+        // A server can keep the connection open after the answer: stop at its end, not at EOF only.
+        if complete(&answer) {
+            break;
+        }
     }
     let ids = model_ids(&answer).ok_or(Down::NotOpenAi)?;
     if ids.iter().any(|id| id == model_id) {
@@ -219,23 +244,64 @@ pub fn check(endpoint: &str, model_id: &str, limit: Duration) -> Health {
     }
 }
 
+/// The parts of an answer head: the status line, the body start, chunked or not, and `Content-Length`.
+struct Head<'a> {
+    status: &'a str,
+    body: usize,
+    chunked: bool,
+    length: Option<usize>,
+}
+
+fn head(answer: &[u8]) -> Option<Head<'_>> {
+    let split = answer.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let text = std::str::from_utf8(&answer[..split]).ok()?;
+    let mut lines = text.split("\r\n");
+    let status = lines.next()?;
+    let (mut chunked, mut length) = (false, None);
+    for line in lines {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let name = name.trim();
+        if name.eq_ignore_ascii_case("transfer-encoding") {
+            chunked |= value.to_ascii_lowercase().contains("chunked");
+        } else if name.eq_ignore_ascii_case("content-length") {
+            length = value.trim().parse().ok();
+        }
+    }
+    Some(Head {
+        status,
+        body: split + 4,
+        chunked,
+        length,
+    })
+}
+
+/// True when the whole answer is in: all `Content-Length` bytes, or the last chunk.
+fn complete(answer: &[u8]) -> bool {
+    let Some(head) = head(answer) else {
+        return false;
+    };
+    let raw = &answer[head.body..];
+    if head.chunked {
+        dechunk(raw).is_some()
+    } else {
+        head.length.is_some_and(|length| raw.len() >= length)
+    }
+}
+
 /// The model ids of a `200` answer whose body is `{"data": [{"id": ...}, ...]}`; `None` for anything else.
 fn model_ids(answer: &[u8]) -> Option<Vec<String>> {
-    let split = answer.windows(4).position(|w| w == b"\r\n\r\n")?;
-    let head = std::str::from_utf8(&answer[..split]).ok()?;
-    let mut lines = head.split("\r\n");
-    let status = lines.next()?;
-    let mut words = status.split(' ');
+    let head = head(answer)?;
+    let mut words = head.status.split(' ');
     if !words.next()?.starts_with("HTTP/1.") || words.next()? != "200" {
         return None;
     }
-    let chunked = lines.any(|line| {
-        line.split_once(':').is_some_and(|(name, value)| {
-            name.trim().eq_ignore_ascii_case("transfer-encoding")
-                && value.to_ascii_lowercase().contains("chunked")
-        })
-    });
-    let raw = &answer[split + 4..];
+    let chunked = head.chunked;
+    let raw = match head.length {
+        Some(length) if !chunked => answer.get(head.body..head.body.checked_add(length)?)?,
+        _ => &answer[head.body..],
+    };
     let body = if chunked { dechunk(raw)? } else { raw.to_vec() };
     let value: Value = serde_json::from_slice(&body).ok()?;
     let data = value.get("data")?.as_array()?;

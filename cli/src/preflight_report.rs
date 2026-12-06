@@ -20,10 +20,20 @@ pub fn broker_outcome(
             eprintln!("preflight: the broker does not store preflight results; update the broker");
             return Ok(local.clone());
         }
-        Err(CoorError::Refused { status: 400, .. }) => {
-            return Err(CoorError::Protocol(
-                "the broker refused the preflight report".into(),
-            ))
+        Err(CoorError::Refused {
+            status: 400,
+            message,
+            ..
+        }) => {
+            // The broker text names the bad field (for example the model endpoint, #355). It never repeats a value.
+            let why: String = message
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(200)
+                .collect();
+            return Err(CoorError::Protocol(format!(
+                "the broker refused the preflight report: {why}"
+            )));
         }
         Err(CoorError::Config(_)) => {
             return Ok(Outcome::wait("no coor token for the channel", None))
@@ -71,7 +81,11 @@ pub(crate) fn report_to_broker(
     }
     let mut answer = client.post_json("preflight", &body);
     // Issue #355: a broker before the `models` feature refuses the model field. Send the result without it.
-    if with_model && matches!(answer, Err(CoorError::Refused { status: 400, .. })) {
+    // A broker that lists `models` refused the model itself: that error stays visible.
+    if with_model
+        && matches!(answer, Err(CoorError::Refused { status: 400, .. }))
+        && !models_listed(settings)
+    {
         eprintln!("preflight: the broker does not take the model record; update the broker");
         answer = client.post_json("preflight", &local.report());
     }
@@ -83,4 +97,11 @@ pub(crate) fn report_to_broker(
         }
     }
     Ok(outcome)
+}
+
+/// True when the public health of the broker lists the `models` feature. A failed read counts as not listed.
+fn models_listed(settings: &settings::Settings) -> bool {
+    http::compatible_health(&settings.endpoint)
+        .and_then(|health| crate::features::support(&health, "models"))
+        .is_ok_and(|support| support == crate::features::Support::Listed)
 }

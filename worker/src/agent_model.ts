@@ -5,7 +5,7 @@ import { holdsToken } from "./token_rules.js";
 
 export const MODEL_CLASSES = ["hosted", "local"] as const;
 export type ModelClass = (typeof MODEL_CLASSES)[number];
-/** The reasons of a failed endpoint check (docs/protocol.md, section 27). */
+/** The reasons of a failed endpoint check (docs/protocol.md, section 28). */
 export const ENDPOINT_REASONS = [
   "port closed",
   "not an OpenAI endpoint",
