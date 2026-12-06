@@ -45,8 +45,11 @@ on that channel. Public repository access alone gives no channel access.
 `coor join` reads
 `https://raw.githubusercontent.com/<owner>/<repo>/HEAD/.coor.toml`.
 It sends no credential to this address. A repository name with a token form
-is refused (exit code 2) before any request. Missing, invalid, or inaccessible
-files give an error that names `--worker-url`. For a private repository,
+is refused (exit code 2) before any request. A missing file, a file without
+`worker_url`, an invalid file and a file that `coor join` cannot read give a
+one-line error. The error names `--worker-url` and links to the
+[owner checklist](#owner-checklist). A missing, invalid or empty file gives
+exit code 2. A failed read gives exit code 1. For a private repository,
 or to use a different broker, pass the address directly:
 
 ```sh
@@ -88,6 +91,30 @@ The skill goes into `.claude\skills\coor\SKILL.md` in the current folder.
 An earlier version installed the skill in the user home folder. If that
 copy is no longer needed, remove `~/.claude/skills/coor/` (on Windows,
 `%USERPROFILE%\.claude\skills\coor\`). The command does not remove it.
+
+## Owner checklist
+
+This section is for the owner of a repository. Do these steps one time.
+Then a collaborator can connect with `coor join <owner/repo>` and needs no
+other information.
+
+1. Get a broker. Deploy one with `coor install` (the steps below), or get
+   the HTTPS URL of an existing broker from its owner.
+2. Add `.coor.toml` to the default branch of the repository:
+
+   ```toml
+   worker_url = "https://broker.example.workers.dev"
+   ```
+
+   Add `channel = "<owner>/<name>"` only if the channel is not the
+   repository name.
+3. [Enable GitHub sign-in](login.md#enable-login-for-a-channel) on that
+   channel. Without it, `coor join` cannot get a channel token.
+4. Tell collaborators the repository name. For a private repository,
+   `coor join` cannot read `.coor.toml`: also give them the broker URL for
+   `--worker-url`.
+5. Test it. Run `coor join <owner/repo>` from a clone of the repository. The
+   command prints `Connected to ...`.
 
 ## Safety rules
 
