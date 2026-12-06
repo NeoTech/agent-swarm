@@ -157,3 +157,18 @@ fn shared_lease_thresholds_apply_to_each_kind() {
         }
     }
 }
+
+#[test]
+fn a_lease_of_a_holder_in_a_fresh_session_has_no_age_colour() {
+    let lease = json!({"kind":"work","holder":"one","taken_ms":NOW - 6 * 3_600_000});
+    let tone = |status: serde_json::Value| {
+        let mut model = Model::new("example/repo");
+        let agent = json!({"agent_id":"one","role":"worker","live_state":"live","status":status});
+        model.data = json!({"agents": [agent], "broker_time": NOW});
+        model.lease_tone(&lease, NOW)
+    };
+    assert_eq!(tone(json!({"state":"waiting","stale":false})), Color::Red);
+    assert_eq!(tone(json!({"state":"session","stale":true})), Color::Red);
+    assert_eq!(tone(json!({"state":"session","stale":false})), Color::Reset);
+    assert_eq!(tone(serde_json::Value::Null), Color::Red);
+}

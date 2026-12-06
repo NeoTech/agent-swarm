@@ -83,7 +83,7 @@ pub(super) fn lease_row(model: &Model, lease: &Value, grouped: bool, now: i64) -
     model.lease_line(
         format!("{mark}{}", model.lease_text(lease, now)),
         lease,
-        extras::lease_color(lease, now),
+        model.lease_tone(lease, now),
     )
 }
 

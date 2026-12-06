@@ -137,6 +137,7 @@ Write the full path.
 | `SLEEP_S` | seconds between rounds (default 60) | you |
 | `IDLE_SLEEP_S` | seconds between rounds with no work (default 300) | you |
 | `SESSION_TIMEOUT_S` | the longest session, in seconds (default 3600) | you |
+| `SESSION_BEAT_S` | seconds between two sends of the `session` status while a session runs (default 900, at most 3600; optional) | you |
 | `MIN_FREE_DISK_GB` | the minimum free disk (default 5) | you |
 
 `init` sets the keys of the "init" rows on each run. It keeps your values of
