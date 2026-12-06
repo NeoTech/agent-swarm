@@ -356,6 +356,7 @@ The broker writes one audit line to its log for each of these operations:
 | Console allow-list add or remove (#121) | `console_allow` or `console_deny` | `console access for github:<login>` |
 | Access request of an outside account, and its decision (#336) | `access_request`, `access_approve`, `access_deny` or `access_revoke` | `access for github:<login>` |
 | Churn item clear (#332) | `churn_clear` | the lease key |
+| Channel notes set or removed (#338) | `notes_set`, `why` is `pattern <pattern>`, `no pattern` or `cleared` | `channel notes` |
 | Role change | a `token_revoke` line and a `token_issue` line | (section 4) |
 
 The line starts with `coor: audit` and one space, and then has one JSON object:

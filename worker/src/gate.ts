@@ -63,6 +63,9 @@ const ACTIONS: Record<string, Action> = {
   "/audit": "audit",
   "/metrics": "metrics",
   "/login/config": "admin",
+  // Each token reads the channel notes; an admin or a channel-admin sets them (#338).
+  "/notes": "identify",
+  "/notes/set": "admin",
   "/tokens/issue": "admin",
   "/tokens/list": "admin",
   "/tokens/revoke": "admin",

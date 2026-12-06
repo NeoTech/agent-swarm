@@ -5,6 +5,7 @@ import { statusRoute } from "./status_routes.js";
 import { auditQueryText, parseAuditQuery } from "./audit.js";
 import { userAgentVersion } from "./client_versions.js";
 import { aliasRoute } from "./alias_routes.js";
+import { notesRoute } from "./notes_routes.js";
 import { type AuthEnv, containsAdminSecret, readCredential } from "./auth.js";
 import { readJsonText } from "./body.js";
 import { bridgeRoute } from "./bridge_desk.js";
@@ -208,6 +209,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
           resource === "tokens" ||
             resource === "aliases" ||
             resource === "profiles" ||
+            resource === "notes" ||
             loginConfig ||
             consoleAllow ||
             accessRequests,
@@ -252,6 +254,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if (consoleAllow) return consoleAllowRoute(request, url, stub, credential);
   if (accessRequests) return accessRoute(request, url, stub, credential, channel.key);
   if (resource === "aliases" && parts.length === 3) return aliasRoute(request, stub, credential, env);
+  if (resource === "notes" && parts.length === 3) return notesRoute(request, stub, credential, env);
   if (resource === "health" && parts.length === 3) {
     return health(request, url, env, () => stub, credential);
   }

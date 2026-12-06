@@ -41,6 +41,8 @@ export const AUDIT_OPERATIONS = [
   "access_deny",
   "access_revoke",
   "churn_clear",
+  // The channel notes and their agent id pattern (NeoTech/agent-swarm#338).
+  "notes_set",
 ] as const;
 export type AuditWhat = (typeof AUDIT_OPERATIONS)[number];
 

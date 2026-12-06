@@ -18,6 +18,8 @@ const ROUTES = [
   { path: "identity", internal: "/identity" },
   { path: "identity/revoke", body: {}, internal: "/identity/revoke" },
   { path: "presence", internal: "/presence" },
+  // The channel notes (#338): each token reads them.
+  { path: "notes", internal: "/notes" },
   { path: "metrics", internal: "/metrics" },
   { path: "audit", internal: "/audit" },
   { path: "leases", internal: "/lease/list" },

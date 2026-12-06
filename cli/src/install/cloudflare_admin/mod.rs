@@ -171,6 +171,9 @@ pub fn run(
     if words.first().is_some_and(|word| word == "alias") {
         return crate::alias::run(&words[1..], env, out);
     }
+    if words.first().is_some_and(|word| word == "notes") {
+        return crate::notes::admin_run(&words[1..], env, out);
+    }
     if words.first().is_some_and(|word| word == "audit") {
         return crate::audit::run(&words[1..], env, out);
     }
@@ -188,6 +191,7 @@ pub fn run(
         say(out, crate::alias::USAGE)?;
         say(out, crate::audit::USAGE)?;
         say(out, crate::console_access::USAGE)?;
+        say(out, crate::notes::ADMIN_USAGE)?;
         say(out, crate::profile::USAGE)?;
         say(out, options::USAGE)?;
         return say(out, super::login_options::USAGE);

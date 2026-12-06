@@ -2,6 +2,7 @@
 
 pub mod access;
 pub mod agent;
+pub mod agent_pattern;
 pub mod alias;
 pub mod args;
 pub mod audit;
@@ -40,6 +41,7 @@ pub mod message;
 pub mod monitor;
 pub mod next;
 pub mod next_args;
+pub mod notes;
 pub mod outbox;
 pub mod pick;
 pub mod pick_issue;

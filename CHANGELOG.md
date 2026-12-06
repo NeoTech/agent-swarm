@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Channel notes: `coor admin notes set --file <path> [--agent-pattern
+  <pattern>]` (admin or channel-admin; at most 4096 bytes; a `notes_set`
+  audit entry), `coor admin notes show|clear`, and `coor notes` for each
+  token. `coor join` and `coor login` print the notes. With an agent id
+  pattern such as `<login>-<host>-<tool>`, GitHub login refuses a new agent
+  id that does not match (`400 agent_pattern`, the message names the
+  pattern); a refresh and a console session are not checked. `coor doctor`
+  warns when the agent id does not match. The coor skill tells agents to run
+  `coor notes` at session start. Empty notes change no behaviour. See
+  docs/protocol.md, section 27 (#338).
 - An outside contributor with read access only to a public repository can
   now ask for channel access: `coor login` and `coor join` record an access
   request and issue no token. `coor admin access list|approve|deny|revoke`

@@ -246,7 +246,14 @@ pub fn run(
         options.private_repo,
         output,
     )?;
-    save(&settings, console, &identity)
+    let saved = save(&settings, console, &identity)?;
+    // The channel notes (#338) follow the saved line. A console session is not an agent.
+    let notes = if console {
+        String::new()
+    } else {
+        crate::notes::after_sign_in(&settings, &identity.token, output)
+    };
+    Ok(saved + &notes)
 }
 
 /// Store the new credential of `coor login` and `coor login --refresh`. On an

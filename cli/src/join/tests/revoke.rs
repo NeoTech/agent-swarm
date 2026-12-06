@@ -13,7 +13,7 @@ fn join_as(
     agent: &str,
     token: &Token,
     during: impl FnOnce(),
-    check: Result<(), CoorError>,
+    check: Result<String, CoorError>,
 ) -> Result<String, CoorError> {
     onboard(
         options(&["example/repo", "--home", home.to_str().unwrap()]),
@@ -55,7 +55,7 @@ fn a_refused_agent_id_revokes_the_new_token_and_a_stored_token_is_kept() {
     write_config(&home, &base, "gh-1");
     let old = config::read(&home).unwrap();
 
-    let result = join_as(&home, &base, "gh-2", &token, || {}, Ok(()));
+    let result = join_as(&home, &base, "gh-2", &token, || {}, Ok(String::new()));
 
     assert!(result.unwrap_err().to_string().contains("--force"));
     assert_self_revoke(&server.join().unwrap()[0], &token);
@@ -67,9 +67,9 @@ fn a_refused_agent_id_revokes_the_new_token_and_a_stored_token_is_kept() {
     // install (the project holds a different skill file).
     let failed = || Err(CoorError::Transport("doctor failed".into()));
     for (check, other_skill, error) in [
-        (Ok(()), false, None),
+        (Ok(String::new()), false, None),
         (failed(), false, Some("doctor failed")),
-        (Ok(()), true, Some("differs from the skill")),
+        (Ok(String::new()), true, Some("differs from the skill")),
     ] {
         if other_skill {
             let file = Path::new(skill::DEFAULT_FOLDER).join(skill::FILE_NAME);
@@ -114,7 +114,7 @@ fn a_config_changed_during_the_sign_in_revokes_the_new_token() {
         "gh-1",
         &token,
         || write_config(&home, &base, "gh-1"),
-        Ok(()),
+        Ok(String::new()),
     );
 
     let error = result.unwrap_err().to_string();
@@ -132,7 +132,7 @@ fn a_failed_credentials_write_revokes_the_new_token() {
     // A folder in the place of the file: `store_channel` cannot write it.
     std::fs::create_dir(home.join(CREDENTIALS_FILE)).unwrap();
 
-    let result = join_as(&home, &base, "gh-1", &token, || {}, Ok(()));
+    let result = join_as(&home, &base, "gh-1", &token, || {}, Ok(String::new()));
 
     assert!(result.unwrap_err().to_string().contains(CREDENTIALS_FILE));
     assert_self_revoke(&server.join().unwrap()[0], &token);
