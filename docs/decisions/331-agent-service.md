@@ -21,10 +21,13 @@ today, and the section "For #331" of `docs/decisions/330-agent-run.md`.
   of one agent never changes the unit of a different agent. launchd needs
   one plist for each agent anyway (label `coor.agent.<name>`).
 - **The text from a template in the code, with real paths.** `ExecStart`
-  and `ProgramArguments` hold the real path of the coor program that ran
-  `install` (`current_exe`, then the real path), `agent run <name>` and
-  `--agents-dir <real path>`. A new coor path shows as drift in `check`;
-  `install` writes it again.
+  and `ProgramArguments` hold the coor program that ran `install`,
+  `agent run <name>` and `--agents-dir <real path>`. The agent folders are
+  real paths (#329). The coor program is the `coor` on PATH when it is the
+  same file as the running program (a package link such as
+  `/opt/homebrew/bin/coor` stays valid after an upgrade, review 5), else the
+  real path of the running program. A new coor path shows as drift in
+  `check`; `install` writes it again.
 - **systemd stop and restart.** `KillMode=control-group` is written
   explicitly (it is the default; never `process` or `none`), with
   `KillSignal=SIGTERM` and `TimeoutStopSec=30` (the loop needs up to 10 s to
@@ -43,8 +46,11 @@ today, and the section "For #331" of `docs/decisions/330-agent-run.md`.
   PATH of the shell that runs `install`), `~/.local/bin`, `~/.cargo/bin`,
   `~/bin`, then the system folders (macOS: also `/opt/homebrew/bin`). The
   loop needs `/bin/sh` and `kill` (#330); both are in the system folders.
-  The PATH of the shell is not copied, so the text does not change with the
-  shell, and `check` gives the same answer from each shell.
+  The PATH of the shell is not copied. `install` refuses (exit 2, nothing
+  written, the running service stays) when the tool is not on the PATH of
+  the shell (review 2): a unit without the tool folder fails at each start.
+  `check` from such a shell prints a warning and reports the PATH line as
+  drift.
 - **No token.** The unit holds no token and no `COOR_*` value. The loop
   takes `COOR_HOME` of the agent folder and reads its credentials (#330).
   A test installs an agent whose credentials file has a known token and
@@ -62,10 +68,30 @@ today, and the section "For #331" of `docs/decisions/330-agent-run.md`.
   run `enable-linger`: it can need an administrator, and it changes the
   host, not the agent. A note is not drift.
 - **Refusals.** Windows: the `coor agent` refusal (exit 2). A different OS,
-  `systemctl --user` with no user manager, or a Mac with no `gui/<uid>`
-  domain: exit 3 with the reason, before any write. systemd reads `%`, `$`,
+  `systemctl --user` with no user manager, a systemd older than 240 (no
+  `StandardOutput=append:`, review 3), or a Mac with no `gui/<uid>` domain:
+  exit 3 with the reason, before any write. systemd reads `%`, `$`,
   `\`, quotes, spaces and `;` in a unit line; a path with one of them is
   refused, not quoted. launchd escapes XML and refuses a control character.
+- **`--all` goes on past a broken agent (review 1).** Each failure is one
+  `error: agent <name>:` line; the exit is 1 at the end. With one name the
+  error is the answer. `check --all` also reports a unit whose agent folder
+  is gone (review 8).
+- **systemd states (review 6).** `activating` (also the wait before a
+  restart) and `reloading` count as present: `install` starts nothing then,
+  so it does not cut the restart wait short. `check` still reports them as
+  "does not run". Only `enabled` counts as enabled: our unit is always in
+  the user unit folder, and `enable` of an `enabled-runtime` unit makes it
+  last after a reboot, which is the aim of `install`.
+- **remove (review 7).** `disable --now` when systemd knows the unit file;
+  `stop` alone when the file is gone and the unit still runs; then
+  `reset-failed`.
+- **launchd unload (review 4).** `bootout` can answer error 36 while the
+  job stops, so coor waits for the state, not the exit code: up to the
+  stop time of the plist and 10 s. A job that does not go is a clean error
+  with the launchd answer.
+- **No `network-online.target` (review 10).** A user manager does not have
+  it. The monitor of the loop retries the broker by itself (#330).
 - **No new dependency.** The managers are called as programs
   (`systemctl`, `loginctl`, `launchctl`, `id`) through a small `Runner`
   trait. The tests replace it with a fake manager.

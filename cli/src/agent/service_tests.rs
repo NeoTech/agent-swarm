@@ -1,5 +1,7 @@
 //! Tests of `coor agent service` (NeoTech/agent-swarm#331) with a fake systemctl, loginctl and launchctl.
 
+#[path = "service_edge_tests.rs"]
+mod edge;
 #[path = "service_fake.rs"]
 mod fake;
 #[path = "service_text_tests.rs"]

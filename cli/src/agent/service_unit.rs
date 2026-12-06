@@ -185,8 +185,6 @@ fn systemd(spec: &Spec) -> Result<String, CoorError> {
 # A pause without a stop: touch {root}/STOP (a running session ends normally).
 [Unit]
 Description=coor agent {name}: the loop of coor agent run
-After=network-online.target
-Wants=network-online.target
 StartLimitIntervalSec=0
 
 [Service]

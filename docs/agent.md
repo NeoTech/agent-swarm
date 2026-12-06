@@ -224,7 +224,8 @@ coor agent service install <name> --dry-run   # print the unit only
 `status` is a name for `check` and `uninstall` a name for `remove`.
 
 The service runs `coor agent run <name> --agents-dir <folder>` with the coor
-program that ran `install` (its real path):
+program that ran `install` (the `coor` link on PATH when it is the same
+program, else its real path):
 
 | Host | File | Manager |
 | --- | --- | --- |
@@ -242,7 +243,8 @@ program that ran `install` (its real path):
 - **PATH.** The folder of coor, the folder of the tool (from the PATH of the
   shell that runs `install`), `~/.local/bin`, `~/.cargo/bin`, `~/bin`, then
   the system folders (on macOS also `/opt/homebrew/bin`). The PATH of the
-  shell is not copied.
+  shell is not copied. `install` refuses when the tool is not on the PATH
+  of the shell.
 - **No token.** The unit has no token and no `COOR_*` value. The loop reads
   the credentials of the agent folder.
 - **Log.** stdout and stderr of the loop go to `service.log` in the agent
@@ -256,8 +258,12 @@ program that ran `install` (its real path):
 - **remove** stops the service (the running session ends) and deletes the
   unit. The agent folder stays. To pause at an idle point instead, write
   `STOP` in the agent folder first.
+- **`--all`** goes on past a broken agent, prints `error: agent <name>: ...`
+  and exits 1 at the end. `check --all` and `remove --all` also take a unit
+  whose agent folder is gone.
 - **Refusals.** Windows; a host without systemd or launchd; `systemd --user`
-  with no user manager (for example a plain `su` shell); a Mac with no gui
+  with no user manager (for example a plain `su` shell); systemd older than
+  240; a Mac with no gui
   session of the user; a systemd path with a space, a quote, `%`, `$`, `\`
   or `;`.
 

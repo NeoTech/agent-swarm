@@ -47,11 +47,24 @@ pub fn run(
         kind,
         unit_dir: kind.unit_dir(&home, env("XDG_CONFIG_HOME").as_deref()),
         home,
-        coor: layout::real_path(&coor)?,
+        coor: coor_program(&coor, env("PATH").as_deref())?,
         path: env("PATH"),
     };
     let agents = layout::agents_dir(args.agents_dir.as_deref(), env)?;
     run_on(args, &host, &agents, &mut SystemRunner, out)
+}
+
+/// The coor program of the unit: the `coor` on PATH when it is the running
+/// program (a package link such as /opt/homebrew/bin/coor stays valid after
+/// an upgrade), else the running program as an absolute path.
+fn coor_program(exe: &Path, path: Option<&str>) -> Result<PathBuf, CoorError> {
+    let real = |p: &Path| std::fs::canonicalize(p).ok();
+    let on_path = tool_session::find_program("coor", path)
+        .filter(|found| found.is_absolute() && real(found).is_some() && real(found) == real(exe));
+    match on_path {
+        Some(found) => Ok(found),
+        None => layout::real_path(exe),
+    }
 }
 
 /// `coor agent service` on `host` with the programs of `runner`.
@@ -64,7 +77,7 @@ pub fn run_on(
 ) -> Result<u8, CoorError> {
     let names = match &args.name {
         Some(name) => vec![name.clone()],
-        None => all_names(host, agents, args.action == Action::Remove)?,
+        None => all_names(host, agents, args.action != Action::Install)?,
     };
     if names.is_empty() {
         say(
@@ -91,11 +104,21 @@ pub fn run_on(
     }
     let mut manager = Manager::connect(host.kind, runner)?;
     let mut drift = 0;
+    let mut failed = 0;
     for name in &names {
-        match args.action {
-            Action::Install => install(host, agents, name, &mut manager, out)?,
-            Action::Check => drift += check(host, agents, name, &mut manager, out)?,
-            Action::Remove => remove(host, name, &mut manager, out)?,
+        let result = match args.action {
+            Action::Install => install(host, agents, name, &mut manager, out).map(|()| 0),
+            Action::Check => check(host, agents, name, &mut manager, out),
+            Action::Remove => remove(host, name, &mut manager, out).map(|()| 0),
+        };
+        match result {
+            Ok(count) => drift += count,
+            // With --all a broken agent does not stop the others.
+            Err(err) if args.name.is_none() => {
+                say(out, &format!("error: agent {name}: {err}"))?;
+                failed += 1;
+            }
+            Err(err) => return Err(err),
         }
     }
     if args.action != Action::Remove {
@@ -103,11 +126,19 @@ pub fn run_on(
             say(out, &format!("note: {note}"))?;
         }
     }
-    Ok(if drift == 0 { 0 } else { EXIT_FAILURE })
+    if failed > 0 {
+        say(out, &format!("{failed} of {} agents failed", names.len()))?;
+    }
+    Ok(if drift == 0 && failed == 0 {
+        0
+    } else {
+        EXIT_FAILURE
+    })
 }
 
 /// The agent names: each folder in `agents` with an agent.env; with
-/// `installed` also each coor agent unit in the unit folder.
+/// `installed` also each coor agent unit in the unit folder (check and
+/// remove find a unit whose agent folder is gone).
 fn all_names(host: &Host, agents: &Path, installed: bool) -> Result<Vec<String>, CoorError> {
     let mut names = Vec::new();
     let mut add = |dir: &Path, name_of: &dyn Fn(&std::fs::DirEntry) -> Option<String>| {
@@ -162,8 +193,8 @@ pub fn expected(
         .and_then(|program| program.parent().map(Path::to_path_buf));
     let warning = tool_dir.is_none().then(|| {
         format!(
-            "the program {} is not on your PATH, so the service PATH has no folder for it; \
-             the loop refuses to start without it",
+            "the program {} is not on the PATH of this shell: the service PATH takes the folder of the tool from it, \
+             and the loop refuses to start without the tool; put it on PATH and run install again",
             tool.name()
         )
     });
@@ -227,8 +258,9 @@ fn install(
     out: &mut dyn Write,
 ) -> Result<(), CoorError> {
     let (text, warning) = expected(host, agents, name)?;
-    if let Some(warning) = warning {
-        say(out, &format!("warning: {warning}"))?;
+    // A unit without the tool folder fails at each start: write nothing.
+    if let Some(why) = warning {
+        return Err(CoorError::Config(why));
     }
     let file = host.unit_dir.join(host.kind.file_name(name));
     let changed = read_text(&file)?.as_deref() != Some(text.as_str());
@@ -269,6 +301,18 @@ fn check(
     let unit = host.kind.unit(name);
     let file = host.unit_dir.join(host.kind.file_name(name));
     let mut drift = Vec::new();
+    let env_file = Layout::new(agents, name)?.env_file();
+    if !env_file.is_file() && file.exists() {
+        say(
+            out,
+            &format!(
+                "drift: {} has no agent ({} does not exist): run coor agent service remove {name}",
+                file.display(),
+                env_file.display()
+            ),
+        )?;
+        return Ok(1);
+    }
     let (text, warning) = expected(host, agents, name)?;
     if let Some(warning) = warning {
         say(out, &format!("warning: {warning}"))?;

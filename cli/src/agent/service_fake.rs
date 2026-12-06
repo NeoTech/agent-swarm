@@ -16,6 +16,16 @@ pub(super) struct Fake {
     pub(super) enabled: bool,
     pub(super) running: bool,
     pub(super) linger: bool,
+    /// The `Version=` answer; None: a current systemd.
+    pub(super) version: Option<&'static str>,
+    /// systemd waits before a restart (`activating`).
+    pub(super) activating: bool,
+    /// The unit file is gone (`is-enabled` prints `not-found`).
+    pub(super) not_found: bool,
+    /// launchd: the number of `print` calls after a bootout that still show
+    /// the job (a slow stop); bootout then answers error 36.
+    pub(super) slow_unload: u32,
+    pub(super) unloading: Option<u32>,
     pub(super) calls: Vec<String>,
 }
 
@@ -43,20 +53,45 @@ impl Runner for Fake {
                 if self.unavailable {
                     fail
                 } else {
-                    ok("")
+                    let version = self.version.unwrap_or("255.4-1ubuntu8");
+                    ok(&format!("Version={version}\n"))
                 }
             }
-            ("systemctl", ["is-enabled", _]) => ok(if self.enabled {
-                "enabled\n"
-            } else {
-                "disabled\n"
+            ("systemctl", ["is-enabled", _]) => ok(match (self.not_found, self.enabled) {
+                (true, _) => "not-found\n",
+                (false, true) => "enabled\n",
+                (false, false) => "disabled\n",
             }),
-            ("systemctl", ["is-active", _]) => ok(if self.running {
-                "active\n"
-            } else {
-                "inactive\n"
+            ("systemctl", ["is-active", _]) => ok(match (self.running, self.activating) {
+                (true, _) => "active\n",
+                (false, true) => "activating\n",
+                (false, false) => "inactive\n",
             }),
-            ("systemctl", ["daemon-reload"]) | ("launchctl", ["enable", _]) => ok(""),
+            ("systemctl", ["daemon-reload" | "reset-failed", ..])
+            | ("launchctl", ["enable", _]) => ok(""),
+            ("systemctl", ["stop", _]) => {
+                self.running = false;
+                self.activating = false;
+                ok("")
+            }
+            ("launchctl", ["bootout", _]) if self.slow_unload > 0 => {
+                self.running = false;
+                self.unloading = Some(self.slow_unload);
+                Ok(Output {
+                    ok: false,
+                    stdout: String::new(),
+                    stderr: "Boot-out failed: 36: Operation now in progress\n".into(),
+                })
+            }
+            ("launchctl", ["print", _]) if self.unloading.is_some() => {
+                if self.unloading == Some(0) {
+                    self.unloading = None;
+                    self.enabled = false;
+                    return fail;
+                }
+                self.unloading = self.unloading.map(|n| n - 1);
+                ok("coor.agent.bot = {\n\tstate = exiting\n}\n")
+            }
             ("systemctl", ["enable", _]) => {
                 self.enabled = true;
                 ok("")

@@ -51,6 +51,11 @@ pub struct State {
     /// systemd: enabled; launchd: loaded (bootstrapped).
     pub enabled: bool,
     pub running: bool,
+    /// Running, or a start that is under way (systemd `activating`: also the
+    /// wait before a restart). install starts nothing then.
+    pub present: bool,
+    /// The manager knows the unit (systemd: not `not-found`).
+    pub found: bool,
     /// The state word of the manager (`active`, `failed`, `running`, ...).
     pub detail: String,
 }
@@ -62,6 +67,22 @@ pub struct Manager<'a> {
     /// The gui domain of launchd: `gui/<uid>`.
     domain: String,
 }
+
+/// The first systemd with `StandardOutput=append:` (systemd.exec(5)).
+pub const MIN_SYSTEMD: u32 = 240;
+
+/// The major version in `Version=255.4-1ubuntu8`.
+fn systemd_version(show: &str) -> Option<u32> {
+    let value = show
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Version="))?;
+    let digits: String = value.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+
+/// The seconds that `remove` and a changed install wait for launchd to
+/// unload a job: the stop time of the plist and a margin.
+const UNLOAD_WAIT_S: u32 = super::service_unit::STOP_TIMEOUT_S + 10;
 
 fn first_line(text: &str) -> &str {
     text.lines()
@@ -90,6 +111,13 @@ impl<'a> Manager<'a> {
                         "systemd --user is not available (no user manager for this login: {}); \
                          log in with a user session, or run coor agent run <name> under a different supervisor",
                         first_line(&out.stderr)
+                    )));
+                }
+                let version = systemd_version(&out.stdout);
+                if version.is_none_or(|v| v < MIN_SYSTEMD) {
+                    return Err(unavailable(format!(
+                        "systemd {} is too old: the unit needs StandardOutput=append: of systemd {MIN_SYSTEMD} or later",
+                        version.map_or("of an unknown version".to_string(), |v| v.to_string())
                     )));
                 }
             }
@@ -157,6 +185,9 @@ impl<'a> Manager<'a> {
                 Ok(State {
                     enabled: enabled.stdout.trim() == "enabled",
                     running: detail == "active",
+                    // A start or a restart wait that is under way.
+                    present: matches!(detail.as_str(), "active" | "activating" | "reloading"),
+                    found: enabled.stdout.trim() != "not-found",
                     detail,
                 })
             }
@@ -168,9 +199,12 @@ impl<'a> Manager<'a> {
                     .find_map(|l| l.trim().strip_prefix("state = "))
                     .unwrap_or(if out.ok { "loaded" } else { "not loaded" })
                     .to_string();
+                let running = out.ok && detail == "running";
                 Ok(State {
                     enabled: out.ok,
-                    running: out.ok && detail == "running",
+                    running,
+                    present: running,
+                    found: out.ok,
                     detail,
                 })
             }
@@ -202,7 +236,7 @@ impl<'a> Manager<'a> {
                     self.systemctl(&["enable", &unit])?;
                     done.push(format!("enable {unit}"));
                 }
-                if !state.running {
+                if !state.present {
                     self.systemctl(&["start", &unit])?;
                     done.push(format!("start {unit}"));
                 } else if changed {
@@ -232,18 +266,21 @@ impl<'a> Manager<'a> {
         Ok(done)
     }
 
-    /// Unload a launchd job and wait until it is gone (at most 15 s).
+    /// Unload a launchd job and wait until it is gone. bootout can answer
+    /// with an error (36, "Operation now in progress") while the job still
+    /// stops, so the answer is the state, not the exit code.
     fn bootout(&mut self, name: &str) -> Result<(), CoorError> {
         let target = self.target(name);
-        self.must("launchctl", &["bootout", &target])?;
-        for _ in 0..30 {
+        let out = self.call("launchctl", &["bootout", &target])?;
+        for _ in 0..UNLOAD_WAIT_S * 2 {
             if !self.state(name)?.enabled {
                 return Ok(());
             }
             self.runner.pause(Duration::from_millis(500));
         }
         Err(CoorError::Io(format!(
-            "launchd did not unload {target} in 15 s; see launchctl print {target}"
+            "launchd did not unload {target} in {UNLOAD_WAIT_S} s ({}); see launchctl print {target}",
+            first_line(&out.stderr)
         )))
     }
 
@@ -253,10 +290,18 @@ impl<'a> Manager<'a> {
         let state = self.state(name)?;
         match self.kind {
             Kind::Systemd => {
-                if state.enabled || state.running {
+                // disable needs the unit file; a unit whose file is gone
+                // can still run, and stop works without the file.
+                if state.found && state.enabled {
                     self.systemctl(&["disable", "--now", &unit])?;
-                    return Ok(true);
+                } else if state.present || state.detail == "deactivating" {
+                    self.systemctl(&["stop", &unit])?;
+                } else {
+                    return Ok(false);
                 }
+                // No failed state of the unit stays in the manager.
+                let _ = self.call("systemctl", &["--user", "reset-failed", &unit]);
+                return Ok(true);
             }
             Kind::Launchd => {
                 if state.enabled {
@@ -276,13 +321,17 @@ impl<'a> Manager<'a> {
         let uid = self
             .runner
             .run("id", &["-u"])
+            .ok()
+            .filter(|out| out.ok)
             .map(|out| out.stdout.trim().to_string())
-            .unwrap_or_default();
-        let linger = self.runner.run(
-            "loginctl",
-            &["show-user", &uid, "--property=Linger", "--value"],
-        );
-        if matches!(&linger, Ok(out) if out.ok && out.stdout.trim() == "yes") {
+            .filter(|uid| !uid.is_empty() && uid.bytes().all(|b| b.is_ascii_digit()));
+        let linger = uid.map(|uid| {
+            self.runner.run(
+                "loginctl",
+                &["show-user", &uid, "--property=Linger", "--value"],
+            )
+        });
+        if matches!(&linger, Some(Ok(out)) if out.ok && out.stdout.trim() == "yes") {
             return None;
         }
         Some(
