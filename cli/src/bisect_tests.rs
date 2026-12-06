@@ -206,14 +206,12 @@ fn each_position_of_the_first_red_merge_is_found_in_few_runs() {
                 "{n} {culprit}: {out}"
             );
             let runs = hub.dispatched().len();
+            // One more run only when the red head is the answer: the gate must show it.
             assert!(
-                runs <= (n as f64).log2().ceil() as usize,
+                runs <= (n as f64).log2().ceil() as usize + usize::from(culprit == n),
                 "{n} {culprit}: {runs} runs"
             );
-            assert!(
-                !hub.dispatched().contains(&sha(n)),
-                "the red head is never run again"
-            );
+            assert_eq!(hub.dispatched().contains(&sha(n)), culprit == n);
         }
     }
 }
@@ -323,4 +321,31 @@ fn a_gate_run_is_used_again_or_started_one_time() {
     .unwrap_err();
     assert!(err.to_string().contains("time limit"));
     assert_eq!((slow.dispatched().len(), *waits.borrow()), (1, 4));
+}
+
+#[test]
+fn a_gate_that_is_green_on_the_red_head_blames_no_pr() {
+    // Review of PR 363: a flaky post-merge run must not blame the red head.
+    let hub = FakeHub::new(4, 9);
+    let broker = FakeBroker::new(true, "red", &sha(4));
+    let out = bisect(&plan(), &hub, &broker, &no_sleep).unwrap();
+    assert_eq!(hub.dispatched(), vec![sha(2), sha(3), sha(4)]);
+    assert!(out.contains("does not reproduce"), "{out}");
+    bisect(&plan(), &hub, &broker, &no_sleep).unwrap();
+    assert!(hub.comments.borrow().is_empty());
+    let posts = broker.posts.borrow();
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0].0, "all");
+    assert!(!posts[0].1.contains("PR #"));
+    assert_eq!(hub.dispatched().len(), 3);
+}
+
+#[test]
+fn the_report_claims_no_gate_run_on_the_good_commit() {
+    let hub = FakeHub::new(4, 1);
+    let broker = FakeBroker::new(true, "red", &sha(4));
+    bisect(&plan(), &hub, &broker, &no_sleep).unwrap();
+    let comment = hub.comments.borrow()[0].clone();
+    assert!(comment.contains("is the last green commit"), "{comment}");
+    assert!(!comment.contains("green at its first parent"), "{comment}");
 }

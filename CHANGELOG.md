@@ -11,7 +11,9 @@
   first red merge commit: a comment on its PR, a directed message to the
   agent of the PR and a line to `all`. It reverts nothing. It checks the red
   result against GitHub first. With the rule off, it does nothing
-  (`docs/protocol.md`, section 20.2) (#353).
+  (`docs/protocol.md`, section 20.2) (#353). When
+  the gate is green on the red commit too, it blames no PR and tells only
+  `all` that the gate does not reproduce the red result.
 - New: `coor help --agent` prints the command reference for an agent: one
   document with the role, syntax, options and exit codes of each command
   (#365). It needs no settings and no network. The text is

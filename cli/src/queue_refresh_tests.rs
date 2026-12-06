@@ -100,3 +100,12 @@ fn rules_take_the_red_main_bisect_rule() {
     .is_err());
     assert!(with("next", &["--bisect-red-main", "true"]).is_err());
 }
+
+#[test]
+fn the_queue_usage_lists_the_bisect_command_one_time() {
+    // Review of PR 363: the line was there two times.
+    assert_eq!(
+        USAGE.matches("coor queue merge bisect --workflow").count(),
+        1
+    );
+}

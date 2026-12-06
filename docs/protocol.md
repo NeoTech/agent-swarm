@@ -1829,17 +1829,20 @@ a red `main_result` event. The command does these steps, in this order:
 5. It reads the first-parent line from the green commit to the red commit
    (GitHub compare, at most 250 commits). With one merge or less, it stops:
    the red run names the merge.
-6. It does a binary search on the line. The green commit is known green and
-   the red commit is known red, so the gate never runs on them. For each
-   middle commit it uses a green or red gate run of that commit that exists,
+6. It does a binary search on the line. The green commit is known green, so
+   the gate never runs on it. The gate runs on the red commit only when each
+   middle commit is green. For each tested commit it uses a green or red gate run of that commit that exists,
    or starts the gate one time with `workflow_dispatch` (`ref`: the base,
    input `ref`: the commit). A cancelled or timed-out run is no result: the
    command starts one new run; a second such run stops the bisect. It reads
    the run every `--poll-secs` (default 30) for at most `--timeout-min`
    (default 120) for each commit.
-7. It reports the first red merge commit and its green first parent: one PR
+7. When the gate is green on the red commit, it sends only one line to `all`
+   ("the gate does not reproduce the red result") and blames no PR. Else it
+   reports the first red merge commit and its green first parent: one PR
    comment (with the marker `<!-- coor-bisect <red> <bad> -->`, so a second
-   run does not comment again), one directed message to the agent of the
+   run does not comment again; only a marker of an owner, member,
+   collaborator or bot counts), one directed message to the agent of the
    `Agent: <id> · <human>` line of the PR body, and one line to `all`. The
    retry key of each message is made from the two commits, so a second run
    stores no duplicate.

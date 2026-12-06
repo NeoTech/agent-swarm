@@ -34,18 +34,24 @@ pub fn report_text(
         || "no PR found".to_string(),
         |pr| format!("PR #{}", pr.number),
     );
-    let red_url = found
-        .tested
-        .iter()
-        .find(|(sha, _)| *sha == found.red)
-        .map_or("the post-merge run", |(_, run)| run.url.as_str());
+    let gate_of = |at: &str| found.tested.iter().find(|(sha, _)| sha == at);
+    let red_url = gate_of(&found.red).map_or("(no URL)", |(_, run)| run.url.as_str());
+    let parent = short(&found.green);
+    // The first commit of the line has the good commit as parent: no gate ran on it.
+    let green = if gate_of(&found.green).is_some() {
+        format!("The gate is green at its first parent {parent} and red at it ({red_url}).")
+    } else {
+        format!(
+            "Its first parent {parent} is the last green commit (the post-merge run or --good; \
+             no gate run). The gate is red at it ({red_url})."
+        )
+    };
     format!(
         "red main bisect (report only): the first red merge of {base} is {} ({pr_text}). \
-         The gate is green at its first parent {} and red at it ({red_url}). \
+         {green} \
          The post-merge run {run} was red at {} and covered {merges} merges. \
          coor reverted nothing; the red-main rules of the repository decide the fix.",
         found.red,
-        short(&found.green),
         short(bad),
     )
 }
@@ -120,11 +126,27 @@ pub fn bisect(
         };
         out.push_str(&format!("gate {sha}: {state} {}\n", gate.url));
     }
+    let nonce = |end: &str| format!("bisect-{}-{}-{end}", short(&found.red), short(&bad));
+    // A green gate at the red head: the post-merge red has a cause that the gate does not see. Blame no PR.
+    if found
+        .tested
+        .iter()
+        .any(|(sha, gate)| *sha == found.red && gate.state == RunState::Green)
+    {
+        let text = format!(
+            "red main bisect (report only): the gate does not reproduce the red result of {base}. \
+             The gate is green at {}, where the post-merge run {run} was red. \
+             No PR is blamed. coor reverted nothing.",
+            short(&bad)
+        );
+        broker.post("all", &text, &nonce("n"))?;
+        out.push_str(&format!("{text}\nsent to all\n"));
+        return Ok(out);
+    }
     let pr = gh.pr_of(&found.red)?;
     let text = report_text(base, &found, pr.as_ref(), run, &bad, line.len());
     out.push_str(&text);
     out.push('\n');
-    let nonce = |end: &str| format!("bisect-{}-{}-{end}", short(&found.red), short(&bad));
     if let Some(pr) = &pr {
         let marker = format!("<!-- coor-bisect {} {} -->", found.red, bad);
         if gh.has_comment(pr.number, &marker)? {

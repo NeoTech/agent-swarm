@@ -146,6 +146,25 @@ pub fn parse_pr(text: &str, sha: &str) -> Result<Option<MergedPr>, CoorError> {
         }))
 }
 
+/// True when a comment has the marker as a whole line. Each input line is one comment as JSON (`association`,
+/// `type`, `body`). A marker of a user without a role in the repository does not count: on a public repository, it
+/// would stop the report. A GitHub App comment has no role, so a bot counts.
+pub fn has_marker(text: &str, marker: &str) -> Result<bool, CoorError> {
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let comment = json(line, "issue comment list")?;
+        let trusted = comment["type"] == "Bot"
+            || matches!(
+                comment["association"].as_str(),
+                Some("OWNER" | "MEMBER" | "COLLABORATOR")
+            );
+        let body = comment["body"].as_str().unwrap_or("");
+        if trusted && body.lines().any(|l| l.trim() == marker) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// The run list query of a failed post-merge run at `sha`. Only `push` runs count: a gate dispatch on the base
 /// has the head of the base as its `head_sha`, so a failed dispatch would look like a red post-merge run.
 pub fn red_query(sha: &str) -> String {
@@ -221,12 +240,9 @@ impl GitHub for GhCli {
     }
     fn has_comment(&self, pr: u64, marker: &str) -> Result<bool, CoorError> {
         let path = format!("repos/{}/issues/{pr}/comments?per_page=100", self.repo);
-        let words = ["--paginate", "--jq", ".[].body", &path];
-        // The marker must be a whole line, as the comment of `comment` writes it.
-        Ok(self
-            .api(&words.map(str::to_string))?
-            .lines()
-            .any(|line| line.trim() == marker))
+        let each = ".[] | {association: .author_association, type: .user.type, body}";
+        let words = ["--paginate", "--jq", each, &path];
+        has_marker(&self.api(&words.map(str::to_string))?, marker)
     }
     fn comment(&self, pr: u64, body: &str) -> Result<(), CoorError> {
         let path = format!("repos/{}/issues/{pr}/comments", self.repo);

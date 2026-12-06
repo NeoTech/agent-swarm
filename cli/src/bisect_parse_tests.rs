@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::bisect_github::{parse_compare, parse_gate, parse_pr, red_query};
+use crate::bisect_github::{has_marker, parse_compare, parse_gate, parse_pr, red_query};
 
 fn sha(n: u32) -> String {
     format!("{n:040x}")
@@ -102,4 +102,22 @@ fn only_a_push_run_proves_a_red_main_and_a_title_matches_a_whole_word() {
         {"id": 4, "display_title": format!("gate x{s}"), "status": "completed", "conclusion": "success"}
     ]});
     assert_eq!(parse_gate(&runs.to_string(), &s).unwrap(), None);
+}
+
+#[test]
+fn a_marker_of_a_third_party_does_not_stop_the_report() {
+    let line = |association: &str, kind: &str, body: &str| {
+        json!({"association": association, "type": kind, "body": body}).to_string()
+    };
+    let found = |text: String| has_marker(&text, "<!-- m -->").unwrap();
+    let marked = "<!-- m -->\ntext";
+    assert!(!found(line("NONE", "User", marked)));
+    assert!(!found(line("CONTRIBUTOR", "User", marked)));
+    for association in ["OWNER", "MEMBER", "COLLABORATOR"] {
+        assert!(found(line(association, "User", marked)));
+    }
+    assert!(found(line("NONE", "Bot", marked)));
+    assert!(!found(line("OWNER", "User", "quote <!-- m -->")));
+    assert!(!found(String::new()));
+    assert!(has_marker("not json", "<!-- m -->").is_err());
 }

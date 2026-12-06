@@ -17,7 +17,9 @@ When the channel rule bisect_red_main is on and the post-merge result of the
 base is red, run the gate on the merge commits between the last green commit
 and the red commit, by bisect. Report the first red merge commit: a comment on
 its PR, a directed message to the agent of its PR and a line to all. Revert
-nothing. With the rule off, do nothing.
+nothing. With the rule off, do nothing. When the gate is green on each commit,
+the red head too, blame no PR: tell only all that the gate does not reproduce
+the red result.
 
   --workflow <file>       the gate workflow (workflow_dispatch with an input
                           `ref`, the commit to test, and a run-name that holds it)
@@ -325,7 +327,9 @@ pub struct Found {
     pub green: String,
 }
 
-/// Binary search over `line` (oldest first, the last commit known red). `good` is known green.
+/// Binary search over `line` (oldest first, the post-merge run of the last commit was red). `good` is known green.
+/// When no middle commit is red, the gate runs on the last commit too. A green run there means that the gate does
+/// not reproduce the red result: `red` then has a green run in `tested`, and no merge is to blame.
 pub fn search(
     gh: &dyn GitHub,
     good: &str,
@@ -346,6 +350,10 @@ pub fn search(
             high = mid;
         }
         tested.push((at(mid).to_string(), run));
+    }
+    if high == line.len() {
+        let run = gate_result(gh, at(high), polls, poll, sleep)?;
+        tested.push((at(high).to_string(), run));
     }
     Ok(Found {
         tested,
