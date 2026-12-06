@@ -40,7 +40,9 @@ worker_url = "https://broker.example.workers.dev"
 An optional `channel = "example/shared"` selects a different channel.
 The default channel is the repository argument. The URL must use HTTPS.
 The owner must [enable GitHub sign-in](login.md#enable-login-for-a-channel)
-on that channel. Public repository access alone gives no channel access.
+on that channel. Public repository access alone gives no channel access:
+an account with read access only records an access request, and an admin
+approves it with `coor admin access approve <login>` (#336).
 
 `coor join` reads
 `https://raw.githubusercontent.com/<owner>/<repo>/HEAD/.coor.toml`.

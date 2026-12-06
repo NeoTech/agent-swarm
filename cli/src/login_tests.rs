@@ -314,3 +314,47 @@ fn an_incomplete_or_dropped_login_answer_revokes_its_token() {
         assert_self_revoke(&requests[1], &token);
     }
 }
+
+/// An account with read access only to a public repository (#336): the
+/// broker records an access request and issues no token. The CLI shows a
+/// fixed text with the approve command, and a refusal code of the broker
+/// gets a fixed text too. Nothing is revoked: there is no token.
+#[test]
+fn an_access_request_answer_is_an_error_with_the_next_step() {
+    let pending =
+        json!({"access": "pending", "login": "OutsideUser", "role": "worker", "agent": "gh-777"});
+    let waiting = json!({"error": {"code": "access_pending", "message": "private broker data"}});
+    for (status, body, text) in [
+        (202, pending, "coor admin access approve OutsideUser"),
+        (409, waiting, "waits for an admin"),
+    ] {
+        let (base, server) = broker(vec![(status, body.to_string())]);
+        let settings = settings(&base);
+        let url = settings
+            .endpoint
+            .http_url(&settings.channel, "login")
+            .unwrap();
+        let github = Token::new("gho_test-only-github-token").unwrap();
+        let result = exchange(
+            &crate::http::agent(),
+            &settings,
+            &url,
+            github,
+            None,
+            None,
+            None,
+        );
+        let Err(CoorError::Refused {
+            status: got,
+            code,
+            message,
+        }) = result
+        else {
+            panic!("an access answer must be a refusal");
+        };
+        assert_eq!((got, code.as_str()), (status, "access_pending"));
+        assert!(message.contains(text), "{message}");
+        assert!(!message.contains("private"));
+        assert_eq!(server.join().unwrap().len(), 1);
+    }
+}

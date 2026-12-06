@@ -347,6 +347,7 @@ The broker writes one audit line to its log for each of these operations:
 | GitHub login token issue | `token_login` | `token <token id> (<role>) for <agent>` |
 | Kill switch | `kill_switch` | `each token of the channel: <n> revoked` |
 | Console allow-list add or remove (#121) | `console_allow` or `console_deny` | `console access for github:<login>` |
+| Access request of an outside account, and its decision (#336) | `access_request`, `access_approve`, `access_deny` or `access_revoke` | `access for github:<login>` |
 | Role change | a `token_revoke` line and a `token_issue` line | (section 4) |
 
 The line starts with `coor: audit` and one space, and then has one JSON object:
@@ -371,7 +372,8 @@ coor: audit {"who":"m5-coordinator (token 9f2c41d07a6be385)","what":"forced_rele
 The channel keeps each entry in its storage for 30 days. The entry and the
 operation commit in one transaction. The security entries (`token_issue`,
 `token_revoke`, `kill_switch`, `token_login`, `console_login`,
-`profile_set`, `console_allow`, `console_deny`) have their own cap of 20,000 entries. The other entries have
+`profile_set`, `console_allow`, `console_deny`, `access_request`,
+`access_approve`, `access_deny`, `access_revoke`) have their own cap of 20,000 entries. The other entries have
 a cap of 5,000 entries. Thus many commands or messages cannot push a token
 entry out within the 30 days. A `coordinator`, an `admin` or a
 `channel-admin` token of the channel, or a GitHub console session (role

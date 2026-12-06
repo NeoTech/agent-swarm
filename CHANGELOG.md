@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- An outside contributor with read access only to a public repository can
+  now ask for channel access: `coor login` and `coor join` record an access
+  request and issue no token. `coor admin access list|approve|deny|revoke`
+  decides it; `approve` takes `--role`, `--agents` and `--expires`. After an
+  approval, the normal device flow gives a token with the approved role and
+  no token handoff. `revoke` also revokes each live token of the account.
+  Each step writes an audit entry. See docs/admin-guide.md (#336).
 - `coor agent service install|check|remove <name>` keeps `coor agent run`
   running as a systemd user unit (Linux) or a launchd agent (macOS); `--all`
   takes each agent folder, and `install --dry-run` only prints the unit.

@@ -36,6 +36,10 @@ export const AUDIT_OPERATIONS = [
   "token_login",
   "console_allow",
   "console_deny",
+  "access_request",
+  "access_approve",
+  "access_deny",
+  "access_revoke",
 ] as const;
 export type AuditWhat = (typeof AUDIT_OPERATIONS)[number];
 
@@ -49,6 +53,10 @@ const SECURITY_OPERATIONS: ReadonlySet<AuditWhat> = new Set([
   "token_login",
   "console_allow",
   "console_deny",
+  "access_request",
+  "access_approve",
+  "access_deny",
+  "access_revoke",
 ]);
 /** The table of each class and its cap. `audit_entries` also keeps the security entries from before the split. */
 const TABLES = [
