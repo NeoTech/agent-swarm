@@ -103,6 +103,14 @@ fn cases() -> Vec<Case> {
             }),
         ),
         (
+            "digest.rs",
+            Box::new(|_, v| ok(crate::digest::parse(&words(&["--repo", v])))),
+        ),
+        (
+            "digest.rs",
+            Box::new(|_, v| ok(crate::digest::parse(&words(&[&format!("--repo={v}")])))),
+        ),
+        (
             "merge_audit.rs",
             Box::new(|e, v| {
                 ok(crate::queue::run(

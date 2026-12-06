@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- New command `coor digest [--repo <owner/repo>] [--rules <file>] [--post
+  <issue>]`: a read-only list of each open PR that waits for the
+  maintainer's word (default NeoTech/Camcraft). Each PR shows the wait
+  reasons, the full head, the counted reviews at that head, the merge and CI
+  state (`CI unknown` when the head has no check), his word for the head when
+  it is not a merge decision, a `REVIEWED` mark (counted reviews at the head,
+  no open change request or finding, `MERGEABLE`, no block label, no failed
+  or pending check; the quick gate, the label events and the review level are
+  not read), and the `Maintainer:` line, prefilled with the PR and the head.
+  Only a line with a merge decision for the head hides a PR. `REVIEWED`
+  PRs come first, then priority, then age. The rules come from
+  `.coor/digest.toml` of the repository, else a built-in Camcraft profile.
+  `--post` writes the digest as one comment that a repeat run edits. See
+  [docs/digest.md](docs/digest.md) (#351).
 - The GitHub permission check no longer revokes a console session. A failed or
   unavailable check suspends it: the broker serves none of its requests
   (403 `session_suspended`, `session suspended: <reason>. <what to do>`),
