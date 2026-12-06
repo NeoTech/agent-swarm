@@ -44,7 +44,7 @@ post-merge.yml` (times are `updatedAt - createdAt` of completed runs):
 What the numbers say:
 
 1. **One gate run for each merged PR.** In the 50-run window, 51 PRs
-   merged and 47 runs came from `push`. Thus the cost is about one run of
+   merged. 48 runs came from `push` and 2 from `workflow_dispatch`. Thus the cost is about one run of
    about 23 minutes of runner time for each PR.
 2. **A red main is frequent.** 12 of the last 200 runs failed (6 %), about
    four for each day. Each one stops every merge until a fix merges and a
@@ -72,10 +72,12 @@ only after its gate (about 23 min), not at once.
 
 "Live" means that this session read it from the GitHub GraphQL API on
 2026-12-06 (read-only schema introspection and one read of a repository).
-"Docs" means that it comes from the GitHub documentation as known when
-this record was written: this session had no network access to
-docs.github.com, so stage 1 (section 13) checks each "Docs" row against
-the live page before code depends on it.
+"Docs" means the GitHub documentation. An independent review (PR #350,
+comment 7458697114) read the source text of each docs page in the public
+`github/docs` repository with `gh api`. It did not read the rendered pages
+on docs.github.com. "Verified" means that the page states the fact. "Not
+stated" means that the pages do not state it: treat it as a belief, and let
+stage 2 or 3 prove it before code depends on it.
 
 | Fact | Source | Status |
 | --- | --- | --- |
@@ -85,12 +87,16 @@ the live page before code depends on it.
 | A queue entry has the states `QUEUED`, `AWAITING_CHECKS`, `MERGEABLE`, `UNMERGEABLE` and `LOCKED`, and the fields `baseCommit`, `headCommit`, `position`, `jump` and `solo`. | Live: `MergeQueueEntryState`, `MergeQueueEntry` | Verified |
 | `enqueuePullRequest` takes `pullRequestId`, `jump` ("Add the pull request to the front of the queue") and `expectedHeadOid`. `dequeuePullRequest` removes a PR. | Live: `Mutation`, `EnqueuePullRequestInput` | Verified |
 | NeoTech/Camcraft has no merge queue on `main` (`mergeQueue(branch: "main")` is `null`). The repository is public and is owned by a user account. It permits only merge commits. `main` is protected and has no required status check. | Live: GraphQL and REST reads | Verified |
-| The merge queue is available for public repositories owned by an organization, and for private repositories of organizations on GitHub Enterprise Cloud. A repository owned by a user account cannot turn it on. | Docs: "Managing a merge queue" | Not verified. **Decisive for option A.** |
-| A ruleset or a branch protection rule turns the queue on ("Require merge queue"). | Docs: "Managing a merge queue", "Available rules for rulesets" | Not verified |
-| The queue makes a temporary branch `gh-readonly-queue/<base>/pr-<N>-<sha>` for each group. A workflow must have `on: merge_group` (type `checks_requested`) to report the required checks of the group. A `push` workflow does not run for these branches unless its filter matches them. | Docs: "Events that trigger workflows", "Managing a merge queue" | Not verified |
-| A failed group removes its PR, and the queue builds the groups behind it again. A new push to a queued PR removes it from the queue. | Docs: "Merging a pull request with a merge queue" | Not verified |
-| A push to the base branch outside the queue makes the queue build its groups again. | Docs | Not verified |
-| A `merge_group` run is on a branch of the base repository, also for a PR from a fork. | Docs | Not verified |
+| The merge queue is available for public repositories owned by an organization, and for private repositories of organizations on GitHub Enterprise Cloud. A repository owned by a user account cannot turn it on. | Docs: "Managing a merge queue", [page](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue). The text: "available in any public repository owned by an organization, or in private repositories owned by organizations using GitHub Enterprise Cloud". It names no user-account case. | Verified. **Decisive: option A is out for both repositories that use coor now.** |
+| A ruleset or a branch protection rule turns the queue on ("Require merge queue"). A ruleset is on one repository, not on an organization. | Docs: the page above, and [Available rules for rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) | Verified |
+| A workflow must have `on: merge_group` (type `checks_requested`, the only type) to report the required checks of a group. The event is separate from `pull_request` and `push`. | Docs: [Events that trigger workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#merge_group) | Verified |
+| The queue makes a temporary branch with the prefix `gh-readonly-queue/<base>` for each group. | Docs: "Managing a merge queue", section on third-party CI | Verified for the prefix. The suffix `pr-<N>-<sha>` is not stated. |
+| A `push` workflow does not run for these branches unless its filter matches them. | Docs: the same section tells third-party CI to trigger on a push to the prefix | Not stated |
+| A failed group removes its PR, and the queue builds the groups behind it again. A timeout and a branch protection failure also remove a PR. | Docs: "How merge queues work" (scenario "Failing CI") | Verified |
+| A new push to a queued PR removes it from the queue. | Docs: [Merging a pull request with a merge queue](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request-with-a-merge-queue) | Not stated |
+| A push to the base branch outside the queue makes the queue build its groups again. | Docs: the same page | Not stated |
+| A `merge_group` run is on a branch of the base repository, also for a PR from a fork. | Docs: the same page | Not stated |
+| The queue settings (`maximumEntriesToBuild` 1 to 100, merge limits, wait time, `ALLGREEN` or `HEADGREEN`, status check timeout) match the docs. | Docs: "Managing a merge queue" | Consistent |
 
 What GitHub's queue does not have, and coor has (section 20 of
 `docs/protocol.md`): a counted review on the exact head
@@ -112,7 +118,7 @@ lands the PRs. coor only gates the entry.
 - For: GitHub owns the candidate branches, the split on red and the
   landing. Less code in coor. The landed commit is the tested commit.
 - Against: probably not available on a repository of a user account (both
-  repositories that use coor now). It needs a new trigger `merge_group` on
+  repositories that use coor now; verified in section 2). It needs a new trigger `merge_group` on
   the gate workflow, and a self-hosted runner with a protected label then
   runs on a new event (decision 304, D2, `label_events`). After the
   enqueue, coor cannot see or stop the PR, so a hold or a `HOLD` order
@@ -149,7 +155,9 @@ GitHub's queue where the repository has one, and to B elsewhere.
 ## 4. Recommendation: option B, with the protocol open for C later
 
 1. **It works where coor runs now.** Both repositories are owned by a user
-   account. If the "Docs" row of section 2 is true, A cannot start there.
+   account. The docs state that a merge queue is for organization
+   repositories (section 2, verified). Thus A cannot start on either
+   repository.
 2. **The rules stay in one place.** The hold, the red-main hold, the clean
    review, `fix-hold` and `after` act at train formation and again before
    the landing. With A, a PR leaves coor at the enqueue.
@@ -173,7 +181,8 @@ repository when one uses coor.
 | `train` | `true`, `false` | absent (off) | Train mode for the merge kind of this channel. |
 | `train_max` | 2 to 8 | 4 | The most PRs in one train. 4 is the Camcraft batch cap. |
 | `train_split` | `bisect`, `prefixes` | `bisect` | How a train runs its gate (section 7). |
-| `train_timeout_min` | 10 to 240 | 90 | Time from `testing` to a result. The broker clock decides. |
+| `train_start_min` | 10 to 240 | 60 | The most time from `train_built` to `train_started`: the wait for a free runner. The broker clock decides. |
+| `train_timeout_min` | 10 to 240 | 120 | The most time from `train_started` to a result: the time that the run needs. The broker clock decides. It must be longer than the `timeout-minutes` of the gate job (90 on Camcraft) by a margin. The admin sets it so; the CLI warns when the value is not at least 15 min above the job timeout. |
 
 - **Off by default.** The rules are stored only when an admin sets them,
   as in #334. A channel that never sets `train` has the same stored state,
@@ -202,31 +211,39 @@ One live train at most for each base. It is stored in the queue state
 | `id` | A broker serial. |
 | `base` | The base branch. |
 | `members` | The PR, head and entry id of each member, in queue order. |
-| `base_head` | The commit of the base that the candidate starts from. Set by the merger at `train_built`. |
+| `base_head` | The train base: the commit of the base that the next candidate starts from. Set by the merger at `train_built`. It advances with each PR that the train itself lands: each `train_land` carries the new base commit (`main_head`), and the broker stores it as `base_head`. A change of the base that is not a `train_land` of this train is "base moved" (section 9, case 3). |
 | `candidates` | For each tested set: the PR list, the candidate commit, the run and the result. |
 | `state` | See below. |
 | `lease_id`, `agent`, `expires_at` | The train lease: key `train:<base>`. |
-| `deadline` | `testing` start + `train_timeout_min`, broker clock. |
+| `start_deadline` | `train_built` + `train_start_min`, broker clock. |
+| `deadline` | `train_started` + `train_timeout_min`, broker clock. |
 
 States:
 
 ```text
 forming -> building -> testing -> green -> landing -> landed
-                         |                  |
-                         v                  v
-                        red -> split     stopped
-                         |
-                         v
-                       void (timeout, head moved, base moved, conflict, admin)
+              ^            |                  |  |
+              |            v                  |  v
+              |           red -> split        | stopped
+              |                    |          |
+              |                    +-> landing (tested prefix: partial landing)
+              |                              |
+              +------------------------------+ (members that are left)
+
+void: from any live state (timeout, head moved, base moved, conflict, admin)
 ```
 
 - `forming`: `next` in train mode picks the members and takes the lease.
 - `building`: the merger builds the candidate branch.
-- `testing`: the candidate is on GitHub and the gate runs.
+- `testing`: the candidate is on GitHub. The gate waits for a runner, then
+  runs (`train_started`, section 6.3).
 - `green`: each member is in a green candidate. The merger may land.
 - `landing`: the merger merges the members in order.
 - `landed`: each member merged; the train ends.
-- `red`: a candidate is red. `split` follows (section 7).
+- `red`: a candidate is red. `split` follows (section 7). When a tested
+  prefix is green, the train goes to `landing` for that prefix (partial
+  landing). After it, the train goes back to `building` with the members
+  that are left, on the advanced train base (below).
 - `stopped`: the landing stopped after some members merged (section 9).
 - `void`: the train ends without a landing. Its members go back to
   `waiting` at their old place, except a member that caused the void.
@@ -273,9 +290,10 @@ refuses with 409 `train_off` while `train` is off and no train is live.
 
 | Operation | Fields | Permission | Effect |
 | --- | --- | --- | --- |
-| `train_built` | `base`, `train`, `lease_id`, `base_head`, `candidate`, `prs` | train lease holder | Records one candidate (the full PR set, or a prefix or half for a split). `building` -> `testing`; sets `deadline`. |
+| `train_built` | `base`, `train`, `lease_id`, `base_head`, `candidate`, `prs` | train lease holder | Records one candidate (the full PR set, or a prefix or half for a split). `building` -> `testing`; sets `start_deadline`. `base_head` must equal the stored train base, else 409 `stale_base`. |
+| `train_started` | `base`, `train`, `candidate`, `run` | `ci-reporter` or admin | The first step of the gate run: the run has a runner now. Sets `deadline` on the broker clock. The same report again changes nothing. |
 | `train_result` | `base`, `train`, `candidate`, `run`, `result` | `ci-reporter` or admin | Records the result of one candidate. A result for an unknown candidate, a void train or an older run gets 409 `stale_result`. The same report again changes nothing. |
-| `train_land` | `base`, `train`, `lease_id`, `pr`, `head` | train lease holder | The member merged on GitHub. The broker removes its entry, as a merge `release` does. Only in `green` or `landing`, and only for the next member in order. |
+| `train_land` | `base`, `train`, `lease_id`, `pr`, `head`, `main_head` | train lease holder | The member merged on GitHub. `main_head` is the new commit of the base. The broker removes the entry, as a merge `release` does, and sets `base_head` to `main_head`. Only in `green` or `landing`, and only for the next member of the landing set (the full set, or the tested prefix), in order. |
 | `train_done` | `base`, `train`, `lease_id`, `main_head`, `tree_match` | train lease holder | Ends the train after the last `train_land`. `tree_match` is the result of the tree check of section 8. `false` writes the event `train_untested` and sets no hold by itself. |
 | `train_stop` | `base`, `train`, `reason`; holder also `lease_id` | train lease holder, coordinator or admin | Voids the train (or stops a landing). The reason names the case of section 9. |
 
@@ -284,9 +302,17 @@ immediately before each `gh pr merge`. It refuses with 409 `merge_hold`,
 `review_required`, `train_state` (not `green` or `landing`) or
 `not_holder`.
 
-The `ci-reporter` role gets `train_result` and nothing else new. The
+The `ci-reporter` role gets `train_started` and `train_result`, and nothing else new. The
 broker does not read GitHub: it trusts the token, as for `main_result`.
-The merger checks the run on GitHub before it lands (section 8, step 4).
+The merger checks the run on GitHub before it lands, and before it removes
+a member for a red result (section 8, step 4). This limits a forged result
+from a leaked `ci-reporter` token: a forged green does not land a PR, and
+a forged red does not remove a PR, because the merger reads the run. Without
+that read, a forged red would remove a reviewed PR from the queue, which a
+forged `main_result` cannot do (it only sets a visible hold). The token can
+still send a forged `train_started` or a wrong result for a stale
+candidate, so it can delay or void a train: both are visible events. The
+threat model gets this entry in stage 2.
 
 ### 6.4 Events and audit
 
@@ -304,15 +330,19 @@ and `train_result` from an admin token. A `rules` change keeps
 ### 6.5 Leases and times
 
 - The train lease `train:<base>` has the 15-minute heartbeat of a queue
-  lease and a hard limit of `train_timeout_min` + 30 minutes (landing
-  time). The 10-minute hard limit of a classic merge lease does not apply.
+  lease. Its hard limit is `train_start_min` + `train_timeout_min` + 30
+  minutes (landing time). The limit restarts at each `train_built` and at
+  each `train_land`. A split has two or three gate runs in sequence: each
+  restart covers one run and its landing, so case 9 does not move the train
+  to a new holder in the middle of a split. The 10-minute hard limit of a
+  classic merge lease does not apply.
 - The holder can change: when the lease expires, the train stays and the
   next `next` of a different agent returns the same train with a new
   `lease_id`. The new holder reads the state and continues. No member
   is lost and none merges two times: `train_land` takes only the next
   member, and `gh pr merge --match-head-commit` refuses a merged PR.
-- The alarm voids a train in `testing` at its `deadline` (section 9,
-  case 2).
+- The alarm voids a train in `testing` at its `start_deadline` (no
+  `train_started`) or at its `deadline` (section 9, case 2).
 
 ## 7. The gate and the split
 
@@ -320,10 +350,13 @@ and `train_result` from an admin token. A `rules` change keeps
 C + D, as merge commits in queue order. Green: land all. Red: the merger
 builds the first half (base + A + B) and starts one run.
 
-- Half green: A and B are good. Land A and B (they are a tested prefix).
-  Then test base + A + B + C (one run): green means D is the failing PR;
-  red means C is. Remove only that PR. The good PRs after it form a new
-  train at the head of the queue.
+- Half green: A and B are good. Land A and B (they are a tested prefix:
+  partial landing, section 8 step 5). The train base advances with each
+  landing. Then test the new base + C (one run; it has the tree of the old
+  base + A + B + C when the tree check of the prefix is equal). Green: C is
+  good, and C lands at once (it is a tested prefix too), and D is the one
+  left. Red: C is the failing PR. Remove only that PR. The good PRs after it
+  form a new train at the head of the queue.
 - Half red: test base + A. Green means B fails; red means A fails.
 
 For four PRs, a red train needs two more runs in most cases. Each landed
@@ -349,19 +382,38 @@ runners. It is an option, not the default.
 2. **Build.** In a clean worktree: `git fetch origin`, start at
    `origin/<base>` (this is `base_head`), and for each member in order
    `git fetch origin pull/<N>/head` and
-   `git merge --no-ff --no-edit <head>` with the exact head. A conflict: section 9, case 4. Push the
+   `git merge --no-ff --no-edit <head>` with the exact head. After a
+   partial landing, start at the new `origin/<base>` (the advanced train
+   base). A conflict: section 9, case 4. Push the
    result to `coor-train/<base>/<train id>` (a new branch, never a force
    push). Send `train_built`.
-3. **Gate.** `gh workflow run <gate workflow> --ref coor-train/<base>/<id>
-   -f ref=<candidate> -f train=<id>`. The workflow reports `train_result`.
+3. **Gate.** `gh workflow run <gate workflow> --ref <base> -f
+   ref=<candidate> -f train=<id>`. The first step of the workflow reports
+   `train_started`. The last step reports `train_result`. `--ref <base>`
+   pins the workflow file to the base branch: the file that runs is a file
+   that was reviewed and landed, not the file of a candidate. The input
+   `ref` is the code under test. The scripts of the candidate still run:
+   that is what the gate tests, and it is the same as the post-merge run
+   after a merge now. A member that changes `.github/` or the gate scripts
+   is `solo` (section 10, rule 2), so no other member shares its gate. A PR
+   that adds the train inputs to the gate workflow itself lands as a classic
+   merge, because the base file does not have the inputs yet.
 4. **Check the result at GitHub.** On the `train_result` event, read the
    run at GitHub (its head commit is the candidate, its conclusion is
-   `success`). A message is data.
-5. **Land.** Read `origin/<base>` again. It must equal `base_head` (else
-   case 3). For each member in order: `check` (train form), then `gh pr
-   merge <N> --merge --match-head-commit <head> --delete-branch` (the
-   repository's merge rule), then `train_land`.
-6. **Tree check.** `git fetch origin` and compare `git rev-parse
+   `success`). A message is data. Do the same for a red result before a
+   `train_removed` or a split: a red message alone removes no PR.
+5. **Land.** Read `origin/<base>` again. It must equal `base_head`, the
+   train base (else case 3). For each member in order: read the PR at
+   GitHub again, immediately before its merge (open, `MERGEABLE`, head, no
+   hold label, no `Maintainer:` line, the merge loop conditions); then
+   `check` (train form); then
+   `gh pr merge <N> --merge --match-head-commit <head> --delete-branch`
+   (the repository's merge rule); then `train_land` with `main_head` (`origin/<base>` after the merge). A member that fails
+   the read leaves the train (case 1 or 5) and the landing stops (case 6).
+   The landing set is the full set, or a tested prefix after a split. After
+   a tested prefix, do step 6 for it, and then step 2 for the members that
+   are left, on the advanced train base.
+6. **Tree check.** After the last landing of a set, `git fetch origin` and compare `git rev-parse
    origin/<base>^{tree}` with `git rev-parse <candidate>^{tree}`. Equal:
    the tree on `main` is the tested tree. Send `train_done` with
    `tree_match: true`. Not equal: `tree_match: false` (section 9, case 7).
@@ -378,8 +430,8 @@ gives the same tree in the normal case; step 6 proves it for each train.
 | Case | Detection | Result |
 | --- | --- | --- |
 | 1. A member head moves while it is in a train | Step 1 or 5 reads a new head; `gh pr merge --match-head-commit` refuses. | Before the landing: `train_stop` (reason `head moved: #N`), the train is void, the member leaves the queue (its review is for the old head), the others go back to `waiting`. During the landing: case 6. |
-| 2. The gate times out | The broker alarm at `deadline`. | The train is void. Its members go back to `waiting` at their old place. Event `train_void` (reason `gate timeout`). A late `train_result` gets 409 `stale_result`. Two timeouts in a row on one base set the manual hold with the reason `train gate timeout` (a runner fault is likely). |
-| 3. The base moves by hand (outside the train) | Step 5: `origin/<base>` is not `base_head`. | No landing. The train is void with the reason `base moved`, and it forms again on the new base. The commit outside the train is reported, as `coor queue merge audit` does now. |
+| 2. The gate times out | The broker alarm at `start_deadline` (no runner) or at `deadline` (the run started and did not end). `deadline` is longer than the gate job timeout, so a slow red run ends as a red result before the alarm. | The train is void. Its members go back to `waiting` at their old place. Event `train_void` (reason `gate timeout`). A late `train_result` gets 409 `stale_result`. Two timeouts in a row on one base set the manual hold with the reason `train gate timeout` (a runner fault is likely). |
+| 3. The base moves by hand (outside the train) | Step 5: `origin/<base>` is not `base_head`, the train base. The train base advances with each `train_land` of this train, so a landing of the train itself is not a move. | No landing. The train is void with the reason `base moved`, and it forms again on the new base. The commit outside the train is reported, as `coor queue merge audit` does now. |
 | 4. A member does not merge into the candidate | Step 2: git conflict. | The member leaves the train (`train_removed`, reason `conflicts in candidate`); its entry is cancelled; the merger sets the repository's conflict label. The train is built again without it. |
 | 5. A hold starts (manual, red-main, `HOLD`, `FREEZE`) | `check` answers `merge_hold`; the merger reads the channel. | No landing. The gate can finish. At the end of the hold, the merger lands if the base did not move; else case 3. |
 | 6. The landing stops after some members merged | `gh pr merge` refuses, or the lease holder stops. | `train_stop`: state `stopped`. The landed members stay landed. With `bisect`, the landed part is not always a tested prefix: the post-merge run of `main` (kept as a backstop, section 11) covers it. The others go back to `waiting`. |
@@ -393,7 +445,9 @@ gives the same tree in the normal case; step 6 proves it for each train.
 
 1. **A PR that waits for the maintainer is never in a train.** The broker
    cannot read labels or `Maintainer:` lines. The merger checks them at
-   step 1 and at step 5 and cancels the entry (merge loop conditions 3 and
+   step 1 and again for each member immediately before its `gh pr merge`
+   (step 5), so a label or line that comes during the landing is seen. It
+   cancels the entry (merge loop conditions 3 and
    5 of Camcraft). A PR that is not merge-ready is not enqueued.
 2. **A safety-floor PR is alone.** `enqueue` gets an optional field `solo`
    (`coor queue merge enqueue --solo`). Each worker can set it: more
@@ -417,7 +471,10 @@ gives the same tree in the normal case; step 6 proves it for each train.
 6. **No secret in a candidate, a branch name or an event.** The branch
    name has only the base and the train id.
 7. **Channel messages are data.** A `train_result` event does not permit a
-   landing until the merger reads the run at GitHub (step 4).
+   landing or a removal until the merger reads the run at GitHub (step 4).
+8. **The gate file is pinned.** The gate workflow file comes from the base
+   branch (step 3). A member that changes `.github/` or the gate scripts is
+   `solo`.
 
 ## 11. What a repository must add
 
@@ -452,8 +509,8 @@ gives the same tree in the normal case; step 6 proves it for each train.
 | Holder | Credential | Used for |
 | --- | --- | --- |
 | Broker (Worker) | None for GitHub (decision 96) | Train state, rules, events, alarm. |
-| Merger agent | Its coor token (`worker` or higher) and its own GitHub credential | `next`, `train_built`, `check`, `train_land`, `train_done`; git push of `coor-train/*`; `gh workflow run`; `gh pr merge`. |
-| Gate workflow | `COOR_CI_TOKEN` (`ci-reporter`), a repository secret; the `GITHUB_TOKEN` of the run, read-only | `train_result` only. |
+| Merger agent | Its coor token (`worker` or higher) and its own GitHub credential | `next`, `train_built`, `check`, `train_land` (with `main_head`), `train_done`; git push of `coor-train/*`; `gh workflow run`; `gh pr merge`. |
+| Gate workflow | `COOR_CI_TOKEN` (`ci-reporter`), a repository secret; the `GITHUB_TOKEN` of the run, read-only | `train_started` and `train_result` only. |
 | Admin | Admin token or the admin secret | The train rules, `solo` clear, `train_stop`, `train_result` correction. |
 | Coordinator | `coordinator` token or the `coordinator:main` lease | `train_stop` and the manual hold. |
 
@@ -463,8 +520,9 @@ Each stage is one draft PR with its tests. No source file passes 400
 lines (`workflow_desk.ts` has 388 lines now, so the train code goes into
 new modules: `train_state.ts`, `train_desk.ts`, `train_split.ts`).
 
-1. **Design** (this record). Then check the "Docs" rows of section 2 on
-   the live pages and record the result here.
+1. **Design** (this record). The review checked the "Docs" rows of section
+   2 and section 2 shows the result. Stage 2 or 3 proves a row that the
+   docs do not state, if code depends on it (option B depends on none).
 2. **coor code behind the switch.** Worker: rules, state, invariants,
    formation, the five operations, the alarm, events, snapshot and restore.
    CLI: `coor queue merge train` with `show`, `built`, `land`, `done` and
@@ -486,8 +544,8 @@ new modules: `train_state.ts`, `train_desk.ts`, `train_split.ts`).
 ## 14. Questions for the maintainer
 
 1. **Q1. Option A, B or C?** Recommended: **B** now, C later only when a
-   coor repository moves to an organization. Why: A is probably not
-   available for a repository of a user account, it adds the
+   coor repository moves to an organization. Why: A is not
+   available for a repository of a user account (verified in section 2), it adds the
    `merge_group` trigger on a protected runner, and coor loses control of
    a PR after the enqueue.
 2. **Q2. Landing method.** Recommended: `gh pr merge` for each member plus
