@@ -8,7 +8,7 @@ use jiff::{civil, Timestamp};
 
 use crate::preflight::{Level, Outcome, MAX_RETRY};
 use crate::preflight_checks::{run_limited, Check};
-use crate::preflight_tool::{resolve, Format, Profile, Tool, UsageTable};
+use crate::preflight_tool::{resolve_given, Format, Given, Profile, UsageTable};
 
 /// Runs the usage command: argv and time limit to the output, or a short reason.
 pub type Runner<'a> = dyn Fn(&[String], Duration) -> Result<String, String> + 'a;
@@ -31,19 +31,13 @@ fn file_name(program: &str) -> &str {
         .unwrap_or(program)
 }
 
-/// The usage source of a profile for a reason: the command with the file name of its program (#358).
-pub fn source(profile: &Profile) -> String {
-    match profile.command.split_first() {
-        Some((program, args)) => std::iter::once(file_name(program))
-            // A path argument stays out: it can hold a user name (#289).
-            .chain(
-                args.iter()
-                    .map(String::as_str)
-                    .filter(|a| !a.get(1..).unwrap_or("").contains(['/', '\\'])),
-            )
-            .collect::<Vec<_>>()
-            .join(" "),
-        None => "no command".into(),
+/// The usage source of a profile for a reason: the file name of its program
+/// only (#358). An argument can hold a secret or a path with a user name
+/// (#289), and a long one pushes the limit past the length cut of the reason.
+pub fn source(profile: &Profile) -> &str {
+    match profile.command.first() {
+        Some(program) => file_name(program),
+        None => "no command",
     }
 }
 
@@ -368,11 +362,11 @@ pub fn usage_check(
 /// The usage check of the tool (#286). `None`: the tool is not checked.
 pub fn tool_usage(
     table: &UsageTable,
-    flag: Option<Tool>,
+    given: Option<Given>,
     model: Option<&str>,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Option<Check> {
-    let tool = match resolve(flag, table, env) {
+    let tool = match resolve_given(given, table, env) {
         Ok(tool) => tool,
         Err(reason) => {
             return Some(Check {

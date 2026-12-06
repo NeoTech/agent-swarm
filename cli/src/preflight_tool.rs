@@ -275,14 +275,42 @@ pub fn agent_env_tool(home: &std::path::Path) -> Result<Option<Tool>, CoorError>
     }
 }
 
+/// The tool that the run was given, and where from (#358): a mismatch WAIT
+/// names the origin that the user gave.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Given {
+    /// `--tool <x>`.
+    Flag(Tool),
+    /// `TOOL=<x>` in the agent.env of this agent.
+    AgentEnv(Tool),
+}
+
+impl Given {
+    pub fn tool(self) -> Tool {
+        match self {
+            Given::Flag(tool) | Given::AgentEnv(tool) => tool,
+        }
+    }
+
+    /// The origin for a reason: `--tool grok` or `agent.env TOOL=grok`.
+    pub fn label(self) -> String {
+        match self {
+            Given::Flag(tool) => format!("--tool {}", tool.name()),
+            Given::AgentEnv(tool) => {
+                format!("{} TOOL={}", crate::agent::layout::ENV_FILE, tool.name())
+            }
+        }
+    }
+}
+
 /// `--tool`, else the `TOOL` of the agent.env of this agent (#358).
 pub fn flag_or_agent_env(
     flag: Option<Tool>,
     home: &std::path::Path,
-) -> Result<Option<Tool>, CoorError> {
+) -> Result<Option<Given>, CoorError> {
     match flag {
-        Some(tool) => Ok(Some(tool)),
-        None => agent_env_tool(home),
+        Some(tool) => Ok(Some(Given::Flag(tool))),
+        None => Ok(agent_env_tool(home)?.map(Given::AgentEnv)),
     }
 }
 
@@ -291,6 +319,15 @@ pub fn flag_or_agent_env(
 /// reason). Several tools in the markers need `--tool`.
 pub fn resolve(
     flag: Option<Tool>,
+    table: &UsageTable,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Tool, String> {
+    resolve_given(flag.map(Given::Flag), table, env)
+}
+
+/// [`resolve`] with the origin of the given tool.
+pub fn resolve_given(
+    given: Option<Given>,
     table: &UsageTable,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Tool, String> {
@@ -311,12 +348,12 @@ pub fn resolve(
             .collect::<Vec<_>>()
             .join(" and ")
     };
-    match (flag, shown.as_slice()) {
-        (Some(tool), []) => Ok(tool),
-        (Some(tool), _) if shown.contains(&tool) => Ok(tool),
-        (Some(tool), _) => Err(format!(
-            "tool mismatch: --tool {}, the environment shows {}",
-            tool.name(),
+    match (given, shown.as_slice()) {
+        (Some(given), []) => Ok(given.tool()),
+        (Some(given), _) if shown.contains(&given.tool()) => Ok(given.tool()),
+        (Some(given), _) => Err(format!(
+            "tool mismatch: {}, the environment shows {}",
+            given.label(),
             names()
         )),
         (None, []) => Ok(Tool::Claude),

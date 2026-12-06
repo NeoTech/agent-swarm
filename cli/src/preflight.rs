@@ -350,7 +350,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
     };
     let home = settings::home_dir(&flags, env)?;
     let limits = load_config(&home)?;
-    let tool = crate::preflight_tool::flag_or_agent_env(tool, &home)?;
+    let given = crate::preflight_tool::flag_or_agent_env(tool, &home)?;
     let mut results = Vec::new();
     for check in builtin_checks(&limits) {
         show(&check);
@@ -359,7 +359,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
     let mut outcome = combine(&results);
     // A host that must wait does not run the usage command.
     if let Outcome::Ready(_) = outcome {
-        if let Some(check) = tool_usage(&limits.usage, tool, model.as_deref(), env) {
+        if let Some(check) = tool_usage(&limits.usage, given, model.as_deref(), env) {
             show(&check);
             outcome = combine(&[outcome, check.outcome]);
         }
