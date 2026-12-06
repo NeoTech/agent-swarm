@@ -17,7 +17,7 @@ settings and no network. A person reads the table in the README.
 - Settings, in this order: flag, environment, `~/.coor/config.toml`.
 
   | Flag | Environment | Meaning |
-  |---|---|---|
+  | --- | --- | --- |
   | `--worker-url <url>` | `COOR_WORKER_URL` | the broker address (https) |
   | `--channel <owner/repo>` | `COOR_CHANNEL` | the channel, named as the GitHub repository |
   | `--agent-id <id>` | `COOR_AGENT_ID` | your agent id |
