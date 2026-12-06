@@ -218,4 +218,22 @@ mod unix {
         term(&child);
         assert!(child.wait().unwrap().success());
     }
+
+    #[test]
+    fn a_preflight_error_logs_the_reason_from_its_stderr() {
+        let agent = Agent::new("codex", &[("PREFLIGHT", "on")]);
+        let config = agent.root().join("coor/config.toml");
+        let mut text = std::fs::read_to_string(&config).unwrap();
+        text.push_str("\n[preflight.usage.codex]\ntimeout = 0\n");
+        std::fs::write(&config, text).unwrap();
+        let mut child = agent.spawn(&[], "ok");
+        agent.wait_log("preflight WAIT preflight error", 30);
+        agent.wait_log("preflight stderr: coor preflight: ", 5);
+        agent.wait_log("timeout must be 1 to 3600 seconds", 5);
+        assert!(agent.root().join("runs/preflight.err").exists());
+        assert!(agent.calls().is_empty());
+        term(&child);
+        assert!(child.wait().unwrap().success());
+        agent.assert_no_token(&[]);
+    }
 }

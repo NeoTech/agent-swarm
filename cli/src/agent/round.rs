@@ -96,9 +96,10 @@ impl Loop<'_> {
             command.env_remove(key);
         }
         let out = self.layout.runs().join("preflight.out");
+        let err_path = self.layout.runs().join("preflight.err");
         let files = (
             std::fs::File::create(&out),
-            std::fs::File::create("/dev/null"),
+            std::fs::File::create(&err_path),
         );
         let (stdout, stderr) = match files {
             (Ok(stdout), Ok(stderr)) => (stdout, stderr),
@@ -125,7 +126,22 @@ impl Loop<'_> {
         let line = text.lines().last().unwrap_or("").to_string();
         let outcome = match (code, preflight::parse_line(&line)) {
             (Some(0 | 10 | 20), Some(outcome)) => outcome,
-            (code, _) => Outcome::wait(&format!("preflight error (exit {code:?})"), None),
+            (code, _) => {
+                // The reason of the failure: the last line of its stderr,
+                // short. `Log::line` removes a token.
+                let err = std::fs::read_to_string(&err_path).unwrap_or_default();
+                let why: String = err
+                    .lines()
+                    .rev()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("no stderr")
+                    .trim()
+                    .chars()
+                    .take(300)
+                    .collect();
+                self.log.line(&format!("preflight stderr: {why}"));
+                Outcome::wait(&format!("preflight error (exit {code:?})"), None)
+            }
         };
         match outcome {
             Outcome::Ready(level) => Ok(level.word().to_string()),
