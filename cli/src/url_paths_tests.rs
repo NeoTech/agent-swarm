@@ -139,6 +139,11 @@ const ALLOWED: &[(&str, &str)] = &[
         "login.rs",
         "device.verification_uri != \"https://github.com/login/device\"",
     ),
+    // A link in the text of a join error (#337): no request uses it.
+    (
+        "join.rs",
+        "\"https://github.com/NeoTech/agent-swarm/blob/main/docs/install.md#owner-checklist\";",
+    ),
     ("install/cf_api.rs", "url.strip_prefix(\"http://\")"),
     ("install/cf_api.rs", "is refused: it is for tests"),
     // The clone base of `coor agent init` (#329): git makes the request, not
