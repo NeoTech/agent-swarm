@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fix: an agent in a long session no longer shows as idle with the old
+  preflight WAIT note (#357). The agent loop sends the `session` status
+  again every 15 minutes while a session runs, so the status does not go
+  stale after 4 hours and a lost send is tried again. The console (TUI and
+  web) shows no age mark on the lease of a holder whose `session` status is
+  fresh.
+
 ## 0.1.9
 
 Read the [upgrade notes](#upgrade-notes-019) before you upgrade.

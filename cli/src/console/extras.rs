@@ -117,6 +117,24 @@ struct Filters {
     seen: super::bell::Marks,
 }
 impl Model {
+    /// The colour of a lease line (#357). The holder of a lease that works in a session (a status `session`
+    /// that is not stale) has no age warning: the holder renews the lease and the work is in progress.
+    pub fn lease_tone(&self, lease: &Value, now: i64) -> Color {
+        let holder = lease["holder"].as_str().unwrap_or("");
+        let working = self.data["agents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|agent| agent["agent_id"] == holder)
+            .is_some_and(|agent| {
+                agent["status"]["state"] == "session" && agent["status"]["stale"] != true
+            });
+        if working {
+            Color::Reset
+        } else {
+            lease_color(lease, now)
+        }
+    }
     pub fn targets(&self) -> Vec<(String, String)> {
         let mut targets = vec![("all".into(), "all".into())];
         // Issues #162 and #238: a retired or gone agent is not a target until R or g shows it.

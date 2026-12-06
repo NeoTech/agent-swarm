@@ -56,6 +56,8 @@ pub struct Loop<'a> {
     pub shown_env_error: bool,
     pub status_failed: bool,
     pub fast_failures: u32,
+    /// The session status and the time of its last send (#357); `None` outside a session.
+    pub session_beat: Option<(Value, std::time::Instant)>,
 }
 
 /// Each variable of the shell, without the coor settings and the markers of
@@ -165,6 +167,7 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         shown_cap: false,
         shown_env_error: false,
         status_failed: false,
+        session_beat: None,
         fast_failures: 0,
     };
     agent.log.line(&format!(

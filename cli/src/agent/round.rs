@@ -241,9 +241,10 @@ impl Loop<'_> {
             "session start {ts}: {} level {level}, inbox {inbox}, prompt from {source}",
             self.tool.name()
         ));
-        self.set_status(
-            json!({"state": "session", "text": format!("session {ts} ({})", self.tool.name())}),
-        );
+        let body =
+            json!({"state": "session", "text": format!("session {ts} ({})", self.tool.name())});
+        self.set_status(body.clone());
+        self.session_beat = Some((body, Instant::now()));
         let hide = hidden_vars();
         let pause = Duration::from_secs(self.limit(keys::SLEEP_S).min(60));
         let run = session::Run {
@@ -255,7 +256,12 @@ impl Loop<'_> {
             hide: &hide,
             coor_home: &self.layout.coor_home(),
         };
-        let ended = session::run(&run, &mut || self.pump())?;
+        let ended = session::run(&run, &mut || {
+            self.pump();
+            self.beat_session();
+        });
+        self.session_beat = None;
+        let ended = ended?;
         let seconds = now() - start;
         let result = ended.result.clone().map(|r| clean(&r));
         let code = match (ended.code, ended.timed_out, ended.stopped) {
@@ -310,7 +316,28 @@ impl Loop<'_> {
     }
 }
 
+/// The status of a running session goes again this often: a session that runs longer than the 4-hour
+/// limit of the status is not stale, and a send that failed at the start is tried again (#357).
+pub const SESSION_BEAT: Duration = Duration::from_secs(15 * 60);
+
+/// True when the session status is due again. It is well inside the 4-hour stale limit of the broker.
+pub fn beat_due(since_last_send: Duration) -> bool {
+    since_last_send >= SESSION_BEAT
+}
+
 impl Loop<'_> {
+    /// Send the session status again when `SESSION_BEAT` passed since the last send.
+    pub fn beat_session(&mut self) {
+        let due = matches!(&self.session_beat, Some((_, last)) if beat_due(last.elapsed()));
+        if !due {
+            return;
+        }
+        if let Some((body, _)) = self.session_beat.take() {
+            self.set_status(body.clone());
+            self.session_beat = Some((body, Instant::now()));
+        }
+    }
+
     /// Count one fast failure (a session or a round that failed at once).
     /// True when it was the last one allowed: STOP is written.
     pub fn fast_failure(&mut self, detail: &str) -> bool {
@@ -341,5 +368,18 @@ fn clean(text: &str) -> String {
         "RESULT: (the line held a token; it is not shown)".into()
     } else {
         line
+    }
+}
+
+#[cfg(test)]
+mod beat_tests {
+    use super::*;
+
+    #[test]
+    fn the_session_status_goes_again_before_the_stale_limit() {
+        assert!(!beat_due(Duration::ZERO));
+        assert!(!beat_due(SESSION_BEAT - Duration::from_secs(1)));
+        assert!(beat_due(SESSION_BEAT));
+        assert!(SESSION_BEAT * 4 < Duration::from_secs(4 * 60 * 60));
     }
 }
