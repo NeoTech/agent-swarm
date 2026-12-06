@@ -1,16 +1,16 @@
 # 304: runner enrolment service (design)
 
-Status: proposed - waits for the maintainer. This record is a design. It
-adds no code. The open questions of section 13.8 wait for the maintainer.
-The other parts are proposed by an agent (Contributor Trust) and the
-maintainer can change them.
+Status: decided. This record is a design. It adds no code. The maintainer
+answered the questions of section 13.8 on 2026-12-06. The other parts are
+proposed by an agent (Contributor Trust) and the maintainer can change
+them.
 
 **The primary design is section 13.** The maintainer chose it on #304
 (2026-12-05T19:38:31Z): one agent with GitHub access makes a runner
 secret, encrypts it on its own host, stores the cipher text on the broker,
 and sends an unlock key over `coor` to the receiving agent. That agent
 picks the cipher text up one time and decrypts it. Section 13.4 gives the
-security conditions, and section 13.8 the open questions.
+security conditions, and section 13.8 the decided questions.
 
 **Option A** (sections 2 to 12, the GitHub App: the Worker holds the App
 key and makes each runner config) is now the dropped alternative (13.9).
@@ -532,9 +532,9 @@ What this settles:
 - The item that goes over `coor` is an **unlock key**. The receiving
   `coor` worker asks the broker for the stored secret and decrypts it with
   that key.
-- The broker stores only cipher text. With condition C5 (13.4) it cannot
-  read the secret. Without C5 the unlock key is in the channel log, so the
-  broker can read it (13.3).
+- The broker stores only cipher text. With condition C5 (13.4, required)
+  it cannot read the secret: the unlock key goes only wrapped to the
+  recipient. A clear unlock key is not a valid form (13.3).
 
 This section is now the primary design. Option A (sections 2 to 12, the
 GitHub App) is the dropped alternative (13.9). The parts of sections 3 to
@@ -570,7 +570,7 @@ Terms in this section:
    GitHub permission of that account (not verified live, 13.10): on a
    repository of a personal account, only the owner has `admin` access, so
    only a credential of the owner can make a runner secret. A collaborator
-   (for example `mkinney` on `NeoTech/agent-swarm`) cannot. A fine-grained
+   cannot. A fine-grained
    personal access token needs the repository permission `Administration`
    (write); a classic token needs `repo`. On a repository of an
    organization, a repository admin can do it, and the organization
@@ -603,8 +603,9 @@ Terms in this section:
    expiry.
 5. **The unlock message.** The CLI sends one direct message: `to` is the
    recipient agent id, `kind` is a new typed kind `runner_secret`, and the
-   body has a fixed form with the object id and `K` (with condition C5:
-   `K` wrapped to the recipient). The broker refuses this kind when `to`
+   body has a fixed form with the object id and `K` wrapped to the
+   recipient (condition C5). The body never holds `K` in clear text, and
+   the broker (C7) refuses a body with an unwrapped key. The broker refuses this kind when `to`
    is not exactly the recipient of the object, or when the object is gone.
    The CLI never prints `K` and never puts it in a log line.
 6. **Pick-up.** `coor monitor` of the receiving agent sees the message.
@@ -671,32 +672,35 @@ message also goes through the broker:
 - The broker keeps each message in its log, in its backups and in the
   console history.
 
-Thus, if `K` goes in clear text in the message, the broker holds both the
-cipher text (until pick-up) and `K` (in the log, for the retention time).
-Then the broker is a trusted party, not a zero-trust party, and the
-message holds a secret against the Prime Directive. The conditions C1 to
-C4 make `K` useful only to the recipient, but only while the broker is
-honest. Condition C5 makes the message hold no secret at all, so a passive
-read of the broker gives nothing.
+Thus, if `K` went in clear text in the message, the broker would hold both
+the cipher text (until pick-up) and `K` (in the log, for the retention
+time). Then the broker would be a trusted party, not a zero-trust party,
+and the message would hold a secret against the Prime Directive. This
+clear-`K` mode is **dropped** (Q3, Q4): it is analysis only, and it is not
+a valid form. `K` always goes wrapped to the recipient (C5), so the
+message holds no secret at all and a passive read of the broker gives
+nothing.
 
 ### 13.4 Security conditions
 
 | Id | Condition | Where it sits | Status |
 | --- | --- | --- | --- |
-| C1 | The unlock message is a direct message to one agent id. The broker refuses `runner_secret` to `all`, a group, or an agent that is not the recipient of the object. | Broker, message edge | Recommended as required |
-| C2 | Pick-up is bound to the broker identity of the recipient: the agent id of the token must equal the stored recipient. | Broker, pick-up route | Recommended as required |
-| C3 | Single use and short TTL: the broker deletes the object in the pick-up transaction. TTL default 900 s, at most 3600 s (a registration token lives about one hour). The broker clock decides. | Broker | Recommended as required |
-| C4 | Audit: store, pick-up, refusal, expiry and cancel each write one line. | Broker | Recommended as required |
-| C5 | Wrap of `K` to the recipient: the receiving agent has an X25519 key pair (`~/.coor/runner/<channel>.key`, mode 0600) and publishes the public key to the broker. The creating CLI wraps `K` with X25519, HKDF-SHA256 and AES-256-GCM (a fixed profile in the spirit of RFC 9180) and puts only the wrapped key in the message. The creating CLI pins the fingerprint of each recipient key. The first pin and each key change are confirmed out of band (the host operator reads the fingerprint to the operator of the creating agent), never through the broker. | Both CLIs; the broker stores only the public key | Recommended as required (Q3) |
-| C6 | Only a JIT config is stored, never a registration token (13.6). | Creating CLI | Recommended as required (Q2) |
-| C7 | Edge refusal: the broker refuses message text with a registration token form, a `github_pat_`, `ghp_` or `ghs_` token, a PEM key or an encoded JIT config (section 11, stage 2). The broker checks the fixed form of a `runner_secret` body. | Broker, message edge | Recommended (stage 2 work) |
+| C1 | The unlock message is a direct message to one agent id. The broker refuses `runner_secret` to `all`, a group, or an agent that is not the recipient of the object. | Broker, message edge | Required (Q4) |
+| C2 | Pick-up is bound to the broker identity of the recipient: the agent id of the token must equal the stored recipient. | Broker, pick-up route | Required (Q4) |
+| C3 | Single use and short TTL: the broker deletes the object in the pick-up transaction. TTL default 900 s, at most 3600 s (a registration token lives about one hour). The broker clock decides. | Broker | Required (Q4) |
+| C4 | Audit: store, pick-up, refusal, expiry and cancel each write one line. | Broker | Required (Q4) |
+| C5 | Wrap of `K` to the recipient: the receiving agent has an X25519 key pair (`~/.coor/runner/<channel>.key`, mode 0600) and publishes the public key to the broker. The creating CLI wraps `K` with X25519, HKDF-SHA256 and AES-256-GCM (a fixed profile in the spirit of RFC 9180) and puts only the wrapped key in the message. The creating CLI pins the fingerprint of each recipient key. The first pin and each key change are confirmed out of band (the host operator reads the fingerprint to the operator of the creating agent), never through the broker. | Both CLIs; the broker stores only the public key | Required (Q3, Q4) |
+| C6 | Only a JIT config is stored, never a registration token (13.6). | Creating CLI | Required (Q2, Q4) |
+| C7 | Edge refusal: the broker refuses message text with a registration token form, a `github_pat_`, `ghp_` or `ghs_` token, a PEM key or an encoded JIT config (section 11, stage 2). The broker checks the fixed form of a `runner_secret` body and refuses a body with an unwrapped key. | Broker, message edge | Recommended (stage 2 work) |
 
 ### 13.5 Security analysis
 
 Each row gives what the attacker can do with the conditions C1 to C4 in
-place. The last column adds C5 (wrap) and C6 (JIT config only).
+place. The middle column is analysis of the dropped clear-`K` mode only
+(not a valid form, 13.3). The last column is the design: it adds C5 (wrap)
+and C6 (JIT config only).
 
-| Attacker | With C1 to C4 | With C5 and C6 too |
+| Attacker | With C1 to C4 only (dropped mode, analysis) | With C5 and C6 too (the design) |
 | --- | --- | --- |
 | Channel reader (a `reader` token, the console, a copy of a backup) | Reads the object id, the recipient, the labels and `K`. It cannot pick up: the pick-up needs the token of the recipient (C2). After pick-up or expiry, `K` opens nothing (C3). | Reads only a wrapped key. Nothing. |
 | Compromised broker, or a person who can deploy the Worker | Has the cipher text (until pick-up) and `K` (in the log): it can decrypt the runner secret. It can also give the cipher text to any caller and ignore C1 to C4. | Passive read (storage dump, log): nothing, as it never has the X25519 private key. Active attack: it gives the creating agent a false public key for the recipient and so gets `K`. Control: the key pin of C5, with the first pin and each change confirmed out of band. Residual: an operator who confirms a fingerprint without a real check. |
@@ -713,7 +717,7 @@ chooses the labels at `config.sh` time, and GitHub accepts each label (not
 verified live, 13.10). Thus a registration token gives the host the choice
 of labels, and no broker or creating-agent check can stop that. With a JIT
 config, the creating agent sets the labels at `generate-jitconfig`, and
-the host cannot change them. The controls then sit here:
+the host cannot change them (not verified; stage 1, 13.10). The controls then sit here:
 
 - **Creating CLI:** it makes a JIT config only with labels from the channel
   setting `labels`. A protected label needs the caller role `admin` (D3,
@@ -780,8 +784,8 @@ automatic: it answers the runner requests of step 1 by its own rules.
 ### 13.8 Questions for the maintainer: decided
 
 The maintainer answered Q1 to Q4 on 2026-12-06 with "Accept all four
-(Recommended)":
-https://github.com/NeoTech/agent-swarm/issues/304#issuecomment-7456069760.
+(Recommended)"
+([the decision comment](https://github.com/NeoTech/agent-swarm/issues/304#issuecomment-7456069760)).
 
 1. **Q1. Which GitHub credential does the creating agent hold?**
    Decided: the creating agent holds the owner's fine-grained GitHub token
@@ -808,10 +812,12 @@ https://github.com/NeoTech/agent-swarm/issues/304#issuecomment-7456069760.
    zero trust. With it, the broker stores only cipher text and wrapped
    keys. Cost: one X25519 key pair for each receiving agent and a key pin
    in the creating CLI.
-4. **Q4. Confirm the required set.** Decided: conditions 1 to 5 of section
-   13.4 are required before a live broker stores a runner secret.
-   Recommended: C1 to C6 are required
-   before a live broker stores any runner secret. C7 is stage 2 work.
+4. **Q4. Confirm the required set.** Decided: conditions C1 to C6 of
+   section 13.4 are required before a live broker stores any runner
+   secret. This is the recommended option that the maintainer accepted. C7
+   is stage 2 work. The maintainer's record line says "1 to 5". An ASK was
+   posted ([the ASK comment](https://github.com/NeoTech/agent-swarm/issues/304#issuecomment-7456152385)).
+   C1 to C6 applies until his answer.
 
 ### 13.9 Dropped alternatives
 
@@ -858,6 +864,8 @@ checks each of these against the live pages and a throwaway repository:
   says so; check again).
 - Encryption at rest of Durable Object storage (with C5 this design does
   not need it, as the broker stores only cipher text).
+- With a JIT config, the host cannot change the labels that the creating
+  agent set at `generate-jitconfig` (13.5, D3, Q2).
 
 [rest-runners]: https://docs.github.com/en/rest/actions/self-hosted-runners
 [app-perms]: https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps
