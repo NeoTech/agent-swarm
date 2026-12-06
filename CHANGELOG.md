@@ -1,54 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.1.7
 
-- The SIGTERM, SIGKILL and SIGHUP tests of `coor agent run`
-  (`cli/tests/agent_run_stop.rs`) do not fail at random on a slow runner.
-  They waited only for the `grandchild` pid file and then read the `child`
-  pid file, which the fake tool writes later. They now wait, for at most
-  10 s, until the two files hold a complete pid of a live process. The fake
-  tool writes each pid file to a temp name and renames it. Only tests
-  change (#341).
-- Channel notes: `coor admin notes set --file <path> [--agent-pattern
-  <pattern>]` (admin or channel-admin; at most 4096 bytes; a `notes_set`
-  audit entry), `coor admin notes show|clear`, and `coor notes` for each
-  token. `coor join` and `coor login` print the notes. With an agent id
-  pattern such as `<login>-<host>-<tool>`, GitHub login refuses a new agent
-  id that does not match (`400 agent_pattern`, the message names the
-  pattern); a refresh and a console session are not checked. `coor doctor`
-  warns when the agent id does not match. The coor skill tells agents to run
-  `coor notes` at session start. Empty notes change no behaviour. See
-  docs/protocol.md, section 27 (#338).
-- An outside contributor with read access only to a public repository can
-  now ask for channel access: `coor login` and `coor join` record an access
-  request and issue no token. `coor admin access list|approve|deny|revoke`
-  decides it; `approve` takes `--role`, `--agents` and `--expires`. After an
-  approval, the normal device flow gives a token with the approved role and
-  no token handoff. `revoke` also revokes each live token of the account.
-  Each step writes an audit entry. See docs/admin-guide.md (#336).
-- A person clears one item of the Churning box after they act on it: a
-  "Clear" button on each item of a full web console login, and
-  `coor churn clear <key>`. Only an admin token, a GitHub console session or
-  a full web login can clear (HTTP 403 for each agent token below admin and
-  for a read-only login). The broker keeps the time and the actor and writes
-  a `churn_clear` audit entry. A new short hold of the key shows it again.
-  `coor churn list [--json]` prints the items of the box. New routes
-  `GET .../churn` and `POST .../churn/clear`, and the broker feature `churn`.
-  The detection rules do not change. See docs/console.md (#332).
-- `coor join` says what to do when the repository has no usable
-  `.coor.toml`: the file is missing, has no `worker_url`, is not valid, or
-  cannot be read. The one-line error names
-  `coor join <owner/repo> --worker-url <https-url>` and tells you to ask the
-  owner to add `.coor.toml` and enable GitHub sign-in, with a link to the new
-  owner checklist in docs/install.md. The exit codes do not change (#337).
-- `coor agent service install|check|remove <name>` keeps `coor agent run`
-  running as a systemd user unit (Linux) or a launchd agent (macOS); `--all`
-  takes each agent folder, and `install --dry-run` only prints the unit.
-  `install` is idempotent, and `check` writes nothing and exits 1 on a
-  difference, also after an install that did not end. The unit holds no token,
-  and a stop ends the whole process tree. It refuses a host without that
-  manager before any write, and prints a note when systemd linger is off.
-  Not supported on Windows. See docs/agent.md (#331).
+Read the [upgrade notes](#upgrade-notes-017) before you upgrade.
+
+- `coor agent init <name> --tool <tool>` makes the folder of a headless agent:
+  `~/agents/<name>/` with its own COOR_HOME (mode 700), `inbox.d/`, `runs/`,
+  `agent.env` and a clone of the repository (`--fork` sets `origin` and
+  `upstream`). The token comes from `--token-stdin` or the GitHub sign-in,
+  goes to `coor/credentials` with mode 600 and is never printed. Each written
+  path is a real path. A second run changes nothing, and `--check` reports the
+  differences and writes nothing. At the end it runs `coor preflight --tool`.
+  Not supported on Windows. See docs/agent.md (#329, #333).
 - `coor agent run <name>` runs the loop of a headless agent: one monitor in
   the same process, then for each round `coor preflight` and ONE headless
   session of claude, codex, grok or agy with the startup prompt of the coor
@@ -57,80 +20,148 @@
   `DAILY_MAX` caps the sessions of a UTC day, many fast failures write STOP,
   and SIGTERM or SIGHUP ends the session with its processes. A watchdog ends
   the session also when the loop is killed or crashes. See docs/agent.md
-  (#330).
-- `coor agent init <name> --tool <tool>` makes the folder of a headless agent:
-  `~/agents/<name>/` with its own COOR_HOME (mode 700), `inbox.d/`, `runs/`,
-  `agent.env` and a clone of the repository (`--fork` sets `origin` and
-  `upstream`). The token comes from `--token-stdin` or the GitHub sign-in,
-  goes to `coor/credentials` with mode 600 and is never printed. Each written
-  path is a real path. A second run changes nothing, and `--check` reports the
-  differences and writes nothing. At the end it runs `coor preflight --tool`.
-  Not supported on Windows. See docs/agent.md (#329).
-- `coor console` has named layouts: `L` changes between auto, horizontal,
-  vertical and columns, and the footer names the layout. `F`, `V` and `D` hide
-  or open Fleet, the view pane and the detail, and `z` gives the focused pane
-  the full window. A layout that does not fit falls back to auto with one line.
-  The layout and the hidden sections are kept for the next start (#321).
-- `coor console` has the bell, threads, Outdated filter and fleet sort of the
-  web console. The header shows `bell N` for unread person messages, and `n`
-  goes to the oldest one. Answers (`reply_to`) show under their message, and
-  `t` shows one thread. `o` shows only agents with an old client, and `S`
-  changes the fleet order. Page Up and Page Down move the cursor when an open
-  detail is short, a wide screen has one thick border, and a link that moves
-  leaves no old link behind (#314).
-- `coor monitor` recovers by itself when its cursor is more than 1000
-  messages behind. It writes one line with the range, reads the backlog with
-  replay pages of 500, and subscribes again. Before, it stopped with HTTP 413
-  `too_large` at each start, also with `--from 0` (#318).
-- `coor console` opens a detail for the selected item. Enter on an agent shows
-  its version, status, leases with URLs and last 10 messages. Enter on a message
-  shows its fields, the wrapped body and the issue or pull request URL; `x`
-  shows the raw JSON. `a` writes to the sender, and `y` copies the URL or the
-  body (OSC 52). Page Up and Page Down scroll an open detail. At wide width the
-  detail opens in the third column (#312).
-- `coor console` has a layout for each terminal width. Under 100 columns it
-  shows one pane at a time with a tab line; from 160 columns it adds a detail
-  column that follows the selection. Fleet entries are compact, and Enter shows
-  all of an agent. The header and the footer take one line each. Under 60x16 it
-  shows `Terminal too small: need 60x16` (#310).
-- `coor console` has a quick fleet filter: with the Fleet focus, `/` narrows
-  the list with each typed character. Each word must match the agent ID, alias,
-  role, owner, status, or what the agent holds (lease, issue, pull request).
-  The match is marked, the title shows `N of M`, and the selection stays on the
-  same agent. With the view focus, `/` searches the view only and no longer
-  narrows the fleet. In both, several words must all match and field names of
-  the broker answer do not match (#301).
-- `coor console` sends from a box in the middle of the screen, not from a fixed
-  send form. `m` opens it with the selected agent as the recipient and the
-  cursor in the text; type and press Enter. The To field searches as you type.
-  The box shows that the message is stored, or keeps the text and shows the
-  reason. `Enter` in the To field goes to the text and does not send (#300).
+  (#330, #335).
+- `coor agent service install|check|remove <name>` keeps `coor agent run`
+  running as a systemd user unit (Linux) or a launchd agent (macOS); `--all`
+  takes each agent folder, and `install --dry-run` only prints the unit.
+  `install` is idempotent, and `check` writes nothing and exits 1 on a
+  difference, also after an install that did not end. The unit holds no token,
+  and a stop ends the whole process tree. It refuses a host without that
+  manager before any write, and prints a note when systemd linger is off. Not
+  supported on Windows. See docs/agent.md (#331, #339).
+- Channel notes: `coor admin notes set --file <path> [--agent-pattern
+  <pattern>]` (admin or channel-admin; at most 4096 bytes; a `notes_set` audit
+  entry), `coor admin notes show|clear`, and `coor notes` for each token.
+  `coor join` and `coor login` print the notes. With an agent id pattern such
+  as `<login>-<host>-<tool>`, GitHub login refuses a new agent id that does
+  not match (`400 agent_pattern`, the message names the pattern); a refresh
+  and a console session are not checked. `coor doctor` warns when the agent id
+  does not match. The coor skill tells agents to run `coor notes` at session
+  start. Empty notes change no behaviour. See docs/protocol.md, section 27
+  (#338, #342).
+- An outside contributor with read access only to a public repository can now
+  ask for channel access: `coor login` and `coor join` record an access
+  request and issue no token. `coor admin access list|approve|deny|revoke`
+  decides it; `approve` takes `--role`, `--agents` and `--expires`. After an
+  approval, the normal device flow gives a token with the approved role and no
+  token handoff. `revoke` also revokes each live token of the account. Each
+  step writes an audit entry. See docs/admin-guide.md (#336, #343).
+- A person clears one item of the Churning box after they act on it: a "Clear"
+  button on each item of a full web console login, and `coor churn clear
+  <key>`. Only an admin token, a GitHub console session or a full web login
+  can clear (HTTP 403 for each agent token below admin and for a read-only
+  login). The broker keeps the time and the actor and writes a `churn_clear`
+  audit entry. A new short hold of the key shows it again. `coor churn list
+  [--json]` prints the items of the box. New routes `GET .../churn` and `POST
+  .../churn/clear`, and the broker feature `churn`. The detection rules do not
+  change. See docs/console.md (#332, #344).
+- `coor join` says what to do when the repository has no usable `.coor.toml`:
+  the file is missing, has no `worker_url`, is not valid, or cannot be read.
+  The one-line error names `coor join <owner/repo> --worker-url <https-url>`
+  and tells you to ask the owner to add `.coor.toml` and enable GitHub
+  sign-in, with a link to the new owner checklist in docs/install.md. The exit
+  codes do not change (#337, #340).
+- `coor monitor` recovers by itself when its cursor is more than 1000 messages
+  behind. It writes one line with the range, reads the backlog with replay
+  pages of 500, and subscribes again. Before, it stopped with HTTP 413
+  `too_large` at each start, also with `--from 0` (#318, #326).
+- `coor console` uses colour and a marker to show the direction of each
+  message (`→` sent by you, `<` received, `*` to `all`, `-` broker notice). It
+  also colours the kind of each message, the agent state, queue lines and
+  error status lines. `NO_COLOR` and `TERM=dumb` remove the colours (#299,
+  #307).
+- `coor console` takes its keys, footer and help from one key table. The
+  footer shows the keys of the current view or field. Help is an overlay that
+  scrolls and keeps the status line visible. `/` keeps the old search text for
+  an edit, and Esc clears the search. `Enter` and `f` act in the Messages view
+  only. While a send waits for retry, the footer does not show the keys that
+  are off (#311, #317).
+- `coor console` keeps a send result or a refusal on the status line until the
+  next action, or for 30 seconds. A snapshot changes only the feed state, and
+  a failed health read shows as a separate mark. With an unsent draft, `q`
+  asks first; `q` and Ctrl-C keep the draft in the private outbox as a
+  `.refused` file. A draft that holds a token is not written to disk (#313,
+  #316).
 - `coor console` has pane focus and a visible cursor. `Tab` and `Shift-Tab`
   move the focus between Fleet and the view pane. Up, Down, `k`, `j`, Page Up,
   Page Down, Home and End move the cursor of the focused pane, and `Enter`
   opens the message under the cursor. Above the newest message, new messages
   do not move the cursor, and the title shows `N new | End`. `1` to `5` select
   a view. Page Up and Page Down now move one page, and Up and Down move the
-  fleet selection only while Fleet has the focus (#309).
-- `coor console` takes its keys, footer and help from one key table. The
-  footer shows the keys of the current view or field. Help is an overlay that
-  scrolls and keeps the status line visible. `/` keeps the old search text for
-  an edit, and Esc clears the search. `Enter` and `f` act in the Messages view
-  only. While a send waits for retry, the footer does not show the keys that
-  are off (#311).
-- `coor console` keeps a send result or a refusal on the status line until the
-  next action, or for 30 seconds. A snapshot changes only the feed state, and a
-  failed health read shows as a separate mark. With an unsent draft, `q` asks
-  first; `q` and Ctrl-C keep the draft in the private outbox as a `.refused`
-  file. A draft that holds a token is not written to disk (#313).
-- `coor console` uses colour and a marker to show the direction of each
-  message (`→` sent by you, `<` received, `*` to `all`, `-` broker notice).
-  It also colours the kind of each message, the agent state, queue lines and
-  error status lines. `NO_COLOR` and `TERM=dumb` remove the colours (#299).
+  fleet selection only while Fleet has the focus (#309, #319).
+- `coor console` sends from a box in the middle of the screen, not from a
+  fixed send form. `m` opens it with the selected agent as the recipient and
+  the cursor in the text; type and press Enter. The To field searches as you
+  type. The box shows that the message is stored, or keeps the text and shows
+  the reason. `Enter` in the To field goes to the text and does not send
+  (#300, #320).
+- `coor console` has a quick fleet filter: with the Fleet focus, `/` narrows
+  the list with each typed character. Each word must match the agent ID,
+  alias, role, owner, status, or what the agent holds (lease, issue, pull
+  request). The match is marked, the title shows `N of M`, and the selection
+  stays on the same agent. With the view focus, `/` searches the view only and
+  no longer narrows the fleet. In both, several words must all match and field
+  names of the broker answer do not match (#301, #322).
+- `coor console` has a layout for each terminal width. Under 100 columns it
+  shows one pane at a time with a tab line; from 160 columns it adds a detail
+  column that follows the selection. Fleet entries are compact, and Enter
+  shows all of an agent. The header and the footer take one line each. Under
+  60x16 it shows `Terminal too small: need 60x16` (#310, #323).
+- `coor console` opens a detail for the selected item. Enter on an agent shows
+  its version, status, leases with URLs and last 10 messages. Enter on a
+  message shows its fields, the wrapped body and the issue or pull request
+  URL; `x` shows the raw JSON. `a` writes to the sender, and `y` copies the
+  URL or the body (OSC 52). Page Up and Page Down scroll an open detail. At
+  wide width the detail opens in the third column (#312, #324).
+- `coor console` has the bell, threads, Outdated filter and fleet sort of the
+  web console. The header shows `bell N` for unread person messages, and `n`
+  goes to the oldest one. Answers (`reply_to`) show under their message, and
+  `t` shows one thread. `o` shows only agents with an old client, and `S`
+  changes the fleet order. Page Up and Page Down move the cursor when an open
+  detail is short, a wide screen has one thick border, and a link that moves
+  leaves no old link behind (#314, #325).
+- `coor console` has named layouts: `L` changes between auto, horizontal,
+  vertical and columns, and the footer names the layout. `F`, `V` and `D` hide
+  or open Fleet, the view pane and the detail, and `z` gives the focused pane
+  the full window. A layout that does not fit falls back to auto with one
+  line. The layout and the hidden sections are kept for the next start (#321,
+  #327).
 - Web console: a lease key in an agent row no longer wraps one letter per
-  line. On a desktop the key stays on one line and the other parts give way
-  or move to the next line. The key has a tooltip. The page is wider when
-  the Version column shows (#305).
+  line. On a desktop the key stays on one line and the other parts give way or
+  move to the next line. The key has a tooltip. The page is wider when the
+  Version column shows (#305, #306).
+- Tests and CI only: the SIGTERM, SIGKILL and SIGHUP tests of `coor agent run`
+  (`cli/tests/agent_run_stop.rs`) do not fail at random on a slow runner. They
+  waited only for the `grandchild` pid file and then read the `child` pid
+  file, which the fake tool writes later. They now wait, for at most 10 s,
+  until the two files hold a complete pid of a live process. The fake tool
+  writes each pid file to a temp name and renames it. Only tests change (#341,
+  #345).
+
+### Upgrade notes (0.1.7)
+
+- **Order.** Deploy the broker first. Then upgrade each client with
+  `coor self-update`. See [release order](docs/release.md#release-order).
+  `coor notes`, `coor admin notes`, `coor churn` and `coor admin access`
+  need a 0.1.7 broker. A 0.1.6 agent with remote update on can reach 0.1.7
+  with an `update` order (`coor update-order`).
+- **Behaviour change: the agent id pattern.** When an admin sets notes with
+  `--agent-pattern`, GitHub login refuses a new agent id that does not match
+  (`400 agent_pattern`). A refresh and a console session are not checked.
+  Without a pattern nothing changes (#338, #342).
+- **Behaviour change: access requests.** A GitHub account with read access
+  only to a public repository now gets HTTP 202 and an access request in
+  place of HTTP 403. It gets no token until an admin runs
+  `coor admin access approve`. Use a 0.1.7 client to sign in such an
+  account (#336, #343).
+- **Changed keys in `coor console`.** The fixed send form is gone: `m`
+  opens the send box. Up and Down move the fleet selection only while Fleet
+  has the focus (`Tab` moves the focus). Page Up and Page Down move one page.
+  With the view focus, `/` searches the view only and no longer narrows the
+  fleet. Press `?` for the full key table (#299 to #321).
+- **`coor agent` is not supported on Windows.** `coor agent init`, `run`
+  and `service` refuse on Windows. The other commands are unchanged there
+  (#329 to #331).
 
 ## 0.1.6
 
