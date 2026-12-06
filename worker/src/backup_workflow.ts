@@ -9,10 +9,12 @@ import { MAX_MAIN_BASES } from "./main_result.js";
 import { MAX_REVIEWS, VERDICTS, type Verdict } from "./review_record.js";
 import {
   MAX_ENTRIES,
+  QUEUE_MAX_CAP,
   QUEUE_TTL_MS,
   type QueueEntry,
   RESERVE_MS,
   hardLimitMs,
+  isQueueMax,
   queueRefusal,
   reviewHeld,
 } from "./queue_invariants.js";
@@ -34,8 +36,10 @@ const ENTRY_OPTIONAL = [
 ];
 const RULES = ["review_limit", "host_limit", "agent_limit"];
 const MAIN_FIELDS = ["base", "result", "head", "run", "hold", "at", "by"];
-/** The rule of #185: stored only when on, so its only valid value is true. */
-const RULE_OPTIONAL = ["require_clean_review"];
+/** The entry limits of #334: stored only when an admin sets them. */
+const QUEUE_MAX_RULES = ["review_queue_max", "merge_queue_max"];
+/** The rule of #185 (stored only when on, so its only valid value is true) and the entry limits of #334. */
+const RULE_OPTIONAL = ["require_clean_review", ...QUEUE_MAX_RULES];
 const REVIEW_FIELDS = ["pr", "head", "base", "verdict", "agent", "at"];
 
 /** The queue state of a fresh channel: the default of WorkflowDesk. */
@@ -230,6 +234,7 @@ export function parseWorkflowState(value: unknown, exported: number): Json {
     if (n < 1 || n > 32) return bad();
   }
   if (rules["require_clean_review"] !== undefined && rules["require_clean_review"] !== true) return bad();
+  for (const key of QUEUE_MAX_RULES) if (rules[key] !== undefined && !isQueueMax(rules[key])) return bad();
   if (state["reviews"] !== undefined) reviewRecords(state["reviews"], exported);
   const manual = state["manual"];
   if (manual !== null) {
@@ -239,6 +244,9 @@ export function parseWorkflowState(value: unknown, exported: number): Json {
   }
   if (!Array.isArray(state["entries"]) || state["entries"].length > MAX_ENTRIES) return bad();
   const entries = state["entries"].map((e: unknown) => entry(e, exported));
+  // At most the cap of each kind. A limit lower than the count is valid: a lower limit removes no entry (#334).
+  for (const kind of ["review", "merge"])
+    if (entries.filter((e) => e["kind"] === kind).length > QUEUE_MAX_CAP) return bad();
   const ids = new Set<number>();
   const leases = new Set<string>();
   for (const e of entries) {
@@ -274,7 +282,9 @@ export function workflowIsEmpty(storage: LogStorage): boolean {
     state["main"] === undefined &&
     // Review results and the clean-review rule are queue state too (#185): a restore would overwrite them.
     state["reviews"] === undefined &&
-    rules["require_clean_review"] !== true
+    rules["require_clean_review"] !== true &&
+    // An entry limit that an admin set is queue state too (#334).
+    QUEUE_MAX_RULES.every((key) => rules[key] === undefined)
   );
 }
 

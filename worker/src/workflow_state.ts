@@ -45,6 +45,9 @@ export interface State {
     churn_cycles?: number;
     churn_window_min?: number;
     churn_short_min?: number;
+    /** The entry limits of each kind (#334). Absent until an admin sets them: then queue_invariants.ts defaults apply. */
+    review_queue_max?: number;
+    merge_queue_max?: number;
   };
   manual: { hold: boolean; reason: string } | null;
   /** The review results of the review slots (#185). Absent in the state of an older broker and when empty. */

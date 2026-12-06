@@ -5,6 +5,8 @@ import { holdsToken, isReason } from "./token_rules.js";
 import { type ChurnRules, isChurnRule } from "./lease_churn.js";
 import { parseObject } from "./validate.js";
 import { VERDICTS, type Verdict } from "./review_record.js";
+import { isQueueMax } from "./queue_invariants.js";
+import { isAgentId } from "./validate.js";
 
 export interface WorkflowInput {
   op:
@@ -49,13 +51,18 @@ export interface WorkflowInput {
   churn_cycles?: number;
   churn_window_min?: number;
   churn_short_min?: number;
+  /** The entry limits of each kind (#334), 1 to QUEUE_MAX_CAP. Only on `rules`. */
+  review_queue_max?: number;
+  merge_queue_max?: number;
+  /** `cancel` only: the agent of the entry. An admin cancels the entry of a different agent with a reason (#334). */
+  agent?: string;
 }
 const FIELDS: Record<WorkflowInput["op"], string[]> = {
   enqueue: ["pr", "head", "base", "host", "branch", "after"],
   next: ["pr", "head", "base"],
   check: ["pr", "head", "base", "lease_id"],
   release: ["pr", "head", "base", "lease_id", "verdict"],
-  cancel: ["pr", "head", "base"],
+  cancel: ["pr", "head", "base", "agent", "reason"],
   list: [],
   rules: [
     "review_limit",
@@ -65,6 +72,8 @@ const FIELDS: Record<WorkflowInput["op"], string[]> = {
     "churn_cycles",
     "churn_window_min",
     "churn_short_min",
+    "review_queue_max",
+    "merge_queue_max",
     "reason",
   ],
   hold: ["hold", "reason"],
@@ -78,7 +87,7 @@ const NEEDED: Partial<Record<WorkflowInput["op"], string[]>> = {
   main_result: ["base", "head", "run", "result"],
   main_clear: ["base", "reason"],
 };
-/** The most dependencies of one merge entry: the queue holds at most 10 entries. */
+/** The most dependencies of one merge entry. */
 export const MAX_AFTER = 16;
 /** A list of 1 to MAX_AFTER distinct PR numbers. */
 function isAfter(value: unknown): value is number[] {
@@ -117,6 +126,8 @@ export function parseWorkflow(text: string): Result<WorkflowInput> {
     if ((key === "hold" || key === "require_clean_review") && typeof value !== "boolean") return bad();
     if (key === "verdict" && !VERDICTS.includes(value as Verdict)) return bad();
     if (key.startsWith("churn_") && !isChurnRule(key as keyof ChurnRules, value)) return bad();
+    if (key.endsWith("_queue_max") && !isQueueMax(value)) return bad();
+    if (key === "agent" && (typeof value !== "string" || !isAgentId(value))) return bad();
     if (key === "reason" && !isReason(value)) return bad();
     if (key === "priority" && value !== "normal" && value !== "fix-hold") return bad();
     if (key === "run" && (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)) return bad();
@@ -135,6 +146,8 @@ export function parseWorkflow(text: string): Result<WorkflowInput> {
   if (v["verdict"] !== undefined && v["kind"] !== "review") return bad();
   if ((op === "release" || op === "check") && v["lease_id"] === undefined) return bad();
   if (["hold", "rules", "priority"].includes(op) && v["reason"] === undefined) return bad();
+  // An admin cancel names the agent of the entry and says why; an own cancel has neither (#334).
+  if (op === "cancel" && (v["agent"] === undefined) !== (v["reason"] === undefined)) return bad();
   if (op === "hold" && v["hold"] === undefined) return bad();
   if (op === "priority" && v["priority"] === undefined) return bad();
   return { ok: true, value: v as unknown as WorkflowInput };

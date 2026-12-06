@@ -101,6 +101,11 @@ test("a reservation times out so an absent agent cannot keep the slot", () => {
   f.at(T0 + MIN);
   const entries = f.entries();
   assert.equal(entries.find((entry) => entry.pr === 2).state, "reserved");
+  assert.equal(
+    entries.find((entry) => entry.pr === 1),
+    undefined,
+    "a missed reservation leaves the queue (#334)",
+  );
   refused(f.next(1));
   good(f.next(2, "agent-b"));
 });

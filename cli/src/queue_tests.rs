@@ -325,3 +325,52 @@ fn rules_take_the_lease_churn_rules() {
     }
     assert!(parse(&args(&["merge", "next", "--churn-cycles", "3"])).is_err());
 }
+#[test]
+fn rules_take_the_entry_limit_of_each_kind() {
+    let rules = |extra: &[&str]| {
+        let mut v = vec!["review", "rules", "--reason", "fleet of 40"];
+        v.extend_from_slice(extra);
+        parse(&args(&v))
+    };
+    let body = rules(&["--review-queue-max", "40", "--merge-queue-max", "12"])
+        .unwrap()
+        .1;
+    assert_eq!(body["review_queue_max"], json!(40));
+    assert_eq!(body["merge_queue_max"], json!(12));
+    assert!(rules(&["--review-queue-max", "100"]).is_ok());
+    for bad in [["--review-queue-max", "101"], ["--merge-queue-max", "0"]] {
+        assert!(rules(&bad).is_err(), "{bad:?}");
+    }
+    assert!(parse(&args(&["merge", "next", "--merge-queue-max", "3"])).is_err());
+    assert!(USAGE.contains("--review-queue-max"));
+}
+#[test]
+fn an_admin_cancel_names_the_agent_and_a_reason() {
+    let head = "a".repeat(40);
+    let cancel = |extra: &[&str]| {
+        let mut v = vec![
+            "review", "cancel", "--pr", "5593", "--head", &head, "--base", "main",
+        ];
+        v.extend_from_slice(extra);
+        parse(&args(&v))
+    };
+    let body = cancel(&["--agent", "uma-mk", "--reason", "agent stopped"])
+        .unwrap()
+        .1;
+    assert_eq!(body["op"], json!("cancel"));
+    assert_eq!(body["agent"], json!("uma-mk"));
+    assert_eq!(body["reason"], json!("agent stopped"));
+    let own = cancel(&[]).unwrap().1;
+    assert!(own.get("agent").is_none() && own.get("reason").is_none());
+    assert!(
+        cancel(&["--agent", "uma-mk"]).is_err(),
+        "--agent needs --reason"
+    );
+    assert!(
+        cancel(&["--reason", "why"]).is_err(),
+        "--reason needs --agent"
+    );
+    assert!(cancel(&["--agent", "Bad Agent", "--reason", "x"]).is_err());
+    assert!(parse(&args(&["review", "next", "--agent", "uma-mk"])).is_err());
+    assert!(USAGE.contains("--agent <id>"));
+}
