@@ -43,7 +43,8 @@ fn review(sha: &str, agent: &str) -> Note {
         author: "mkinney".into(),
         body: format!("<!-- pr-reviewer: {sha} -->\nAgent: {agent} · mkinney\nFindings: 0 BLOCKER, 0 SHOULD-FIX\nReady to merge"),
         url: format!("https://github.com/NeoTech/Camcraft/pull/5831#review-{agent}"),
-        changes_requested: false,
+        state: String::new(),
+        at: 0,
     }
 }
 
@@ -52,7 +53,8 @@ fn word_note(author: &str, sha: &str) -> Note {
         author: author.into(),
         body: format!("Maintainer: #5831 · {sha} · merge · \"ok\" · 2026-12-06"),
         url: "u".into(),
-        changes_requested: false,
+        state: String::new(),
+        at: 0,
     }
 }
 
@@ -170,7 +172,7 @@ fn reviews_that_do_not_count() {
     let mut blocker = review(HEAD, "x2");
     blocker.body = blocker.body.replace("0 BLOCKER", "2 BLOCKER");
     let mut changes = review(HEAD, "x3");
-    changes.changes_requested = true;
+    changes.state = "CHANGES_REQUESTED".into();
     let mut no_agent = review(HEAD, "x4");
     no_agent.body = format!("<!-- pr-reviewer: {HEAD} -->\nclean");
     let notes = [own, outsider, blocker, changes, no_agent];
@@ -269,8 +271,11 @@ fn ready_first_then_priority_then_age() {
 #[test]
 fn linked_issues_and_agent_lines_are_read_from_the_text() {
     assert_eq!(
-        linked_issues("Fixes #12, refs #7\nCloses: #12 and #99"),
-        vec![12, 7]
+        linked_issues(
+            "Fixes #12, refs #7\nCloses: #12 and #99 fixes o/r#5 Refs neotech/camcraft#3",
+            "NeoTech/Camcraft"
+        ),
+        vec![12, 7, 3]
     );
     assert_eq!(
         agent_id("x\nAgent: h1-grok · mkinney\n"),
@@ -280,4 +285,70 @@ fn linked_issues_and_agent_lines_are_read_from_the_text() {
     assert_eq!(reviewer_marker("<!-- pr-reviewer: abc -->"), None);
     assert!(has_blocker("Findings: 1 BLOCKER, 0 NIT"));
     assert!(!has_blocker("Findings: 0 BLOCKER, 3 NIT"));
+}
+
+#[test]
+fn a_process_marker_counts_only_at_the_start_of_a_line() {
+    let mut p = pr();
+    p.body.push_str("\nThus no `Loosened rules:` list.\n");
+    assert!(reasons_of(&p, DiffCheck::Clean).is_empty());
+    p.body.push_str("\n- **Loosened rules:** the quick gate\n");
+    assert_eq!(reasons_of(&p, DiffCheck::Clean), vec![Reason::Process]);
+}
+
+#[test]
+fn an_open_change_request_of_a_collaborator_stops_the_ready_mark() {
+    let mut request = review(OLD, "x9");
+    request.author = "qsmits".into();
+    request.state = "CHANGES_REQUESTED".into();
+    let notes = [request.clone(), review(HEAD, "h1-grok")];
+    let e = eval(pr(), vec![Reason::SafetyPath], &notes);
+    assert_eq!(e.missing, vec!["change request open".to_string()]);
+    let mut approve = request.clone();
+    approve.state = "APPROVED".into();
+    let later = [request, approve, review(HEAD, "h1-grok")];
+    assert!(eval(pr(), vec![Reason::SafetyPath], &later).ready());
+}
+
+#[test]
+fn without_an_agent_line_on_the_pr_a_review_of_the_author_account_is_its_own() {
+    let mut p = pr();
+    p.body = "Fixes #5795".into();
+    let e = eval(
+        p.clone(),
+        vec![Reason::SafetyPath],
+        &[review(HEAD, "h1-grok")],
+    );
+    assert!(e.counted.is_empty());
+    let mut other = review(HEAD, "h1-grok");
+    other.author = "qsmits".into();
+    assert_eq!(eval(p, vec![Reason::SafetyPath], &[other]).counted.len(), 1);
+}
+
+#[test]
+fn a_posted_digest_of_the_maintainer_account_is_not_his_word() {
+    let digest = Note {
+        author: "NeoTech".into(),
+        body: format!(
+            "{POST_MARKER}\n```text\n      Maintainer: #5831 · {HEAD} · <decision> · \"<his words>\" · 2026-12-06\n```\n"
+        ),
+        url: "u".into(),
+        state: String::new(),
+        at: 0,
+    };
+    assert_eq!(eval(pr(), vec![Reason::P1], &[digest]).word, Word::None);
+    let mut template = word_note("NeoTech", HEAD);
+    template.body = template.body.replace("merge", "<decision>");
+    assert_eq!(eval(pr(), vec![Reason::P1], &[template]).word, Word::None);
+}
+
+#[test]
+fn the_newest_maintainer_line_names_the_old_head() {
+    let notes = [word_note("NeoTech", HEAD), word_note("NeoTech", OLD)];
+    let mut moved = pr();
+    moved.head = "1111111111111111111111111111111111111111".into();
+    assert_eq!(
+        eval(moved, vec![Reason::P1], &notes).word,
+        Word::OldHead(OLD.into())
+    );
 }

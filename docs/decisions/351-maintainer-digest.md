@@ -46,7 +46,13 @@
    for each safety-path PR. A diff that cannot be read (for example too
    large for `gh pr diff`) makes the PR a safety PR, as the Camcraft rule
    says ("in doubt").
-10. **`--post`** edits the comment of the same account whose first line is
+10. **In doubt, it waits.** A linked issue that is not in the open list
+    (closed, or past the list limit) is read one by one; a failed read
+    counts as `P1`. A failed file list (100 files or more) counts as a
+    safety PR. The independent review of this change found these gaps.
+11. **A posted digest is never his word.** A comment that starts with
+    `<!-- coor-digest -->` and a line with `<decision>` are skipped.
+12. **`--post`** edits the comment of the same account whose first line is
     `<!-- coor-digest -->`, else adds one. The digest is in a code block with
     a fence longer than each backtick run of the text.
 

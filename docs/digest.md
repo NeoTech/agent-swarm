@@ -29,7 +29,9 @@ READY #5831 P3 mkinney · fix(motion): ... · waits: safety-path
 - **Mark.** `READY` when each merge condition is true except his word.
   `wait` when one more condition is not true. Then the second line ends with
   `not ready:` and the conditions: `conflicting`, `unknown`, `reviews 1/2`,
-  `label needs-rework`, `label conflicts`, `CI fail`, `CI pending`.
+  `label needs-rework`, `label conflicts`, `CI fail`, `CI pending`,
+  `change request open` (the last approve or change request of a
+  collaborator other than the author is a change request).
 - **Priority.** The priority label of the PR. A PR without one takes the
   highest priority label of an open issue that it links (`Fixes #N`,
   `Refs #N`). `P-` means none.
@@ -37,13 +39,13 @@ READY #5831 P3 mkinney · fix(motion): ... · waits: safety-path
 
   | Reason | Means |
   | --- | --- |
-  | `P1` | the PR or an open issue that it links has `P1` |
+  | `P1` | the PR or an issue that it links has `P1`; a linked issue that cannot be read counts as `P1` |
   | `safety-path` | the PR changes a path of the safety floor (test 1) |
   | `safety-word` | a changed line, file name or hunk header has a check word (test 2) |
-  | `safety (diff not read)` | the diff could not be read; in doubt, a safety PR |
+  | `safety (diff not read)` | the diff or the file list could not be read; in doubt, a safety PR |
   | `maintainer-path` | the PR changes a file in `.github/` |
-  | `outside` | the author has no push access |
-  | `process` | the PR body has a `Loosened rules:` list |
+  | `outside` | the author has no push access (Camcraft: an ordinary outside PR waits for `mkinney` or `qsmits`, each other outside PR for the maintainer) |
+  | `process` | a line of the PR body starts with `Loosened rules:` (after `-`, `#`, `*` or `>`) |
   | `needs-maintainer`, `held-for-merge` | the label is on the PR |
 
 - **Head and reviews.** The full head SHA. The counted reviews at that head,
@@ -52,7 +54,9 @@ READY #5831 P3 mkinney · fix(motion): ... · waits: safety-path
   `<!-- pr-reviewer: <full head> -->` for the current head, an
   `Agent: <id> · <account>` line whose id is not the id of the `Agent:` line
   of the PR body, a collaborator account, no change request and no
-  `<N> BLOCKER` with N above 0. Two reviews of one agent count one time.
+  `<N> BLOCKER` with N above 0. When the PR body has no `Agent:` line, a
+  review of the author's own account does not count. Two reviews of one
+  agent count one time.
   A clean review of an older head shows as `reviewed at old head <sha>`.
 - **Merge and CI.** GitHub's `mergeable` value and the state of the checks
   of the head (`none`, `pass`, `pending`, `fail`).
@@ -64,7 +68,9 @@ Order: ready PRs first, then by priority, then the oldest first.
 A PR that has a `Maintainer:` line of the maintainer account for its current
 head waits no more. It is not listed; the head line counts it. When the line
 names an older head, the PR is listed with `Maintainer: line is for old head
-<sha>: head moved, a new line is needed`. Drafts are not listed.
+<sha>: head moved, a new line is needed` (the newest line names the head).
+A posted digest and a line that still holds `<decision>` or `<his words>`
+are never read as his word. Drafts are not listed.
 
 ## The rules
 
@@ -85,6 +91,7 @@ than "not found" stops the command; it does not fall back to the profile.
 The digest goes into one comment on the issue, in a code block, after the
 first line `<!-- coor-digest -->`. A repeat run edits the comment of the same
 GitHub account that starts with that line. It does not add a second one.
+A digest longer than a GitHub comment (65,536 characters) is refused.
 
 ## Limits
 
@@ -94,7 +101,8 @@ still reads each merge loop condition at GitHub before a merge.
 - It does not check the quick gate of the author, the review level rows, the
   review audit, the label events (who removed a hold label) or the broker's
   review slot holder.
-- `P1` is read from the labels of today. An issue that had `P1` when the PR
-  opened and lost it later is not seen.
+- `P1` is read from the labels of today, also of a closed linked issue. An
+  issue that had `P1` when the PR opened and lost it later is not seen.
+  `Fixes` lines in commit messages are not read.
 - A breaking PR waits for the cut, not for his word. The digest does not
   list it for that reason.

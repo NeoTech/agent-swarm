@@ -287,13 +287,68 @@ fn ci_states_are_read_from_the_rollup() {
 
 #[test]
 fn a_bad_answer_of_github_is_a_clean_error() {
-    assert!(matches!(parse_prs("{"), Err(CoorError::Protocol(_))));
+    assert!(matches!(parse_prs("{", "o/r"), Err(CoorError::Protocol(_))));
     assert!(matches!(
-        parse_prs("[{\"title\": 1}]"),
+        parse_prs("[{\"title\": 1}]", "o/r"),
         Err(CoorError::Protocol(_))
     ));
     assert!(matches!(
         parse_notes("not json"),
         Err(CoorError::Protocol(_))
     ));
+}
+
+#[test]
+fn closed_or_unread_linked_issues_and_an_unread_file_list_wait() {
+    let many: Vec<String> = (0..100).map(|i| format!("docs/f{i}.md")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    let day = "2026-12-01T00:00:00Z";
+    let mut closed = pr_json(15, HEAD, &[], &["docs/a.md"], day);
+    closed["body"] = json!("Fixes NeoTech/Camcraft#900\nAgent: w1 · mkinney");
+    let mut unread = pr_json(17, HEAD, &[], &["docs/a.md"], day);
+    unread["closingIssuesReferences"] = json!([
+        {"number": 901, "repository": {"name": "Camcraft", "owner": {"login": "NeoTech"}}},
+        {"number": 5, "repository": {"name": "other", "owner": {"login": "x"}}},
+    ]);
+    let list = Value::Array(vec![closed, pr_json(16, HEAD, &[], &many, day), unread]).to_string();
+    let calls = Mutex::new(Vec::new());
+    let gh = |args: &[String]| -> Result<String, CoorError> {
+        calls.lock().expect("calls").push(args.join(" "));
+        let fail = |text: &str| Err(CoorError::Transport(text.into()));
+        Ok(match args.join(" ").as_str() {
+            j if j.contains("digest.toml") => return fail("HTTP 404"),
+            j if j.starts_with("pr list") => list.clone(),
+            j if j.contains("/collaborators") => "mkinney\n".into(),
+            j if j.starts_with("issue list") => "[]".into(),
+            j if j.starts_with("issue view 900 ") => {
+                json!({"labels": [{"name": "P1"}]}).to_string()
+            }
+            j if j.starts_with("issue view") => return fail("HTTP 500"),
+            j if j.ends_with("--name-only") => return fail("diff too large"),
+            j if j.starts_with("pr diff") => "+ok\n".into(),
+            _ => String::new(),
+        })
+    };
+    let text = run_with(&[], &gh, NOW).expect("digest");
+    assert!(
+        text.contains("#15 P1 mkinney · fix: pr 15 [2J · waits: P1\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("#16 P- mkinney · fix: pr 16 [2J · waits: safety (diff not read)\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("#17 P1 mkinney · fix: pr 17 [2J · waits: P1\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("note: issue #901 could not be read; it counts as P1"),
+        "{text}"
+    );
+    let log = calls.lock().expect("calls");
+    assert!(
+        !log.iter().any(|c| c.starts_with("issue view 5 ")),
+        "{log:?}"
+    );
 }

@@ -30,6 +30,8 @@ The data comes from the GitHub CLI (`gh`, or the program in COOR_GH) with its
 own login.
 ";
 
+/// The longest comment that GitHub takes.
+const MAX_COMMENT_CHARS: usize = 65_536;
 /// The default repository: the first customer.
 pub const DEFAULT_REPO: &str = "NeoTech/Camcraft";
 
@@ -131,8 +133,10 @@ pub fn load_rules(
 
 fn is_login(text: &str) -> bool {
     !text.is_empty()
-        && text.len() <= 39
-        && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && text.len() <= 50
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-[]".contains(&b))
 }
 
 /// Write the digest as one comment on the issue: edit the comment of this
@@ -149,7 +153,13 @@ pub fn post(repo: &str, issue: u64, digest: &str, gh: Gh<'_>) -> Result<String, 
         ".[] | select(.user.login == \"{login}\") | select(.body | startswith(\"{POST_MARKER}\")) | .id"
     );
     let found = gh(&words(&["api", "--paginate", &path, "--jq", &jq]))?;
-    let body = format!("body={}", digest_render::post_body(digest));
+    let comment = digest_render::post_body(digest);
+    if comment.chars().count() > MAX_COMMENT_CHARS {
+        return Err(CoorError::Usage(format!(
+            "the digest is longer than a GitHub comment ({MAX_COMMENT_CHARS} characters); print it without --post"
+        )));
+    }
+    let body = format!("body={comment}");
     let link = match found
         .lines()
         .next()

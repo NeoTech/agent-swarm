@@ -25,6 +25,7 @@ pub mod digest_eval;
 pub mod digest_github;
 pub mod digest_render;
 pub mod digest_rules;
+pub mod digest_text;
 pub mod doctor;
 pub mod endpoint;
 pub mod error;

@@ -51,7 +51,7 @@ pub fn entry_block(entry: &Entry, now: i64) -> String {
     );
     let mut detail = format!(
         "      head {} · reviews {}/{} at head",
-        pr.head,
+        one_line(&pr.head),
         entry.counted.len(),
         entry.needed
     );
@@ -85,7 +85,7 @@ pub fn entry_block(entry: &Entry, now: i64) -> String {
     out.push('\n');
     out.push_str(&format!(
         "      {}\n",
-        maintainer_line(pr.number, &pr.head, now)
+        maintainer_line(pr.number, &one_line(&pr.head), now)
     ));
     out
 }

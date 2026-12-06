@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 
+use crate::digest_render::POST_MARKER;
 use crate::digest_rules::DigestRules;
+pub use crate::digest_text::{agent_id, diff_hits, has_blocker, is_sha, reviewer_marker};
 
 /// The CI state of a PR head, from the GitHub status check rollup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,8 +53,11 @@ pub struct Note {
     pub author: String,
     pub body: String,
     pub url: String,
-    /// A review that requests changes.
-    pub changes_requested: bool,
+    /// The review state (`APPROVED`, `CHANGES_REQUESTED`, ...); empty for
+    /// a comment.
+    pub state: String,
+    /// The time of the note (seconds from 1970), 0 when unknown.
+    pub at: i64,
 }
 
 /// The result of the word test on the diff (test 2 of the safety rule).
@@ -152,18 +157,6 @@ pub fn best_priority(labels: &[String], rules: &DigestRules) -> Option<usize> {
         .position(|p| labels.iter().any(|label| label.eq_ignore_ascii_case(p)))
 }
 
-/// Test 2 of the safety rule: a word in a changed line, a file name or a
-/// hunk header (a line that starts with `+`, `-` or `@@`), in any case.
-pub fn diff_hits(diff: &str, words: &[String]) -> bool {
-    let words: Vec<String> = words.iter().map(|w| w.to_ascii_lowercase()).collect();
-    diff.lines()
-        .filter(|line| line.starts_with('+') || line.starts_with('-') || line.starts_with("@@"))
-        .any(|line| {
-            let line = line.to_ascii_lowercase();
-            words.iter().any(|word| line.contains(word.as_str()))
-        })
-}
-
 fn path_hit(files: &[String], prefixes: &[String]) -> bool {
     files.iter().any(|file| {
         prefixes
@@ -212,7 +205,11 @@ pub fn reasons(
         out.push(Reason::Outside);
     }
     if let Some(marker) = &rules.process_marker {
-        if pr.body.contains(marker.as_str()) {
+        let at_start = pr.body.lines().any(|line| {
+            line.trim_start_matches(|c: char| c.is_whitespace() || "#-*>".contains(c))
+                .starts_with(marker.as_str())
+        });
+        if at_start {
             out.push(Reason::Process);
         }
     }
@@ -224,46 +221,16 @@ pub fn reasons(
     out
 }
 
-/// The agent id of the first `Agent: <id> · <account>` line of a text.
-pub fn agent_id(text: &str) -> Option<String> {
-    text.lines().find_map(|line| {
-        let rest = line.trim().strip_prefix("Agent:")?;
-        let id = rest.split('·').next()?.trim();
-        (!id.is_empty()).then(|| id.to_string())
-    })
-}
-
-fn is_sha(text: &str) -> bool {
-    text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-/// The head of a `<!-- pr-reviewer: <sha> -->` marker.
-pub fn reviewer_marker(text: &str) -> Option<String> {
-    let start = text.find("<!-- pr-reviewer:")? + "<!-- pr-reviewer:".len();
-    let rest = &text[start..];
-    let end = rest.find("-->")?;
-    let sha = rest[..end].trim();
-    is_sha(sha).then(|| sha.to_ascii_lowercase())
-}
-
-/// True when a review text reports a blocker (`<N> BLOCKER` with N > 0).
-pub fn has_blocker(text: &str) -> bool {
-    let words: Vec<&str> = text.split_whitespace().collect();
-    words.windows(2).any(|pair| {
-        pair[1]
-            .trim_end_matches([',', '.', ';'])
-            .starts_with("BLOCKER")
-            && pair[0].parse::<u32>().is_ok_and(|n| n > 0)
-    })
-}
-
 /// The heads that the maintainer named in `Maintainer: #<PR> · <sha> · ...` lines.
 pub fn maintainer_heads(notes: &[Note], pr: u64, maintainer: &str) -> Vec<String> {
     let prefix = format!("Maintainer: #{pr} ");
     notes
         .iter()
         .filter(|note| same_login(&note.author, maintainer))
+        // A posted digest holds prefilled lines: they are not his word.
+        .filter(|note| !note.body.trim_start().starts_with(POST_MARKER))
         .flat_map(|note| note.body.lines())
+        .filter(|line| !line.contains("<decision>") && !line.contains("<his words>"))
         .filter_map(|line| {
             let rest = line.trim().strip_prefix(prefix.as_str())?;
             let sha = rest
@@ -275,6 +242,25 @@ pub fn maintainer_heads(notes: &[Note], pr: u64, maintainer: &str) -> Vec<String
             is_sha(sha).then(|| sha.to_ascii_lowercase())
         })
         .collect()
+}
+
+/// True when the last deciding review (approve or change request) of a
+/// collaborator other than the author requests changes.
+pub fn open_change_request(pr: &Pr, notes: &[Note], collaborators: &[String]) -> bool {
+    let mut last: HashMap<String, bool> = HashMap::new();
+    for note in notes {
+        let deciding = note.state == "APPROVED" || note.state == "CHANGES_REQUESTED";
+        if deciding
+            && !same_login(&note.author, &pr.author)
+            && collaborators.iter().any(|c| same_login(c, &note.author))
+        {
+            last.insert(
+                note.author.to_ascii_lowercase(),
+                note.state == "CHANGES_REQUESTED",
+            );
+        }
+    }
+    last.values().any(|open| *open)
 }
 
 /// Read the counted reviews, the maintainer's word and the ready mark.
@@ -295,7 +281,7 @@ pub fn evaluate(
             continue;
         };
         if !collaborators.iter().any(|c| same_login(c, &note.author))
-            || note.changes_requested
+            || note.state == "CHANGES_REQUESTED"
             || has_blocker(&note.body)
         {
             continue;
@@ -303,6 +289,11 @@ pub fn evaluate(
         let Some(agent) = agent_id(&note.body) else {
             continue;
         };
+        // Without an Agent: line on the PR, a review of the author's own
+        // account is read as the author's own.
+        if author_agent.is_none() && same_login(&note.author, &pr.author) {
+            continue;
+        }
         if author_agent.as_deref() == Some(agent.as_str()) {
             continue;
         }
@@ -331,6 +322,9 @@ pub fn evaluate(
         Word::None
     };
     let mut missing = Vec::new();
+    if open_change_request(&pr, notes, collaborators) {
+        missing.push("change request open".to_string());
+    }
     if pr.draft {
         missing.push("draft".to_string());
     }
