@@ -20,7 +20,8 @@ export const USAGE_TOOLS = ["claude", "agy", "codex", "grok"] as const;
 export const HOST_LABEL = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const MAX_COUNT = 1_000_000;
-const MAX_MB = 1 << 30;
+/** 2^40 MB (about 1 EB): a large volume is still a valid value (review of #369). */
+const MAX_MB = 2 ** 40;
 
 /** The usage of the agent's own tool, from its last `coor preflight` (#358: its own tool only). */
 export interface UsageReading {
@@ -238,6 +239,17 @@ export class HostDesk {
       });
   }
 
+  /** The kept snapshots of one agent that answer a poll, newest first. */
+  answers(agent: string, now: number): HostView[] {
+    return this.storage.sql
+      .exec(
+        "SELECT at, body FROM host_snapshots WHERE agent = ? AND json_extract(body, '$.reply_to') IS NOT NULL ORDER BY at DESC, id DESC",
+        agent,
+      )
+      .toArray()
+      .map((row) => hostView(agent, String(row["body"]), Number(row["at"]), now));
+  }
+
   /** The agents grouped by their opaque host label. The newest snapshot of a host comes first in its group. */
   groups(now: number): HostGroup[] {
     const byHost = new Map<string, HostView[]>();
@@ -251,7 +263,8 @@ export class HostDesk {
   read(agent: string | null, now: number): object {
     if (agent !== null) {
       const view = this.latest(now).get(agent) ?? null;
-      return { snapshot: view, history: view === null ? [] : this.history(agent) };
+      // The kept poll answers too, newest first, so that a later heartbeat does not hide an answer (review of #369).
+      return { snapshot: view, history: view === null ? [] : this.history(agent), answers: this.answers(agent, now) };
     }
     return { broker_time: new Date(now).toISOString(), hosts: this.groups(now) };
   }

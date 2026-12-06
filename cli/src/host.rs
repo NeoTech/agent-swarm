@@ -291,8 +291,18 @@ pub struct Inputs {
 /// The snapshot body of `POST .../host`. Each value is a number, a fixed word, a checked time or null.
 pub fn snapshot(inputs: &Inputs) -> Value {
     let usage = inputs.usage.as_ref();
+    // The record is a local file: each value is checked again, so a damaged record gives no
+    // usage instead of a snapshot that the broker refuses.
+    let time = |text: &str| text.parse::<Timestamp>().is_ok();
     let usage_value = usage.and_then(|record| {
-        let tool = record.tool.as_deref()?;
+        let tool = record
+            .tool
+            .as_deref()
+            .filter(|t| Tool::parse(t).is_some())?;
+        let resets_ok = record.resets_at.as_deref().is_none_or(time);
+        if !resets_ok || !time(&record.measured_at) {
+            return None;
+        }
         let percent = record
             .percent
             .filter(|p| p.is_finite() && (0.0..=100.0).contains(p))?;
@@ -307,7 +317,8 @@ pub fn snapshot(inputs: &Inputs) -> Value {
         .config
         .capacity
         .clone()
-        .or_else(|| usage.map(|record| record.capacity.clone()));
+        .or_else(|| usage.map(|record| record.capacity.clone()))
+        .filter(|level| CAPACITY_LEVELS.contains(&level.as_str()));
     json!({
         "host": inputs.label,
         "measured_at": seconds(inputs.now),

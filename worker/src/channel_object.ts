@@ -24,7 +24,7 @@ import { type Envelope, type Refusal, errorResponse, refusalResponse } from "./p
 import { type Caller, permits } from "./token_rules.js";
 import { SEEN_PATH } from "./token_leaks.js";
 import { TokenTable } from "./token_table.js";
-import { parseClientFrame, parseReplayQuery } from "./validate.js";
+import { isAgentId, parseClientFrame, parseReplayQuery } from "./validate.js";
 import { subscribe } from "./stream_replay.js";
 import { Metrics } from "./metrics.js";
 import { serveHttpMetrics } from "./http_metrics.js";
@@ -193,7 +193,9 @@ export class Channel implements DurableObject {
       if (url.pathname === "/identity" && request.method === "GET")
         return Response.json({ role: caller.role, agent: caller.agent }, { headers: { "Cache-Control": "no-store" } });
       if (url.pathname === "/host" && request.method === "POST") {
-        // Issue #364: the edge checked the snapshot; the object checks it again.
+        // Issue #364: the edge checked the snapshot; the object checks it again. Only an agent has a host (not the admin secret).
+        if (!isAgentId(caller.agent))
+          return errorResponse(403, "forbidden", "only an agent token can report a host snapshot");
         const snapshot = parseSnapshot(command);
         if (!snapshot.ok) return refusalResponse(snapshot.refusal);
         const view = this.console.hosts.store(caller.agent, snapshot.value, now);

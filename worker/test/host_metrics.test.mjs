@@ -29,8 +29,7 @@ const post = (mf, agent, body, headers = auth(agent)) =>
     headers: { ...headers, "Content-Type": "application/json" },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
-const read = async (mf, agent, query = "") =>
-  mf.dispatchFetch(`${BASE}/host${query}`, { headers: auth(agent) });
+const read = async (mf, agent, query = "") => mf.dispatchFetch(`${BASE}/host${query}`, { headers: auth(agent) });
 
 test("schema: an unknown field, free text and a bad value are refused", () => {
   assert.equal(parseSnapshot(snapshot()).ok, true);
@@ -80,7 +79,12 @@ test("stale: only the broker clock decides, and the flags use fixed words", () =
   assert.equal(old.flags[0], "stale");
   // A clock rollback gives an age of zero, not a negative age.
   assert.equal(hostView("worker-one", body, T0, T0 - 5000).age_ms, 0);
-  const near = hostView("worker-one", JSON.stringify(snapshot({ usage: { ...snapshot().usage, percent: 90 } })), T0, T0);
+  const near = hostView(
+    "worker-one",
+    JSON.stringify(snapshot({ usage: { ...snapshot().usage, percent: 90 } })),
+    T0,
+    T0,
+  );
   assert.deepEqual(near.flags, ["usage-near-limit"]);
 });
 
@@ -133,9 +137,16 @@ test("an agent stores its own snapshot; presence, the read route and the console
     400,
   );
   assert.equal((await mf.dispatchFetch(`${BASE}/host`, { method: "PUT", headers: auth("worker-one") })).status, 405);
+  // A later heartbeat snapshot does not hide the poll answer: `answers` keeps it (review of #369).
+  assert.equal((await post(mf, "worker-one", snapshot({ disk_free_mb: 2 ** 31 }))).status, 200);
   const one = await (await read(mf, "reader-one", "?agent=worker-one")).json();
-  assert.equal(one.snapshot.load_1m, 1.5);
-  assert.equal(one.history.length, 1);
+  assert.equal(one.snapshot.reply_to, null);
+  assert.equal(one.snapshot.disk_free_mb, 2 ** 31);
+  assert.deepEqual(
+    one.answers.map((answer) => answer.reply_to),
+    [7],
+  );
+  assert.equal(one.history.length, 2);
   assert.equal((await (await read(mf, "reader-one", "?agent=nobody")).json()).snapshot, null);
   assert.equal((await read(mf, "reader-one", "?agent=bad%20id")).status, 400);
   assert.equal((await read(mf, "reader-one", "?other=1")).status, 400);
@@ -148,7 +159,7 @@ test("an agent stores its own snapshot; presence, the read route and the console
   const view = await (await mf.dispatchFetch(`${BASE.replace("http:", "https:")}/console?after=0`, { headers })).json();
   assert.equal(view.agents.find((a) => a.agent_id === "worker-one").host.host, "h-1a2b3c4d");
   assert.equal(view.hosts[0].agents[0].agent_id, "worker-one");
-  assert.equal(view.host_history["worker-one"].length, 1);
+  assert.equal(view.host_history["worker-one"].length, 2);
   const stream = await openStream(mf, { agent: "worker-one", subscribe: 0 });
   const presence = await (await mf.dispatchFetch(`${BASE}/presence`, { headers: auth("reader-one") })).json();
   stream.close();
@@ -165,6 +176,8 @@ test("the /metrics gauges and presence carry the host values with the stale mark
     const worker = (await issueToken(mf, secret, "worker-agent", "worker")).token;
     const bearer = (token) => ({ Authorization: `Bearer ${token}` });
     assert.equal((await post(mf, "worker-agent", snapshot({ runner: "busy" }), bearer(worker))).status, 200);
+    // The admin secret is not an agent: it has no host (review of #369). The edge refuses it; the object checks again.
+    assert.equal((await post(mf, "worker-agent", snapshot(), bearer(secret))).status, 401);
     const metrics = await (await mf.dispatchFetch(`${BASE}/metrics`, { headers: bearer(admin) })).json();
     const gauge = metrics.gauges.hosts["worker-agent"];
     assert.equal(gauge.host, "h-1a2b3c4d");

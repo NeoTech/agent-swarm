@@ -2280,7 +2280,8 @@ broker refuses (`400 bad_request`) an unknown field, a free-text value and a
 value out of range. The host label is 1 to 32 of `a-z`, `0-9` and `-` (first
 not `-`), so a dotted host name, an address, a path and a token form cannot
 fit. The label is `[host] label` in `config.toml`, else a random `h-<8 hex>`
-that coor writes once to `<home>/host-label`.
+that coor writes once to `<home>/host-label`. Do not set `[host] label` to a host
+name or a user name: the pattern cannot stop a name without dots.
 
 **Report.** `POST /v1/channels/<owner>/<repo>/host` with an agent token
 (the rule of the preflight report: `reader` and up; a console login gets
@@ -2321,8 +2322,11 @@ Without `[host] capacity`, the record gives `capacity` (`none` for a WAIT).
 **Read.** `GET .../host` (each reader of presence) gives
 `{"broker_time", "hosts": [{"host", "agents": [<view>...]}]}`, grouped by
 label. `GET .../host?agent=<id>` gives `{"snapshot": <view>|null,
-"history": [{at, load_1m, memory_free_mb, usage_percent}...]}`. Another
-query parameter gets `400`.
+"history": [{at, load_1m, memory_free_mb, usage_percent}...],
+"answers": [<view>...]}`. `answers` holds the kept snapshots with a
+`reply_to`, newest first, so that a later heartbeat snapshot does not hide a
+poll answer. Another query parameter gets `400`. Only an agent token can
+report: the admin secret gets `401` at the edge and `403` in the object.
 
 **Elsewhere.** `/presence` streams carry `host: {host, age_ms, stale}` or
 `null`; `coor who` shows a HOST column (`lab-1 (stale, 42 min)` for a stale
@@ -2344,8 +2348,10 @@ snapshot with `reply_to` set to the command seq, and sends one message
 (`METRICS host ... load ...`, nonce `metrics-<seq>`) to the asker (`all` for
 a console login). A poll older than 15 minutes is not answered, so a replay
 after a restart sends no old answers. `coor metrics` reads
-`GET .../host?agent=<id>` until the snapshot has its `reply_to`, then prints
-it. After the timeout (default 60 s, 1 to 600) it fails with the age and
+`GET .../host?agent=<id>` until the snapshot or one of the `answers` has its
+`reply_to`, then prints it. The monitor answers a poll only for the seq of the
+message that it delivered; a poll that it does not answer because of its age
+gives one diagnostic line. After the timeout (default 60 s, 1 to 600) it fails with the age and
 stale mark of the last snapshot, never with an old snapshot as current. An
 agent with `[host] report = false` answers `METRICS refused: host report
 off`.

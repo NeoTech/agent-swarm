@@ -173,6 +173,37 @@ fn the_wait_ends_with_a_clear_timeout() {
 }
 
 #[test]
+fn a_later_heartbeat_snapshot_does_not_hide_the_answer() {
+    let read = json!({
+        "snapshot": {"reply_to": null, "host": "lab-7"},
+        "answers": [{"reply_to": 41}, {"reply_to": 40, "host": "lab-7"}],
+    });
+    assert_eq!(fresh(&read, 40).unwrap()["reply_to"], 40);
+    assert!(fresh(&read, 39).is_none());
+}
+
+#[test]
+fn a_kept_poll_is_answered_only_for_its_own_seq() {
+    let me = reader(Some("worker-one"));
+    let poll = json!({"kind": "command", "to": "worker-one", "command": {"cmd": "metrics", "args": ["worker-one"]}});
+    let mut host = MonitorHost::default();
+    host.see(&poll, &envelope("lead", "worker-one"), &me);
+    // Another message comes next (the delivery of seq 7 failed): the kept poll is dropped.
+    let text = json!({"kind": "msg", "to": "all", "body": "hi"});
+    host.see(
+        &text,
+        &Envelope {
+            seq: 8,
+            ..envelope("lead", "all")
+        },
+        &me,
+    );
+    assert!(host.poll.is_none());
+    host.see(&poll, &envelope("lead", "worker-one"), &me);
+    assert_eq!(host.poll.as_ref().map(|p| p.0), Some(7));
+}
+
+#[test]
 fn an_old_poll_is_not_answered() {
     assert!(age("2020-01-01T00:00:00Z").is_some_and(|age| age > MAX_POLL_AGE));
     let now = jiff::Timestamp::now().to_string();

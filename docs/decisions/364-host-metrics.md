@@ -54,4 +54,8 @@ Issue: #364. Decided by coor364-mk.
 - The terminal console (`coor console`) does not show the Hosts view yet. The
   web console, `coor who`, `coor metrics` and `/metrics` show the snapshots.
 - The measurement runs inside the monitor loop (`ps` and `df`, each at most
-  the probe timeout) once in 5 minutes.
+  the probe timeout) once in 5 minutes. In the worst case it delays message
+  delivery by about a minute. It cannot lose a message or cause a false
+  reconnect (the idle limit is 615 s).
+- An operator can set `[host] label` to a host name without dots. The docs
+  say not to; the default label is random.

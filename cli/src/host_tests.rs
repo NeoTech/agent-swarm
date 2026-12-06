@@ -167,9 +167,21 @@ fn no_host_name_path_user_or_token_leaves_the_host() {
     )
     .unwrap();
     std::fs::write(home.join("config.toml"), "[host]\nlabel = \"lab-7\"\n").unwrap();
-    let measured = measure(&home, &channel(), "worker-one", Some(9))
-        .unwrap()
-        .to_string();
+    let value = measure(&home, &channel(), "worker-one", Some(9)).unwrap();
+    let measured = value.to_string();
+    // The field names are fixed (the test above); a secret can only hide in a string value.
+    // A CI user named `runner` matches the field name `runner`, not a value (review of CI).
+    let mut texts = Vec::new();
+    let mut stack = vec![&value];
+    while let Some(item) = stack.pop() {
+        match item {
+            Value::String(text) => texts.push(text.as_str()),
+            Value::Object(map) => stack.extend(map.values()),
+            Value::Array(list) => stack.extend(list.iter()),
+            _ => {}
+        }
+    }
+    let values = texts.join("\n");
     let mut secrets = vec![
         home.display().to_string(),
         "example.com".into(),
@@ -191,8 +203,9 @@ fn no_host_name_path_user_or_token_leaves_the_host() {
         }
     }
     for secret in &secrets {
+        let fixed = ["idle", "busy", "none", "lab-7"].contains(&secret.as_str());
         assert!(
-            !measured.contains(secret.as_str()),
+            fixed || !values.contains(secret.as_str()),
             "{secret} in {measured}"
         );
     }
@@ -335,6 +348,32 @@ fn the_usage_comes_from_the_own_tool_record_only() {
     assert_eq!(one["usage"]["percent"], 88.0);
     assert!(two["usage"].is_null(), "{two}");
     assert!(two["capacity"].is_null());
+    // A damaged record (an unknown tool, a bad time, an unknown capacity) gives no usage and
+    // no capacity, so the broker does not refuse the whole snapshot (review of #369).
+    for bad in [
+        UsageRecord {
+            tool: Some("vim".into()),
+            ..record.clone()
+        },
+        UsageRecord {
+            resets_at: Some("soon".into()),
+            ..record.clone()
+        },
+        UsageRecord {
+            measured_at: "yesterday".into(),
+            ..record.clone()
+        },
+    ] {
+        let mut planted = inputs();
+        planted.usage = Some(bad);
+        assert!(snapshot(&planted)["usage"].is_null());
+    }
+    let mut planted = inputs();
+    planted.usage = Some(UsageRecord {
+        capacity: "lots".into(),
+        ..record.clone()
+    });
+    assert!(snapshot(&planted)["capacity"].is_null());
     // A bad record is no usage, not an error.
     std::fs::write(
         usage_path(&home, &channel(), "worker-two"),

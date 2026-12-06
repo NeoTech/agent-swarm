@@ -83,7 +83,7 @@ pub fn report(
 #[derive(Debug, Default)]
 pub struct MonitorHost {
     on: bool,
-    poll: Option<(String, String)>,
+    poll: Option<(u64, String, String)>,
 }
 
 impl MonitorHost {
@@ -131,16 +131,20 @@ impl MonitorHost {
     }
 
     /// Keep a poll for this agent from the message that is being delivered.
+    /// A poll kept from an earlier message that did not finish delivery is dropped here.
     pub fn see(&mut self, value: &Value, envelope: &Envelope, reader: &Reader) {
-        if is_poll(value, envelope, reader) {
+        self.poll = is_poll(value, envelope, reader).then(|| {
             let ts = value["ts"].as_str().unwrap_or("").to_owned();
-            self.poll = Some((envelope.from.clone(), ts));
-        }
+            (envelope.seq, envelope.from.clone(), ts)
+        });
     }
 
     /// Answer the kept poll after the cursor moved; a failure never stops delivery.
     pub fn answer(&mut self, client: &Client, settings: &Settings, seq: u64) -> Option<String> {
-        let (from, ts) = self.poll.take()?;
+        let (poll, from, ts) = self.poll.take()?;
+        if poll != seq {
+            return None;
+        }
         let err = answer(client, settings, seq, &from, &ts).err()?;
         Some(format!("metrics poll {seq}: {err}"))
     }
@@ -155,8 +159,12 @@ pub fn answer(
     from: &str,
     ts: &str,
 ) -> Result<(), CoorError> {
-    if age(ts).is_some_and(|age| age > MAX_POLL_AGE) {
-        return Ok(());
+    if let Some(age) = age(ts).filter(|age| *age > MAX_POLL_AGE) {
+        return Err(CoorError::Protocol(format!(
+            "not answered: the poll is {} s old by the clock of this host (limit {} s)",
+            age.as_secs(),
+            MAX_POLL_AGE.as_secs()
+        )));
     }
     let (text, snapshot) = match host::reports(&settings.home) {
         Ok(false) => ("METRICS refused: host report off".to_owned(), None),
@@ -237,9 +245,13 @@ pub fn parse(args: &[String]) -> Result<Option<(Request, settings::Overrides)>, 
 }
 
 /// The snapshot that answers the poll `seq`, if the read has it.
+/// The newest snapshot, then the kept poll answers (`answers`), so that a later heartbeat
+/// snapshot does not hide the answer.
 pub fn fresh(read: &Value, seq: u64) -> Option<&Value> {
-    let snapshot = &read["snapshot"];
-    (snapshot["reply_to"].as_u64() == Some(seq)).then_some(snapshot)
+    let answers = read["answers"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    std::iter::once(&read["snapshot"])
+        .chain(answers)
+        .find(|snapshot| snapshot["reply_to"].as_u64() == Some(seq))
 }
 
 /// Wait for the snapshot of the poll `seq`. `read` gets the stored snapshot of the agent.
