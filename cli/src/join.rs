@@ -149,7 +149,8 @@ fn discover(
         ))?;
         let text = get(&url)?.ok_or_else(|| {
             CoorError::Config(owner_hint(
-                "this repository has no .coor.toml, so no coor broker yet",
+                // GitHub gives 404 also for a private repository or a wrong name.
+                "no public .coor.toml in this repository, so no coor broker yet",
             ))
         })?;
         toml::from_str(&text)

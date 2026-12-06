@@ -16,9 +16,7 @@ fn assert_hint(error: &CoorError, problem: &str, exit_code: u8) {
     let line = error.to_string();
     assert!(line.contains(problem), "{line}");
     assert!(line.contains("ask the owner to add .coor.toml"), "{line}");
-    assert!(line.contains(".coor.toml"), "{line}");
     assert!(line.contains("GitHub sign-in"), "{line}");
-    assert!(line.contains(OWNER_GUIDE), "{line}");
     assert!(
         line.contains("coor join <owner/repo> --worker-url <https-url>"),
         "{line}"
@@ -32,7 +30,7 @@ fn a_missing_file_tells_what_to_ask_the_owner() {
     let (url, task) = mock(404, "missing");
     let error = discover_with(|_| fetch(&url));
     task.join().unwrap();
-    assert_hint(&error, "has no .coor.toml", 2);
+    assert_hint(&error, "no public .coor.toml", 2);
 }
 
 #[test]

@@ -48,15 +48,20 @@ It sends no credential to this address. A repository name with a token form
 is refused (exit code 2) before any request. A missing file, a file without
 `worker_url`, an invalid file and a file that `coor join` cannot read give a
 one-line error. The error names `--worker-url` and links to the
-[owner checklist](#owner-checklist). A missing, invalid or empty file gives
-exit code 2. A failed read gives exit code 1. For a private repository,
-or to use a different broker, pass the address directly:
+[owner checklist](#owner-checklist). A missing or invalid file, or a file
+without `worker_url`, gives exit code 2. A failed read gives exit code 1.
+GitHub gives the same 404 for a missing file, a private repository and a
+wrong repository name. To use a different broker, pass the address
+directly:
 
 ```sh
 coor join example/repo --worker-url https://broker.example.workers.dev
 ```
 
 This option skips discovery and uses the repository argument as the channel.
+`coor join` signs in with the empty GitHub scope. For a private repository,
+use the manual setup with `coor login --private-repo` (see
+[private repositories](login.md#private-repositories)).
 `join` accepts these additional options:
 
 | Option | Function |
@@ -111,10 +116,12 @@ other information.
 3. [Enable GitHub sign-in](login.md#enable-login-for-a-channel) on that
    channel. Without it, `coor join` cannot get a channel token.
 4. Tell collaborators the repository name. For a private repository,
-   `coor join` cannot read `.coor.toml`: also give them the broker URL for
-   `--worker-url`.
-5. Test it. Run `coor join <owner/repo>` from a clone of the repository. The
-   command prints `Connected to ...`.
+   `coor join` cannot read `.coor.toml` and cannot sign in. Give
+   collaborators the broker URL. They run
+   `coor login --channel <owner/repo> --private-repo --worker-url <https-url>`
+   (see [private repositories](login.md#private-repositories)).
+5. For a public repository, test it. Run `coor join <owner/repo>` from a
+   clone of the repository. The command prints `Connected to ...`.
 
 ## Safety rules
 
