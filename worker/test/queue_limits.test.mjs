@@ -121,6 +121,22 @@ test("a reservation that is not taken in its window ends: the broker does not re
   assert.equal(good(f.enqueue("review", 5593, "uma-mk")).state, "reserved");
 });
 
+test("a review next without --pr never takes the reservation of a different agent (#334)", () => {
+  const f = fixture();
+  const reserved = good(f.enqueue("review", 5593, "agent-a"));
+  assert.equal(reserved.state, "reserved");
+  // Agent B has no entry. Without a PR, only the agent filter of `ownReview` keeps it from the entry of A.
+  const other = f.run({ op: "next", kind: "review" }, "agent-b");
+  assert.deepEqual([other.status, code(other)], [404, "not_queued"]);
+  const entries = f.list().entries;
+  assert.deepEqual(
+    entries.map((e) => [e.agent, e.state]),
+    [["agent-a", "reserved"]],
+    "the entry of A is still reserved for A",
+  );
+  assert.equal(good(f.run({ op: "next", kind: "review" }, "agent-a")).state, "active");
+});
+
 test("a missed reservation frees its slot for the next waiting entry", () => {
   const f = fixture();
   good(f.rules({ review_limit: 1 }));
