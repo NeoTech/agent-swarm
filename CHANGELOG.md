@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- New optional channel rule `refresh_order` (off by default; an admin sets it
+  with `coor queue merge rules --refresh-order true --reason <text>`). When a
+  merge entry that is first of its base has a conflict report
+  (`coor queue merge conflict --pr <N> --head <SHA> --base <branch>
+  --conflicting true`, from the agent that reads GitHub), the broker sends one
+  directed `ORDER refresh #<N> <head>` to the agent of the entry, and, with no
+  `coor queue merge refresh-ack` in 10 minutes, once to `all` as a free task.
+  `next` skips the conflicting entry meanwhile. A new `enqueue` head of that PR
+  replaces the entry in place, so it keeps the front. With the rule off,
+  nothing changes (#352).
+
 ## 0.1.9
 
 Read the [upgrade notes](#upgrade-notes-019) before you upgrade.
