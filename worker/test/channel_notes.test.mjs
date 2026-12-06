@@ -69,6 +69,12 @@ test("the broker refuses bad notes and notes that hold a token, with a clean err
     { text: "é".repeat(2049), agent_pattern: null },
     { text: "bell \u0007", agent_pattern: null },
     { text: "escape \u001b[31m", agent_pattern: null },
+    // A lone surrogate is not Unicode text; format characters turn or hide text (review of #338).
+    { text: "lone \ud800 surrogate", agent_pattern: null },
+    { text: "end \udc00", agent_pattern: null },
+    { text: "abc‮fed", agent_pattern: null },
+    { text: "zero​width", agent_pattern: null },
+    { text: "﻿bom", agent_pattern: null },
     { text: "carriage\r\nreturn", agent_pattern: null },
     { text: "rules", agent_pattern: "" },
     { text: "rules", agent_pattern: "<login><host>" },

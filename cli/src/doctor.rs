@@ -106,7 +106,10 @@ pub fn run(
         }
     }
     // The agent id pattern of the channel notes (#338): a warning, not a failure.
-    if let Some(agent) = identity["agent"].as_str() {
+    if let Some(agent) = identity["agent"]
+        .as_str()
+        .filter(|agent| crate::message::is_agent_id(agent))
+    {
         crate::notes::doctor_check(&client, agent, diag)?;
     }
     Ok(format!(

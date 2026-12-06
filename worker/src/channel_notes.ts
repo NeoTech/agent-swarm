@@ -22,13 +22,24 @@ export function ensureNotes(sql: Sql): void {
   );
 }
 
-/** Line feed and tab are the only control characters in a text. A carriage return is not. */
+/**
+ * The characters that a notes text cannot hold: control characters except
+ * line feed and tab (a carriage return too), line and paragraph separators,
+ * and format characters that change the direction or hide text. The CLI has
+ * the same set (`is_bad_char` of cli/src/notes.rs).
+ */
+const BAD_CHARACTER =
+  // eslint-disable-next-line no-control-regex -- the rule is about control characters
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/;
+/** A lone surrogate is not Unicode text: a client that reads the JSON answer refuses it. */
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+
 function isNotesText(value: unknown): value is string {
   return (
     typeof value === "string" &&
+    !LONE_SURROGATE.test(value) &&
     new TextEncoder().encode(value).length <= MAX_NOTES_BYTES &&
-    // eslint-disable-next-line no-control-regex -- the rule is about control characters
-    !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/.test(value)
+    !BAD_CHARACTER.test(value)
   );
 }
 

@@ -74,6 +74,10 @@ test(
     const refused = await coor(worker, ["admin", "notes", "set", "--file", file]);
     assert.notEqual(refused.code, 0);
     assert.match(refused.stderr, /403|forbidden/);
+    // A set without --agent-pattern says that it stores no pattern.
+    const textOnly = await coor(admin, ["admin", "notes", "set", "--file", file]);
+    assert.equal(textOnly.code, 0, textOnly.stderr);
+    assert.equal(textOnly.stdout, "Channel notes saved (no agent id pattern).\n");
     const set = await coor(admin, ["admin", "notes", "set", "--file", file, "--agent-pattern", pattern]);
     assert.equal(set.code, 0, set.stderr);
     assert.equal(set.stdout, "Channel notes saved.\n");

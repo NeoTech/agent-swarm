@@ -23,13 +23,21 @@ pub struct Notes {
     pub pattern: Option<String>,
 }
 
-/// True for a notes text: at most `MAX_NOTES_BYTES`, and no control
-/// character except line feed and tab. A terminal escape cannot pass.
+/// True for a character that a notes text cannot hold: a control character
+/// except line feed and tab, a line or paragraph separator, or a format
+/// character that changes the direction or hides text (the same set as
+/// `BAD_CHARACTER` of worker/src/channel_notes.ts).
+fn is_bad_char(c: char) -> bool {
+    (c.is_control() && c != '\n' && c != '\t')
+        || matches!(c,
+            '\u{00ad}' | '\u{061c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}')
+}
+
+/// True for a notes text: at most `MAX_NOTES_BYTES`, and no bad character.
+/// A terminal escape cannot pass.
 fn is_text(text: &str) -> bool {
-    text.len() <= MAX_NOTES_BYTES
-        && !text.chars().any(|c| {
-            (c.is_control() && c != '\n' && c != '\t') || matches!(c, '\u{2028}' | '\u{2029}')
-        })
+    text.len() <= MAX_NOTES_BYTES && !text.chars().any(is_bad_char)
 }
 
 /// Validate the answer of the broker at the edge.
@@ -128,6 +136,10 @@ pub fn after_join(
                 settings_option(&mut overrides, &mut words, &name, inline),
                 Ok(true)
             ) {
+                let _ = writeln!(
+                    diag,
+                    "coor: cannot read the channel notes: the join settings option --{name} is not a settings option"
+                );
                 return String::new();
             }
         }
@@ -199,13 +211,19 @@ pub fn read_file(path: &std::path::Path) -> Result<String, CoorError> {
     file.take(MAX_NOTES_BYTES as u64 * 2 + 1)
         .read_to_end(&mut bytes)
         .map_err(|err| CoorError::Io(format!("cannot read {}: {err}", path.display())))?;
+    // A file larger than the read limit is too large, also when the cut falls in a character.
+    if bytes.len() > MAX_NOTES_BYTES * 2 {
+        return Err(CoorError::Usage(format!(
+            "the notes must be at most {MAX_NOTES_BYTES} bytes"
+        )));
+    }
     let text = String::from_utf8(bytes)
         .map_err(|_| CoorError::Usage(format!("{} is not UTF-8", path.display())))?;
     let text = text.replace("\r\n", "\n");
     let text = text.trim_end().to_string();
     if !is_text(&text) {
         return Err(CoorError::Usage(format!(
-            "the notes must be at most {MAX_NOTES_BYTES} bytes, with no control character except line feed and tab"
+            "the notes must be at most {MAX_NOTES_BYTES} bytes, with no control character except line feed and tab, and no format character"
         )));
     }
     Ok(text)
@@ -296,6 +314,8 @@ pub fn admin_run(
         None => fetch(&client)?,
     };
     let done = match action {
+        // `set` without --agent-pattern removes a stored pattern: say so.
+        AdminAction::Set { pattern: None, .. } => "Channel notes saved (no agent id pattern).\n",
         AdminAction::Set { .. } => "Channel notes saved.\n",
         AdminAction::Clear => "Channel notes removed.\n",
         AdminAction::Show => "",

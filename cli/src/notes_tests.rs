@@ -17,6 +17,10 @@ fn the_answer_is_checked_at_the_edge() {
     for bad in [
         json!({"text": "\u{1b}[31mred", "agent_pattern": null}),
         json!({"text": "a\rb", "agent_pattern": null}),
+        // Format characters that turn or hide text (review of #338).
+        json!({"text": "abc\u{202e}fed", "agent_pattern": null}),
+        json!({"text": "zero\u{200b}width", "agent_pattern": null}),
+        json!({"text": "\u{feff}bom", "agent_pattern": null}),
         json!({"text": "x".repeat(MAX_NOTES_BYTES + 1), "agent_pattern": null}),
         json!({"text": "ok", "agent_pattern": "<a><b>"}),
         json!({"text": "ok", "agent_pattern": 7}),
@@ -76,6 +80,13 @@ fn the_notes_file_is_utf8_bounded_and_lf() {
     // A huge file is not read whole.
     std::fs::write(&path, "y".repeat(1 << 20)).unwrap();
     assert!(matches!(read_file(&path), Err(CoorError::Usage(_))));
+    // A large file of two-byte characters is too large, not "not UTF-8" (the read cut falls in a character).
+    std::fs::write(&path, "é".repeat(4500)).unwrap();
+    let error = read_file(&path).unwrap_err().to_string();
+    assert!(
+        error.contains("at most") && !error.contains("UTF-8"),
+        "{error}"
+    );
     assert!(matches!(
         read_file(&dir.join("missing.md")),
         Err(CoorError::Io(_))
@@ -130,6 +141,72 @@ fn admin_arguments() {
         .unwrap()
         .is_none());
     assert!(settings_only(&words(&["extra"]), "notes").is_err());
+}
+
+/// One loopback broker answer: returns the base URL and the request line.
+fn one_answer(status: u16, body: &'static str) -> (String, std::thread::JoinHandle<String>) {
+    use std::io::Read;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let thread = std::thread::spawn(move || {
+        let mut stream = crate::test_accept::accept_within_limit(&listener);
+        let mut request = Vec::new();
+        let mut byte = [0];
+        while !request.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            request.push(byte[0]);
+        }
+        write!(stream, "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        String::from_utf8(request)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .to_string()
+    });
+    (base, thread)
+}
+
+/// `coor join` prints the notes: `after_join` reads them with the exact
+/// settings options of the join (`join::check_args`) and the stored token.
+#[test]
+fn join_prints_the_notes_and_a_broker_without_notes_prints_nothing() {
+    let home = std::env::temp_dir().join(format!("coor-notes-join-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let channel = crate::channel::Channel::parse("example/repo").unwrap();
+    let token = Token::new("fake-token-338").unwrap();
+    credentials::store_channel(&home, &channel, &token).unwrap();
+    let env = |_: &str| None;
+    for (status, body, expected) in [
+        (
+            200,
+            r#"{"text":"Rules: AGENTS.md","agent_pattern":"<login>-<tool>","updated_at":null}"#,
+            "Channel notes (set by the channel admin; run coor notes to read them again):\nRules: AGENTS.md\nAgent id pattern: <login>-<tool>\n",
+        ),
+        (200, r#"{"text":"","agent_pattern":null,"updated_at":null}"#, ""),
+        (404, r#"{"error":{"code":"not_found","message":"unknown route"}}"#, ""),
+    ] {
+        let (base, server) = one_answer(status, body);
+        let args = crate::join::check_args(&home, base, "example/repo", "gh-1.mk-m5-claude");
+        let mut diag = Vec::new();
+        assert_eq!(after_join(&args, &env, &mut diag), expected);
+        assert!(diag.is_empty(), "{}", String::from_utf8_lossy(&diag));
+        assert_eq!(server.join().unwrap(), "GET /v1/channels/example/repo/notes HTTP/1.1");
+    }
+    // A failed read prints one line and no notes; it does not fail the join.
+    let (base, server) = one_answer(500, r#"{"error":{"code":"internal","message":"x"}}"#);
+    let mut diag = Vec::new();
+    let args = crate::join::check_args(&home, base, "example/repo", "gh-1.a");
+    assert_eq!(after_join(&args, &env, &mut diag), "");
+    assert!(String::from_utf8(diag)
+        .unwrap()
+        .contains("cannot read the channel notes"));
+    server.join().unwrap();
+    // An option that is not a settings option is a line, not a silent skip.
+    let mut diag = Vec::new();
+    assert_eq!(after_join(&words(&["--bogus", "x"]), &env, &mut diag), "");
+    assert!(String::from_utf8(diag).unwrap().contains("--bogus"));
+    std::fs::remove_dir_all(home).unwrap();
 }
 
 /// The case of `repo_option_tests`: `coor notes` and `coor admin notes show`

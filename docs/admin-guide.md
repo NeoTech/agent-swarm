@@ -630,8 +630,8 @@ The file has at most 4096 bytes of UTF-8. Put links to the agent rules of
 the project in it, never a secret: each agent of the channel can read it.
 With `--agent-pattern`, a GitHub login (`coor join --agent <name>`, `coor
 login --agent <name>`) refuses a new name that does not match, and names the
-pattern. A `--refresh` and a running agent are not refused; `coor doctor`
-warns them. `set` without `--agent-pattern` removes the pattern. The grammar
+pattern. A `--refresh` keeps the old id and is not refused; `coor doctor`
+warns an agent whose id does not match. `set` without `--agent-pattern` removes the pattern. The grammar
 is in [protocol, section 27](protocol.md#27-channel-notes). Each change
 writes a `notes_set` audit entry.
 

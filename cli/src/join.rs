@@ -186,6 +186,26 @@ fn stored_agent(settings: &settings::Settings) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The settings options that join gives to doctor and to the notes read
+/// (#338). A test of `notes::after_join` uses the same function.
+pub(crate) fn check_args(
+    home: &std::path::Path,
+    worker: String,
+    channel: &str,
+    agent: &str,
+) -> Vec<String> {
+    vec![
+        "--home".into(),
+        home.to_string_lossy().into_owned(),
+        "--worker-url".into(),
+        worker,
+        "--channel".into(),
+        channel.into(),
+        "--agent-id".into(),
+        agent.into(),
+    ]
+}
+
 fn onboard(
     options: Options,
     (worker, target): (String, Channel),
@@ -256,16 +276,12 @@ fn onboard(
         );
     }
     skill::install(std::path::Path::new(skill::DEFAULT_FOLDER), options.force)?;
-    let args = vec![
-        "--home".into(),
-        settings.home.to_string_lossy().into_owned(),
-        "--worker-url".into(),
+    let args = check_args(
+        &settings.home,
         worker,
-        "--channel".into(),
-        settings.channel.as_str().into(),
-        "--agent-id".into(),
-        identity.agent.clone(),
-    ];
+        settings.channel.as_str(),
+        &identity.agent,
+    );
     // The check gives the channel notes (#338): they follow the connected line.
     let notes = check(&args, env, diag)?;
     Ok(format!(
