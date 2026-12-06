@@ -9,6 +9,12 @@
   approval, the normal device flow gives a token with the approved role and
   no token handoff. `revoke` also revokes each live token of the account.
   Each step writes an audit entry. See docs/admin-guide.md (#336).
+- `coor join` says what to do when the repository has no usable
+  `.coor.toml`: the file is missing, has no `worker_url`, is not valid, or
+  cannot be read. The one-line error names
+  `coor join <owner/repo> --worker-url <https-url>` and tells you to ask the
+  owner to add `.coor.toml` and enable GitHub sign-in, with a link to the new
+  owner checklist in docs/install.md. The exit codes do not change (#337).
 - `coor agent service install|check|remove <name>` keeps `coor agent run`
   running as a systemd user unit (Linux) or a launchd agent (macOS); `--all`
   takes each agent folder, and `install --dry-run` only prints the unit.

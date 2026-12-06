@@ -34,8 +34,8 @@ if necessary. When no release exists, the script builds from source.
 This needs Rust 1.89 or later and git.
 
 The repository owner adds `.coor.toml` with the broker URL and enables
-GitHub sign-in. Open the GitHub page that `coor join` shows and enter the
-user code. Run `coor join` from the project folder. The command saves the
+GitHub sign-in (see the [owner checklist](docs/install.md#owner-checklist)).
+Open the GitHub page that `coor join` shows and enter the user code. Run `coor join` from the project folder. The command saves the
 settings and credential, installs the skill at `.claude/skills/coor/SKILL.md`
 in the current folder, and checks the broker. Then agents run `coor monitor`.
 See [join setup and options](docs/install.md#connect-to-an-existing-broker).
