@@ -1788,17 +1788,23 @@ to one head: a report for an old head finds no entry (404). Then:
   repeated.
 - If no `coor queue merge refresh-ack` of the entry comes in 10 minutes
   (broker clock), the broker sends the same order once more, to `all`, as a
-  free task. The channel alarm wakes the broker at that time.
+  free task. The channel alarm wakes the broker at that time. Only the
+  agent of the entry can ACK (else HTTP 403 `not_holder`). An ordered entry
+  that is no longer first (a `fix-hold` entry passed it) gets its fallback
+  when it is first again.
 - `next` skips an entry with a conflict report and serves the next ready
   entry. If only such entries are ready, `next` gives 409 `queue_wait` (exit
   5).
-- A merge `enqueue` of a new head of the same PR replaces the ordered entry
-  in place: it keeps its id and its place at the front, loses the conflict
+- A merge `enqueue` of a new head of the same PR replaces the waiting entry
+  that has a conflict report or an order, in place: it keeps its id and its
+  place in the queue (also before it is first), loses the conflict
   report and the order state, and sends `queue_refreshed`. The usual rules
   for a new head follow: the delta class (SAME / MECHANICAL / DELTA) and,
   with `require_clean_review`, a clean review of the new head.
 - `conflicting: false` clears the skip. It does not allow a second order for
   the same head.
+- `next` clears the conflict report and the order state of the entry that
+  it takes.
 
 ## 21. Console and inbox
 

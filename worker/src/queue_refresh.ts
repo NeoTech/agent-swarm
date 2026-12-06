@@ -27,9 +27,14 @@ function fronts(s: State): Entry[] {
 /**
  * Send the due orders. A front entry with a conflict report and no order gets one directed order to its agent. An
  * ordered entry with no ACK after ACK_WAIT_MS gets one order to `all`. Each is sent once, so a repeated report or a
- * tick sends nothing. With the rule off this does nothing.
+ * tick sends nothing. With the rule off this sends nothing.
+ *
+ * It runs after each command, before the state is written. First it clears the order state of each entry that is
+ * not a waiting merge entry (`next` took it, also after `conflicting false` or with the rule off): the backup
+ * accepts the state only on a waiting merge entry (review of PR 356).
  */
 export function sendOrders(s: State, now: number, event: Event): void {
+  for (const e of s.entries) if (e.kind !== "merge" || e.state !== "waiting") clearOrder(e);
   if (s.rules.refresh_order !== true) return;
   for (const e of fronts(s)) {
     if (e.conflicting !== true) continue;
@@ -82,10 +87,9 @@ function orderedEntry(s: State, pr: number, base: string, head: string): Entry |
 }
 
 /**
- * Clear the conflict report and the order state of an entry. A new head needs it, and so does an entry that leaves
- * `waiting`: the backup accepts the state only on a waiting merge entry (review of PR 356).
+ * Clear the conflict report and the order state of an entry: for a new head, and for an entry that left `waiting`.
  */
-export function clearRefresh(e: Entry): void {
+function clearOrder(e: Entry): void {
   delete e.conflicting;
   delete e.refresh_ordered_at;
   delete e.refresh_fallback_at;
@@ -97,7 +101,7 @@ function refreshInPlace(e: Entry, head: string, agent: string, now: number, even
   e.head = head;
   e.agent = agent;
   e.enqueued_at = now;
-  clearRefresh(e);
+  clearOrder(e);
   event("queue_refreshed", e);
   return e;
 }

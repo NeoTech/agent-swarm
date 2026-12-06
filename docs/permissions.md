@@ -68,6 +68,14 @@ role `ci-reporter` reports the post-merge result of a base branch
   active review lease, with its `lease_id`, gives a verdict. A different
   agent gets HTTP 409 with the code `not_holder`, and the broker records
   nothing.
+- Row 12 also includes the refresh order of NeoTech/agent-swarm#352
+  (`docs/protocol.md`, section 20.1), with the rule `refresh_order` on.
+  The `conflict` report is data, not an action on an own entry: each
+  `worker`, `coordinator` or `admin` can report a conflict for any merge
+  entry, so `next` skips that entry until a new head or
+  `--conflicting false` comes. A `refresh_ack` comes only from the agent of
+  the entry. A different agent gets HTTP 403 with the code `not_holder`,
+  and the fallback order to `all` still goes out.
 - Row 15: the `notify` field of `docs/protocol.md`, section 23. A
   `console` login cannot set it: its text messages ring the bell without
   it. Each role that can send (row 2) can set `human: true`. That flag alone does not ring the bell
