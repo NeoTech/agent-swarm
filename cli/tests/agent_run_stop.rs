@@ -141,11 +141,7 @@ mod unix {
     fn sigterm_ends_the_session_its_processes_and_the_monitor() {
         let agent = Agent::new("grok", &[]);
         let mut child = agent.spawn(&[], "hang");
-        let grandchild = agent.fake.join("grandchild");
-        wait_for("the session started", || grandchild.exists());
-        let tool = read(&agent.fake.join("child"));
-        let sleeper = read(&grandchild);
-        assert!(alive(&tool) && alive(&sleeper));
+        let (tool, sleeper) = agent.session_pids();
         term(&child);
         let start = Instant::now();
         let status = loop {
@@ -200,11 +196,7 @@ mod unix {
     /// pid of the process that the tool started.
     fn hanging(agent: &Agent) -> (std::process::Child, String, String) {
         let child = agent.spawn(&[], "hang");
-        let grandchild = agent.fake.join("grandchild");
-        wait_for("the session started", || grandchild.exists());
-        let tool = read(&agent.fake.join("child"));
-        let sleeper = read(&grandchild);
-        assert!(alive(&tool) && alive(&sleeper));
+        let (tool, sleeper) = agent.session_pids();
         (child, tool, sleeper)
     }
 

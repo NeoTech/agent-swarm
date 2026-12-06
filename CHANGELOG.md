@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The SIGTERM, SIGKILL and SIGHUP tests of `coor agent run`
+  (`cli/tests/agent_run_stop.rs`) do not fail sometimes on a slow runner.
+  They waited only for the `grandchild` pid file and then read the `child`
+  pid file, which the fake tool writes later. They now wait, for at most
+  10 s, until the two files hold a complete pid of a live process. The fake
+  tool writes each pid file to a temp name and renames it. Only tests
+  change (#341).
 - A person clears one item of the Churning box after they act on it: a
   "Clear" button on each item of a full web console login, and
   `coor churn clear <key>`. Only an admin token, a GitHub console session or

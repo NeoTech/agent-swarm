@@ -10,10 +10,13 @@ use coor::agent::env_file::AgentEnv;
 use super::agent::Fixture;
 use super::run;
 
-/// One fake program for the four tools. FAKE_MODE: ok, fail, hang. It
-/// records the name of each variable, but the value only of the variables
-/// that a test reads: the shell of the developer can hold a token.
+/// One fake program for the four tools. FAKE_MODE: ok, fail, hang,
+/// background. It records the name of each variable, but the value only of
+/// the variables that a test reads: the shell of the developer can hold a
+/// token. A pid file appears complete or not at all: `pid` writes a temp
+/// name and renames it (#341).
 const FAKE: &str = r#"#!/bin/sh
+pid() { echo "$1" > "$FAKE_DIR/.$2.tmp" && mv "$FAKE_DIR/.$2.tmp" "$FAKE_DIR/$2"; }
 tool=$(basename "$0")
 call="$FAKE_DIR/call.$tool.$$"
 stdin=$(wc -c | tr -d " ")
@@ -29,8 +32,8 @@ while [ $# -gt 0 ]; do
 done
 case "${FAKE_MODE:-ok}" in
   fail) echo "fake $tool: the login expired" >&2; exit 1 ;;
-  hang) sleep 300 & echo $! > "$FAKE_DIR/grandchild"; echo $$ > "$FAKE_DIR/child"; wait; exit 0 ;;
-  background) sleep 300 > /dev/null 2>&1 & echo $! > "$FAKE_DIR/grandchild" ;;
+  hang) sleep 300 & pid $! grandchild; pid $$ child; wait; exit 0 ;;
+  background) sleep 300 > /dev/null 2>&1 & pid $! grandchild ;;
 esac
 case "$tool" in
   codex) printf 'work\nRESULT: DONE fake codex\n' > "$out"; echo '{"type":"done"}' ;;
@@ -144,6 +147,30 @@ impl Agent {
         }
     }
 
+    /// Wait up to 10 s until a hanging session wrote both pid files and
+    /// both processes run; answer the tool pid and the pid of the process
+    /// that the tool started. The fake tool writes `grandchild` before
+    /// `child`, so the first file alone does not say that the session is
+    /// ready (#341).
+    pub fn session_pids(&self) -> (String, String) {
+        let (child, grandchild) = (self.fake.join("child"), self.fake.join("grandchild"));
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            let (tool, sleeper) = (pid_in(&child), pid_in(&grandchild));
+            if let (Some(tool), Some(sleeper)) = (&tool, &sleeper) {
+                if alive(tool) && alive(sleeper) {
+                    return (tool.clone(), sleeper.clone());
+                }
+            }
+            assert!(
+                Instant::now() < end,
+                "the session did not start: child {tool:?}, grandchild {sleeper:?}\n{}",
+                self.log()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// The recorded calls of the fake tools, in no order.
     pub fn calls(&self) -> Vec<String> {
         let mut calls: Vec<String> = std::fs::read_dir(&self.fake)
@@ -218,6 +245,14 @@ pub fn alive(pid: &str) -> bool {
         .status()
         .unwrap()
         .success()
+}
+
+/// The pid in a pid file of the fake tool, or None while the file is
+/// missing or does not hold one complete line of digits.
+fn pid_in(path: &Path) -> Option<String> {
+    let text = read(path);
+    let pid = text.strip_suffix('\n')?;
+    (!pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit())).then(|| pid.to_string())
 }
 
 pub fn read(path: &Path) -> String {
