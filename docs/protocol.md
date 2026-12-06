@@ -2131,8 +2131,19 @@ and `Cache-Control: no-store`. A channel without notes gives
 **Set.** `PUT` to the same route with exactly
 `{"text": "<text>", "agent_pattern": "<pattern>"|null}`. Only an `admin`, a
 `channel-admin` or the admin secret can set the notes (`403` for each other
-role). The text has at most 4096 bytes of UTF-8 and no control character
-except line feed and tab (no carriage return). A text that holds a token
+role). The text has at most 4096 bytes of UTF-8. The broker refuses a text
+(`400 bad_request`) that holds one of these characters:
+
+- a control character (U+0000 to U+001F, U+007F to U+009F) other than line
+  feed (U+000A) and tab (U+0009). Thus a carriage return is refused.
+- a line or paragraph separator: U+2028 and U+2029.
+- a format or direction character that hides text or changes its direction:
+  U+00AD, U+061C, U+180E, U+200B to U+200F, U+202A to U+202E, U+2060 to
+  U+206F, U+FEFF and U+FFF9 to U+FFFB.
+- a lone surrogate (a JSON `\ud800` to `\udfff` escape without its pair).
+
+The CLI (`coor admin notes set` and the check of each answer) refuses the
+same set. The `400` message names each class. A text that holds a token
 form, the admin secret, a web console password or the GitHub client secret
 gets `400`. An empty text with a `null` pattern removes the notes. The
 answer is `200` with the stored notes. The row and the audit entry
@@ -2171,6 +2182,6 @@ token (`coor token issue`) is not checked.
   read prints one line on stderr and does not undo the join.
 - `coor doctor` prints a warning on stderr when the agent id of the token
   does not match the pattern. It is not a failure.
-- The CLI checks the answer at the edge: a text with a control character or
-  a bad pattern is a protocol error, so a terminal escape cannot reach the
-  screen.
+- The CLI checks the answer at the edge: a text with a refused character
+  (see **Set**) or a bad pattern is a protocol error, so a terminal escape
+  cannot reach the screen.

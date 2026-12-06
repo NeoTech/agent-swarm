@@ -223,7 +223,7 @@ pub fn read_file(path: &std::path::Path) -> Result<String, CoorError> {
     let text = text.trim_end().to_string();
     if !is_text(&text) {
         return Err(CoorError::Usage(format!(
-            "the notes must be at most {MAX_NOTES_BYTES} bytes, with no control character except line feed and tab, and no format character"
+            "the notes must be at most {MAX_NOTES_BYTES} bytes, with no control character (U+0000-U+001F, U+007F-U+009F) except line feed and tab, no line or paragraph separator (U+2028, U+2029) and no format or direction character (U+00AD, U+061C, U+180E, U+200B-U+200F, U+202A-U+202E, U+2060-U+206F, U+FEFF, U+FFF9-U+FFFB)"
         )));
     }
     Ok(text)

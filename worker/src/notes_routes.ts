@@ -1,7 +1,7 @@
 // The HTTP boundary of the channel notes (NeoTech/agent-swarm#338): GET reads, PUT sets; WHATWG Fetch standard and docs/protocol.md section 27.
 import { containsAdminSecret } from "./auth.js";
 import { readJsonText } from "./body.js";
-import { MAX_NOTES_BYTES, notesInput } from "./channel_notes.js";
+import { MAX_NOTES_BYTES, NOTES_RULE, notesInput } from "./channel_notes.js";
 import { authHeader, command, OBJECT_ORIGIN } from "./forward.js";
 import type { Env } from "./index.js";
 import { errorResponse, refusalResponse } from "./protocol.js";
@@ -26,7 +26,7 @@ export async function notesRoute(
   } catch {
     return errorResponse(400, "bad_request", "notes need JSON");
   }
-  if (!notesInput(value)) return errorResponse(400, "bad_request", "invalid notes");
+  if (!notesInput(value)) return errorResponse(400, "bad_request", NOTES_RULE);
   // The notes go to each agent of the channel: no secret can be in them.
   const fields = [value.text, value.agent_pattern ?? ""];
   if (

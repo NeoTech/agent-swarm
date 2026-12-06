@@ -34,6 +34,9 @@ const BAD_CHARACTER =
 /** A lone surrogate is not Unicode text: a client that reads the JSON answer refuses it. */
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 
+/** The 400 message of a bad notes body. It names each refused character class (docs/protocol.md, section 27). */
+export const NOTES_RULE = `notes need a text of at most ${MAX_NOTES_BYTES} bytes of UTF-8 with no control character (U+0000-U+001F, U+007F-U+009F) except line feed and tab, no line or paragraph separator (U+2028, U+2029), no format or direction character (U+00AD, U+061C, U+180E, U+200B-U+200F, U+202A-U+202E, U+2060-U+206F, U+FEFF, U+FFF9-U+FFFB) and no lone surrogate, and an agent_pattern or null`;
+
 function isNotesText(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -93,11 +96,7 @@ export class ChannelNotes {
   set(value: unknown, actor: string, now: number, audit: AuditLog): { response: Response; auditLine?: string } {
     if (!notesInput(value))
       return {
-        response: errorResponse(
-          400,
-          "bad_request",
-          `notes need a text of at most ${MAX_NOTES_BYTES} bytes with no control character except line feed and tab, and an agent_pattern or null`,
-        ),
+        response: errorResponse(400, "bad_request", NOTES_RULE),
       };
     return this.storage.transactionSync(() => {
       const clear = value.text === "" && value.agent_pattern === null;

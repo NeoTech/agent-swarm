@@ -76,6 +76,10 @@ test("the broker refuses bad notes and notes that hold a token, with a clean err
     { text: "zero​width", agent_pattern: null },
     { text: "﻿bom", agent_pattern: null },
     { text: "carriage\r\nreturn", agent_pattern: null },
+    { text: "line separator", agent_pattern: null },
+    { text: "paragraph separator", agent_pattern: null },
+    { text: "next\u0085line", agent_pattern: null },
+    { text: "arabic؜mark", agent_pattern: null },
     { text: "rules", agent_pattern: "" },
     { text: "rules", agent_pattern: "<login><host>" },
     { text: "rules", agent_pattern: "Upper-<x>" },
@@ -91,6 +95,10 @@ test("the broker refuses bad notes and notes that hold a token, with a clean err
     body: "{not json",
   });
   assert.equal(bad.status, 400);
+  // The 400 message names each refused character class, so a client can build to it (review of #342).
+  const refused = await (await notes(mf, "PUT", { text: "line separator", agent_pattern: null })).json();
+  for (const part of ["U+0000-U+001F", "U+007F-U+009F", "U+2028, U+2029", "U+202A-U+202E", "U+FEFF", "lone surrogate"])
+    assert.ok(JSON.stringify(refused).includes(part), part);
   const tooBig = await mf.dispatchFetch(`${BASE}/notes`, {
     method: "PUT",
     headers: { ...auth("operator:admin"), "Content-Type": "application/json" },
