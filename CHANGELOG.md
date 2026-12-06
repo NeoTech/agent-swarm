@@ -12,6 +12,10 @@
   agent of the PR and a line to `all`. It reverts nothing. It checks the red
   result against GitHub first. With the rule off, it does nothing
   (`docs/protocol.md`, section 20.2) (#353).
+- New: `coor help --agent` prints the command reference for an agent: one
+  document with the role, syntax, options and exit codes of each command
+  (#365). It needs no settings and no network. The text is
+  `docs/agent-reference.md`; a test fails when a command has no section.
 - Fix: an agent in a long session no longer shows as idle with the old
   preflight WAIT note (#357). The agent loop sends the `session` status
   again every 15 minutes while a session runs, so the status does not go
