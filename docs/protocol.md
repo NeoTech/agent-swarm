@@ -551,6 +551,23 @@ with the queue `rules` operation (section 20). The console snapshot has the
 `churn` list (section 21). The churn state changes no lease and refuses no
 take. A restore does not copy the records.
 
+**Churn clear** (#332). `GET .../churn` answers
+`{"broker_time":<ms>,"churn":[...]}` with the items of section 21. Each role
+that reads the channel can read it (not `bridge`: the items have the release
+reasons). `POST .../churn/clear` with the body
+`{"key":"<lease key>"}` clears one item. Only an `admin` token, a GitHub
+console session and a full web login can clear. Each other role, and a
+read-only web login, gets `403`. A body with a different field or a bad key
+gets `400`. The broker keeps the key, the broker time and the actor, and
+answers `{"key":...,"cleared":true,"cleared_ms":<ms>,"by":"<actor>"}`. It
+writes a `churn_clear` audit entry. A key that is not in the box changes
+nothing and answers `{"key":...,"cleared":false}`. The broker keeps with the
+clear the release time of the last counted hold of the item. A cleared key
+stays out of the `churn` list until a short hold of it is released after
+that time. The count of the item then includes the holds before the clear. The
+broker keeps a clear for 24 hours and at most 2000 clears. A restore does not
+copy them.
+
 **No token in a stored text.** The broker refuses a lease key, a module, a
 branch, a reason or a channel name that holds a text of the token form (`400`), as it
 refuses such a message body (section 13). Each reader gets these texts in
@@ -751,6 +768,7 @@ lists the optional features of the broker in `features`:
 | `aliases` | the channel alias routes | 22 |
 | `audit` | `GET .../audit` | 15 |
 | `bridge` | `POST .../bridge/leases` | 24 |
+| `churn` | `GET .../churn` and `POST .../churn/clear` | 7 |
 | `inbox` | the console inbox | 21 |
 | `login` | the GitHub device login | 17 |
 | `metrics` | `GET /metrics` | 19 |
@@ -1683,7 +1701,8 @@ item has `key`, `cycles` (the counted short holds), `agents` (the holders,
 in order of their first counted hold), `last_ms` (the release time of the
 last counted hold), `last_reason` (its reason, or null) and `reasons` (each
 distinct reason of the counted holds and its `count`, the most frequent
-first). A broker before #264 sends no `churn` field.
+first). A broker before #264 sends no `churn` field. A cleared item (section
+7, "Churn clear") is not in the list.
 
 ## 22. Agent display names
 

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- A person clears one item of the Churning box after they act on it: a
+  "Clear" button on each item of a full web console login, and
+  `coor churn clear <key>`. Only an admin token, a GitHub console session or
+  a full web login can clear (HTTP 403 for each agent token below admin and
+  for a read-only login). The broker keeps the time and the actor and writes
+  a `churn_clear` audit entry. A new short hold of the key shows it again.
+  `coor churn list [--json]` prints the items of the box. New routes
+  `GET .../churn` and `POST .../churn/clear`, and the broker feature `churn`.
+  The detection rules do not change. See docs/console.md (#332).
 - `coor join` says what to do when the repository has no usable
   `.coor.toml`: the file is missing, has no `worker_url`, is not valid, or
   cannot be read. The one-line error names

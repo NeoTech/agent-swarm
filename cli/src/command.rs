@@ -41,11 +41,12 @@ pub enum Subcommand {
     UpdateOrder,
     Status,
     Agent,
+    Churn,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 24] = [
+    pub const ALL: [Subcommand; 25] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -70,6 +71,7 @@ impl Subcommand {
         Subcommand::UpdateOrder,
         Subcommand::Status,
         Subcommand::Agent,
+        Subcommand::Churn,
     ];
 
     /// The word on the command line.
@@ -99,6 +101,7 @@ impl Subcommand {
             Subcommand::UpdateOrder => "update-order",
             Subcommand::Status => "status",
             Subcommand::Agent => "agent",
+            Subcommand::Churn => "churn",
         }
     }
 
@@ -111,6 +114,7 @@ impl Subcommand {
             Subcommand::UpdateOrder => "NeoTech/agent-swarm#274",
             Subcommand::Status => "NeoTech/agent-swarm#268",
             Subcommand::Agent => "NeoTech/agent-swarm#328",
+            Subcommand::Churn => "NeoTech/agent-swarm#332",
             Subcommand::Console | Subcommand::Inbox => "NeoTech/agent-swarm#101",
             Subcommand::Backup | Subcommand::Recovery => "NeoTech/agent-swarm#20",
             Subcommand::Monitor | Subcommand::Send => "NeoTech/agent-swarm#3",
@@ -139,6 +143,7 @@ impl Subcommand {
             Subcommand::UpdateOrder => "act on an UPDATE order at an idle point (on by default)",
             Subcommand::Status => "report the loop state and last result of this agent",
             Subcommand::Agent => "make and check the folder of a headless agent (init)",
+            Subcommand::Churn => "list the Churning box or clear one item (admin or person)",
             Subcommand::Inbox => "print unread messages and acknowledge delivery",
             Subcommand::Monitor => {
                 "print one line for each channel message; replay from the cursor"
