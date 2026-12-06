@@ -143,7 +143,7 @@ impl Model {
             self.display(lease["holder"].as_str().unwrap_or("")),
             link.unwrap_or_default()
         );
-        self.lease_line(text, lease, extras::lease_color(lease, now))
+        self.lease_line(text, lease, self.lease_tone(lease, now))
     }
     /// The leases in show order: a PR lease follows the issue lease of the same holder that it
     /// references (its body refs or the `pr` of the issue lease). True marks a grouped PR lease.

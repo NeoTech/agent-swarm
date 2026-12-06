@@ -22,6 +22,7 @@ import {
   reviewSlotHeld,
   sameEntry,
 } from "./queue_invariants.js";
+import { awaitsRefresh, enqueueRefreshed, nextFallback, refreshCommand, sendOrders } from "./queue_refresh.js";
 import { queueGauges } from "./queue_gauges.js";
 import { recordReview, reviewFields, reviewRefusal, withReviews } from "./review_record.js";
 import { type Entry, type Event, type State, emptyState as empty } from "./workflow_state.js";
@@ -48,10 +49,11 @@ export class WorkflowDesk {
     return state;
   }
   nextExpiry(): number | null {
-    const entries = this.read().entries;
-    return entries.length === 0
-      ? null
-      : Math.min(...entries.map((e) => e.expires_at ?? e.reserved_until ?? Date.now() + 60_000));
+    const state = this.read(),
+      times = state.entries.map((e) => e.expires_at ?? e.reserved_until ?? Date.now() + 60_000),
+      fallback = nextFallback(state);
+    if (fallback !== null) times.push(fallback);
+    return times.length === 0 ? null : Math.min(...times);
   }
   held(agent: string, now: number): number {
     return this.read().entries.filter((e) => e.agent === agent && e.state === "active" && (e.expires_at ?? 0) > now)
@@ -120,6 +122,7 @@ export class WorkflowDesk {
       };
       this.refresh(state, now, event);
       const { entry, ...result } = this.command(state, input, caller, now, event, legacyHeld, coordinates);
+      sendOrders(state, now, event);
       this.reserve(state, now, event, legacyReview);
       if (entry !== undefined) result.body = { ...entry, ...reviewFields(state.reviews ?? [], entry) };
       this.storage.sql.exec(
@@ -188,6 +191,7 @@ export class WorkflowDesk {
       });
     if (i.op === "main_result" || i.op === "main_clear")
       return this.mainChanged(mainCommand((s.main ??= []), i, c, now), c, now, event, i.reason);
+    if (i.op === "conflict" || i.op === "refresh_ack") return refreshCommand(s, { ...i, op: i.op }, c.agent, event);
     if (i.op === "rules" || i.op === "priority") {
       // A channel-admin manages tokens only (docs/permissions.md). It must not lift a merge hold.
       if (c.role !== "admin") return fail("forbidden", "only an admin can change rules or priority", 403);
@@ -232,6 +236,9 @@ export class WorkflowDesk {
     }
     if (i.op === "enqueue") {
       if (mine !== undefined) return entry(mine);
+      // A new head of a PR whose refresh was ordered replaces the entry in place: it keeps its place (#352).
+      const replaced = i.kind === "merge" ? enqueueRefreshed(s, i, c.agent, now, event, unreviewed) : undefined;
+      if (replaced !== undefined) return replaced;
       // Each kind has its own count: a full review queue never refuses a merge (#334).
       const max = queueMax(s.rules, i.kind);
       if (s.entries.filter((e) => e.kind === i.kind).length >= max)
@@ -325,11 +332,15 @@ export class WorkflowDesk {
       if (mergeSlotHeld(s.entries, base)) return fail("lease_held", "the merge lease of this base is held");
       const allowed = s.entries.filter((e) => e.kind === "merge" && e.base === base && this.allowed(s, e));
       // An entry whose dependency is still queued is skipped; the next eligible entry is served (#186).
-      const ready = allowed.filter((e) => waitsFor(s.entries, e, this.blocks(s, e)).length === 0);
+      const waiting = allowed.filter((e) => waitsFor(s.entries, e, this.blocks(s, e)).length === 0);
+      // With the refresh rule on, a conflicting entry waits for its refresh and the next one is served (#352).
+      const ready = waiting.filter((e) => !awaitsRefresh(s, e));
       // With the rule on, an entry without a clean review of its head is skipped too (#185).
       e = ready.find((e) => unreviewed(e) === null);
       if (!e && ready.length > 0)
         return fail("review_required", "no merge entry of this base has a clean review of its head");
+      if (!e && waiting.length > 0)
+        return fail("queue_wait", "each ready merge entry of this base waits for its refresh (conflicting PR)");
       if (!e && allowed.length > 0)
         return fail("queue_wait", "each merge entry of this base waits for a dependency in the queue");
       if (!e && s.entries.some((entry) => entry.kind === "merge" && entry.base === base))

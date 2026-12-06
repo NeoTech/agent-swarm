@@ -23,6 +23,10 @@ type Json = Record<string, unknown>;
 
 const ENTRY_REQUIRED = ["id", "kind", "key", "pr", "head", "base", "host", "agent", "state", "priority"];
 const ENTRY_OPTIONAL = [
+  "conflicting",
+  "refresh_ordered_at",
+  "refresh_fallback_at",
+  "refresh_acked",
   "branch",
   "after",
   "left_unmerged",
@@ -39,7 +43,7 @@ const MAIN_FIELDS = ["base", "result", "head", "run", "hold", "at", "by"];
 /** The entry limits of #334: stored only when an admin sets them. */
 const QUEUE_MAX_RULES = ["review_queue_max", "merge_queue_max"];
 /** The rule of #185 (stored only when on, so its only valid value is true) and the entry limits of #334. */
-const RULE_OPTIONAL = ["require_clean_review", ...QUEUE_MAX_RULES];
+const RULE_OPTIONAL = ["require_clean_review", "refresh_order", ...QUEUE_MAX_RULES];
 const REVIEW_FIELDS = ["pr", "head", "base", "verdict", "agent", "at"];
 
 /** The queue state of a fresh channel: the default of WorkflowDesk. */
@@ -153,6 +157,15 @@ function entry(value: unknown, exported: number): Json {
     const after = e["after"] as number[] | undefined;
     if (!prs(e["left_unmerged"], 1).every((n) => after?.includes(n) === true)) return bad();
   }
+  // The refresh order state (#352): only a waiting merge entry, a true flag, and broker times not after the export.
+  const refreshed = ["conflicting", "refresh_ordered_at", "refresh_fallback_at", "refresh_acked"].some(
+    (key) => e[key] !== undefined,
+  );
+  if (refreshed && (kind !== "merge" || e["state"] !== "waiting")) return bad();
+  if (e["conflicting"] !== undefined && e["conflicting"] !== true) return bad();
+  if (e["refresh_acked"] !== undefined && e["refresh_acked"] !== true) return bad();
+  for (const key of ["refresh_ordered_at", "refresh_fallback_at"])
+    if (e[key] !== undefined && whole(e[key]) > exported) return bad();
   const state = e["state"];
   const lease = e["lease_id"];
   if (lease !== undefined && !/^[A-Za-z0-9_-]{16}$/.test(text(lease))) return bad();
@@ -234,6 +247,7 @@ export function parseWorkflowState(value: unknown, exported: number): Json {
     if (n < 1 || n > 32) return bad();
   }
   if (rules["require_clean_review"] !== undefined && rules["require_clean_review"] !== true) return bad();
+  if (rules["refresh_order"] !== undefined && rules["refresh_order"] !== true) return bad();
   for (const key of QUEUE_MAX_RULES) if (rules[key] !== undefined && !isQueueMax(rules[key])) return bad();
   if (state["reviews"] !== undefined) reviewRecords(state["reviews"], exported);
   const manual = state["manual"];
@@ -283,6 +297,7 @@ export function workflowIsEmpty(storage: LogStorage): boolean {
     // Review results and the clean-review rule are queue state too (#185): a restore would overwrite them.
     state["reviews"] === undefined &&
     rules["require_clean_review"] !== true &&
+    rules["refresh_order"] !== true &&
     // An entry limit that an admin set is queue state too (#334).
     QUEUE_MAX_RULES.every((key) => rules[key] === undefined)
   );
