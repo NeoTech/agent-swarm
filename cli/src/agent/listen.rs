@@ -1,0 +1,255 @@
+//! The monitor of `coor agent run` (NeoTech/agent-swarm#330) in a thread of the same process: its lines come to the loop over a channel; the loop applies the stop words and writes the inbox file of the next session.
+
+use std::io::Write;
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::credentials::Token;
+use crate::monitor::{self, MonitorOptions};
+use crate::settings::Settings;
+
+use super::holds::{self, Effect};
+use super::record::now;
+use super::run::Loop;
+
+/// The file of new direct messages in `inbox.d/`.
+pub const NEW_INBOX: &str = "new.jsonl";
+
+/// What the monitor thread sends to the loop.
+pub enum Event {
+    /// One message line (JSON).
+    Line(String),
+    /// One diagnostic line of the monitor.
+    Note(String),
+    /// The monitor ended with this reason. It does not start again.
+    Ended(String),
+}
+
+/// A writer that sends each full line to the loop.
+struct Sink {
+    buf: Vec<u8>,
+    tx: SyncSender<Event>,
+    note: bool,
+}
+
+impl Write for Sink {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.buf.extend_from_slice(data);
+        while let Some(end) = self.buf.iter().position(|b| *b == b'\n') {
+            let line: Vec<u8> = self.buf.drain(..=end).collect();
+            let text = String::from_utf8_lossy(&line[..end]).into_owned();
+            let event = if self.note {
+                Event::Note(text)
+            } else {
+                Event::Line(text)
+            };
+            self.tx.send(event).map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::BrokenPipe, "the agent loop ended")
+            })?;
+        }
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Start the one monitor of the agent. It ends with the process.
+pub fn start(settings: Settings, token: Token) -> Receiver<Event> {
+    // A rendezvous channel: a send returns only when the loop took the
+    // line, and the monitor moves its cursor only after the send. So a line
+    // that the loop did not take is read again after a restart.
+    let (tx, rx) = mpsc::sync_channel(0);
+    std::thread::spawn(move || {
+        let options = MonitorOptions {
+            skip_backlog: true,
+            no_status: true,
+            ..MonitorOptions::default()
+        };
+        let mut out = Sink {
+            buf: Vec::new(),
+            tx: tx.clone(),
+            note: false,
+        };
+        let mut diag = Sink {
+            buf: Vec::new(),
+            tx: tx.clone(),
+            note: true,
+        };
+        let why = match monitor::run(&settings, &token, &options, &mut out, &mut diag) {
+            Ok(()) => "the monitor ended".to_string(),
+            Err(err) => token.scrub(&err.to_string()),
+        };
+        let _ = tx.send(Event::Ended(why));
+    });
+    rx
+}
+
+/// True when a lease key names issue or pull request `n` (`issue:7`, `pr:7`).
+pub fn key_names(key: &str, n: u64) -> bool {
+    let number = n.to_string();
+    key.strip_suffix(&number)
+        .is_some_and(|head| head.is_empty() || head.ends_with([':', '/', '#']))
+}
+
+impl Loop<'_> {
+    /// Handle each event that the monitor sent, and end old holds.
+    pub fn pump(&mut self) {
+        // A short wait for each line: the monitor sends the next one only
+        // after the loop took this one (a rendezvous channel).
+        while let Ok(event) = self.events.recv_timeout(Duration::from_millis(5)) {
+            match event {
+                Event::Line(text) => self.on_line(&text),
+                Event::Note(text) => {
+                    let text = text.strip_prefix("coor monitor: ").unwrap_or(&text);
+                    self.log.line(&format!("monitor: {text}"));
+                }
+                Event::Ended(why) => {
+                    self.log.line(&format!("monitor ended: {why}"));
+                    self.monitor_ended = Some(why);
+                }
+            }
+        }
+        let expired = self.holds.expire(now());
+        if !expired.is_empty() {
+            self.log
+                .line(&format!("ended after 4 h: {}", expired.join(", ")));
+            self.save_holds();
+        }
+    }
+
+    fn save_holds(&self) {
+        if let Err(err) = self.holds.write(&self.holds_file()) {
+            self.log.line(&format!("cannot keep the holds: {err}"));
+        }
+    }
+
+    fn on_line(&mut self, text: &str) {
+        // `ack <seq> by <agent>`: the monitor form of an acknowledgement.
+        if text.starts_with("ack ") {
+            return;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(text) else {
+            self.log.line("monitor: a line that is not JSON is ignored");
+            return;
+        };
+        let Some(msg) = holds::parse(&value, &self.me, now()) else {
+            return;
+        };
+        let mut table = std::mem::take(&mut self.holds);
+        let effect = table.apply(&self.me, &msg, &|n| self.holds_lease(n), now());
+        self.holds = table;
+        let from = format!("seq {} from {}", msg.seq, msg.from);
+        match effect {
+            Effect::Stop(label) => {
+                self.log
+                    .line(&format!("{label} ({from}): no new round until it ends"));
+                self.save_holds();
+            }
+            Effect::Scoped(label) => {
+                self.log.line(&format!(
+                    "{label} ({from}): no stop; the next session reads it"
+                ));
+                self.save_holds();
+                self.add_inbox(text);
+            }
+            Effect::Ended(labels) => {
+                self.log
+                    .line(&format!("{} ends {}", msg.word, labels.join(", ")));
+                self.save_holds();
+            }
+            Effect::Inbox => {
+                self.log.line(&format!("inbox: {from}"));
+                self.add_inbox(text);
+            }
+            Effect::NotApplied(why) => {
+                self.log.line(&why);
+                self.add_inbox(text);
+            }
+            Effect::Ignore(why) if !why.is_empty() => self.log.line(&why),
+            Effect::Ignore(_) => {}
+        }
+    }
+
+    /// True when this agent holds a lease on issue or pull request `n`.
+    fn holds_lease(&self, n: u64) -> bool {
+        self.my_leases().iter().any(|key| key_names(key, n))
+    }
+
+    /// The keys of the leases that this agent holds. A failed call is an empty list.
+    pub fn my_leases(&self) -> Vec<String> {
+        let answer = match self.client.get_json("leases") {
+            Ok(answer) => answer,
+            Err(err) => {
+                self.log.line(&format!("cannot list the leases: {err}"));
+                return Vec::new();
+            }
+        };
+        answer["leases"]
+            .as_array()
+            .map(|leases| {
+                leases
+                    .iter()
+                    .filter(|l| l["holder"].as_str() == Some(self.me.as_str()))
+                    .filter_map(|l| l["key"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn add_inbox(&self, line: &str) {
+        let path = self.layout.inbox().join(NEW_INBOX);
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).append(true);
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let written = options
+            .open(&path)
+            .and_then(|mut file| writeln!(file, "{line}"));
+        if let Err(err) = written {
+            self.log
+                .line(&format!("cannot write {}: {err}", path.display()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lease_key_names_its_number_only() {
+        assert!(key_names("issue:7", 7));
+        assert!(key_names("pr:7", 7));
+        assert!(key_names("7", 7));
+        assert!(!key_names("issue:17", 7));
+        assert!(!key_names("issue:7x", 7));
+    }
+
+    #[test]
+    fn the_sink_sends_full_lines_only() {
+        let (tx, rx) = mpsc::sync_channel(8);
+        let mut sink = Sink {
+            buf: Vec::new(),
+            tx,
+            note: false,
+        };
+        sink.write_all(b"{\"a\":1}\n{\"b\"").unwrap();
+        sink.write_all(b":2}\n").unwrap();
+        let lines: Vec<String> = rx
+            .try_iter()
+            .map(|e| match e {
+                Event::Line(t) => t,
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(lines, ["{\"a\":1}", "{\"b\":2}"]);
+        drop(rx);
+        assert!(sink.write_all(b"x\n").is_err());
+    }
+}

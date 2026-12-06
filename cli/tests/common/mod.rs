@@ -3,6 +3,8 @@
 
 #[cfg(unix)]
 pub mod agent;
+#[cfg(unix)]
+pub mod agent_run;
 pub mod cloudflare;
 pub mod cloudflare_wire;
 pub mod install;

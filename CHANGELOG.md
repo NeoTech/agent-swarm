@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `coor agent run <name>` runs the loop of a headless agent: one monitor in
+  the same process, then for each round `coor preflight` and ONE headless
+  session of claude, codex, grok or agy with the startup prompt of the coor
+  skill and the new inbox messages. The STOP file, `HOLD all`, `HOLD #N` of
+  its own work and `FREEZE` pause it; `HOLD merges` goes to the session.
+  `DAILY_MAX` caps the sessions of a UTC day, many fast failures write STOP,
+  and SIGTERM or SIGHUP ends the session with its processes. A watchdog ends
+  the session also when the loop is killed or crashes. See docs/agent.md
+  (#330).
 - `coor agent init <name> --tool <tool>` makes the folder of a headless agent:
   `~/agents/<name>/` with its own COOR_HOME (mode 700), `inbox.d/`, `runs/`,
   `agent.env` and a clone of the repository (`--fork` sets `origin` and

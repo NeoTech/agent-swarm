@@ -10,13 +10,32 @@ pub mod git;
 pub mod init;
 pub mod init_args;
 pub mod layout;
+pub mod run_args;
+
+// The loop of #330 runs on Unix only: it needs process groups and SIGTERM.
+#[cfg(unix)]
+pub mod holds;
+#[cfg(unix)]
+mod listen;
+#[cfg(unix)]
+pub mod prompt;
+#[cfg(unix)]
+pub mod record;
+#[cfg(unix)]
+mod round;
+#[cfg(unix)]
+pub mod run;
+#[cfg(unix)]
+mod session;
+#[cfg(unix)]
+mod signals;
 
 pub const USAGE: &str = "\
 Usage: coor agent <command> [args]
 
 Commands:
   init <name>  make or check the folder of a headless agent (--help for options)
-  run <name>   coming in NeoTech/agent-swarm#330
+  run <name>   run the loop of the agent: one headless session for each round
   service      coming in NeoTech/agent-swarm#331
 
 coor agent is not supported on Windows.
@@ -51,14 +70,33 @@ pub fn run(
             }
             init::run(&args, env, stdin, out, diag)
         }
-        Some(word @ ("run" | "service")) => Err(CoorError::Usage(format!(
-            "coor agent {word} is not built yet (NeoTech/agent-swarm#{})",
-            if word == "run" { 330 } else { 331 }
-        ))),
+        Some("run") => {
+            let args = run_args::parse_run(&words[1..])?;
+            if args.help {
+                return show(out, run_args::RUN_USAGE);
+            }
+            run_loop(&args, env)
+        }
+        Some("service") => Err(CoorError::Usage(
+            "coor agent service is not built yet (NeoTech/agent-swarm#331)".into(),
+        )),
         Some(word) => Err(CoorError::Usage(format!(
             "unknown agent command '{word}'; run 'coor agent --help'"
         ))),
     }
+}
+
+#[cfg(unix)]
+fn run_loop(
+    args: &run_args::RunArgs,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<u8, CoorError> {
+    run::run(args, env)
+}
+
+#[cfg(not(unix))]
+fn run_loop(_: &run_args::RunArgs, _: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
+    Err(CoorError::Usage(WINDOWS_REFUSAL.into()))
 }
 
 /// `coor agent` with no stdin and no output, for the option tests.
