@@ -245,6 +245,7 @@ fn finish(name: Subcommand, result: Result<ExitCode, CoorError>) -> ExitCode {
 fn main() -> ExitCode {
     match command::parse(std::env::args().skip(1)) {
         Ok(Command::Help) => show(&command::help_text()),
+        Ok(Command::AgentHelp) => show(command::AGENT_REFERENCE),
         Ok(Command::Version) => show(&format!(
             "coor {} (protocol {})\n",
             coor::VERSION,
