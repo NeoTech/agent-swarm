@@ -35,7 +35,12 @@ fn file_name(program: &str) -> &str {
 pub fn source(profile: &Profile) -> String {
     match profile.command.split_first() {
         Some((program, args)) => std::iter::once(file_name(program))
-            .chain(args.iter().map(String::as_str))
+            // A path argument stays out: it can hold a user name (#289).
+            .chain(
+                args.iter()
+                    .map(String::as_str)
+                    .filter(|a| !a.get(1..).unwrap_or("").contains(['/', '\\'])),
+            )
             .collect::<Vec<_>>()
             .join(" "),
         None => "no command".into(),

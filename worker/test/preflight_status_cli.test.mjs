@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { startBroker } from "./support/broker.mjs";
 import { BIN, skip as noBinary } from "./support/cli_bin.mjs";
 
@@ -77,11 +77,12 @@ test("coor preflight sets waiting while it blocks and clears it on READY", { ski
   await usage("Current session: 99% used");
   const waiting = await coor(folder, ["preflight"]);
   assert.equal(waiting.code, 20, waiting.stderr);
-  assert.equal(waiting.stdout, "WAIT usage: Current session 99% used retry=600\n");
+  const source = `claude via ${basename(process.execPath)}`;
+  assert.equal(waiting.stdout, `WAIT usage: ${source}: Current session 99% used retry=600\n`);
   assert.doesNotMatch(waiting.stderr, /could not report/);
   let status = await statusOf("pfs-loop");
   assert.equal(status.state, "waiting");
-  assert.equal(status.text, "preflight WAIT: usage: Current session 99% used");
+  assert.equal(status.text, `preflight WAIT: usage: ${source}: Current session 99% used`);
 
   await usage("Current session: 90% used");
   const ready = await coor(folder, ["preflight"]);
