@@ -9,7 +9,7 @@ mod unix {
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
 
-    use super::common::agent_run::{alive, read, term, Agent};
+    use super::common::agent_run::{alive, read, signal, term, Agent};
     use super::common::wait_for;
 
     const ME: &str = "sender-from-token";
@@ -169,6 +169,48 @@ mod unix {
             "{log}"
         );
         agent.assert_no_token(&[]);
+    }
+
+    /// Start a session that hangs; answer the loop, the tool pid and the
+    /// pid of the process that the tool started.
+    fn hanging(agent: &Agent) -> (std::process::Child, String, String) {
+        let child = agent.spawn(&[], "hang");
+        let grandchild = agent.fake.join("grandchild");
+        wait_for("the session started", || grandchild.exists());
+        let tool = read(&agent.fake.join("child"));
+        let sleeper = read(&grandchild);
+        assert!(alive(&tool) && alive(&sleeper));
+        (child, tool, sleeper)
+    }
+
+    #[test]
+    fn sigkill_of_the_loop_ends_the_session_and_its_processes() {
+        // A crash, an OOM kill or a SIGKILL gives the loop no time to end
+        // the session; launchd does not end a different process group.
+        let agent = Agent::new("claude", &[]);
+        let (mut child, tool, sleeper) = hanging(&agent);
+        signal(&child, "KILL");
+        child.wait().unwrap();
+        wait_for("the session processes ended", || {
+            !alive(&tool) && !alive(&sleeper)
+        });
+    }
+
+    #[test]
+    fn sighup_ends_the_loop_and_the_session_as_sigterm_does() {
+        let agent = Agent::new("codex", &[]);
+        let (mut child, tool, sleeper) = hanging(&agent);
+        signal(&child, "HUP");
+        let status = child.wait().unwrap();
+        assert!(status.success(), "{status:?}\n{}", agent.log());
+        wait_for("the session processes ended", || {
+            !alive(&tool) && !alive(&sleeper)
+        });
+        let log = agent.log();
+        assert!(
+            log.contains("exit stopped") && log.contains("end: SIGHUP"),
+            "{log}"
+        );
     }
 
     #[test]

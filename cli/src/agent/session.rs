@@ -66,12 +66,13 @@ fn command(run: &Run, args: &[String]) -> Command {
     for (key, value) in &run.plan.set_env {
         command.env(key, value);
     }
-    // Its own group: the time limit and SIGTERM end each process of the session.
-    command.process_group(0);
     command
 }
 
-/// Run one child to its end, in its own process group. `pump` handles the loop events while it runs.
+/// Run one child to its end, in its own process group with a watchdog
+/// ([`signals::Group`]): the time limit, SIGTERM and the end of the loop
+/// (also SIGKILL or a crash) end each process of it. `pump` handles the
+/// loop events while it runs.
 pub fn wait_child(
     mut command: Command,
     stdout: File,
@@ -79,7 +80,11 @@ pub fn wait_child(
     deadline: Instant,
     pump: &mut dyn FnMut(),
 ) -> Result<(Option<i32>, bool, bool), CoorError> {
+    let group = signals::Group::start()?;
+    let pgid = i32::try_from(group.id())
+        .map_err(|_| CoorError::Io("the session process group id is out of range".into()))?;
     let mut child = command
+        .process_group(pgid)
         .stdout(stdout)
         .stderr(stderr)
         .spawn()
@@ -91,15 +96,15 @@ pub fn wait_child(
         {
             // A process that the session left in the background (a build,
             // a shell) must not run on into the next round.
-            signals::end_rest(child.id());
+            group.end_rest();
             return Ok((status.code(), false, false));
         }
         if signals::requested() {
-            signals::end_group(&mut child, GRACE);
+            group.end(&mut child, GRACE);
             return Ok((None, false, true));
         }
         if Instant::now() >= deadline {
-            signals::end_group(&mut child, GRACE);
+            group.end(&mut child, GRACE);
             return Ok((None, true, false));
         }
         pump();

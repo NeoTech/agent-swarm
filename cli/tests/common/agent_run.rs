@@ -197,6 +197,15 @@ pub fn term(child: &Child) {
     assert!(status.success());
 }
 
+/// Send a signal (`KILL`, `HUP`) to a process.
+pub fn signal(child: &Child, name: &str) {
+    let status = Command::new("kill")
+        .args(["-s", name, &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
 /// True while a process with this id runs.
 pub fn alive(pid: &str) -> bool {
     Command::new("kill")

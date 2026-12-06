@@ -179,7 +179,7 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
     // The lines that the monitor holds now: handle them before the exit.
     agent.pump();
     agent.log.line(&match &result {
-        Ok(_) if signals::requested() => "end: SIGTERM".to_string(),
+        Ok(_) if signals::requested() => format!("end: {}", signals::name()),
         Ok(_) => "end".to_string(),
         Err(err) => format!("end: {err}"),
     });
