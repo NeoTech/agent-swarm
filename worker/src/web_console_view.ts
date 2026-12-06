@@ -152,7 +152,7 @@ function sectionChanged(section, key) {
 }
 function leaseShown(lease) {
   const target = leaseTarget(lease);
-  return [lease.key, lease.pr, lease.kind, holder(lease), leaseAge(lease.taken_ms, brokerTime, lease.kind), target && githubCached(target)?.data, churnOf(lease.key)];
+  return [lease.key, lease.pr, lease.kind, holder(lease), leaseAge(lease.taken_ms, brokerTime, lease.kind), holderWorking(lease), target && githubCached(target)?.data, churnOf(lease.key)];
 }
 // Issue #149: a redraw that the user did not start keeps the screen position (keepScroll, web_console_scroll.ts).
 function localTime(value) {

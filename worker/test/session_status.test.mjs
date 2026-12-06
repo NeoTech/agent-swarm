@@ -63,3 +63,16 @@ test("the web console shows no age mark on a lease of a holder in a fresh sessio
   assert.equal(await marked({ state: "session", since, stale: true }), true);
   assert.equal(await marked({ state: "session", since, stale: false }), false);
 });
+
+test("the leases section drops the age mark when the holder starts a session, with no other change", async () => {
+  const since = new Date(now - hour).toISOString();
+  let current = { state: "waiting", since, stale: false };
+  const ui = await browser({ channels: ["example/repo"], now, snapshot: async () => snapshotWith(current)() });
+  await ui.settle();
+  const marked = () => descendants(ui.el("leases")).some((node) => String(node.className).includes("lease-age-red"));
+  assert.equal(marked(), true);
+  current = { state: "session", since, stale: false };
+  await ui.intervals.find((entry) => entry.ms === 5000).fn();
+  await ui.settle();
+  assert.equal(marked(), false);
+});

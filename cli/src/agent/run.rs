@@ -57,7 +57,7 @@ pub struct Loop<'a> {
     pub status_failed: bool,
     pub fast_failures: u32,
     /// The session status and the time of its last send (#357); `None` outside a session.
-    pub session_beat: Option<(Value, std::time::Instant)>,
+    pub session_beat: Option<super::beat::Beat>,
 }
 
 /// Each variable of the shell, without the coor settings and the markers of
@@ -355,8 +355,12 @@ impl Loop<'_> {
             let sleep = match self.round(&level) {
                 Ok(sleep) => sleep,
                 Err(err) => {
+                    // The `session` status of the failed round must not stay (#357).
+                    let sleep = self.limit(keys::IDLE_SLEEP_S);
+                    let until = record::rfc3339(record::now() + sleep as i64);
+                    self.set_status(json!({"state": "sleeping", "until": until, "text": "the last round failed"}));
                     self.fast_failure(&format!("the round failed: {err}"));
-                    Duration::from_secs(self.limit(keys::IDLE_SLEEP_S))
+                    Duration::from_secs(sleep)
                 }
             };
             if !rounds.is_some_and(|n| started >= n) {

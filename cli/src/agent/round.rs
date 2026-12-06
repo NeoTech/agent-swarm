@@ -12,6 +12,7 @@ use crate::preflight_tool::Tool;
 use crate::status;
 use crate::tool_session::{self, Input};
 
+use super::beat::{self, Beat};
 use super::env_file as keys;
 use super::listen::NEW_INBOX;
 use super::prompt;
@@ -244,7 +245,8 @@ impl Loop<'_> {
         let body =
             json!({"state": "session", "text": format!("session {ts} ({})", self.tool.name())});
         self.set_status(body.clone());
-        self.session_beat = Some((body, Instant::now()));
+        let every = beat::interval(self.value(keys::SESSION_BEAT_S).as_deref());
+        self.session_beat = Some(Beat::new(body, Instant::now(), every));
         let hide = hidden_vars();
         let pause = Duration::from_secs(self.limit(keys::SLEEP_S).min(60));
         let run = session::Run {
@@ -316,25 +318,15 @@ impl Loop<'_> {
     }
 }
 
-/// The status of a running session goes again this often: a session that runs longer than the 4-hour
-/// limit of the status is not stale, and a send that failed at the start is tried again (#357).
-pub const SESSION_BEAT: Duration = Duration::from_secs(15 * 60);
-
-/// True when the session status is due again. It is well inside the 4-hour stale limit of the broker.
-pub fn beat_due(since_last_send: Duration) -> bool {
-    since_last_send >= SESSION_BEAT
-}
-
 impl Loop<'_> {
-    /// Send the session status again when `SESSION_BEAT` passed since the last send.
+    /// Send the session status again when its interval passed since the last send (#357).
     pub fn beat_session(&mut self) {
-        let due = matches!(&self.session_beat, Some((_, last)) if beat_due(last.elapsed()));
-        if !due {
-            return;
-        }
-        if let Some((body, _)) = self.session_beat.take() {
-            self.set_status(body.clone());
-            self.session_beat = Some((body, Instant::now()));
+        if let Some(body) = self
+            .session_beat
+            .as_mut()
+            .and_then(|b| b.due(Instant::now()))
+        {
+            self.set_status(body);
         }
     }
 
@@ -368,18 +360,5 @@ fn clean(text: &str) -> String {
         "RESULT: (the line held a token; it is not shown)".into()
     } else {
         line
-    }
-}
-
-#[cfg(test)]
-mod beat_tests {
-    use super::*;
-
-    #[test]
-    fn the_session_status_goes_again_before_the_stale_limit() {
-        assert!(!beat_due(Duration::ZERO));
-        assert!(!beat_due(SESSION_BEAT - Duration::from_secs(1)));
-        assert!(beat_due(SESSION_BEAT));
-        assert!(SESSION_BEAT * 4 < Duration::from_secs(4 * 60 * 60));
     }
 }

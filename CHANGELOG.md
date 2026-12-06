@@ -7,7 +7,9 @@
   again every 15 minutes while a session runs, so the status does not go
   stale after 4 hours and a lost send is tried again. The console (TUI and
   web) shows no age mark on the lease of a holder whose `session` status is
-  fresh.
+  fresh. The optional agent.env key `SESSION_BEAT_S` sets the interval (at
+  most 3600 s). A round that fails sets the status `sleeping`, so no
+  `session` status stays after it.
 - New optional channel rule `refresh_order` (off by default; an admin sets it
   with `coor queue merge rules --refresh-order true --reason <text>`). When a
   merge entry that is first of its base has a conflict report
