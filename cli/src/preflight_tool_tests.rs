@@ -131,3 +131,41 @@ fn a_capital_resets_and_a_fraction_are_read_as_given() {
     assert_eq!(check.outcome.exit_code(), 10);
     assert_eq!(check.detail, "Current session 94.6% used");
 }
+
+#[test]
+fn the_agent_env_names_the_tool_of_a_bare_preflight() {
+    // #358: a grok agent that runs `coor preflight` without --tool is grok, not claude.
+    let root = crate::preflight_tests::temp();
+    let home = root.join("coor");
+    std::fs::create_dir_all(&home).unwrap();
+    assert_eq!(agent_env_tool(&home), Ok(None));
+    std::fs::write(root.join("agent.env"), "AGENT=a\nTOOL=grok\n").unwrap();
+    assert_eq!(agent_env_tool(&home), Ok(Some(Tool::Grok)));
+    // Another home folder name is not an agent folder.
+    assert_eq!(agent_env_tool(&root), Ok(None));
+    std::fs::write(root.join("agent.env"), "TOOL=vim\n").unwrap();
+    assert!(agent_env_tool(&home).is_err());
+}
+
+/// A host whose claude usage report says 97% (#358): only claude reads it.
+#[cfg(unix)]
+#[test]
+fn a_grok_agent_does_not_get_the_claude_usage_wait() {
+    use crate::preflight_usage::tool_usage;
+    let mut table = UsageTable::default();
+    table.claude.command = Some(vec![
+        "sh".into(),
+        "-c".into(),
+        "echo 'Current week (all models): 97% used'".into(),
+    ]);
+    let none = |_: &str| None;
+    for tool in [Tool::Grok, Tool::Codex] {
+        assert!(tool_usage(&table, Some(tool), None, &none).is_none());
+    }
+    let check = tool_usage(&table, Some(Tool::Claude), None, &none).unwrap();
+    let reason = crate::preflight_tests::wait_reason(&check.outcome);
+    assert!(
+        reason.starts_with("usage: claude via sh -c "),
+        "the WAIT names the tool and the source: {reason}"
+    );
+}

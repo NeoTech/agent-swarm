@@ -350,6 +350,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
     };
     let home = settings::home_dir(&flags, env)?;
     let limits = load_config(&home)?;
+    let tool = crate::preflight_tool::flag_or_agent_env(tool, &home)?;
     let mut results = Vec::new();
     for check in builtin_checks(&limits) {
         show(&check);

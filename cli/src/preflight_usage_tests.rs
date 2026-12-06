@@ -114,28 +114,28 @@ fn the_used_percent_gives_full_review_only_or_wait_with_the_reset() {
     assert_eq!(level(94.9), Outcome::Ready(Level::ReviewOnly));
     assert_eq!(
         level(95.0).line(),
-        "WAIT usage: Current session 95% used retry=3600"
+        "WAIT usage: claude via claude -p /usage: Current session 95% used retry=3600"
     );
     // No reset, or a reset in the past: 600 s. A reset after one day: one day.
     assert_eq!(
         judge(&[reading(99.0, None)], &profile, now())
             .outcome
             .line(),
-        "WAIT usage: Current session 99% used retry=600"
+        "WAIT usage: claude via claude -p /usage: Current session 99% used retry=600"
     );
     let past = Some("2026-12-03T19:00:00Z");
     assert_eq!(
         judge(&[reading(99.0, past)], &profile, now())
             .outcome
             .line(),
-        "WAIT usage: Current session 99% used retry=600"
+        "WAIT usage: claude via claude -p /usage: Current session 99% used retry=600"
     );
     let week = Some("2026-12-10T17:00:00Z");
     assert_eq!(
         judge(&[reading(100.0, week)], &profile, now())
             .outcome
             .line(),
-        "WAIT usage: Current session 100% used retry=86400"
+        "WAIT usage: claude via claude -p /usage: Current session 100% used retry=86400"
     );
     // Two full limits: the later reset gives the retry.
     let both = [
@@ -147,7 +147,7 @@ fn the_used_percent_gives_full_review_only_or_wait_with_the_reset() {
     ];
     assert_eq!(
         judge(&both, &profile, now()).outcome.line(),
-        "WAIT usage: Current week (all models) 97% used retry=7200"
+        "WAIT usage: claude via claude -p /usage: Current week (all models) 97% used retry=7200"
     );
     // The limits come from the profile.
     let strict = Profile {

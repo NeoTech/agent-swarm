@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fix: `coor preflight` without `--tool` no longer gives a grok, codex or agy
+  agent the Claude usage. It reads `TOOL` from the `agent.env` of the agent
+  first. The usage WAIT now names the tool and the source:
+  `WAIT usage: claude via claude -p /usage: Current week (all models) 97% used`
+  (#358).
+
 ## 0.1.9
 
 Read the [upgrade notes](#upgrade-notes-019) before you upgrade.

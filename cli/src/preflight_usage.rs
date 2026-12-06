@@ -31,6 +31,17 @@ fn file_name(program: &str) -> &str {
         .unwrap_or(program)
 }
 
+/// The usage source of a profile for a reason: the command with the file name of its program (#358).
+pub fn source(profile: &Profile) -> String {
+    match profile.command.split_first() {
+        Some((program, args)) => std::iter::once(file_name(program))
+            .chain(args.iter().map(String::as_str))
+            .collect::<Vec<_>>()
+            .join(" "),
+        None => "no command".into(),
+    }
+}
+
 /// Run the usage command as argv (no shell) in a process group of its own,
 /// so that a timeout also stops its child processes. The error is a short reason.
 pub fn run_command(argv: &[String], limit: Duration) -> Result<String, String> {
@@ -286,7 +297,13 @@ pub fn judge(readings: &[Reading], profile: &Profile, now: Timestamp) -> Check {
         return Check {
             name: "usage".into(),
             outcome: Outcome::wait(
-                &format!("usage: {} {}% used", worst.label, percent(worst.used)),
+                &format!(
+                    "usage: {} via {}: {} {}% used",
+                    profile.tool.name(),
+                    source(profile),
+                    worst.label,
+                    percent(worst.used)
+                ),
                 Some(retry_of(worst, profile, now)),
             ),
             detail,

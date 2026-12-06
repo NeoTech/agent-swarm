@@ -1984,8 +1984,9 @@ The checks run in this order. The first WAIT wins. Else one
 
 `--tool claude|agy|codex|grok` names the CLI program that runs the agent.
 It is the program, not the model: an agy session that runs a Claude model
-uses `--tool agy`. The default is `claude`. An environment marker wins over
-the default: a set, non-empty `CLAUDECODE` shows `claude`, and
+uses `--tool agy`. Without `--tool`, the `TOOL` of the `agent.env` next to the
+`coor` home folder names the tool (#358). Else the default is `claude`. An
+environment marker wins over the default: a set, non-empty `CLAUDECODE` shows `claude`, and
 `CODEX_SANDBOX` or `CODEX_THREAD_ID` shows `codex`. agy and grok have no
 built-in marker. A `--tool` that the markers contradict gives
 `WAIT tool mismatch: --tool <x>, the environment shows <y>`. Markers of more
@@ -2005,7 +2006,7 @@ a timeout (30 s), an
 exit code that is not 0, a command that cannot start, output without a
 `required` line or with no used-percent line (claude), a matched line with no used percent, and a
 missing limit row of a chosen pool (agy). The highest used percent decides: from 85 % it gives
-`READY review-only`, from 95 % `WAIT usage: <limit> <n>% used`. The retry
+`READY review-only`, from 95 % `WAIT usage: <tool> via <command>: <limit> <n>% used`. The retry
 of that WAIT is the time to the reset (at most 86400), or 600 s when the
 output gives no reset time in the future. With more than one full limit,
 the latest reset gives the retry.
