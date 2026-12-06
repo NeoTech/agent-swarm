@@ -36,6 +36,7 @@ export const AUDIT_OPERATIONS = [
   "token_login",
   "console_allow",
   "console_deny",
+  "churn_clear",
 ] as const;
 export type AuditWhat = (typeof AUDIT_OPERATIONS)[number];
 

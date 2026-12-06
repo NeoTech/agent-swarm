@@ -49,6 +49,9 @@ const ACTIONS: Record<string, Action> = {
   "/lease/release": "lease",
   "/lease/heartbeat": "lease",
   "/lease/list": "list_leases",
+  // Issue #332: each reader of the leases reads the Churning box; an admin or a person clears one item.
+  "/churn/list": "list_leases",
+  "/churn/clear": "churn_clear",
   "/bridge/lease": "bridge",
   "/profiles": "admin",
   "/profile": "profile",
@@ -120,7 +123,7 @@ export class Gate {
     }
     let caller: Caller;
     if (credential.kind === "web") {
-      if (action !== "console" && !(action === "send" && credential.writable))
+      if (action !== "console" && !((action === "send" || action === "churn_clear") && credential.writable))
         return refuse(403, "forbidden", "web console scope refuses this request");
       const actor = `web-console:${credential.user}`;
       caller = {
