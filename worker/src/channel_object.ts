@@ -19,6 +19,7 @@ import { LoginDesk } from "./login_desk.js";
 import { MessageLog } from "./log.js";
 import { Operations } from "./operations.js";
 import { presence } from "./presence.js";
+import { parseSnapshot } from "./host_snapshot.js";
 import { type Envelope, type Refusal, errorResponse, refusalResponse } from "./protocol.js";
 import { type Caller, permits } from "./token_rules.js";
 import { SEEN_PATH } from "./token_leaks.js";
@@ -142,7 +143,11 @@ export class Channel implements DurableObject {
         const streams = (await presence(this.state.getWebSockets(), now).json<{ streams: { agent_id: string }[] }>())
           .streams;
         return Response.json(
-          { ...this.metrics.snapshot(now), gauges: this.metrics.gauges(streams, now, this.workflow) },
+          {
+            ...this.metrics.snapshot(now),
+            // Issue #364: the host gauges of each agent, with the stale mark.
+            gauges: { ...(this.metrics.gauges(streams, now, this.workflow) as object), hosts: this.console.hosts.gauges(now) },
+          },
           { headers: { "Cache-Control": "no-store" } },
         );
       }
@@ -184,6 +189,20 @@ export class Channel implements DurableObject {
       if (url.pathname === "/status" && request.method === "POST") return this.console.status(caller, command, now);
       if (url.pathname === "/identity" && request.method === "GET")
         return Response.json({ role: caller.role, agent: caller.agent }, { headers: { "Cache-Control": "no-store" } });
+      if (url.pathname === "/host" && request.method === "POST") {
+        // Issue #364: the edge checked the snapshot; the object checks it again.
+        const snapshot = parseSnapshot(command);
+        if (!snapshot.ok) return refusalResponse(snapshot.refusal);
+        const view = this.console.hosts.store(caller.agent, snapshot.value, now);
+        this.console.seen(caller.agent, caller.role, now);
+        return Response.json({ snapshot: view }, { headers: { "Cache-Control": "no-store" } });
+      }
+      if (url.pathname === "/host/read" && request.method === "GET") {
+        this.console.hosts.purge(now);
+        return Response.json(this.console.hosts.read(url.searchParams.get("agent"), now), {
+          headers: { "Cache-Control": "no-store" },
+        });
+      }
       if (url.pathname === "/preflight") {
         const answer = this.console.preflight.serve(
           request.method,
@@ -197,8 +216,13 @@ export class Channel implements DurableObject {
         return answer;
       }
       if (url.pathname === "/presence" && request.method === "GET")
-        return presence(this.state.getWebSockets(), now, this.aliases, this.console.versions, () =>
-          this.console.activityTimes(),
+        return presence(
+          this.state.getWebSockets(),
+          now,
+          this.aliases,
+          this.console.versions,
+          () => this.console.activityTimes(),
+          () => this.console.hosts.latest(now),
         );
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);

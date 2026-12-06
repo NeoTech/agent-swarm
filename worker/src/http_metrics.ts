@@ -19,6 +19,7 @@ const ROUTES = new Set([
   "tokens",
   "leases",
   "heartbeat",
+  "host",
   "next",
   "login",
   "github",
