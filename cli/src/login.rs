@@ -57,6 +57,13 @@ fn response(answer: Result<Response, ureq::Error>, service: &str) -> Result<Valu
                 .filter(|text| !text.is_empty())
                 .map(|text| format!(": {text}"))
                 .unwrap_or_default()
+        } else if let Some(text) = crate::access::refusal(&mut answer) {
+            // Only a fixed text for a known access code: broker error text stays private.
+            return Err(CoorError::Refused {
+                status: status.as_u16(),
+                code: text.0.into(),
+                message: text.1.into(),
+            });
         } else {
             String::new()
         };
@@ -345,6 +352,13 @@ fn exchange(
     }
     let answer = response(exchange.send(payload.to_string().as_str()), "broker")?;
     drop(github_token);
+    if let Some(text) = crate::access::pending_request(&answer) {
+        return Err(CoorError::Refused {
+            status: 202,
+            code: "access_pending".into(),
+            message: text,
+        });
+    }
     let token = answer["token"]
         .as_str()
         .and_then(broker_token)

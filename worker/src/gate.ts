@@ -34,6 +34,8 @@ const ACTIONS: Record<string, Action> = {
   "/console": "console",
   // The console allow-list (#121). A channel-admin can read it; only an admin can change it.
   "/console/allow": "admin",
+  // The access requests of outside accounts (#336). A channel-admin can read them; only an admin can decide.
+  "/access/requests": "admin",
   "/inbox": "read",
   "/send": "send",
   "/replay": "read",

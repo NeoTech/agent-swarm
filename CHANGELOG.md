@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- An outside contributor with read access only to a public repository can
+  now ask for channel access: `coor login` and `coor join` record an access
+  request and issue no token. `coor admin access list|approve|deny|revoke`
+  decides it; `approve` takes `--role`, `--agents` and `--expires`. After an
+  approval, the normal device flow gives a token with the approved role and
+  no token handoff. `revoke` also revokes each live token of the account.
+  Each step writes an audit entry. See docs/admin-guide.md (#336).
 - A person clears one item of the Churning box after they act on it: a
   "Clear" button on each item of a full web console login, and
   `coor churn clear <key>`. Only an admin token, a GitHub console session or

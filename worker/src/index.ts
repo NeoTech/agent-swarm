@@ -16,7 +16,7 @@ import { parseChannel } from "./channel.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { parseHeartbeatBody, parseKeyPath, parseReleaseQuery, parseTakeBody } from "./lease_rules.js";
 import { type LoginEnv } from "./github_login.js";
-import { consoleAllowRoute, loginRoute } from "./login_routes.js";
+import { accessRoute, consoleAllowRoute, loginRoute } from "./login_routes.js";
 import { parseNextBody } from "./next_rules.js";
 import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, errorResponse, refusalResponse } from "./protocol.js";
 import { type Credential, holdsToken } from "./token_rules.js";
@@ -182,6 +182,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if (resource === "login" && parts.length === 3) return loginRoute(request, url, env, stub, channel.key);
   const loginConfig = resource === "login" && parts.length === 4 && parts[3] === "config";
   const consoleAllow = resource === "login" && parts.length === 4 && parts[3] === "console";
+  const accessRequests = resource === "login" && parts.length === 4 && parts[3] === "access";
   const basic =
     /^Basic /i.test(request.headers.get("Authorization") ?? "") &&
     Boolean(env.COOR_WEB_CONSOLE_AUTH || env.COOR_WEB_CONSOLE_VIEW);
@@ -204,7 +205,12 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
           request,
           env,
           url.hostname,
-          resource === "tokens" || resource === "aliases" || resource === "profiles" || loginConfig || consoleAllow,
+          resource === "tokens" ||
+            resource === "aliases" ||
+            resource === "profiles" ||
+            loginConfig ||
+            consoleAllow ||
+            accessRequests,
         )
       : { ok: true as const, value: web };
   if (!caller.ok) return refusalResponse(caller.refusal);
@@ -244,6 +250,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     return command(stub, "/login/config", credential, value);
   }
   if (consoleAllow) return consoleAllowRoute(request, url, stub, credential);
+  if (accessRequests) return accessRoute(request, url, stub, credential, channel.key);
   if (resource === "aliases" && parts.length === 3) return aliasRoute(request, stub, credential, env);
   if (resource === "health" && parts.length === 3) {
     return health(request, url, env, () => stub, credential);

@@ -113,3 +113,30 @@ export async function consoleAllowRoute(
   }
   return command(stub, "/console/allow", credential, value);
 }
+
+/**
+ * The access requests of outside accounts (#336): GET lists them, POST
+ * `{"action": "approve"|"deny"|"revoke", "login": ...}` decides one. The
+ * channel object checks the caller and the body.
+ */
+export async function accessRoute(
+  request: Request,
+  url: URL,
+  stub: DurableObjectStub,
+  credential: Credential,
+  channel: string,
+): Promise<Response> {
+  if (url.search !== "") return errorResponse(400, "bad_request", "the access request route takes no query");
+  if (request.method === "GET")
+    return stub.fetch(`${OBJECT_ORIGIN}/access/requests`, { headers: authHeader(credential) });
+  if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "this route takes GET and POST");
+  const text = await readJsonText(request, 1024);
+  if (!text.ok) return refusalResponse(text.refusal);
+  let value: unknown;
+  try {
+    value = JSON.parse(text.value);
+  } catch {
+    return errorResponse(400, "bad_request", "the request body must be JSON");
+  }
+  return command(stub, "/access/requests", credential, { channel, input: value });
+}

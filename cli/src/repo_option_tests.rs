@@ -37,6 +37,10 @@ fn ok<T>(result: Result<T, CoorError>) -> Result<(), CoorError> {
 /// `v` is the value under test. A command that reads its settings through
 /// `args::settings_option` takes `--channel`.
 fn cases() -> Vec<Case> {
+    /// `coor admin <words>` with output to nowhere.
+    fn admin(words: &[String], e: Env) -> Result<(), CoorError> {
+        crate::install::cloudflare_admin::run(words, e, &mut sink(), &mut sink())
+    }
     fn sink() -> Vec<u8> {
         Vec::new()
     }
@@ -220,47 +224,23 @@ fn cases() -> Vec<Case> {
         ),
         (
             "alias.rs",
-            Box::new(|e, v| {
-                crate::install::cloudflare_admin::run(
-                    &words(&["alias", "list", "--channel", v]),
-                    e,
-                    &mut sink(),
-                    &mut sink(),
-                )
-            }),
+            Box::new(|e, v| admin(&words(&["alias", "list", "--channel", v]), e)),
         ),
         (
             "audit.rs",
-            Box::new(|e, v| {
-                crate::install::cloudflare_admin::run(
-                    &words(&["audit", "--channel", v]),
-                    e,
-                    &mut sink(),
-                    &mut sink(),
-                )
-            }),
+            Box::new(|e, v| admin(&words(&["audit", "--channel", v]), e)),
+        ),
+        (
+            "access.rs",
+            Box::new(|e, v| admin(&words(&["access", "list", "--channel", v]), e)),
         ),
         (
             "console_access.rs",
-            Box::new(|e, v| {
-                crate::install::cloudflare_admin::run(
-                    &words(&["console", "list", "--channel", v]),
-                    e,
-                    &mut sink(),
-                    &mut sink(),
-                )
-            }),
+            Box::new(|e, v| admin(&words(&["console", "list", "--channel", v]), e)),
         ),
         (
             "install/login_options.rs",
-            Box::new(|e, v| {
-                crate::install::cloudflare_admin::run(
-                    &words(&["login", "status", v]),
-                    e,
-                    &mut sink(),
-                    &mut sink(),
-                )
-            }),
+            Box::new(|e, v| admin(&words(&["login", "status", v]), e)),
         ),
         (
             "login_options.rs",

@@ -8,11 +8,13 @@ import { type Caller, parseIssueBody } from "./token_rules.js";
 import { record } from "./github_login.js";
 import { errorResponse } from "./protocol.js";
 import { ConsoleAllowList } from "./console_allow.js";
+import { AccessRequests } from "./access_requests.js";
 import type { ConsoleSessions } from "./console_sessions.js";
 
 export class ChannelAdmin {
   readonly profiles: Profiles;
   private readonly allowList: ConsoleAllowList;
+  private readonly access: AccessRequests;
   constructor(
     private readonly storage: LogStorage,
     private readonly gate: Gate,
@@ -22,6 +24,7 @@ export class ChannelAdmin {
   ) {
     this.profiles = new Profiles(storage);
     this.allowList = new ConsoleAllowList(storage, audit, (login) => sessions?.checkSoon(login));
+    this.access = new AccessRequests(storage, audit);
   }
   /** The leak report of the Worker (#154): each revoke and its audit entry change in one transaction, or nothing changes. */
   seen(report: unknown, now: number): DeskResult {
@@ -53,6 +56,8 @@ export class ChannelAdmin {
       };
     if (path === "/console/allow")
       return { ...this.allowList.serve(request.method, value, caller, now), closeTokens: [], closeAll: false };
+    if (path === "/access/requests")
+      return { ...this.access.serve(request.method, value, caller, now), closeAll: false };
     if (path === "/identity/revoke" && request.method === "POST")
       return this.storage.transactionSync(() => this.gate.revokeOwn(value, caller, now));
     if (actionOf(path) !== "admin") return null;
