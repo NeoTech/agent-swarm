@@ -31,6 +31,9 @@ struct Stream {
     /// Issue #275: the client version that the broker saw. An older broker does not send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     client_version: Option<String>,
+    /// Issue #355: the model and endpoint state of the last preflight report. An older broker does not send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model: Option<crate::model::PresenceModel>,
 }
 
 impl Stream {
@@ -68,6 +71,10 @@ impl Stream {
                 .client_version
                 .as_deref()
                 .is_none_or(|v| v.is_empty() || crate::version_mark::printable(v))
+            && self
+                .model
+                .as_ref()
+                .is_none_or(crate::model::PresenceModel::valid)
             && self.streams > 0
             && self
                 .state
@@ -183,6 +190,11 @@ fn table(streams: &[Stream], target: Option<&str>) -> Result<String, CoorError> 
             crate::version_mark::mark(stream.client_version.as_deref(), target).label
         )
         .map_err(|_| CoorError::Protocol("cannot format the presence table".into()))?;
+        // Issue #355: the model on its own line, so that the columns stay as they are.
+        if let Some(model) = &stream.model {
+            writeln!(text, "  {}", model.line())
+                .map_err(|_| CoorError::Protocol("cannot format the presence table".into()))?;
+        }
     }
     Ok(text)
 }
@@ -202,6 +214,7 @@ mod tests {
             stale,
             state: state.map(str::to_owned),
             client_version: None,
+            model: None,
         }
     }
 

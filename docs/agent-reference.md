@@ -192,6 +192,23 @@ Role: reader (the report to the broker; `--no-report` needs none). Check this ho
   an operator pause or merge hold on the broker.
 - `--no-report`: do not contact the broker.
 
+## coor model
+
+Role: none for `check`; reader for `summary` and `record`. The model of your
+agent, from the `[model]` table of `config.toml`.
+
+    coor model check
+    coor model summary [--json]
+    coor model record <task|pr|finding|rework|contradicted> --role <role> [--count <n>]
+
+- `check` checks the endpoint of a local model and sends nothing to the broker.
+  Exit `0` up. `20` down, with the reason.
+- A model server with an API key: the line `model_key = "..."` in
+  `credentials`. It goes to the model endpoint only.
+- `--role`: give the lease kind (`work`, `review`, ...), so that the counts
+  share the row of the `task` counts. `--count`: 1 to 100.
+- `summary` and `record` exit `3` on a broker without the feature `models`.
+
 ## coor inbox
 
 Role: reader. Print all unread messages, then acknowledge each page after the

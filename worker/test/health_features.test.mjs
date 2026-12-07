@@ -40,6 +40,7 @@ const PROBES = {
   inbox: ["GET", "inbox"],
   login: ["GET", "login/config"],
   metrics: ["GET", "metrics"],
+  models: ["GET", "model"],
   next: ["POST", "next"],
   preflight: ["POST", "preflight"],
   presence: ["GET", "presence"],

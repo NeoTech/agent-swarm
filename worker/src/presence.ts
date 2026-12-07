@@ -1,5 +1,6 @@
 // Channel presence for NeoTech/agent-swarm#63, from the Cloudflare Durable Objects WebSocket Hibernation API; live state from #238.
 
+import type { ModelRecord } from "./agent_model.js";
 import type { ClientVersions } from "./client_versions.js";
 import type { Aliases } from "./aliases.js";
 import type { SocketState } from "./commands.js";
@@ -12,12 +13,17 @@ function isoTime(time: number | null): string | null {
 /** The newest activity time of each agent; the console desk supplies it (#238). */
 export type ActivityTimes = () => Map<string, number>;
 
+function modelField(model: ModelRecord | null): { model?: ModelRecord } {
+  return model === null ? {} : { model };
+}
+
 export function presence(
   sockets: WebSocket[],
   now: number,
   aliases?: Aliases,
   versions?: ClientVersions,
   activity?: ActivityTimes,
+  models?: (agent: string) => ModelRecord | null,
 ): Response {
   const open: SocketState[] = [];
   const counts = new Map<string, number>();
@@ -40,6 +46,8 @@ export function presence(
     stale: state.lastSeen === null ? null : !streamAlive(state, now),
     // Issue #238: the same agent state as the console fleet list.
     state: liveState(alive.get(state.agent) ?? 0, times.get(state.agent) ?? null, now),
+    // Issue #355: the model and the endpoint state of the last preflight report; absent without one.
+    ...modelField(models?.(state.agent) ?? null),
   }));
   return Response.json({ streams }, { headers: { "Cache-Control": "no-store" } });
 }
