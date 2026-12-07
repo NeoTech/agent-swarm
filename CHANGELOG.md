@@ -7,6 +7,11 @@
   the preflight of `init` now checks that login, not the login of the shell.
   The second reads the credentials file of `coor token issue --out`, so the
   token never reaches the screen. The quick start of `docs/agent.md` shows both.
+- Fix: the preflight of `coor agent run` uses the login folder of the agent
+  (#377). The child `coor preflight` now gets `TOOL_CONFIG_DIR` in the
+  variable of its tool (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), as the session
+  does. Before, the usage check read the default login (`~/.claude`) and
+  could wait for ever on the wrong account.
 - New: host metrics report each usage window of a sub (#374). The snapshot
   has a `windows` list (`session_5h`, `week`, `week_model` with its model
   family; `percent`, `resets_at`, `measured_at`) from `coor preflight`. The
