@@ -17,11 +17,52 @@ coor agent init <name> --tool codex
 coor agent service install <name>
 ```
 
+## Quick start on a host with several logins
+
+Example: one host has two logins of claude. The login of the shell is
+`~/.claude`. The agent must use the second login, `~/.claude-agent`.
+
+1. Log in to claude with the folder of the agent, once:
+   `CLAUDE_CONFIG_DIR=~/.claude-agent claude`.
+2. An admin issues the token to a file. The token does not go to the screen:
+
+   ```bash
+   coor token issue bot --role worker --out ~/bot.cred
+   ```
+
+3. Make the agent. `--tool-config-dir` is the login folder. `--token-file`
+   takes the file of step 2:
+
+   ```bash
+   coor agent init bot --tool claude \
+     --tool-config-dir ~/.claude-agent --token-file ~/bot.cred
+   rm ~/bot.cred
+   ```
+
+   Without `--tool-config-dir`, `init` writes `TOOL_CONFIG_DIR=$HOME/.claude`
+   (the default of the tool) and the agent runs with the login of that folder.
+   The variable `CLAUDE_CONFIG_DIR` of your shell is read only as that
+   default. The preflight of `init` uses the login folder that `agent.env`
+   holds, not the login of your shell, so its `READY` is about the login of
+   the agent. A later run keeps the value. To change the folder later, run
+   `init` again with `--tool-config-dir`, or edit `TOOL_CONFIG_DIR` in
+   `agent.env`.
+
+4. `coor agent service install bot`.
+
+`--token-file` reads the `token = "..."` line of the file. The file must be a
+regular file with mode 600. `init` checks the token with the broker before it
+writes anything. Not with `--token-stdin` (give one of them). If you prefer
+stdin, this keeps the token off the screen and the command line:
+`sed -n 's/^token = "\(.*\)"$/\1/p' ~/bot.cred | coor agent init bot
+--token-stdin`.
+
 ## coor agent init
 
 ```text
 coor agent init <name> [--tool claude|codex|grok|agy] [--repo <owner/repo>]
-                       [--fork <owner/repo>] [--token-stdin] [--check]
+                       [--fork <owner/repo>] [--token-stdin | --token-file <file>]
+                       [--tool-config-dir <dir>] [--check]
                        [--agents-dir <dir>] [--git-base <url>]
                        [--worker-url <url>] [--channel <owner/repo>]
 ```
@@ -54,7 +95,10 @@ The steps:
      error, and `init` writes nothing. A new token replaces the stored token
      of the channel. The replaced token stays valid until it expires: revoke
      it with `coor token revoke` if no agent uses it.
-   - Without `--token-stdin`: when the folder has no token for the channel,
+   - `--token-file <file>`: the credentials file that `coor token issue
+     --out` wrote. `init` reads its `token` line and checks it as for
+     `--token-stdin`. The file needs mode 600.
+   - Without `--token-stdin` and `--token-file`: when the folder has no token for the channel,
      `init` starts the GitHub sign-in of `coor login`. The agent ID is
      `gh-<number>.<name>`.
 
@@ -88,6 +132,13 @@ different `origin` or `upstream` is an error (exit 2), also with `--check`:
 `init` does not change your remotes. `init` compares the stored URL of the
 remote (`remote.origin.url`), so a `url.<base>.insteadOf` rule of your git
 settings is not a difference.
+
+`--tool-config-dir <dir>` sets `TOOL_CONFIG_DIR` to the real path of `<dir>`.
+It replaces the value in `agent.env`, also for a tool that did not change. The
+usage check of the preflight reads that login: `init` gives the folder to the
+tool in its own variable (`CLAUDE_CONFIG_DIR` for claude, `CODEX_HOME` for
+codex). The tools grok and agy have no known variable: the check runs in the
+environment of your shell.
 
 A `--tool` that differs from `TOOL` in `agent.env` changes the tool. `init`
 then also sets `TOOL_CONFIG_DIR` to the folder of the new tool.

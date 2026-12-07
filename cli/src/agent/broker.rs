@@ -132,10 +132,19 @@ pub(crate) fn stdin_token(
     }
     let token = Token::new(line.trim())
         .ok_or_else(|| refused("use 1 to 4096 visible ASCII characters, no space"))?;
+    checked_token(settings, token, "on stdin")
+}
+
+/// Ask the broker who the token is. `source` names the origin in an error.
+pub(super) fn checked_token(
+    settings: &Settings,
+    token: Token,
+    source: &str,
+) -> Result<NewToken, CoorError> {
     let client = crate::http::Client::new(&settings.endpoint, &settings.channel, &token);
     let identity = client.get_json("identity").map_err(|err| match err {
         CoorError::Refused { status, .. } => CoorError::Config(format!(
-            "the broker refused the token on stdin (HTTP {status}); init wrote nothing"
+            "the broker refused the token {source} (HTTP {status}); init wrote nothing"
         )),
         // Keep the kind of the error, so that the text has one prefix.
         CoorError::Transport(m) => CoorError::Transport(token.scrub(&m)),

@@ -7,7 +7,8 @@ use crate::preflight_tool::Tool;
 
 pub const INIT_USAGE: &str = "\
 Usage: coor agent init <name> [--tool claude|codex|grok|agy] [--repo <owner/repo>]
-                       [--fork <owner/repo>] [--token-stdin] [--check]
+                       [--fork <owner/repo>] [--token-stdin | --token-file <file>]
+                       [--tool-config-dir <dir>] [--check]
                        [--agents-dir <dir>] [--git-base <url>]
                        [--worker-url <url>] [--channel <owner/repo>]
 
@@ -24,6 +25,14 @@ repository. Then run coor preflight --tool <tool> and print its result.
                       of the input (Ctrl-D on a terminal). Without it, init
                       uses the stored token or runs the GitHub sign-in of
                       coor login. The token is never printed.
+  --token-file <file> Read the agent token from a credentials file, such as
+                      the file of coor token issue --out. Not with
+                      --token-stdin. The token is never printed.
+  --tool-config-dir <dir>
+                      The login folder of the tool (agent.env TOOL_CONFIG_DIR).
+                      The preflight of init checks this login. Default: the
+                      folder of the tool (for claude: CLAUDE_CONFIG_DIR, else
+                      ~/.claude). A later run keeps the value in agent.env.
   --check             Compare the folder with the expected state. Write
                       nothing. Exit 1 when something differs. A clone with a
                       different origin is an error (exit 2) in both modes.
@@ -47,6 +56,8 @@ pub struct InitArgs {
     pub repo: Option<Channel>,
     pub fork: Option<Channel>,
     pub token_stdin: bool,
+    pub token_file: Option<String>,
+    pub tool_config_dir: Option<String>,
     pub check: bool,
     pub agents_dir: Option<String>,
     pub git_base: Option<String>,
@@ -94,6 +105,8 @@ pub fn parse_init(words: &[String]) -> Result<InitArgs, CoorError> {
                 no_value(&name, &inline)?;
                 args.check = true;
             }
+            "token-file" => args.token_file = Some(words.value(&name, inline)?),
+            "tool-config-dir" => args.tool_config_dir = Some(words.value(&name, inline)?),
             "tool" => args.tool = Some(Tool::from_flag(&words.value(&name, inline)?)?),
             "repo" => args.repo = Some(repo(&name, &words.value(&name, inline)?)?),
             "fork" => args.fork = Some(repo(&name, &words.value(&name, inline)?)?),
@@ -113,10 +126,18 @@ pub fn parse_init(words: &[String]) -> Result<InitArgs, CoorError> {
         ));
     }
     super::layout::check_name(&args.name)?;
-    if args.check && args.token_stdin {
+    if args.check && (args.token_stdin || args.token_file.is_some()) {
         return Err(CoorError::Usage(
-            "--check reads no token; leave out --token-stdin".into(),
+            "--check reads no token; leave out --token-stdin and --token-file".into(),
         ));
+    }
+    if args.token_stdin && args.token_file.is_some() {
+        return Err(CoorError::Usage(
+            "give one of --token-stdin and --token-file".into(),
+        ));
+    }
+    if args.tool_config_dir.as_deref().is_some_and(str::is_empty) {
+        return Err(CoorError::Usage("--tool-config-dir needs a folder".into()));
     }
     Ok(args)
 }
@@ -196,6 +217,19 @@ mod tests {
     }
 
     #[test]
+    fn the_token_file_and_the_login_folder_are_parsed() {
+        let args = parse_init(&words(&[
+            "bot",
+            "--token-file",
+            "/x/cred",
+            "--tool-config-dir=/h/.alt",
+        ]))
+        .unwrap();
+        assert_eq!(args.token_file.as_deref(), Some("/x/cred"));
+        assert_eq!(args.tool_config_dir.as_deref(), Some("/h/.alt"));
+    }
+
+    #[test]
     fn bad_init_options_are_refused() {
         for bad in [
             &["--tool", "codex"][..],
@@ -206,6 +240,10 @@ mod tests {
             &["a", "--repo", "noslash"],
             &["a", "--check", "--token-stdin"],
             &["a", "--check", "--check"],
+            &["a", "--check", "--token-file", "f"],
+            &["a", "--token-stdin", "--token-file", "f"],
+            &["a", "--token-file"],
+            &["a", "--tool-config-dir", ""],
             &["a", "--git-base", "http://plain.test"],
             &["a", "--git-base", "https://user:pw@example.test"],
             &["a", "--git-base", "https://x-token@example.test"],

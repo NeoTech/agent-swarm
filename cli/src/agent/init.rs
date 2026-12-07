@@ -156,10 +156,12 @@ fn ensure_env(
 }
 
 /// The environment of the preflight of the new agent: its own COOR_HOME,
-/// and no tool marker of this shell (init can run inside a session of a
-/// different tool).
+/// no tool marker of this shell (init can run inside a session of a
+/// different tool), and the login folder of the agent in the variable of the
+/// tool, so that the usage check reads the login of the agent (#378).
 fn preflight_env<'a>(
     env: &'a dyn Fn(&str) -> Option<String>,
+    login: Option<(&'static str, String)>,
 ) -> impl Fn(&str) -> Option<String> + 'a {
     let hidden: Vec<String> = Tool::ALL
         .iter()
@@ -175,6 +177,11 @@ fn preflight_env<'a>(
         )
         .collect();
     move |key: &str| {
+        if let Some((variable, dir)) = &login {
+            if key == *variable {
+                return Some(dir.clone());
+            }
+        }
         if hidden.iter().any(|h| h == key) {
             None
         } else {
@@ -238,10 +245,10 @@ pub fn run(
     };
     let settings = broker::settings(&layout.coor_home(), &worker, &channel)?;
     // A bad token is refused before init writes anything.
-    let new_token = if args.token_stdin {
-        Some(broker::stdin_token(&settings, stdin)?)
-    } else {
-        None
+    let new_token = match (args.token_stdin, args.token_file.as_deref()) {
+        (true, _) => Some(broker::stdin_token(&settings, stdin)?),
+        (false, Some(file)) => Some(super::token_file::file_token(&settings, Path::new(file))?),
+        (false, None) => None,
     };
 
     let mut set = vec![
@@ -259,9 +266,19 @@ pub fn run(
     // The user owns the tool folder and the host label. A new tool gets the
     // folder of the new tool: the folder of the old tool is wrong for it.
     let tool_changed = from_env(keys::TOOL).is_some_and(|old| old != tool.name());
-    if tool_changed || from_env(keys::TOOL_CONFIG_DIR).is_none() {
-        set.push((keys::TOOL_CONFIG_DIR, tool_config(tool, env)?));
+    // `--tool-config-dir` (#378) wins; else the user's value stays.
+    let config_dir = match &args.tool_config_dir {
+        Some(dir) => Some(path_text(&layout::real_path(Path::new(dir))?)?),
+        None if tool_changed || from_env(keys::TOOL_CONFIG_DIR).is_none() => {
+            Some(tool_config(tool, env)?)
+        }
+        None => None,
+    };
+    if let Some(dir) = &config_dir {
+        set.push((keys::TOOL_CONFIG_DIR, dir.clone()));
     }
+    // The login folder that the preflight checks: the one agent.env will hold.
+    let login_dir = config_dir.or_else(|| from_env(keys::TOOL_CONFIG_DIR));
     if from_env(keys::HOST_LABEL).is_none() {
         set.push((keys::HOST_LABEL, host_label(env)));
     }
@@ -320,6 +337,7 @@ pub fn run(
         "--home".into(),
         path_text(&layout.coor_home())?,
     ];
-    crate::preflight::run(&words, &preflight_env(env))?;
+    let login = tool.config_folder().0.zip(login_dir);
+    crate::preflight::run(&words, &preflight_env(env, login))?;
     Ok(0)
 }

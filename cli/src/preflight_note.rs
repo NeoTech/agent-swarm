@@ -7,8 +7,8 @@ use serde_json::Value;
 use crate::host::{worst_reading, UsageNote};
 use crate::preflight::Outcome;
 use crate::preflight_checks::Check;
-use crate::preflight_tool::{resolve_given, Given, UsageTable};
-use crate::preflight_usage::{run_command, usage_check_readings, Runner};
+use crate::preflight_tool::{resolve_given, Given, Tool, UsageTable};
+use crate::preflight_usage::{run_command_env, usage_check_readings, Runner};
 use crate::usage_windows::{unread_windows, windows_of};
 
 /// The endpoint states of a local model in the host snapshot: the words of the #355 record.
@@ -32,7 +32,15 @@ pub fn tool_usage_note(
     model: Option<&str>,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> (Option<Check>, Option<UsageNote>) {
-    tool_usage_note_with(table, given, model, env, Timestamp::now(), &run_command)
+    // The login folder of each tool comes from `env`, so that the command
+    // reads the login that the caller chose (#378).
+    let set_env: Vec<(String, String)> = Tool::ALL
+        .iter()
+        .filter_map(|tool| tool.config_folder().0)
+        .filter_map(|name| Some((name.to_string(), env(name).filter(|v| !v.is_empty())?)))
+        .collect();
+    let run = |argv: &[String], limit: std::time::Duration| run_command_env(argv, limit, &set_env);
+    tool_usage_note_with(table, given, model, env, Timestamp::now(), &run)
 }
 
 /// [`tool_usage_note`] with the clock and the usage-command runner given.
