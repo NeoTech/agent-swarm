@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- New: the terminal console shows the host snapshots of #364 (#370). Each
+  agent with a snapshot has a host line (label, load against cores, free
+  memory, disk, builds, runner, usage, capacity, age) in the Fleet and in
+  the agent detail, flag words in brackets, the `[stale]` mark in text for a
+  snapshot older than 15 minutes, `host: <flags>` in the compact entry, a
+  block-character history line in the detail, and the host line in the
+  Fleet filter. See `docs/console.md`, section Hosts.
 - New: merge train mode of the merge queue (#349, stage 2 of
   `docs/decisions/349-merge-train.md`), off by default. An admin turns it on
   with `coor queue merge rules --train true --reason <text>` (it needs

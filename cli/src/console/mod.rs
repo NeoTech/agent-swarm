@@ -32,6 +32,7 @@ mod fleet_filter_tests;
 mod fleet_order;
 mod github;
 mod help;
+mod host_view;
 mod input;
 #[cfg(test)]
 mod key_table_tests;

@@ -1180,6 +1180,23 @@ Three small charts show the short history of load, free memory and usage
 to get its newest, low and high values. The Command templates include
 `metrics <agent>`: the agent measures now and answers.
 
+The terminal console shows the same data (NeoTech/agent-swarm#370) from the
+`hosts` and `host_history` fields of the console snapshot. An agent that
+sent a snapshot has one more line under Last seen, in the Fleet entry and in
+the agent detail, for example `host lab-1: load 0.5/8, mem 4096 MB, disk
+90000 MB, builds 1/2, runner idle, usage claude 40%, capacity full, 3 min
+ago`. A missing number shows `-`. The flags follow as fixed words in
+brackets: `[overloaded]`, `[low-memory]`, `[low-disk]` and
+`[usage-near-limit]`. A snapshot older than 15 minutes ends with `[stale]`
+and is dark grey, so the mark is in the text and does not depend on the
+colour. Another flag is yellow. The compact Fleet entry shows `host: stale`
+or `host: overloaded` when a flag is set. The agent detail has one more line,
+`host history (N): load ..., free memory ..., usage ...`, with one block
+character for each kept snapshot (up to 24, oldest first, from zero to the
+high value; `·` is a snapshot without that value). The Fleet filter finds
+the host label and the words of the flags. An agent without a snapshot, or
+an old broker, shows no host line.
+
 ## Agent versions
 
 The web Fleet table shows Version for each agent. Mobile cards show the

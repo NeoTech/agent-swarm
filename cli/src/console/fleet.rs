@@ -2,7 +2,7 @@
 use super::{
     colour,
     cursor::Focus,
-    extras, find,
+    extras, find, host_view,
     keys::{self, Context},
     layout::Class,
     live,
@@ -127,6 +127,8 @@ pub(super) fn summary(model: &Model, agent: &Value, words: &[String]) -> Vec<Lin
     )));
     // Issue #265: the last preflight result is under Last seen, as in the web Fleet.
     lines.extend(preflight_view::line(agent, now).map(marked));
+    // Issue #370: the newest host snapshot, with the stale mark in text.
+    lines.extend(host_view::line(&model.data, id).map(marked));
     lines.push(Line::from(counts));
     // The first span is the word `Doing:`.
     let doing = super::doing::line(&model.doing_items(id));
@@ -155,6 +157,8 @@ fn compact(model: &Model, agent: &Value, words: &[String], one_line: bool) -> Ve
     }
     let doing = super::doing::line(&model.doing_items(id));
     parts.push(find::highlight(doing, words, 1).spans);
+    // Issue #370: a host flag (`stale`, `overloaded`) shows without the detail.
+    parts.extend(host_view::warning(&model.data, id).map(|text| vec![Span::raw(text)]));
     let waiting =
         preflight_view::line(agent, now).filter(|_| agent["preflight"]["result"] == "wait");
     let status = status::lines(agent, now).into_iter().next();
