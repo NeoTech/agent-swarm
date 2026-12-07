@@ -123,7 +123,7 @@ pub fn parse(args: &[String]) -> Result<AuditArgs, CoorError> {
     Ok(parsed)
 }
 
-fn is_branch(text: &str) -> bool {
+pub(crate) fn is_branch(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 200
         && !text.starts_with('-')

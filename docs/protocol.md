@@ -1448,7 +1448,7 @@ Each command has `kind` (`review` or `merge`) and `op`:
 | `check`, `release` | `pr`, `head`, `base`, `lease_id`; review `release` only: optional `verdict` | worker |
 | `cancel` | `pr`, `head`, `base` (waiting or reserved entry only); admin only: `agent` and `reason` together cancel the entry of that agent | worker; admin with `agent` |
 | `list` | none | reader |
-| `rules` | optional `review_limit`, `host_limit`, `agent_limit`, `require_clean_review`, `refresh_order`, `churn_cycles` (2 to 32), `churn_window_min` (10 to 1440), `churn_short_min` (1 to 240), `review_queue_max` and `merge_queue_max` (1 to 100); `reason` | admin |
+| `rules` | optional `review_limit`, `host_limit`, `agent_limit`, `require_clean_review`, `refresh_order`, `bisect_red_main`, `churn_cycles` (2 to 32), `churn_window_min` (10 to 1440), `churn_short_min` (1 to 240), `review_queue_max` and `merge_queue_max` (1 to 100); `reason` | admin |
 | `hold` | `hold` (boolean), `reason` | holder of `coordinator:main`, coordinator or admin |
 | `priority` | `pr`, `head`, `base`, `priority`, `reason` | admin |
 | `main_result` | `base`, `head`, `run`, `result` (kind `merge`) | `ci-reporter` or admin |
@@ -1805,6 +1805,75 @@ to one head: a report for an old head finds no entry (404). Then:
   the same head.
 - `next` clears the conflict report and the order state of the entry that
   it takes.
+
+### 20.2 Bisect of a red main (#353)
+
+The rule `bisect_red_main` is off by default. An admin turns it on with
+`coor queue merge rules --bisect-red-main true --reason <text>`. The `rules`
+answer and `list` show `bisect_red_main: true` only while it is on. The
+broker only keeps the rule. It does not read GitHub and starts nothing.
+
+The merger agent runs `coor queue merge bisect --workflow <gate file>` after
+a red `main_result` event. The command does these steps, in this order:
+
+1. It reads `queue merge list`. With the rule off, it stops and writes
+   `red main bisect is off`. It makes no GitHub call and sends no message.
+2. It reads the stored result of the base (`--base`, default `main`). The
+   result must be `red`. Its `head` is the red commit (or `--bad`).
+3. It checks the red commit against GitHub: the post-merge workflow
+   (`--post-merge`, default `--workflow`) must have a failed `push` run at
+   that commit. A failed gate dispatch does not count. Else it stops with `not_red`. A false report of a leaked
+   `ci-reporter` token thus starts no gate run.
+4. The green commit is `--good`, or the head of the newest successful `push`
+   run of the post-merge workflow on the base.
+5. It reads the first-parent line from the green commit to the red commit
+   (GitHub compare, at most 250 commits). With one merge or less, it stops:
+   the red run names the merge.
+6. It does a binary search on the line. The green commit is known green, so
+   the gate never runs on it. The gate runs on the red commit only when each
+   middle commit is green. For each tested commit it uses a green or red gate run of that commit that exists,
+   or starts the gate one time with `workflow_dispatch` (`ref`: the base,
+   input `ref`: the commit). A cancelled or timed-out run is no result: the
+   command starts one new run; a second such run stops the bisect. It reads
+   the run every `--poll-secs` (default 30) for at most `--timeout-min`
+   (default 120) for each commit.
+7. When the gate is green on the red commit, it sends only one line to `all`
+   ("the gate does not reproduce the red result") and blames no PR. Else it
+   reports the first red merge commit and its green first parent: one PR
+   comment (with the marker `<!-- coor-bisect <red> <bad> -->`, so a second
+   run does not comment again; only a marker of an owner, member,
+   collaborator or bot counts), one directed message to the agent of the
+   `Agent: <id> · <human>` line of the PR body, and one line to `all`. The
+   retry key of each message is made from the two commits, so a second run
+   stores no duplicate.
+
+The command reverts nothing. The red-main hold (section 20) and the rules
+of the repository decide the fix.
+
+The gate workflow needs a `workflow_dispatch` trigger with an input `ref`,
+a checkout of that commit, and a `run-name` that holds it, so that the
+command can find the run:
+
+```yaml
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: commit to test
+        required: true
+run-name: gate ${{ inputs.ref }}
+jobs:
+  gate:
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+```
+
+The GitHub calls use the GitHub CLI (`gh`, or the program in `COOR_GH`) with
+its own login. That login needs read access to Actions and contents, the
+right to start a workflow and the right to comment on a PR. The broker and
+coor never read the GitHub token.
 
 ## 21. Console and inbox
 
