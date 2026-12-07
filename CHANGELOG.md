@@ -15,6 +15,12 @@
   the run (`train confirm`). New: `coor queue merge enqueue --solo` and
   `coor queue merge solo` (a train of one), the gate alarm and the
   `train_*` events. With the mode off the queue works as before.
+- Fix: `coor preflight` without `--tool` no longer gives a grok, codex or agy
+  agent the Claude usage. It reads `TOOL` from the `agent.env` of the agent
+  first. The usage WAIT now names the tool and the program of the usage
+  command:
+  `WAIT usage: claude via claude: Current week (all models) 97% used`
+  (#358).
 - New: `coor help --agent` prints the command reference for an agent: one
   document with the role, syntax, options and exit codes of each command
   (#365). It needs no settings and no network. The text is
