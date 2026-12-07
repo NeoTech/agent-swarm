@@ -6,10 +6,9 @@ use std::time::Duration;
 
 use jiff::{civil, Timestamp};
 
-use crate::host::{worst_reading, UsageNote};
 use crate::preflight::{Level, Outcome, MAX_RETRY};
 use crate::preflight_checks::{run_limited, Check};
-use crate::preflight_tool::{resolve, Format, Profile, Tool, UsageTable};
+use crate::preflight_tool::{Format, Given, Profile, UsageTable};
 
 /// Runs the usage command: argv and time limit to the output, or a short reason.
 pub type Runner<'a> = dyn Fn(&[String], Duration) -> Result<String, String> + 'a;
@@ -30,6 +29,16 @@ fn file_name(program: &str) -> &str {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or(program)
+}
+
+/// The usage source of a profile for a reason: the file name of its program
+/// only (#358). An argument can hold a secret or a path with a user name
+/// (#289), and a long one pushes the limit past the length cut of the reason.
+pub fn source(profile: &Profile) -> &str {
+    match profile.command.first() {
+        Some(program) => file_name(program),
+        None => "no command",
+    }
 }
 
 /// Run the usage command as argv (no shell) in a process group of its own,
@@ -287,7 +296,13 @@ pub fn judge(readings: &[Reading], profile: &Profile, now: Timestamp) -> Check {
         return Check {
             name: "usage".into(),
             outcome: Outcome::wait(
-                &format!("usage: {} {}% used", worst.label, percent(worst.used)),
+                &format!(
+                    "usage: {} via {}: {} {}% used",
+                    profile.tool.name(),
+                    source(profile),
+                    worst.label,
+                    percent(worst.used)
+                ),
                 Some(retry_of(worst, profile, now)),
             ),
             detail,
@@ -357,43 +372,9 @@ pub fn usage_check_readings(
 /// The usage check of the tool (#286). `None`: the tool is not checked.
 pub fn tool_usage(
     table: &UsageTable,
-    flag: Option<Tool>,
+    given: Option<Given>,
     model: Option<&str>,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Option<Check> {
-    tool_usage_note(table, flag, model, env).0
-}
-
-/// [`tool_usage`] with the usage note of the resolved tool (#364): `None` when the
-/// tool is unclear, not checked, or its usage command failed.
-pub fn tool_usage_note(
-    table: &UsageTable,
-    flag: Option<Tool>,
-    model: Option<&str>,
-    env: &dyn Fn(&str) -> Option<String>,
-) -> (Option<Check>, Option<UsageNote>) {
-    let tool = match resolve(flag, table, env) {
-        Ok(tool) => tool,
-        Err(reason) => {
-            let check = Check {
-                name: "tool".into(),
-                outcome: Outcome::wait(&reason, None),
-                detail: reason,
-            };
-            return (Some(check), None);
-        }
-    };
-    let profile = table.profile(tool);
-    if let Some(why) = &profile.skip {
-        eprintln!("preflight: usage: not checked ({why})");
-        return (None, None);
-    }
-    let (check, readings) =
-        usage_check_readings(&profile, model, jiff::Timestamp::now(), &run_command);
-    let note = worst_reading(&readings).map(|worst| UsageNote {
-        tool,
-        used: worst.used,
-        reset: worst.reset,
-    });
-    (Some(check), note)
+    crate::preflight_note::tool_usage_note(table, given, model, env).0
 }

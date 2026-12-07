@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { auth, newNonce, send, startBroker } from "./support/broker.mjs";
 import { BIN, skip as noBinary } from "./support/cli_bin.mjs";
 
@@ -75,9 +75,10 @@ async function fleetStatus(agent) {
 test("coor preflight reports the usage result to the broker with the exit codes", { skip }, async () => {
   const waiting = await preflight(await home("pf-wait", "Current session: 99% used"));
   assert.equal(waiting.code, 20, waiting.stderr);
-  assert.equal(waiting.stdout, "WAIT usage: Current session 99% used retry=600\n");
+  const source = `claude via ${basename(process.execPath)}`;
+  assert.equal(waiting.stdout, `WAIT usage: ${source}: Current session 99% used retry=600\n`);
   assert.match(waiting.stderr, /preflight: usage +WAIT/);
-  assert.equal((await fleetStatus("pf-wait")).reason, "usage: Current session 99% used");
+  assert.equal((await fleetStatus("pf-wait")).reason, `usage: ${source}: Current session 99% used`);
 
   const review = await preflight(await home("pf-review", "Current session: 90% used"));
   assert.equal(review.code, 10, review.stderr);

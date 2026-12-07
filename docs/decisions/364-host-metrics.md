@@ -19,8 +19,12 @@ Issue: #364. Decided by coor364-mk.
 - **Usage from the own tool only (#358).** `coor preflight` writes the worst
   reading of the tool that it resolved to a record file for each agent. The
   snapshot reads that file and never runs a usage command itself, so a
-  heartbeat costs no tool call. PR #360 (#358) was not merged when this was
-  built; this change does not depend on it and does not copy it.
+  heartbeat costs no tool call. After PR #360 (#358) merged, the record uses
+  the same tool resolution as the usage check (`resolve_given`): `--tool`,
+  else `TOOL` in the `agent.env` of the agent, else the environment markers.
+  `cli/src/preflight_note.rs` holds this path, so `preflight_usage.rs` stays
+  under 400 lines. Dropped: a second, separate resolution for the record (it
+  could name another tool than the check).
 - **Stale by the broker clock.** 15 minutes, three missed heartbeats. The
   history keeps 24 snapshots (2 hours) for at most 24 hours.
 - **Poll as an operator command.** `REQ metrics <id>` is a `command` message

@@ -8,8 +8,8 @@ use serde_json::{json, Value};
 use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAGE};
 use crate::error::CoorError;
 use crate::preflight_checks::{builtin_checks, show};
+use crate::preflight_note::tool_usage_note;
 use crate::preflight_tool::{Tool, UsageTable};
-use crate::preflight_usage::tool_usage_note;
 use crate::{credentials, http, message, settings};
 
 /// Exit code of `READY full`.
@@ -342,6 +342,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
     };
     let home = settings::home_dir(&flags, env)?;
     let limits = load_config(&home)?;
+    let given = crate::preflight_tool::flag_or_agent_env(tool, &home)?;
     let mut results = Vec::new();
     for check in builtin_checks(&limits) {
         show(&check);
@@ -350,7 +351,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
     let mut outcome = combine(&results);
     // A host that must wait does not run the usage command.
     let (check, note) = matches!(outcome, Outcome::Ready(_))
-        .then(|| tool_usage_note(&limits.usage, tool, model.as_deref(), env))
+        .then(|| tool_usage_note(&limits.usage, given, model.as_deref(), env))
         .unwrap_or_default();
     if let Some(check) = check {
         show(&check);

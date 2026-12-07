@@ -57,6 +57,9 @@ pub mod pick_issue;
 pub mod pick_rules;
 pub mod preflight;
 pub mod preflight_checks;
+pub mod preflight_note;
+#[cfg(test)]
+mod preflight_note_tests;
 #[cfg(test)]
 mod preflight_tests;
 pub mod preflight_tool;

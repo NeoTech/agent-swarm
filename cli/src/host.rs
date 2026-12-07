@@ -292,26 +292,17 @@ pub struct Inputs {
 pub fn snapshot(inputs: &Inputs) -> Value {
     let usage = inputs.usage.as_ref();
     // The record is a local file: each value is checked again, so a damaged record gives no
-    // usage instead of a snapshot that the broker refuses.
-    let time = |text: &str| text.parse::<Timestamp>().is_ok();
+    // usage instead of a snapshot that the broker refuses. A time goes out in the one form of seconds().
+    let time = |text: &str| text.parse::<Timestamp>().ok().map(seconds);
     let usage_value = usage.and_then(|record| {
-        let tool = record
-            .tool
-            .as_deref()
-            .filter(|t| Tool::parse(t).is_some())?;
-        let resets_ok = record.resets_at.as_deref().is_none_or(time);
-        if !resets_ok || !time(&record.measured_at) {
-            return None;
-        }
-        let percent = record
-            .percent
-            .filter(|p| p.is_finite() && (0.0..=100.0).contains(p))?;
-        Some(json!({
-            "tool": tool,
-            "percent": percent,
-            "resets_at": record.resets_at,
-            "measured_at": record.measured_at,
-        }))
+        let tool = record.tool.as_deref().filter(|t| Tool::parse(t).is_some())?;
+        let resets_at = match record.resets_at.as_deref() {
+            Some(text) => Some(time(text)?),
+            None => None,
+        };
+        let measured_at = time(&record.measured_at)?;
+        let percent = record.percent.filter(|p| p.is_finite() && (0.0..=100.0).contains(p))?;
+        Some(json!({"tool": tool, "percent": percent, "resets_at": resets_at, "measured_at": measured_at}))
     });
     let capacity = inputs
         .config
