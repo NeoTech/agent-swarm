@@ -83,12 +83,17 @@ export function trainInForce(rules: TrainRules) {
 /**
  * The refusal of a `rules` command that breaks a train rule, or null. `train: true` needs
  * `require_clean_review: true` (409 `train_needs_review`), and the broker timeout must be at least the gate job
- * timeout + 15 minutes (409 `train_timeout_short`). Both are checked on the rules after the change.
+ * timeout + 15 minutes (409 `train_timeout_short`). Both are checked on the rules after the change. While a train is
+ * live (`live`), `require_clean_review: false` is refused whatever `train` says (409 `train_live`): the live train
+ * still needs the review rule (section 5).
  */
 export function trainRulesRefusal(
   rules: TrainRules & { require_clean_review?: true },
   i: WorkflowInput,
+  live = false,
 ): { code: string; message: string } | null {
+  if (live && i.require_clean_review === false)
+    return { code: "train_live", message: "a train is live: require_clean_review stays on until it ends" };
   const train = i.train ?? rules.train === true;
   const review = i.require_clean_review ?? rules.require_clean_review === true;
   if (train && !review)
@@ -128,7 +133,7 @@ export function applyTrainRules(rules: TrainRules, i: WorkflowInput): string[] {
   return changed;
 }
 
-/** The train rules for an answer: all rules in force while train is on, else only the stored ones. */
+/** The train rules for an answer: all rules in force while train is on, else none (the mode off adds no field). */
 export function trainRulesView(rules: TrainRules): TrainRules {
   if (rules.train !== true) return {};
   const force = trainInForce(rules);

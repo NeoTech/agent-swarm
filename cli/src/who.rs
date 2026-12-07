@@ -34,6 +34,28 @@ struct Stream {
     /// Issue #355: the model and endpoint state of the last preflight report. An older broker does not send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model: Option<crate::model::PresenceModel>,
+    /// Issue #364: the label, age and stale mark of the newest host snapshot. An older broker does not send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    host: Option<HostMark>,
+}
+
+/// The host mark of a presence stream (#364): an opaque label and the age of the snapshot.
+#[derive(Deserialize, Serialize)]
+struct HostMark {
+    host: String,
+    age_ms: u64,
+    stale: bool,
+}
+
+impl HostMark {
+    /// `lab-1`, or `lab-1 (stale, 42 min)`: an old snapshot never reads as current.
+    fn label(&self) -> String {
+        if self.stale {
+            format!("{} (stale, {} min)", self.host, self.age_ms / 60_000)
+        } else {
+            self.host.clone()
+        }
+    }
 }
 
 impl Stream {
@@ -76,6 +98,10 @@ impl Stream {
                 .as_ref()
                 .is_none_or(crate::model::PresenceModel::valid)
             && self.streams > 0
+            && self
+                .host
+                .as_ref()
+                .is_none_or(|mark| crate::host::is_label(&mark.host))
             && self
                 .state
                 .as_deref()
@@ -168,9 +194,19 @@ fn table(streams: &[Stream], target: Option<&str>) -> Result<String, CoorError> 
         .iter()
         .map(|stream| stream.label().chars().count())
         .fold("AGENT".len(), usize::max);
+    // Issue #364: the HOST column only when the broker sends host marks.
+    let hosts = streams.iter().any(|stream| stream.host.is_some());
     let mut text = format!(
-        "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {:<7}  {:<7}  {}\n",
-        "AGENT", "ROLE", "CONNECTED_AT", "LAST_SEEN", "STREAMS", "STATUS", "STATE", "VERSION"
+        "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {:<7}  {:<7}  {}{}\n",
+        "AGENT",
+        "ROLE",
+        "CONNECTED_AT",
+        "LAST_SEEN",
+        "STREAMS",
+        "STATUS",
+        "STATE",
+        "VERSION",
+        if hosts { "  HOST" } else { "" }
     );
     for stream in streams {
         let status = match stream.stale {
@@ -178,9 +214,14 @@ fn table(streams: &[Stream], target: Option<&str>) -> Result<String, CoorError> 
             Some(false) => "open",
             None => "unknown",
         };
+        let host = match (&stream.host, hosts) {
+            (Some(mark), _) => format!("  {}", mark.label()),
+            (None, true) => "  -".to_owned(),
+            (None, false) => String::new(),
+        };
         writeln!(
             text,
-            "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {status:<7}  {:<7}  {}",
+            "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {status:<7}  {:<7}  {}{host}",
             stream.label(),
             stream.role,
             stream.connected_at.as_deref().unwrap_or("-"),
@@ -215,7 +256,45 @@ mod tests {
             state: state.map(str::to_owned),
             client_version: None,
             model: None,
+            host: None,
         }
+    }
+
+    // Issue #364: the HOST column marks an old snapshot as stale; without host marks there is no column.
+    #[test]
+    fn host_column_marks_a_stale_snapshot() {
+        let mut fresh = stream(Some("live"), Some(false));
+        fresh.host = Some(HostMark {
+            host: "lab-1".into(),
+            age_ms: 60_000,
+            stale: false,
+        });
+        let mut old = stream(Some("idle"), Some(false));
+        old.host = Some(HostMark {
+            host: "lab-2".into(),
+            age_ms: 42 * 60_000,
+            stale: true,
+        });
+        let none = stream(Some("live"), Some(false));
+        let text = table(&[fresh, old, none], None).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines[0].ends_with("VERSION  HOST"), "{text}");
+        assert!(lines[1].ends_with("unknown  lab-1"), "{text}");
+        assert!(
+            lines[2].ends_with("unknown  lab-2 (stale, 42 min)"),
+            "{text}"
+        );
+        assert!(lines[3].ends_with("unknown  -"), "{text}");
+        let plain = table(&[stream(Some("live"), Some(false))], None).unwrap();
+        assert!(!plain.contains("HOST"), "{plain}");
+        // A host mark that is not an opaque label is refused.
+        let mut bad = stream(None, None);
+        bad.host = Some(HostMark {
+            host: "box.example.com".into(),
+            age_ms: 0,
+            stale: false,
+        });
+        assert!(!bad.valid());
     }
 
     // Issue #238: the state of the broker wins; an older broker gives it from the stale mark.

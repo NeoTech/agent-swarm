@@ -7,10 +7,10 @@ use serde_json::{json, Value};
 
 use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAGE};
 use crate::error::CoorError;
-use crate::preflight_checks::{builtin_checks, Check};
+use crate::preflight_checks::{builtin_checks, show};
+use crate::preflight_note::tool_usage_note;
 pub use crate::preflight_report::broker_outcome;
 use crate::preflight_tool::{Tool, UsageTable};
-use crate::preflight_usage::tool_usage;
 use crate::{message, settings};
 
 /// Exit code of `READY full`.
@@ -259,14 +259,6 @@ pub fn load_config(home: &Path) -> Result<Limits, CoorError> {
     Ok(file.preflight)
 }
 
-fn show(check: &Check) {
-    let state = match check.outcome {
-        Outcome::Wait { .. } => "WAIT",
-        Outcome::Ready(_) => "ok",
-    };
-    eprintln!("preflight: {:<8} {state} ({})", check.name, check.detail);
-}
-
 /// Run the checks, report to the broker and print the result line. The answer is the exit code.
 pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
     let mut flags = settings::Overrides::default();
@@ -320,15 +312,27 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
     });
     let mut outcome = combine(&results);
     // A host that must wait does not run the usage command.
-    if let Outcome::Ready(_) = outcome {
-        if let Some(check) = tool_usage(&limits.usage, given, model.as_deref(), env) {
-            show(&check);
-            outcome = combine(&[outcome, check.outcome]);
-        }
+    let (check, note) = matches!(outcome, Outcome::Ready(_))
+        .then(|| tool_usage_note(&limits.usage, given, model.as_deref(), env))
+        .unwrap_or_default();
+    if let Some(check) = check {
+        show(&check);
+        outcome = combine(&[outcome, check.outcome]);
     }
-    if let Some(settings) = broker {
-        outcome = crate::preflight_report::report_to_broker(&settings, &outcome, record)?;
+    // Issue #364: the host snapshot gets only the state word of the endpoint, never its address.
+    let endpoint = crate::preflight_note::endpoint_state(record.as_ref());
+    if let Some(settings) = &broker {
+        outcome = crate::preflight_report::report_to_broker(settings, &outcome, record)?;
     }
+    crate::host::save_preflight(
+        &home,
+        broker,
+        &flags,
+        env,
+        &outcome,
+        note.as_ref(),
+        endpoint,
+    );
     println!("{}", outcome.line());
     Ok(outcome.exit_code())
 }

@@ -6,7 +6,15 @@ import { noteLeft } from "./queue_order.js";
 import { awaitsRefresh } from "./queue_refresh.js";
 import type { Caller } from "./token_rules.js";
 import { trainInForce } from "./train_rules.js";
-import { type EndState, LANDING_MS, TRAIN_TTL_MS, type Train, type TrainBook, liveTrain } from "./train_state.js";
+import {
+  type EndState,
+  LANDING_MS,
+  TIMEOUT_ROWS_MAX,
+  TRAIN_TTL_MS,
+  type Train,
+  type TrainBook,
+  liveTrain,
+} from "./train_state.js";
 import type { WorkflowInput } from "./workflow_rules.js";
 import type { Entry, Event, State } from "./workflow_state.js";
 
@@ -207,8 +215,10 @@ export function trainTick(ctx: TrainCtx): void {
     if (book === undefined) continue;
     const timeouts = (book.timeouts ??= []);
     const row = timeouts.find((r) => r.base === t.base);
-    if (row === undefined) timeouts.push({ base: t.base, count: 1 });
-    else row.count += 1;
+    if (row === undefined) {
+      timeouts.push({ base: t.base, count: 1 });
+      if (timeouts.length > TIMEOUT_ROWS_MAX) timeouts.shift();
+    } else row.count += 1;
     if ((row?.count ?? 1) >= 2 && s.manual?.hold !== true) {
       s.manual = { hold: true, reason: "train gate timeout" };
       event("merge_hold", undefined, "train gate timeout");

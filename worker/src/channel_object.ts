@@ -20,6 +20,7 @@ import { MessageLog } from "./log.js";
 import { Operations } from "./operations.js";
 import { presence } from "./presence.js";
 import { ModelTally } from "./agent_model.js";
+import { metricsWithHosts, serveHost } from "./channel_host.js";
 import { type Envelope, type Refusal, errorResponse, refusalResponse } from "./protocol.js";
 import { type Caller, permits } from "./token_rules.js";
 import { SEEN_PATH } from "./token_leaks.js";
@@ -141,14 +142,9 @@ export class Channel implements DurableObject {
       if (url.pathname === "/login/config")
         return request.method === "GET" ? this.login.config() : this.login.configure(command);
       if (action === "audit" && request.method === "GET") return this.gate.auditHistory(url.searchParams, now);
-      if (action === "metrics" && request.method === "GET") {
-        const streams = (await presence(this.state.getWebSockets(), now).json<{ streams: { agent_id: string }[] }>())
-          .streams;
-        return Response.json(
-          { ...this.metrics.snapshot(now), gauges: this.metrics.gauges(streams, now, this.workflow) },
-          { headers: { "Cache-Control": "no-store" } },
-        );
-      }
+      // Issue #364: the /metrics answer has the host gauges of each agent, with the stale mark.
+      if (action === "metrics" && request.method === "GET")
+        return await metricsWithHosts(this.state.getWebSockets(), now, this.metrics, this.workflow, this.console);
       if (url.pathname.startsWith("/backup/") || url.pathname.startsWith("/recovery/")) {
         const answer = this.ops.serve(
           url.pathname,
@@ -187,6 +183,9 @@ export class Channel implements DurableObject {
       if (url.pathname === "/status" && request.method === "POST") return this.console.status(caller, command, now);
       if (url.pathname === "/identity" && request.method === "GET")
         return Response.json({ role: caller.role, agent: caller.agent }, { headers: { "Cache-Control": "no-store" } });
+      // Issue #364: the host snapshot of the caller, and the snapshots of the channel (channel_host.ts).
+      const host = serveHost(url, request.method, command, caller, now, this.console);
+      if (host !== null) return host;
       if (url.pathname === "/preflight") {
         const answer = this.console.preflight.serve(
           request.method,
@@ -207,6 +206,7 @@ export class Channel implements DurableObject {
           this.console.versions,
           () => this.console.activityTimes(),
           (agent) => this.console.preflight.model(agent),
+          () => this.console.hosts.latest(now),
         );
       if (url.pathname === "/model" && request.method === "GET")
         return Response.json(

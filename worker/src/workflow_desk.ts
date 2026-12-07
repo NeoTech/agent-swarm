@@ -173,7 +173,7 @@ export class WorkflowDesk {
       // A channel-admin manages tokens only (docs/permissions.md). It must not lift a merge hold.
       if (c.role !== "admin") return fail("forbidden", "only an admin can change rules or priority", 403);
       if (i.op === "rules") {
-        const refusal = trainRulesRefusal(s.rules, i);
+        const refusal = trainRulesRefusal(s.rules, i, (s.train?.live.length ?? 0) > 0);
         if (refusal !== null) return fail(refusal.code, refusal.message);
         // The churn rules (#264) and the entry limits (#334) are stored only when set, as require_clean_review.
         const target = applyRules(s.rules, i);

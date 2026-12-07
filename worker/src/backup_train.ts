@@ -1,7 +1,9 @@
 // The merge train part of a format 2 channel snapshot (NeoTech/agent-swarm#349, docs/decisions/349-merge-train.md section 6.1): strict validation of the stored trains and the train rules; the invariants are those of worker/src/train_state.ts.
+import { MAX_ENTRIES } from "./queue_invariants.js";
 import { isBranch } from "./lease_rules.js";
 import { isAgentId } from "./validate.js";
 import { TRAIN_RULE_KEYS, isTrainRule, trainInForce } from "./train_rules.js";
+import { TIMEOUT_ROWS_MAX } from "./train_state.js";
 import {
   LIVE_STATES,
   MAX_CANDIDATES,
@@ -113,10 +115,10 @@ export function checkTrainBook(value: unknown, entries: readonly Json[], exporte
   const book = object(value);
   exact(book, ["serial", "live"], ["timeouts"]);
   whole(book["serial"]);
-  if (!Array.isArray(book["live"]) || book["live"].length > 16) bad();
+  if (!Array.isArray(book["live"]) || book["live"].length > MAX_ENTRIES) bad();
   for (const t of book["live"]) train(t, exported);
   if (book["timeouts"] !== undefined) {
-    if (!Array.isArray(book["timeouts"]) || book["timeouts"].length > 16) bad();
+    if (!Array.isArray(book["timeouts"]) || book["timeouts"].length > TIMEOUT_ROWS_MAX) bad();
     for (const r of book["timeouts"]) {
       const row = object(r);
       exact(row, ["base", "count"]);

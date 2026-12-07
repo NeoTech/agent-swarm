@@ -57,6 +57,8 @@ export async function browser({
       },
       getElementById: el,
       createElement: node,
+      // Issue #364: the host charts are SVG elements.
+      createElementNS: (_namespace, tag) => node(tag),
       createTextNode: (text) => String(text),
       documentElement: root,
     },

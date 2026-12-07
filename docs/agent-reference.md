@@ -299,6 +299,19 @@ maintainer, REVIEWED first. It changes no label and approves nothing.
 
     coor digest [--repo <owner/repo>] [--rules <file>] [--post <issue>]
 
+## coor metrics
+
+Role: admin, coordinator, or the holder of `coordinator:main`. Ask one agent
+for a fresh host snapshot (load, cores, free memory and disk, builds, runner
+state, own-tool usage, capacity). The agent measures now and answers. A
+timeout names the age of the last snapshot and its stale mark. The answer
+holds only an opaque host label, numbers and fixed words.
+
+    coor metrics <agent id> [--timeout <seconds>] [--json]
+
+`coor monitor` sends a snapshot at each heartbeat. Set `[host] report = false`
+in `config.toml` to stop that. See docs/protocol.md, section 29.
+
 ## coor bridge
 
 Role: bridge. Mirror the claims of GitHub-only contributors into leases for

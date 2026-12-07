@@ -114,16 +114,10 @@ fn cases() -> Vec<Case> {
         (
             "queue_train.rs",
             Box::new(|e, v| {
-                let mut a = words(&["merge", "train", "land", "--repo", v, "--base", "main"]);
-                a.extend(words(&[
-                    "--train",
-                    "3",
-                    "--lease-id",
-                    "abcdefghijklmnop",
-                    "--pr",
-                    "5",
-                ]));
-                a.extend(words(&["--head", &"a".repeat(40)]));
+                let mut a = words(&["merge", "train", "land", "--repo", v]);
+                let rest = "--base main --train 3 --lease-id abcdefghijklmnop --pr 5 --head";
+                a.extend(rest.split(' ').map(String::from));
+                a.push("a".repeat(40));
                 ok(crate::queue::run(&a, e))
             }),
         ),
@@ -267,6 +261,15 @@ fn cases() -> Vec<Case> {
             "status.rs",
             Box::new(|e, v| {
                 crate::status::run(&words(&["set", "session", "--channel", v]), e).map(|_| ())
+            }),
+        ),
+        (
+            "host_poll.rs",
+            Box::new(|e, v| {
+                ok(crate::host_poll::run(
+                    &words(&["worker-one", "--channel", v]),
+                    e,
+                ))
             }),
         ),
         (

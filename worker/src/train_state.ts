@@ -143,3 +143,6 @@ export function trainRefusal(entries: readonly TrainEntry[], book: TrainBook | u
       return `entry ${e.id} is in the state train but no live train has it`;
   return null;
 }
+
+/** The most `timeouts` rows: a new base past it drops the oldest row (the snapshot check uses the same cap). */
+export const TIMEOUT_ROWS_MAX = 16;

@@ -248,3 +248,16 @@ test("an admin priority on a member is refused; a dependency enqueued after form
   f.enqueue(9);
   assert.doesNotThrow(() => parseWorkflowState(exportWorkflow(f.store), f.now()));
 });
+
+test("the gate timeout rows stay within the snapshot cap: a 17th base drops the oldest row", () => {
+  const { f } = testing([1, 2]);
+  const state = f.stored();
+  state.train.timeouts = Array.from({ length: 16 }, (_, n) => ({ base: `old-${n}`, count: 1 }));
+  f.write(state);
+  f.at(T0 + 60 * MIN);
+  tick(f);
+  const rows = f.stored().train.timeouts;
+  assert.equal(rows.length, 16);
+  assert.deepEqual([rows[0].base, rows[15].base], ["old-1", "main"], "the oldest row went, the new base is last");
+  parseWorkflowState(exportWorkflow(f.store), f.now());
+});

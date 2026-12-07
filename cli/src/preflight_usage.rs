@@ -8,7 +8,7 @@ use jiff::{civil, Timestamp};
 
 use crate::preflight::{Level, Outcome, MAX_RETRY};
 use crate::preflight_checks::{run_limited, Check};
-use crate::preflight_tool::{resolve_given, Format, Given, Profile, UsageTable};
+use crate::preflight_tool::{Format, Given, Profile, UsageTable};
 
 /// Runs the usage command: argv and time limit to the output, or a short reason.
 pub type Runner<'a> = dyn Fn(&[String], Duration) -> Result<String, String> + 'a;
@@ -327,6 +327,16 @@ pub fn usage_check(
     now: Timestamp,
     run: &Runner<'_>,
 ) -> Check {
+    usage_check_readings(profile, model, now, run).0
+}
+
+/// [`usage_check`] with the readings it judged (none on a failure).
+pub fn usage_check_readings(
+    profile: &Profile,
+    model: Option<&str>,
+    now: Timestamp,
+    run: &Runner<'_>,
+) -> (Check, Vec<Reading>) {
     let failed = |why: String| Check {
         name: "usage".into(),
         outcome: Outcome::wait(&format!("usage: {why}"), Some(profile.retry)),
@@ -334,7 +344,7 @@ pub fn usage_check(
     };
     let output = match run(&profile.command, Duration::from_secs(profile.timeout)) {
         Ok(output) => output,
-        Err(why) => return failed(why),
+        Err(why) => return (failed(why), Vec::new()),
     };
     let readings = match profile.format {
         Format::UsedLines => parse_used_lines(&output, &profile.limits, &profile.required, now),
@@ -352,10 +362,10 @@ pub fn usage_check(
                     check.detail
                 );
             }
-            check
+            (check, readings)
         }
-        Ok(_) => failed("no limit to check".into()),
-        Err(why) => failed(why),
+        Ok(_) => (failed("no limit to check".into()), Vec::new()),
+        Err(why) => (failed(why), Vec::new()),
     }
 }
 
@@ -366,25 +376,5 @@ pub fn tool_usage(
     model: Option<&str>,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Option<Check> {
-    let tool = match resolve_given(given, table, env) {
-        Ok(tool) => tool,
-        Err(reason) => {
-            return Some(Check {
-                name: "tool".into(),
-                outcome: Outcome::wait(&reason, None),
-                detail: reason,
-            })
-        }
-    };
-    let profile = table.profile(tool);
-    if let Some(why) = &profile.skip {
-        eprintln!("preflight: usage: not checked ({why})");
-        return None;
-    }
-    Some(usage_check(
-        &profile,
-        model,
-        jiff::Timestamp::now(),
-        &run_command,
-    ))
+    crate::preflight_note::tool_usage_note(table, given, model, env).0
 }

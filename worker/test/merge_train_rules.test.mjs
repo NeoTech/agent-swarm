@@ -74,6 +74,18 @@ test("train: true needs require_clean_review, and require_clean_review cannot go
   assert.equal(f.ok(f.rules({ train: false, require_clean_review: false })).train, undefined);
 });
 
+test("require_clean_review cannot go off while a train is live, also with train: false in the same command", () => {
+  const f = trainFixture();
+  f.enqueue(1);
+  f.trainOn();
+  f.next();
+  const off = f.rules({ train: false, require_clean_review: false });
+  assert.deepEqual([off.status, off.body.error.code], [409, "train_live"]);
+  assert.equal(f.stored().rules.require_clean_review, true, "a refused change stores nothing");
+  assert.equal(f.stored().rules.train, true);
+  assert.equal(f.rules({ train: false }).status, 200, "other rule changes stay allowed");
+});
+
 test("while train is on, rules and list show each train rule in force, also the defaults", () => {
   const f = trainFixture();
   const rules = f.trainOn();
