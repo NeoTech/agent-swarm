@@ -9,6 +9,7 @@ use crate::preflight::Outcome;
 use crate::preflight_checks::Check;
 use crate::preflight_tool::{resolve_given, Given, UsageTable};
 use crate::preflight_usage::{run_command, usage_check_readings, Runner};
+use crate::usage_windows::{unread_windows, windows_of};
 
 /// The endpoint states of a local model in the host snapshot: the words of the #355 record.
 pub const ENDPOINT_STATES: [&str; 2] = ["up", "down"];
@@ -56,13 +57,22 @@ pub fn tool_usage_note_with(
     let profile = table.profile(tool);
     if let Some(why) = &profile.skip {
         eprintln!("preflight: usage: not checked ({why})");
-        return (None, None);
+        // The tool is known and its windows have no reading (`-`), not `na` (#374).
+        let note = UsageNote {
+            tool,
+            used: None,
+            reset: None,
+            windows: unread_windows(tool, now),
+        };
+        return (None, Some(note));
     }
     let (check, readings) = usage_check_readings(&profile, model, now, run);
-    let note = worst_reading(&readings).map(|worst| UsageNote {
+    // A failed command gives no reading, but the tool is known: each window shows `-` (#374).
+    let note = UsageNote {
         tool,
-        used: worst.used,
-        reset: worst.reset,
-    });
-    (Some(check), note)
+        used: worst_reading(&readings).map(|worst| worst.used),
+        reset: worst_reading(&readings).and_then(|worst| worst.reset),
+        windows: windows_of(tool, &readings, now),
+    };
+    (Some(check), Some(note))
 }

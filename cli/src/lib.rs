@@ -105,6 +105,9 @@ pub mod token_args;
 pub mod tool_session;
 pub mod update_order;
 pub mod url_check;
+pub mod usage_windows;
+#[cfg(test)]
+mod usage_windows_tests;
 pub mod version_mark;
 pub mod who;
 

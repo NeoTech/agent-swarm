@@ -18,6 +18,7 @@ const snapshot = (fields = {}) => ({
   build_limit: 2,
   runner: "idle",
   usage: { tool: "claude", percent: 42, resets_at: "2026-12-06T15:00:00Z", measured_at: "2026-12-06T09:55:00Z" },
+  windows: null,
   capacity: "full",
   endpoint: null,
   reply_to: null,

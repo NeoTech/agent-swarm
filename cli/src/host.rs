@@ -13,24 +13,9 @@ use crate::preflight::Outcome;
 use crate::preflight_checks::{run_limited, Host, PROBE_TIMEOUT};
 use crate::preflight_note::ENDPOINT_STATES;
 use crate::preflight_tool::Tool;
-use crate::preflight_usage::Reading;
 use crate::settings::{self, Settings};
-
-/// The highest used percent of the agent's own tool and the reset of that limit. It comes only
-/// from the usage command of the tool that preflight resolved (#358), never from a second tool.
-#[derive(Debug, Clone, PartialEq)]
-pub struct UsageNote {
-    pub tool: Tool,
-    pub used: f64,
-    pub reset: Option<Timestamp>,
-}
-
-/// The worst reading: the highest used percent; on a tie, the latest reset.
-pub fn worst_reading(readings: &[Reading]) -> Option<&Reading> {
-    readings
-        .iter()
-        .max_by(|a, b| a.used.total_cmp(&b.used).then(a.reset.cmp(&b.reset)))
-}
+use crate::usage_windows::{snapshot_windows, usage_summary, WindowRecord};
+pub use crate::usage_windows::{worst_reading, UsageNote};
 
 /// Keep the preflight result of the agent for its host snapshot (#364): the snapshot reads the
 /// usage of its own tool from this record. `broker` is the settings of the broker report; without
@@ -51,10 +36,14 @@ pub fn save_preflight(
     let Some(agent) = own.agent_id.as_deref() else {
         return;
     };
-    let record = UsageRecord {
+    let mut record = UsageRecord {
         endpoint: endpoint.map(str::to_owned),
         ..usage_record(outcome, note, Timestamp::now())
     };
+    // A local model has no sub: its profile has no window (`[]`, shown as `local`), not a missing reading (#374).
+    if note.is_none() && endpoint.is_some() {
+        record.windows = Some(Vec::new());
+    }
     if let Err(err) = write_usage(&usage_path(home, &own.channel, agent), &record) {
         eprintln!("preflight: {err}");
     }
@@ -182,6 +171,10 @@ pub struct UsageRecord {
     /// The endpoint state of a local model (#355): `up` or `down` only, never its `host:port`.
     #[serde(default)]
     pub endpoint: Option<String>,
+    /// The usage windows of the tool (#374). `None`: no tool was resolved (an old record, or no
+    /// reading); `Some([])`: a local model with no window.
+    #[serde(default)]
+    pub windows: Option<Vec<WindowRecord>>,
 }
 
 /// `<home>/host-usage-<owner>.<repo>-<agent>.json`: agents that share a home keep apart.
@@ -192,7 +185,7 @@ pub fn usage_path(home: &Path, channel: &Channel, agent: &str) -> PathBuf {
     ))
 }
 
-fn seconds(time: Timestamp) -> String {
+pub(crate) fn seconds(time: Timestamp) -> String {
     Timestamp::from_second(time.as_second())
         .unwrap_or(time)
         .to_string()
@@ -207,10 +200,13 @@ pub fn usage_record(outcome: &Outcome, note: Option<&UsageNote>, now: Timestamp)
     UsageRecord {
         capacity: capacity.into(),
         tool: note.map(|n| n.tool.name().to_owned()),
-        percent: note.map(|n| (n.used * 10.0).round() / 10.0),
+        percent: note
+            .and_then(|n| n.used)
+            .map(|used| (used * 10.0).round() / 10.0),
         resets_at: note.and_then(|n| n.reset).map(seconds),
         measured_at: seconds(now),
         endpoint: None,
+        windows: note.map(|n| n.windows.clone()),
     }
 }
 
@@ -330,6 +326,8 @@ pub fn snapshot(inputs: &Inputs) -> Value {
         "build_limit": inputs.config.build_limit,
         "runner": inputs.processes.map(|p| p.runner),
         "usage": usage_value,
+        // Issue #374: each usage window; `null` without a tool reading, `[]` for a local model.
+        "windows": usage.and_then(|r| r.windows.as_deref()).map(snapshot_windows),
         "capacity": capacity,
         // Issue #355: the endpoint state word of a local model; a damaged record gives null.
         "endpoint": usage.and_then(|r| r.endpoint.as_deref()).filter(|s| ENDPOINT_STATES.contains(s)),
@@ -368,13 +366,7 @@ pub fn summary(view: &Value) -> String {
         Value::Null => "-".to_owned(),
         value => value.to_string(),
     };
-    let usage = match (
-        view["usage"]["tool"].as_str(),
-        view["usage"]["percent"].as_f64(),
-    ) {
-        (Some(tool), Some(percent)) => format!("{tool} {percent}%"),
-        _ => "-".into(),
-    };
+    let usage = usage_summary(view);
     let mut line = format!(
         "host {} load {}/{} mem {} MB disk {} MB builds {}/{} runner {} usage {} capacity {}",
         view["host"].as_str().unwrap_or("-"),

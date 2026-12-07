@@ -60,11 +60,7 @@ fn flags(view: &Value) -> Vec<&str> {
 /// A snapshot older than 15 minutes ends with `[stale]`. `None` when the agent sent no snapshot.
 pub(super) fn text(data: &Value, id: &str) -> Option<String> {
     let view = view(data, id)?;
-    let usage = &view["usage"];
-    let usage = match (usage["tool"].as_str(), usage["percent"].as_f64()) {
-        (Some(tool), Some(percent)) => format!("{tool} {percent}%"),
-        _ => "-".into(),
-    };
+    let usage = crate::usage_windows::usage_summary(view);
     let word = |key: &str| view[key].as_str().unwrap_or("-").to_owned();
     let marks: String = flags(view)
         .iter()
@@ -98,6 +94,12 @@ pub(super) fn line(data: &Value, id: &str) -> Option<Line<'static>> {
         Color::Yellow
     };
     Some(Line::styled(text, Style::default().fg(color)))
+}
+
+/// The detail line of the usage windows (#374): every window with its name, `na` and `-` apart.
+pub(super) fn usage_windows(data: &Value, id: &str) -> Option<String> {
+    let detail = crate::usage_windows::usage_detail(view(data, id)?)?;
+    Some(safe(&format!("usage windows: {detail}")))
 }
 
 /// The short mark of a snapshot with a flag, for the compact entry, for example `host: overloaded`.

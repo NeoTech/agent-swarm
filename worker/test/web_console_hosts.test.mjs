@@ -88,6 +88,38 @@ test("agents are grouped by host label with flags, a stale mark and small charts
   assert.equal(every(two).filter((node) => node.tagName === "SVG").length, 0);
 });
 
+// Issue #374: the highest window and its name in the row; each window, with na and -, in the detail line.
+test("the row shows the highest window; the detail line keeps na apart from - and local from -", async () => {
+  const at = new Date(now).toISOString();
+  const win = (window, percent, model = null) => ({ window, model, percent, resets_at: null, measured_at: at });
+  const hosts = [
+    {
+      host: "lab-1",
+      agents: [
+        view("worker-one", "lab-1", { windows: [win("session_5h", 43), win("week", 99), win("week_model", 34, "fable")] }),
+        view("worker-two", "lab-1", { usage: null, windows: [win("week", null)] }),
+        view("worker-three", "lab-1", { usage: null, windows: [] }),
+        view("worker-four", "lab-1", { usage: null, windows: null }),
+      ],
+    },
+  ];
+  const ui = await open({ ...base, hosts, host_history: null });
+  const rows = ui.el("hosts-list").children[0].children.slice(1);
+  assert.match(rows[0].textContent, /usage wk 99% · capacity/);
+  assert.match(rows[0].textContent, /usage windows: 5h 43%, wk 99%, wk fable 34%/);
+  assert.match(rows[1].textContent, /usage - · capacity/);
+  assert.match(rows[1].textContent, /usage windows: 5h na, wk -, wk model na/);
+  assert.match(rows[2].textContent, /usage local · capacity/);
+  assert.doesNotMatch(rows[2].textContent, /usage windows/);
+  assert.match(rows[3].textContent, /usage - · capacity/);
+  assert.doesNotMatch(rows[3].textContent, /usage windows/);
+  // An older broker sends no windows: the single value shows as before.
+  const old = view("worker-one", "lab-1");
+  delete old.windows;
+  const older = await open({ ...base, hosts: [{ host: "lab-1", agents: [old] }], host_history: null });
+  assert.match(older.el("hosts-list").children[0].children[1].textContent, /usage claude 40% · capacity/);
+});
+
 test("a bad view from the broker is dropped, not drawn", async () => {
   const hosts = [{ host: "lab-1", agents: [{ agent_id: "worker-one", host: "lab-1" }, view("worker-two", "lab-1")] }];
   const ui = await open({ ...base, hosts, host_history: null });
