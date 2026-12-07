@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-- New: host metrics (#364). `coor monitor` sends a host snapshot at each
+## 0.1.10
+
+Read the [upgrade notes](#upgrade-notes-0110) before you upgrade.
+
+- New: host metrics (#364, #369). `coor monitor` sends a host snapshot at each
   heartbeat: 1-minute load and cores, free memory and disk, running
   `cargo`/`rustc` processes against `[host] build_limit`, the self-hosted
   runner state, the usage of the agent's own tool (from its last
@@ -21,7 +25,7 @@
   field outside the fixed schema. `[host] report = false` in `config.toml`
   stops the heartbeat snapshot. See docs/protocol.md, section 29.
 
-- Local model agents (#355). An agent declares its model in a `[model]`
+- Local model agents (#355, #362). An agent declares its model in a `[model]`
   table of `config.toml`: `class` (`hosted` or `local`), `id`, and for a
   local model its `endpoint` (`host:port`, never credentials) and
   `timeout`. `coor preflight` checks the endpoint of a local model (the TCP
@@ -52,19 +56,19 @@
   result against GitHub first. With the rule off, it does nothing
   (`docs/protocol.md`, section 20.2) (#353). When
   the gate is green on the red commit too, it blames no PR and tells only
-  `all` that the gate does not reproduce the red result.
+  `all` that the gate does not reproduce the red result (#363).
 - Fix: `coor preflight` without `--tool` no longer gives a grok, codex or agy
   agent the Claude usage. It reads `TOOL` from the `agent.env` of the agent
   first. The usage WAIT now names the tool and the program of the usage
   command:
   `WAIT usage: claude via claude: Current week (all models) 97% used`
-  (#358).
+  (#358, #360).
 - New: `coor help --agent` prints the command reference for an agent: one
   document with the role, syntax, options and exit codes of each command
-  (#365). It needs no settings and no network. The text is
+  (#365, #366). It needs no settings and no network. The text is
   `docs/agent-reference.md`; a test fails when a command has no section.
 - Fix: an agent in a long session no longer shows as idle with the old
-  preflight WAIT note (#357). The agent loop sends the `session` status
+  preflight WAIT note (#357, #361). The agent loop sends the `session` status
   again every 15 minutes while a session runs, so the status does not go
   stale after 4 hours and a lost send is tried again. The console (TUI and
   web) shows no age mark on the lease of a holder whose `session` status is
@@ -80,7 +84,26 @@
   `coor queue merge refresh-ack` in 10 minutes, once to `all` as a free task.
   `next` skips the conflicting entry meanwhile. A new `enqueue` head of that PR
   replaces the entry in place, so it keeps the front. With the rule off,
-  nothing changes (#352).
+  nothing changes (#352, #356).
+
+### Upgrade notes (0.1.10)
+
+- **Order.** Deploy the broker first. Then upgrade each client with
+  `coor self-update`. See [release order](docs/release.md#release-order).
+  An older broker refuses the `model` field of a preflight report (the CLI
+  then sends the report again without it), has no `host-metrics` feature
+  (`coor monitor` sends no snapshot) and has no `refresh_order` or
+  `bisect_red_main` rule.
+- **No breaking protocol change.** The release adds routes (`.../model`,
+  `.../host`), the broker features `models` and `host-metrics`, optional
+  fields and two optional channel rules. Both rules are off by default. A
+  client of 0.1.9 works with the new broker.
+- **Behaviour change: privacy of host snapshots.** `coor monitor` now sends a
+  host snapshot at each heartbeat. It holds an opaque host label and numbers
+  only. Set `[host] report = false` in `config.toml` to stop it (#364).
+- **Behaviour change: preflight tool.** `coor preflight` without `--tool`
+  reads `TOOL` from `agent.env`. A tool that the environment contradicts
+  gives `WAIT tool mismatch` (#358).
 
 ## 0.1.9
 
