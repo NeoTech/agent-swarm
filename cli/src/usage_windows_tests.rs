@@ -160,6 +160,77 @@ fn a_local_profile_has_no_window_and_shows_local() {
     assert_eq!(usage_detail(&value), None);
 }
 
+/// A claude profile with a usage note, as `coor preflight` builds it with no `--tool` and no marker.
+fn claude_note() -> UsageNote {
+    UsageNote {
+        tool: Tool::Claude,
+        used: Some(99.0),
+        reset: None,
+        windows: windows_of(Tool::Claude, &claude_readings(), now()),
+    }
+}
+
+fn saved(endpoint: Option<&'static str>, outcome: &Outcome) -> UsageRecord {
+    let home = crate::preflight_tests::temp();
+    let settings = crate::settings::Settings {
+        home: home.clone(),
+        endpoint: crate::endpoint::Endpoint::parse("https://example.invalid").unwrap(),
+        channel: crate::channel::Channel::parse("example/repo").unwrap(),
+        agent_id: Some("agent-1".into()),
+        groups: vec![],
+    };
+    let flags = crate::settings::Overrides::default();
+    crate::host::save_preflight(
+        &home,
+        Some(settings.clone()),
+        &flags,
+        &|_: &str| None,
+        outcome,
+        Some(&claude_note()),
+        endpoint,
+    );
+    crate::host::read_usage(&crate::host::usage_path(
+        &home,
+        &settings.channel,
+        "agent-1",
+    ))
+    .unwrap()
+}
+
+#[test]
+fn a_local_model_is_local_with_an_up_endpoint_and_with_a_down_one() {
+    let up = saved(Some("up"), &Outcome::Ready(crate::preflight::Level::Full));
+    let down = saved(Some("down"), &Outcome::wait("endpoint down", None));
+    for record in [up, down] {
+        // A resolved claude tool (the default) must not give a local model the claude windows.
+        assert_eq!(record.windows, Some(Vec::new()));
+        assert!(record.tool.is_none() && record.percent.is_none() && record.resets_at.is_none());
+        let value = crate::host::snapshot(&inputs(Some(record)));
+        assert_eq!(usage_summary(&value), "local");
+    }
+    // A host with no local model keeps the three windows of its tool.
+    let sub = saved(None, &Outcome::Ready(crate::preflight::Level::Full));
+    assert_eq!(sub.windows.unwrap().len(), 3);
+}
+
+#[test]
+fn a_sonnet_only_line_is_the_model_week_and_the_old_usage_is_the_highest_window() {
+    let readings = [
+        reading("Current session", 13.0),
+        reading("Current week (all models)", 3.0),
+        reading("Current week (Sonnet only)", 41.0),
+    ];
+    let windows = windows_of(Tool::Claude, &readings, now());
+    let model = windows.iter().find(|w| w.window == "week_model").unwrap();
+    assert_eq!(
+        (model.model.as_deref(), model.percent),
+        (Some("sonnet"), Some(41.0))
+    );
+    let view = json!({"windows": snapshot_windows(&windows)});
+    assert_eq!(usage_detail(&view).unwrap(), "5h 13%, wk 3%, wk sonnet 41%");
+    assert_eq!(usage_summary(&view), "wk sonnet 41%");
+}
+
 #[test]
 fn the_old_usage_value_is_the_highest_window() {
     let record = record_of(Tool::Claude, &claude_readings());

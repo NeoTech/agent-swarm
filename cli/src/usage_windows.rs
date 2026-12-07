@@ -106,6 +106,8 @@ fn classify(tool: Tool, label: &str) -> Option<(WindowName, Option<String>)> {
         return Some((WindowName::Week, None));
     }
     let inner = lower.strip_prefix("current week (")?.strip_suffix(')')?;
+    // `Current week (Sonnet only)`: the family is the word before ` only`.
+    let inner = inner.strip_suffix(" only").unwrap_or(inner);
     Some((WindowName::WeekModel, Some(model_word(inner)?)))
 }
 

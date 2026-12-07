@@ -5,7 +5,14 @@ import { HostDesk, hostFlags, hostView, parseSnapshot } from "../dist/host_snaps
 import { storage } from "./support/sqlite.mjs";
 
 const at = "2026-12-06T10:00:00Z";
-const win = (window, percent, extra = {}) => ({ window, model: null, percent, resets_at: null, measured_at: at, ...extra });
+const win = (window, percent, extra = {}) => ({
+  window,
+  model: null,
+  percent,
+  resets_at: null,
+  measured_at: at,
+  ...extra,
+});
 const body = (windows) => ({ host: "h-1", measured_at: at, cores: 4, windows });
 const three = () => [
   win("session_5h", 43, { resets_at: "2026-12-06T15:00:00Z" }),
@@ -24,7 +31,8 @@ test("a snapshot with three windows passes and keeps each window", () => {
 });
 
 test("each window name is accepted and any other name drops that window alone", () => {
-  for (const name of ["session_5h", "week"]) assert.equal(parseSnapshot(body([win(name, 1)])).value.windows.length, 1, name);
+  for (const name of ["session_5h", "week"])
+    assert.equal(parseSnapshot(body([win(name, 1)])).value.windows.length, 1, name);
   assert.equal(parseSnapshot(body([win("week_model", 1, { model: "sonnet" })])).value.windows.length, 1);
   for (const name of ["month", "Week", "week model", "", 5, null, "constructor"]) {
     const result = parseSnapshot(body([win("week", 50), win(name, 1)]));
@@ -35,6 +43,14 @@ test("each window name is accepted and any other name drops that window alone", 
       String(name),
     );
   }
+});
+
+test("resets_at is null without a percent", () => {
+  const reset = "2026-12-08T00:00:00Z";
+  const none = parseSnapshot(body([win("week", null, { resets_at: reset })])).value.windows;
+  assert.equal(none[0].resets_at, null);
+  const read = parseSnapshot(body([win("week", 5, { resets_at: reset })])).value.windows;
+  assert.equal(read[0].resets_at, reset);
 });
 
 test("percent is a number from 0 to 100, or null for no reading", () => {

@@ -40,8 +40,12 @@ pub fn save_preflight(
         endpoint: endpoint.map(str::to_owned),
         ..usage_record(outcome, note, Timestamp::now())
     };
-    // A local model has no sub: its profile has no window (`[]`, shown as `local`), not a missing reading (#374).
-    if note.is_none() && endpoint.is_some() {
+    // A local model has no sub, whatever tool the preflight resolved: its profile has no window
+    // (`[]`, shown as `local`) and no tool reading, not a missing reading (#374).
+    if endpoint.is_some() {
+        record.tool = None;
+        record.percent = None;
+        record.resets_at = None;
         record.windows = Some(Vec::new());
     }
     if let Err(err) = write_usage(&usage_path(home, &own.channel, agent), &record) {

@@ -111,7 +111,14 @@ function parseWindow(value: unknown): UsageWindow | null {
   if (value["window"] === "week_model" && model === null && percent !== null) return null;
   if (resets !== null && !isTime(resets)) return null;
   if (!isTime(value["measured_at"])) return null;
-  return { window: value["window"], model, percent, resets_at: resets, measured_at: value["measured_at"] };
+  // `resets_at` is always null without a `percent` (docs/protocol.md, section 29).
+  return {
+    window: value["window"],
+    model,
+    percent,
+    resets_at: percent === null ? null : resets,
+    measured_at: value["measured_at"],
+  };
 }
 
 /** The windows of a snapshot: a damaged window and a repeated window are dropped alone; the rest stay. */

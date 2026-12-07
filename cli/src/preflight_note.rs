@@ -22,7 +22,8 @@ pub fn endpoint_state(model: Option<&Value>) -> Option<&'static str> {
 }
 
 /// The usage check of the resolved tool and its usage note: the note is
-/// `None` when the tool is unclear, not checked, or its usage command failed.
+/// `None` when the tool is unclear. When the tool is known, the note is `Some`;
+/// `used` is `None` if the tool is not checked or its usage command failed.
 /// The tool comes from `--tool` or the agent.env `TOOL` ([`Given`]), else from
 /// the environment markers, the same as the check (#358).
 pub fn tool_usage_note(
