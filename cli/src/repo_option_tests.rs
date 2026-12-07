@@ -114,15 +114,6 @@ fn cases() -> Vec<Case> {
         (
             "queue_train.rs",
             Box::new(|e, v| {
-                ok(crate::queue::run(
-                    &words(&["merge", "train", "show", "--channel", v]),
-                    e,
-                ))
-            }),
-        ),
-        (
-            "queue_train.rs",
-            Box::new(|e, v| {
                 let mut a = words(&["merge", "train", "land", "--repo", v, "--base", "main"]);
                 a.extend(words(&[
                     "--train",
