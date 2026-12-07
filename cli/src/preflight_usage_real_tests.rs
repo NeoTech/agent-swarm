@@ -90,7 +90,7 @@ fn the_worst_claude_line_decides_and_no_line_waits() {
             "Current week (all models): 40% used · resets Dec 6 at 10am (America/Los_Angeles)\n\
              Current week (Fable): 97% used · resets Dec 4 at 10am (America/Los_Angeles)\n"
         ),
-        "WAIT usage: Current week (Fable) 97% used retry=79200"
+        "WAIT usage: claude via claude: Current week (Fable) 97% used retry=79200"
     );
     assert_eq!(
         line("Current session: 88% used · resets 3pm (UTC)\nCurrent week (all models): 3% used\n"),
@@ -137,7 +137,7 @@ fn real_agy_output_uses_the_gemini_pool_without_a_model() {
     );
     assert_eq!(
         check(Some("claude-opus-4")).outcome.line(),
-        "WAIT usage: Claude and GPT models Weekly Limit Remaining 100% used retry=86400"
+        "WAIT usage: agy via agy: Claude and GPT models Weekly Limit Remaining 100% used retry=86400"
     );
 }
 

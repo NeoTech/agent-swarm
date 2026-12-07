@@ -131,3 +131,113 @@ fn a_capital_resets_and_a_fraction_are_read_as_given() {
     assert_eq!(check.outcome.exit_code(), 10);
     assert_eq!(check.detail, "Current session 94.6% used");
 }
+
+#[test]
+fn the_agent_env_names_the_tool_of_a_bare_preflight() {
+    // #358: a grok agent that runs `coor preflight` without --tool is grok, not claude.
+    let root = crate::preflight_tests::temp();
+    let home = root.join("coor");
+    std::fs::create_dir_all(&home).unwrap();
+    assert_eq!(agent_env_tool(&home), Ok(None));
+    std::fs::write(root.join("agent.env"), "AGENT=a\nTOOL=grok\n").unwrap();
+    assert_eq!(agent_env_tool(&home), Ok(Some(Tool::Grok)));
+    // Another home folder name is not an agent folder.
+    assert_eq!(agent_env_tool(&root), Ok(None));
+    std::fs::write(root.join("agent.env"), "TOOL=vim\n").unwrap();
+    assert!(agent_env_tool(&home).is_err());
+}
+
+/// A host whose claude usage report says 97% (#358): only claude reads it.
+#[cfg(unix)]
+#[test]
+fn a_grok_agent_does_not_get_the_claude_usage_wait() {
+    use crate::preflight_usage::tool_usage;
+    let mut table = UsageTable::default();
+    table.claude.command = Some(vec![
+        "sh".into(),
+        "-c".into(),
+        "echo 'Current week (all models): 97% used'".into(),
+    ]);
+    let none = |_: &str| None;
+    for tool in [Tool::Grok, Tool::Codex] {
+        assert!(tool_usage(&table, Some(Given::Flag(tool)), None, &none).is_none());
+    }
+    let check = tool_usage(&table, Some(Given::Flag(Tool::Claude)), None, &none).unwrap();
+    let reason = crate::preflight_tests::wait_reason(&check.outcome);
+    assert_eq!(
+        reason, "usage: claude via sh: Current week (all models) 97% used",
+        "the WAIT names the tool and the program, not its arguments"
+    );
+}
+
+/// #358 S1: the arguments of the usage command never go to the broker; the
+/// limit stays in the reason after the length cut.
+#[test]
+fn the_usage_source_is_the_program_file_name_only() {
+    use crate::preflight_usage::source;
+    let mut profile = builtin(Tool::Claude);
+    profile.command = vec![
+        "/home/someone/bin/claude-usage".into(),
+        "--api-key".into(),
+        "sk-abc".into(),
+        "x".repeat(300),
+    ];
+    assert_eq!(source(&profile), "claude-usage");
+    profile.command = Vec::new();
+    assert_eq!(source(&profile), "no command");
+}
+
+/// #358 N1: a mismatch names the agent.env origin, not a --tool the user did not give.
+#[test]
+fn a_mismatch_names_the_origin_of_the_tool() {
+    let table = UsageTable::default();
+    let claude_code = |key: &str| (key == "CLAUDECODE").then(|| "1".to_string());
+    assert_eq!(
+        resolve_given(Some(Given::AgentEnv(Tool::Agy)), &table, &claude_code),
+        Err("tool mismatch: agent.env TOOL=agy, the environment shows claude".into())
+    );
+    assert_eq!(
+        resolve_given(Some(Given::Flag(Tool::Agy)), &table, &claude_code),
+        Err("tool mismatch: --tool agy, the environment shows claude".into())
+    );
+}
+
+/// #358 B1: a bare `coor preflight` of a grok agent (agent.env `TOOL=grok`,
+/// `COOR_HOME=<root>/coor`) on a host whose claude usage says 97% gets no
+/// claude WAIT. Fails when `run` does not read the agent.env.
+#[cfg(unix)]
+#[test]
+fn a_bare_preflight_of_a_grok_agent_does_not_wait_on_the_claude_usage() {
+    use crate::preflight::{run, EXIT_READY_FULL, EXIT_WAIT};
+    let root = crate::preflight_tests::temp();
+    let home = root.join("coor");
+    std::fs::create_dir_all(&home).unwrap();
+    let config = [
+        "[preflight]",
+        "min_disk_gb = 0",
+        "max_load = 1e9",
+        "min_memory_mb = 0",
+        "max_swap_percent = 100",
+        "",
+        "[preflight.usage.claude]",
+        r#"command = ["sh", "-c", "echo 'Current week (all models): 97% used'"]"#,
+        "",
+    ];
+    std::fs::write(home.join("config.toml"), config.join("\n")).unwrap();
+    let home_text = home.display().to_string();
+    let env = |key: &str| (key == "COOR_HOME").then(|| home_text.clone());
+    let args = ["--no-report".to_string()];
+    // No agent.env: the default claude reads the 97% and waits.
+    assert_eq!(run(&args, &env).unwrap(), EXIT_WAIT);
+    std::fs::write(root.join("agent.env"), "AGENT=g\nTOOL=grok\n").unwrap();
+    assert_eq!(run(&args, &env).unwrap(), EXIT_READY_FULL);
+    // An agent.env tool that the environment contradicts fails closed.
+    std::fs::write(root.join("agent.env"), "AGENT=g\nTOOL=agy\n").unwrap();
+    let claude_code = |key: &str| match key {
+        "COOR_HOME" => Some(home_text.clone()),
+        "CLAUDECODE" => Some("1".to_string()),
+        _ => None,
+    };
+    assert_eq!(run(&args, &claude_code).unwrap(), EXIT_WAIT);
+    std::fs::remove_dir_all(root).unwrap();
+}

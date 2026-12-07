@@ -58,6 +58,8 @@ export interface WorkflowInput {
   merge_queue_max?: number;
   /** The channel rule that orders a refresh of a conflicting PR at the front of the merge queue (#352). Only on `rules`. */
   refresh_order?: boolean;
+  /** The channel rule that lets the merger agent bisect a red post-merge run of several merges (#353). Only on `rules`. */
+  bisect_red_main?: boolean;
   /** `conflict` only: GitHub reports the PR as CONFLICTING (true) or not (false) (#352). */
   conflicting?: boolean;
   /** `cancel` only: the agent of the entry. An admin cancels the entry of a different agent with a reason (#334). */
@@ -81,6 +83,7 @@ const FIELDS: Record<WorkflowInput["op"], string[]> = {
     "review_queue_max",
     "merge_queue_max",
     "refresh_order",
+    "bisect_red_main",
     "reason",
   ],
   hold: ["hold", "reason"],
@@ -135,7 +138,11 @@ export function parseWorkflow(text: string): Result<WorkflowInput> {
     if (key.endsWith("_limit") && (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 32))
       return bad();
     if (
-      (key === "hold" || key === "require_clean_review" || key === "refresh_order" || key === "conflicting") &&
+      (key === "hold" ||
+        key === "require_clean_review" ||
+        key === "refresh_order" ||
+        key === "bisect_red_main" ||
+        key === "conflicting") &&
       typeof value !== "boolean"
     )
       return bad();

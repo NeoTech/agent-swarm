@@ -22,6 +22,24 @@
   API key: put `model_key` in `~/.coor/credentials`; a `401` or `403`
   answer gives the reason `key refused`.
 
+- New optional channel rule `bisect_red_main` (off by default; an admin sets
+  it with `coor queue merge rules --bisect-red-main true --reason <text>`)
+  and new command `coor queue merge bisect --workflow <file>` for the merger
+  agent. When the post-merge result of a base is red and the red run covers
+  more than one merge, the command runs the gate (`workflow_dispatch` with
+  the input `ref`) on the merge commits in between, by bisect. It reports the
+  first red merge commit: a comment on its PR, a directed message to the
+  agent of the PR and a line to `all`. It reverts nothing. It checks the red
+  result against GitHub first. With the rule off, it does nothing
+  (`docs/protocol.md`, section 20.2) (#353). When
+  the gate is green on the red commit too, it blames no PR and tells only
+  `all` that the gate does not reproduce the red result.
+- Fix: `coor preflight` without `--tool` no longer gives a grok, codex or agy
+  agent the Claude usage. It reads `TOOL` from the `agent.env` of the agent
+  first. The usage WAIT now names the tool and the program of the usage
+  command:
+  `WAIT usage: claude via claude: Current week (all models) 97% used`
+  (#358).
 - New: `coor help --agent` prints the command reference for an agent: one
   document with the role, syntax, options and exit codes of each command
   (#365). It needs no settings and no network. The text is
