@@ -282,28 +282,11 @@ fn the_host_table_is_checked() {
 #[test]
 fn processes_count_builds_and_the_runner_state() {
     let ps = "launchd\n/usr/bin/cargo\nrustc\nrustc\n/opt/runner/Runner.Listener\nRunner.Worker\n";
-    assert_eq!(
-        parse_processes(ps),
-        Processes {
-            builds: 3,
-            runner: "busy"
-        }
-    );
+    let of = |builds, runner| Processes { builds, runner };
+    assert_eq!(parse_processes(ps), of(3, "busy"));
     let windows = "\"cargo.exe\",\"10\",\"Console\",\"1\",\"9 K\"\n\"Runner.Listener.exe\",\"11\",\"Services\",\"0\",\"9 K\"\n";
-    assert_eq!(
-        parse_processes(windows),
-        Processes {
-            builds: 1,
-            runner: "idle"
-        }
-    );
-    assert_eq!(
-        parse_processes(""),
-        Processes {
-            builds: 0,
-            runner: "none"
-        }
-    );
+    assert_eq!(parse_processes(windows), of(1, "idle"));
+    assert_eq!(parse_processes(""), of(0, "none"));
     // A name that only contains cargo is not a build.
     assert_eq!(parse_processes("cargo-watch\nmy-rustc-wrapper\n").builds, 0);
 }
