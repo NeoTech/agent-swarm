@@ -1,5 +1,5 @@
 //! The usage check of the agent's own tool with its usage note for the host
-//! snapshot (#364, #358); implements the tool resolution of docs/protocol.md section 28.
+//! snapshot (#364, #358); implements the tool resolution of docs/protocol.md section 29.
 
 use jiff::Timestamp;
 

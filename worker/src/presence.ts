@@ -1,5 +1,6 @@
 // Channel presence for NeoTech/agent-swarm#63, from the Cloudflare Durable Objects WebSocket Hibernation API; live state from #238.
 
+import type { ModelRecord } from "./agent_model.js";
 import type { ClientVersions } from "./client_versions.js";
 import type { Aliases } from "./aliases.js";
 import type { SocketState } from "./commands.js";
@@ -17,12 +18,17 @@ function hostMark(view: HostView | undefined): { host: string; age_ms: number; s
   return view === undefined ? null : { host: view.host, age_ms: view.age_ms, stale: view.stale };
 }
 
+function modelField(model: ModelRecord | null): { model?: ModelRecord } {
+  return model === null ? {} : { model };
+}
+
 export function presence(
   sockets: WebSocket[],
   now: number,
   aliases?: Aliases,
   versions?: ClientVersions,
   activity?: ActivityTimes,
+  models?: (agent: string) => ModelRecord | null,
   hosts?: () => Map<string, HostView>,
 ): Response {
   const open: SocketState[] = [];
@@ -47,6 +53,8 @@ export function presence(
     stale: state.lastSeen === null ? null : !streamAlive(state, now),
     // Issue #238: the same agent state as the console fleet list.
     state: liveState(alive.get(state.agent) ?? 0, times.get(state.agent) ?? null, now),
+    // Issue #355: the model and the endpoint state of the last preflight report; absent without one.
+    ...modelField(models?.(state.agent) ?? null),
     // Issue #364: the newest host snapshot: its label, age and stale mark only. Null without a snapshot.
     host: hostMark(snapshots.get(state.agent)),
   }));

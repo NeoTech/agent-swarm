@@ -56,9 +56,11 @@ pub(crate) struct ConfigFile {
     /// Read by `coor preflight` (#265, #286). Listed here so that the file stays valid.
     #[allow(dead_code)]
     preflight: Option<toml::Table>,
-    /// Read by the host snapshot (#364): `coor monitor` and `coor metrics`.
+    /// `[host]`: read by `coor monitor` and `coor metrics` (#364). `[model]`: read by `coor preflight`, `coor doctor`, `coor model` (#355).
     #[allow(dead_code)]
     host: Option<toml::Table>,
+    #[allow(dead_code)]
+    model: Option<toml::Table>,
     /// Read by `coor update-order` (#274).
     #[allow(dead_code)]
     remote_update: Option<bool>,

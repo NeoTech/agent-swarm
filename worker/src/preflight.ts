@@ -1,6 +1,7 @@
 // Agent preflight status (NeoTech/agent-swarm#265): the last `coor preflight` result of each agent; Cloudflare Durable Objects SQLite storage; rule in docs/protocol.md, section 25.
+import { ENDPOINT_RETRY, type ModelRecord, endpointDown, parseModel } from "./agent_model.js";
 import type { LogStorage } from "./log.js";
-import { RETENTION_MS, errorResponse } from "./protocol.js";
+import { RETENTION_MS, errorResponse, refusalResponse } from "./protocol.js";
 import { type Caller, holdsToken } from "./token_rules.js";
 
 export type PreflightLevel = "full" | "review-only";
@@ -13,6 +14,8 @@ export interface PreflightStatus {
   retry: number | null;
   /** The broker time of the report (ISO 8601). */
   at: string;
+  /** Issue #355: the model of the agent and its endpoint state. Absent when the report gives no model. */
+  model?: ModelRecord;
 }
 
 /** The longest reason text in Unicode code points, as the CLI counts it. A longer reason is refused, not cut. */
@@ -38,7 +41,7 @@ function isReasonText(value: unknown): value is string {
 export function parseReport(value: unknown): Omit<PreflightStatus, "at"> | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const input = value as Record<string, unknown>;
-  if (Object.keys(input).some((key) => !["result", "level", "reason", "retry"].includes(key))) return null;
+  if (Object.keys(input).some((key) => !["result", "level", "reason", "retry", "model"].includes(key))) return null;
   const { result, level, reason, retry } = input;
   if (result === "ready") {
     if (level !== "full" && level !== "review-only") return null;
@@ -75,6 +78,20 @@ export class PreflightDesk {
     storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS preflight_status (agent TEXT PRIMARY KEY, body TEXT NOT NULL, at INTEGER NOT NULL)",
     );
+  }
+
+  /** The model record of the last report of the agent (#355), or null. */
+  model(agent: string): ModelRecord | null {
+    return this.get(agent)?.model ?? null;
+  }
+
+  /** The model record of each agent whose last report gave one (#355), by agent id. */
+  models(): ({ agent_id: string; at: string } & ModelRecord)[] {
+    const rows = this.storage.sql.exec("SELECT agent, body FROM preflight_status ORDER BY agent").toArray();
+    return rows.flatMap((row) => {
+      const body = JSON.parse(String(row["body"])) as PreflightStatus;
+      return body.model === undefined ? [] : [{ agent_id: String(row["agent"]), at: body.at, ...body.model }];
+    });
   }
 
   get(agent: string): PreflightStatus | null {
@@ -115,13 +132,27 @@ export class PreflightDesk {
         "bad_request",
         `preflight needs result ready with level full or review-only, or result wait with a reason of 1 to ${MAX_REASON} characters and a retry of 1 to ${MAX_RETRY} seconds`,
       );
+    const input = value as Record<string, unknown>;
+    let model: ModelRecord | null = null;
+    if (input["model"] !== undefined && input["model"] !== null) {
+      const parsed = parseModel(input["model"]);
+      if (!parsed.ok) return refusalResponse(parsed.refusal);
+      model = parsed.value;
+    }
     let status = report;
     const hold = mergeHold(queue);
+    const down = endpointDown(model);
     if (this.paused(caller.agent, alias))
       status = { result: "wait", level: null, reason: "paused by operator", retry: PAUSE_RETRY };
+    // Issue #355: a local model whose endpoint is down takes no new work (capacity NONE). Its leases stay.
+    else if (down !== null) status = { result: "wait", level: null, reason: down, retry: ENDPOINT_RETRY };
     else if (status.result === "ready" && status.level === "full" && hold !== null)
       status = { ...status, level: "review-only" };
-    const stored: PreflightStatus = { ...status, at: new Date(now).toISOString() };
+    const stored: PreflightStatus = {
+      ...status,
+      at: new Date(now).toISOString(),
+      ...(model === null ? {} : { model }),
+    };
     this.storage.sql.exec(
       "INSERT INTO preflight_status VALUES (?, ?, ?) ON CONFLICT(agent) DO UPDATE SET body = excluded.body, at = excluded.at",
       caller.agent,

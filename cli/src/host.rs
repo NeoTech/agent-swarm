@@ -1,4 +1,4 @@
-//! Host snapshots of NeoTech/agent-swarm#364: measure this host into a fixed schema (no free text), keep an opaque host label, read the usage of the agent's own tool from its last `coor preflight`; wire format in docs/protocol.md, section 28; process names from POSIX `ps -A -o comm=` and Windows `tasklist /FO CSV /NH`.
+//! Host snapshots of NeoTech/agent-swarm#364: measure this host into a fixed schema (no free text), keep an opaque host label, read the usage of the agent's own tool from its last `coor preflight`; wire format in docs/protocol.md, section 29; process names from POSIX `ps -A -o comm=` and Windows `tasklist /FO CSV /NH`.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

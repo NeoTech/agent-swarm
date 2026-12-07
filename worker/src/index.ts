@@ -3,6 +3,7 @@
 import { profileRoute } from "./profile_routes.js";
 import { statusRoute } from "./status_routes.js";
 import { hostRoute } from "./host_routes.js";
+import { modelRoute } from "./model_routes.js";
 import { auditQueryText, parseAuditQuery } from "./audit.js";
 import { userAgentVersion } from "./client_versions.js";
 import { aliasRoute } from "./alias_routes.js";
@@ -225,6 +226,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if (resource === "status" && parts.length === 3) return statusRoute(request, url, stub, credential, env);
   // Issue #364: the host snapshot of the caller, and the snapshots of the channel.
   if (resource === "host" && parts.length === 3) return hostRoute(request, url, stub, credential);
+  if (resource === "model" && parts.length === 3) return modelRoute(request, url, stub, credential);
   if ((resource === "console" || resource === "inbox") && parts.length === 3)
     return consoleRoute(request, url, stub, credential, resource, env, ctx);
   if ((resource === "backup" || resource === "recovery") && parts.length === 4)
@@ -288,7 +290,8 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     // The last `coor preflight` result of the caller (#265). The channel object adds the pause and hold checks.
     if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "preflight needs POST");
     if (url.search !== "") return errorResponse(400, "bad_request", "the preflight route takes no query");
-    const text = await readJsonText(request, 1024);
+    // Issue #355: the report can hold a model record, so the limit is 2 KiB.
+    const text = await readJsonText(request, 2048);
     if (!text.ok) return refusalResponse(text.refusal);
     let value: unknown;
     try {

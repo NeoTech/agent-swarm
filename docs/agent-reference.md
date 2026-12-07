@@ -126,6 +126,7 @@ Role: worker (`list`: reader). Review slots and the merge order. Two queues:
     coor queue merge main-result --base <branch> --head <SHA> --run <N> --result <green|red>
     coor queue merge main-clear --base <branch> --reason <text> [--reset]
     coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]
+    coor queue merge bisect --workflow <file> [options]
 
 - An entry names an exact PR: `--pr <N> --head <40 hex SHA> --base <branch>`.
 - `enqueue` reserves a place. `next` takes the lease of the front entry and
@@ -139,6 +140,9 @@ Role: worker (`list`: reader). Review slots and the merge order. Two queues:
   holds the merges of the base until a later green run or `main-clear`.
 - `merge audit` reports PRs that merged with no merge lease in the log. It
   only reports.
+- `merge bisect` (merger agent, rule `bisect_red_main`) finds the first red
+  merge of a red post-merge run and reports it. It reverts nothing. Run
+  `coor queue merge bisect --help` for its options.
 - Run `coor queue --help` for every option.
 
 ## coor who
@@ -187,6 +191,23 @@ Role: reader (the report to the broker; `--no-report` needs none). Check this ho
 - Checks disk, load, memory, swap, binaries, the AI tool usage, the token, and
   an operator pause or merge hold on the broker.
 - `--no-report`: do not contact the broker.
+
+## coor model
+
+Role: none for `check`; reader for `summary` and `record`. The model of your
+agent, from the `[model]` table of `config.toml`.
+
+    coor model check
+    coor model summary [--json]
+    coor model record <task|pr|finding|rework|contradicted> --role <role> [--count <n>]
+
+- `check` checks the endpoint of a local model and sends nothing to the broker.
+  Exit `0` up. `20` down, with the reason.
+- A model server with an API key: the line `model_key = "..."` in
+  `credentials`. It goes to the model endpoint only.
+- `--role`: give the lease kind (`work`, `review`, ...), so that the counts
+  share the row of the `task` counts. `--count`: 1 to 100.
+- `summary` and `record` exit `3` on a broker without the feature `models`.
 
 ## coor inbox
 
@@ -283,7 +304,7 @@ holds only an opaque host label, numbers and fixed words.
     coor metrics <agent id> [--timeout <seconds>] [--json]
 
 `coor monitor` sends a snapshot at each heartbeat. Set `[host] report = false`
-in `config.toml` to stop that. See docs/protocol.md, section 28.
+in `config.toml` to stop that. See docs/protocol.md, section 29.
 
 ## coor bridge
 

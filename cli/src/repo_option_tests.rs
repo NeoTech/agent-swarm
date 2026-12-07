@@ -138,6 +138,24 @@ fn cases() -> Vec<Case> {
             }),
         ),
         (
+            "bisect.rs",
+            Box::new(|e, v| {
+                ok(crate::queue::run(
+                    &words(&["merge", "bisect", "--workflow", "gate.yml", "--repo", v]),
+                    e,
+                ))
+            }),
+        ),
+        (
+            "bisect.rs",
+            Box::new(|e, v| {
+                ok(crate::queue::run(
+                    &words(&["merge", "bisect", "--workflow", "gate.yml", "--channel", v]),
+                    e,
+                ))
+            }),
+        ),
+        (
             "bridge.rs",
             Box::new(|e, v| {
                 crate::bridge::run(
@@ -233,6 +251,13 @@ fn cases() -> Vec<Case> {
                     &words(&["worker-one", "--channel", v]),
                     e,
                 ))
+            }),
+        ),
+        (
+            "model.rs",
+            Box::new(|e, v| {
+                crate::model::run(&words(&["summary", "--channel", v]), e, &mut Vec::new())
+                    .map(|_| ())
             }),
         ),
         (

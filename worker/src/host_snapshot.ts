@@ -1,4 +1,4 @@
-// Host snapshots of NeoTech/agent-swarm#364: a fixed schema of host numbers for each agent, its history, stale and flag rules; Cloudflare Durable Objects SQLite docs, RFC 3339 times, broker clock only (docs/protocol.md, section 28).
+// Host snapshots of NeoTech/agent-swarm#364: a fixed schema of host numbers for each agent, its history, stale and flag rules; Cloudflare Durable Objects SQLite docs, RFC 3339 times, broker clock only (docs/protocol.md, section 29).
 import type { LogStorage } from "./log.js";
 import { type Result, refuse } from "./protocol.js";
 

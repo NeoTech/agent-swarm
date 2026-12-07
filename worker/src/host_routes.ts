@@ -1,4 +1,4 @@
-// The host snapshot route of NeoTech/agent-swarm#364 (docs/protocol.md, section 28); RFC 9110 methods, validated at the Worker edge.
+// The host snapshot route of NeoTech/agent-swarm#364 (docs/protocol.md, section 29); RFC 9110 methods, validated at the Worker edge.
 import { readJsonText } from "./body.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { MAX_HOST_BYTES, parseSnapshot } from "./host_snapshot.js";

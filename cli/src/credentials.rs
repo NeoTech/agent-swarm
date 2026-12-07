@@ -64,6 +64,8 @@ impl fmt::Debug for Token {
 struct CredentialsFile {
     token: Option<String>,
     admin_secret: Option<String>,
+    /// The API key of a local model server (#355). Sent only to that server, never to the broker.
+    model_key: Option<String>,
     #[serde(default)]
     tokens: BTreeMap<String, String>,
     #[serde(default)]
@@ -202,7 +204,11 @@ fn store_scoped(
         writeln!(text, "{key} = {value:?}")
             .map_err(|_| CoorError::Io("cannot format credentials".into()))
     };
-    for (key, value) in [("token", file.token), ("admin_secret", file.admin_secret)] {
+    for (key, value) in [
+        ("token", file.token),
+        ("admin_secret", file.admin_secret),
+        ("model_key", file.model_key),
+    ] {
         if let Some(value) = value {
             append(key, &value)?;
         }
@@ -248,6 +254,18 @@ pub fn load(home: &Path) -> Result<Token, CoorError> {
         .as_deref()
         .and_then(Token::new)
         .ok_or_else(|| invalid(&path, "token"))
+}
+
+/// Read the optional API key of a local model server (`model_key`, #355). No credentials file gives `None`.
+pub fn load_model_key(home: &Path) -> Result<Option<Token>, CoorError> {
+    if !home.join(CREDENTIALS_FILE).exists() {
+        return Ok(None);
+    }
+    let (path, parsed) = read(home)?;
+    parsed
+        .model_key
+        .map(|key| Token::new(&key).ok_or_else(|| invalid(&path, "model_key")))
+        .transpose()
 }
 
 /// Read the token for a channel, with the legacy token as a fallback.

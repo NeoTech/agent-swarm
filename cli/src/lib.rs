@@ -7,6 +7,9 @@ pub mod alias;
 pub mod args;
 pub mod audit;
 pub mod backup;
+pub mod bisect;
+mod bisect_github;
+pub mod bisect_report;
 pub mod bridge;
 pub mod bridge_plan;
 pub mod bridge_rules;
@@ -47,6 +50,13 @@ mod login_options;
 pub mod merge_audit;
 mod merge_audit_run;
 pub mod message;
+pub mod model;
+pub mod model_check;
+mod model_check_http;
+#[cfg(test)]
+mod model_check_tests;
+#[cfg(test)]
+mod model_key_tests;
 pub mod monitor;
 pub mod next;
 pub mod next_args;
@@ -60,6 +70,7 @@ pub mod preflight_checks;
 pub mod preflight_note;
 #[cfg(test)]
 mod preflight_note_tests;
+mod preflight_report;
 #[cfg(test)]
 mod preflight_tests;
 pub mod preflight_tool;

@@ -19,12 +19,13 @@ import { LoginDesk } from "./login_desk.js";
 import { MessageLog } from "./log.js";
 import { Operations } from "./operations.js";
 import { presence } from "./presence.js";
-import { parseSnapshot } from "./host_snapshot.js";
+import { ModelTally } from "./agent_model.js";
+import { metricsWithHosts, serveHost } from "./channel_host.js";
 import { type Envelope, type Refusal, errorResponse, refusalResponse } from "./protocol.js";
 import { type Caller, permits } from "./token_rules.js";
 import { SEEN_PATH } from "./token_leaks.js";
 import { TokenTable } from "./token_table.js";
-import { isAgentId, parseClientFrame, parseReplayQuery } from "./validate.js";
+import { parseClientFrame, parseReplayQuery } from "./validate.js";
 import { subscribe } from "./stream_replay.js";
 import { Metrics } from "./metrics.js";
 import { serveHttpMetrics } from "./http_metrics.js";
@@ -44,6 +45,7 @@ export class Channel implements DurableObject {
   private readonly gate: Gate;
   private readonly login: LoginDesk;
   private readonly workflow: WorkflowDesk;
+  private readonly tally: ModelTally;
 
   constructor(
     private readonly state: DurableObjectState,
@@ -58,6 +60,7 @@ export class Channel implements DurableObject {
     this.desk = new LeaseDesk(state.storage, this.log, leaseTimes(env), this.audit);
     const tokens = new TokenTable(state.storage);
     this.console = new ConsoleDesk(state.storage, this.log);
+    this.tally = new ModelTally(state.storage);
     const sessions = new ConsoleSessions(state.storage, tokens, this.audit, githubVerifier(env));
     this.gate = new Gate(tokens, this.audit, (c, version, now) => this.console.admitted(c, version, now), sessions);
     this.admin = new ChannelAdmin(state.storage, this.gate, this.audit, this.aliases, sessions);
@@ -139,21 +142,9 @@ export class Channel implements DurableObject {
       if (url.pathname === "/login/config")
         return request.method === "GET" ? this.login.config() : this.login.configure(command);
       if (action === "audit" && request.method === "GET") return this.gate.auditHistory(url.searchParams, now);
-      if (action === "metrics" && request.method === "GET") {
-        const streams = (await presence(this.state.getWebSockets(), now).json<{ streams: { agent_id: string }[] }>())
-          .streams;
-        return Response.json(
-          {
-            ...this.metrics.snapshot(now),
-            // Issue #364: the host gauges of each agent, with the stale mark.
-            gauges: {
-              ...(this.metrics.gauges(streams, now, this.workflow) as object),
-              hosts: this.console.hosts.gauges(now),
-            },
-          },
-          { headers: { "Cache-Control": "no-store" } },
-        );
-      }
+      // Issue #364: the /metrics answer has the host gauges of each agent, with the stale mark.
+      if (action === "metrics" && request.method === "GET")
+        return await metricsWithHosts(this.state.getWebSockets(), now, this.metrics, this.workflow, this.console);
       if (url.pathname.startsWith("/backup/") || url.pathname.startsWith("/recovery/")) {
         const answer = this.ops.serve(
           url.pathname,
@@ -192,22 +183,9 @@ export class Channel implements DurableObject {
       if (url.pathname === "/status" && request.method === "POST") return this.console.status(caller, command, now);
       if (url.pathname === "/identity" && request.method === "GET")
         return Response.json({ role: caller.role, agent: caller.agent }, { headers: { "Cache-Control": "no-store" } });
-      if (url.pathname === "/host" && request.method === "POST") {
-        // Issue #364: the edge checked the snapshot; the object checks it again. Only an agent has a host (not the admin secret).
-        if (!isAgentId(caller.agent))
-          return errorResponse(403, "forbidden", "only an agent token can report a host snapshot");
-        const snapshot = parseSnapshot(command);
-        if (!snapshot.ok) return refusalResponse(snapshot.refusal);
-        const view = this.console.hosts.store(caller.agent, snapshot.value, now);
-        this.console.seen(caller.agent, caller.role, now);
-        return Response.json({ snapshot: view }, { headers: { "Cache-Control": "no-store" } });
-      }
-      if (url.pathname === "/host/read" && request.method === "GET") {
-        this.console.hosts.purge(now);
-        return Response.json(this.console.hosts.read(url.searchParams.get("agent"), now), {
-          headers: { "Cache-Control": "no-store" },
-        });
-      }
+      // Issue #364: the host snapshot of the caller, and the snapshots of the channel (channel_host.ts).
+      const host = serveHost(url, request.method, command, caller, now, this.console);
+      if (host !== null) return host;
       if (url.pathname === "/preflight") {
         const answer = this.console.preflight.serve(
           request.method,
@@ -227,8 +205,16 @@ export class Channel implements DurableObject {
           this.aliases,
           this.console.versions,
           () => this.console.activityTimes(),
+          (agent) => this.console.preflight.model(agent),
           () => this.console.hosts.latest(now),
         );
+      if (url.pathname === "/model" && request.method === "GET")
+        return Response.json(
+          { agents: this.console.preflight.models(), tally: this.tally.rows() },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      if (url.pathname === "/model/record" && request.method === "POST")
+        return this.tally.record(this.console.preflight.model(caller.agent), command);
       if (url.pathname === "/replay" && request.method === "GET") {
         const query = parseReplayQuery(url.searchParams);
         if (!query.ok) return refusalResponse(query.refusal);
@@ -265,6 +251,15 @@ export class Channel implements DurableObject {
     if (answer.auditLine !== undefined) console.log(answer.auditLine);
     for (const message of answer.messages) this.broadcast(message, now);
     await this.scheduleAlarm();
+    // Issue #355: a new lease is one task of its kind for the model of the holder. No lease reads the model.
+    // The lease is stored and sent: a failed count is one log line, never a failed lease answer.
+    if (answer.status === 201 && (path === "/lease/take" || path === "/lease/next")) {
+      try {
+        this.tally.taken(this.console.preflight.model(caller.agent), (answer.body as { kind?: unknown } | null)?.kind);
+      } catch (error) {
+        console.error("coor: model tally failed:", error instanceof Error ? error.name : "unknown error");
+      }
+    }
     return Response.json(answer.body, { status: answer.status });
   }
 

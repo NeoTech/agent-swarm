@@ -1,4 +1,4 @@
-// The Hosts box of the web console (NeoTech/agent-swarm#364): agents grouped by opaque host label, the newest snapshot, stale and flag marks, and small history charts; WHATWG DOM and SVG 1.1 APIs; data format in docs/protocol.md, section 28.
+// The Hosts box of the web console (NeoTech/agent-swarm#364): agents grouped by opaque host label, the newest snapshot, stale and flag marks, and small history charts; WHATWG DOM and SVG 1.1 APIs; data format in docs/protocol.md, section 29.
 
 /** The Hosts box. It is hidden when no agent sent a host snapshot. */
 export const hostsBox = `<details id="section-hosts" class="console-section" open hidden><summary><h2 id="hosts-heading">Hosts (0)</h2></summary><div id="hosts-list" class="card" aria-label="Host snapshots"></div></details>`;

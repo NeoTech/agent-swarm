@@ -43,7 +43,7 @@ const MAIN_FIELDS = ["base", "result", "head", "run", "hold", "at", "by"];
 /** The entry limits of #334: stored only when an admin sets them. */
 const QUEUE_MAX_RULES = ["review_queue_max", "merge_queue_max"];
 /** The rule of #185 (stored only when on, so its only valid value is true) and the entry limits of #334. */
-const RULE_OPTIONAL = ["require_clean_review", "refresh_order", ...QUEUE_MAX_RULES];
+const RULE_OPTIONAL = ["require_clean_review", "refresh_order", "bisect_red_main", ...QUEUE_MAX_RULES];
 const REVIEW_FIELDS = ["pr", "head", "base", "verdict", "agent", "at"];
 
 /** The queue state of a fresh channel: the default of WorkflowDesk. */
@@ -248,6 +248,7 @@ export function parseWorkflowState(value: unknown, exported: number): Json {
   }
   if (rules["require_clean_review"] !== undefined && rules["require_clean_review"] !== true) return bad();
   if (rules["refresh_order"] !== undefined && rules["refresh_order"] !== true) return bad();
+  if (rules["bisect_red_main"] !== undefined && rules["bisect_red_main"] !== true) return bad();
   for (const key of QUEUE_MAX_RULES) if (rules[key] !== undefined && !isQueueMax(rules[key])) return bad();
   if (state["reviews"] !== undefined) reviewRecords(state["reviews"], exported);
   const manual = state["manual"];
@@ -298,6 +299,7 @@ export function workflowIsEmpty(storage: LogStorage): boolean {
     state["reviews"] === undefined &&
     rules["require_clean_review"] !== true &&
     rules["refresh_order"] !== true &&
+    rules["bisect_red_main"] !== true &&
     // An entry limit that an admin set is queue state too (#334).
     QUEUE_MAX_RULES.every((key) => rules[key] === undefined)
   );

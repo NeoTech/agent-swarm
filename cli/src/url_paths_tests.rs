@@ -160,6 +160,8 @@ const ALLOWED: &[(&str, &str)] = &[
         "agent/init_args.rs",
         "must be an https://, ssh:// or file:// address",
     ),
+    // The check of a run link in a GitHub answer before coor prints or sends it (#353): a text check, not a request.
+    ("bisect_github.rs", "u.starts_with(\"https://\")"),
     // The redaction of the user and password in the stderr of git (a text
     // search, not a request).
     ("agent/git.rs", "while let Some(at) = rest.find(\"://\") {"),

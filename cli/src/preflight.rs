@@ -9,8 +9,9 @@ use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAG
 use crate::error::CoorError;
 use crate::preflight_checks::{builtin_checks, show};
 use crate::preflight_note::tool_usage_note;
+pub use crate::preflight_report::broker_outcome;
 use crate::preflight_tool::{Tool, UsageTable};
-use crate::{credentials, http, message, settings};
+use crate::{message, settings};
 
 /// Exit code of `READY full`.
 pub const EXIT_READY_FULL: u8 = 0;
@@ -258,51 +259,6 @@ pub fn load_config(home: &Path) -> Result<Limits, CoorError> {
     Ok(file.preflight)
 }
 
-/// The broker answer as a result. A missing route (an older broker) keeps the local result.
-pub fn broker_outcome(
-    answer: Result<Value, CoorError>,
-    local: &Outcome,
-) -> Result<Outcome, CoorError> {
-    let value = match answer {
-        Ok(value) => value,
-        Err(CoorError::Refused {
-            status: 401 | 403, ..
-        }) => return Ok(Outcome::wait("coor token refused", None)),
-        Err(CoorError::Refused { status: 404, .. }) => {
-            eprintln!("preflight: the broker does not store preflight results; update the broker");
-            return Ok(local.clone());
-        }
-        Err(CoorError::Refused { status: 400, .. }) => {
-            return Err(CoorError::Protocol(
-                "the broker refused the preflight report".into(),
-            ))
-        }
-        Err(CoorError::Config(_)) => {
-            return Ok(Outcome::wait("no coor token for the channel", None))
-        }
-        Err(_) => return Ok(Outcome::wait("broker unreachable", Some(60))),
-    };
-    let bad = || CoorError::Protocol("the preflight answer has invalid data".into());
-    match (
-        value.get("result").and_then(Value::as_str),
-        value.get("level").and_then(Value::as_str),
-    ) {
-        (Some("ready"), Some("full")) => Ok(Outcome::Ready(Level::Full)),
-        (Some("ready"), Some("review-only")) => Ok(Outcome::Ready(Level::ReviewOnly)),
-        (Some("wait"), _) => {
-            let reason = value
-                .get("reason")
-                .and_then(Value::as_str)
-                .ok_or_else(bad)?;
-            Ok(Outcome::wait(
-                reason,
-                value.get("retry").and_then(Value::as_u64),
-            ))
-        }
-        _ => Err(bad()),
-    }
-}
-
 /// Run the checks, report to the broker and print the result line. The answer is the exit code.
 pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
     let mut flags = settings::Overrides::default();
@@ -348,6 +304,12 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
         show(&check);
         results.push(check.outcome);
     }
+    // Issue #355: the endpoint of a local model; a down endpoint is a WAIT (capacity NONE).
+    let record = crate::model_check::preflight_step(&home)?.map(|(check, value)| {
+        show(&check);
+        results.push(check.outcome);
+        value
+    });
     let mut outcome = combine(&results);
     // A host that must wait does not run the usage command.
     let (check, note) = matches!(outcome, Outcome::Ready(_))
@@ -358,7 +320,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
         outcome = combine(&[outcome, check.outcome]);
     }
     if let Some(settings) = &broker {
-        outcome = report_to_broker(settings, &outcome)?;
+        outcome = crate::preflight_report::report_to_broker(settings, &outcome, record)?;
     }
     crate::host::save_preflight(&home, broker, &flags, env, &outcome, note.as_ref());
     println!("{}", outcome.line());
@@ -371,24 +333,4 @@ pub fn wait_reason(outcome: &Outcome) -> Option<&str> {
         Outcome::Wait { reason, .. } => Some(reason),
         Outcome::Ready(_) => None,
     }
-}
-
-/// Send the result to the broker and read the final result. Issue #268: when the broker accepted the report,
-/// the final result also sets the agent status (`waiting` on a WAIT; a READY clears only `waiting`). A failed
-/// status change is one diagnostic line: the result and the exit code stay.
-fn report_to_broker(settings: &settings::Settings, local: &Outcome) -> Result<Outcome, CoorError> {
-    let token = match credentials::load_channel(&settings.home, &settings.channel) {
-        Ok(token) => token,
-        Err(err) => return broker_outcome(Err(err), local),
-    };
-    let client = http::Client::new(&settings.endpoint, &settings.channel, &token);
-    let answer = client.post_json("preflight", &local.report());
-    let accepted = answer.is_ok();
-    let outcome = broker_outcome(answer, local)?;
-    if accepted {
-        if let Some(line) = crate::status::report_preflight(&client, wait_reason(&outcome)) {
-            eprintln!("preflight: {line}");
-        }
-    }
-    Ok(outcome)
 }

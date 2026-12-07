@@ -18,7 +18,40 @@
   `[host] label`, else a random one). No hostname, address, user name,
   path, process name or secret leaves the host, and the broker refuses each
   field outside the fixed schema. `[host] report = false` in `config.toml`
-  stops the heartbeat snapshot. See docs/protocol.md, section 28.
+  stops the heartbeat snapshot. See docs/protocol.md, section 29.
+
+- Local model agents (#355). An agent declares its model in a `[model]`
+  table of `config.toml`: `class` (`hosted` or `local`), `id`, and for a
+  local model its `endpoint` (`host:port`, never credentials) and
+  `timeout`. `coor preflight` checks the endpoint of a local model (the TCP
+  port, then `GET /v1/models` must list the id) and sends the model with
+  its report. A failed check is
+  `WAIT endpoint down: <host:port> <reason> retry=60` (reasons: `port
+  closed`, `not an OpenAI endpoint`, `model not served`, `timeout`, `host
+  not found`); the leases of the agent stay. The next good check gives the
+  level back. A local agent holds every role and every queue as a hosted
+  agent does. `coor who` and `coor doctor` show the endpoint state. New
+  command `coor model check|summary|record <event>` and new routes
+  `GET .../model` and `POST .../model`: the per-model and per-role counts
+  of tasks, PRs, findings, rework rounds and contradicted reviews. New
+  broker feature `models`. See [docs/local-models.md](docs/local-models.md).
+  Deploy the broker first: an older broker refuses the model field, and
+  the CLI then sends the report again without it. A model server with an
+  API key: put `model_key` in `~/.coor/credentials`; a `401` or `403`
+  answer gives the reason `key refused`.
+
+- New optional channel rule `bisect_red_main` (off by default; an admin sets
+  it with `coor queue merge rules --bisect-red-main true --reason <text>`)
+  and new command `coor queue merge bisect --workflow <file>` for the merger
+  agent. When the post-merge result of a base is red and the red run covers
+  more than one merge, the command runs the gate (`workflow_dispatch` with
+  the input `ref`) on the merge commits in between, by bisect. It reports the
+  first red merge commit: a comment on its PR, a directed message to the
+  agent of the PR and a line to `all`. It reverts nothing. It checks the red
+  result against GitHub first. With the rule off, it does nothing
+  (`docs/protocol.md`, section 20.2) (#353). When
+  the gate is green on the red commit too, it blames no PR and tells only
+  `all` that the gate does not reproduce the red result.
 - Fix: `coor preflight` without `--tool` no longer gives a grok, codex or agy
   agent the Claude usage. It reads `TOOL` from the `agent.env` of the agent
   first. The usage WAIT now names the tool and the program of the usage

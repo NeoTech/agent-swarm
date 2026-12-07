@@ -1,4 +1,4 @@
-//! The host snapshot over coor (NeoTech/agent-swarm#364): the heartbeat report of `coor monitor`, the answer to a `metrics` command, and `coor metrics <agent id>`; wire format in docs/protocol.md, section 28.
+//! The host snapshot over coor (NeoTech/agent-swarm#364): the heartbeat report of `coor monitor`, the answer to a `metrics` command, and `coor metrics <agent id>`; wire format in docs/protocol.md, section 29.
 
 use std::time::{Duration, Instant};
 

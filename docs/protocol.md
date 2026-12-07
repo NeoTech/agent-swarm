@@ -39,6 +39,8 @@ version 1.
 | `GET /v1/channels/<owner>/<repo>/tokens` | list the tokens (admin) | 13 |
 | `POST /v1/channels/<owner>/<repo>/tokens/revoke` | revoke tokens (admin) | 13 |
 | `POST /v1/channels/<owner>/<repo>/next` | the dispatcher: take the lease of the next free issue | 14 |
+| `GET /v1/channels/<owner>/<repo>/model` | the model of each agent and the per-model, per-role tally | 28 |
+| `POST /v1/channels/<owner>/<repo>/model` | add one tally event for the model of the caller | 28 |
 
 - Channel requests must have the header `Authorization: Bearer <token>`.
   Keep the token out of URLs, query strings and messages (Research 5/7).
@@ -769,10 +771,11 @@ lists the optional features of the broker in `features`:
 | `audit` | `GET .../audit` | 15 |
 | `bridge` | `POST .../bridge/leases` | 24 |
 | `churn` | `GET .../churn` and `POST .../churn/clear` | 7 |
-| `host-metrics` | `POST .../host` and `GET .../host` | 28 |
+| `host-metrics` | `POST .../host` and `GET .../host` | 29 |
 | `inbox` | the console inbox | 21 |
 | `login` | the GitHub device login | 17 |
 | `metrics` | `GET /metrics` | 19 |
+| `models` | `GET .../model`, `POST .../model` and the `model` field of a preflight report | 28 |
 | `next` | `POST .../next` | 14 |
 | `preflight` | `POST .../preflight` | 25 |
 | `presence` | `GET .../presence` | 16 |
@@ -1379,7 +1382,7 @@ has no counter history.
 | `open_streams` | Open streams with a token that has not expired. Several streams can belong to one agent. |
 | `queues.<kind>.depth` | Waiting and reserved entries for `review` or `merge`. Active leases do not count. |
 | `queues.<kind>.oldest_age_ms` | Age of the oldest pending entry in broker milliseconds. `null` for an empty queue or an entry without an enqueue time. |
-| `hosts.<agent>` | The newest host snapshot of each agent (section 28): `host` (the opaque label), `age_ms`, `stale`, `load_1m`, `cores`, `memory_free_mb`, `disk_free_mb`, `builds`, `build_limit`, `runner_busy`, `usage_percent`, `capacity` and `endpoint_ok`. A stale snapshot keeps its values and has `stale: true`. |
+| `hosts.<agent>` | The newest host snapshot of each agent (section 29): `host` (the opaque label), `age_ms`, `stale`, `load_1m`, `cores`, `memory_free_mb`, `disk_free_mb`, `builds`, `build_limit`, `runner_busy`, `usage_percent`, `capacity` and `endpoint_ok`. A stale snapshot keeps its values and has `stale: true`. |
 | `hold.hold` | `true` when the channel has a manual merge hold or a red-main hold (section 20). Otherwise `false`. |
 | `hold.reason` | The manual hold reason, the text of the red-main hold, or `null` when no hold is set. |
 | `hold.source` | `"manual"` for a manual hold (it comes first), `"main_red"` for a red-main hold, or `null`. |
@@ -1450,7 +1453,7 @@ Each command has `kind` (`review` or `merge`) and `op`:
 | `check`, `release` | `pr`, `head`, `base`, `lease_id`; review `release` only: optional `verdict` | worker |
 | `cancel` | `pr`, `head`, `base` (waiting or reserved entry only); admin only: `agent` and `reason` together cancel the entry of that agent | worker; admin with `agent` |
 | `list` | none | reader |
-| `rules` | optional `review_limit`, `host_limit`, `agent_limit`, `require_clean_review`, `refresh_order`, `churn_cycles` (2 to 32), `churn_window_min` (10 to 1440), `churn_short_min` (1 to 240), `review_queue_max` and `merge_queue_max` (1 to 100); `reason` | admin |
+| `rules` | optional `review_limit`, `host_limit`, `agent_limit`, `require_clean_review`, `refresh_order`, `bisect_red_main`, `churn_cycles` (2 to 32), `churn_window_min` (10 to 1440), `churn_short_min` (1 to 240), `review_queue_max` and `merge_queue_max` (1 to 100); `reason` | admin |
 | `hold` | `hold` (boolean), `reason` | holder of `coordinator:main`, coordinator or admin |
 | `priority` | `pr`, `head`, `base`, `priority`, `reason` | admin |
 | `main_result` | `base`, `head`, `run`, `result` (kind `merge`) | `ci-reporter` or admin |
@@ -1808,6 +1811,75 @@ to one head: a report for an old head finds no entry (404). Then:
 - `next` clears the conflict report and the order state of the entry that
   it takes.
 
+### 20.2 Bisect of a red main (#353)
+
+The rule `bisect_red_main` is off by default. An admin turns it on with
+`coor queue merge rules --bisect-red-main true --reason <text>`. The `rules`
+answer and `list` show `bisect_red_main: true` only while it is on. The
+broker only keeps the rule. It does not read GitHub and starts nothing.
+
+The merger agent runs `coor queue merge bisect --workflow <gate file>` after
+a red `main_result` event. The command does these steps, in this order:
+
+1. It reads `queue merge list`. With the rule off, it stops and writes
+   `red main bisect is off`. It makes no GitHub call and sends no message.
+2. It reads the stored result of the base (`--base`, default `main`). The
+   result must be `red`. Its `head` is the red commit (or `--bad`).
+3. It checks the red commit against GitHub: the post-merge workflow
+   (`--post-merge`, default `--workflow`) must have a failed `push` run at
+   that commit. A failed gate dispatch does not count. Else it stops with `not_red`. A false report of a leaked
+   `ci-reporter` token thus starts no gate run.
+4. The green commit is `--good`, or the head of the newest successful `push`
+   run of the post-merge workflow on the base.
+5. It reads the first-parent line from the green commit to the red commit
+   (GitHub compare, at most 250 commits). With one merge or less, it stops:
+   the red run names the merge.
+6. It does a binary search on the line. The green commit is known green, so
+   the gate never runs on it. The gate runs on the red commit only when each
+   middle commit is green. For each tested commit it uses a green or red gate run of that commit that exists,
+   or starts the gate one time with `workflow_dispatch` (`ref`: the base,
+   input `ref`: the commit). A cancelled or timed-out run is no result: the
+   command starts one new run; a second such run stops the bisect. It reads
+   the run every `--poll-secs` (default 30) for at most `--timeout-min`
+   (default 120) for each commit.
+7. When the gate is green on the red commit, it sends only one line to `all`
+   ("the gate does not reproduce the red result") and blames no PR. Else it
+   reports the first red merge commit and its green first parent: one PR
+   comment (with the marker `<!-- coor-bisect <red> <bad> -->`, so a second
+   run does not comment again; only a marker of an owner, member,
+   collaborator or bot counts), one directed message to the agent of the
+   `Agent: <id> · <human>` line of the PR body, and one line to `all`. The
+   retry key of each message is made from the two commits, so a second run
+   stores no duplicate.
+
+The command reverts nothing. The red-main hold (section 20) and the rules
+of the repository decide the fix.
+
+The gate workflow needs a `workflow_dispatch` trigger with an input `ref`,
+a checkout of that commit, and a `run-name` that holds it, so that the
+command can find the run:
+
+```yaml
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: commit to test
+        required: true
+run-name: gate ${{ inputs.ref }}
+jobs:
+  gate:
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+```
+
+The GitHub calls use the GitHub CLI (`gh`, or the program in `COOR_GH`) with
+its own login. That login needs read access to Actions and contents, the
+right to start a workflow and the right to comment on a PR. The broker and
+coor never read the GitHub token.
+
 ## 21. Console and inbox
 
 The console role, admin feed, operator message field and durable inbox use
@@ -2017,9 +2089,12 @@ The checks run in this order. The first WAIT wins. Else one
    swap (`max_swap_percent`, default 90). A value that the host does not
    give (for example on Windows) is not checked. Each name in `binaries`
    must run with `--version`. `gh_login = true` adds `gh auth status`.
-2. The usage of the AI tool (#286), after the built-in checks pass. See
+2. The model endpoint (#355), when `config.toml` has a `[model]` table
+   with `class = "local"`. A failed check gives
+   `WAIT endpoint down: <host:port> <reason> retry=60`. See section 28.
+3. The usage of the AI tool (#286), after the built-in checks pass. See
    "Tool usage" below.
-3. The broker. `coor preflight` sends the result with
+4. The broker. `coor preflight` sends the result with
    `POST /v1/channels/<owner>/<repo>/preflight`. `--no-report` skips this
    step and its checks.
 
@@ -2090,6 +2165,7 @@ The old keys `preflight_hook` and `hook_timeout` are removed. A
 
 The report body is `{"result": "ready", "level": "full" | "review-only"}`
 or `{"result": "wait", "reason": "<text>", "retry": <seconds> | null}`.
+Both forms can also have `model` (section 28).
 The reason has 1 to 200 characters (Unicode code points, not UTF-16
 units), no control character and no text of the token form. The retry is
 a whole number from 1 to 86400. Each other field, a mixed body, a query or a method other than `POST` gets `400` or
@@ -2269,7 +2345,99 @@ token (`coor token issue`) is not checked.
   (see **Set**) or a bad pattern is a protocol error, so a terminal escape
   cannot reach the screen.
 
-## 28. Host snapshots
+## 28. Local model agents
+
+NeoTech/agent-swarm#355. Some agents run a model on the owner's own
+hardware behind an OpenAI-compatible endpoint (for example vLLM). Such an
+agent can hold **every role and every queue** that a hosted agent can hold.
+No lease, queue, review slot, merge lease or dispatcher step reads the model
+class. The model gives no role and takes none away. A local agent follows
+the same rules as every agent.
+
+**Registration.** An agent declares its model in the `[model]` table of its
+`config.toml`:
+
+```toml
+[model]
+class = "local"            # or "hosted"
+id = "qwen3-35b-a3b"       # the id that GET /v1/models lists
+endpoint = "10.0.0.5:8000" # local only: host:port, never credentials
+timeout = 5                # seconds for one check, 1 to 60 (default 5)
+```
+
+`coor preflight` sends the model with each report, as the `model` field:
+
+| Field | Value |
+| --- | --- |
+| `class` | `hosted` or `local` |
+| `id` | 1 to 128 characters: letters, digits and `. _ : / + -` |
+| `endpoint` | local only: `host:port` (host name, IPv4 or `[IPv6]`, port 1 to 65535) |
+| `endpoint_state` | local only: `up` or `down` |
+| `endpoint_reason` | only when down: one reason of the table below |
+
+The broker stores the model with the preflight result of the agent. An
+endpoint with a `@`, a scheme, a path or a token is refused with `400`: a
+URL such as `http://user:secret@host:8000` never reaches the broker store.
+The CLI refuses it in `config.toml` before any request, and its error does
+not repeat the text.
+
+**Endpoint check.** The broker runs on Cloudflare and cannot reach a host
+on a private network. The CLI on the agent host checks the endpoint at each
+preflight. The agent loop (`coor agent run`) runs a preflight before each
+round, so this is the heartbeat of the endpoint. The check and its reasons:
+
+| Step | Failure | Reason |
+| --- | --- | --- |
+| Resolve the host | no address | `host not found` |
+| Open the TCP port within the time limit | refused or unreachable | `port closed` |
+| `GET /v1/models` within the time limit | no complete answer in time | `timeout` |
+| The answer is not `401` or `403` (the CLI sends `model_key` of `~/.coor/credentials` as a bearer token, to this endpoint only) | the server refuses the key or needs one | `key refused` |
+| The answer is `200` with JSON `{"data": [{"id": ...}]}` | another status, not JSON, no `data` list | `not an OpenAI endpoint` |
+| The list has the declared `id` | not listed | `model not served` |
+
+A failed check is capacity NONE: the preflight result is
+`WAIT endpoint down: <host:port> <reason> retry=60`, and the agent takes no
+new work. The broker also gives this WAIT when a report says
+`endpoint_state: "down"`, also for a `READY` report. An operator pause wins
+over it. A down endpoint releases no lease: the holds of the agent stay
+visible until the agent releases them or they expire. The next preflight
+with a good check gives the declared level back.
+
+**Display.** `GET .../presence` has `model` (the stored model) for each
+stream of an agent with a model. `coor who` prints it on the next line:
+`model: local <id> · endpoint down: <host:port> <reason>`, indented by two spaces.
+`coor doctor` prints `model=<class> <id>` and, for a local model,
+`endpoint=up <host:port>` or `endpoint=down <host:port> <reason>`.
+`coor model check` runs only the check (exit 0 up, 20 down) and sends
+nothing.
+
+**Tally.** The broker counts, for each model id, class and role:
+
+| Event | Source |
+| --- | --- |
+| `task` | each new lease (`201` of a take or of `next`); the role is the lease kind (`work`, `review`, `coordinator`, ...) |
+| `pr`, `finding`, `rework`, `contradicted` | the agent: `POST .../model` |
+
+`POST .../model` takes `{"event": "<event>", "role": "<role>", "count":
+<1 to 100>}`. The role is 1 to 32 characters: a lowercase letter, then
+lowercase letters, digits or `-`. The model is the stored model of the
+caller, never a field: an agent without a model record gets `409 no_model`.
+A channel holds at most 1024 tally rows; a new row after that gets `413`.
+Each agent role (`reader` and up) can record. `GET .../model` (each reader
+and a console session) answers `{"agents": [...], "tally": [...]}`: the
+stored model of each agent with `agent_id` and `at`, and one row for each
+model id, class and role with the counts `task`, `pr`, `finding`, `rework`
+and `contradicted`. coor does not route by these numbers. The owner reads
+them (`coor model summary`).
+
+**Compatibility.** The feature name is `models` (section 12). A broker
+without it refuses the `model` field of a preflight report with `400`. The
+CLI then prints `preflight: the broker does not take the model record;
+update the broker` and sends the result again without the model.
+`coor model summary` and `coor model record` exit with code 3 on such a
+broker.
+
+## 29. Host snapshots
 
 Issue #364 implements this section. The decision is in
 [decision record for #364](decisions/364-host-metrics.md).
