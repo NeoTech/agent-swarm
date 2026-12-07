@@ -18,6 +18,8 @@ const ROUTES = [
   { path: "identity", internal: "/identity" },
   { path: "identity/revoke", body: {}, internal: "/identity/revoke" },
   { path: "presence", internal: "/presence" },
+  // Issue #364: the host snapshots; each reader of presence reads them.
+  { path: "host", internal: "/host/read" },
   // Issue #355: the model records and the tally, read with the presence rule.
   { path: "model", internal: "/model" },
   // The channel notes (#338): each token reads them.

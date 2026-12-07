@@ -245,6 +245,15 @@ fn cases() -> Vec<Case> {
             }),
         ),
         (
+            "host_poll.rs",
+            Box::new(|e, v| {
+                ok(crate::host_poll::run(
+                    &words(&["worker-one", "--channel", v]),
+                    e,
+                ))
+            }),
+        ),
+        (
             "model.rs",
             Box::new(|e, v| {
                 crate::model::run(&words(&["summary", "--channel", v]), e, &mut Vec::new())

@@ -73,6 +73,7 @@ test("presence counts open streams by agent and follows heartbeats, closes and r
       "agent_id",
       "client_version",
       "connected_at",
+      "host",
       "last_seen",
       "role",
       "stale",

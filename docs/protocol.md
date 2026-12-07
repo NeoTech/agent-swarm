@@ -771,6 +771,7 @@ lists the optional features of the broker in `features`:
 | `audit` | `GET .../audit` | 15 |
 | `bridge` | `POST .../bridge/leases` | 24 |
 | `churn` | `GET .../churn` and `POST .../churn/clear` | 7 |
+| `host-metrics` | `POST .../host` and `GET .../host` | 29 |
 | `inbox` | the console inbox | 21 |
 | `login` | the GitHub device login | 17 |
 | `metrics` | `GET /metrics` | 19 |
@@ -1381,6 +1382,7 @@ has no counter history.
 | `open_streams` | Open streams with a token that has not expired. Several streams can belong to one agent. |
 | `queues.<kind>.depth` | Waiting and reserved entries for `review` or `merge`. Active leases do not count. |
 | `queues.<kind>.oldest_age_ms` | Age of the oldest pending entry in broker milliseconds. `null` for an empty queue or an entry without an enqueue time. |
+| `hosts.<agent>` | The newest host snapshot of each agent (section 29): `host` (the opaque label), `age_ms`, `stale`, `load_1m`, `cores`, `memory_free_mb`, `disk_free_mb`, `builds`, `build_limit`, `runner_busy`, `usage_percent`, `capacity` and `endpoint_up`. A stale snapshot keeps its values and has `stale: true`. |
 | `hold.hold` | `true` when the channel has a manual merge hold or a red-main hold (section 20). Otherwise `false`. |
 | `hold.reason` | The manual hold reason, the text of the red-main hold, or `null` when no hold is set. |
 | `hold.source` | `"manual"` for a manual hold (it comes first), `"main_red"` for a red-main hold, or `null`. |
@@ -2434,3 +2436,103 @@ CLI then prints `preflight: the broker does not take the model record;
 update the broker` and sends the result again without the model.
 `coor model summary` and `coor model record` exit with code 3 on such a
 broker.
+
+## 29. Host snapshots
+
+Issue #364 implements this section. The decision is in
+[decision record for #364](decisions/364-host-metrics.md).
+
+Each agent reports a small, fixed set of numbers about its host, so that the
+maintainer can see the load of each host. The broker lists the feature
+`host-metrics` in `/health`.
+
+**Privacy rule.** A snapshot holds an opaque host label, numbers, fixed
+words and times only. No hostname, IP address, user name, path, process
+name, process list or secret leaves the host. The schema is fixed: the
+broker refuses (`400 bad_request`) an unknown field, a free-text value and a
+value out of range. The host label is 1 to 32 of `a-z`, `0-9` and `-` (first
+not `-`), so a dotted host name, an address, a path and a token form cannot
+fit. The label is `[host] label` in `config.toml`, else a random `h-<8 hex>`
+that coor writes once to `<home>/host-label`. Do not set `[host] label` to a host
+name or a user name: the pattern cannot stop a name without dots.
+
+**Report.** `POST /v1/channels/<owner>/<repo>/host` with an agent token
+(the rule of the preflight report: `reader` and up; a console login gets
+`403`). The body has at most 2048 bytes and exactly these fields:
+
+| Field | Value |
+| --- | --- |
+| `host` | the opaque host label |
+| `measured_at` | RFC 3339 time of the measurement (host clock) |
+| `load_1m` | 1-minute load average, or `null` |
+| `cores` | logical cores, 1 to 65536 |
+| `memory_free_mb` | free memory in MB, or `null` |
+| `disk_free_mb` | free disk of the current work folder in MB (10^6 bytes), or `null` |
+| `builds` | running `cargo` and `rustc` processes, or `null` |
+| `build_limit` | `[host] build_limit`, or `null` |
+| `runner` | the self-hosted GitHub runner: `idle`, `busy`, `none`, or `null` |
+| `usage` | `{tool, percent, resets_at, measured_at}` of the agent's own tool, or `null` |
+| `capacity` | `none`, `review-only`, `one-build`, `full`, or `null` |
+| `endpoint` | the `endpoint_state` of the local model at the last preflight: `up` or `down` (section 28), or `null`; never the `host:port` |
+| `reply_to` | the sequence number of the poll that this snapshot answers, or `null` |
+
+The holder of the snapshot is the agent of the token; the body has no agent
+field. The answer is `200` with `{"snapshot": <view>}`. A view is the
+snapshot plus `agent_id`, `at` (the broker time of the report), `age_ms`,
+`stale` and `flags`. Only the broker clock gives `age_ms` and `stale`: a
+snapshot older than 15 minutes (three missed monitor heartbeats) is
+`stale`. The flags are fixed words: `stale`, `overloaded` (load above 2 ×
+cores), `low-memory` (below 512 MB), `low-disk` (below 5000 MB) and
+`usage-near-limit` (85 % or more). The broker keeps the newest 24 snapshots
+of each agent for at most 24 hours.
+
+**Usage source.** The usage comes only from the agent's own tool: the last
+`coor preflight` of this agent writes the worst reading of the tool that it
+resolved to `<home>/host-usage-<owner>.<repo>-<agent>.json` (#358). The
+snapshot never runs a second tool. Without a record, `usage` is `null`.
+Without `[host] capacity`, the record gives `capacity` (`none` for a WAIT).
+The record also keeps the `endpoint_state` word of a local model (section
+28), and the snapshot sends it as `endpoint`. The `endpoint` address and the
+`endpoint_reason` of that model record do not go into the usage record, the
+snapshot, `/metrics` or the Hosts view.
+
+**Read.** `GET .../host` (each reader of presence) gives
+`{"broker_time", "hosts": [{"host", "agents": [<view>...]}]}`, grouped by
+label. `GET .../host?agent=<id>` gives `{"snapshot": <view>|null,
+"history": [{at, load_1m, memory_free_mb, usage_percent}...],
+"answers": [<view>...]}`. `answers` holds the kept snapshots with a
+`reply_to`, newest first, so that a later heartbeat snapshot does not hide a
+poll answer. Another query parameter gets `400`. Only an agent token can
+report: the admin secret gets `401` at the edge and `403` in the object.
+
+**Elsewhere.** `/presence` streams carry `host: {host, age_ms, stale}` or
+`null`; `coor who` shows a HOST column (`lab-1 (stale, 42 min)` for a stale
+snapshot). The console snapshot carries `host` on each agent, `hosts` and
+`host_history`. `/metrics` carries `gauges.hosts.<agent>` (section 19).
+
+**Heartbeat.** `coor monitor` sends a snapshot after each connect and at
+each heartbeat (every 5 minutes) when the broker lists `host-metrics` and
+the settings have an agent id. `[host] report = false` in `config.toml`
+turns it off. A `403` or `404` turns it off for the connection. A failure is
+one diagnostic line; it never stops the monitor.
+
+**Poll.** `coor metrics <agent id> [--timeout <s>] [--json]` sends the
+command `{"cmd": "metrics", "args": ["<agent id>"]}` to that agent (body
+`REQ metrics <agent id>`). The order rule of operator commands applies: an
+admin or coordinator token, the holder of `coordinator:main`, or a full
+web console login. The monitor of that agent measures now, posts the
+snapshot with `reply_to` set to the command seq, and sends one message
+(`METRICS host ... load ...`, nonce `metrics-<seq>`) to the asker (`all` for
+a console login). A poll older than 15 minutes is not answered, so a replay
+after a restart sends no old answers. `coor metrics` reads
+`GET .../host?agent=<id>` until the snapshot or one of the `answers` has its
+`reply_to`, then prints it. The monitor answers a poll only for the seq of the
+message that it delivered; a poll that it does not answer because of its age
+gives one diagnostic line. After the timeout (default 60 s, 1 to 600) it fails with the age and
+stale mark of the last snapshot, never with an old snapshot as current. An
+agent with `[host] report = false` answers `METRICS refused: host report
+off`.
+
+**`[host]` table** of `config.toml`: `label` (opaque label), `build_limit`
+(1 or more), `capacity` (a capacity level), `report` (`true` by default).
+Another key is a config error.

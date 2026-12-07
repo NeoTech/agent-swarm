@@ -4,6 +4,7 @@ import type { ModelRecord } from "./agent_model.js";
 import type { ClientVersions } from "./client_versions.js";
 import type { Aliases } from "./aliases.js";
 import type { SocketState } from "./commands.js";
+import type { HostView } from "./host_snapshot.js";
 import { liveState, liveStreams, openSocket, streamAlive } from "./live_state.js";
 
 function isoTime(time: number | null): string | null {
@@ -12,6 +13,10 @@ function isoTime(time: number | null): string | null {
 
 /** The newest activity time of each agent; the console desk supplies it (#238). */
 export type ActivityTimes = () => Map<string, number>;
+
+function hostMark(view: HostView | undefined): { host: string; age_ms: number; stale: boolean } | null {
+  return view === undefined ? null : { host: view.host, age_ms: view.age_ms, stale: view.stale };
+}
 
 function modelField(model: ModelRecord | null): { model?: ModelRecord } {
   return model === null ? {} : { model };
@@ -24,6 +29,7 @@ export function presence(
   versions?: ClientVersions,
   activity?: ActivityTimes,
   models?: (agent: string) => ModelRecord | null,
+  hosts?: () => Map<string, HostView>,
 ): Response {
   const open: SocketState[] = [];
   const counts = new Map<string, number>();
@@ -35,6 +41,7 @@ export function presence(
   }
   const alive = liveStreams(sockets, now);
   const times = activity?.() ?? new Map<string, number>();
+  const snapshots = hosts?.() ?? new Map<string, HostView>();
   const streams = open.map((state) => ({
     agent_id: state.agent,
     client_version: versions?.get(state.agent) ?? null,
@@ -48,6 +55,8 @@ export function presence(
     state: liveState(alive.get(state.agent) ?? 0, times.get(state.agent) ?? null, now),
     // Issue #355: the model and the endpoint state of the last preflight report; absent without one.
     ...modelField(models?.(state.agent) ?? null),
+    // Issue #364: the newest host snapshot: its label, age and stale mark only. Null without a snapshot.
+    host: hostMark(snapshots.get(state.agent)),
   }));
   return Response.json({ streams }, { headers: { "Cache-Control": "no-store" } });
 }

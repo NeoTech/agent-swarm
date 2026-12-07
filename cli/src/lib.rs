@@ -34,6 +34,8 @@ pub mod doctor;
 pub mod endpoint;
 pub mod error;
 pub mod features;
+pub mod host;
+pub mod host_poll;
 pub mod http;
 pub mod inbox;
 pub mod install;
@@ -65,6 +67,9 @@ pub mod pick_issue;
 pub mod pick_rules;
 pub mod preflight;
 pub mod preflight_checks;
+pub mod preflight_note;
+#[cfg(test)]
+mod preflight_note_tests;
 mod preflight_report;
 #[cfg(test)]
 mod preflight_tests;

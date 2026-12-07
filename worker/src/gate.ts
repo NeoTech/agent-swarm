@@ -45,6 +45,9 @@ const ACTIONS: Record<string, Action> = {
   "/presence": "presence",
   // Each agent token reports its own preflight result (#265).
   "/preflight": "preflight",
+  // Each agent token reports its own host snapshot (#364) with the preflight rule; each reader of presence reads them.
+  "/host": "preflight",
+  "/host/read": "presence",
   // Issue #355: each reader reads the model records and the tally; each agent adds events for its own model.
   "/model": "presence",
   "/model/record": "preflight",

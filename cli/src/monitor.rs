@@ -8,14 +8,18 @@ use serde_json::{json, Value};
 use crate::credentials::Token;
 use crate::cursor::{self, Cursor};
 use crate::error::{one_line, CoorError};
+use crate::host_poll;
 use crate::http::{self, Client};
 use crate::message::{self, Reader, Refusal};
 use crate::settings::Settings;
 use crate::status;
 use crate::stream::{Incoming, Stream};
 
+#[path = "monitor_jitter.rs"]
+mod jitter;
 #[path = "monitor_replay.rs"]
 mod replay;
+use jitter::with_jitter;
 use replay::CatchUp;
 
 /// The longest wait of one read. It bounds the time to see a dead stream.
@@ -77,6 +81,8 @@ struct Session<'a> {
     /// reconnect wait starts again at its smallest value, so a broker that
     /// accepts and then drops each connection does not get a request storm.
     healthy: bool,
+    /// Issue #364: the host snapshot at the connect and at each heartbeat, and the poll answer.
+    host: host_poll::MonitorHost,
     out: &'a mut dyn Write,
     diag: &'a mut dyn Write,
 }
@@ -112,6 +118,7 @@ pub fn run(
         no_status: options.no_status,
         remaining: options.limit,
         healthy: false,
+        host: host_poll::MonitorHost::default(),
         out,
         diag,
     };
@@ -163,16 +170,6 @@ pub fn run(
     }
 }
 
-/// Add at most 25 % to a wait, so that many monitors do not connect at the
-/// same moment after a broker restart.
-fn with_jitter(wait: Duration, max: Duration) -> Duration {
-    let mut byte = [0u8; 1];
-    match getrandom::fill(&mut byte) {
-        Ok(()) => jittered_wait(wait, max, byte[0]),
-        Err(_) => wait.min(max),
-    }
-}
-
 impl Session<'_> {
     fn note(&mut self, text: &str) {
         // A failed write to stderr must not stop the monitor.
@@ -188,6 +185,13 @@ impl Session<'_> {
         }
     }
 
+    /// Issue #364: one host snapshot; a failure is a note.
+    fn host_beat(&mut self) {
+        if let Some(note) = self.host.beat(&self.client, self.settings) {
+            self.note(&note);
+        }
+    }
+
     fn position(&self) -> u64 {
         self.cursor.get().unwrap_or(0)
     }
@@ -195,7 +199,10 @@ impl Session<'_> {
     /// One connection: subscribe after the cursor, then read until the
     /// connection ends (`Err`) or the message limit is reached (`Ok`).
     fn connect_and_read(&mut self) -> Result<(), CoorError> {
-        http::compatible_health(&self.settings.endpoint)?;
+        let health = http::compatible_health(&self.settings.endpoint)?;
+        if let Some(note) = self.host.connect(&health, self.settings) {
+            self.note(&note);
+        }
         if self.cursor.get().is_none() {
             // First run for this channel: start at the newest message. The
             // broker supplies an earlier position for an unread direct message.
@@ -213,6 +220,7 @@ impl Session<'_> {
         )?;
         stream.send_json(&json!({"op": "subscribe", "after": self.position()}))?;
         self.flush_outbox();
+        self.host_beat();
         let idle_limit = self.timings.heartbeat * 2 + self.timings.connect;
         let mut last_seen = Instant::now();
         let mut next_heartbeat = Instant::now() + self.timings.heartbeat;
@@ -222,6 +230,7 @@ impl Session<'_> {
                 stream.send_json(&json!({"op": "heartbeat"}))?;
                 stream.ping()?;
                 self.flush_outbox();
+                self.host_beat();
                 next_heartbeat = now + self.timings.heartbeat;
             }
             if now.duration_since(last_seen) > idle_limit {
@@ -305,6 +314,7 @@ impl Session<'_> {
                 if !self.no_status {
                     signal = status::signal(value, &envelope, &self.reader);
                 }
+                self.host.see(value, &envelope, &self.reader);
                 if self.reader.wants(&envelope) {
                     writeln!(self.out, "{}", if value["kind"] == "ack" {
                         format!("ack {} by {}", value["reply_to"], envelope.from)
@@ -327,6 +337,10 @@ impl Session<'_> {
         self.cursor.advance(seq)?;
         // Issue #268: after the cursor moves, so a broker that refuses the status cannot stop delivery.
         if let Some(note) = signal.and_then(|s| status::report(&self.client, &s)) {
+            self.note(&note);
+        }
+        // Issue #364: answer a poll after the cursor moves.
+        if let Some(note) = self.host.answer(&self.client, self.settings, seq) {
             self.note(&note);
         }
         if printed {
@@ -363,22 +377,5 @@ fn stream_error(error: &Value, token: &Token) -> CoorError {
         status,
         code,
         message: field("message").unwrap_or_else(|| "no error text".into()),
-    }
-}
-
-fn jittered_wait(wait: Duration, max: Duration, sample: u8) -> Duration {
-    (wait + wait.mul_f64(f64::from(sample) / 1024.0)).min(max)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn retry_delay_never_exceeds_sixty_seconds_after_jitter() {
-        let cap = Timings::default().backoff_max;
-        assert_eq!(jittered_wait(Duration::from_secs(55), cap, u8::MAX), cap);
-        assert_eq!(jittered_wait(cap, cap, u8::MAX), cap);
-        assert!(jittered_wait(Duration::from_secs(1), cap, u8::MAX) > Duration::from_secs(1));
     }
 }

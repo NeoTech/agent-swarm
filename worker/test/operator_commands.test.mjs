@@ -158,7 +158,7 @@ test("command templates send structured data and replies stay under their comman
     descendants(ui.el("template"), "option")
       .slice(1)
       .map((n) => n.textContent),
-    ["review #<N>", "pause <agent>", "resume <agent>", "status", "update all"],
+    ["review #<N>", "pause <agent>", "resume <agent>", "status", "metrics <agent>", "update all"],
   );
   ui.el("template").value = "0";
   ui.el("template").onchange();
@@ -174,6 +174,11 @@ test("command templates send structured data and replies stay under their comman
   await ui.settle();
   assert.equal(posted.kind, "command");
   assert.deepEqual(posted.command, { cmd: "update", args: ["all"] });
+  // Issue #364: the host poll of one agent.
+  ui.el("body").value = "metrics worker-one";
+  ui.el("submit").onclick();
+  await ui.settle();
+  assert.deepEqual(posted.command, { cmd: "metrics", args: ["worker-one"] });
   ui.el("search").value = "starts now";
   ui.el("search").oninput();
   const cards = ui.el("messages").children;

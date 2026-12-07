@@ -2,6 +2,7 @@
 
 import { profileRoute } from "./profile_routes.js";
 import { statusRoute } from "./status_routes.js";
+import { hostRoute } from "./host_routes.js";
 import { modelRoute } from "./model_routes.js";
 import { auditQueryText, parseAuditQuery } from "./audit.js";
 import { userAgentVersion } from "./client_versions.js";
@@ -223,6 +224,8 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if ((resource === "profiles" || resource === "profile") && parts.length === 3)
     return profileRoute(request, stub, credential, env, resource === "profile");
   if (resource === "status" && parts.length === 3) return statusRoute(request, url, stub, credential, env);
+  // Issue #364: the host snapshot of the caller, and the snapshots of the channel.
+  if (resource === "host" && parts.length === 3) return hostRoute(request, url, stub, credential);
   if (resource === "model" && parts.length === 3) return modelRoute(request, url, stub, credential);
   if ((resource === "console" || resource === "inbox") && parts.length === 3)
     return consoleRoute(request, url, stub, credential, resource, env, ctx);
