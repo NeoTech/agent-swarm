@@ -2605,7 +2605,8 @@ name or a user name: the pattern cannot stop a name without dots.
 | `builds` | running `cargo` and `rustc` processes, or `null` |
 | `build_limit` | `[host] build_limit`, or `null` |
 | `runner` | the self-hosted GitHub runner: `idle`, `busy`, `none`, or `null` |
-| `usage` | `{tool, percent, resets_at, measured_at}` of the agent's own tool, or `null` |
+| `usage` | `{tool, percent, resets_at, measured_at}` of the agent's own tool: the highest window (kept for one release for older clients), or `null` |
+| `windows` | each usage window of the agent's own tool (see **Usage windows**): a list of at most 6, `[]` for a local model, or `null` without a reading |
 | `capacity` | `none`, `review-only`, `one-build`, `full`, or `null` |
 | `endpoint` | the `endpoint_state` of the local model at the last preflight: `up` or `down` (section 28), or `null`; never the `host:port` |
 | `reply_to` | the sequence number of the poll that this snapshot answers, or `null` |
@@ -2629,6 +2630,40 @@ The record also keeps the `endpoint_state` word of a local model (section
 28), and the snapshot sends it as `endpoint`. The `endpoint` address and the
 `endpoint_reason` of that model record do not go into the usage record, the
 snapshot, `/metrics` or the Hosts view.
+
+**Usage windows** (#374). A sub has more than one limit, and each one runs
+out at its own time. `windows` is a list; each entry has exactly these
+fields and no free text:
+
+| Field | Value |
+| --- | --- |
+| `window` | `session_5h` (the 5-hour window), `week` (the weekly window of all models) or `week_model` (the weekly window of one model family) |
+| `model` | the model family (`[a-z0-9][a-z0-9._-]{0,31}`), for `week_model` only; else `null`. A `week_model` window with no reading may have `null` |
+| `percent` | percent used, 0 to 100, or `null`: the profile has this window and the agent did not measure it |
+| `resets_at` | RFC 3339 time of the reset, or `null` (always `null` without a `percent`) |
+| `measured_at` | RFC 3339 time of the reading (host clock) |
+
+The tool profile says which windows a tool has: `claude` has `session_5h`,
+`week` and `week_model`; `agy` has `session_5h` and `week`; `codex` and
+`grok` have `week`. A window that the profile does not have is **not
+applicable**: it is absent from the list, and the consoles show `na`. A
+window that the profile has and that has no reading is in the list with
+`percent: null`, and the consoles show `-`. A local model has no sub and no
+window: `windows` is `[]`, and the consoles show `local`. `windows: null`
+means that the agent made no preflight reading: `usage -`. `coor preflight`
+writes every window that the usage output of the tool can read, one for each
+`session_5h` and `week` and one for each model family of `week_model`
+(the highest reading of each). The broker drops a damaged window
+alone (an unknown name or field, a `percent` out of range, a bad time or
+model, a repeated window); the other windows stay. A list of more than 6, or
+a value that is not a list, gets `400`. The flag `usage-near-limit` is set when
+any window is at 85 % or more. A row that was stored before #374 has no
+`windows`: the view gives `null`.
+
+The consoles show the highest window and its name in the host line, for
+example `usage wk 99%` (`5h`, `wk`, `wk <model>`); the agent detail lists all
+windows, for example `usage windows: 5h na, wk 99%, wk fable 34%`. Without
+`windows` (an older broker) they show the single `usage` value.
 
 **Read.** `GET .../host` (each reader of presence) gives
 `{"broker_time", "hosts": [{"host", "agents": [<view>...]}]}`, grouped by

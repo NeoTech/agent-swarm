@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- New: host metrics report each usage window of a sub (#374). The snapshot
+  has a `windows` list (`session_5h`, `week`, `week_model` with its model
+  family; `percent`, `resets_at`, `measured_at`) from `coor preflight`. The
+  tool profile says which windows a tool has: a window it does not have is
+  `na`, a window without a reading is `-`, and a local model is `local`. The
+  consoles show the highest window and its name (`usage wk 99%`); the agent
+  detail shows all windows. The broker drops a damaged window alone. The old
+  `usage` value stays for one release as the highest window. See
+  `docs/protocol.md`, section 29.
 - New: the terminal console shows the host snapshots of #364 (#370). Each
   agent with a snapshot has a host line (label, load against cores, free
   memory, disk, builds, runner, usage, capacity, age) in the Fleet and in

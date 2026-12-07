@@ -32,6 +32,24 @@ export interface UsageReading {
   measured_at: string;
 }
 
+export const USAGE_WINDOWS = ["session_5h", "week", "week_model"] as const;
+/** The most windows in one snapshot: three names and a few model families for `week_model` (#374). */
+export const MAX_WINDOWS = 6;
+const WINDOW_KEYS = ["window", "model", "percent", "resets_at", "measured_at"];
+const MODEL_WORD = /^[a-z0-9][a-z0-9._-]{0,31}$/;
+
+/**
+ * One usage window of a sub (#374). `percent` is `null` for a window the tool profile has and the agent did not
+ * measure; a window that the profile does not have is absent from the list. `model` is for `week_model` only.
+ */
+export interface UsageWindow {
+  window: (typeof USAGE_WINDOWS)[number];
+  model: string | null;
+  percent: number | null;
+  resets_at: string | null;
+  measured_at: string;
+}
+
 /** One host snapshot as the agent sends it. Each field has a fixed type; there is no free text. */
 export interface HostSnapshot {
   host: string;
@@ -44,6 +62,8 @@ export interface HostSnapshot {
   build_limit: number | null;
   runner: (typeof RUNNER_STATES)[number] | null;
   usage: UsageReading | null;
+  /** The windows of #374: `null` without a reading, `[]` for a local model (no window), else one entry for each window of the profile. */
+  windows: UsageWindow[] | null;
   capacity: (typeof CAPACITY_LEVELS)[number] | null;
   endpoint: (typeof ENDPOINT_STATES)[number] | null;
   reply_to: number | null;
@@ -60,6 +80,7 @@ const KEYS: readonly (keyof HostSnapshot)[] = [
   "build_limit",
   "runner",
   "usage",
+  "windows",
   "capacity",
   "endpoint",
   "reply_to",
@@ -74,6 +95,46 @@ const isWhole = (value: unknown, min: number, max: number): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
 const oneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
   typeof value === "string" && (list as readonly string[]).includes(value);
+
+/** One window as the broker keeps it, or `null` when it is damaged. A damaged window never refuses the snapshot. */
+function parseWindow(value: unknown): UsageWindow | null {
+  if (!isRecord(value) || Object.keys(value).some((key) => !WINDOW_KEYS.includes(key))) return null;
+  if (!oneOf(USAGE_WINDOWS, value["window"])) return null;
+  const model = value["model"] ?? null;
+  const percent = value["percent"] ?? null;
+  const resets = value["resets_at"] ?? null;
+  if (percent !== null && (typeof percent !== "number" || !Number.isFinite(percent) || percent < 0 || percent > 100))
+    return null;
+  if (model !== null && (value["window"] !== "week_model" || typeof model !== "string" || !MODEL_WORD.test(model)))
+    return null;
+  // A model window with a reading names its family; one without a reading may not.
+  if (value["window"] === "week_model" && model === null && percent !== null) return null;
+  if (resets !== null && !isTime(resets)) return null;
+  if (!isTime(value["measured_at"])) return null;
+  // `resets_at` is always null without a `percent` (docs/protocol.md, section 29).
+  return {
+    window: value["window"],
+    model,
+    percent,
+    resets_at: percent === null ? null : resets,
+    measured_at: value["measured_at"],
+  };
+}
+
+/** The windows of a snapshot: a damaged window and a repeated window are dropped alone; the rest stay. */
+function parseWindows(list: unknown[]): UsageWindow[] {
+  const seen = new Set<string>();
+  const kept: UsageWindow[] = [];
+  for (const item of list) {
+    const window = parseWindow(item);
+    if (window === null) continue;
+    const key = `${window.window}/${window.model ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(window);
+  }
+  return kept;
+}
 
 const BAD = (message: string): Result<HostSnapshot> => refuse(400, "bad_request", message);
 
@@ -118,7 +179,11 @@ export function parseSnapshot(value: unknown): Result<HostSnapshot> {
       return BAD("usage.resets_at must be an RFC 3339 time or null");
     if (!isTime(usage["measured_at"])) return BAD("usage.measured_at must be an RFC 3339 time");
   }
+  const windows = field("windows");
+  if (windows !== null && (!Array.isArray(windows) || windows.length > MAX_WINDOWS))
+    return BAD(`windows must be a list of at most ${MAX_WINDOWS} windows or null`);
   const snapshot = Object.fromEntries(KEYS.map((key) => [key, field(key)])) as unknown as HostSnapshot;
+  if (windows !== null) snapshot.windows = parseWindows(windows as unknown[]);
   if (snapshot.usage !== null) snapshot.usage = { ...snapshot.usage, resets_at: snapshot.usage.resets_at ?? null };
   return { ok: true, value: snapshot };
 }
@@ -148,13 +213,16 @@ export function hostFlags(snapshot: HostSnapshot, stale: boolean): HostFlag[] {
   if (snapshot.load_1m !== null && snapshot.load_1m > OVERLOAD_FACTOR * snapshot.cores) flags.push("overloaded");
   if (snapshot.memory_free_mb !== null && snapshot.memory_free_mb < LOW_MEMORY_MB) flags.push("low-memory");
   if (snapshot.disk_free_mb !== null && snapshot.disk_free_mb < LOW_DISK_MB) flags.push("low-disk");
-  if (snapshot.usage !== null && snapshot.usage.percent >= NEAR_LIMIT_PERCENT) flags.push("usage-near-limit");
+  const top = Math.max(snapshot.usage?.percent ?? 0, ...(snapshot.windows ?? []).map((w) => w.percent ?? 0));
+  if (top >= NEAR_LIMIT_PERCENT) flags.push("usage-near-limit");
   return flags;
 }
 
 /** One row as a view. Only the broker clock decides on stale. A clock rollback gives an age of zero. */
 export function hostView(agent: string, body: string, at: number, now: number): HostView {
   const snapshot = JSON.parse(body) as HostSnapshot;
+  // A row kept before #374 has no `windows`.
+  snapshot.windows ??= null;
   const age = Math.max(0, now - at);
   const stale = age > HOST_STALE_MS;
   return {

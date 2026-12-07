@@ -31,7 +31,7 @@ fn the_usage_note_names_the_tool_of_the_agent_env() {
     let (check, note) = tool_usage_note_with(&table(), given, None, &none, now, &report);
     assert!(matches!(check.unwrap().outcome, Outcome::Ready(_)));
     let note = note.unwrap();
-    assert_eq!((note.tool, note.used), (Tool::Grok, 61.0));
+    assert_eq!((note.tool, note.used), (Tool::Grok, Some(61.0)));
     // The flag gives the same tool as the agent.env.
     let given = Some(Given::Flag(Tool::Grok));
     let (_, note) = tool_usage_note_with(&table(), given, None, &none, now, &report);
@@ -45,6 +45,32 @@ fn the_usage_note_names_the_tool_of_the_agent_env() {
     let (check, note) = tool_usage_note_with(&table(), given, None, &claude, now, &report);
     assert_eq!(check.unwrap().name, "tool");
     assert!(note.is_none());
+}
+
+/// Issue #374: a tool without a usage command (codex) is known, so its week shows `-` (no reading)
+/// in the record, and the other windows stay `na` (absent). A tool that fails to resolve gives no note.
+#[test]
+fn a_tool_without_a_usage_command_keeps_its_profile_windows_without_reading() {
+    let now: Timestamp = "2026-12-06T20:00:00Z".parse().unwrap();
+    let none = |_: &str| None;
+    let given = Some(Given::Flag(Tool::Codex));
+    let (check, note) =
+        tool_usage_note_with(&UsageTable::default(), given, None, &none, now, &report);
+    assert!(check.is_none());
+    let note = note.unwrap();
+    assert_eq!((note.tool, note.used), (Tool::Codex, None));
+    assert_eq!(note.windows.len(), 1);
+    assert_eq!(note.windows[0].window, "week");
+    assert_eq!(note.windows[0].percent, None);
+    let record = usage_record(
+        &Outcome::Ready(crate::preflight::Level::Full),
+        Some(&note),
+        now,
+    );
+    assert_eq!(
+        (record.tool.as_deref(), record.percent),
+        (Some("codex"), None)
+    );
 }
 
 /// Review NIT of #369: jiff parses more forms than the broker RFC3339 pattern. The snapshot
@@ -73,6 +99,7 @@ fn a_usage_time_goes_out_in_one_canonical_form() {
         measured_at: "2026-12-06T19:59:30.5+00:00".into(),
         capacity: "full".into(),
         endpoint: None,
+        windows: None,
     });
     let usage = &snapshot(&inputs)["usage"];
     assert_eq!(usage["resets_at"], "2026-12-08T00:00:00Z");
@@ -117,6 +144,7 @@ fn the_endpoint_state_goes_out_as_the_state_word_only() {
             resets_at: None,
             measured_at: "2026-12-06T20:00:00Z".into(),
             endpoint: Some("up".into()),
+            windows: None,
         }),
         now: "2026-12-06T20:00:00Z".parse().unwrap(),
         reply_to: None,

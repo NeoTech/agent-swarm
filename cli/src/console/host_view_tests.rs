@@ -187,3 +187,53 @@ fn the_fleet_filter_finds_a_stale_host_and_its_label() {
         "{all}"
     );
 }
+
+fn window(name: &str, model: Option<&str>, percent: Option<u32>) -> Value {
+    json!({"window": name, "model": model, "percent": percent, "resets_at": null,
+        "measured_at": "2027-01-01T23:59:00Z"})
+}
+
+/// Issue #374: the host line shows the highest window and its name; the detail shows each window,
+/// with `na` (not in the profile) apart from `-` (no reading) and `local` (no window at all).
+#[test]
+fn the_host_line_shows_the_highest_window_and_the_detail_shows_each_window() {
+    let mut claude = view("one", 0, &[]);
+    claude["windows"] = json!([
+        window("session_5h", None, Some(43)),
+        window("week", None, Some(99)),
+        window("week_model", Some("fable"), Some(34)),
+    ]);
+    let shown = data(&[claude]);
+    assert!(text(&shown, "one")
+        .unwrap()
+        .contains("usage wk 99%, capacity"));
+    assert_eq!(
+        usage_windows(&shown, "one").as_deref(),
+        Some("usage windows: 5h 43%, wk 99%, wk fable 34%")
+    );
+
+    let mut codex = view("two", 0, &[]);
+    codex["usage"] = Value::Null;
+    codex["windows"] = json!([window("week", None, None)]);
+    let shown = data(&[codex]);
+    assert!(text(&shown, "two").unwrap().contains("usage -, capacity"));
+    assert_eq!(
+        usage_windows(&shown, "two").as_deref(),
+        Some("usage windows: 5h na, wk -, wk model na")
+    );
+
+    let mut local = view("three", 0, &[]);
+    local["usage"] = Value::Null;
+    local["windows"] = json!([]);
+    let shown = data(&[local]);
+    assert!(text(&shown, "three")
+        .unwrap()
+        .contains("usage local, capacity"));
+
+    // No reading at all (`windows` missing): `usage -` and no detail line.
+    let mut none = view("four", 0, &[]);
+    none["usage"] = Value::Null;
+    let shown = data(&[none]);
+    assert!(text(&shown, "four").unwrap().contains("usage -, capacity"));
+    assert_eq!(usage_windows(&shown, "four"), None);
+}

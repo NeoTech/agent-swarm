@@ -2,9 +2,10 @@
 
 use super::*;
 use crate::preflight::Level;
+use crate::preflight_usage::Reading;
 
 /// The fields of a snapshot. The broker refuses any other field (worker/src/host_snapshot.ts, KEYS).
-const FIELDS: [&str; 13] = [
+const FIELDS: [&str; 14] = [
     "host",
     "measured_at",
     "load_1m",
@@ -15,6 +16,7 @@ const FIELDS: [&str; 13] = [
     "build_limit",
     "runner",
     "usage",
+    "windows",
     "capacity",
     "endpoint",
     "reply_to",
@@ -56,6 +58,7 @@ fn inputs() -> Inputs {
             resets_at: Some("2026-12-07T03:00:00Z".into()),
             measured_at: "2026-12-06T20:00:00Z".into(),
             endpoint: None,
+            windows: None,
         }),
         now: "2026-12-06T20:05:00.123Z".parse().unwrap(),
         reply_to: None,
@@ -279,28 +282,11 @@ fn the_host_table_is_checked() {
 #[test]
 fn processes_count_builds_and_the_runner_state() {
     let ps = "launchd\n/usr/bin/cargo\nrustc\nrustc\n/opt/runner/Runner.Listener\nRunner.Worker\n";
-    assert_eq!(
-        parse_processes(ps),
-        Processes {
-            builds: 3,
-            runner: "busy"
-        }
-    );
+    let of = |builds, runner| Processes { builds, runner };
+    assert_eq!(parse_processes(ps), of(3, "busy"));
     let windows = "\"cargo.exe\",\"10\",\"Console\",\"1\",\"9 K\"\n\"Runner.Listener.exe\",\"11\",\"Services\",\"0\",\"9 K\"\n";
-    assert_eq!(
-        parse_processes(windows),
-        Processes {
-            builds: 1,
-            runner: "idle"
-        }
-    );
-    assert_eq!(
-        parse_processes(""),
-        Processes {
-            builds: 0,
-            runner: "none"
-        }
-    );
+    assert_eq!(parse_processes(windows), of(1, "idle"));
+    assert_eq!(parse_processes(""), of(0, "none"));
     // A name that only contains cargo is not a build.
     assert_eq!(parse_processes("cargo-watch\nmy-rustc-wrapper\n").builds, 0);
 }
@@ -323,8 +309,9 @@ fn the_usage_comes_from_the_own_tool_record_only() {
     assert_eq!(worst.label, "week");
     let note = UsageNote {
         tool: Tool::Agy,
-        used: worst.used,
+        used: Some(worst.used),
         reset: worst.reset,
+        windows: Vec::new(),
     };
     let now: Timestamp = "2026-12-06T20:00:00Z".parse().unwrap();
     let record = usage_record(&Outcome::Ready(Level::ReviewOnly), Some(&note), now);
