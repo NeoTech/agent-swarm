@@ -102,6 +102,51 @@ test("case 4: a conflict in the candidate removes that member; the train forms a
   );
 });
 
+test("case 4, refresh_order on: a base conflict keeps the entry and its place; a flagged entry is skipped, not a stop", () => {
+  const f = trainFixture();
+  for (const pr of [1, 2, 3]) f.enqueue(pr);
+  f.trainOn({ refresh_order: true });
+  const t = f.next().body.train;
+  const ended = f.ok(f.stop(t, "base conflict: #2")).train;
+  assert.equal(ended.state, "void");
+  assert.deepEqual(states(f), { 1: "waiting", 2: "waiting", 3: "waiting" }, "no cancel: #2 stays in the queue");
+  assert.equal(f.events("train_removed").length, 0);
+  f.ok(f.run({ op: "conflict", ...f.id("merge", 2), conflicting: true }));
+  const next = f.next().body.train;
+  assert.deepEqual(
+    next.members.map((m) => m.pr),
+    [1, 3],
+    "the flagged entry does not join and does not end the formation",
+  );
+  f.ok(f.stop(next, "runner down"));
+  // A new head replaces the flagged entry in place: it keeps its id and joins the next train.
+  const newHead = "e".repeat(40);
+  f.review(2, newHead);
+  const before = f.list().entries.find((e) => e.pr === 2).id;
+  const refreshed = f.ok(f.run({ op: "enqueue", ...f.id("merge", 2, newHead) }, "author-2"));
+  assert.deepEqual([refreshed.id, refreshed.head, refreshed.conflicting], [before, newHead, undefined]);
+  assert.deepEqual(
+    f.next().body.train.members.map((m) => m.pr),
+    [1, 2, 3],
+    "the new head clears the flag",
+  );
+});
+
+test("case 4, refresh_order off: a conflict removes the member; with only flagged entries next waits", () => {
+  const f = trainFixture();
+  for (const pr of [1, 2]) f.enqueue(pr);
+  f.trainOn();
+  const t = f.next().body.train;
+  f.ok(f.stop(t, "conflicts in candidate: #1"));
+  assert.deepEqual(states(f), { 2: "waiting" });
+  const g = trainFixture();
+  g.enqueue(1);
+  g.trainOn({ refresh_order: true });
+  g.ok(g.run({ op: "conflict", ...g.id("merge", 1), conflicting: true }));
+  const wait = g.next();
+  assert.deepEqual([wait.status, wait.body.error.code], [409, "queue_wait"]);
+});
+
 test("case 5: a hold stops formation and each check; the gate may finish; the landing waits for the end", () => {
   const { f, t: built, cand } = testing([1, 2]);
   f.ok(f.admin({ op: "hold", kind: "merge", hold: true, reason: "freeze" }));

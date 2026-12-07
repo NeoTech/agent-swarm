@@ -334,7 +334,7 @@ export class WorkflowDesk {
       this.audit?.record(c.actor, op, target, reason, now);
     const unreviewed = (e: Entry) => reviewRefusal(s.rules.require_clean_review === true, s.reviews ?? [], e);
     const blocked = (e: Entry, members: readonly number[]) =>
-      awaitsRefresh(s, e) || waitsFor(s.entries, e, this.blocks(s, e)).some((pr) => !members.includes(pr));
+      waitsFor(s.entries, e, this.blocks(s, e)).some((pr) => !members.includes(pr));
     const holdRefusal = (base: string) => this.holdRefusal(s, base);
     return {
       s,

@@ -3,6 +3,7 @@ import type { AuditWhat } from "./audit.js";
 import { randomLeaseId } from "./lease_desk.js";
 import { mergeSlotHeld } from "./queue_invariants.js";
 import { noteLeft } from "./queue_order.js";
+import { awaitsRefresh } from "./queue_refresh.js";
 import type { Caller } from "./token_rules.js";
 import { trainInForce } from "./train_rules.js";
 import { type EndState, LANDING_MS, TRAIN_TTL_MS, type Train, type TrainBook, liveTrain } from "./train_state.js";
@@ -22,7 +23,7 @@ export interface TrainCtx {
   allowed: (e: Entry) => boolean;
   /** The clean review refusal of the entry, or null. */
   unreviewed: (e: Entry) => string | null;
-  /** True if a queued dependency that is not one of `members`, or a refresh order, holds the entry back. */
+  /** True if a queued dependency that is not one of `members` holds the entry back. */
   blocked: (e: Entry, members: readonly number[]) => boolean;
   holdRefusal: (base: string) => Answer;
   /** The leases of the caller outside the queue: the token lease limit counts them. */
@@ -138,9 +139,14 @@ export function trainNext(ctx: TrainCtx, base: string): Answer {
   if (s.rules.train !== true) return fail("train_off", "train mode is off and no train of this base is live");
   if (mergeSlotHeld(s.entries, base)) return fail("lease_held", "the merge lease of this base is held");
   const queued = s.entries.filter((e) => e.kind === "merge" && e.base === base && e.state === "waiting");
-  const allowed = queued.filter(ctx.allowed);
-  if (allowed.length === 0)
+  const passed = queued.filter(ctx.allowed);
+  if (passed.length === 0)
     return queued.length > 0 ? ctx.holdRefusal(base) : fail("queue_wait", "no queue entry is ready for you");
+  // An entry with a conflict flag while `refresh_order` is on is not eligible (#352): the formation skips it and
+  // does not end there, and the entry keeps its place (record section 6.2).
+  const allowed = passed.filter((e) => !awaitsRefresh(s, e));
+  if (allowed.length === 0)
+    return fail("queue_wait", "each ready merge entry of this base waits for its refresh (conflicting PR)");
   const max = trainInForce(s.rules).train_max;
   const members: Entry[] = [];
   for (const e of allowed) {
@@ -159,7 +165,7 @@ export function trainNext(ctx: TrainCtx, base: string): Answer {
   if (members.length === 0)
     return allowed.some((e) => !ctx.blocked(e, []))
       ? fail("review_required", "no merge entry of this base has a clean review of its head")
-      : fail("queue_wait", "each merge entry of this base waits for a dependency or a refresh");
+      : fail("queue_wait", "each merge entry of this base waits for a dependency in the queue");
   if (c.limits !== null && held >= c.limits.leases) return fail("lease_limit", "the token lease limit is full");
   const book: TrainBook = (s.train ??= { serial: 0, live: [] });
   const train: Train = {
