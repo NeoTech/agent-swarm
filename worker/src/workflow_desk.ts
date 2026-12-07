@@ -1,16 +1,19 @@
 // Durable review reservations and merge leases for issue #82; Cloudflare SQLite transactions and broker lease identity.
-import type { AuditLog } from "./audit.js";
+import type { AuditLog, AuditWhat } from "./audit.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import type { DeskAnswer } from "./lease_desk.js";
-import { COORDINATOR_KEY } from "./lease_rules.js";
 import { randomLeaseId } from "./lease_desk.js";
 import type { Caller } from "./token_rules.js";
-import { isReason, permits } from "./token_rules.js";
-import { BROKER_AGENT, type Envelope } from "./protocol.js";
+import type { Envelope } from "./protocol.js";
+import { queueEvents } from "./queue_event.js";
+import { trainRulesRefusal } from "./train_rules.js";
+import { type TrainCtx, nextTrainDeadline, trainActive, trainHeartbeat, trainNext, trainTick } from "./train_form.js";
+import { trainCheck, trainCommand } from "./train_desk.js";
 import type { WorkflowInput } from "./workflow_rules.js";
 import { type MainOutcome, holdText, mainCommand, redHold } from "./main_result.js";
 import { type Blocks, clearLeft, dependencyRefusal, noteLeft, waitsFor, withWaits } from "./queue_order.js";
-import { applyRules, cancelPick, cancelTarget, ownReview, rulesView } from "./queue_admin.js";
+import { liveTrains } from "./train_view.js";
+import { applyRules, cancelPick, cancelTarget, holdCommand, ownReview, rulesView } from "./queue_admin.js";
 import {
   QUEUE_TTL_MS,
   RESERVE_MS,
@@ -51,8 +54,9 @@ export class WorkflowDesk {
   nextExpiry(): number | null {
     const state = this.read(),
       times = state.entries.map((e) => e.expires_at ?? e.reserved_until ?? Date.now() + 60_000),
-      fallback = nextFallback(state);
-    if (fallback !== null) times.push(fallback);
+      fallback = nextFallback(state),
+      gate = nextTrainDeadline(state);
+    for (const time of [fallback, gate]) if (time !== null) times.push(time);
     return times.length === 0 ? null : Math.min(...times);
   }
   held(agent: string, now: number): number {
@@ -88,40 +92,11 @@ export class WorkflowDesk {
     return this.storage.transactionSync(() => {
       const state = this.read();
       const messages: Envelope[] = [];
-      const event = (name: string, e?: Entry, reason?: string, extra?: object) => {
-        messages.push(
-          this.log.append(
-            {
-              channel,
-              from: BROKER_AGENT,
-              to: e?.agent ?? "all",
-              kind: "event",
-              event: name,
-              body: JSON.stringify({
-                kind: e?.kind,
-                key: e?.key,
-                reserved_until: e?.reserved_until,
-                pr: e?.pr,
-                head: e?.head,
-                base: e?.base,
-                branch: e?.branch,
-                after: e?.after,
-                left_unmerged: e?.left_unmerged,
-                lease_id: e?.lease_id,
-                verdict: e?.verdict,
-                review_warning: e === undefined ? undefined : reviewFields(state.reviews ?? [], e).review_warning,
-                actor: caller.actor,
-                reason,
-                ...extra,
-              }),
-              nonce: null,
-            },
-            now,
-          ).message,
-        );
-      };
+      const event = queueEvents(this.log, channel, caller, state, now, messages);
       this.refresh(state, now, event);
-      const { entry, ...result } = this.command(state, input, caller, now, event, legacyHeld, coordinates);
+      const ctx = this.trainCtx(state, input, caller, now, event, legacyHeld, coordinates);
+      trainTick(ctx);
+      const { entry, ...result } = this.command(state, input, caller, now, event, ctx);
       sendOrders(state, now, event);
       this.reserve(state, now, event, legacyReview);
       if (entry !== undefined) result.body = { ...entry, ...reviewFields(state.reviews ?? [], entry) };
@@ -170,8 +145,7 @@ export class WorkflowDesk {
     c: Caller,
     now: number,
     event: Event,
-    legacyHeld: number,
-    coordinates: boolean,
+    ctx: TrainCtx,
   ): Omit<DeskAnswer, "messages"> & { entry?: Entry } {
     const ok = (body: unknown, status = 200) => ({ status, body });
     // An answer with one entry: `run` adds the review fields of a merge entry (#185) after the reservation step.
@@ -188,14 +162,19 @@ export class WorkflowDesk {
         hold: s.manual ?? { hold: false },
         // The post-merge result of each base (#190). `hold` stays the manual hold, as an old client reads it.
         main: s.main ?? [],
+        // The live merge trains (#349): only on a channel with train mode on or a live train.
+        ...liveTrains(s),
       });
     if (i.op === "main_result" || i.op === "main_clear")
       return this.mainChanged(mainCommand((s.main ??= []), i, c, now), c, now, event, i.reason);
     if (i.op === "conflict" || i.op === "refresh_ack") return refreshCommand(s, { ...i, op: i.op }, c.agent, event);
+    if (i.op === "solo" || i.op.startsWith("train_")) return trainCommand(ctx);
     if (i.op === "rules" || i.op === "priority") {
       // A channel-admin manages tokens only (docs/permissions.md). It must not lift a merge hold.
       if (c.role !== "admin") return fail("forbidden", "only an admin can change rules or priority", 403);
       if (i.op === "rules") {
+        const refusal = trainRulesRefusal(s.rules, i);
+        if (refusal !== null) return fail(refusal.code, refusal.message);
         // The churn rules (#264) and the entry limits (#334) are stored only when set, as require_clean_review.
         const target = applyRules(s.rules, i);
         event("queue_rules", undefined, i.reason);
@@ -210,30 +189,7 @@ export class WorkflowDesk {
       event("queue_priority", e, i.reason);
       return entry(e);
     }
-    if (i.op === "hold") {
-      // The hold is channel-wide, so only the holder of the one channel key coordinator:main sets and clears it;
-      // an admin always can. The role `coordinator` keeps the right for a time (docs/decisions/192-coordinator-lease.md).
-      if (!coordinates && !permits(c.role, "force_release"))
-        return fail(
-          "forbidden",
-          `only the holder of the lease ${COORDINATOR_KEY} or an admin can set or clear a merge hold`,
-          403,
-        );
-      // A hold and its clear always say why (docs/permissions.md, row 13). The parser checks it too.
-      if (!isReason(i.reason)) return fail("bad_request", "a merge hold needs a reason", 400);
-      s.manual = i.hold === false ? null : { hold: true, reason: i.reason };
-      event("merge_hold", undefined, i.reason);
-      const how = coordinates ? `as holder of ${COORDINATOR_KEY}` : `as ${c.role}`;
-      const auditLine = this.audit?.record(
-        c.actor,
-        "merge_hold",
-        `hold ${i.hold ? "on" : "off"} ${how}`,
-        i.reason,
-        now,
-      );
-      // A cleared hold answers `{ hold: false }` as `list` does: `coor queue` refuses a JSON null.
-      return { ...ok(s.manual ?? { hold: false }), ...(auditLine === undefined ? {} : { auditLine }) };
-    }
+    if (i.op === "hold") return holdCommand(s, i, c, event, ctx.coordinates, ctx.audit);
     if (i.op === "enqueue") {
       if (mine !== undefined) return entry(mine);
       // A new head of a PR whose refresh was ordered replaces the entry in place: it keeps its place (#352).
@@ -259,6 +215,7 @@ export class WorkflowDesk {
         priority: "normal",
         ...(i.branch === undefined ? {} : { branch: i.branch }),
         ...(i.after === undefined ? {} : { after: i.after }),
+        ...(i.solo === true ? { solo: true } : {}),
       };
       // One merge entry for each PR. Retrying cannot create two merges.
       if (i.kind === "merge" && mergeQueued(s.entries, e.pr))
@@ -283,6 +240,7 @@ export class WorkflowDesk {
           : this.audit?.record(c.actor, "queue_cancel", cancelTarget(target), i.reason, now);
       return { ...entry(target), ...(auditLine === undefined ? {} : { auditLine }) };
     }
+    if (i.op === "check" && i.train !== undefined) return trainCheck(ctx);
     if (i.op === "check" || i.op === "release") {
       // A merge entry can be taken by a different agent than its submitter.
       if (!mine || mine.state !== "active" || mine.lease_id !== i.lease_id)
@@ -304,6 +262,8 @@ export class WorkflowDesk {
       // A merge release is not always a merge: the result stays, so the same head can queue again.
       return ok({ ...mine, ...reviewFields(s.reviews ?? [], mine) });
     }
+    // In train mode `next` of a merge forms or returns the train of the base (#349).
+    if (i.kind === "merge" && trainActive(s, i.base ?? "main")) return trainNext(ctx, i.base ?? "main");
     // A next call returns an existing active lease before it takes another entry.
     const active = s.entries.find(
       (e) =>
@@ -349,7 +309,7 @@ export class WorkflowDesk {
     if (!e) return fail("queue_wait", "no queue entry is ready for you");
     if (i.kind === "merge" && ((i.pr !== undefined && i.pr !== e.pr) || (i.head !== undefined && i.head !== e.head)))
       return fail("not_holder", "the requested PR and head are not the next merge entry");
-    const held = s.entries.filter((e) => e.state === "active" && e.agent === c.agent).length + legacyHeld;
+    const held = s.entries.filter((e) => e.state === "active" && e.agent === c.agent).length + ctx.legacyHeld;
     if (c.limits !== null && held >= c.limits.leases) return fail("lease_limit", "the token lease limit is full");
     e.agent = c.agent;
     e.state = "active";
@@ -360,6 +320,36 @@ export class WorkflowDesk {
     e.expires_at = Math.min(now + QUEUE_TTL_MS, e.hard_limit);
     event("queue_taken", e);
     return entry(e, 201);
+  }
+  private trainCtx(
+    s: State,
+    i: WorkflowInput,
+    c: Caller,
+    now: number,
+    event: Event,
+    legacyHeld: number,
+    coordinates: boolean,
+  ): TrainCtx {
+    const audit = (op: AuditWhat, target: string, reason?: string) =>
+      this.audit?.record(c.actor, op, target, reason, now);
+    const unreviewed = (e: Entry) => reviewRefusal(s.rules.require_clean_review === true, s.reviews ?? [], e);
+    const blocked = (e: Entry, members: readonly number[]) =>
+      awaitsRefresh(s, e) || waitsFor(s.entries, e, this.blocks(s, e)).some((pr) => !members.includes(pr));
+    const holdRefusal = (base: string) => this.holdRefusal(s, base);
+    return {
+      s,
+      i,
+      c,
+      now,
+      event,
+      allowed: (e) => this.allowed(s, e),
+      unreviewed,
+      blocked,
+      holdRefusal,
+      legacyHeld,
+      coordinates,
+      audit,
+    };
   }
   /** A manual hold holds each base; a red post-merge result holds its own base (#190). Only `fix-hold` passes. */
   private allowed(s: State, e: Entry): boolean {
@@ -390,6 +380,7 @@ export class WorkflowDesk {
       for (const e of s.entries)
         if (e.agent === agent && e.state === "active" && (e.expires_at ?? 0) > now)
           e.expires_at = Math.min(Math.max(e.expires_at ?? now, now + QUEUE_TTL_MS), e.hard_limit ?? now);
+      trainHeartbeat(s, agent, now);
       this.storage.sql.exec(
         "INSERT INTO workflow_state VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body",
         JSON.stringify(s),

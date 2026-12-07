@@ -103,6 +103,50 @@ fn cases() -> Vec<Case> {
             }),
         ),
         (
+            "queue_parse.rs",
+            Box::new(|e, v| {
+                ok(crate::queue::run(
+                    &words(&["merge", "list", &format!("--channel={v}")]),
+                    e,
+                ))
+            }),
+        ),
+        (
+            "queue_train.rs",
+            Box::new(|e, v| {
+                ok(crate::queue::run(
+                    &words(&["merge", "train", "show", "--channel", v]),
+                    e,
+                ))
+            }),
+        ),
+        (
+            "queue_train.rs",
+            Box::new(|e, v| {
+                let head = "a".repeat(40);
+                ok(crate::queue::run(
+                    &words(&[
+                        "merge",
+                        "train",
+                        "land",
+                        "--repo",
+                        v,
+                        "--base",
+                        "main",
+                        "--train",
+                        "3",
+                        "--lease-id",
+                        "abcdefghijklmnop",
+                        "--pr",
+                        "5",
+                        "--head",
+                        &head,
+                    ]),
+                    e,
+                ))
+            }),
+        ),
+        (
             "digest.rs",
             Box::new(|_, v| ok(crate::digest::parse(&words(&["--repo", v])))),
         ),

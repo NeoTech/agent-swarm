@@ -372,6 +372,9 @@ The broker writes one audit line to its log for each of these operations:
 | Channel notes set or removed (#338) | `notes_set`, `why` is `pattern <pattern>`, `no pattern` or `cleared` | `channel notes` |
 | Queue rules changed (#334) | `queue_rules` | `queue rules:`, then each changed rule with its value |
 | Queue entry of a different agent cancelled by an admin (#334) | `queue_cancel` | `<key> pr <N> head <SHA> base <B> of <agent> (<state>)` |
+| Merge train stopped (#349) | `train_stop` | `train <id> of <base> (<state>)` |
+| Train gate result sent by an admin (#349) | `train_result`, `why` is the result | `train <id> <candidate>` |
+| Solo flag of a merge entry cleared by an admin (#349) | `queue_solo` | `merge pr <N> head <SHA> solo off` |
 | Role change | a `token_revoke` line and a `token_issue` line | (section 4) |
 
 The line starts with `coor: audit` and one space, and then has one JSON object:

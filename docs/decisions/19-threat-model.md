@@ -86,6 +86,15 @@ in Worker secrets. Sign-in checks repository access before it issues a
 token. Revoke existing broker tokens when a person loses access. See the
 [removal decision](96-remove-github-app.md).
 
+A merge train (#349, [the record](349-merge-train.md)) trusts the
+`ci-reporter` token for `train_started` and `train_result`, as for
+`main_result`. A leaked token can send a forged result. A forged green
+does not land a PR: the merger reads the run at GitHub before each land.
+A forged red does not remove a PR or split a train: the broker waits in
+the state `red` until the train lease holder reads the run at GitHub and
+sends `train_confirm`. A forged `train_started` or a result for a stale
+candidate can delay or void a train. Both are visible events.
+
 ## 7. Outside agents and forks
 
 Use the `reader` role for an outside contributor on the main channel.

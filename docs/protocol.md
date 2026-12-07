@@ -1806,6 +1806,136 @@ to one head: a report for an old head finds no entry (404). Then:
 - `next` clears the conflict report and the order state of the entry that
   it takes.
 
+### 20.2 Merge train (#349)
+
+The design is in `docs/decisions/349-merge-train.md`. Train mode is off by
+default. With the mode off and no live train, the stored state, the
+answers and the events are the same as before: each train op gives HTTP
+409 `train_off`, `list` has no `trains` field and `rules` has no train rule.
+
+**Rules** (admin, with a reason, audit line `queue_rules`). Each rule is
+stored only when set; `train` only when on.
+
+| Rule | Values | Default |
+| --- | --- | --- |
+| `train` | `true`, `false` | off |
+| `train_max` | 2 to 8 | 4 |
+| `train_split` | `bisect`, `prefixes` | `bisect` |
+| `train_start_min` | 10 to 240 | 60 |
+| `train_timeout_min` | 10 to 240 | 120 |
+| `train_job_min` | 5 to 225 | 90 |
+| `train_solo_paths` | 1 to 20 path prefixes | `[".github/"]` |
+
+`train: true` needs `require_clean_review: true`, and
+`require_clean_review: false` is refused while `train` is on: 409
+`train_needs_review`. A change that makes `train_timeout_min` less than
+`train_job_min` + 15 gets 409 `train_timeout_short`. While `train` is on,
+`rules` and `list` show each train rule in force, also the defaults, and
+`list` has `trains`: the live trains.
+
+**The train.** At most one live train for each base. A member is a merge
+entry in the state `train` with the field `train` (the train id); a train
+and an active classic merge of the same base exclude each other. The
+train object has `id`, `base`, `state`, `members` (`pr`, `head`, `entry`),
+`landed`, `landing` (in `green` and `landing`: the members still to land),
+`base_head` (the train base), `candidates`, `serial`, and the train lease:
+`lease_id`, `agent`, `expires_at`, `hard_limit`, `formed_at`. A candidate
+has `n`, `commit`, `prs`, `base_head`, `open`, `built_at`,
+`start_deadline`, and when known `deadline`, `run`, `result` and
+`confirmed`. Each candidate is a prefix of the members that are left.
+
+The live states are `building`, `testing`, `red`, `split`, `green` and
+`landing`. A train ends as `landed`, `stopped` (a stop after a land, or a
+land with `base_moved`) or `void`; the answer of the op that ends it has
+that state and a `reason`. At the end each member that is left goes back
+to `waiting` at its old place.
+
+**Formation.** In train mode, `next` (merge) answers `{ "train": ... }`:
+201 for a new train or a new holder, 200 for the holder again. It takes
+the entry that a classic `next` serves, then each following entry while
+the train has fewer than `train_max` members and the entry has a clean
+review of its head, is not `solo` or `fix-hold`, waits for no queued PR
+out of the train and has no conflict report. The first entry that fails
+ends the formation. A `solo` or `fix-hold` entry forms a train of one.
+The holds apply as for a classic `next` (409 `merge_hold`). The train
+lease has the 15-minute heartbeat of a queue lease and the hard limit
+`train_start_min` + `train_timeout_min` + 30 minutes, which restarts at
+each `train_built` and `train_land`. An expired train lease goes to the
+next caller of `next`, with a new `lease_id` and the event `train_taken`.
+
+**Operations** (`POST /v1/channels/<owner>/<repo>/queue`, `kind: "merge"`):
+
+| Op | Fields | Who |
+| --- | --- | --- |
+| `train_built` | `base`, `train`, `lease_id`, `base_head`, `candidate`, `prs` | holder |
+| `train_started` | `base`, `train`, `candidate`, `run` | `ci-reporter` or admin |
+| `train_result` | `base`, `train`, `candidate`, `run`, `result` | `ci-reporter` or admin |
+| `train_confirm` | `base`, `train`, `lease_id`, `candidate`, `run` | holder |
+| `train_land` | `base`, `train`, `lease_id`, `pr`, `head`, `main_head`, optional `base_moved` | holder |
+| `train_done` | `base`, `train`, `lease_id`, `main_head`, `tree_match` | holder |
+| `train_stop` | `base`, `train`, `reason`, optional `lease_id` | holder, coordinator or admin |
+| `solo` | `pr`, `head`, `base`, `solo`, `reason` (needed with `solo: false`) | a worker sets; an admin clears |
+| `check` | the classic fields and `train` | holder |
+
+- `train_built` is valid in `building` and `split`, and in `testing` with
+  `prefixes`. The first one stores `base_head` as the train base; a later
+  one with a different `base_head` gets 409 `stale_base`. `prs` must be a
+  prefix of the members that are left (else 400). With `bisect` it closes
+  each open candidate. The state goes to `testing`.
+- `train_started` sets the `deadline` of the candidate. A closed
+  candidate gets 409 `stale_result` before the state is checked; a state
+  other than `testing` gets 409 `train_state`. `train_result` records the
+  result. An unknown train or candidate, a closed candidate or a
+  different run gets 409 `stale_result`; the same report again changes
+  nothing and writes no event.
+- The results decide: all members green gives `green` (land all); a
+  green prefix gives `green` for that prefix (a partial landing); a red
+  candidate whose PR is the last new one after a green prefix (or after
+  the train base) names that PR as failing; a red set with no green
+  prefix gives `split`. A decision that removes a PR or splits waits in
+  `red` until the holder reads the run at GitHub and sends
+  `train_confirm`. The failing PR leaves the queue (`train_removed` to the
+  agent of its entry); the members after it go back to `waiting`; a green
+  prefix before it lands first.
+- `train_land` takes only the next member of the landing set. The entry
+  leaves the queue (`queue_released`) and `base_head` becomes `main_head`.
+  With `base_moved: true` the train base does not change and the train
+  ends as `stopped`. `train_done` ends a landing set after its last land:
+  `main_head` must be the train base (else 409 `stale_base`);
+  `tree_match: false` writes `train_untested`. After the full set the
+  train ends as `landed`; after a tested prefix it goes back to
+  `building` with no candidates.
+- `train_stop` ends the train (`stopped` in `landing`, else `void`). A
+  holder reason `head moved: #N`, `conflicts in candidate: #N`,
+  `not mergeable: #N` or `merge commit unknown: #N` removes the entry of
+  member N from the queue; `solo path: #N` marks member N `solo`. A stop
+  has an audit line `train_stop`; an admin `train_result` has an audit
+  line `train_result`; an admin `solo: false` has an audit line
+  `queue_solo`.
+- The channel alarm voids a `testing` train when an open candidate has no
+  `train_started` at its `start_deadline` or no result at its `deadline`
+  (`train_void`, reason `gate timeout`). Two timeouts in a row on one base
+  set the manual hold with the reason `train gate timeout`.
+- An own `cancel` of a member gets 409 `train_state`; `solo` on a member
+  gets 409 `train_state`.
+
+Events to `all`: `train_formed`, `train_taken`, `train_testing`,
+`train_result`, `train_split`, `train_landed`, `train_stopped`,
+`train_void`, `train_untested`. The body has the train id, the base, the
+state, the member PRs and heads, the landed PRs, and the candidate, run
+and result where they apply; never a token.
+
+The CLI: `coor queue merge train <show|built|started|result|confirm|land|done|stop>`,
+`coor queue merge enqueue --solo`, `coor queue merge solo [--clear --reason <text>]`,
+`coor queue merge check --train <id>` and the train rules on
+`coor queue merge rules`. `coor queue merge train land` reads the merge
+commit with `gh pr view` (5 tries, 10 seconds apart; else it sends
+`train_stop` with `merge commit unknown: #N`), checks with local git that
+the first parent is the train base and the second parent is the PR head,
+and sends `train_land` (with `base_moved: true` when the check fails).
+`coor queue merge train done` compares the trees of `main_head` and the
+candidate with local git and sends `tree_match`.
+
 ## 21. Console and inbox
 
 The console role, admin feed, operator message field and durable inbox use

@@ -38,7 +38,8 @@ export interface QueueEntry extends OrderEntry {
   head: string;
   base: string;
   agent: string;
-  state: "waiting" | "reserved" | "active";
+  /** `train`: a member of a live merge train (#349). */
+  state: "waiting" | "reserved" | "active" | "train";
   reserved_until?: number;
   expires_at?: number;
 }
