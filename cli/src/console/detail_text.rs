@@ -73,6 +73,8 @@ pub(super) fn agent(model: &Model) -> Vec<Row> {
         rows.push(Row::text(format!("version: {version}")));
     }
     let id = agent["agent_id"].as_str().unwrap_or("");
+    // Issue #370: the short history of the host (load, free memory, usage).
+    rows.extend(super::host_view::history(&model.data, id).map(Row::text));
     leases_and_messages(model, id, &mut rows);
     rows
 }

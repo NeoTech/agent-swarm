@@ -119,7 +119,7 @@ impl Model {
         all_words(&words, &texts)
     }
     /// What the fleet filter reads of one agent: who it is, its status and what it holds.
-    fn fleet_texts(&self, agent: &Value) -> Vec<String> {
+    pub(super) fn fleet_texts(&self, agent: &Value) -> Vec<String> {
         let id = agent["agent_id"].as_str().unwrap_or("");
         let mut texts = vec![id.to_owned(), self.display(id)];
         let status = &agent["status"];
@@ -136,6 +136,7 @@ impl Model {
         ] {
             texts.extend(value.as_str().map(str::to_owned));
         }
+        texts.extend(super::host_view::text(&self.data, id));
         texts.extend(super::live::state(agent).map(str::to_owned));
         texts.extend(
             status["state"]
