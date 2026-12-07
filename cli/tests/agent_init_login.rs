@@ -133,8 +133,31 @@ mod unix {
         let env = std::fs::read_to_string(f.root().join("agent.env")).unwrap();
         let line = format!("TOOL_CONFIG_DIR={}\n", login_real.display());
         assert!(env.contains(&line), "{line} not in\n{env}");
-        let seen = std::fs::read_to_string(f.tmp.join("seen-config-dir")).unwrap();
-        assert_eq!(seen, login_real.to_str().unwrap(), "{}", result.stdout);
+        // Loose host limits: a busy runner must not skip the usage command.
+        // A second run then runs the preflight with the fake claude.
+        let config = f.root().join("coor/config.toml");
+        let mut text = std::fs::read_to_string(&config).unwrap();
+        text.push_str(
+            "\n[preflight]\nmin_disk_gb = 0.0\nmin_memory_mb = 0\nmax_swap_percent = 100.0\nmax_load = 1000000.0\n",
+        );
+        std::fs::write(&config, text).unwrap();
+        let _ = std::fs::remove_file(f.tmp.join("seen-config-dir"));
+        let second = f.init_env(
+            &["bot"],
+            None,
+            &[
+                ("PATH", path.as_ref()),
+                ("CLAUDE_CONFIG_DIR", other.as_os_str()),
+            ],
+        );
+        assert_eq!(second.code, Some(0), "{}\n{}", second.stdout, second.stderr);
+        let seen = std::fs::read_to_string(f.tmp.join("seen-config-dir")).unwrap_or_else(|err| {
+            panic!(
+                "the usage command did not run ({err}):\n{}\n{}",
+                second.stdout, second.stderr
+            )
+        });
+        assert_eq!(seen, login_real.to_str().unwrap(), "{}", second.stdout);
 
         // A later run keeps the value; --check sees a different folder as drift.
         let again = f.init(&["bot", "--check"], None);
