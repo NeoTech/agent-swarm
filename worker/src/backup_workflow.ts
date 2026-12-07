@@ -7,6 +7,7 @@ import { isAgentId, isWellFormed } from "./validate.js";
 import { MAX_AFTER } from "./workflow_rules.js";
 import { MAX_MAIN_BASES } from "./main_result.js";
 import { MAX_REVIEWS, VERDICTS, type Verdict } from "./review_record.js";
+import { TRAIN_RULES, checkTrainBook, checkTrainRules } from "./backup_train.js";
 import {
   MAX_ENTRIES,
   QUEUE_MAX_CAP,
@@ -37,13 +38,16 @@ const ENTRY_OPTIONAL = [
   "taken_at",
   "hard_limit",
   "expires_at",
+  // The merge train (#349): the train id of a member, and the solo flag.
+  "train",
+  "solo",
 ];
 const RULES = ["review_limit", "host_limit", "agent_limit"];
 const MAIN_FIELDS = ["base", "result", "head", "run", "hold", "at", "by"];
 /** The entry limits of #334: stored only when an admin sets them. */
 const QUEUE_MAX_RULES = ["review_queue_max", "merge_queue_max"];
 /** The rule of #185 (stored only when on, so its only valid value is true) and the entry limits of #334. */
-const RULE_OPTIONAL = ["require_clean_review", "refresh_order", "bisect_red_main", ...QUEUE_MAX_RULES];
+const RULE_OPTIONAL = ["require_clean_review", "refresh_order", "bisect_red_main", ...QUEUE_MAX_RULES, ...TRAIN_RULES];
 const REVIEW_FIELDS = ["pr", "head", "base", "verdict", "agent", "at"];
 
 /** The queue state of a fresh channel: the default of WorkflowDesk. */
@@ -108,6 +112,8 @@ function canonical(stored: Json): Json {
     ...(main.length === 0
       ? {}
       : { main: main.map((r) => Object.fromEntries(MAIN_FIELDS.map((key) => [key, r[key]]))) }),
+    // The merge trains (#349): only on a channel that formed one, so a classic snapshot has no new field.
+    ...(state["train"] === undefined ? {} : { train: state["train"] }),
   };
 }
 
@@ -167,6 +173,10 @@ function entry(value: unknown, exported: number): Json {
   for (const key of ["refresh_ordered_at", "refresh_fallback_at"])
     if (e[key] !== undefined && whole(e[key]) > exported) return bad();
   const state = e["state"];
+  // The merge train (#349): `solo` only as true on a merge entry; `train` only on a member (state `train`).
+  if (e["solo"] !== undefined && (e["solo"] !== true || kind !== "merge")) return bad();
+  if ((e["train"] !== undefined) !== (state === "train")) return bad();
+  if (state === "train" && (kind !== "merge" || whole(e["train"]) < 1)) return bad();
   const lease = e["lease_id"];
   if (lease !== undefined && !/^[A-Za-z0-9_-]{16}$/.test(text(lease))) return bad();
   const time = (key: string): number | undefined => (e[key] === undefined ? undefined : whole(e[key]));
@@ -176,7 +186,7 @@ function entry(value: unknown, exported: number): Json {
   const hard = time("hard_limit");
   const expires = time("expires_at");
   if (enqueued !== undefined && enqueued > exported) return bad();
-  if (state === "waiting") {
+  if (state === "waiting" || state === "train") {
     if ([lease, reserved, taken, hard, expires].some((v) => v !== undefined)) return bad();
   } else if (state === "reserved") {
     if (kind !== "review" || lease === undefined || reserved === undefined || reserved > exported + RESERVE_MS)
@@ -231,7 +241,7 @@ function reviewRecords(value: unknown, exported: number): void {
 /** Validate the `workflow` field of a format 2 snapshot. It throws `invalid channel backup` for a bad value. */
 export function parseWorkflowState(value: unknown, exported: number): Json {
   const state = object(value);
-  exact(state, ["entries", "serial", "rules", "manual"], ["main", "reviews"]);
+  exact(state, ["entries", "serial", "rules", "manual"], ["main", "reviews", "train"]);
   if (state["main"] !== undefined) {
     if (!Array.isArray(state["main"]) || state["main"].length > MAX_MAIN_BASES) return bad();
     const bases = state["main"].map((r: unknown) => mainResult(r, exported)["base"]);
@@ -250,6 +260,7 @@ export function parseWorkflowState(value: unknown, exported: number): Json {
   if (rules["refresh_order"] !== undefined && rules["refresh_order"] !== true) return bad();
   if (rules["bisect_red_main"] !== undefined && rules["bisect_red_main"] !== true) return bad();
   for (const key of QUEUE_MAX_RULES) if (rules[key] !== undefined && !isQueueMax(rules[key])) return bad();
+  checkTrainRules(rules);
   if (state["reviews"] !== undefined) reviewRecords(state["reviews"], exported);
   const manual = state["manual"];
   if (manual !== null) {
@@ -276,6 +287,9 @@ export function parseWorkflowState(value: unknown, exported: number): Json {
   // The rules of the live queue: no equal entries, one merge entry for each PR, one active merge for each base,
   // one review lease for each PR and no `after` cycle.
   if (queueRefusal(entries as unknown as QueueEntry[]) !== null) return bad();
+  // The trains and their members (#349): each entry in the state `train` needs its live train.
+  if (state["train"] !== undefined) checkTrainBook(state["train"], entries, exported);
+  else if (entries.some((e) => e["state"] === "train")) return bad();
   return state;
 }
 
@@ -301,7 +315,10 @@ export function workflowIsEmpty(storage: LogStorage): boolean {
     rules["refresh_order"] !== true &&
     rules["bisect_red_main"] !== true &&
     // An entry limit that an admin set is queue state too (#334).
-    QUEUE_MAX_RULES.every((key) => rules[key] === undefined)
+    QUEUE_MAX_RULES.every((key) => rules[key] === undefined) &&
+    // A train rule and a train book are queue state too (#349).
+    TRAIN_RULES.every((key) => rules[key] === undefined) &&
+    state["train"] === undefined
   );
 }
 

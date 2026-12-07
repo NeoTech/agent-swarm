@@ -34,8 +34,9 @@ export async function serveQueue(
   if (typeof channel !== "string" || !input.ok) return errorResponse(400, "bad_request", "invalid queue command");
   const i = input.value;
   const action =
-    i.op === "main_result"
-      ? // The post-merge workflow (#190): the narrow role ci-reporter, or an admin. The desk checks the role again.
+    i.op === "main_result" || i.op === "train_started" || i.op === "train_result"
+      ? // The post-merge workflow (#190) and the train gate (#349): the narrow role ci-reporter, or an admin. The desk
+        // checks the role again.
         "report_main"
       : i.op === "rules" || i.op === "priority" || i.op === "main_clear" || (i.op === "cancel" && i.agent !== undefined)
         ? "admin"
@@ -67,7 +68,8 @@ export async function serveQueue(
         )
         .toArray().length,
       // The lease check and the hold are in one transaction: a lease that expires cannot set a hold after.
-      i.op === "hold" && isCoordinator(storage, admitted.value, now),
+      // A train stop (#349) is open to the coordinator too, as the hold.
+      (i.op === "hold" || i.op === "train_stop") && isCoordinator(storage, admitted.value, now),
     );
     return answer;
   });

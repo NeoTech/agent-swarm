@@ -1,6 +1,8 @@
 // The stored queue state of worker/src/workflow_desk.ts (issues #82, #186, #188, #185 and #190): one JSON row in the Durable Object SQLite table `workflow_state`.
 import type { MainResult } from "./main_result.js";
 import type { ReviewRecord, Verdict } from "./review_record.js";
+import type { TrainRules } from "./train_rules.js";
+import type { TrainBook } from "./train_state.js";
 
 /** One review or merge entry of the queue. */
 export interface Entry {
@@ -18,7 +20,8 @@ export interface Entry {
   left_unmerged?: number[];
   host: string;
   agent: string;
-  state: "waiting" | "reserved" | "active";
+  /** `train`: a member of a live merge train (#349); the train holds the lease, the entry has none. */
+  state: "waiting" | "reserved" | "active" | "train";
   priority: "normal" | "fix-hold";
   override?: "normal" | "fix-hold";
   lease_id?: string;
@@ -37,6 +40,10 @@ export interface Entry {
   refresh_fallback_at?: number;
   /** True after an ACK of the order: no fallback (#352). */
   refresh_acked?: true;
+  /** The id of the live train of a member (#349). Only in the state `train`. */
+  train?: number;
+  /** The entry forms a train of one (#349, section 10 rule 2). Stored only when true. */
+  solo?: true;
 }
 
 /** The queue state of one channel. */
@@ -44,7 +51,7 @@ export interface State {
   entries: Entry[];
   serial: number;
   /** `require_clean_review` is stored only when on (#185): an absent rule is the old default. */
-  rules: {
+  rules: TrainRules & {
     review_limit: number;
     host_limit: number;
     agent_limit: number;
@@ -66,6 +73,8 @@ export interface State {
   reviews?: ReviewRecord[];
   /** The last post-merge result of each base (NeoTech/agent-swarm#190). Absent in the state of an older broker. */
   main?: MainResult[];
+  /** The merge trains (#349). Absent until the first train forms, so a channel in classic mode keeps its state. */
+  train?: TrainBook;
 }
 
 /** The queue state of a fresh channel. */

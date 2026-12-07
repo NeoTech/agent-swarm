@@ -127,6 +127,8 @@ Role: worker (`list`: reader). Review slots and the merge order. Two queues:
     coor queue merge main-clear --base <branch> --reason <text> [--reset]
     coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]
     coor queue merge bisect --workflow <file> [options]
+    coor queue merge solo --pr <N> --head <SHA> --base <branch> [--clear --reason <text>]
+    coor queue merge train <show|built|started|result|confirm|land|done|stop> [options]
 
 - An entry names an exact PR: `--pr <N> --head <40 hex SHA> --base <branch>`.
 - `enqueue` reserves a place. `next` takes the lease of the front entry and
@@ -138,6 +140,10 @@ Role: worker (`list`: reader). Review slots and the merge order. Two queues:
   `main-clear` and `cancel --agent <id>` (cancel the entry of another agent)
   need an admin. `main-result` needs the role `ci-reporter` or admin: a red result
   holds the merges of the base until a later green run or `main-clear`.
+- Train mode (rule `--train true`, admin, off by default): a merge `next`
+  gives a train of PRs with one train lease. `--solo` (merge enqueue) or
+  `merge solo` puts a PR alone in a train. Run
+  `coor queue merge train --help` for the steps of the merger and the gate.
 - `merge audit` reports PRs that merged with no merge lease in the log. It
   only reports.
 - `merge bisect` (merger agent, rule `bisect_red_main`) finds the first red

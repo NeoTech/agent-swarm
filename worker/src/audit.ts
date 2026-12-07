@@ -48,6 +48,10 @@ export const AUDIT_OPERATIONS = [
   // The queue rules and the admin cancel of the entry of a different agent (NeoTech/agent-swarm#334).
   "queue_rules",
   "queue_cancel",
+  // The merge train (NeoTech/agent-swarm#349): a train stop, an admin gate result and an admin solo clear.
+  "train_stop",
+  "train_result",
+  "queue_solo",
 ] as const;
 export type AuditWhat = (typeof AUDIT_OPERATIONS)[number];
 

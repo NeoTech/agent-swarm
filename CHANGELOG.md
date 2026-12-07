@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- New: merge train mode of the merge queue (#349, stage 2 of
+  `docs/decisions/349-merge-train.md`), off by default. An admin turns it on
+  with `coor queue merge rules --train true --reason <text>` (it needs
+  `require_clean_review`). Then `next` forms a train of up to `train_max`
+  reviewed PRs; the merger builds a candidate branch, the gate workflow
+  reports `train_started` and `train_result` with the `ci-reporter` token,
+  and the merger lands the members in order with `coor queue merge train
+  land` (merge commit read with retries, parent check with local git) and
+  ends with `train done` (tree check). A red train splits (`bisect` or
+  `prefixes`); a red result removes a PR only after the holder confirms
+  the run (`train confirm`). New: `coor queue merge enqueue --solo` and
+  `coor queue merge solo` (a train of one), the gate alarm and the
+  `train_*` events. With the mode off the queue works as before.
+
 ## 0.1.10
 
 Read the [upgrade notes](#upgrade-notes-0110) before you upgrade.

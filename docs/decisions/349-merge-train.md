@@ -1,6 +1,8 @@
 # 349: merge train, an optional mode of the merge queue (design)
 
-Status: proposed. This record is a design. It adds no code. Written by
+Status: accepted (the maintainer approved the design on 2026-12-06).
+Stage 2 is built behind the switch; section 16 lists where the code
+differs from this design. Written by
 the agent `coor349design-mkinney` (Contributor Trust). Section 14 has the
 questions for the maintainer, each with a recommended answer. Until he
 answers, the recommended answers apply to the design work only. Nothing
@@ -739,3 +741,62 @@ new modules: `train_state.ts`, `train_desk.ts`, `train_split.ts`).
   whole train, so no member is half in a train.
 - **Remove a PR on its first red run.** One flaky run would remove a good
   PR. The split needs a red candidate where the PR is the last new one.
+
+## 16. Stage 2 as built
+
+The agent `coor349-mk` built stage 2. The code differs from the design
+above in these points. Each one keeps the safety rules of section 10.
+
+1. **`train_confirm` and the state `red`.** Section 6.3 and section 8,
+   step 4 say that a red message alone removes no PR, but no operation
+   carried the read of the merger to the broker. A result that removes a
+   PR or splits the train now moves the train to the live state `red`.
+   The holder reads the run at GitHub and sends `train_confirm` (`base`,
+   `train`, `lease_id`, `candidate`, `run`). Only then does the broker
+   remove the PR or split. A removal also rests on the green prefix below
+   the red candidate, so the holder confirms that run too (review of PR
+   371: else a forged green would name the next PR as failing). A green
+   result and a partial landing need no confirm: the merger reads the run
+   before each land.
+2. **The `solo` operation.** A worker sets `solo` with the operation
+   `solo` (`solo: true`), on a waiting entry. An admin clears it with
+   `solo: false` and a reason (audit line `queue_solo`). The design put
+   the clear on `priority`. `enqueue --solo` is as designed.
+3. **The broker reads the holder reasons of `train_stop`.** The merger
+   cannot cancel the entry of a different agent (`cancel` takes only an
+   own entry). So a holder reason `head moved: #N`,
+   `conflicts in candidate: #N`, `not mergeable: #N` or
+   `merge commit unknown: #N` removes the entry of member N, and
+   `solo path: #N` sets `solo` on it. `base conflict: #N` keeps the entry
+   (section 9, case 4). A coordinator or admin reason is free text.
+4. **A conflict between members voids the train.** Case 4 with the rule
+   off: the holder stops the train with `conflicts in candidate: #N`. The
+   member leaves the queue, the train is void, and the next `next` forms a
+   train without it. The design rebuilt the same train; the result is the
+   same.
+5. **The first member.** Formation takes as its first member the entry
+   that a classic `next` serves (it passes a blocked or unreviewed entry,
+   as `next` does now). After the first member, the first entry that fails
+   a rule ends the formation. A flagged entry (`refresh_order`) is skipped
+   at each place. A `fix-hold` entry always forms a train of one.
+6. **The failing PR.** When the results name a failing PR, it leaves the
+   queue (`train_removed`), the members after it go back to `waiting`
+   (they form the next train), and the tested prefix before it lands. With
+   no prefix, the train ends as `void` with the reason `red: #N`.
+7. **Candidates.** The candidate commit names a candidate. Each candidate
+   must be a prefix of the members that are left (else 400). With
+   `prefixes` the broker decides on the prefixes that the merger built.
+8. **More events.** `train_taken` (a new holder after the train lease
+   expired), `train_testing` also on `train_started`, and
+   `queue_released` for each landed member.
+9. **Invariant 6 is a formation rule.** A dependency that is enqueued
+   after formation, or a `fix-hold` entry that passes a dependency that
+   the hold stops (#186), does not make the stored state invalid. The
+   restore check does not test it. An admin `priority` on a member gets
+   409 `train_state`, so invariant 5 stays true.
+10. **The CLI tree check.** `coor queue merge train done` takes
+   `--candidate` and computes `tree_match` with local git.
+
+Not built in stage 2: stage 3 (the demo on a throwaway repository: a train
+of three PRs that lands on one gate run) and stage 4 (the offer to
+NeoTech/Camcraft).
