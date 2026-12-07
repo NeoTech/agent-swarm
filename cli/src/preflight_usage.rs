@@ -44,11 +44,20 @@ pub fn source(profile: &Profile) -> &str {
 /// Run the usage command as argv (no shell) in a process group of its own,
 /// so that a timeout also stops its child processes. The error is a short reason.
 pub fn run_command(argv: &[String], limit: Duration) -> Result<String, String> {
+    run_command_env(argv, limit, &[])
+}
+
+/// [`run_command`] with variables set for the command (the login folder of the tool, #378).
+pub fn run_command_env(
+    argv: &[String],
+    limit: Duration,
+    set_env: &[(String, String)],
+) -> Result<String, String> {
     let Some((program, args)) = argv.split_first() else {
         return Err("no usage command".into());
     };
     let mut command = Command::new(program);
-    command.args(args);
+    command.args(args).envs(set_env.iter().map(|(k, v)| (k, v)));
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let name = file_name(program);

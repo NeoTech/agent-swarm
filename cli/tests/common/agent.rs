@@ -47,6 +47,16 @@ impl Fixture {
     }
 
     pub fn init(&self, args: &[&str], stdin: Option<&[u8]>) -> run::Run {
+        self.init_env(args, stdin, &[])
+    }
+
+    /// [`Fixture::init`] with more variables for the process.
+    pub fn init_env(
+        &self,
+        args: &[&str],
+        stdin: Option<&[u8]>,
+        envs: &[(&str, &std::ffi::OsStr)],
+    ) -> run::Run {
         let mut command = run::coor_command(&self.source, &["agent", "init"]);
         command
             .args(args)
@@ -57,6 +67,9 @@ impl Fixture {
             .env_remove("CODEX_SANDBOX")
             .env_remove("CODEX_THREAD_ID")
             .env_remove("CLAUDECODE");
+        for (key, value) in envs {
+            command.env(key, value);
+        }
         if stdin.is_some() {
             command.stdin(Stdio::piped());
         }

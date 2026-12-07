@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- New: `coor agent init --tool-config-dir <dir>` and `--token-file <file>`
+  (#378). The first sets `TOOL_CONFIG_DIR` for a host with several logins, and
+  the preflight of `init` now checks that login, not the login of the shell.
+  The second reads the credentials file of `coor token issue --out`, so the
+  token never reaches the screen. The quick start of `docs/agent.md` shows both.
 - New: host metrics report each usage window of a sub (#374). The snapshot
   has a `windows` list (`session_5h`, `week`, `week_model` with its model
   family; `percent`, `resets_at`, `measured_at`) from `coor preflight`. The

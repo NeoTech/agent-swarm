@@ -1,0 +1,154 @@
+//! `coor agent init --token-file` and `--tool-config-dir` (NeoTech/agent-swarm#378) against the local test broker.
+// Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod common;
+
+#[cfg(unix)]
+mod unix {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+
+    use super::common::agent::Fixture;
+
+    fn credentials_file(dir: &Path, text: &str, mode: u32) -> std::path::PathBuf {
+        let path = dir.join("issued");
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, text).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_token_file_of_token_issue_gives_the_token_and_is_never_printed() {
+        let f = Fixture::new();
+        let token = f.broker.token().to_string();
+        let file = credentials_file(&f.tmp, &format!("token = \"{token}\"\n"), 0o600);
+        let result = f.init(
+            &[
+                "bot",
+                "--tool",
+                "codex",
+                "--token-file",
+                file.to_str().unwrap(),
+                "--git-base",
+                &f.git_base,
+            ],
+            None,
+        );
+        assert_eq!(result.code, Some(0), "{}\n{}", result.stdout, result.stderr);
+        assert!(!result.stdout.contains(&token) && !result.stderr.contains(&token));
+        let stored = std::fs::read_to_string(f.root().join("coor/credentials")).unwrap();
+        assert!(stored.contains(&token));
+    }
+
+    #[test]
+    fn a_token_file_that_others_can_read_or_that_has_no_token_is_refused() {
+        let f = Fixture::new();
+        let token = f.broker.token().to_string();
+        for (text, mode, why) in [
+            (format!("token = \"{token}\"\n"), 0o644, "mode"),
+            ("other = \"x\"\n".to_string(), 0o600, "no token"),
+        ] {
+            let file = credentials_file(&f.tmp, &text, mode);
+            let result = f.init(
+                &[
+                    "bot",
+                    "--tool",
+                    "codex",
+                    "--token-file",
+                    file.to_str().unwrap(),
+                ],
+                None,
+            );
+            assert_ne!(result.code, Some(0), "{why}: {}", result.stderr);
+            assert!(!result.stderr.contains(&token), "{why}");
+            assert!(!f.root().join("coor/credentials").exists(), "{why}");
+        }
+        let both = f.init(
+            &[
+                "bot",
+                "--tool",
+                "codex",
+                "--token-file",
+                "x",
+                "--token-stdin",
+            ],
+            Some(b"t\n"),
+        );
+        assert_eq!(both.code, Some(2), "{}", both.stderr);
+    }
+
+    /// A fake `claude` that records the login folder it was started with.
+    fn fake_claude(dir: &Path) -> std::path::PathBuf {
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let script = bin.join("claude");
+        let record = dir.join("seen-config-dir");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nprintf '%s' \"$CLAUDE_CONFIG_DIR\" > '{}'\nexit 1\n",
+                record.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        bin
+    }
+
+    #[test]
+    fn tool_config_dir_goes_to_agent_env_and_the_preflight_uses_that_login() {
+        let f = Fixture::new();
+        let bin = fake_claude(&f.tmp);
+        let login = f.tmp.join("second-login");
+        std::fs::create_dir_all(&login).unwrap();
+        let login_real = std::fs::canonicalize(&login).unwrap();
+        let path = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        // The shell has another login in CLAUDE_CONFIG_DIR: init must not use it.
+        let other = f.tmp.join("shell-login");
+        let token = format!("{}\n", f.broker.token());
+        let result = f.init_env(
+            &[
+                "bot",
+                "--tool",
+                "claude",
+                "--tool-config-dir",
+                login.to_str().unwrap(),
+                "--token-stdin",
+                "--git-base",
+                &f.git_base,
+            ],
+            Some(token.as_bytes()),
+            &[
+                ("PATH", path.as_ref()),
+                ("CLAUDE_CONFIG_DIR", other.as_os_str()),
+            ],
+        );
+        assert_eq!(result.code, Some(0), "{}\n{}", result.stdout, result.stderr);
+        let env = std::fs::read_to_string(f.root().join("agent.env")).unwrap();
+        let line = format!("TOOL_CONFIG_DIR={}\n", login_real.display());
+        assert!(env.contains(&line), "{line} not in\n{env}");
+        let seen = std::fs::read_to_string(f.tmp.join("seen-config-dir")).unwrap();
+        assert_eq!(seen, login_real.to_str().unwrap(), "{}", result.stdout);
+
+        // A later run keeps the value; --check sees a different folder as drift.
+        let again = f.init(&["bot", "--check"], None);
+        assert_eq!(again.code, Some(0), "{}\n{}", again.stdout, again.stderr);
+        let drift = f.init(
+            &[
+                "bot",
+                "--check",
+                "--tool-config-dir",
+                other.to_str().unwrap(),
+            ],
+            None,
+        );
+        assert_eq!(drift.code, Some(1), "{}", drift.stdout);
+        assert!(drift.stdout.contains("TOOL_CONFIG_DIR"), "{}", drift.stdout);
+    }
+}
