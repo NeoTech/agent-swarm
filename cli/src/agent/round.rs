@@ -96,6 +96,14 @@ impl Loop<'_> {
         for key in hidden_vars() {
             command.env_remove(key);
         }
+        // The usage check reads the login of this agent, not the default one
+        // (#377): the same variable as the session (`Tool::config_folder`).
+        if let (Some(var), Some(dir)) = (
+            self.tool.config_folder().0,
+            self.value(keys::TOOL_CONFIG_DIR),
+        ) {
+            command.env(var, dir);
+        }
         let out = self.layout.runs().join("preflight.out");
         let err_path = self.layout.runs().join("preflight.err");
         let files = (

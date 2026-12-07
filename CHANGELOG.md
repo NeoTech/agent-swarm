@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fix: the preflight of `coor agent run` uses the login folder of the agent
+  (#377). The child `coor preflight` now gets `TOOL_CONFIG_DIR` in the
+  variable of its tool (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), as the session
+  does. Before, the usage check read the default login (`~/.claude`) and
+  could wait for ever on the wrong account.
 - New: host metrics report each usage window of a sub (#374). The snapshot
   has a `windows` list (`session_5h`, `week`, `week_model` with its model
   family; `percent`, `resets_at`, `measured_at`) from `coor preflight`. The

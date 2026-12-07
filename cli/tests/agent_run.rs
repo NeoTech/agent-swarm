@@ -219,6 +219,28 @@ mod unix {
         assert!(child.wait().unwrap().success());
     }
 
+    /// #377: the usage check of the preflight reads the login folder of
+    /// TOOL_CONFIG_DIR, not the default login.
+    #[test]
+    fn the_preflight_uses_the_login_folder_of_tool_config_dir() {
+        let agent = Agent::new("claude", &[("PREFLIGHT", "on")]);
+        let seat = agent.f.tmp.join("seat-login");
+        std::fs::create_dir_all(&seat).unwrap();
+        agent.set_env(&[("TOOL_CONFIG_DIR", seat.to_str().unwrap())]);
+        let mut child = agent.spawn(&[], "ok");
+        // The fake `claude -p /usage` prints no usage line: the preflight waits.
+        agent.wait_log("preflight WAIT", 30);
+        term(&child);
+        assert!(child.wait().unwrap().success());
+        let want = format!("env=CLAUDE_CONFIG_DIR={}", seat.display());
+        let calls = agent.calls();
+        assert!(!calls.is_empty(), "the usage check did not run");
+        assert!(
+            calls.iter().all(|call| call.contains(&want)),
+            "want {want} in each call: {calls:?}"
+        );
+    }
+
     #[test]
     fn a_preflight_error_logs_the_reason_from_its_stderr() {
         let agent = Agent::new("codex", &[("PREFLIGHT", "on")]);
