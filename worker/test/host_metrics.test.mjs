@@ -88,6 +88,25 @@ test("stale: only the broker clock decides, and the flags use fixed words", () =
   assert.deepEqual(near.flags, ["usage-near-limit"]);
 });
 
+// Review SHOULD-FIX of #369: the endpoint state uses the words of the #355 record (`up`, `down`); an address never fits.
+test("endpoint: only the #355 state words up and down are taken, and the gauge is endpoint_up", () => {
+  for (const state of ["up", "down", null]) assert.equal(parseSnapshot(snapshot({ endpoint: state })).ok, true, state);
+  for (const bad of ["ok", "UP", "10.0.0.5:8000", "gpu-box.example.com:8000", "down: port closed", true])
+    assert.equal(parseSnapshot(snapshot({ endpoint: bad })).ok, false, String(bad));
+  const T0 = Date.UTC(2026, 11, 6, 10);
+  const desk = new HostDesk(storage());
+  desk.store("local-up", parseSnapshot(snapshot({ endpoint: "up" })).value, T0);
+  desk.store("local-down", parseSnapshot(snapshot({ endpoint: "down" })).value, T0);
+  desk.store("hosted", parseSnapshot(snapshot()).value, T0);
+  const gauges = desk.gauges(T0);
+  assert.deepEqual(
+    ["local-up", "local-down", "hosted"].map((agent) => gauges[agent].endpoint_up),
+    [true, false, null],
+  );
+  assert.equal("endpoint_ok" in gauges.hosted, false);
+  assert.equal(desk.read("local-down", T0).snapshot.endpoint, "down");
+});
+
 test("stale: an old snapshot is stale in the read, the groups and the gauges; history is bounded", () => {
   const T0 = Date.UTC(2026, 11, 6, 10);
   const desk = new HostDesk(storage());

@@ -2,12 +2,23 @@
 //! snapshot (#364, #358); implements the tool resolution of docs/protocol.md section 29.
 
 use jiff::Timestamp;
+use serde_json::Value;
 
 use crate::host::{worst_reading, UsageNote};
 use crate::preflight::Outcome;
 use crate::preflight_checks::Check;
 use crate::preflight_tool::{resolve_given, Given, UsageTable};
 use crate::preflight_usage::{run_command, usage_check_readings, Runner};
+
+/// The endpoint states of a local model in the host snapshot: the words of the #355 record.
+pub const ENDPOINT_STATES: [&str; 2] = ["up", "down"];
+
+/// The endpoint state word of the #355 model record of a preflight, for the host snapshot.
+/// Only the fixed word leaves: the `endpoint` (`host:port`) and `endpoint_reason` stay out.
+pub fn endpoint_state(model: Option<&Value>) -> Option<&'static str> {
+    let state = model?.get("endpoint_state")?.as_str()?;
+    ENDPOINT_STATES.into_iter().find(|word| *word == state)
+}
 
 /// The usage check of the resolved tool and its usage note: the note is
 /// `None` when the tool is unclear, not checked, or its usage command failed.

@@ -1382,7 +1382,7 @@ has no counter history.
 | `open_streams` | Open streams with a token that has not expired. Several streams can belong to one agent. |
 | `queues.<kind>.depth` | Waiting and reserved entries for `review` or `merge`. Active leases do not count. |
 | `queues.<kind>.oldest_age_ms` | Age of the oldest pending entry in broker milliseconds. `null` for an empty queue or an entry without an enqueue time. |
-| `hosts.<agent>` | The newest host snapshot of each agent (section 29): `host` (the opaque label), `age_ms`, `stale`, `load_1m`, `cores`, `memory_free_mb`, `disk_free_mb`, `builds`, `build_limit`, `runner_busy`, `usage_percent`, `capacity` and `endpoint_ok`. A stale snapshot keeps its values and has `stale: true`. |
+| `hosts.<agent>` | The newest host snapshot of each agent (section 29): `host` (the opaque label), `age_ms`, `stale`, `load_1m`, `cores`, `memory_free_mb`, `disk_free_mb`, `builds`, `build_limit`, `runner_busy`, `usage_percent`, `capacity` and `endpoint_up`. A stale snapshot keeps its values and has `stale: true`. |
 | `hold.hold` | `true` when the channel has a manual merge hold or a red-main hold (section 20). Otherwise `false`. |
 | `hold.reason` | The manual hold reason, the text of the red-main hold, or `null` when no hold is set. |
 | `hold.source` | `"manual"` for a manual hold (it comes first), `"main_red"` for a red-main hold, or `null`. |
@@ -2473,7 +2473,7 @@ name or a user name: the pattern cannot stop a name without dots.
 | `runner` | the self-hosted GitHub runner: `idle`, `busy`, `none`, or `null` |
 | `usage` | `{tool, percent, resets_at, measured_at}` of the agent's own tool, or `null` |
 | `capacity` | `none`, `review-only`, `one-build`, `full`, or `null` |
-| `endpoint` | local-model endpoint health `ok` or `down` (#355), or `null` |
+| `endpoint` | the `endpoint_state` of the local model at the last preflight: `up` or `down` (section 28), or `null`; never the `host:port` |
 | `reply_to` | the sequence number of the poll that this snapshot answers, or `null` |
 
 The holder of the snapshot is the agent of the token; the body has no agent
@@ -2491,6 +2491,10 @@ of each agent for at most 24 hours.
 resolved to `<home>/host-usage-<owner>.<repo>-<agent>.json` (#358). The
 snapshot never runs a second tool. Without a record, `usage` is `null`.
 Without `[host] capacity`, the record gives `capacity` (`none` for a WAIT).
+The record also keeps the `endpoint_state` word of a local model (section
+28), and the snapshot sends it as `endpoint`. The `endpoint` address and the
+`endpoint_reason` of that model record do not go into the usage record, the
+snapshot, `/metrics` or the Hosts view.
 
 **Read.** `GET .../host` (each reader of presence) gives
 `{"broker_time", "hosts": [{"host", "agents": [<view>...]}]}`, grouped by

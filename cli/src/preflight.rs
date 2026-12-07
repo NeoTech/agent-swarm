@@ -319,10 +319,20 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
         show(&check);
         outcome = combine(&[outcome, check.outcome]);
     }
+    // Issue #364: the host snapshot gets only the state word of the endpoint, never its address.
+    let endpoint = crate::preflight_note::endpoint_state(record.as_ref());
     if let Some(settings) = &broker {
         outcome = crate::preflight_report::report_to_broker(settings, &outcome, record)?;
     }
-    crate::host::save_preflight(&home, broker, &flags, env, &outcome, note.as_ref());
+    crate::host::save_preflight(
+        &home,
+        broker,
+        &flags,
+        env,
+        &outcome,
+        note.as_ref(),
+        endpoint,
+    );
     println!("{}", outcome.line());
     Ok(outcome.exit_code())
 }

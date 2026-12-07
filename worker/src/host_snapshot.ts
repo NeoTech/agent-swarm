@@ -13,7 +13,8 @@ export const MAX_HOST_BYTES = 2048;
 
 export const RUNNER_STATES = ["idle", "busy", "none"] as const;
 export const CAPACITY_LEVELS = ["none", "review-only", "one-build", "full"] as const;
-export const ENDPOINT_STATES = ["ok", "down"] as const;
+/** The endpoint states of a local model: the words of the #355 preflight record. */
+export const ENDPOINT_STATES = ["up", "down"] as const;
 export const USAGE_TOOLS = ["claude", "agy", "codex", "grok"] as const;
 
 /** An opaque host label: lower-case letters, digits and hyphens. It cannot hold a host name with dots, a path or a token. */
@@ -286,7 +287,7 @@ export class HostDesk {
         runner_busy: view.runner === null ? null : view.runner === "busy",
         usage_percent: view.usage?.percent ?? null,
         capacity: view.capacity,
-        endpoint_ok: view.endpoint === null ? null : view.endpoint === "ok",
+        endpoint_up: view.endpoint === null ? null : view.endpoint === "up",
       };
     return gauges;
   }

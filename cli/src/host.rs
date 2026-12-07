@@ -11,6 +11,7 @@ use crate::channel::Channel;
 use crate::error::CoorError;
 use crate::preflight::Outcome;
 use crate::preflight_checks::{run_limited, Host, PROBE_TIMEOUT};
+use crate::preflight_note::ENDPOINT_STATES;
 use crate::preflight_tool::Tool;
 use crate::preflight_usage::Reading;
 use crate::settings::{self, Settings};
@@ -42,6 +43,7 @@ pub fn save_preflight(
     env: &dyn Fn(&str) -> Option<String>,
     outcome: &Outcome,
     note: Option<&UsageNote>,
+    endpoint: Option<&'static str>,
 ) {
     let Some(own) = broker.or_else(|| settings::load(flags, env).ok()) else {
         return;
@@ -49,7 +51,10 @@ pub fn save_preflight(
     let Some(agent) = own.agent_id.as_deref() else {
         return;
     };
-    let record = usage_record(outcome, note, Timestamp::now());
+    let record = UsageRecord {
+        endpoint: endpoint.map(str::to_owned),
+        ..usage_record(outcome, note, Timestamp::now())
+    };
     if let Err(err) = write_usage(&usage_path(home, &own.channel, agent), &record) {
         eprintln!("preflight: {err}");
     }
@@ -174,6 +179,9 @@ pub struct UsageRecord {
     pub percent: Option<f64>,
     pub resets_at: Option<String>,
     pub measured_at: String,
+    /// The endpoint state of a local model (#355): `up` or `down` only, never its `host:port`.
+    #[serde(default)]
+    pub endpoint: Option<String>,
 }
 
 /// `<home>/host-usage-<owner>.<repo>-<agent>.json`: agents that share a home keep apart.
@@ -202,6 +210,7 @@ pub fn usage_record(outcome: &Outcome, note: Option<&UsageNote>, now: Timestamp)
         percent: note.map(|n| (n.used * 10.0).round() / 10.0),
         resets_at: note.and_then(|n| n.reset).map(seconds),
         measured_at: seconds(now),
+        endpoint: None,
     }
 }
 
@@ -322,8 +331,8 @@ pub fn snapshot(inputs: &Inputs) -> Value {
         "runner": inputs.processes.map(|p| p.runner),
         "usage": usage_value,
         "capacity": capacity,
-        // The endpoint health of a local-model agent comes with #355.
-        "endpoint": null,
+        // Issue #355: the endpoint state word of a local model; a damaged record gives null.
+        "endpoint": usage.and_then(|r| r.endpoint.as_deref()).filter(|s| ENDPOINT_STATES.contains(s)),
         "reply_to": inputs.reply_to,
     })
 }

@@ -55,6 +55,7 @@ fn inputs() -> Inputs {
             percent: Some(61.0),
             resets_at: Some("2026-12-07T03:00:00Z".into()),
             measured_at: "2026-12-06T20:00:00Z".into(),
+            endpoint: None,
         }),
         now: "2026-12-06T20:05:00.123Z".parse().unwrap(),
         reply_to: None,

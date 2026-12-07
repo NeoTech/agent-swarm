@@ -53,8 +53,14 @@ Issue: #364. Decided by coor364-mk.
 
 ## Limits
 
-- `endpoint` is always `null` until #355 gives the local-model endpoint
-  health.
+- `endpoint` holds the endpoint state of a local model from the last
+  `coor preflight` (#355), in the words of #355: `up` or `down`. The earlier
+  word `ok` is dropped, so one word has one meaning (`/metrics` gauge
+  `endpoint_up`). Only the state word goes into the usage record and the
+  snapshot. The `endpoint` (`host:port`) and `endpoint_reason` of the #355
+  record never leave the host this way; the broker refuses each other word.
+  A hosted agent and an agent without `[model]` send `null`. The state is as
+  old as the last preflight: the snapshot does not run a second check.
 - The terminal console (`coor console`) does not show the Hosts view yet. The
   web console, `coor who`, `coor metrics` and `/metrics` show the snapshots.
 - The measurement runs inside the monitor loop (`ps` and `df`, each at most

@@ -8,7 +8,8 @@
   runner state, the usage of the agent's own tool (from its last
   `coor preflight`; the tool is the one that preflight checked: `--tool`,
   else `TOOL` in `agent.env`, else the environment, #358), the capacity
-  level and the measurement time.
+  level, the endpoint state of a local model (`up` or `down` from the last
+  preflight, #355; never its address) and the measurement time.
   `coor metrics <agent id>` (the `metrics` command, `REQ metrics <id>`)
   asks one agent for a fresh snapshot and waits for it, or fails with the
   age of the last one. The web console has a Hosts section (agents by host
