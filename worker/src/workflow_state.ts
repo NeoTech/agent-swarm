@@ -65,6 +65,8 @@ export interface State {
     merge_queue_max?: number;
     /** The refresh order rule (#352). Stored only when on: an absent rule is off. */
     refresh_order?: true;
+    /** The red-main bisect rule (#353). Stored only when on: an absent rule is off. */
+    bisect_red_main?: true;
   };
   manual: { hold: boolean; reason: string } | null;
   /** The review results of the review slots (#185). Absent in the state of an older broker and when empty. */

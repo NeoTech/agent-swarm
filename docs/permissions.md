@@ -34,7 +34,7 @@ role `ci-reporter` reports the post-merge result of a base branch
 | 11. List the review and merge queue (`coor queue ... list`) | yes | yes | yes | yes | yes | no |
 | 12. Enqueue, take, check, release or cancel its own queue entry | no | no | yes | yes | yes | no |
 | 13. Set or clear a manual merge hold | no | no | only the holder of `coordinator:main`, with a reason | yes, with a reason | yes, with a reason | no |
-| 14. Change queue limits, the rules `require_clean_review` and `refresh_order` or the priority of an entry. Cancel the waiting or reserved queue entry of a different agent (#334) | no | no | no | no | yes, with a reason | no |
+| 14. Change queue limits, the rules `require_clean_review`, `refresh_order` and `bisect_red_main` or the priority of an entry. Cancel the waiting or reserved queue entry of a different agent (#334) | no | no | no | no | yes, with a reason | no |
 | 15. Send a message that rings the console bell (`coor send --notify`) | no | no | yes | yes | yes | no |
 | 16. Report the post-merge result of a base (`coor queue merge main-result`) | no | no | no | no | yes | no |
 | 17. Clear the red-main hold of a base (`coor queue merge main-clear`) | no | no | no | no | yes, with a reason | no |

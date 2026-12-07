@@ -35,6 +35,10 @@ export function applyRules(rules: State["rules"], i: WorkflowInput): string {
   if (i.refresh_order === true) rules.refresh_order = true;
   if (i.refresh_order === false) delete rules.refresh_order;
   if (i.refresh_order !== undefined) changed.push(`refresh_order ${i.refresh_order}`);
+  // The red-main bisect rule (#353): stored only when on. The broker only keeps it; the merger agent reads it.
+  if (i.bisect_red_main === true) rules.bisect_red_main = true;
+  if (i.bisect_red_main === false) delete rules.bisect_red_main;
+  if (i.bisect_red_main !== undefined) changed.push(`bisect_red_main ${i.bisect_red_main}`);
   // The train rules (#349): stored only when set; `train` only when on.
   changed.push(...applyTrainRules(rules, i));
   return `queue rules: ${changed.length === 0 ? "no change" : changed.join(", ")}`;

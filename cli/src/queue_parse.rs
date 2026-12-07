@@ -122,7 +122,9 @@ fn value(name: &str, value: String) -> Result<Value, CoorError> {
             "green" | "red" => json!(value),
             _ => return Err(CoorError::Usage("--result needs green or red".into())),
         },
-        "hold" | "require-clean-review" | "refresh-order" | "conflicting" => boolean(name, &value)?,
+        "hold" | "require-clean-review" | "refresh-order" | "bisect-red-main" | "conflicting" => {
+            boolean(name, &value)?
+        }
         "verdict" if !["clean", "changes"].contains(&value.as_str()) => {
             return Err(CoorError::Usage("--verdict needs clean or changes".into()))
         }
@@ -146,6 +148,7 @@ const VALUE_OPTIONS: &[&str] = &[
     "verdict",
     "require-clean-review",
     "refresh-order",
+    "bisect-red-main",
     "conflicting",
     "churn-cycles",
     "churn-window-min",
@@ -178,6 +181,7 @@ fn allowed(op: &str) -> Result<&'static [&'static str], CoorError> {
             "agent_limit",
             "require_clean_review",
             "refresh_order",
+            "bisect_red_main",
             "churn_cycles",
             "churn_window_min",
             "churn_short_min",

@@ -126,6 +126,7 @@ Role: worker (`list`: reader). Review slots and the merge order. Two queues:
     coor queue merge main-result --base <branch> --head <SHA> --run <N> --result <green|red>
     coor queue merge main-clear --base <branch> --reason <text> [--reset]
     coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]
+    coor queue merge bisect --workflow <file> [options]
     coor queue merge solo --pr <N> --head <SHA> --base <branch> [--clear --reason <text>]
     coor queue merge train <show|built|started|result|confirm|land|done|stop> [options]
 
@@ -145,6 +146,9 @@ Role: worker (`list`: reader). Review slots and the merge order. Two queues:
   `coor queue merge train --help` for the steps of the merger and the gate.
 - `merge audit` reports PRs that merged with no merge lease in the log. It
   only reports.
+- `merge bisect` (merger agent, rule `bisect_red_main`) finds the first red
+  merge of a red post-merge run and reports it. It reverts nothing. Run
+  `coor queue merge bisect --help` for its options.
 - Run `coor queue --help` for every option.
 
 ## coor who
