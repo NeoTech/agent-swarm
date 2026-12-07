@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MIN, T0, sha, trainFixture } from "./support/train.mjs";
 import { nextTrainDeadline } from "../dist/train_form.js";
+import { exportWorkflow, parseWorkflowState } from "../dist/backup_workflow.js";
 
 /** A channel in train mode with a train of `prs`, built and testing. */
 function testing(prs, rules = {}) {
@@ -230,4 +231,20 @@ test("a fix-hold entry passes the red-main hold as a gated train of one", () => 
   t = f.ok(f.build(t, 1, sha(1))).train;
   t = f.ok(f.result(t, t.candidates[0].commit, 4, "green")).train;
   assert.equal(f.ok(f.check(t, t.members[0])).train.state, "green", "the fix lands only after its gate");
+});
+
+test("an admin priority on a member is refused; a dependency enqueued after formation keeps the state restorable", () => {
+  const f = trainFixture();
+  f.enqueue(5, { after: [9] });
+  f.enqueue(6);
+  f.trainOn();
+  const t = f.next().body.train;
+  assert.deepEqual(
+    t.members.map((m) => m.pr),
+    [5, 6],
+  );
+  const priority = f.admin({ op: "priority", ...f.id("merge", 5), priority: "fix-hold", reason: "fix" });
+  assert.deepEqual([priority.status, priority.body.error.code], [409, "train_state"]);
+  f.enqueue(9);
+  assert.doesNotThrow(() => parseWorkflowState(exportWorkflow(f.store), f.now()));
 });

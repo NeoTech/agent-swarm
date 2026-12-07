@@ -148,8 +148,12 @@ fn a_train_answer_of_next_and_check_is_checked() {
     let mut bad = view(4, "green");
     bad["lease_id"] = json!("short");
     assert!(crate::queue::check_answer(&json!({"train": bad}), &next).is_err());
+    // The last land of the full set leaves no member until `train done` (review of PR 371).
+    let mut empty = view(4, "landing");
+    empty["members"] = json!([]);
+    assert!(crate::queue::check_answer(&json!({"train": empty}), &next).is_ok());
     let mut bad = view(4, "green");
-    bad["members"] = json!([]);
+    bad["members"] = Value::Array(vec![json!({"pr": 1, "head": sha('a')}); 9]);
     assert!(crate::queue::check_answer(&json!({"train": bad}), &next).is_err());
     let mut bad = view(4, "green");
     bad["members"][0]["head"] = json!("xyz");

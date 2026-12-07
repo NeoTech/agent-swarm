@@ -7,12 +7,13 @@ import type { Candidate, Train } from "./train_state.js";
  * - `green`: land the first `landing` members (the full set, or a tested prefix: a partial landing);
  * - `failed`: the member at index `failed` fails; the first `failed` members are a tested prefix to land first;
  * - `split`: a red set and no green prefix: the merger builds a shorter prefix.
- * `red` is the shortest red candidate when the decision rests on it: the merger confirms it at GitHub first.
+ * `red` is the shortest red candidate when the decision rests on it, and `green` the green prefix below it: the
+ * merger confirms each one at GitHub first.
  */
 export type Decision =
   | { kind: "wait" }
   | { kind: "green"; landing: number }
-  | { kind: "failed"; failed: number; red: Candidate }
+  | { kind: "failed"; failed: number; red: Candidate; green?: Candidate }
   | { kind: "split"; red: Candidate };
 
 /**
@@ -31,7 +32,12 @@ export function decide(t: Train): Decision {
     ...current.filter((c) => c.result === "green" && c.prs.length < limit).map((c) => c.prs.length),
   );
   if (red === undefined && green === t.members.length && green > 0) return { kind: "green", landing: green };
-  if (red !== undefined && red.prs.length === green + 1) return { kind: "failed", failed: green, red };
+  if (red !== undefined && red.prs.length === green + 1) {
+    // The removal rests on the green prefix below the red too: the holder confirms both (a forged green below a red
+    // would remove the next PR otherwise).
+    const below = current.find((c) => c.result === "green" && c.prs.length === green);
+    return { kind: "failed", failed: green, red, ...(below === undefined ? {} : { green: below }) };
+  }
   // A shorter open candidate can still move the green prefix or the shortest red one.
   if (current.some((c) => c.open && c.prs.length < limit)) return { kind: "wait" };
   if (green > 0) return { kind: "green", landing: green };

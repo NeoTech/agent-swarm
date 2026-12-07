@@ -1894,7 +1894,8 @@ next caller of `next`, with a new `lease_id` and the event `train_taken`.
   the train base) names that PR as failing; a red set with no green
   prefix gives `split`. A decision that removes a PR or splits waits in
   `red` until the holder reads the run at GitHub and sends
-  `train_confirm`. The failing PR leaves the queue (`train_removed` to the
+  `train_confirm` for the red candidate, and for a removal also for the
+  green prefix below it. The failing PR leaves the queue (`train_removed` to the
   agent of its entry); the members after it go back to `waiting`; a green
   prefix before it lands first.
 - `train_land` takes only the next member of the landing set. The entry
@@ -1916,8 +1917,9 @@ next caller of `next`, with a new `lease_id` and the event `train_taken`.
   `train_started` at its `start_deadline` or no result at its `deadline`
   (`train_void`, reason `gate timeout`). Two timeouts in a row on one base
   set the manual hold with the reason `train gate timeout`.
-- An own `cancel` of a member gets 409 `train_state`; `solo` on a member
-  gets 409 `train_state`.
+- An own `cancel`, a `solo` and an admin `priority` on a member get 409
+  `train_state`. The `after` rule is checked at formation only: a
+  dependency that is enqueued later does not change a live train.
 
 Events to `all`: `train_formed`, `train_taken`, `train_testing`,
 `train_result`, `train_split`, `train_landed`, `train_stopped`,

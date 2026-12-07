@@ -135,7 +135,7 @@ function apply(ctx: TrainCtx, t: Train): Answer {
     t.landing = d.landing;
     return answer(t);
   }
-  if (d.red.confirmed !== true) {
+  if (d.red.confirmed !== true || (d.kind === "failed" && d.green !== undefined && d.green.confirmed !== true)) {
     t.state = "red";
     return answer(t);
   }
@@ -156,14 +156,17 @@ function apply(ctx: TrainCtx, t: Train): Answer {
   return answer(t);
 }
 
-/** The holder read the red run at GitHub (section 8, step 4). */
+/**
+ * The holder read the run of a candidate at GitHub (section 8, step 4): a red one, or the green prefix below a red
+ * one that a removal rests on.
+ */
 function confirm(ctx: TrainCtx, t: Train): Answer {
   const { i } = ctx;
-  const red = t.candidates.find(
-    (c) => c.commit === i.candidate && c.result === "red" && c.run === i.run && c.base_head === t.base_head,
+  const read = t.candidates.find(
+    (c) => c.commit === i.candidate && c.result !== undefined && c.run === i.run && c.base_head === t.base_head,
   );
-  if (red === undefined) return stale("no red result of this candidate and run on the train base");
-  red.confirmed = true;
+  if (read === undefined) return stale("no result of this candidate and run on the train base");
+  read.confirmed = true;
   return t.state === "red" ? apply(ctx, t) : answer(t);
 }
 

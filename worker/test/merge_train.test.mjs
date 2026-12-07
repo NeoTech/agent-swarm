@@ -212,6 +212,8 @@ test("prefixes: a deciding result closes each other open candidate; a late repor
   t = f.ok(f.result(t, ab, 2, "red")).train;
   assert.equal(t.state, "red");
   t = f.ok(f.confirm(t, ab, 2)).train;
+  assert.equal(t.state, "red", "the removal of B also rests on the green A: the holder confirms it too");
+  t = f.ok(f.confirm(t, a, 1)).train;
   assert.equal(t.state, "green");
   assert.deepEqual(
     t.members.map((m) => m.pr),
@@ -303,4 +305,27 @@ test("the holder lands only the next member, in order, with check before each me
   assert.equal(f.done(t, sha(600)).body.error.code, "stale_base", "main_head is the merge commit of the last land");
   assert.equal(f.ok(f.done(t, sha(601), false)).train.state, "landed");
   assert.equal(f.events("train_untested").length, 1, "a tree that differs from the tested tree is visible");
+});
+
+test("a forged green below a confirmed red removes no PR until the holder confirms the green (review of PR 371)", () => {
+  const f = trainFixture();
+  for (const pr of [5, 6]) f.enqueue(pr);
+  f.trainOn();
+  let t = f.next().body.train;
+  t = f.ok(f.build(t, 2, sha(1))).train;
+  const full = t.candidates[0].commit;
+  t = f.ok(f.result(t, full, 1, "red")).train;
+  t = f.ok(f.confirm(t, full, 1)).train;
+  t = f.ok(f.build(t, 1)).train;
+  const half = t.candidates.at(-1).commit;
+  t = f.ok(f.result(t, half, 2, "green")).train;
+  assert.equal(t.state, "red", "a green from the ci-reporter token alone does not remove #6");
+  assert.equal(f.events("train_removed").length, 0);
+  assert.equal(f.confirm(t, half, 3).body.error.code, "stale_result", "the holder confirms the exact run");
+  t = f.ok(f.confirm(t, half, 2)).train;
+  assert.equal(t.state, "green");
+  assert.deepEqual(
+    f.events("train_removed").map((e) => e.pr),
+    [6],
+  );
 });

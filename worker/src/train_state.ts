@@ -18,7 +18,7 @@ export interface Candidate {
   deadline?: number;
   run?: number;
   result?: "green" | "red";
-  /** A red result that the holder read at GitHub (`train_confirm`): only then does it remove a PR or split. */
+  /** A result that the holder read at GitHub (`train_confirm`): a removal or a split needs it (record section 16). */
   confirmed?: true;
 }
 
@@ -134,10 +134,8 @@ export function trainRefusal(entries: readonly TrainEntry[], book: TrainBook | u
       last = e.id;
       if ((e.solo === true || e.priority === "fix-hold") && t.members.length + t.landed.length > 1)
         return `train ${t.id} has a solo member and other members`;
-      const waits = (e.after ?? []).filter(
-        (pr) => entries.some((o) => o.kind === "merge" && o.pr === pr) && !t.members.some((x) => x.pr === pr),
-      );
-      if (waits.length > 0) return `train ${t.id} member ${m.pr} waits for PR ${waits[0]} out of the train`;
+      // The `after` rule is a formation rule only: a dependency can be enqueued after formation, and a `fix-hold`
+      // entry passes a dependency that the hold stops (#186). Neither makes a stored state invalid.
     }
   }
   for (const e of entries)

@@ -183,6 +183,7 @@ export class WorkflowDesk {
       }
       const e = s.entries.find(match);
       if (e === undefined) return fail("not_found", "no queue entry has this PR and head", 404);
+      if (e.state === "train") return fail("train_state", "the entry is in a live merge train: stop the train first");
       e.override = i.priority;
       e.priority = i.priority ?? "normal";
       s.entries.sort((a, b) => Number(b.priority === "fix-hold") - Number(a.priority === "fix-hold") || a.id - b.id);

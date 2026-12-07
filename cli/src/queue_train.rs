@@ -23,8 +23,9 @@ Usage: coor queue merge train show [--base <branch>] [settings]
   built     the merger pushed a candidate branch: record it (train lease holder)
   started   the gate run has a runner (role ci-reporter or admin)
   result    the result of the gate run on the candidate (ci-reporter or admin)
-  confirm   the merger read the red run at GitHub: the broker may now remove
-            the failing PR or split the train (train lease holder)
+  confirm   the merger read the run at GitHub (the red one, and for a removal
+            the green prefix below it): the broker may now remove the failing
+            PR or split the train (train lease holder)
   land      the member PR merged on GitHub: read its merge commit with
             'gh pr view' (5 tries, 10 seconds apart), check in the local git
             clone that its first parent is the train base and its second
@@ -85,7 +86,8 @@ pub(crate) fn check_train(train: &Value, request: &Value) -> Result<(), CoorErro
         return Err(bad());
     }
     let members = train["members"].as_array().ok_or_else(bad)?;
-    if members.is_empty() || members.len() > MAX_MEMBERS {
+    // After the last land of the full set, the train waits for `train done` with no member left.
+    if members.len() > MAX_MEMBERS {
         return Err(bad());
     }
     for m in members {

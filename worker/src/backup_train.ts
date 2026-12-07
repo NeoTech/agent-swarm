@@ -76,7 +76,7 @@ function candidate(value: unknown, exported: number): void {
   if (c["run"] !== undefined && whole(c["run"]) < 1) bad();
   if (c["result"] !== undefined && c["result"] !== "green" && c["result"] !== "red") bad();
   if (c["result"] !== undefined && c["open"] === true) bad();
-  if (c["confirmed"] !== undefined && (c["confirmed"] !== true || c["result"] !== "red")) bad();
+  if (c["confirmed"] !== undefined && (c["confirmed"] !== true || c["result"] === undefined)) bad();
 }
 
 function train(value: unknown, exported: number): void {

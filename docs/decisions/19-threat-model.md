@@ -92,7 +92,9 @@ A merge train (#349, [the record](349-merge-train.md)) trusts the
 does not land a PR: the merger reads the run at GitHub before each land.
 A forged red does not remove a PR or split a train: the broker waits in
 the state `red` until the train lease holder reads the run at GitHub and
-sends `train_confirm`. A forged `train_started` or a result for a stale
+sends `train_confirm`. A removal also rests on the green prefix below the
+red candidate, so the holder confirms that run too: a forged green cannot
+name the next PR as failing. A forged `train_started` or a result for a stale
 candidate can delay or void a train. Both are visible events.
 
 ## 7. Outside agents and forks

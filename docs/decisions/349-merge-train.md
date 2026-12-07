@@ -753,8 +753,11 @@ above in these points. Each one keeps the safety rules of section 10.
    PR or splits the train now moves the train to the live state `red`.
    The holder reads the run at GitHub and sends `train_confirm` (`base`,
    `train`, `lease_id`, `candidate`, `run`). Only then does the broker
-   remove the PR or split. A green result and a partial landing need no
-   confirm: the merger reads the run before each land.
+   remove the PR or split. A removal also rests on the green prefix below
+   the red candidate, so the holder confirms that run too (review of PR
+   371: else a forged green would name the next PR as failing). A green
+   result and a partial landing need no confirm: the merger reads the run
+   before each land.
 2. **The `solo` operation.** A worker sets `solo` with the operation
    `solo` (`solo: true`), on a waiting entry. An admin clears it with
    `solo: false` and a reason (audit line `queue_solo`). The design put
@@ -786,7 +789,12 @@ above in these points. Each one keeps the safety rules of section 10.
 8. **More events.** `train_taken` (a new holder after the train lease
    expired), `train_testing` also on `train_started`, and
    `queue_released` for each landed member.
-9. **The CLI tree check.** `coor queue merge train done` takes
+9. **Invariant 6 is a formation rule.** A dependency that is enqueued
+   after formation, or a `fix-hold` entry that passes a dependency that
+   the hold stops (#186), does not make the stored state invalid. The
+   restore check does not test it. An admin `priority` on a member gets
+   409 `train_state`, so invariant 5 stays true.
+10. **The CLI tree check.** `coor queue merge train done` takes
    `--candidate` and computes `tree_match` with local git.
 
 Not built in stage 2: stage 3 (the demo on a throwaway repository: a train
