@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- New: `coor preflight` can keep a sub on an even weekly pace (#385). Two
+  optional keys of `[preflight.usage.<tool>]`: `pace_margin` (percent points)
+  and `pace_action` (`"review-only"`, the default, or `"wait"`). A weekly
+  limit whose used percent is more than the share of the week that has
+  passed plus the margin gives `READY review-only`, or `WAIT pace: ...` with
+  `retry=` the time at which the line reaches `used - margin`. Without
+  `pace_margin` nothing changes. See `docs/protocol.md`, section 25.
+
 - Fix: a running `coor console` that finds its session replaced reads the
   `credentials` file again (#382). If the file has a different console token
   for the channel, the console continues with it (a send that met the end goes
