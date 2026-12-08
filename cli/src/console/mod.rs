@@ -89,6 +89,7 @@ enum Update {
 fn worker(
     settings: settings::Settings,
     mut token: credentials::Token,
+    live: renewal::Live,
     requests: Receiver<Request>,
     updates: Sender<Update>,
 ) {
@@ -123,6 +124,7 @@ fn worker(
                 Err(err) => {
                     // #382: a new console token in the credentials file keeps the console open.
                     if let Some(fresh) = renewal.next(&settings, &token, &err) {
+                        *live.lock().unwrap_or_else(|e| e.into_inner()) = fresh.clone();
                         token = fresh;
                         client = http::Client::new(&settings.endpoint, &settings.channel, &token);
                         next = Instant::now();
@@ -156,16 +158,16 @@ fn worker(
         match requests.recv_timeout(Duration::from_millis(100)) {
             Ok(Request::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
             Ok(Request::Send(options)) => {
-                let mut result = send::run(&settings, &token, &options, &mut std::io::sink());
                 // #382: the send goes again with a new console token, one time for each ended token.
-                while let Err(err) = &result {
-                    let Some(fresh) = renewal.next(&settings, &token, err) else {
-                        break;
-                    };
-                    token = fresh;
-                    client = http::Client::new(&settings.endpoint, &settings.channel, &token);
-                    result = send::run(&settings, &token, &options, &mut std::io::sink());
-                }
+                let result = renewal::send_renewing(
+                    &settings,
+                    &mut token,
+                    &live,
+                    &mut renewal,
+                    &options,
+                    |token, options| send::run(&settings, token, options, &mut std::io::sink()),
+                );
+                client = http::Client::new(&settings.endpoint, &settings.channel, &token);
                 let result = result.map_err(|err| renewal::scrubbed(err, &token));
                 if updates.send(Update::Sent(result)).is_err() {
                     return;
@@ -280,7 +282,9 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), 
     );
     model.restore_filters(&settings.home)?;
     let filter_home = settings.home.clone();
-    let (end_settings, end_token) = (settings.clone(), token.clone());
+    let end_settings = settings.clone();
+    let live: renewal::Live = std::sync::Arc::new(std::sync::Mutex::new(token.clone()));
+    let end_live = live.clone();
     let mut terminal = ratatui::try_init().map_err(io_error)?;
     let restore = Restore;
     let (requests, receive) = mpsc::channel();
@@ -289,14 +293,14 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), 
     let (repo, github_updates) = (settings.channel.as_str().to_owned(), updates.clone());
     std::thread::spawn(move || github_reader(repo, github_receive, github_updates));
     // A blocked request cannot block input or terminal cleanup. HTTP has a 30 s deadline.
-    std::thread::spawn(move || worker(settings, token, receive, updates));
+    std::thread::spawn(move || worker(settings, token, live, receive, updates));
     let result = event_loop(
         &mut terminal,
         &mut model,
         &requests,
         &github_requests,
         &incoming,
-        &|draft| ended::keep_note(&end_settings, &end_token, draft),
+        &|draft| ended::keep_note(&end_settings, &renewal::live_token(&end_live), draft),
     );
     let _ = requests.send(Request::Stop);
     // The note of a kept draft must be on the normal screen.
@@ -306,9 +310,14 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), 
     }
     model.save_filters(&filter_home)?;
     // A session that the broker ended says why and keeps the unsent draft (#154).
-    result
-        .map(drop)
-        .map_err(|err| ended::session_ended(err, &end_settings, &end_token, &model.draft()))
+    result.map(drop).map_err(|err| {
+        ended::session_ended(
+            err,
+            &end_settings,
+            &renewal::live_token(&end_live),
+            &model.draft(),
+        )
+    })
 }
 
 fn event_loop(
