@@ -260,7 +260,9 @@ fn watch_marks_a_session_and_keeps_the_path_off_the_body() {
     else {
         panic!("not a watched session");
     };
-    assert_eq!(file, "/tmp/out.log");
+    // An absolute path stays as it is (on Windows `/tmp/out.log` gets a drive, so compare with the same rule).
+    let expected = std::path::absolute("/tmp/out.log").unwrap();
+    assert_eq!(std::path::Path::new(&file), expected);
     // Without --watch the action stays a plain set.
     assert_eq!(
         action(&["set", "session"]),
