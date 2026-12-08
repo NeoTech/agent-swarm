@@ -92,7 +92,10 @@ saved session. The audit history has a `token_revoke` entry by
 account`. If the CLI cannot write the new session to the
 `credentials` file, it revokes the new token and says so on stderr (#254).
 The refresh already ended the old session, so run `coor login --console`
-again. A session issued before this change keeps its
+again. A running console reads the `credentials` file again when the
+broker ends its session: it continues with a different console token in the
+file, and it stops when the token is the same or ended before (#382). A
+session issued before this change keeps its
 15-minute life until it expires.
 
 ## Renewal of the GitHub sign-in
