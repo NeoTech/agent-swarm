@@ -109,6 +109,7 @@ pub mod usage_windows;
 #[cfg(test)]
 mod usage_windows_tests;
 pub mod version_mark;
+pub mod watch;
 pub mod who;
 
 /// The wire protocol version that this CLI speaks (docs/protocol.md).

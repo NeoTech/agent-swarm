@@ -2354,6 +2354,18 @@ Only `state` is necessary.
 A new status replaces the old one: `until` and `text` are cleared when the
 body does not have them. The answer is `200` with `{"status": {...}}`.
 
+**Watch and progress (#387).** `{"state": "session", "watch": true,
+"stall_min": 20}` marks a session as watched: `stall_min` is the stall limit
+in minutes, 0 to 1440 (0 = off; default 20 with `watch`). `watch` is only
+for `session`, and `stall_min` needs `watch`. The path of the watch file
+never goes to the broker. The monitor then posts
+`{"op": "progress", "age_s": <seconds>}` to the same route at each
+heartbeat: `age_s` (0 to 86400) is the age of the last growth of the file
+by the clock of the host. The broker gives the progress time as its own
+clock minus `age_s`, and never moves it back. The answer is `200` with
+`{"applied": true|false, "status": {...}|null}`; `applied` is `false` unless
+the stored state is a watched `session`. A new set clears the progress.
+
 **Clear.** `DELETE .../status` clears `state`, `until` and `text`, and keeps
 `last_result`. `DELETE .../status?only=<state>` clears only when the stored
 state is `<state>`. The answer is `200` with
@@ -2367,6 +2379,13 @@ state is `<state>`. The answer is `200` with
  "text": "HOLD from coordinator", "last_result": "RESULT: DONE draft PR #5333",
  "stale": false}
 ```
+
+`stalled` (`true` or `false`) and `progress_at` (the later of the reported
+progress and `since`; `null` without a watch) are the fields of #387:
+`stalled` is `true` when the state is `session`, the session has a watch,
+`stall_min` is not 0 and the broker time is more than `stall_min` minutes
+after `progress_at`. The presence route (`coor who`) has `stalled` for each
+stream. An older broker has neither field.
 
 `since` is the broker time of the last change. `state` is `null` after a
 clear. With `until`, `stale` is `true` when the broker time is after

@@ -46,6 +46,7 @@ pub struct Settings {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(dead_code)] // the tables of other commands are read there
 pub(crate) struct ConfigFile {
     pub(crate) worker_url: Option<String>,
     channel: Option<String>,
@@ -54,15 +55,13 @@ pub(crate) struct ConfigFile {
     #[serde(default)]
     groups: Vec<String>,
     /// Read by `coor preflight` (#265, #286). Listed here so that the file stays valid.
-    #[allow(dead_code)]
     preflight: Option<toml::Table>,
     /// `[host]`: read by `coor monitor` and `coor metrics` (#364). `[model]`: read by `coor preflight`, `coor doctor`, `coor model` (#355).
-    #[allow(dead_code)]
     host: Option<toml::Table>,
-    #[allow(dead_code)]
     model: Option<toml::Table>,
+    /// `[watch]`: read by `coor status set session --watch` (#387).
+    watch: Option<toml::Table>,
     /// Read by `coor update-order` (#274).
-    #[allow(dead_code)]
     remote_update: Option<bool>,
 }
 

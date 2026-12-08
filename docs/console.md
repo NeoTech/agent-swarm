@@ -668,6 +668,13 @@ on a WAIT and clears only `waiting` on a READY.
   text. The web console puts the full text in the tooltip of the cell.
 - A stale status starts with `stale:`: after its `until` time, or, without
   `until`, older than 4 hours. The broker decides it.
+- A session with a watch file (`coor status set session --watch <file>`, #387)
+  that did not grow for the stall limit (default 20 minutes, `[watch]
+  stall_minutes` in `config.toml`, `0` = off) starts with `stalled 34m:`: the
+  age counts from the last progress, by the broker clock. The line is red.
+  The leases of that agent get the age colours of any other lease, and
+  `coor who` shows `stalled` in the STATE column. The console takes no action:
+  the operator or a coordinator decides.
 - An agent that never set a status, or an older broker, shows no status.
 - The web console has the column `Status` after `Last seen`. The TUI shows
   the status in the compact entry, and both lines in the agent detail.

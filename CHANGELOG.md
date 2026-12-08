@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- New: a session that makes no progress shows as `stalled` within minutes
+  (#387, first part). `coor status set session --watch <file>` names the file
+  whose growth shows progress (the output log of the session). `coor monitor`
+  reads its size at each heartbeat and sends the age of the last growth, never
+  the path. The broker marks the status `stalled` after 20 minutes without
+  growth (`[watch] stall_minutes` in `config.toml`; `0` = off). Both consoles
+  show `stalled 34m:` in red and give the leases of that agent the usual age
+  colours, and `coor who` prints `stalled`. Nothing is killed or restarted. The
+  bell rule is not part of this change.
+
 - Fix: a running `coor console` that finds its session replaced reads the
   `credentials` file again (#382). If the file has a different console token
   for the channel, the console continues with it (a send that met the end goes

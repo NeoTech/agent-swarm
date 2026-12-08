@@ -77,6 +77,7 @@ test("presence counts open streams by agent and follows heartbeats, closes and r
       "last_seen",
       "role",
       "stale",
+      "stalled",
       "state",
       "streams",
     ]);
