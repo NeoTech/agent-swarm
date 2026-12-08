@@ -189,8 +189,25 @@ pub(in crate::console) fn serve(
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let handle = std::thread::spawn(move || {
-        for stream in listener.incoming().take(calls) {
-            let Ok(mut stream) = stream else { return };
+        // A call that never comes fails the test after 10 seconds, it does not hang it.
+        listener.set_nonblocking(true).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut served = 0;
+        while served < calls {
+            let mut stream = match listener.accept() {
+                Ok((stream, _)) => stream,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "the server got {served} of {calls} calls"
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    continue;
+                }
+                Err(_) => return,
+            };
+            served += 1;
+            stream.set_nonblocking(false).unwrap();
             let mut buffer = [0u8; 2048];
             let n = stream.read(&mut buffer).unwrap_or(0);
             let request = String::from_utf8_lossy(&buffer[..n]).to_string();

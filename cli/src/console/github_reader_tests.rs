@@ -91,7 +91,7 @@ fn an_open_pr_state_is_read_once_in_the_state_interval() {
     let got = run(routes, 5, vec![vec![5], vec![5]]);
     let states = got
         .iter()
-        .filter(|u| matches!(u, Update::PrState(5, Fetch::Data(Some(_)))))
+        .filter(|u| matches!(u, Update::PrState(5, _)))
         .count();
     let issues = got
         .iter()

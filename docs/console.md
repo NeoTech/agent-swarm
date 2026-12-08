@@ -668,6 +668,15 @@ on a WAIT and clears only `waiting` on a READY.
   text. The web console puts the full text in the tooltip of the cell.
 - A stale status starts with `stale:`: after its `until` time, or, without
   `until`, older than 4 hours. The broker decides it.
+- A session with a watch file (`coor status set session --watch <file>`, #387)
+  that did not grow for the stall limit (default 20 minutes, `[watch]
+  stall_minutes` in `config.toml`, `0` = off, else 5 to 1440) starts with `stalled 34m:`: the
+  age counts from the last progress, by the broker clock. The line is red.
+  The leases of that agent get the age colours of any other lease, and
+  `coor who` shows `stalled` in the STATE column. The console takes no action:
+  the operator or a coordinator decides. A watched session with no `coor
+  monitor` of the same agent id on the same host also shows `stalled` after
+  the limit: no progress report arrives.
 - An agent that never set a status, or an older broker, shows no status.
 - The web console has the column `Status` after `Last seen`. The TUI shows
   the status in the compact entry, and both lines in the agent detail.
@@ -1268,7 +1277,11 @@ sha, each review with its commit and each check run with its result.
 The reader makes three REST calls for each open PR (`pulls/N`, the check runs
 of its head and the reviews, up to 500), without a credential. It does not
 read the state of a closed or merged PR. It reads the state of one PR at most
-one time in 30 minutes, and the cache keeps it for 40 minutes. The issue call
+one time in 30 minutes, and the cache keeps it for 40 minutes. A failed state
+call (404 or network error) also counts as a read: it is not asked again for 30
+minutes, and "no state" stays for up to 40 minutes. After a push, the state of
+the old head (`checks red`, `changes requested @ head`) can stay on the line
+for up to 40 minutes. The issue call
 stays on the 10 minute answer time. The pause is the same as for the Doing
 line. A rate limit answer drops the whole answer, so that both are asked again
 after the pause. The console reads the PR of each lease, of each active review
@@ -1276,7 +1289,7 @@ or merge slot and of each `pr` field. It writes nothing to GitHub.
 
 The call budget: GitHub gives 60 calls an hour to a client without a
 credential. One open PR costs 6 issue calls and about 6 to 8 state calls in
-one hour, so about 12 to 14 calls. Four or five PRs in flight fit in the
+one hour, so about 12 to 14 calls. About four PRs in flight fit in the
 budget. More PRs give a rate limit pause: the answers stay old until it
 ends, and the lines show no state. The detail shows the 20 newest reviews and
 the number of older ones.

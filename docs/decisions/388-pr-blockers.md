@@ -17,8 +17,9 @@
   and of active queue slots, so that the Doing line can show their state.
 - Call budget (review of #390): 60 unauthenticated calls an hour. The state of
   one PR is read at most one time in 30 minutes (cache 40 minutes) and never for
-  a closed PR. One open PR costs about 12 to 14 calls an hour: four or five PRs
-  fit. The detail shows the 20 newest reviews.
+  a closed PR. One open PR costs about 12 to 14 calls an hour: about four PRs
+  fit. A failed state call counts as a read, and an old head state can stay for up
+  to 40 minutes. The detail shows the 20 newest reviews.
 
 ## Dropped
 

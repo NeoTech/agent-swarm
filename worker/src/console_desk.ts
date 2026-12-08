@@ -121,6 +121,11 @@ export class ConsoleDesk {
     return this.statuses.serve(caller.agent, value, now);
   }
 
+  /** The agents with a stalled session (#387). */
+  stalledAgents(now: number): Set<string> {
+    return this.statuses.stalled(now);
+  }
+
   /** The newest activity event of each agent (#238); a disconnect is not activity. */
   activityTimes(): Map<string, number> {
     const rows = this.storage.sql
