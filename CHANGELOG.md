@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fix: a running `coor console` that finds its session replaced reads the
+  `credentials` file again (#382). If the file has a different console token
+  for the channel, the console continues with it (a send that met the end goes
+  again with it). If not, it stops as before. The file is read one time for
+  each ended token, and a token that ended is never used again, so there is no
+  loop. No token goes into an error or a log.
+
 - New: `coor agent init --tool-config-dir <dir>` and `--token-file <file>`
   (#378). The first sets `TOOL_CONFIG_DIR` for a host with several logins, and
   the preflight of `init` now checks that login, not the login of the shell.

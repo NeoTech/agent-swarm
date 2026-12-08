@@ -53,6 +53,7 @@ mod pr_lease;
 mod preflight_view;
 mod quit;
 mod recipient;
+mod renewal;
 mod send_modal;
 mod status;
 mod status_line;
@@ -87,11 +88,12 @@ enum Update {
 
 fn worker(
     settings: settings::Settings,
-    token: credentials::Token,
+    mut token: credentials::Token,
     requests: Receiver<Request>,
     updates: Sender<Update>,
 ) {
-    let client = http::Client::new(&settings.endpoint, &settings.channel, &token);
+    let mut client = http::Client::new(&settings.endpoint, &settings.channel, &token);
+    let mut renewal = renewal::Renewal::default();
     let mut after = 0;
     let mut next = Instant::now();
     let mut next_health = Instant::now();
@@ -119,8 +121,16 @@ fn worker(
                         };
                 }
                 Err(err) => {
+                    // #382: a new console token in the credentials file keeps the console open.
+                    if let Some(fresh) = renewal.next(&settings, &token, &err) {
+                        token = fresh;
+                        client = http::Client::new(&settings.endpoint, &settings.channel, &token);
+                        next = Instant::now();
+                        continue;
+                    }
                     // A suspended session (#303) is not ended: the poll goes on and a good check resumes it.
                     let ended = ended::ends_session(&err);
+                    let err = renewal::scrubbed(err, &token);
                     if updates.send(Update::Failed(err)).is_err() || ended {
                         return;
                     }
@@ -146,7 +156,17 @@ fn worker(
         match requests.recv_timeout(Duration::from_millis(100)) {
             Ok(Request::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
             Ok(Request::Send(options)) => {
-                let result = send::run(&settings, &token, &options, &mut std::io::sink());
+                let mut result = send::run(&settings, &token, &options, &mut std::io::sink());
+                // #382: the send goes again with a new console token, one time for each ended token.
+                while let Err(err) = &result {
+                    let Some(fresh) = renewal.next(&settings, &token, err) else {
+                        break;
+                    };
+                    token = fresh;
+                    client = http::Client::new(&settings.endpoint, &settings.channel, &token);
+                    result = send::run(&settings, &token, &options, &mut std::io::sink());
+                }
+                let result = result.map_err(|err| renewal::scrubbed(err, &token));
                 if updates.send(Update::Sent(result)).is_err() {
                     return;
                 }
