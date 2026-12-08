@@ -15,9 +15,12 @@ export interface BuildHost {
   cores: number;
 }
 
-/** The configured maximum of a host: the `build_limit` that its monitor reports, else the core count. Never below 1. */
+/** The highest slot number: the slot key allows `n` from 1 to 999 (`build_rules.ts`). */
+export const MAX_SLOTS = 999;
+
+/** The configured maximum of a host: the `build_limit` that its monitor reports, else the core count. From 1 to 999. */
 export function buildMax(snapshot: Pick<HostView, "build_limit" | "cores">): number {
-  return Math.max(1, snapshot.build_limit ?? snapshot.cores);
+  return Math.min(MAX_SLOTS, Math.max(1, snapshot.build_limit ?? snapshot.cores));
 }
 
 /**
@@ -41,8 +44,9 @@ export class BuildLimits {
   }
 
   /**
-   * The hosts with their limits now. Each snapshot steps the limit once, when it is newer than the one that set the
-   * stored limit. A stale snapshot keeps the last limit. The broker clock decides on stale and on newer.
+   * The hosts with their limits now. The newest snapshot of a host steps the limit once, when it is newer than the one
+   * that set the stored limit. Snapshots between two calls count once. A stale snapshot keeps the last limit. The
+   * broker clock decides on stale and on newer.
    */
   resolve(groups: readonly HostGroup[]): BuildHost[] {
     return this.storage.transactionSync(() =>

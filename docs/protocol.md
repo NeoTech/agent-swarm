@@ -2749,10 +2749,12 @@ limit of that host. It does not run the build.
 
 **Limit.** The maximum of a host is `build_limit` of its newest snapshot,
 else its `cores`, never below 1. The limit starts at the maximum. Each
-snapshot that is newer than the one that set the limit steps it once: lower
+call (take or list) steps the limit once, when the newest snapshot of the host
+is newer than the one that set the limit. Snapshots between two calls count
+once, so the limit follows the calls, not each snapshot. The step is: lower
 by one when `load_1m` is above `cores`, higher by one when it is below half
 of `cores`, else the same. The limit is never below 1 and never above the
-maximum. The snapshot has the 1-minute load, so the rule uses it, not the
+maximum. The maximum is never above 999, the highest slot number. The snapshot has the 1-minute load, so the rule uses it, not the
 5-minute load (decision record `docs/decisions/389-build-slots.md`). A stale
 snapshot (section 29) keeps the last limit. The broker clock decides on stale
 and on newer. A lease above a lowered limit stays until it ends: the limit
@@ -2769,6 +2771,7 @@ is the agent of the token. The token lease limit of section 13 counts a slot.
   `201` with the lease object of section 8, and one `lease` message.
 - A host that is named and has no snapshot: `404 unknown_host`.
 - No free slot: `409 build_full` with `hosts: [{host, limit, used}]`. The
+  refusals `404 unknown_host` and `409 build_held` carry the same `hosts`. The
   agent asks again later. The waiting queue is not in this slice.
 
 **Release and renew.** As each lease: `DELETE .../leases/file:build/<host>/<n>`
@@ -2778,4 +2781,5 @@ and `POST .../heartbeat`. A slot expires when its heartbeat stops.
 max, stale, load_1m, cores, used, slots: [{n, holder, expires_at}]}], "now"}`.
 
 A client that takes `file:build/<host>/<n>` with `POST .../leases` still
-works, but the limit does not apply to it: use `POST .../build`.
+works, but the limit does not apply to it: use `POST .../build`. That lease
+counts as used, so later takes see the slot as held.

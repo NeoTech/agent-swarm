@@ -253,3 +253,51 @@ test("a slot lease expires with its heartbeat like any lease: it is in the lease
     [["file:build/box-1/1", "w1"]],
   );
 });
+
+// ---- fix round of PR 392
+
+test("limit steps once for each call, not for each snapshot: snapshots between two calls count once", () => {
+  const limits = new BuildLimits(storage());
+  assert.equal(limits.resolve([view("h1", { load_1m: 9, build_limit: 8 })])[0].limit, 7);
+  // several newer overloaded snapshots, one call: one step
+  assert.equal(limits.resolve([view("h1", { load_1m: 9, build_limit: 8 }, NOW + 3000)])[0].limit, 6);
+  // two monitors on one host: the newest one counts once
+  const two = view("h1", { load_1m: 9, build_limit: 8 }, NOW + 5000);
+  two.agents.push({ ...two.agents[0], agent_id: "b", at: new Date(NOW + 4000).toISOString() });
+  assert.equal(limits.resolve([two])[0].limit, 5);
+});
+
+test("maximum: never above 999, the highest slot number", () => {
+  assert.equal(buildMax({ build_limit: 1001, cores: 8 }), 999);
+  assert.equal(buildMax({ build_limit: null, cores: 65536 }), 999);
+});
+
+test("a build_limit above 999 never gives a slot that the key parser cannot read", async () => {
+  const base = channel();
+  await report(base, "h1-agent", snapshot("big", { build_limit: 1001, load_1m: 2 }));
+  const list = await call(base, "w0", "GET", undefined);
+  assert.deepEqual([list.body.hosts[0].limit, list.body.hosts[0].max], [999, 999]);
+  for (let i = 0; i < 999; i++) assert.equal((await takeSlot(base, "a" + i)).status, 201);
+  const over = await takeSlot(base, "late");
+  assert.deepEqual([over.status, over.body.error.code], [409, "build_full"]);
+  const after = await call(base, "w0", "GET", undefined);
+  assert.equal(after.body.hosts[0].used, 999);
+});
+
+test("a slot taken by hand with POST /leases counts as used", async () => {
+  const base = channel();
+  await report(base, "h1-agent", snapshot("box-1"));
+  const hand = await mf.dispatchFetch(`${base}/leases`, {
+    method: "POST",
+    headers: { ...auth("hand"), "Content-Type": "application/json" },
+    body: JSON.stringify({ key: "file:build/box-1/1", kind: "file", modules: [] }),
+  });
+  assert.equal(hand.status, 201);
+  const w1 = await takeSlot(base, "w1");
+  assert.deepEqual([w1.status, w1.body.key], [201, "file:build/box-1/2"]);
+  const w2 = await takeSlot(base, "w2");
+  assert.deepEqual(
+    [w2.status, w2.body.error.code, w2.body.hosts],
+    [409, "build_full", [{ host: "box-1", limit: 2, used: 2 }]],
+  );
+});

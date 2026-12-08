@@ -7,7 +7,7 @@
   with the most free slots, or on the host that `host` names. `GET .../build`
   lists the hosts. The limit of a host follows its newest snapshot: lower by
   one when the load is above the core count, higher by one when it is below
-  half, never below 1, never above `build_limit`; a stale snapshot keeps the
+  half, never below 1, never above `build_limit` (else the core count); a stale snapshot keeps the
   last limit. A full fleet answers `409 build_full`. Not yet: the waiting
   queue, the `coor` command and the result file. See `docs/protocol.md`,
   section 30.
