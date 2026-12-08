@@ -2284,9 +2284,41 @@ Each field of a profile can change in `[preflight.usage.<tool>]` of
 | `pools` | agy only | Pool name -> words of its model names. |
 | `default_pool` | agy: `"Gemini Models"` | The pool without `--model`. `""`: each pool counts. |
 | `skip` | codex, grok: the reason | A text skips the check. `""` runs it (set `command` too). |
+| `pace_margin` | absent | Percent points over the weekly pace line (#385). Absent: no pace check. |
+| `pace_action` | `"review-only"` | What a weekly limit over the pace line gives: `"review-only"` or `"wait"`. Needs `pace_margin`. |
 
-A percent that is not a number from 0 to 100, a `review_percent` above
-`wait_percent`, or a `timeout` outside 1 to 3600 is a preflight error. On
+**Pace check (#385).** The pace check is off by default. With
+`pace_margin`, the check also keeps a sub on an even weekly pace. It
+applies to each read limit whose label contains `week` (any case), with a
+reset time 0 to 168 hours in the future: `Current week (all models)` and
+model week lines (claude), `Weekly Limit Remaining` (agy). A session limit,
+a limit with no reset time and a reset more than 168 hours away get no
+pace check.
+
+- pace line = `100 * (168 h - hours to reset) / 168 h`, the share of the
+  week that has passed.
+- `used <= line + pace_margin`: no change.
+- `used > line + pace_margin` with `pace_action = "review-only"`:
+  `READY review-only`. The stderr line of the check names it:
+  `...; pace: claude Current week (all models) 58% used, 28% of the week gone (margin 10)`.
+- `used > line + pace_margin` with `pace_action = "wait"`:
+  `WAIT pace: claude Current week (all models) 58% used, 28% of the week gone (margin 10) retry=<s>`.
+  The retry is the time at which the line reaches `used - pace_margin`,
+  from 1 to 86400 s.
+
+The `review_percent` and `wait_percent` limits come first: a usage `WAIT`
+wins over the pace check. With more than one limit over its line, the limit
+furthest over its line is named.
+
+```toml
+[preflight.usage.claude]
+pace_margin = 10
+pace_action = "review-only"
+```
+
+A percent that is not a number from 0 to 100 (also `pace_margin`), a
+`review_percent` above `wait_percent`, a `pace_action` without
+`pace_margin`, or a `timeout` outside 1 to 3600 is a preflight error. On
 Windows a program that npm installs is a `.cmd` file, and the command does
 not go through a shell: give `command = ["claude.cmd", "-p", "/usage"]`.
 Else the result is `WAIT usage: cannot start claude: <reason>`. `<reason>`

@@ -70,6 +70,9 @@ pub mod preflight_checks;
 pub mod preflight_note;
 #[cfg(test)]
 mod preflight_note_tests;
+pub mod preflight_pace;
+#[cfg(test)]
+mod preflight_pace_tests;
 mod preflight_report;
 #[cfg(test)]
 mod preflight_tests;
