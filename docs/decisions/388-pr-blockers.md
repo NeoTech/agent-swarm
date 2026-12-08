@@ -15,11 +15,17 @@
 - The PR detail is in the agent detail under each PR lease. No new key.
 - The reader now also reads the PR of review and fixup leases, of `pr` fields
   and of active queue slots, so that the Doing line can show their state.
+- Call budget (review of #390): 60 unauthenticated calls an hour. The state of
+  one PR is read at most one time in 30 minutes (cache 40 minutes) and never for
+  a closed PR. One open PR costs about 12 to 14 calls an hour: four or five PRs
+  fit. The detail shows the 20 newest reviews.
 
 ## Dropped
 
 - `N open threads`. The resolved flag of a review thread is only in GraphQL,
   which needs a credential. The console reads without one. Giving it a token
-  is a decision for the maintainer (see the comment on #388).
+  is a decision for the maintainer (see <https://github.com/NeoTech/agent-swarm/issues/388#issuecomment-7522641777>).
 - Legacy commit statuses (not check runs).
+- The state of a closed or merged PR, and the PR numbers that an agent status
+  names (only leases, queue slots and `pr` fields are read).
 - A new detail key: the agent detail already opens with Enter.

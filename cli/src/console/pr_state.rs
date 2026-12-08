@@ -5,8 +5,10 @@ use serde_json::Value;
 
 /// The review pages read for one PR (100 reviews each); the newest reviews are on the last page.
 const MAX_PAGES: u32 = 5;
-/// The check runs and the reviews that one PR keeps for the detail.
+/// The check runs that one PR keeps for the detail; the reviews are capped on display.
 const MAX_KEPT: usize = 100;
+/// The newest review lines that the detail shows.
+const MAX_REVIEW_LINES: usize = 20;
 
 /// The state of the check runs of the head commit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -45,17 +47,18 @@ fn text(value: &Value) -> String {
     super::view::safe(value.as_str().unwrap_or(""))
 }
 
+/// A commit sha from GitHub, or an empty text when it is not a hex sha of 40 or 64 digits.
+fn hex_sha(value: &Value) -> String {
+    value
+        .as_str()
+        .filter(|sha| matches!(sha.len(), 40 | 64) && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map_or_else(String::new, str::to_ascii_lowercase)
+}
+
 /// The draft flag, the conflict flag and the head sha of a "Get a pull request" answer.
 pub(super) fn parse_pull(value: &Value) -> Option<(bool, bool, String)> {
-    let head = value["head"]["sha"].as_str()?;
-    let hex = head.len() <= 64 && head.bytes().all(|b| b.is_ascii_hexdigit());
-    hex.then(|| {
-        (
-            value["draft"] == true,
-            value["mergeable"] == false,
-            head.to_ascii_lowercase(),
-        )
-    })
+    let head = hex_sha(&value["head"]["sha"]);
+    (!head.is_empty()).then(|| (value["draft"] == true, value["mergeable"] == false, head))
 }
 
 /// The check state and the runs of a "List check runs" answer.
@@ -76,7 +79,10 @@ pub(super) fn parse_runs(value: &Value) -> Option<(Checks, Vec<(String, String)>
             checks = Checks::Pending;
         }
         if named.len() < MAX_KEPT {
-            named.push((text(&run["name"]), conclusion.unwrap_or(status).to_owned()));
+            named.push((
+                text(&run["name"]),
+                conclusion.map_or_else(|| text(&run["status"]), super::view::safe),
+            ));
         }
     }
     Some((checks, named))
@@ -92,7 +98,7 @@ pub(super) fn parse_reviews(value: &Value) -> Option<Vec<Review>> {
             .map(|review| Review {
                 user: text(&review["user"]["login"]),
                 state: text(&review["state"]),
-                commit: review["commit_id"].as_str().unwrap_or("").to_owned(),
+                commit: hex_sha(&review["commit_id"]),
             })
             .collect(),
     )
@@ -149,7 +155,11 @@ impl PrState {
     /// The detail lines: the head, each review with its commit and each check run.
     pub fn detail(&self) -> Vec<String> {
         let mut out = vec![format!("  head {}", Self::short(&self.head))];
-        for review in &self.reviews {
+        let hidden = self.reviews.len().saturating_sub(MAX_REVIEW_LINES);
+        if hidden > 0 {
+            out.push(format!("  {hidden} older reviews not shown"));
+        }
+        for review in &self.reviews[hidden..] {
             out.push(format!(
                 "  review {} {} @ {}",
                 review.user,
@@ -239,4 +249,4 @@ pub(super) fn fetch(
 
 #[cfg(test)]
 #[path = "pr_state_tests.rs"]
-mod tests;
+pub(in crate::console) mod tests;

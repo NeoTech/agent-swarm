@@ -8,6 +8,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub(super) const API: &str = "https://api.github.com";
 /// The cache time of one answer, also of a failed one; the web console uses the same.
 pub(super) const TTL: Duration = Duration::from_secs(600);
+/// Issue #388: the PR state costs three calls, so the reader reads it at most this often for
+/// one PR. GitHub gives 60 calls an hour to a client without a credential.
+pub(super) const STATE_EVERY: Duration = Duration::from_secs(1800);
+/// The answer time of a PR state in the cache: one read interval and one reader cycle.
+pub(super) const STATE_TTL: Duration = Duration::from_secs(1800 + 600);
 /// The shortest pause after a rate limit answer; the web console uses the same.
 const MIN_PAUSE: Duration = Duration::from_secs(60);
 /// The longest pause: a bad reset header cannot stop the reader for a day.
@@ -42,6 +47,8 @@ pub(super) struct Cache<T = Issue> {
     entries: HashMap<u64, (Instant, Option<T>)>,
     pending: HashSet<u64>,
     pause: Option<Instant>,
+    /// How long one answer stays fresh.
+    ttl: Duration,
 }
 
 impl<T> Default for Cache<T> {
@@ -50,11 +57,19 @@ impl<T> Default for Cache<T> {
             entries: HashMap::new(),
             pending: HashSet::new(),
             pause: None,
+            ttl: TTL,
         }
     }
 }
 
 impl<T> Cache<T> {
+    /// An empty cache whose answers stay fresh for `ttl`.
+    pub fn with_ttl(ttl: Duration) -> Self {
+        Self {
+            ttl,
+            ..Self::default()
+        }
+    }
     /// The data of a number while its answer is fresh. `None`: not loaded, an error or expired.
     pub fn get(&self, number: u64, now: Instant) -> Option<&T> {
         self.entries
@@ -85,7 +100,7 @@ impl<T> Cache<T> {
         self.pending.remove(&number);
         match fetch {
             Fetch::Data(data) => {
-                self.entries.insert(number, (now + TTL, data));
+                self.entries.insert(number, (now + self.ttl, data));
             }
             Fetch::Paused(wait) => self.pause = Some(now + wait),
         }
@@ -205,23 +220,43 @@ pub(super) fn reader(
     requests: std::sync::mpsc::Receiver<Vec<u64>>,
     updates: std::sync::mpsc::Sender<super::Update>,
 ) {
+    reader_at(API, &repo, requests, &updates);
+}
+
+/// `reader` with the GitHub address as an argument, so that a test can use a local server.
+pub(super) fn reader_at(
+    base: &str,
+    repo: &str,
+    requests: std::sync::mpsc::Receiver<Vec<u64>>,
+    updates: &std::sync::mpsc::Sender<super::Update>,
+) {
     let agent = agent();
+    // When the state of each PR was read: a state is read at most once in `STATE_EVERY`.
+    let mut stated: HashMap<u64, Instant> = HashMap::new();
     for batch in requests {
         let mut paused = None;
         for number in batch {
             let mut fetch = match paused {
                 Some(wait) => Fetch::Paused(wait),
-                None => fetch(&agent, API, &repo, number).unwrap_or(Fetch::Data(None)),
+                None => fetch(&agent, base, repo, number).unwrap_or(Fetch::Data(None)),
             };
-            // Issue #388: a pull request also gets its blocker state, with the same pause. A
-            // pause there drops the issue answer too, so that both are asked after the pause.
+            // Issue #388: an open pull request also gets its blocker state, with the same
+            // pause. A pause there drops the issue answer too, so that both are asked after
+            // the pause. A closed or merged PR has no blocker state, and a fresh one is kept.
             let mut state = None;
-            if matches!(&fetch, Fetch::Data(Some(issue)) if issue.pr) {
-                match super::pr_state::fetch(&agent, API, &repo, number)
+            let open_pr = matches!(&fetch, Fetch::Data(Some(issue)) if issue.pr && !issue.closed);
+            let fresh = stated
+                .get(&number)
+                .is_some_and(|at| at.elapsed() < STATE_EVERY);
+            if open_pr && !fresh {
+                match super::pr_state::fetch(&agent, base, repo, number)
                     .unwrap_or(Fetch::Data(None))
                 {
                     Fetch::Paused(wait) => fetch = Fetch::Paused(wait),
-                    other => state = Some(other),
+                    other => {
+                        stated.insert(number, Instant::now());
+                        state = Some(other);
+                    }
                 }
             }
             if let Fetch::Paused(wait) = fetch {
@@ -238,3 +273,7 @@ pub(super) fn reader(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "github_reader_tests.rs"]
+mod reader_tests;

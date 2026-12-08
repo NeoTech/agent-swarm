@@ -11,7 +11,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
-const HEAD: &str = "aaaaaaa1111111111111111111111111111111aa";
+pub(in crate::console) const HEAD: &str = "aaaaaaa1111111111111111111111111111111aa";
 const OLD: &str = "bbbbbbb2222222222222222222222222222222bb";
 const NOW: i64 = 1_798_848_000_000;
 
@@ -180,12 +180,16 @@ fn the_cache_keeps_a_state_for_the_ttl_and_a_pause_keeps_none() {
     assert!(cache.get(8, start).is_none());
 }
 
-/// A local server that answers each GET with the first route whose text is in the path.
-fn serve(routes: Vec<(&'static str, u16, String)>) -> (String, std::thread::JoinHandle<()>) {
+/// A local server that answers `calls` GETs, each with the first route whose text is in the
+/// path, and then stops: a later call is refused.
+pub(in crate::console) fn serve(
+    routes: Vec<(&'static str, u16, String)>,
+    calls: usize,
+) -> (String, std::thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let handle = std::thread::spawn(move || {
-        for stream in listener.incoming().take(6) {
+        for stream in listener.incoming().take(calls) {
             let Ok(mut stream) = stream else { return };
             let mut buffer = [0u8; 2048];
             let n = stream.read(&mut buffer).unwrap_or(0);
@@ -199,9 +203,6 @@ fn serve(routes: Vec<(&'static str, u16, String)>) -> (String, std::thread::Join
             );
             let _ = stream.write_all(head.as_bytes());
             let _ = stream.write_all(body.as_bytes());
-            if path.ends_with("/reviews?per_page=100&page=1") {
-                return;
-            }
         }
     });
     (base, handle)
@@ -214,11 +215,14 @@ fn fetch_reads_the_pull_the_runs_and_the_reviews() {
         json!({"check_runs": [{"name": "build", "status": "completed", "conclusion": "failure"}]})
             .to_string();
     let reviews = json!([review("rev", "CHANGES_REQUESTED", HEAD)]).to_string();
-    let (base, server) = serve(vec![
-        ("/check-runs", 200, runs),
-        ("/reviews", 200, reviews),
-        ("/pulls/9", 200, pull),
-    ]);
+    let (base, server) = serve(
+        vec![
+            ("/check-runs", 200, runs),
+            ("/reviews", 200, reviews),
+            ("/pulls/9", 200, pull),
+        ],
+        3,
+    );
     let got = fetch(&github::agent(), &base, "example/repo", 9).unwrap();
     server.join().unwrap();
     let Fetch::Data(Some(got)) = got else {
@@ -232,11 +236,11 @@ fn fetch_reads_the_pull_the_runs_and_the_reviews() {
 
 #[test]
 fn fetch_stops_at_a_rate_limit_answer_and_at_a_failed_call() {
-    let (base, server) = serve(vec![("/pulls/9", 403, "{}".to_owned())]);
+    let (base, server) = serve(vec![("/pulls/9", 403, "{}".to_owned())], 1);
     let got = fetch(&github::agent(), &base, "example/repo", 9).unwrap();
     assert!(matches!(got, Fetch::Paused(wait) if wait >= Duration::from_secs(60)));
     drop(server);
-    let (base, _server) = serve(vec![("/pulls/9", 404, "{}".to_owned())]);
+    let (base, _server) = serve(vec![("/pulls/9", 404, "{}".to_owned())], 1);
     let got = fetch(&github::agent(), &base, "example/repo", 9).unwrap();
     assert_eq!(got, Fetch::Data(None), "an error shows no state");
 }
@@ -337,4 +341,56 @@ fn the_agent_detail_opens_the_review_heads_and_the_check_names() {
     assert!(text.contains("check build: failure"), "{text}");
     let mut plain = screen_model(false);
     assert!(!agent_detail(&mut plain).contains("check build"));
+}
+
+#[test]
+fn a_sha_that_is_not_hex_of_the_right_length_is_dropped() {
+    let pull = |sha: &str| parse_pull(&json!({"head": {"sha": sha}}));
+    assert_eq!(pull(""), None, "an empty head never goes into a URL");
+    assert_eq!(pull("abc1234"), None, "a short head");
+    assert!(pull(HEAD).is_some());
+    let reviews = parse_reviews(&json!([review("a", "COMMENTED", "x\u{1b}[31mred")])).unwrap();
+    assert_eq!(reviews[0].commit, "", "a bad commit id is not kept");
+    let runs =
+        parse_runs(&json!({"check_runs": [{"name": "b", "status": "q\u{1b}[2Jx"}]})).unwrap();
+    assert!(!runs.1[0].1.contains('\u{1b}'), "{:?}", runs.1[0].1);
+}
+
+#[test]
+fn the_detail_shows_the_newest_reviews_only() {
+    let many: Vec<Value> = (0..500)
+        .map(|n| review(&format!("u{n}"), "COMMENTED", HEAD))
+        .collect();
+    let lines = state(&many).detail();
+    assert!(lines.contains(&"  480 older reviews not shown".to_owned()));
+    assert!(lines.iter().any(|l| l.starts_with("  review u499 ")));
+    assert!(!lines.iter().any(|l| l.starts_with("  review u479 ")));
+}
+
+#[test]
+fn fetch_reads_a_second_page_when_the_first_is_full() {
+    let first: Vec<Value> = (0..100)
+        .map(|n| review(&format!("u{n}"), "COMMENTED", HEAD))
+        .collect();
+    let pull = json!({"draft": false, "mergeable": true, "head": {"sha": HEAD}}).to_string();
+    let (base, server) = serve(
+        vec![
+            ("/check-runs", 200, json!({"check_runs": []}).to_string()),
+            ("&page=1", 200, json!(first).to_string()),
+            (
+                "page=2",
+                200,
+                json!([review("last", "APPROVED", HEAD)]).to_string(),
+            ),
+            ("/pulls/9", 200, pull),
+        ],
+        4,
+    );
+    let got = fetch(&github::agent(), &base, "example/repo", 9).unwrap();
+    server.join().unwrap();
+    let Fetch::Data(Some(got)) = got else {
+        panic!("no state: {got:?}");
+    };
+    assert_eq!(got.reviews.len(), 101, "both pages, and no third call");
+    assert_eq!(got.reviews[100].user, "last");
 }

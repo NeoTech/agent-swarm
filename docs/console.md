@@ -1265,14 +1265,24 @@ shows no state. The state has these parts, in this order:
 The agent detail (Enter on the agent) adds, under each PR lease, the head
 sha, each review with its commit and each check run with its result.
 
-The reader makes three REST calls for each PR (`pulls/N`, the check runs of
-its head and the reviews, up to 500), without a credential. It uses the same
-10 minute answer time and the same rate limit pause as the Doing line. A rate
-limit answer drops the whole answer, so that both are asked again after the
-pause. The console reads the PR of each lease, of each active review or merge
-slot and of each `pr` field. It writes nothing to GitHub.
+The reader makes three REST calls for each open PR (`pulls/N`, the check runs
+of its head and the reviews, up to 500), without a credential. It does not
+read the state of a closed or merged PR. It reads the state of one PR at most
+one time in 30 minutes, and the cache keeps it for 40 minutes. The issue call
+stays on the 10 minute answer time. The pause is the same as for the Doing
+line. A rate limit answer drops the whole answer, so that both are asked again
+after the pause. The console reads the PR of each lease, of each active review
+or merge slot and of each `pr` field. It writes nothing to GitHub.
+
+The call budget: GitHub gives 60 calls an hour to a client without a
+credential. One open PR costs 6 issue calls and about 6 to 8 state calls in
+one hour, so about 12 to 14 calls. Four or five PRs in flight fit in the
+budget. More PRs give a rate limit pause: the answers stay old until it
+ends, and the lines show no state. The detail shows the 20 newest reviews and
+the number of older ones.
 
 Not shown: `N open threads`. GitHub gives the resolved state of a review
 thread only in the GraphQL API, which needs a credential. The console has no
 GitHub credential. A first reader of the checks that are commit statuses and
-not check runs is also not part of this slice.
+not check runs is also not part of this slice. The PR numbers that an agent
+status names are not read; only leases, queue slots and `pr` fields are.

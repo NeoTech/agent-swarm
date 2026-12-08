@@ -20,12 +20,21 @@ const FIXUP_LABELS: [&str; 2] = ["needs-rework", "conflicts"];
 const SAFE: u64 = 9_007_199_254_740_991;
 
 /// The Doing state of the console: the filter and the GitHub answers.
-#[derive(Default)]
 pub(super) struct Doing {
     pub filter: usize,
     pub github: Cache,
     /// Issue #388: what blocks each pull request that the GitHub reader found.
     pub states: Cache<super::pr_state::PrState>,
+}
+
+impl Default for Doing {
+    fn default() -> Self {
+        Self {
+            filter: 0,
+            github: Cache::default(),
+            states: Cache::with_ttl(super::github::STATE_TTL),
+        }
+    }
 }
 
 /// One Doing value. `number` is the PR or the issue that the web console links to.
