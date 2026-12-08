@@ -16,6 +16,8 @@ export const MAX_UNTIL_MS = 30 * 24 * 60 * 60 * 1000;
 export const DEFAULT_STALL_MIN = 20;
 /** The largest stall limit that the broker accepts, in minutes (one day). */
 export const MAX_STALL_MIN = 24 * 60;
+/** The monitor reports at each heartbeat (5 minutes); a lower limit would show a false stall. 0 stays: off. */
+export const MIN_STALL_MIN = 5;
 /** The oldest progress age that the broker accepts, in seconds (one day). */
 const MAX_PROGRESS_AGE_S = 24 * 60 * 60;
 
@@ -77,7 +79,8 @@ export function parseStatusInput(value: unknown, now: number): Result<StatusInpu
   }
   const keys = Object.keys(record).filter((key) => key !== "op");
   if (record["op"] !== undefined && record["op"] !== "set") return BAD('op must be "set", "clear" or "progress"');
-  if (keys.some((key) => !SET_KEYS.has(key))) return BAD("the status takes state, until, text and last_result only");
+  if (keys.some((key) => !SET_KEYS.has(key)))
+    return BAD("the status takes state, until, text, last_result, watch and stall_min only");
   const state = record["state"];
   if (!isStatusState(state)) return BAD(`state must be one of ${STATUS_STATES.join(", ")}`);
   let until: number | null = null;
@@ -92,8 +95,13 @@ export function parseStatusInput(value: unknown, now: number): Result<StatusInpu
   if (watch !== undefined && typeof watch !== "boolean") return BAD("watch must be true or false");
   if (record["stall_min"] !== undefined) {
     const limit = record["stall_min"];
-    if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 0 || limit > MAX_STALL_MIN)
-      return BAD("stall_min must be a whole number of minutes from 0 to 1440");
+    if (
+      typeof limit !== "number" ||
+      !Number.isInteger(limit) ||
+      (limit !== 0 && limit < MIN_STALL_MIN) ||
+      limit > MAX_STALL_MIN
+    )
+      return BAD("stall_min must be 0 (off) or a whole number of minutes from 5 to 1440");
     if (watch !== true) return BAD("stall_min needs watch");
     stall_min = limit;
   }

@@ -188,7 +188,10 @@ broker as the agent status, not as a channel message.
   progress, for example the output log of the session. `coor monitor` reads
   its size at each heartbeat. The broker marks the session `stalled` when the
   file did not grow for 20 minutes (`[watch] stall_minutes` in `config.toml`;
-  `0` turns the rule off). The path stays on this host. A new `set` without
+  `0` turns the rule off; other values are 5 to 1440). The path stays on this
+  host. A watched session needs a `coor monitor` with the same agent id on the
+  same host: without one, no progress arrives and the session shows `stalled`
+  after the limit. A new `set` without
   `--watch`, or `clear`, ends the watch. Nothing is killed or restarted.
 
 ## coor preflight

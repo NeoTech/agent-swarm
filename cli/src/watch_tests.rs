@@ -23,6 +23,15 @@ fn the_stall_limit_comes_from_the_config() {
     assert_eq!(stall_minutes(&home).unwrap(), 45);
     write("[watch]\nstall_minutes = 0\n");
     assert_eq!(stall_minutes(&home).unwrap(), 0, "0 turns the rule off");
+    for bad in ["1", "4", "1441"] {
+        write(&format!("[watch]\nstall_minutes = {bad}\n"));
+        assert!(
+            matches!(stall_minutes(&home), Err(CoorError::Config(_))),
+            "{bad}"
+        );
+    }
+    write("[watch]\nstall_minutes = 5\n");
+    assert_eq!(stall_minutes(&home).unwrap(), 5, "the lowest limit");
     write("[watch]\nstall_minutes = 1441\n");
     assert!(matches!(stall_minutes(&home), Err(CoorError::Config(_))));
     write("[watch]\nstall_minutes = -1\n");

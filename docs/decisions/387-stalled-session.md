@@ -37,10 +37,16 @@ Why: a path can hold a user name or a project name (Privacy rule).
 ## 387.4 What counts as progress
 
 Chosen: a different size between two heartbeats (growth, or a rotation). The
-first reading takes the mtime of the file. A file that is missing sends no
+first reading takes the mtime of the file. After a monitor restart this
+means that one `touch` with no growth reads as progress one time; the effect
+is small and the next reading is by size only. A file that is missing sends no
 report, so the broker keeps the old progress and the session goes stalled
 after the limit. The baseline on the broker is the later of the last progress
 and the time of the `set`.
+
+The limit is 0 (off) or 5 to 1440 minutes: the monitor reports at each
+heartbeat (5 minutes), so a lower limit would show a false stall between two
+reports.
 
 Dropped: mtime alone (a `touch` would hide a hang).
 

@@ -2388,7 +2388,8 @@ body does not have them. The answer is `200` with `{"status": {...}}`.
 
 **Watch and progress (#387).** `{"state": "session", "watch": true,
 "stall_min": 20}` marks a session as watched: `stall_min` is the stall limit
-in minutes, 0 to 1440 (0 = off; default 20 with `watch`). `watch` is only
+in minutes, 0 or 5 to 1440 (0 = off; default 20 with `watch`; a limit below the
+5-minute heartbeat would show a false stall). `watch` is only
 for `session`, and `stall_min` needs `watch`. The path of the watch file
 never goes to the broker. The monitor then posts
 `{"op": "progress", "age_s": <seconds>}` to the same route at each

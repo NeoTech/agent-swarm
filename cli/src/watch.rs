@@ -15,6 +15,8 @@ use crate::settings::{self, Settings};
 pub const DEFAULT_STALL_MIN: u64 = 20;
 /// The largest stall limit in minutes (one day, the broker limit).
 pub const MAX_STALL_MIN: u64 = 24 * 60;
+/// The monitor reports at each heartbeat (5 minutes), so a limit below that shows a false stall.
+pub const MIN_STALL_MIN: u64 = 5;
 /// The longest path that `--watch` accepts.
 const MAX_PATH: usize = 4096;
 
@@ -48,9 +50,9 @@ pub fn stall_minutes(home: &Path) -> Result<u64, CoorError> {
     let bad = |why: String| CoorError::Config(format!("{}: [watch] {why}", path.display()));
     let file: WatchFile = toml::from_str(&text).map_err(|err| bad(err.message().to_string()))?;
     let minutes = file.watch.stall_minutes.unwrap_or(DEFAULT_STALL_MIN);
-    if minutes > MAX_STALL_MIN {
+    if minutes != 0 && !(MIN_STALL_MIN..=MAX_STALL_MIN).contains(&minutes) {
         return Err(bad(format!(
-            "stall_minutes must be 0 to {MAX_STALL_MIN} (0 turns the rule off)"
+            "stall_minutes must be {MIN_STALL_MIN} to {MAX_STALL_MIN} (0 turns the rule off)"
         )));
     }
     Ok(minutes)
