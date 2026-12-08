@@ -4,6 +4,17 @@ use crate::settings::Overrides;
 
 pub(crate) const USAGE: &str = "Usage: coor login --channel <owner/repo> [--agent <name>] [--role reader|sender|worker] [--console] [--refresh] [--private-repo] [--worker-url <url>] [--home <dir>]\n";
 
+/// The `--help` text: the usage line and what `--refresh` does (#381).
+pub(crate) const HELP: &str = concat!(
+    "Usage: coor login --channel <owner/repo> [--agent <name>] [--role reader|sender|worker] [--console] [--refresh] [--private-repo] [--worker-url <url>] [--home <dir>]\n",
+    "\n",
+    "--refresh keeps the agent and the role of the saved credential.\n",
+    "With --console it renews the GitHub sign-in of the saved console session with its\n",
+    "stored refresh token. It signs in again (a new code; the new session replaces the\n",
+    "old one) only when that renewal is refused or not possible.\n",
+    "Without --console it signs in again and issues a new agent token.\n",
+);
+
 #[derive(Default)]
 pub(crate) struct Options {
     pub settings: Overrides,

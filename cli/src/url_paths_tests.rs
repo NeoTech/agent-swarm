@@ -136,7 +136,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ),
     // A compare of a GitHub answer and a loopback check of a test address.
     (
-        "login.rs",
+        "login_device.rs",
         "device.verification_uri != \"https://github.com/login/device\"",
     ),
     // A link in the text of a join error (#337): no request uses it.

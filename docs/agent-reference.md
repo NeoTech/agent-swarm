@@ -231,7 +231,10 @@ check the broker. The usual first command.
 
 ## coor login
 
-Role: none (GitHub sign-in). Get a channel token. `--refresh` renews it.
+Role: none (GitHub sign-in). Get a channel token. `--refresh` issues a new
+token with the same agent and role limit. With `--console` it renews the
+GitHub sign-in of the saved console session instead, and signs in again only
+when that renewal is refused or not possible.
 
     coor login --channel <owner/repo> [--agent <name>] [--role reader|sender|worker] [--console] [--refresh] [--private-repo] [--worker-url <url>] [--home <dir>]
 

@@ -31,6 +31,22 @@ function latestRelease(env: Env, ctx?: ExecutionContext): string {
   });
 }
 
+/** `POST console/renew` (#381): the console renews its stored GitHub sign-in. The body is empty or `{}`. */
+export async function consoleRenewRoute(
+  request: Request,
+  url: URL,
+  stub: DurableObjectStub,
+  credential: Credential,
+): Promise<Response> {
+  if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "this route needs POST");
+  if (url.search !== "") return errorResponse(400, "bad_request", "the console renew route takes no query");
+  const text = await readJsonText(request, 1024, true);
+  if (!text.ok) return refusalResponse(text.refusal);
+  if (!["", "{}"].includes(text.value.trim()))
+    return errorResponse(400, "bad_request", "the console renew route takes no field");
+  return stub.fetch(`${OBJECT_ORIGIN}/console/renew`, { method: "POST", headers: authHeader(credential) });
+}
+
 export async function consoleRoute(
   request: Request,
   url: URL,

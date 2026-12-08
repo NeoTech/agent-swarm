@@ -366,6 +366,7 @@ The broker writes one audit line to its log for each of these operations:
 | Kill switch | `kill_switch` | `each token of the channel: <n> revoked` |
 | Console allow-list add or remove (#121) | `console_allow` or `console_deny` | `console access for github:<login>` |
 | Console session suspend or resume by the permission check (#303) | `console_suspend` or `console_resume`, `who` is `broker (GitHub permission check)`, `why` is the reason | `token <token id> (console)` |
+| Renewal of the GitHub sign-in of a console session (#381) | `console_renew`, `who` is `broker (GitHub permission check)` | `token <token id> (console)` |
 | Console session replaced by a new sign-in (#303) | `token_revoke`, `who` is `github:<login>`, `why` is `replaced by a new sign-in of the same account` | `token <token id> (console)` |
 | Access request of an outside account, and its decision (#336) | `access_request`, `access_approve`, `access_deny` or `access_revoke` | `access for github:<login>` |
 | Churn item clear (#332) | `churn_clear` | the lease key |

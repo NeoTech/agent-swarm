@@ -26,6 +26,7 @@ version 1.
 | `GET /v1/channels/<owner>/<repo>/health` | readiness of a channel, with a read token | 1 |
 | `GET /v1/channels/<owner>/<repo>/identity` | role of the caller | 1 |
 | `POST /v1/channels/<owner>/<repo>/identity/revoke` | the caller revokes its own token | 13 |
+| `POST /v1/channels/<owner>/<repo>/console/renew` | a console session renews its GitHub sign-in | 13 |
 | `GET /v1/channels/<owner>/<repo>/audit` | recent channel audit entries | 15 |
 | `GET /v1/channels/<owner>/<repo>/presence` | list open streams in the channel | 16 |
 | `POST /v1/channels/<owner>/<repo>/messages` | send one message | 4, 6 |
@@ -875,6 +876,21 @@ suspended session can make is the revoke of its own token (below). A check
 that ends after a revoke writes no `console_suspend` or `console_resume`
 entry.
 
+**Renew a console sign-in** (#381). `POST .../console/renew` with the console
+token and an empty body or `{}`. The broker renews the stored GitHub pair with
+its refresh token and checks the session. A suspended session can use this
+route. No answer holds a GitHub token, and the route revokes nothing.
+
+| Answer | Meaning |
+| --- | --- |
+| `200 {"state":"renewed"}` | The pair is new and the session is not suspended. |
+| `409 sign_in_needed` | Only a new sign-in helps: GitHub refused the refresh token, the session has none, or its stored sign-in cannot be used. |
+| `403 session_suspended` | The pair is new, but the permission check suspends the session. |
+| `403 login_disabled` | The broker cannot renew: its GitHub app is not set or GitHub refuses it. The pair is kept. |
+| `403 forbidden` | The token is not a console session. |
+| `502 github_unavailable` | GitHub gave no usable answer. The pair is kept. |
+| `401` | The session ended. The message says why. |
+
 **Revoke.** `POST .../tokens/revoke` with exactly one of:
 
 - `{"token_id": "<token id>"}`: one token. An unknown id gives `404`.
@@ -1245,7 +1261,12 @@ alone (a public repository with `permissions.pull: true` and
 `permissions.push: false`) needs an approval of an admin (see "Access
 requests"). The CLI requests an empty OAuth scope by default.
 `coor login --private-repo` requests `repo` for a private channel.
-The broker keeps no GitHub token. The channel permits 20 checks per minute
+The broker keeps no GitHub token of an agent login. A console sign-in
+(`"role":"console"`, or a refresh of a console session) can send the GitHub
+refresh token in the header `X-Coor-GitHub-Refresh: ghr_...` (#381). The
+broker seals it with the access token. A bad value gets `400`; each other
+login stores no refresh token. An older broker ignores the header.
+The channel permits 20 checks per minute
 and returns HTTP 429 with
 `Retry-After` when it reaches this limit.
 

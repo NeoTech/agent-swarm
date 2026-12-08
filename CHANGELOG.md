@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Fix: a console session stays signed in when GitHub expires its access tokens
+  (#381). `coor login --console` now gives the broker the refresh token, which
+  the broker seals with the access token and uses before the 8 hours end.
+  `coor login --console --refresh` now renews that sign-in and shows no code;
+  it signs in again only when the renewal is refused or not possible. The new
+  route is `console/renew` and the new audit operation is `console_renew`.
+  Deploy the broker and update the CLI, then sign in once more: an older
+  session has no refresh token. After a rollback to an older broker, a renewable
+  session is suspended and needs one new sign-in.
 - New: `coor agent init --tool-config-dir <dir>` and `--token-file <file>`
   (#378). The first sets `TOOL_CONFIG_DIR` for a host with several logins, and
   the preflight of `init` now checks that login, not the login of the shell.

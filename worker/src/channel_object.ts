@@ -7,6 +7,7 @@ import { sendChannel } from "./channel_send.js";
 import { ConsoleDesk, leaseEvent } from "./console_desk.js";
 import { serveChurn } from "./churn_clear.js";
 import { ConsoleSessions, githubVerifier } from "./console_sessions.js";
+import { githubRenewer } from "./console_renew.js";
 import { AuditLog } from "./audit.js";
 import { closeSocket, describe, sendFrame } from "./socket_output.js";
 import { type SocketState, leaseTimes, socketState } from "./commands.js";
@@ -61,7 +62,7 @@ export class Channel implements DurableObject {
     const tokens = new TokenTable(state.storage);
     this.console = new ConsoleDesk(state.storage, this.log);
     this.tally = new ModelTally(state.storage);
-    const sessions = new ConsoleSessions(state.storage, tokens, this.audit, githubVerifier(env));
+    const sessions = new ConsoleSessions(state.storage, tokens, this.audit, githubVerifier(env), githubRenewer(env));
     this.gate = new Gate(tokens, this.audit, (c, version, now) => this.console.admitted(c, version, now), sessions);
     this.admin = new ChannelAdmin(state.storage, this.gate, this.audit, this.aliases, sessions);
     this.login = new LoginDesk(state.storage.sql, tokens, this.audit, this.admin.profiles, sessions);
@@ -79,6 +80,7 @@ export class Channel implements DurableObject {
       // The GitHub check of a console session runs once here, before each route that admits a caller (#121).
       // Gate.admit refuses a session whose check is still due, so no route can skip this.
       const header = request.headers.get(AUTH_HEADER);
+      if (url.pathname === "/console/renew" && request.method === "POST") return this.gate.renew(header, Date.now());
       await this.gate.recheck(header, Date.now());
       if (url.pathname === "/health" && request.method === "GET") {
         if (header !== null) {

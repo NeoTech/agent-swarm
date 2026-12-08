@@ -28,7 +28,7 @@ import { tokenRoutes } from "./token_routes.js";
 import { parseReplayQuery, parseSendBody } from "./validate.js";
 
 import { containsWebSecret, webCredential, webPage, type WebConsoleEnv } from "./web_console.js";
-import { consoleRoute } from "./console_routes.js";
+import { consoleRenewRoute, consoleRoute } from "./console_routes.js";
 import { churnRoute } from "./churn_routes.js";
 import { workflowRoute } from "./workflow_routes.js";
 
@@ -229,6 +229,8 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if (resource === "model" && parts.length === 3) return modelRoute(request, url, stub, credential);
   if ((resource === "console" || resource === "inbox") && parts.length === 3)
     return consoleRoute(request, url, stub, credential, resource, env, ctx);
+  if (resource === "console" && parts.length === 4 && parts[3] === "renew")
+    return consoleRenewRoute(request, url, stub, credential);
   if ((resource === "backup" || resource === "recovery") && parts.length === 4)
     return operationsRoute(
       request,

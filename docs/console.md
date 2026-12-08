@@ -20,7 +20,9 @@ one of these occurs:
 
 - An admin revokes it (see [Console sessions](#console-sessions)), or the
   holder revokes it.
-- A new sign-in with `coor login --console --refresh` replaces it.
+- A new sign-in with `coor login --console --refresh` replaces it. The
+  command signs in again only when it cannot
+  [renew the GitHub sign-in](#renewal-of-the-github-sign-in).
 - The leak check finds its token in a request
   (see [A token in a request](#a-token-in-a-request)).
 - The session makes no request for 30 days (the idle limit).
@@ -66,14 +68,15 @@ What to do depends on the reason:
 | --- | --- |
 | GitHub did not answer, or no good check for 24 hours | Nothing. The session resumes after the next good check. |
 | The permission or the repository access is gone | Ask a repository admin to give back the access. The session resumes after the next good check. |
-| GitHub no longer accepts the sign-in, a different account, or the broker cannot read the sign-in | `coor login --console --refresh`. The new session replaces the suspended one. |
+| GitHub no longer accepts the sign-in or refused its renewal, a different account, or the broker cannot read the sign-in | `coor login --console --refresh`. It renews the sign-in, or signs in again and the new session replaces the suspended one. |
+| The broker cannot renew GitHub sign-ins | Ask the broker operator to check the GitHub app of the Worker. The sign-in is kept. |
 | GitHub sign-in is not enabled on the broker | Ask the broker operator to set the GitHub app of the Worker. |
 
 A suspended session makes no request, so the 30-day idle limit still
 runs: a session suspended for 30 days ends. A suspended session counts
 against the limit of 8 live tokens for each agent (`409 token_limit`). Use
-`--refresh` for a new sign-in, so that the new session replaces the
-suspended one.
+`--refresh`, so that a new sign-in, if one is necessary, replaces the
+suspended session.
 
 A suspended session can revoke itself with `POST .../identity/revoke`
 ([protocol](protocol.md), section 13): this only lowers access. It can use
@@ -83,8 +86,8 @@ example with `coor token revoke --console-login <login>` when the
 `credentials` file with the token is lost.
 
 Each login requires fresh GitHub approval and a repository permission
-check. `coor login --console --refresh` still rotates a live session, but a
-session no longer needs it. The audit history has a `token_revoke` entry by
+check. When `coor login --console --refresh` signs in again, it replaces the
+saved session. The audit history has a `token_revoke` entry by
 `github:<login>` with the reason `replaced by a new sign-in of the same
 account`. If the CLI cannot write the new session to the
 `credentials` file, it revokes the new token and says so on stderr (#254).
@@ -92,7 +95,31 @@ The refresh already ended the old session, so run `coor login --console`
 again. A session issued before this change keeps its
 15-minute life until it expires.
 
-The broker keeps the GitHub OAuth token of a session only in a sealed form.
+## Renewal of the GitHub sign-in
+
+With **Expire user access tokens** on, the GitHub access token of a sign-in
+ends after 8 hours. The sign-in also gives a refresh token. The broker keeps
+both and renews them (#381), so a console in use stays signed in. The coor
+token does not change and a running console continues.
+
+- The broker renews during a request of the session: when the access token
+  ends within 60 minutes, or after GitHub refused it. GitHub then ends the
+  old pair. The audit history has one `console_renew` entry for each renewal.
+- `coor login --console --refresh` renews at once. It shows no code. It signs
+  in again, with a new code, only when GitHub refuses the renewal, when the
+  session has no stored refresh token or when the broker cannot renew
+  sessions. It says which. For each other failure it stops with an error.
+- If GitHub does not answer a renewal, the broker keeps the pair and tries
+  again at the next check. The rules for a check with no answer apply.
+- If GitHub refuses the refresh token, the broker does not send it again.
+  The session stays until the access token ends. Then it is suspended with
+  that reason.
+- An interrupted renewal (a lost answer of GitHub) can lose the new pair.
+  The session is then suspended as for a refused renewal. Sign in again.
+- A session from before this version has no refresh token. Sign in once more.
+
+The broker keeps the GitHub access token and refresh token of a session only
+in a sealed form.
 The key comes from the console token, which the broker does not store. The
 broker can open the seal only while the console sends a request. If GitHub
 does not answer a check (an outage or a rate limit), an `admin` or

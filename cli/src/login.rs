@@ -1,19 +1,17 @@
 //! GitHub device authorization and channel credential exchange (GitHub OAuth app documentation, docs/protocol.md).
 
-use std::io::Write;
-use std::time::{Duration, Instant};
-
-use serde::Deserialize;
 use serde_json::{json, Value};
+use std::io::Write;
 
 use crate::credentials::{self, Token};
 use crate::error::CoorError;
+use crate::login_device::{device_flow, Grant};
 use crate::settings;
 
 type Response = ureq::http::Response<ureq::Body>;
 
 const GITHUB: &str = "https://github.com";
-use crate::login_options::{parse, USAGE};
+use crate::login_options::{parse, HELP};
 
 fn response(answer: Result<Response, ureq::Error>, service: &str) -> Result<Value, CoorError> {
     let transport = |_| CoorError::Transport(format!("could not read the {service} response"));
@@ -96,104 +94,8 @@ pub(crate) fn github_request(
     )
 }
 
-fn bad_answer(service: &str) -> CoorError {
+pub(crate) fn bad_answer(service: &str) -> CoorError {
     CoorError::Protocol(format!("invalid {service} login response"))
-}
-
-#[derive(Deserialize)]
-struct Device {
-    device_code: String,
-    user_code: String,
-    verification_uri: String,
-    expires_in: u64,
-    interval: u64,
-}
-
-enum Poll {
-    Pending,
-    SlowDown,
-    Token(Token),
-}
-
-fn poll(value: &Value) -> Result<Poll, CoorError> {
-    match value["error"].as_str() {
-        Some("authorization_pending") => Ok(Poll::Pending),
-        Some("slow_down") => Ok(Poll::SlowDown),
-        Some("expired_token") => Err(CoorError::Transport(
-            "the GitHub device code expired".into(),
-        )),
-        Some("access_denied") => Err(CoorError::Transport(
-            "GitHub authorization was denied".into(),
-        )),
-        Some(_) => Err(CoorError::Transport(
-            "GitHub refused device authorization".into(),
-        )),
-        None if value["error"].is_null() => value["access_token"]
-            .as_str()
-            .filter(|token| token.starts_with("gho_") || token.starts_with("ghu_"))
-            .and_then(Token::new)
-            .map(Poll::Token)
-            .ok_or_else(|| bad_answer("GitHub")),
-        None => Err(bad_answer("GitHub")),
-    }
-}
-
-fn device_flow(
-    request: impl Fn(&str, &[(&str, &str)]) -> Result<Value, CoorError>,
-    client_id: &str,
-    scope: &str,
-    output: &mut dyn Write,
-    mut wait: impl FnMut(Duration),
-) -> Result<Token, CoorError> {
-    let started = Instant::now();
-    let device = request(
-        "login/device/code",
-        &[("client_id", client_id), ("scope", scope)],
-    )?;
-    let device: Device = serde_json::from_value(device).map_err(|_| bad_answer("GitHub"))?;
-    if device.verification_uri != "https://github.com/login/device"
-        || !device.user_code.split_once('-').is_some_and(|(a, b)| {
-            [a, b].iter().all(|part| {
-                part.len() == 4
-                    && part
-                        .bytes()
-                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
-            })
-        })
-        || Token::new(&device.device_code).is_none()
-        || !(1..=3600).contains(&device.expires_in)
-        || !(1..=300).contains(&device.interval)
-    {
-        return Err(bad_answer("GitHub"));
-    }
-    writeln!(
-        output,
-        "Open {} and enter this code:\n\n    {}\n",
-        device.verification_uri, device.user_code
-    )
-    .and_then(|()| output.flush())
-    .map_err(|_| CoorError::Io("cannot show the GitHub device instructions".into()))?;
-    let expiry = Duration::from_secs(device.expires_in);
-    let mut interval = Duration::from_secs(device.interval);
-    let form = [
-        ("client_id", client_id),
-        ("device_code", device.device_code.as_str()),
-        ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-    ];
-    while started.elapsed().saturating_add(interval) < expiry {
-        wait(interval);
-        if started.elapsed() >= expiry {
-            break;
-        }
-        match poll(&request("login/oauth/access_token", &form)?)? {
-            Poll::Pending => {}
-            Poll::SlowDown => interval += Duration::from_secs(5),
-            Poll::Token(token) => return Ok(token),
-        }
-    }
-    Err(CoorError::Transport(
-        "the GitHub device code expired".into(),
-    ))
 }
 
 fn broker_token(text: &str) -> Option<Token> {
@@ -217,7 +119,7 @@ pub fn run(
     output: &mut dyn Write,
 ) -> Result<String, CoorError> {
     if words == ["--help"] || words == ["-h"] {
-        return Ok(USAGE.into());
+        return Ok(HELP.into());
     }
     let options = parse(words)?;
     let settings = settings::load(&options.settings, env)?;
@@ -237,12 +139,19 @@ pub fn run(
             }
         })
         .transpose()?;
+    // A console session renews its stored sign-in (#381): no device code, and the coor token stays.
+    if let Some(session) = previous.as_ref().filter(|_| console) {
+        if let Some(done) = crate::login_renew::renew_console(&settings, session, output)? {
+            return Ok(done);
+        }
+    }
 
     let identity = sign_in_with_scope(
         &settings,
         options.agent,
         if options.refresh { None } else { options.role },
         previous,
+        console,
         options.private_repo,
         output,
     )?;
@@ -299,7 +208,8 @@ pub(crate) fn sign_in(
     previous: Option<Token>,
     output: &mut dyn Write,
 ) -> Result<Identity, CoorError> {
-    sign_in_with_scope(settings, alias, role, previous, false, output)
+    let console = role.as_deref() == Some("console");
+    sign_in_with_scope(settings, alias, role, previous, console, false, output)
 }
 
 fn sign_in_with_scope(
@@ -307,6 +217,7 @@ fn sign_in_with_scope(
     alias: Option<String>,
     role: Option<String>,
     previous: Option<Token>,
+    console: bool,
     private_repo: bool,
     output: &mut dyn Write,
 ) -> Result<Identity, CoorError> {
@@ -325,17 +236,19 @@ fn sign_in_with_scope(
         .ok_or_else(|| bad_answer("broker"))?;
     let github = |path: &str, form: &[(&str, &str)]| github_request(&agent, GITHUB, path, form);
     let scope = if private_repo { "repo" } else { "" };
-    let github_token = device_flow(github, client_id, scope, output, std::thread::sleep)?;
-    exchange(&agent, settings, &url, github_token, alias, role, previous)
+    let mut grant = device_flow(github, client_id, scope, output, std::thread::sleep)?;
+    // Only a console session is renewed by the broker (#381): no other login sends the refresh token.
+    grant.refresh = grant.refresh.filter(|_| console);
+    exchange(&agent, settings, &url, grant, alias, role, previous)
 }
 
 /// Trade the GitHub token for a coor token. The new token is tracked at once:
 /// an answer that is not complete revokes it before the error (#254).
-fn exchange(
+pub(crate) fn exchange(
     agent: &ureq::Agent,
     settings: &settings::Settings,
     url: &str,
-    github_token: Token,
+    github: Grant,
     alias: Option<String>,
     role: Option<String>,
     previous: Option<Token>,
@@ -349,8 +262,15 @@ fn exchange(
     }
     let mut exchange = agent
         .post(url)
-        .header("Authorization", github_token.authorization())
+        .header("Authorization", github.access.authorization())
         .header("Content-Type", "application/json");
+    if let Some(refresh) = &github.refresh {
+        // A header, not a body field: an older broker refuses a body key and ignores a header.
+        exchange = exchange.header(
+            "X-Coor-GitHub-Refresh",
+            refresh.authorization().trim_start_matches("Bearer "),
+        );
+    }
     if let Some(previous) = previous {
         exchange = exchange.header(
             "X-Coor-Refresh",
@@ -358,7 +278,7 @@ fn exchange(
         );
     }
     let answer = response(exchange.send(payload.to_string().as_str()), "broker")?;
-    drop(github_token);
+    drop(github);
     if let Some(text) = crate::access::pending_request(&answer) {
         return Err(CoorError::Refused {
             status: 202,
