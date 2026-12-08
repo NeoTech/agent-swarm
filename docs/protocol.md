@@ -770,6 +770,7 @@ lists the optional features of the broker in `features`:
 | `aliases` | the channel alias routes | 22 |
 | `audit` | `GET .../audit` | 15 |
 | `bridge` | `POST .../bridge/leases` | 24 |
+| `build-slots` | `POST .../build` and `GET .../build` | 30 |
 | `churn` | `GET .../churn` and `POST .../churn/clear` | 7 |
 | `host-metrics` | `POST .../host` and `GET .../host` | 29 |
 | `inbox` | the console inbox | 21 |
@@ -2757,3 +2758,49 @@ off`.
 **`[host]` table** of `config.toml`: `label` (opaque label), `build_limit`
 (1 or more), `capacity` (a capacity level), `report` (`true` by default).
 Another key is a config error.
+
+## 30. Build slots
+
+Issue #389 (first slice: the broker). The broker feature is `build-slots`.
+A build slot is the lease `file:build/<host>/<n>` (`n` from 1 to 999, `host`
+a host label of section 29). The lease table keeps one holder for each key,
+so a slot never has two holders. The broker gives slots on a host up to the
+limit of that host. It does not run the build.
+
+**Limit.** The maximum of a host is `build_limit` of its newest snapshot,
+else its `cores`, never below 1. The limit starts at the maximum. Each
+call (take or list) steps the limit once, when the newest snapshot of the host
+is newer than the one that set the limit. Snapshots between two calls count
+once, so the limit follows the calls, not each snapshot. The step is: lower
+by one when `load_1m` is above `cores`, higher by one when it is below half
+of `cores`, else the same. The limit is never below 1 and never above the
+maximum. The maximum is never above 999, the highest slot number. The snapshot has the 1-minute load, so the rule uses it, not the
+5-minute load (decision record `docs/decisions/389-build-slots.md`). A stale
+snapshot (section 29) keeps the last limit. The broker clock decides on stale
+and on newer. A lease above a lowered limit stays until it ends: the limit
+only stops new slots.
+
+**Take.** `POST .../build` with `{}`, `{"any": true}` or `{"host": "<label>"}`
+(role `lease`). Another field, a bad label or both fields: `400`. The holder
+is the agent of the token. The token lease limit of section 13 counts a slot.
+
+- The agent holds a slot already: the answer is `200` with that lease,
+  renewed. With `host` of a different host: `409 build_held`.
+- Else the broker takes the lowest free slot number of the named host, or of
+  the host with the most free slots (the label breaks a tie). The answer is
+  `201` with the lease object of section 8, and one `lease` message.
+- A host that is named and has no snapshot: `404 unknown_host`.
+- No free slot: `409 build_full` with `hosts: [{host, limit, used}]`. The
+  refusal `409 build_full` is not final: the agent asks again later. The
+  waiting queue is not in this slice.
+- The refusals `404 unknown_host` and `409 build_held` carry the same `hosts`.
+
+**Release and renew.** As each lease: `DELETE .../leases/file:build/<host>/<n>`
+and `POST .../heartbeat`. A slot expires when its heartbeat stops.
+
+**List.** `GET .../build` (role `list_leases`) gives `{"hosts": [{host, limit,
+max, stale, load_1m, cores, used, slots: [{n, holder, expires_at}]}], "now"}`.
+
+A client that takes `file:build/<host>/<n>` with `POST .../leases` still
+works, but the limit does not apply to it: use `POST .../build`. That lease
+counts as used, so later takes see the slot as held.
