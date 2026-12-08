@@ -888,8 +888,11 @@ route. No answer holds a GitHub token, and the route revokes nothing.
 | `403 session_suspended` | The pair is new, but the permission check suspends the session. |
 | `403 login_disabled` | The broker cannot renew: its GitHub app is not set or GitHub refuses it. The pair is kept. |
 | `403 forbidden` | The token is not a console session. |
-| `502 github_unavailable` | GitHub gave no usable answer. The pair is kept. |
+| `502 github_unavailable` | GitHub did not answer (network error, timeout, `429`, `5xx`, or a rate-limit code). The pair is kept. Any other answer without a new pair is a refusal (`409`). |
+| `500 internal` | The broker threw an error or could not save the new pair. Try again. |
 | `401` | The session ended. The message says why. |
+
+A renewal that succeeded is not repeated for 5 minutes: the next request in that time gets `200` with no GitHub call.
 
 **Revoke.** `POST .../tokens/revoke` with exactly one of:
 

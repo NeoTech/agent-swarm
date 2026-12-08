@@ -85,8 +85,8 @@ test("console/renew rotates the stored pair and keeps the coor token", async (t)
   assert.equal(first.headers.get("Cache-Control"), "no-store");
   const text = await first.text();
   assert.deepEqual(JSON.parse(text), { state: "renewed" });
-  assert.equal((await renew(token)).status, 200);
-  assert.deepEqual(github.renewals, [REFRESH, "ghr_TEST_refresh_1"], "each renewal sends the newest refresh token");
+  assert.equal((await renew(token)).status, 200, "a second request within 5 minutes makes no GitHub call");
+  assert.deepEqual(github.renewals, [REFRESH]);
   assert.equal((await call("identity", token)).status, 200, "the same coor token works");
   const audit = await (await call("audit", token)).text();
   assert.match(audit, /console_renew/);
@@ -112,10 +112,11 @@ test("console/renew answers each failure with a code and no token text", async (
   // The operator hold ends with the next good renewal.
   github.mode = "ok";
   assert.equal((await renew(token)).status, 200);
+  const second = await session(github.refresh); // a new sign-in: the 5-minute throttle is per session
   github.mode = "bad_refresh_token";
   github.status = 400;
   for (let i = 0; i < 2; i++) {
-    const refused = await renew(token);
+    const refused = await renew(second.token);
     assert.equal(refused.status, 409);
     const body = await refused.text();
     assert.match(body, /sign_in_needed.*GitHub refused the stored renewal/);
@@ -124,6 +125,28 @@ test("console/renew answers each failure with a code and no token text", async (
   assert.equal(github.renewals.length, 7, "a refused refresh token is not sent a second time");
   assert.equal((await call("identity", token)).status, 200, "nothing is revoked");
   assert.doesNotMatch(logs(), /gh[our]_TEST/);
+});
+
+test("an unknown refresh error after the access token ended is a refusal, not 24 hours of access", async (t) => {
+  const { github, call, session, renew, logs } = await setup(t);
+  const { token } = await session();
+  github.access = "ghu_TEST_other_access"; // GitHub no longer accepts the stored access token
+  github.mode = "invalid_grant";
+  github.status = 400;
+  const refused = await renew(token);
+  assert.equal(refused.status, 409);
+  assert.match(await refused.text(), /sign_in_needed/);
+  assert.equal((await call("identity", token)).status, 403, "the session is suspended at once");
+  assert.equal(github.renewals.length, 1);
+  assert.doesNotMatch(logs(), /gh[our]_TEST/);
+});
+
+test("console/renew repeated in a loop makes one GitHub call and one audit entry", async (t) => {
+  const { github, call, session, renew } = await setup(t);
+  const { token } = await session();
+  for (let i = 0; i < 5; i++) assert.equal((await renew(token)).status, 200);
+  assert.equal(github.renewals.length, 1);
+  assert.equal((await (await call("audit", token)).text()).match(/console_renew/g).length, 1);
 });
 
 test("console/renew refuses a session with no stored renewal, an ended session and a different role", async (t) => {
@@ -135,7 +158,7 @@ test("console/renew refuses a session with no stored renewal, an ended session a
   assert.equal(github.renewals.length, 0);
   const agent = await (await login(REFRESH, { role: "worker", agent: "w" })).json();
   assert.equal((await renew(agent.token)).status, 403);
-  assert.equal(github.renewals.length, 0, "an agent login stores no refresh token");
+  assert.equal(github.renewals.length, 0, "an agent session is refused before any renewal");
   const ended = await session();
   await call("tokens/revoke", secret, {
     body: JSON.stringify({ token_id: ended.token_id, reason: "test" }),

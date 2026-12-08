@@ -13,6 +13,13 @@ import type { TokenTable } from "./token_table.js";
 /** Renew when the access token ends within this time: four 15-minute checks of a console in use can try. */
 export const RENEW_MARGIN_MS = 60 * 60_000;
 
+/** A renewal that the person asked for is not repeated within this time. */
+const RENEW_THROTTLE_MS = 5 * 60_000;
+
+/** True when the last renewal (time `last`) is too recent to ask GitHub again. */
+export const renewThrottled = (last: number | undefined, now: number): boolean =>
+  last !== undefined && now >= last && now - last < RENEW_THROTTLE_MS;
+
 /** The suspension reasons of a renewal that failed after the access token ended. */
 export const REASON = {
   refused: "GitHub refused the renewal of the sign-in (expired, revoked or lost in an interrupted renewal)",
@@ -62,6 +69,8 @@ export async function refreshGitHub(clientId: string, secret: string, refresh: s
     const { error, access_token: access, refresh_token: next } = record(await answer.json());
     if (error === "bad_refresh_token") return failed("refused", status);
     if (error === "incorrect_client_credentials" || error === "unsupported_grant_type") return failed("config", status);
+    // Only the rate-limit codes of RFC 6749 and RFC 8628 are transient. Any other answer without a new pair is a refusal in a form that is not known.
+    if (error === "slow_down" || error === "temporarily_unavailable") return failed("unavailable", status);
     if (
       error !== undefined ||
       !answer.ok ||
@@ -70,10 +79,10 @@ export async function refreshGitHub(clientId: string, secret: string, refresh: s
       typeof next !== "string" ||
       !REFRESH_TOKEN_RE.test(next)
     )
-      return failed("unavailable", status);
+      return failed("refused", status);
     return { kind: "ok", access, refresh: next };
   } catch {
-    // Never expose GitHub response content, headers or exception messages.
+    // A network error, a timeout or a body that is not JSON gives no answer. Never expose GitHub response content or exception messages.
     return failed("unavailable", status);
   }
 }

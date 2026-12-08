@@ -2,7 +2,7 @@
 
 import type { AuditLog } from "./audit.js";
 import { SEAL_KEY_RE, isSeal, parseGrant, unseal } from "./console_seal.js";
-import { type Outcome, REASON, type Renew, renewIfDue } from "./console_renew.js";
+import { type Outcome, REASON, type Renew, renewIfDue, renewThrottled } from "./console_renew.js";
 import { consolePermits, consoleRefusalText, ensureConsoleAllow } from "./console_allow.js";
 import { CHECK_ACTOR, ConsoleSuspensions, HINT, type Hold, SUSPEND_RETRY_MS } from "./console_suspend.js";
 import { type GitHubIdentity, type LoginEnv, verifyGitHub } from "./github_login.js";
@@ -59,6 +59,8 @@ const iso = (value: unknown): string | undefined =>
 export class ConsoleSessions {
   /** The permission check in progress of each session, so that a parallel request waits for it (#121). */
   private readonly pending = new Map<string, Promise<unknown>>();
+  /** The time of the last renewal that `renewNow` made for each session: a loop of requests makes no more GitHub calls. */
+  private readonly renewedAt = new Map<string, number>();
   /** The suspended sessions (#303). */
   private readonly holds: ConsoleSuspensions;
 
@@ -171,7 +173,16 @@ export class ConsoleSessions {
     if (credential.kind !== "token" || credential.seal === undefined || !SEAL_KEY_RE.test(credential.seal)) return;
     if (!this.tokens.check(credential.id, credential.hash, now).ok) return;
     while (this.pending.has(credential.id)) await this.pending.get(credential.id);
-    return this.run(credential.id, this.check(credential.id, credential.hash, credential.seal, now, true));
+    // A pair of a few minutes is good: no GitHub call, no audit entry. A suspended session resumes by renewing, so it is not throttled.
+    if (renewThrottled(this.renewedAt.get(credential.id), now) && this.holds.hold(credential.id) === undefined)
+      return "renewed";
+    const outcome = await this.run(
+      credential.id,
+      this.check(credential.id, credential.hash, credential.seal, now, true),
+    );
+    if (outcome === "renewed") this.renewedAt.set(credential.id, now);
+    else this.renewedAt.delete(credential.id);
+    return outcome;
   }
 
   private async run<T>(id: string, check: Promise<T>): Promise<T> {
