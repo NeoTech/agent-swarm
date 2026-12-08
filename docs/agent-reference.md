@@ -178,12 +178,21 @@ pattern. Read them at the start of each session.
 Role: reader. Set or clear the state of the loop of your agent. It goes to the
 broker as the agent status, not as a channel message.
 
-    coor status set <state> [--until <time>] [--text <short text>] [--last-result <line>]
+    coor status set <state> [--until <time>] [--text <short text>] [--last-result <line>] [--watch <file>]
     coor status clear [--only <state>]
 
 - `<state>`: `session`, `sleeping`, `limited`, `stopped`, `waiting` or `ready`.
 - `--until`: an RFC 3339 time or a time from now (`+20m`, `+2h`).
 - `--text` and `--last-result`: first line only, at most 200 characters.
+- `--watch <file>` (only for `set session`): the file whose growth shows
+  progress, for example the output log of the session. `coor monitor` reads
+  its size at each heartbeat. The broker marks the session `stalled` when the
+  file did not grow for 20 minutes (`[watch] stall_minutes` in `config.toml`;
+  `0` turns the rule off; other values are 5 to 1440). The path stays on this
+  host. A watched session needs a `coor monitor` with the same agent id on the
+  same host: without one, no progress arrives and the session shows `stalled`
+  after the limit. A new `set` without
+  `--watch`, or `clear`, ends the watch. Nothing is killed or restarted.
 
 ## coor preflight
 

@@ -83,6 +83,8 @@ struct Session<'a> {
     healthy: bool,
     /// Issue #364: the host snapshot at the connect and at each heartbeat, and the poll answer.
     host: host_poll::MonitorHost,
+    /// Issue #387: the progress of the watch file of the session, at each heartbeat.
+    watch: crate::watch::MonitorWatch,
     out: &'a mut dyn Write,
     diag: &'a mut dyn Write,
 }
@@ -119,6 +121,7 @@ pub fn run(
         remaining: options.limit,
         healthy: false,
         host: host_poll::MonitorHost::default(),
+        watch: crate::watch::MonitorWatch::default(),
         out,
         diag,
     };
@@ -192,6 +195,13 @@ impl Session<'_> {
         }
     }
 
+    /// Issue #387: the age of the last growth of the watch file; a failure is a note.
+    fn watch_beat(&mut self) {
+        if let Some(note) = self.watch.beat(&self.client, self.settings) {
+            self.note(&note);
+        }
+    }
+
     fn position(&self) -> u64 {
         self.cursor.get().unwrap_or(0)
     }
@@ -221,6 +231,7 @@ impl Session<'_> {
         stream.send_json(&json!({"op": "subscribe", "after": self.position()}))?;
         self.flush_outbox();
         self.host_beat();
+        self.watch_beat();
         let idle_limit = self.timings.heartbeat * 2 + self.timings.connect;
         let mut last_seen = Instant::now();
         let mut next_heartbeat = Instant::now() + self.timings.heartbeat;
@@ -231,6 +242,7 @@ impl Session<'_> {
                 stream.ping()?;
                 self.flush_outbox();
                 self.host_beat();
+                self.watch_beat();
                 next_heartbeat = now + self.timings.heartbeat;
             }
             if now.duration_since(last_seen) > idle_limit {

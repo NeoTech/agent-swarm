@@ -207,6 +207,7 @@ export class Channel implements DurableObject {
           () => this.console.activityTimes(),
           (agent) => this.console.preflight.model(agent),
           () => this.console.hosts.latest(now),
+          () => this.console.stalledAgents(now),
         );
       if (url.pathname === "/model" && request.method === "GET")
         return Response.json(

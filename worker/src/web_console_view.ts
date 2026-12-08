@@ -52,7 +52,7 @@ function leaseAge(taken, now, kind) {
 // Issue #357: the holder of a lease works in a session (a status session that is not stale): no age warning.
 function holderWorking(lease) {
   const holder = agents.find(item => item.agent_id === lease.holder);
-  return !!holder && !!holder.status && holder.status.state === 'session' && holder.status.stale !== true;
+  return !!holder && !!holder.status && holder.status.state === 'session' && holder.status.stale !== true && holder.status.stalled !== true;
 }
 function agedLease(lease, grouped = false) {
   const age = leaseAge(lease.taken_ms, brokerTime, lease.kind);

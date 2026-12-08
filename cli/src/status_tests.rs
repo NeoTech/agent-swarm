@@ -235,3 +235,48 @@ fn typed_commands_must_name_this_agent_when_they_have_arguments() {
     );
     assert_eq!(signal_of(&command("worker-1", "review", &["12"])), None);
 }
+
+// Issue #387: `--watch <file>` is only for `set session`; the body has `watch: true` and never the path.
+#[test]
+fn watch_marks_a_session_and_keeps_the_path_off_the_body() {
+    let Action::SetWatched { body, file } = action(&[
+        "set",
+        "session",
+        "--watch",
+        "session.log",
+        "--text",
+        "build",
+    ]) else {
+        panic!("not a watched session");
+    };
+    assert_eq!(
+        body,
+        json!({"state": "session", "watch": true, "text": "build"})
+    );
+    assert!(std::path::Path::new(&file).is_absolute(), "{file}");
+    assert!(file.ends_with("session.log"));
+    assert!(!body.to_string().contains("session.log"));
+    let Action::SetWatched { file, .. } = action(&["set", "session", "--watch=/tmp/out.log"])
+    else {
+        panic!("not a watched session");
+    };
+    // An absolute path stays as it is (on Windows `/tmp/out.log` gets a drive, so compare with the same rule).
+    let expected = std::path::absolute("/tmp/out.log").unwrap();
+    assert_eq!(std::path::Path::new(&file), expected);
+    // Without --watch the action stays a plain set.
+    assert_eq!(
+        action(&["set", "session"]),
+        Action::Set(json!({"state": "session"}))
+    );
+    for list in [
+        vec!["set", "sleeping", "--watch", "out.log"],
+        vec!["clear", "--watch", "out.log"],
+        vec!["set", "session", "--watch"],
+        vec!["set", "session", "--watch", ""],
+    ] {
+        assert!(
+            matches!(parse(&words(&list), 0), Err(CoorError::Usage(_))),
+            "{list:?}"
+        );
+    }
+}

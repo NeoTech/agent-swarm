@@ -118,7 +118,7 @@ struct Filters {
 }
 impl Model {
     /// The colour of a lease line (#357). The holder of a lease that works in a session (a status `session`
-    /// that is not stale) has no age warning: the holder renews the lease and the work is in progress.
+    /// that is not stale and not stalled, #387) has no age warning: the holder renews the lease and the work is in progress.
     pub fn lease_tone(&self, lease: &Value, now: i64) -> Color {
         let holder = lease["holder"].as_str().unwrap_or("");
         let working = self.data["agents"]
@@ -127,7 +127,9 @@ impl Model {
             .flatten()
             .find(|agent| agent["agent_id"] == holder)
             .is_some_and(|agent| {
-                agent["status"]["state"] == "session" && agent["status"]["stale"] != true
+                agent["status"]["state"] == "session"
+                    && agent["status"]["stale"] != true
+                    && agent["status"]["stalled"] != true
             });
         if working {
             Color::Reset

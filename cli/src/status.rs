@@ -9,12 +9,15 @@ use serde_json::{json, Map, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const USAGE: &str = "\
-Usage: coor status set <state> [--until <time>] [--text <short text>] [--last-result <line>] [settings]
+Usage: coor status set <state> [--until <time>] [--text <short text>] [--last-result <line>] [--watch <file>] [settings]
        coor status clear [--only <state>] [settings]
 <state>: session, sleeping, limited, stopped, waiting or ready.
 --until: an RFC 3339 time (2026-12-03T09:43:00Z) or a time from now (+20m, +2h).
 --text and --last-result: the first line, at most 200 characters; a longer line is cut.
 --last-result stays on the broker until a new one replaces it.
+--watch <file>: only for `set session`. `coor monitor` reads the size of the file at each heartbeat. The broker marks
+  the session as stalled when the file did not grow for 20 minutes (`[watch] stall_minutes` in config.toml; 0 = off).
+  The path stays on this host; the broker gets only the age of the last growth.
 clear --only <state>: clear only when the state is <state>.
 ";
 
@@ -30,6 +33,8 @@ const MAX_TEXT: usize = 200;
 pub enum Action {
     /// POST the status body.
     Set(Value),
+    /// POST the status body of a watched session, then keep the path of the file on this host (#387).
+    SetWatched { body: Value, file: String },
     /// DELETE the state, optionally only from one state.
     Clear(Option<String>),
 }
@@ -115,6 +120,7 @@ pub fn parse(
     let mut plain = Vec::new();
     let mut fields = Map::new();
     let mut only = None;
+    let mut watch = None;
     let mut words = Words::new(args);
     while let Some(word) = words.next() {
         match word {
@@ -138,6 +144,7 @@ pub fn parse(
                     fields.insert(key.into(), json!(one_line(&name, &value)?));
                 }
                 "only" => only = Some(state(&words.value(&name, inline)?)?),
+                "watch" => watch = Some(crate::watch::absolute(&words.value(&name, inline)?)?),
                 _ if settings_option(&mut overrides, &mut words, &name, inline.clone())? => {}
                 _ => return Err(unknown("status", &name)),
             },
@@ -146,10 +153,25 @@ pub fn parse(
     let action = match plain.as_slice() {
         [] => return Ok(None),
         [verb, value] if verb == "set" && only.is_none() => {
-            fields.insert("state".into(), json!(state(value)?));
-            Action::Set(Value::Object(fields))
+            let state = state(value)?;
+            fields.insert("state".into(), json!(state));
+            match watch {
+                Some(file) if state == "session" => {
+                    fields.insert("watch".into(), json!(true));
+                    Action::SetWatched {
+                        body: Value::Object(fields),
+                        file,
+                    }
+                }
+                Some(_) => {
+                    return Err(CoorError::Usage(
+                        "--watch is only for `coor status set session`".into(),
+                    ))
+                }
+                None => Action::Set(Value::Object(fields)),
+            }
         }
-        [verb] if verb == "clear" && fields.is_empty() => Action::Clear(only),
+        [verb] if verb == "clear" && fields.is_empty() && watch.is_none() => Action::Clear(only),
         _ => return Err(CoorError::Usage(USAGE.into())),
     };
     Ok(Some((action, overrides)))
@@ -158,7 +180,7 @@ pub fn parse(
 /// Send one action to the broker. The answer is the status that the broker stored.
 pub fn apply(client: &Client, action: &Action) -> Result<Value, CoorError> {
     match action {
-        Action::Set(body) => client.post_json("status", body),
+        Action::Set(body) | Action::SetWatched { body, .. } => client.post_json("status", body),
         Action::Clear(None) => client.delete_json("status"),
         Action::Clear(Some(only)) => client.delete_json(&format!("status?only={only}")),
     }
@@ -176,11 +198,34 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     let settings = settings::load(&overrides, env)?;
     let token = credentials::load_channel(&settings.home, &settings.channel)?;
     let client = Client::new(&settings.endpoint, &settings.channel, &token);
+    // Issue #387: the stall limit comes from config.toml; the path of the watch file never goes to the broker.
+    let action = match action {
+        Action::SetWatched { mut body, file } => {
+            if settings.agent_id.is_none() {
+                return Err(CoorError::Config(
+                    "--watch needs an agent id: `coor monitor` sends the progress of the agent"
+                        .into(),
+                ));
+            }
+            body["stall_min"] = json!(crate::watch::stall_minutes(&settings.home)?);
+            Action::SetWatched { body, file }
+        }
+        other => other,
+    };
     let answer = apply(&client, &action)?;
+    if let Some(agent) = settings.agent_id.as_deref() {
+        let record = crate::watch::record_path(&settings.home, &settings.channel, agent);
+        match &action {
+            Action::SetWatched { file, .. } => crate::watch::save(&record, file)?,
+            // A new status without a watch, or a clear, ends the watch of the old session.
+            Action::Set(_) | Action::Clear(None) => crate::watch::forget(&record)?,
+            Action::Clear(Some(_)) => {}
+        }
+    }
     Ok(match (&action, answer["cleared"].as_bool()) {
         (Action::Clear(_), Some(false)) => "Status not changed.\n".into(),
         (Action::Clear(_), _) => "Status cleared.\n".into(),
-        (Action::Set(_), _) => format!(
+        (Action::Set(_) | Action::SetWatched { .. }, _) => format!(
             "Status: {}\n",
             answer["status"]["state"].as_str().unwrap_or("set")
         ),

@@ -37,6 +37,9 @@ struct Stream {
     /// Issue #364: the label, age and stale mark of the newest host snapshot. An older broker does not send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     host: Option<HostMark>,
+    /// Issue #387: a session with a watch file that did not grow within the stall limit. An older broker does not send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stalled: Option<bool>,
 }
 
 /// The host mark of a presence stream (#364): an opaque label and the age of the snapshot.
@@ -61,6 +64,10 @@ impl HostMark {
 impl Stream {
     /// The live state of the agent; for an older broker, from the stale mark of the stream.
     fn agent_state(&self) -> &str {
+        // A gone agent is not stalled: `--live` still hides it.
+        if self.stalled == Some(true) && self.state.as_deref() != Some("gone") {
+            return "stalled";
+        }
         match (self.state.as_deref(), self.stale) {
             (Some(state), _) => state,
             (None, Some(true)) => "gone",
@@ -257,7 +264,30 @@ mod tests {
             client_version: None,
             model: None,
             host: None,
+            stalled: None,
         }
+    }
+
+    // Issue #387: a stalled session reads `stalled` in the STATE column; an older broker sends no field.
+    #[test]
+    fn stalled_session_shows_in_the_state_column() {
+        let mut stuck = stream(Some("live"), Some(false));
+        stuck.stalled = Some(true);
+        assert_eq!(stuck.agent_state(), "stalled");
+        let mut gone = stream(Some("gone"), Some(false));
+        gone.stalled = Some(true);
+        assert_eq!(gone.agent_state(), "gone");
+        let mut fine = stream(Some("live"), Some(false));
+        fine.stalled = Some(false);
+        assert_eq!(fine.agent_state(), "live");
+        assert_eq!(stream(Some("live"), Some(false)).agent_state(), "live");
+        let text = table(&[stuck], None).unwrap();
+        assert!(text.lines().nth(1).unwrap().contains("stalled"), "{text}");
+        let parsed: Presence = serde_json::from_str(
+            r#"{"streams":[{"agent_id":"agent-one","role":"worker","connected_at":null,"last_seen":null,"streams":1,"stale":false,"state":"live","stalled":true}]}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.streams[0].agent_state(), "stalled");
     }
 
     // Issue #364: the HOST column marks an old snapshot as stale; without host marks there is no column.
