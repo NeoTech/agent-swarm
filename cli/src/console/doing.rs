@@ -24,6 +24,8 @@ const SAFE: u64 = 9_007_199_254_740_991;
 pub(super) struct Doing {
     pub filter: usize,
     pub github: Cache,
+    /// Issue #388: what blocks each pull request that the GitHub reader found.
+    pub states: Cache<super::pr_state::PrState>,
 }
 
 /// One Doing value. `number` is the PR or the issue that the web console links to.
@@ -131,16 +133,48 @@ pub(super) fn numbers(leases: &[&Value]) -> Vec<u64> {
         .collect()
 }
 
+/// The PR numbers that a lease names or that an active queue slot holds: their blocker state is
+/// read (issue #388). A review or fixup lease on `issue:N` is about the PR N.
+pub(super) fn pr_numbers(leases: &[&Value], queue: &[Value], now: i64) -> Vec<u64> {
+    let mut out: Vec<u64> = leases
+        .iter()
+        .flat_map(|lease| {
+            let key = issue_number(lease["key"].as_str().unwrap_or(""));
+            let review = matches!(lease["kind"].as_str(), Some("review" | "fixup"));
+            positive(&lease["pr"]).or_else(|| key.filter(|_| review))
+        })
+        .collect();
+    out.extend(
+        queue
+            .iter()
+            .filter(|entry| active(entry, now))
+            .filter_map(|entry| positive(&entry["pr"])),
+    );
+    out
+}
+
 /// The Doing line of the fleet: `Doing: review #12, issue? #5`. `issue?` is yellow, `idle` grey.
+#[cfg(test)]
 pub(super) fn line(items: &[Item]) -> Line<'static> {
+    line_with(items, &|_| None)
+}
+
+/// The Doing line with the blocker state of each PR (issue #388): `review #12 [conflicts]`.
+/// The number of `review`, `fixup` and `merge` is a PR; the number of `issue` is an issue.
+pub(super) fn line_with(items: &[Item], state: &dyn Fn(u64) -> Option<String>) -> Line<'static> {
     let mut spans = vec![Span::raw("Doing: ")];
     for (index, item) in items.iter().enumerate() {
         if index > 0 {
             spans.push(Span::raw(", "));
         }
-        let text = match item.number {
-            Some(number) => format!("{} #{number}", item.value),
-            None => item.value.to_owned(),
+        let blocker = item
+            .number
+            .filter(|_| matches!(item.value, "review" | "fixup" | "merge"))
+            .and_then(state);
+        let text = match (item.number, blocker) {
+            (Some(number), Some(state)) => format!("{} #{number} [{state}]", item.value),
+            (Some(number), None) => format!("{} #{number}", item.value),
+            _ => item.value.to_owned(),
         };
         let style = match item.value {
             "issue?" => Style::default().fg(Color::Yellow),
@@ -179,6 +213,17 @@ impl Model {
             &|number| self.doing.github.get(number, at).cloned(),
         )
     }
+    /// The blocker state of a PR as a short text; `None` when unknown or when nothing blocks.
+    pub(super) fn pr_blocker(&self, number: u64) -> Option<String> {
+        self.doing
+            .states
+            .get(number, Instant::now())
+            .and_then(|state| state.label())
+    }
+    /// The Doing line of one agent, with the blocker state of its PRs.
+    pub(super) fn doing_line(&self, id: &str) -> Line<'static> {
+        line_with(&self.doing_items(id), &|number| self.pr_blocker(number))
+    }
     /// The Doing filter of the fleet. The `issue` filter also shows `issue?`.
     pub(super) fn doing_shown(&self, agent: &Value) -> bool {
         self.doing.filter == 0
@@ -198,6 +243,9 @@ impl Model {
         // Issue #293: also each issue number, so that a lease on a PR shows as pr:N.
         let mut numbers = numbers(&leases);
         numbers.extend(super::pr_lease::lease_numbers(&leases));
+        let at = self.data["broker_time"].as_i64().unwrap_or(0);
+        let queue = self.data["queue"]["entries"].as_array();
+        numbers.extend(pr_numbers(&leases, queue.map_or(&[], Vec::as_slice), at));
         self.doing.github.wanted(&numbers, now)
     }
 }

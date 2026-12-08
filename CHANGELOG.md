@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- New: `coor console` shows what blocks each PR (#388). After the PR number
+  of a PR lease and of the `review`, `fixup` and `merge` values of the Doing
+  line it shows `draft`, `conflicts`, `checks red` or `checks pending`, and
+  `changes requested @ head` or `reviewed @ old head`. The agent detail lists
+  the head, the reviews and the check runs. The reads are public, cached for 10
+  minutes and paused at a rate limit, as for the Doing line. `N open threads`
+  is not part of this change: it needs the GraphQL API and a credential. See
+  `docs/console.md`.
+
 - Fix: a running `coor console` that finds its session replaced reads the
   `credentials` file again (#382). If the file has a different console token
   for the channel, the console continues with it (a send that met the end goes

@@ -1242,3 +1242,37 @@ Select it to show them. Each fleet row shows the live state next to the
 last seen time. The choice is saved in `coor.console.view` (key `gone`).
 Clear filters and Reset view clear it. `?dashboard=1` does not load the
 saved view, so a dashboard always hides gone agents.
+
+## What blocks a pull request (issue #388)
+
+`coor console` shows one short state after the PR number: on a PR lease
+(`pr:12 [conflicts, checks red] <title>`) and on the `review`, `fixup` and
+`merge` values of the Doing line (`review #12 [draft]`). A PR with no blocker
+shows no state. The state has these parts, in this order:
+
+- `draft`;
+- `conflicts`: GitHub says `mergeable` is false. A PR that GitHub still
+  computes (`mergeable` is null) shows nothing;
+- `checks red` (a check run of the head commit failed, timed out, was
+  cancelled or needs action) or `checks pending` (a run is not complete). Red
+  wins over pending;
+- `changes requested @ head`: the newest change request that its author did
+  not replace with an approval or a dismissal is on the current head sha;
+  `reviewed @ old head`: otherwise, the newest review is on an older head. A
+  comment review does not end a change request. A PR with no review shows
+  nothing.
+
+The agent detail (Enter on the agent) adds, under each PR lease, the head
+sha, each review with its commit and each check run with its result.
+
+The reader makes three REST calls for each PR (`pulls/N`, the check runs of
+its head and the reviews, up to 500), without a credential. It uses the same
+10 minute answer time and the same rate limit pause as the Doing line. A rate
+limit answer drops the whole answer, so that both are asked again after the
+pause. The console reads the PR of each lease, of each active review or merge
+slot and of each `pr` field. It writes nothing to GitHub.
+
+Not shown: `N open threads`. GitHub gives the resolved state of a review
+thread only in the GraphQL API, which needs a credential. The console has no
+GitHub credential. A first reader of the checks that are commit statuses and
+not check runs is also not part of this slice.
