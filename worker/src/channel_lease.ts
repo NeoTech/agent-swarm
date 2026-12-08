@@ -1,6 +1,10 @@
 // coor lease routes of the channel Durable Object: take, next, release, heartbeat, list and the GitHub bridge lease (docs/protocol.md, sections 7 to 9); Cloudflare Durable Objects docs (SQLite storage).
 
 import { bridgeLease } from "./bridge_desk.js";
+import { BuildLimits } from "./build_limit.js";
+import { parseBuildBody } from "./build_rules.js";
+import { buildList, buildTake } from "./build_slots.js";
+import type { HostDesk } from "./host_snapshot.js";
 import { internalLease } from "./commands.js";
 import type { DeskAnswer, LeaseDesk } from "./lease_desk.js";
 import type { MessageLog } from "./log.js";
@@ -16,6 +20,7 @@ export interface LeaseParts {
   readonly log: MessageLog;
   readonly desk: LeaseDesk;
   readonly workflow: WorkflowDesk;
+  readonly hosts: HostDesk;
 }
 
 /**
@@ -29,7 +34,7 @@ export function leaseAnswer(
   caller: Caller,
   now: number,
 ): DeskAnswer | Response | null {
-  const { storage, log, desk, workflow } = parts;
+  const { storage, log, desk, workflow, hosts } = parts;
   const command = internalLease(value);
   let answer: DeskAnswer | null = null;
   // The lease limit of the token, less the queue leases of its agent.
@@ -37,7 +42,16 @@ export function leaseAnswer(
     caller.limits === null ? null : Math.max(0, caller.limits.leases - workflow.held(caller.agent, now));
   // The GitHub bridge holds leases for `github:<login>` agents only (NeoTech/agent-swarm#202).
   if (path === "/bridge/lease") answer = bridgeLease(desk, value, caller, now);
-  else if (command === null) {
+  else if (path === "/lease/build" || path === "/lease/build/list") {
+    // The build slots of #389. The Worker validated the request; a second parse here refuses a different form.
+    const record = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+    const channel = record["channel"];
+    const limits = new BuildLimits(storage); // the table is created if it is absent; the class holds no state
+    const input = parseBuildBody(JSON.stringify(record["build"] ?? {}));
+    if (typeof channel !== "string" || !input.ok) console.error("coor: the Worker sent a bad build command");
+    else if (path === "/lease/build/list") answer = buildList(desk, limits, hosts.groups(now), channel, now);
+    else answer = buildTake(desk, limits, hosts.groups(now), channel, caller.agent, input.value, now, left());
+  } else if (command === null) {
     console.error("coor: the Worker sent a bad lease command");
   } else if (path === "/lease/next") {
     // The Worker validated the request. A second parse here refuses a command of a different form.

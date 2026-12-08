@@ -12,6 +12,16 @@
   is not part of this change: it needs the GraphQL API and a credential. See
   `docs/console.md`.
 
+- New: build slots across hosts, first slice (#389, broker only). `POST
+  .../build` gives a slot (the lease `file:build/<host>/<n>`) on the host
+  with the most free slots, or on the host that `host` names. `GET .../build`
+  lists the hosts. The limit of a host follows its newest snapshot: lower by
+  one when the load is above the core count, higher by one when it is below
+  half, never below 1, never above `build_limit` (else the core count); a stale snapshot keeps the
+  last limit. A full fleet answers `409 build_full`. Not yet: the waiting
+  queue, the `coor` command and the result file. See `docs/protocol.md`,
+  section 30.
+
 - New: a session that makes no progress shows as `stalled` within minutes
   (#387, first part). `coor status set session --watch <file>` names the file
   whose growth shows progress (the output log of the session). `coor monitor`

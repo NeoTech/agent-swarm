@@ -21,6 +21,7 @@ const ROUTES = new Set([
   "heartbeat",
   "host",
   "next",
+  "build",
   "login",
   "github",
 ]);
