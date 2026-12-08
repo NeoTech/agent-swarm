@@ -179,6 +179,11 @@ impl Outbox {
         Ok(())
     }
 
+    /// Remove the `.refused` entry of this nonce.
+    pub fn remove_refused(&self, nonce: &str) -> Result<(), CoorError> {
+        std::fs::remove_file(self.path(nonce).with_extension("refused")).map_err(io_error)
+    }
+
     pub fn remove(&self, nonce: &str) -> Result<(), CoorError> {
         std::fs::remove_file(self.path(nonce)).map_err(io_error)
     }
