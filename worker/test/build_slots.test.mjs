@@ -1,0 +1,255 @@
+// Build slots across hosts (NeoTech/agent-swarm#389): the limit rule (overloaded, idle, stale snapshot, maximum reached), the slot take on the lease table and the route; local workerd and an in-memory SQLite database only.
+import assert from "node:assert/strict";
+import { test, before, after } from "node:test";
+import { BuildLimits, buildMax, stepLimit } from "../dist/build_limit.js";
+import { parseBuildBody, parseSlotKey, slotKey } from "../dist/build_rules.js";
+import { HOST_STALE_MS } from "../dist/host_snapshot.js";
+import { auth, release, startBroker } from "./support/broker.mjs";
+import { storage } from "./support/sqlite.mjs";
+
+// ---- the limit rule
+
+test("limit rule: overloaded lowers by one, never below 1", () => {
+  assert.equal(stepLimit(3, 4, 9, 4), 2);
+  assert.equal(stepLimit(1, 4, 9, 4), 1);
+});
+
+test("limit rule: idle raises by one, never above the maximum", () => {
+  assert.equal(stepLimit(2, 4, 0.5, 4), 3);
+  assert.equal(stepLimit(4, 4, 0.5, 4), 4);
+});
+
+test("limit rule: a load between half and all of the threads, or an unknown load, keeps the limit", () => {
+  assert.equal(stepLimit(2, 4, 2, 4), 2);
+  assert.equal(stepLimit(2, 4, 4, 4), 2);
+  assert.equal(stepLimit(2, 4, null, 4), 2);
+});
+
+test("limit rule: a lowered maximum caps the kept limit", () => {
+  assert.equal(stepLimit(4, 2, 3, 4), 2);
+});
+
+test("maximum: build_limit of the snapshot, else the cores, never below 1", () => {
+  assert.equal(buildMax({ build_limit: 3, cores: 8 }), 3);
+  assert.equal(buildMax({ build_limit: null, cores: 8 }), 8);
+  assert.equal(buildMax({ build_limit: 0, cores: 8 }), 1);
+});
+
+const NOW = Date.parse("2026-12-06T10:00:00Z");
+const view = (host, over = {}, at = NOW, stale = false) => ({
+  agents: [
+    {
+      agent_id: "a",
+      host,
+      at: new Date(at).toISOString(),
+      stale,
+      load_1m: 0.1,
+      cores: 4,
+      build_limit: 3,
+      ...over,
+    },
+  ],
+  host,
+});
+
+test("a fresh snapshot steps the limit once; the same snapshot again changes nothing", () => {
+  const limits = new BuildLimits(storage());
+  assert.equal(limits.resolve([view("h1", { load_1m: 9 })])[0].limit, 2);
+  assert.equal(limits.resolve([view("h1", { load_1m: 9 })])[0].limit, 2);
+  assert.equal(limits.resolve([view("h1", { load_1m: 9 }, NOW + 1000)])[0].limit, 1);
+  assert.equal(limits.resolve([view("h1", { load_1m: 9 }, NOW + 2000)])[0].limit, 1);
+  assert.equal(limits.resolve([view("h1", { load_1m: 0 }, NOW + 3000)])[0].limit, 2);
+});
+
+test("a stale snapshot keeps the last limit, also when it would step", () => {
+  const limits = new BuildLimits(storage());
+  assert.equal(limits.resolve([view("h1", { load_1m: 9 })])[0].limit, 2);
+  const kept = limits.resolve([view("h1", { load_1m: 0 }, NOW + HOST_STALE_MS + 1000, true)])[0];
+  assert.deepEqual([kept.limit, kept.stale], [2, true]);
+});
+
+test("a host never seen fresh and stale starts at its maximum", () => {
+  const limits = new BuildLimits(storage());
+  assert.equal(limits.resolve([view("h1", {}, NOW, true)])[0].limit, 3);
+});
+
+// ---- the keys and the body
+
+test("slot keys round trip; a key that is not a slot is not parsed", () => {
+  assert.deepEqual(parseSlotKey(slotKey("h-1", 2)), { host: "h-1", n: 2 });
+  for (const key of [
+    "file:build/h-1/0",
+    "file:build/H/1",
+    "file:build/h/1/2",
+    "file:src/a.rs",
+    "issue:1",
+    "file:build/h/01",
+  ])
+    assert.equal(parseSlotKey(key), null, key);
+});
+
+test("the take body: host, any or empty; an unknown field, a bad label or both are refused", () => {
+  assert.deepEqual(parseBuildBody("{}").value, { host: null });
+  assert.deepEqual(parseBuildBody('{"any":true}').value, { host: null });
+  assert.deepEqual(parseBuildBody('{"host":"box-1"}').value, { host: "box-1" });
+  for (const bad of [
+    '{"host":"Box"}',
+    '{"host":1}',
+    '{"any":false}',
+    '{"host":"a","any":true}',
+    '{"x":1}',
+    "[]",
+    "nope",
+  ])
+    assert.equal(parseBuildBody(bad).ok, false, bad);
+});
+
+// ---- the route
+
+let mf;
+before(async () => {
+  mf = await startBroker();
+});
+after(async () => {
+  await mf?.dispose();
+});
+
+let channels = 0;
+const channel = () => `http://localhost/v1/channels/NeoTech/build-${++channels}`;
+const snapshot = (host, fields = {}) => ({
+  host,
+  measured_at: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+  load_1m: 2,
+  cores: 4,
+  memory_free_mb: 4096,
+  disk_free_mb: 50_000,
+  builds: 0,
+  build_limit: 2,
+  runner: "idle",
+  usage: null,
+  windows: null,
+  capacity: "full",
+  endpoint: null,
+  reply_to: null,
+  ...fields,
+});
+const report = (base, agent, body) =>
+  mf.dispatchFetch(`${base}/host`, {
+    method: "POST",
+    headers: { ...auth(agent), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+const call = async (base, agent, method, body, path = "build") => {
+  const res = await mf.dispatchFetch(`${base}/${path}`, {
+    method,
+    headers: { ...auth(agent), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }),
+  });
+  return { status: res.status, body: await res.json() };
+};
+const takeSlot = (base, agent, body = {}) => call(base, agent, "POST", body);
+
+test("take with no snapshot of any host: build_full, nothing is taken", async () => {
+  const base = channel();
+  const answer = await takeSlot(base, "w1");
+  assert.deepEqual([answer.status, answer.body.error.code, answer.body.hosts], [409, "build_full", []]);
+});
+
+test("take gives a slot of the lease table, once for each agent, and the same slot again on a repeat", async () => {
+  const base = channel();
+  assert.equal((await report(base, "h1-agent", snapshot("box-1"))).status, 200);
+  const first = await takeSlot(base, "w1");
+  assert.deepEqual(
+    [first.status, first.body.key, first.body.kind, first.body.holder],
+    [201, "file:build/box-1/1", "file", "w1"],
+  );
+  const again = await takeSlot(base, "w1");
+  assert.deepEqual(
+    [again.status, again.body.key, again.body.lease_id],
+    [200, "file:build/box-1/1", first.body.lease_id],
+  );
+  const second = await takeSlot(base, "w2");
+  assert.deepEqual([second.status, second.body.key], [201, "file:build/box-1/2"]);
+});
+
+test("max reached: the take after the limit is refused with the limits, and a release frees the slot", async () => {
+  const base = channel();
+  await report(base, "h1-agent", snapshot("box-1")); // limit 2: load 2 of 4 threads keeps it
+  await takeSlot(base, "w1");
+  await takeSlot(base, "w2");
+  const full = await takeSlot(base, "w3");
+  assert.deepEqual(
+    [full.status, full.body.error.code, full.body.hosts],
+    [409, "build_full", [{ host: "box-1", limit: 2, used: 2 }]],
+  );
+  assert.equal((await release(mf, "w1", "file:build/box-1/1", { base })).status, 200);
+  const freed = await takeSlot(base, "w3");
+  assert.deepEqual([freed.status, freed.body.key], [201, "file:build/box-1/1"]);
+});
+
+test("overloaded host: the first snapshot lowers its limit by one; an idle host keeps its maximum", async () => {
+  const base = channel();
+  await report(base, "h1-agent", snapshot("busy", { load_1m: 9 })); // 2 -> 1
+  await report(base, "h2-agent", snapshot("idle", { load_1m: 0.1 })); // 2 (maximum)
+  const list = await call(base, "w1", "GET", undefined);
+  assert.deepEqual(
+    list.body.hosts.map((h) => [h.host, h.limit, h.max, h.used]),
+    [
+      ["busy", 1, 2, 0],
+      ["idle", 2, 2, 0],
+    ],
+  );
+});
+
+test("any host: the host with most free slots is first; --host takes only that host", async () => {
+  const base = channel();
+  await report(base, "h1-agent", snapshot("busy", { load_1m: 9 }));
+  await report(base, "h2-agent", snapshot("idle", { load_1m: 0.1 }));
+  const first = await takeSlot(base, "w1", { any: true });
+  assert.equal(first.body.key, "file:build/idle/1");
+  const named = await takeSlot(base, "w2", { host: "busy" });
+  assert.equal(named.body.key, "file:build/busy/1");
+  const full = await takeSlot(base, "w3", { host: "busy" });
+  assert.equal(full.body.error.code, "build_full");
+  const other = await takeSlot(base, "w3");
+  assert.equal(other.body.key, "file:build/idle/2");
+  const elsewhere = await takeSlot(base, "w1", { host: "busy" });
+  assert.deepEqual([elsewhere.status, elsewhere.body.error.code], [409, "build_held"]);
+});
+
+test("an unknown host is 404; a bad body is 400; a snapshot of another host does not count", async () => {
+  const base = channel();
+  await report(base, "h1-agent", snapshot("box-1"));
+  assert.equal((await takeSlot(base, "w1", { host: "nowhere" })).status, 404);
+  assert.equal((await takeSlot(base, "w1", { host: "Bad Host" })).status, 400);
+  assert.equal((await takeSlot(base, "w1", "not json")).status, 400);
+  assert.equal((await call(base, "w1", "DELETE", undefined)).status, 405);
+});
+
+test("race: eight agents ask at once for two slots; exactly two get one and no slot has two holders", async () => {
+  const base = channel();
+  await report(base, "h1-agent", snapshot("box-1"));
+  const answers = await Promise.all(Array.from({ length: 8 }, (_, i) => takeSlot(base, `w${i}`)));
+  const won = answers.filter((a) => a.status === 201);
+  assert.equal(won.length, 2);
+  assert.deepEqual(won.map((a) => a.body.key).sort(), ["file:build/box-1/1", "file:build/box-1/2"]);
+  assert.ok(
+    answers.filter((a) => a.status !== 201).every((a) => a.status === 409 && a.body.error.code === "build_full"),
+  );
+  const list = await call(base, "w0", "GET", undefined);
+  assert.deepEqual(
+    list.body.hosts[0].slots.map((s) => s.n),
+    [1, 2],
+  );
+});
+
+test("a slot lease expires with its heartbeat like any lease: it is in the lease list", async () => {
+  const base = channel();
+  await report(base, "h1-agent", snapshot("box-1"));
+  await takeSlot(base, "w1");
+  const leases = await (await mf.dispatchFetch(`${base}/leases`, { headers: auth("w1") })).json();
+  assert.deepEqual(
+    leases.leases.map((l) => [l.key, l.holder]),
+    [["file:build/box-1/1", "w1"]],
+  );
+});
