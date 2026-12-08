@@ -30,6 +30,7 @@ export function presence(
   activity?: ActivityTimes,
   models?: (agent: string) => ModelRecord | null,
   hosts?: () => Map<string, HostView>,
+  stalled?: () => Set<string>,
 ): Response {
   const open: SocketState[] = [];
   const counts = new Map<string, number>();
@@ -42,6 +43,7 @@ export function presence(
   const alive = liveStreams(sockets, now);
   const times = activity?.() ?? new Map<string, number>();
   const snapshots = hosts?.() ?? new Map<string, HostView>();
+  const stalledAgents = stalled?.() ?? new Set<string>();
   const streams = open.map((state) => ({
     agent_id: state.agent,
     client_version: versions?.get(state.agent) ?? null,
@@ -57,6 +59,8 @@ export function presence(
     ...modelField(models?.(state.agent) ?? null),
     // Issue #364: the newest host snapshot: its label, age and stale mark only. Null without a snapshot.
     host: hostMark(snapshots.get(state.agent)),
+    // Issue #387: a session that makes no progress (its watch file did not grow). False for an agent with no watch.
+    stalled: stalledAgents.has(state.agent),
   }));
   return Response.json({ streams }, { headers: { "Cache-Control": "no-store" } });
 }

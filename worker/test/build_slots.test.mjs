@@ -259,12 +259,24 @@ test("a slot lease expires with its heartbeat like any lease: it is in the lease
 test("limit steps once for each call, not for each snapshot: snapshots between two calls count once", () => {
   const limits = new BuildLimits(storage());
   assert.equal(limits.resolve([view("h1", { load_1m: 9, build_limit: 8 })])[0].limit, 7);
-  // several newer overloaded snapshots, one call: one step
+  // one newer overloaded snapshot, one call: one step (the route test below has several snapshots)
   assert.equal(limits.resolve([view("h1", { load_1m: 9, build_limit: 8 }, NOW + 3000)])[0].limit, 6);
   // two monitors on one host: the newest one counts once
   const two = view("h1", { load_1m: 9, build_limit: 8 }, NOW + 5000);
   two.agents.push({ ...two.agents[0], agent_id: "b", at: new Date(NOW + 4000).toISOString() });
   assert.equal(limits.resolve([two])[0].limit, 5);
+});
+
+test("route: four overloaded reports and one list step the limit once; a list again changes nothing", async () => {
+  const base = channel();
+  for (let i = 0; i < 4; i++) {
+    await report(base, "h1-agent", snapshot("busy", { load_1m: 9, build_limit: 8 }));
+    await new Promise((r) => setTimeout(r, 1100)); // measured_at has a resolution of one second
+  }
+  const first = await call(base, "w1", "GET", undefined);
+  assert.equal(first.body.hosts[0].limit, 7);
+  const again = await call(base, "w1", "GET", undefined);
+  assert.equal(again.body.hosts[0].limit, 7);
 });
 
 test("maximum: never above 999, the highest slot number", () => {

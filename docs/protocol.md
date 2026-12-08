@@ -2387,6 +2387,19 @@ Only `state` is necessary.
 A new status replaces the old one: `until` and `text` are cleared when the
 body does not have them. The answer is `200` with `{"status": {...}}`.
 
+**Watch and progress (#387).** `{"state": "session", "watch": true,
+"stall_min": 20}` marks a session as watched: `stall_min` is the stall limit
+in minutes, 0 or 5 to 1440 (0 = off; default 20 with `watch`; a limit below the
+5-minute heartbeat would show a false stall). `watch` is only
+for `session`, and `stall_min` needs `watch`. The path of the watch file
+never goes to the broker. The monitor then posts
+`{"op": "progress", "age_s": <seconds>}` to the same route at each
+heartbeat: `age_s` (0 to 86400) is the age of the last growth of the file
+by the clock of the host. The broker gives the progress time as its own
+clock minus `age_s`, and never moves it back. The answer is `200` with
+`{"applied": true|false, "status": {...}|null}`; `applied` is `false` unless
+the stored state is a watched `session`. A new set clears the progress.
+
 **Clear.** `DELETE .../status` clears `state`, `until` and `text`, and keeps
 `last_result`. `DELETE .../status?only=<state>` clears only when the stored
 state is `<state>`. The answer is `200` with
@@ -2400,6 +2413,13 @@ state is `<state>`. The answer is `200` with
  "text": "HOLD from coordinator", "last_result": "RESULT: DONE draft PR #5333",
  "stale": false}
 ```
+
+`stalled` (`true` or `false`) and `progress_at` (the later of the reported
+progress and `since`; `null` without a watch) are the fields of #387:
+`stalled` is `true` when the state is `session`, the session has a watch,
+`stall_min` is not 0 and the broker time is more than `stall_min` minutes
+after `progress_at`. The presence route (`coor who`) has `stalled` for each
+stream. An older broker has neither field.
 
 `since` is the broker time of the last change. `state` is `null` after a
 clear. With `until`, `stale` is `true` when the broker time is after
@@ -2771,8 +2791,9 @@ is the agent of the token. The token lease limit of section 13 counts a slot.
   `201` with the lease object of section 8, and one `lease` message.
 - A host that is named and has no snapshot: `404 unknown_host`.
 - No free slot: `409 build_full` with `hosts: [{host, limit, used}]`. The
-  refusals `404 unknown_host` and `409 build_held` carry the same `hosts`. The
-  agent asks again later. The waiting queue is not in this slice.
+  refusal `409 build_full` is not final: the agent asks again later. The
+  waiting queue is not in this slice.
+- The refusals `404 unknown_host` and `409 build_held` carry the same `hosts`.
 
 **Release and renew.** As each lease: `DELETE .../leases/file:build/<host>/<n>`
 and `POST .../heartbeat`. A slot expires when its heartbeat stops.

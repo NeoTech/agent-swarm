@@ -12,6 +12,16 @@
   queue, the `coor` command and the result file. See `docs/protocol.md`,
   section 30.
 
+- New: a session that makes no progress shows as `stalled` within minutes
+  (#387, first part). `coor status set session --watch <file>` names the file
+  whose growth shows progress (the output log of the session). `coor monitor`
+  reads its size at each heartbeat and sends the age of the last growth, never
+  the path. The broker marks the status `stalled` after 20 minutes without
+  growth (`[watch] stall_minutes` in `config.toml`; `0` = off, else 5 to 1440). Both consoles
+  show `stalled 34m:` in red and give the leases of that agent the usual age
+  colours, and `coor who` prints `stalled`. Nothing is killed or restarted. The
+  bell rule is not part of this change.
+
 - New: `coor preflight` can keep a sub on an even weekly pace (#385). Two
   optional keys of `[preflight.usage.<tool>]`: `pace_margin` (percent points)
   and `pace_action` (`"review-only"`, the default, or `"wait"`). A weekly

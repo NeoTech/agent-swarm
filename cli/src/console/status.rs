@@ -27,6 +27,21 @@ fn millis(value: &Value) -> Option<i64> {
         .map(|t| t.as_millisecond())
 }
 
+/// Issue #387: `stalled 34m: ` for a watched session without progress; the age counts from `progress_at` by the broker time.
+fn stalled_prefix(status: &Value, now: i64) -> String {
+    match (status["stalled"] == true, millis(&status["progress_at"])) {
+        (true, Some(progress)) => {
+            let minutes = (now - progress).max(0) / 60_000;
+            if minutes < 60 {
+                format!("stalled {minutes}m: ")
+            } else {
+                format!("stalled {}h {}m: ", minutes / 60, minutes % 60)
+            }
+        }
+        _ => String::new(),
+    }
+}
+
 fn age(ms: i64) -> String {
     let minutes = ms.max(0) / 60_000;
     if minutes < 60 {
@@ -60,7 +75,11 @@ pub(super) fn texts(
             } else {
                 ""
             };
-            format!("{stale}{label}{note}{time} ({})", age(now - since))
+            format!(
+                "{}{stale}{label}{note}{time} ({})",
+                stalled_prefix(status, now),
+                age(now - since)
+            )
         }
         _ => String::new(),
     };
@@ -90,6 +109,9 @@ pub(super) fn lines(agent: &Value, now: i64) -> Vec<Line<'static>> {
     let mut out = Vec::new();
     if !line.is_empty() {
         let style = match (status["stale"] == true, status["state"].as_str()) {
+            _ if status["stalled"] == true => {
+                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
+            }
             (true, _) => Style::default()
                 .fg(Color::DarkGray)
                 .add_modifier(Modifier::ITALIC),
@@ -134,7 +156,7 @@ mod tests {
         let shared = shared();
         let now = millis(&shared["broker_time"]).unwrap();
         let cases = shared["cases"].as_array().unwrap();
-        assert_eq!(cases.len(), 12);
+        assert_eq!(cases.len(), 15);
         for case in cases {
             let (line, result) = texts(&case["status"], now, &utc);
             assert_eq!(line, case["line"].as_str().unwrap(), "{case}");
