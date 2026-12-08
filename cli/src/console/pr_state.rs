@@ -250,3 +250,7 @@ pub(super) fn fetch(
 #[cfg(test)]
 #[path = "pr_state_tests.rs"]
 pub(in crate::console) mod tests;
+
+#[cfg(test)]
+#[path = "pr_state_screen_tests.rs"]
+mod screen_tests;
