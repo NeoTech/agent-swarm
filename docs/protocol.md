@@ -2794,6 +2794,8 @@ is the agent of the token. The token lease limit of section 13 counts a slot.
 - No free slot, no `wait`: `409 build_full` with `hosts: [{host, limit, used}]`.
   It is not final: the agent asks again later. With no host snapshot at all
   the answer is `409 build_full` also with `wait` (nobody can serve a line).
+- A take that the token limit refuses (`409 lease_limit`) keeps the place in
+  the line; only a granted slot (`201`) removes the entry.
 - No free slot, with `wait`: `202` with `{"queued": true, "position": N,
   "hosts": [...]}`. The agent is in the waiting line. It asks again with the
   same body; each ask renews the entry and keeps the place. The answer to an
@@ -2813,7 +2815,10 @@ It is not a message and not a lease. It gives no approval.
 **Release.** `DELETE .../build` (role `lease`) frees the slot of the caller
 and removes its waiting entry: `200 {"released": "<key>" | null,
 "left_queue": true | false}`. A caller with nothing to free gets `200` with
-`released: null`. `DELETE .../leases/file:build/<host>/<n>` still frees one
+`released: null`. `DELETE .../build?scope=line` leaves the waiting line only and
+frees no slot: `released` is always `null`. The command uses it after each
+error of `take` (a refusal such as `409 build_held` says that the caller holds
+a slot, and that slot must stay). No other query parameter is valid (`400`). `DELETE .../leases/file:build/<host>/<n>` still frees one
 slot, but leaves the waiting entry.
 
 **Renew.** As each lease: `POST .../heartbeat`. A slot expires when its
@@ -2829,7 +2834,10 @@ release [--json]` and `coor queue build list [--json]`. `take` prints the slot
 on one line (exit 0). A full fleet without `--wait` is exit 5. With `--wait`
 the command asks every 5 seconds until it has a slot or the timeout ends
 (default 900, at most 86400 seconds; then it leaves the line and exits 5). A
-lost answer (network) is asked again; a refusal ends the command. The
+lost answer (network) is asked again; a refusal ends the command and leaves
+the line (not the slot that the caller may hold). A result file that cannot be
+written also ends the command and leaves the line. `--any` sends `{"any": true}`
+(the same as `{}`). The
 timeout is the sum of the waits, not a clock read.
 
 **Result file.** `--result-file <path>` makes `take` write the state as one

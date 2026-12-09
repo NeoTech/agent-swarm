@@ -21,7 +21,8 @@
   keeps the last limit. A full fleet answers `409 build_full`, or with `"wait":
   true` a place in the waiting line (`202`, first come first served, an entry
   ends after 120 seconds without an ask). `DELETE .../build` frees the slot
-  and leaves the line. New command `coor queue build take|release|list`:
+  and leaves the line (`?scope=line`: the line only; `take` uses it after an
+  error, so a refusal never frees a slot that the caller holds). New command `coor queue build take|release|list`:
   `take --wait [--timeout <s>]` asks until it has a slot (exit 5 on a full
   fleet or the timeout), and `--result-file <path>` writes the state as JSON
   (`waiting`, `granted`, `timeout`, `refused`) for an agent that does not read

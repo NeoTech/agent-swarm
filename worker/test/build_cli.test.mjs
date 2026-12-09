@@ -114,3 +114,46 @@ test("coor queue build: take, full, wait in the line with a result file, release
   run = await coor(two, ["queue", "build", "release"]);
   assert.equal(run.stdout, "You hold no build slot.\n");
 });
+
+test(
+  "coor queue build take --wait on a second host: build_held does not free the slot that the caller holds",
+  { skip },
+  async () => {
+    const channel = "example/build-held";
+    const report = (host) =>
+      fetch(`${url}/v1/channels/${channel}/host`, {
+        method: "POST",
+        headers: { Authorization: `Bearer dev:agent-${host}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          host,
+          measured_at: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+          load_1m: 2,
+          cores: 4,
+          memory_free_mb: 4096,
+          disk_free_mb: 50_000,
+          builds: 0,
+          build_limit: 1,
+          runner: "idle",
+          usage: null,
+          windows: null,
+          capacity: "full",
+          endpoint: null,
+          reply_to: null,
+        }),
+      });
+    assert.equal((await report("box-1")).status, 200);
+    assert.equal((await report("box-2")).status, 200);
+    const folder = await home("worker-held", "worker");
+    await writeFile(
+      join(folder, "config.toml"),
+      `worker_url = "${url}"\nchannel = "${channel}"\nagent_id = "worker-held"\n`,
+    );
+    let run = await coor(folder, ["queue", "build", "take", "--host", "box-1"]);
+    assert.equal(run.code, 0, run.stderr);
+    run = await coor(folder, ["queue", "build", "take", "--host", "box-2", "--wait", "--timeout", "10"]);
+    assert.equal(run.code, 1, "a refusal ends the command");
+    assert.match(run.stderr, /build_held/);
+    run = await coor(folder, ["queue", "build", "list"]);
+    assert.match(run.stdout, /box-1 · 1\/1 used/, "the slot on box-1 is still held");
+  },
+);

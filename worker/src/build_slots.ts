@@ -137,7 +137,7 @@ export function buildTake(
   return answer;
 }
 
-/** Free the slot of the caller and leave the waiting line. `released` says what changed; a call with nothing to free is `200`. */
+/** Free the slot of the caller and leave the waiting line (`lineOnly`: leave the line only). `released` says what changed; a call with nothing to free is `200`. */
 export function buildRelease(
   desk: LeaseDesk,
   limits: BuildLimits,
@@ -146,9 +146,12 @@ export function buildRelease(
   channel: string,
   holder: string,
   now: number,
+  lineOnly = false,
 ): DeskAnswer {
   const state = live(desk, limits, groups, channel, now);
   const left = queue.leave(holder);
+  // A line-only leave never frees a slot: a client that leaves after a refusal must not free a slot that it holds.
+  if (lineOnly) return { status: 200, body: { released: null, left_queue: left }, messages: state.messages };
   const own = [...state.held.values()].flatMap((slots) => [...slots.values()]).find((l) => l.holder === holder);
   if (own === undefined) return { status: 200, body: { released: null, left_queue: left }, messages: state.messages };
   const answer = desk.release(channel, holder, own.key, now);

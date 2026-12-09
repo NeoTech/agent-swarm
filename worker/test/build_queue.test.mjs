@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { test, before, after } from "node:test";
 import { BuildQueue, QUEUE_TTL_MS } from "../dist/build_queue.js";
-import { auth, startBroker } from "./support/broker.mjs";
+import { BASE, auth, startBroker } from "./support/broker.mjs";
 import { storage } from "./support/sqlite.mjs";
+import { issueToken, startTokenBroker } from "./support/tokens.mjs";
 
 test("queue: join keeps the place on a renewal; leave says whether the agent was in the line", () => {
   const queue = new BuildQueue(storage());
@@ -176,4 +177,56 @@ test("the role of the route: an unknown caller is refused for DELETE too", async
   const base = await setup();
   const res = await mf.dispatchFetch(`${base}/build`, { method: "DELETE" });
   assert.equal(res.status, 401);
+});
+
+test("a line-only leave (?scope=line) leaves the line and never frees a slot that the caller holds", async () => {
+  const base = await setup();
+  assert.equal((await take(base, "w1")).status, 201);
+  assert.equal((await take(base, "w2")).status, 202);
+  const line = (agent) => mf.dispatchFetch(`${base}/build?scope=line`, { method: "DELETE", headers: auth(agent) });
+  const holderAnswer = await (await line("w1")).json();
+  assert.deepEqual([holderAnswer.released, holderAnswer.left_queue], [null, false]);
+  const held = (await call(base, "w1", "GET")).body.hosts[0];
+  assert.deepEqual([held.used, held.slots.map((s) => s.holder)], [1, ["w1"]], "the slot of the caller stays");
+  const waiter = await (await line("w2")).json();
+  assert.deepEqual([waiter.released, waiter.left_queue], [null, true]);
+  assert.deepEqual((await call(base, "w1", "GET")).body.waiting, []);
+  const other = await mf.dispatchFetch(`${base}/build?scope=x`, { method: "DELETE", headers: auth("w1") });
+  assert.equal(other.status, 400);
+});
+
+test("a take that the token limit refuses keeps the place in the line", async () => {
+  const { mf: tokenMf, secret } = await startTokenBroker();
+  try {
+    const base = BASE; // a token is bound to this channel; the broker is new for this test
+    const w = await issueToken(tokenMf, secret, "w-limited", "worker", { limits: { leases: 1 } });
+    const holder = await issueToken(tokenMf, secret, "w-holder", "worker");
+    const host = await issueToken(tokenMf, secret, "h-agent", "worker");
+    const send = (token, method, path, body) =>
+      tokenMf
+        .dispatchFetch(`${base}${path}`, {
+          method,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        })
+        .then(async (res) => ({ status: res.status, body: await res.json() }));
+    assert.equal((await send(host.token, "POST", "/host", snapshot("box-1"))).status, 200);
+    assert.equal((await send(holder.token, "POST", "/build", {})).status, 201);
+    assert.equal((await send(w.token, "POST", "/leases", { key: "issue:5", kind: "work" })).status, 201);
+    assert.equal((await send(w.token, "POST", "/build", { wait: true })).status, 202);
+    assert.equal((await send(holder.token, "DELETE", "/build")).status, 200);
+    const refused = await send(w.token, "POST", "/build", { wait: true });
+    assert.deepEqual([refused.status, refused.body.error.code], [409, "lease_limit"]);
+    const list = await send(host.token, "GET", "/build");
+    assert.deepEqual(
+      list.body.waiting.map((e) => e.agent),
+      ["w-limited"],
+      "the place stays",
+    );
+  } finally {
+    await tokenMf.dispose();
+  }
 });

@@ -54,7 +54,11 @@ fn safe(value: &str) -> String {
 pub fn format_slot(slot: &Slot) -> String {
     format!(
         "{} · host {} · slot {} · lease {} · expires {}\n",
-        slot.key, slot.host, slot.n, slot.lease_id, slot.expires_at
+        slot.key,
+        slot.host,
+        slot.n,
+        safe(&slot.lease_id),
+        safe(&slot.expires_at)
     )
 }
 

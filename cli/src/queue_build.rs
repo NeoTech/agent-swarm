@@ -35,6 +35,7 @@ pub const MAX_WAIT_SECS: u64 = 86_400;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Take {
     pub host: Option<String>,
+    pub any: bool,
     pub wait: bool,
     pub timeout_secs: u64,
     pub result_file: Option<PathBuf>,
@@ -55,6 +56,7 @@ pub fn parse(args: &[String]) -> Result<Option<(Action, settings::Overrides)>, C
     let mut plain = Vec::new();
     let mut take = Take {
         host: None,
+        any: false,
         wait: false,
         timeout_secs: DEFAULT_WAIT_SECS,
         result_file: None,
@@ -112,6 +114,7 @@ pub fn parse(args: &[String]) -> Result<Option<(Action, settings::Overrides)>, C
             },
         }
     }
+    take.any = any;
     if any && take.host.is_some() {
         return Err(CoorError::Usage("use --host or --any, not both".into()));
     }
@@ -139,7 +142,10 @@ pub fn parse(args: &[String]) -> Result<Option<(Action, settings::Overrides)>, C
 /// The broker calls of `take` and `release`. A test gives a fake.
 pub trait Broker {
     fn take(&self, body: &Value) -> Result<Value, CoorError>;
+    /// Free the slot of the caller and leave the line (`DELETE .../build`). Only `release` and a slot that the command itself holds use it.
     fn leave(&self) -> Result<Value, CoorError>;
+    /// Leave the line only (`DELETE .../build?scope=line`). It never frees a slot, so an error path of `take` uses it: a refusal such as `build_held` says that the caller holds a slot.
+    fn leave_line(&self) -> Result<Value, CoorError>;
 }
 
 impl Broker for Client {
@@ -148,6 +154,9 @@ impl Broker for Client {
     }
     fn leave(&self) -> Result<Value, CoorError> {
         self.delete_json("build")
+    }
+    fn leave_line(&self) -> Result<Value, CoorError> {
+        self.delete_json("build?scope=line")
     }
 }
 
@@ -195,6 +204,9 @@ pub fn take_slot(
     if let Some(host) = &take.host {
         body["host"] = json!(host);
     }
+    if take.any {
+        body["any"] = json!(true);
+    }
     if take.wait {
         body["wait"] = json!(true);
     }
@@ -210,11 +222,15 @@ pub fn take_slot(
                 continue;
             }
             Err(err) => {
-                if let CoorError::Refused { code, .. } = &err {
-                    put(take, json!({"state": "refused", "code": code}))?;
-                }
+                // Leave the line first, so a result file that cannot be written does not keep the entry.
                 if take.wait {
-                    let _ = broker.leave();
+                    let _ = broker.leave_line();
+                }
+                if let CoorError::Refused { code, .. } = &err {
+                    // The refusal is the error to report; a result file error must not hide it.
+                    if let Err(io) = put(take, json!({"state": "refused", "code": code})) {
+                        note(&io.to_string());
+                    }
                 }
                 return Err(map_error(err));
             }
@@ -223,6 +239,7 @@ pub fn take_slot(
             let slot = match slot_of(&answer) {
                 Ok(slot) => slot,
                 Err(err) => {
+                    // The answer is not a slot that this command can name: free what the broker may have given.
                     let _ = broker.leave();
                     return Err(err);
                 }
@@ -243,22 +260,24 @@ pub fn take_slot(
                 CoorError::Protocol("the build answer has no valid place in the line".into())
             })?;
         if !take.wait {
-            let _ = broker.leave();
+            let _ = broker.leave_line();
             return Err(CoorError::Protocol(
                 "the broker queued a take that did not wait".into(),
             ));
         }
         if waited >= take.timeout_secs {
-            let _ = broker.leave();
+            let _ = broker.leave_line();
             put(take, json!({"state": "timeout", "waited_s": waited}))?;
             return Err(CoorError::NoWork(format!(
                 "no build slot after {waited} seconds; you left the waiting line"
             )));
         }
-        put(
-            take,
-            json!({"state": "waiting", "position": position, "waited_s": waited}),
-        )?;
+        let state = json!({"state": "waiting", "position": position, "waited_s": waited});
+        // A result file that cannot be written ends the command: leave the line, so a dead entry does not hold the head.
+        if let Err(err) = put(take, state) {
+            let _ = broker.leave_line();
+            return Err(err);
+        }
         note(&format!("coor queue build: place {position} in the line"));
         sleep(POLL);
         waited += POLL.as_secs();

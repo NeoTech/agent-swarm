@@ -53,7 +53,16 @@ export function leaseAnswer(
     if (typeof channel !== "string" || !input.ok) console.error("coor: the Worker sent a bad build command");
     else if (path === "/lease/build/list") answer = buildList(desk, limits, queue, hosts.groups(now), channel, now);
     else if (path === "/lease/build/release")
-      answer = buildRelease(desk, limits, queue, hosts.groups(now), channel, caller.agent, now);
+      answer = buildRelease(
+        desk,
+        limits,
+        queue,
+        hosts.groups(now),
+        channel,
+        caller.agent,
+        now,
+        record["line_only"] === true,
+      );
     else answer = buildTake(desk, limits, queue, hosts.groups(now), channel, caller.agent, input.value, now, left());
   } else if (command === null) {
     console.error("coor: the Worker sent a bad lease command");

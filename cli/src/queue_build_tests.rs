@@ -97,6 +97,7 @@ struct Fake {
     answers: RefCell<Vec<Result<Value, CoorError>>>,
     asked: RefCell<Vec<Value>>,
     left: RefCell<u32>,
+    line_left: RefCell<u32>,
 }
 
 impl Fake {
@@ -106,6 +107,7 @@ impl Fake {
             answers: RefCell::new(answers),
             asked: RefCell::new(Vec::new()),
             left: RefCell::new(0),
+            line_left: RefCell::new(0),
         }
     }
 }
@@ -120,6 +122,10 @@ impl Broker for Fake {
     }
     fn leave(&self) -> Result<Value, CoorError> {
         *self.left.borrow_mut() += 1;
+        Ok(json!({"released": null, "left_queue": true}))
+    }
+    fn leave_line(&self) -> Result<Value, CoorError> {
+        *self.line_left.borrow_mut() += 1;
         Ok(json!({"released": null, "left_queue": true}))
     }
 }
@@ -139,6 +145,7 @@ fn refused(status: u16, code: &str) -> CoorError {
 fn plain_take(wait: bool, timeout_secs: u64) -> Take {
     Take {
         host: None,
+        any: false,
         wait,
         timeout_secs,
         result_file: None,
@@ -221,7 +228,7 @@ fn wait_ends_at_the_timeout_leaves_the_line_and_is_exit_5() {
     let err = result.unwrap_err();
     assert!(matches!(err, CoorError::NoWork(_)), "{err:?}");
     assert_eq!(slept.len(), 2); // waits of 5 and 5 seconds, then the third ask is over the time
-    assert_eq!(*fake.left.borrow(), 1);
+    assert_eq!(*fake.line_left.borrow(), 1);
 }
 
 #[test]
@@ -236,7 +243,7 @@ fn wait_keeps_asking_after_a_lost_answer_but_not_after_a_refusal() {
     let fake = Fake::new(vec![queued(1), Err(refused(403, "forbidden"))]);
     let err = run_take(&fake, &plain_take(true, 900)).0.unwrap_err();
     assert!(matches!(err, CoorError::Refused { .. }), "{err:?}");
-    assert_eq!(*fake.left.borrow(), 1);
+    assert_eq!(*fake.line_left.borrow(), 1);
 }
 
 #[test]
@@ -250,7 +257,7 @@ fn bad_broker_data_is_a_protocol_error_and_frees_a_slot_that_it_cannot_read() {
     // a queued answer to a take that did not wait
     let fake = Fake::new(vec![queued(1)]);
     assert!(run_take(&fake, &plain_take(false, 900)).0.is_err());
-    assert_eq!(*fake.left.borrow(), 1);
+    assert_eq!(*fake.line_left.borrow(), 1);
 }
 
 fn read(path: &Path) -> Value {
@@ -367,3 +374,6 @@ fn control_characters_from_the_broker_do_not_reach_the_terminal() {
         "{text:?}"
     );
 }
+
+#[path = "queue_build_more_tests.rs"]
+mod more;

@@ -118,8 +118,7 @@ async function leases(
     if (!text.ok) return refusalResponse(text.refusal);
     const input = parseTakeBody(text.value);
     if (!input.ok) return refusalResponse(input.refusal);
-    // The key and the modules go into the `lease` message that each reader gets.
-    const texts = [input.value.key, ...input.value.modules, input.value.branch];
+    const texts = [input.value.key, ...input.value.modules, input.value.branch]; // all go into the `lease` message that each reader gets
     if (holdsToken(...texts) || containsAdminSecret(adminSecret, ...texts)) return tokenInText();
     return command(stub, "/lease/take", credential, { channel, ...input.value });
   }
@@ -132,7 +131,7 @@ async function leases(
   return command(stub, "/lease/release", credential, { channel, key: key.value, reason: reason.value });
 }
 
-/** The dispatcher route of docs/protocol.md (section 14). The candidate list is data from the client. */
+/** The dispatcher route of docs/protocol.md (section 14). The candidate list is data from the client; the channel object takes the holder from the credential. */
 async function next(
   request: Request,
   url: URL,
@@ -147,7 +146,6 @@ async function next(
   if (!text.ok) return refusalResponse(text.refusal);
   const input = parseNextBody(text.value);
   if (!input.ok) return refusalResponse(input.refusal);
-  // The command has no agent: the channel object takes the holder from the credential.
   return command(stub, "/lease/next", credential, { channel, next: input.value });
 }
 
@@ -159,9 +157,11 @@ async function build(
   channel: string,
   credential: Credential,
 ): Promise<Response> {
-  if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
+  const lineOnly = request.method === "DELETE" && url.search === "?scope=line"; // leaves the line, frees no slot
+  if (url.search !== "" && !lineOnly) return errorResponse(400, "bad_request", "this route takes no query parameter");
   if (request.method === "GET") return command(stub, "/lease/build/list", credential, { channel });
-  if (request.method === "DELETE") return command(stub, "/lease/build/release", credential, { channel });
+  if (request.method === "DELETE")
+    return command(stub, "/lease/build/release", credential, { channel, line_only: lineOnly });
   if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "build needs GET, POST or DELETE");
   const text = await readJsonText(request, MAX_REQUEST_BYTES);
   if (!text.ok) return refusalResponse(text.refusal);
