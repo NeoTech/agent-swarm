@@ -107,16 +107,26 @@ pub(super) trait Drain {
     /// so a stream of events with no pause and no log line still gets a
     /// record in each interval (#328: `coor agent soak` must not see a
     /// running loop as stopped).
+    ///
+    /// At most [`DRAIN_MAX`] events in one call: a stream with no pause must
+    /// not keep the caller (a wait, a preflight, a session) from its own
+    /// checks. The next call takes the events that wait.
     fn drain(&mut self) {
         // A short wait for each line: the monitor sends the next one only
         // after the loop took this one (a rendezvous channel).
-        while let Ok(event) = self.events().recv_timeout(Duration::from_millis(5)) {
+        for _ in 0..DRAIN_MAX {
+            let Ok(event) = self.events().recv_timeout(Duration::from_millis(5)) else {
+                break;
+            };
             self.handle(event);
             self.beat();
         }
         self.beat();
     }
 }
+
+/// The most events that one [`Drain::drain`] takes.
+pub(super) const DRAIN_MAX: usize = 256;
 
 impl Drain for Loop<'_> {
     fn events(&self) -> &Receiver<Event> {
@@ -256,6 +266,7 @@ impl Loop<'_> {
 #[cfg(test)]
 mod tests {
     use super::super::record::{Log, LOG_FILE};
+    use super::super::soak::BEAT_S;
     use super::*;
     use std::cell::RefCell;
 
@@ -308,7 +319,7 @@ mod tests {
             self.order.borrow_mut().push("event");
         }
         fn beat(&self) {
-            if self.log.beat_at(self.clock, 600) {
+            if self.log.beat_at(self.clock, BEAT_S) {
                 self.order.borrow_mut().push("alive");
             }
         }
@@ -335,11 +346,39 @@ mod tests {
         stream.drain();
         let order = stream.order.into_inner();
         assert_eq!(order.iter().filter(|w| **w == "event").count(), 30);
-        // The first beat comes after the 10th event (600 s), not after all 30.
+        // The first beat comes after the 10th event (BEAT_S = 600 s), not
+        // after all 30.
+        assert_eq!(BEAT_S, 600);
         let first_alive = order.iter().position(|w| *w == "alive");
-        assert_eq!(first_alive, Some(10), "{order:?}");
+        assert_eq!(first_alive, Some((BEAT_S / 60) as usize), "{order:?}");
         let text = std::fs::read_to_string(dir.join(LOG_FILE)).unwrap();
         assert!(text.lines().any(|l| l.ends_with(" alive")), "{text}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn one_drain_takes_at_most_drain_max_events() {
+        // A stream with no pause must not keep pump from its caller.
+        let dir = std::env::temp_dir().join(format!("coor-drain-max-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let token = Token::new("coor_live_0123456789abcdef0123456789abcdef").unwrap();
+        let total = DRAIN_MAX + 10;
+        let (tx, rx) = mpsc::sync_channel(total);
+        for i in 0..total {
+            tx.send(Event::Line(format!("ack {i} by other"))).unwrap();
+        }
+        drop(tx);
+        let mut stream = Stream {
+            rx,
+            log: Log::new(&dir, token),
+            clock: now(),
+            order: RefCell::new(Vec::new()),
+        };
+        let events = |s: &Stream| s.order.borrow().iter().filter(|w| **w == "event").count();
+        stream.drain();
+        assert_eq!(events(&stream), DRAIN_MAX);
+        stream.drain();
+        assert_eq!(events(&stream), total);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

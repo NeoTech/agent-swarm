@@ -54,10 +54,13 @@ that makes them repeatable and the result visible.
   waiting events first and wrote the beat only after them. A stream of
   events with no pause and no log line (for example `ack` lines) for more
   than 30 min then gave a false FAIL. `Drain::drain` in `listen.rs` now
-  checks the beat after each event too. The check is one compare of two
-  numbers, so its cost is small. Dropped: a beat thread of its own, because
-  a thread that writes `alive` while the loop is stuck would hide a stuck
-  loop from `soak`.
+  checks the beat after each event too. The check is one read of the clock
+  and one compare, so its cost is small. One drain takes at most 256 events
+  (`DRAIN_MAX`), then returns to its caller: with a beat after each event,
+  a stream with no pause must not keep the loop from its wait, preflight
+  and session checks. Dropped: a beat thread of its own, because a thread
+  that writes `alive` while the loop is stuck would hide a stuck loop from
+  `soak`.
 - **Default window 24 h, at most 720 h.** 24 h is the window of the issue.
 - **Platform-neutral code.** The check only reads files, so it builds on
   Windows too (the CI matrix). It does not refuse on Windows, because a log
