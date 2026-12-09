@@ -19,8 +19,17 @@ differs from decisions 96 and 125. The maintainer can reverse it.
   The broker keeps the last good data and answers `429` with `retry_at`. The
   page shows the time of the next try.
 - A lease with a `pr` field shows `pr:<N>` with the PR link, and the Doing
-  value `issue` with the PR link, also without GitHub data. `issue?` is only
-  for a lease without a PR and without data.
+  value `issue` (with the issue link, as with data), also without GitHub data.
+  `issue?` is only for a lease without a PR and without data.
+- The route serves only repositories that are known channels of the broker
+  (the channel directory). Any other repository gets `404` before any GitHub
+  read. A console user cannot make the broker read another repository, and
+  cannot fill the cache with targets of other repositories.
+- A shared read that runs longer than 10 seconds is dropped, so a cancelled
+  request cannot block a target. The broker logs the status code of a GitHub
+  answer other than 200, 404, 410 and the limit codes (for example 401 for a
+  wrong token). A 5xx answer or a failed fetch keeps the last good data for
+  1 more minute.
 
 ## Reason
 

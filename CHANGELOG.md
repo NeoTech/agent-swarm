@@ -9,8 +9,9 @@
   hour of the browser address. The optional Worker secret `COOR_GITHUB_TOKEN`
   (read-only, public data) raises the limit to 5000 an hour. A lease with a
   `pr` field shows `pr:<N>` with the PR link, and the Doing value `issue`
-  with the PR link, also without GitHub data; `issue?` stays for a lease
-  without a PR. A paused lookup shows the time of the next try. The page
+  (with the issue link), also without GitHub data; `issue?` stays for a
+  lease without a PR. The route serves only repositories of known channels;
+  the broker logs the status code of a GitHub 401 or 5xx. A paused lookup shows the time of the next try. The page
   policy no longer lists `api.github.com`. See
   `docs/decisions/394-broker-lease-metadata.md`.
 

@@ -136,7 +136,7 @@ test("the Doing column shows review, fixup, issue, merge and idle from broker st
   assert.equal(row(ui, "rev").children[4].getAttribute("data-label"), "Doing");
 });
 
-test("a rate limit shows issue? only for a lease without a PR; a lease with pr links the PR (issue #394)", async () => {
+test("a rate limit shows issue? only for a lease without a PR; a lease with pr shows issue and links the issue (issue #394)", async () => {
   const limited = github(() => ({
     ok: false,
     status: 429,
@@ -146,8 +146,9 @@ test("a rate limit shows issue? only for a lease without a PR; a lease with pr l
   const ui = await open({ snapshot: limited });
   for (const id of ["fix-issue", "iss-issue", "unknown"]) assert.equal(doing(ui, id), "issue?", id);
   for (const id of ["fix-pr", "iss-pr", "iss-closed"]) assert.equal(doing(ui, id), "issue", id);
-  assert.deepEqual(links(ui, "fix-pr"), ["https://github.com/example/repo/pull/50"]);
-  assert.deepEqual(links(ui, "iss-pr"), ["https://github.com/example/repo/pull/52"]);
+  // The same link as with data: the value issue links the issue, never the PR (finding of the review of #398).
+  assert.deepEqual(links(ui, "fix-pr"), ["https://github.com/example/repo/issues/10"]);
+  assert.deepEqual(links(ui, "iss-pr"), ["https://github.com/example/repo/issues/12"]);
   assert.deepEqual(links(ui, "unknown"), ["https://github.com/example/repo/issues/15"]);
   assert.equal(doing(ui, "fix-kind"), "fixup", "the fixup lease kind needs no GitHub data");
   assert.equal(doing(ui, "both"), "review, issue");

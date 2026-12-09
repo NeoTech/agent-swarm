@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { shapeIssue } from "../dist/github_meta.js";
 import { browser, descendants } from "./helpers/web_console_browser.mjs";
 
 const data = {
@@ -23,7 +24,8 @@ const metadata = {
     { name: "bad", color: "red;display:none" },
   ],
 };
-const response = (status = 200, body = metadata, headers = {}) => ({
+// The page gets what the broker sends: the output of shapeIssue, not the raw GitHub shape (the contract of issue #394).
+const response = (status = 200, body = shapeIssue(metadata), headers = {}) => ({
   ok: status === 200,
   status,
   json: async () => body,

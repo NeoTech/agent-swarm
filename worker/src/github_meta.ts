@@ -1,4 +1,6 @@
 // Same-origin lease metadata for the web console (issue #394): GitHub REST "Get an issue" and rate-limit docs, WHATWG Fetch, Cloudflare Workers fetch.
+import { isKnownChannel } from "./channel_directory.js";
+import type { Env } from "./index.js";
 import { errorResponse } from "./protocol.js";
 import { readLimited } from "./latest_release.js";
 import { webCredential, type WebConsoleEnv } from "./web_console.js";
@@ -15,7 +17,9 @@ export const META_TTL_MS = 5 * 60 * 1000;
 export const META_ERROR_TTL_MS = 60 * 1000;
 /** After a limit answer without a reset time the lookups pause one minute. */
 export const META_MIN_PAUSE_MS = 60 * 1000;
-const MAX_ENTRIES = 500;
+/** A caller does not wait on a shared lookup for longer than this (the request time limit is 5 s). */
+export const META_MAX_WAIT_MS = 10 * 1000;
+export const MAX_ENTRIES = 500;
 const MAX_ANSWER_BYTES = 1024 * 1024;
 const TARGET =
   /^\/console\/github\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100})\/issues\/([1-9][0-9]{0,9})$/;
@@ -78,7 +82,7 @@ const limited = (until: number): MetaEntry => ({
 /** One cache for each isolate: one lookup serves every open tab. Concurrent asks share one request. */
 export class MetaCache {
   private readonly entries = new Map<string, MetaEntry>();
-  private readonly inflight = new Map<string, Promise<MetaEntry>>();
+  private readonly inflight = new Map<string, { started: number; promise: Promise<MetaEntry> }>();
   private pausedUntil = 0;
 
   constructor(
@@ -92,10 +96,13 @@ export class MetaCache {
     if (saved !== undefined && saved.expires > now) return saved;
     // A limit keeps the last good data (even stale) and says when the next try comes.
     if (this.pausedUntil > now) return saved?.status === 200 ? saved : limited(this.pausedUntil);
+    // A shared lookup that runs too long is dropped: the runtime can cancel the I/O of the first request, and then its promise never settles.
     const running = this.inflight.get(target);
-    if (running !== undefined) return running;
-    const lookup = this.lookup(target, saved, token).finally(() => this.inflight.delete(target));
-    this.inflight.set(target, lookup);
+    if (running !== undefined && now - running.started < META_MAX_WAIT_MS) return running.promise;
+    const lookup = this.lookup(target, saved, token).finally(() => {
+      if (this.inflight.get(target)?.promise === lookup) this.inflight.delete(target);
+    });
+    this.inflight.set(target, { started: now, promise: lookup });
     return lookup;
   }
 
@@ -115,7 +122,14 @@ export class MetaCache {
         await answer.body?.cancel().catch(() => undefined);
         const reset = Number(answer.headers.get("x-ratelimit-reset")) * 1000;
         const retry = answer.headers.get("retry-after");
-        const retryAt = retry !== null && /^\d+$/.test(retry) ? now + Number(retry) * 1000 : 0;
+        // Retry-After is a number of seconds or an HTTP date.
+        const retryDate = retry !== null && !/^\d+$/.test(retry) ? Date.parse(retry) : Number.NaN;
+        const retryAt =
+          retry !== null && /^\d+$/.test(retry)
+            ? now + Number(retry) * 1000
+            : Number.isFinite(retryDate)
+              ? retryDate
+              : 0;
         this.pausedUntil = Math.max(now + META_MIN_PAUSE_MS, Number.isFinite(reset) ? reset : 0, retryAt);
         this.deps.log(`coor: GitHub lease metadata paused until ${new Date(this.pausedUntil).toISOString()}`);
         return good ?? limited(this.pausedUntil);
@@ -127,10 +141,13 @@ export class MetaCache {
           shaped === null ? failed(now, 502, "bad_gateway") : { expires: now + META_TTL_MS, status: 200, body: shaped };
       } else {
         await answer.body?.cancel().catch(() => undefined);
-        entry =
-          answer.status === 404 || answer.status === 410
-            ? failed(now, 404, "not_found")
-            : failed(now, 502, "bad_gateway");
+        if (answer.status === 404 || answer.status === 410) {
+          entry = failed(now, 404, "not_found");
+        } else {
+          // 401 means a wrong or revoked token; 5xx means a GitHub outage. The status code is not a secret.
+          this.deps.log(`coor: GitHub lease metadata lookup answered ${answer.status}`);
+          entry = good ? { ...good, expires: now + META_ERROR_TTL_MS } : failed(now, 502, "bad_gateway");
+        }
       }
     } catch (error) {
       this.deps.log(`coor: GitHub lease metadata lookup failed: ${error instanceof Error ? error.name : "error"}`);
@@ -159,6 +176,7 @@ export async function githubMeta(
   env: GithubMetaEnv,
   cache: MetaCache = shared,
   now: () => number = Date.now,
+  known: (key: string) => Promise<boolean> = (key) => isKnownChannel(env as Env, key),
 ): Promise<Response> {
   const caller = await webCredential(request, env);
   if (caller instanceof Response) return caller;
@@ -168,6 +186,9 @@ export async function githubMeta(
   const match = TARGET.exec(url.pathname);
   if (match === null || match[2] === "." || match[2] === "..")
     return errorResponse(400, "bad_request", "the target must be /console/github/<owner>/<repo>/issues/<n>");
+  // Only the repositories of known channels: a console user cannot make the broker read any repository.
+  if (!(await known(`${match[1]}/${match[2]}`.toLowerCase())))
+    return errorResponse(404, "not_found", "the repository is not a channel of this broker");
   const entry = await cache.read(
     `${match[1]}/${match[2]}/issues/${match[3]}`.toLowerCase(),
     env.COOR_GITHUB_TOKEN || undefined,

@@ -2,7 +2,15 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { githubMeta, MetaCache, META_ERROR_TTL_MS, META_TTL_MS, shapeIssue } from "../dist/github_meta.js";
+import {
+  githubMeta,
+  MAX_ENTRIES,
+  MetaCache,
+  META_ERROR_TTL_MS,
+  META_MAX_WAIT_MS,
+  META_TTL_MS,
+  shapeIssue,
+} from "../dist/github_meta.js";
 
 const password = "p".repeat(32);
 const env = {
@@ -11,7 +19,7 @@ const env = {
 };
 const auth = { Authorization: "Basic " + Buffer.from("operator:" + password).toString("base64") };
 const ask = (cache, path = "/console/github/Example/Repo/issues/5", options = {}, bindings = env, clock) =>
-  githubMeta(new Request("https://broker.test" + path, { headers: auth, ...options }), bindings, cache, clock);
+  githubMeta(new Request("https://broker.test" + path, { headers: auth, ...options }), bindings, cache, clock, async () => true);
 
 function harness(answer) {
   const state = { now: 1_000_000, calls: [] };
@@ -157,4 +165,93 @@ test("the route needs the console login, GET, no query and a valid target", asyn
   ])
     assert.equal((await ask(cache, path)).status, 400, path);
   assert.equal(state.calls.length, 0, "a refused ask never reaches GitHub");
+});
+
+test("three concurrent reads share one GitHub request while it is still open", async () => {
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const { state, cache } = harness(async () => {
+    await gate;
+    return ok(issue());
+  });
+  const reads = [
+    cache.read("a/b/issues/1", undefined),
+    cache.read("a/b/issues/1", undefined),
+    cache.read("a/b/issues/1", undefined),
+  ];
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(state.calls.length, 1, "one request is open for three readers");
+  release();
+  for (const entry of await Promise.all(reads)) assert.equal(entry.status, 200);
+  assert.equal(state.calls.length, 1);
+});
+
+test("a shared lookup that never settles does not block the target for ever", async () => {
+  let first = true;
+  const { state, cache } = harness(() => {
+    if (!first) return ok(issue());
+    first = false;
+    return new Promise(() => {});
+  });
+  void cache.read("a/b/issues/1", undefined);
+  await new Promise((resolve) => setImmediate(resolve));
+  state.now += META_MAX_WAIT_MS - 1;
+  void cache.read("a/b/issues/1", undefined);
+  assert.equal(state.calls.length, 1, "inside the wait limit the lookup is shared");
+  state.now += 2;
+  const entry = await cache.read("a/b/issues/1", undefined);
+  assert.equal(entry.status, 200, "after the wait limit a new lookup runs");
+  assert.equal(state.calls.length, 2);
+});
+
+test("a wrong token (401) and a GitHub outage (5xx) are logged with the status code and no secret", async () => {
+  const codes = [401, 503];
+  const { state, cache } = harness(() => new Response("{}", { status: codes.shift() }));
+  await ask(cache, "/console/github/example/repo/issues/1");
+  await ask(cache, "/console/github/example/repo/issues/2");
+  const logs = (state.logs ?? []).join("\n");
+  assert.match(logs, /answered 401/);
+  assert.match(logs, /answered 503/);
+  assert.equal(logs.includes(env.COOR_GITHUB_TOKEN), false);
+});
+
+test("a 5xx answer and a thrown fetch keep the last good data for one more minute", async () => {
+  for (const failure of [() => new Response("{}", { status: 502 }), () => Promise.reject(new Error("down"))]) {
+    let fail = false;
+    const { state, cache } = harness(() => (fail ? failure() : ok(issue())));
+    await ask(cache);
+    state.now += META_TTL_MS + 1;
+    fail = true;
+    const kept = await (await ask(cache)).json();
+    assert.equal(kept.title, "A title", "the good data stays");
+    const calls = state.calls.length;
+    await ask(cache);
+    assert.equal(state.calls.length, calls, "the failure is not repeated inside the minute");
+  }
+});
+
+test("the cache holds at most MAX_ENTRIES targets and drops the oldest", async () => {
+  const { state, cache } = harness(() => ok(issue()));
+  for (let n = 1; n <= MAX_ENTRIES + 1; n++) await cache.read(`a/b/issues/${n}`, undefined);
+  assert.equal(state.calls.length, MAX_ENTRIES + 1);
+  await cache.read(`a/b/issues/${MAX_ENTRIES + 1}`, undefined);
+  assert.equal(state.calls.length, MAX_ENTRIES + 1, "the newest is cached");
+  await cache.read("a/b/issues/1", undefined);
+  assert.equal(state.calls.length, MAX_ENTRIES + 2, "the oldest was dropped");
+});
+
+test("Retry-After as an HTTP date pauses until that date", async () => {
+  const { state, cache } = harness(
+    (s) => new Response("{}", { status: 429, headers: { "retry-after": new Date(s.now + 300_000).toUTCString() } }),
+  );
+  const body = await (await ask(cache)).json();
+  assert.ok(Math.abs(body.retry_at - (state.now + 300_000)) < 1000, "the date, to the second");
+});
+
+test("a repository that is not a known channel is refused before the cache", async () => {
+  const { state, cache } = harness(() => ok(issue()));
+  const request = new Request("https://broker.test/console/github/example/other/issues/5", { headers: auth });
+  const answer = await githubMeta(request, env, cache, undefined, async (key) => key === "example/repo");
+  assert.equal(answer.status, 404);
+  assert.equal(state.calls.length, 0);
 });

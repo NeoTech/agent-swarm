@@ -942,7 +942,7 @@ Agents report nothing new.
 An agent with more than one shows each value, for example `review, fixup`.
 Each value links to its PR or issue. When the GitHub reader has no data for
 the issue or the PR (not loaded yet, an error or a rate limit), a lease that
-names a PR (`pr`) shows `issue` and links the PR (#394). A lease without a
+names a PR (`pr`) shows `issue` and links the issue, as with data (#394). A lease without a
 `pr` shows `issue?`. The Doing chips in the filter area show one value only. The `issue`
 chip also shows `issue?`. The browser saves the Doing chip with the view.
 
@@ -976,7 +976,8 @@ It needs the same web login as `/console/channels`. The broker asks GitHub
 once for each target, keeps the answer for 5 minutes (a missing target or a
 failed read: 1 minute) and gives it to every open tab, so the 60 calls an
 hour of one browser address no longer apply. The answer holds only the
-title, the state, the labels and the PR number refs. Set the Worker secret
+title, the state, the labels and the PR number refs. The route answers only
+for repositories that are channels of this broker (others: `404`). Set the Worker secret
 `COOR_GITHUB_TOKEN` to a read-only token for public data to use the limit of
 5000 calls an hour. Without it, the broker asks GitHub without a login and
 the limit is shared by the Cloudflare address of the Worker. A limit answer

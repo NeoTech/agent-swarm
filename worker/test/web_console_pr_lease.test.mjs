@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { shapeIssue } from "../dist/github_meta.js";
 import { browser, descendants } from "./helpers/web_console_browser.mjs";
 
 const cases = JSON.parse(readFileSync(new URL("../../schema/pr-lease-refs.json", import.meta.url), "utf8"));
@@ -37,7 +38,8 @@ async function page(snapshot = data) {
     snapshot: async (path) => {
       if (!path.startsWith("/console/github/")) return response(snapshot);
       calls.push(path);
-      return response(github[path.split("/").pop()]);
+      // The page gets what the broker sends: the output of shapeIssue (the contract of issue #394).
+      return response(shapeIssue(github[path.split("/").pop()]));
     },
   });
   await view.settle();
