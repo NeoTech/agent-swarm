@@ -1,5 +1,4 @@
 // coor broker Worker entry: validates each request at the edge, then routes /v1/channels/<owner>/<repo>/... to one Durable Object for each channel; Cloudflare Workers and Durable Objects docs, NeoTech/agent-swarm#11 (Research 2/7).
-
 import { profileRoute } from "./profile_routes.js";
 import { statusRoute } from "./status_routes.js";
 import { hostRoute } from "./host_routes.js";
@@ -30,13 +29,14 @@ import { parseReplayQuery, parseSendBody } from "./validate.js";
 
 import { containsWebSecret, webCredential, webPage, type WebConsoleEnv } from "./web_console.js";
 import { consoleRoute } from "./console_routes.js";
+import { githubMeta, type GithubMetaEnv } from "./github_meta.js";
 import { churnRoute } from "./churn_routes.js";
 import { workflowRoute } from "./workflow_routes.js";
 
 export { Channel } from "./channel_object.js";
 
 /** COOR_DEV_AUTH and COOR_ADMIN_SECRET are in worker/src/auth.ts. */
-export interface Env extends AuthEnv, LoginEnv, WebConsoleEnv {
+export interface Env extends AuthEnv, LoginEnv, WebConsoleEnv, GithubMetaEnv {
   CHANNEL: DurableObjectNamespace;
   /** The time of the install, set by `coor install` (docs/install.md). It is not a secret. */
   COOR_DEPLOYED_AT?: string;
@@ -173,6 +173,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   const url = new URL(request.url);
   if (url.pathname === "/console") return webPage(request, env);
   if (url.pathname === "/console/channels") return webChannels(request, env);
+  if (url.pathname.startsWith("/console/github/")) return githubMeta(request, env);
   if (url.pathname === "/metrics") {
     const alias = metricsAlias(request);
     return alias === null

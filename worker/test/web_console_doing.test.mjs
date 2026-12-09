@@ -77,7 +77,7 @@ const issues = {
   56: { labels: ["conflicts"] },
 };
 const github = (answer) => async (path) => {
-  const match = /^https:\/\/api\.github\.com\/repos\/example\/repo\/issues\/(\d+)$/.exec(path);
+  const match = /^\/console\/github\/example\/repo\/issues\/(\d+)$/.exec(path);
   if (!match) return { ok: true, json: async () => fleet };
   return answer(Number(match[1]));
 };
@@ -136,17 +136,22 @@ test("the Doing column shows review, fixup, issue, merge and idle from broker st
   assert.equal(row(ui, "rev").children[4].getAttribute("data-label"), "Doing");
 });
 
-test("a rate limit of the GitHub reader shows issue?, not a guess", async () => {
+test("a rate limit shows issue? only for a lease without a PR; a lease with pr shows issue and links the issue (issue #394)", async () => {
   const limited = github(() => ({
     ok: false,
-    status: 403,
-    headers: { get: (name) => (name === "x-ratelimit-reset" ? String(Math.floor(now / 1000) + 3600) : null) },
+    status: 429,
+    json: async () => ({ error: "rate_limited", retry_at: now + 3600_000 }),
+    headers: { get: (name) => (name === "retry-after" ? "3600" : null) },
   }));
   const ui = await open({ snapshot: limited });
-  for (const id of ["fix-pr", "fix-issue", "iss-pr", "iss-issue", "iss-closed", "unknown"])
-    assert.equal(doing(ui, id), "issue?", id);
+  for (const id of ["fix-issue", "iss-issue", "unknown"]) assert.equal(doing(ui, id), "issue?", id);
+  for (const id of ["fix-pr", "iss-pr", "iss-closed"]) assert.equal(doing(ui, id), "issue", id);
+  // The same link as with data: the value issue links the issue, never the PR (finding of the review of #398).
+  assert.deepEqual(links(ui, "fix-pr"), ["https://github.com/example/repo/issues/10"]);
+  assert.deepEqual(links(ui, "iss-pr"), ["https://github.com/example/repo/issues/12"]);
+  assert.deepEqual(links(ui, "unknown"), ["https://github.com/example/repo/issues/15"]);
   assert.equal(doing(ui, "fix-kind"), "fixup", "the fixup lease kind needs no GitHub data");
-  assert.equal(doing(ui, "both"), "review, issue?");
+  assert.equal(doing(ui, "both"), "review, issue");
   assert.equal(doing(ui, "rev"), "review");
 });
 
@@ -191,7 +196,7 @@ test("the Doing chips filter the fleet, show in the filter summary and stay in t
 test("an older broker without queue entries still shows the column", async () => {
   const old = github(() => ({ ok: false, status: 500, headers: { get: () => null } }));
   const snapshot = async (path, options) =>
-    path.startsWith("https://") ? old(path, options) : { ok: true, json: async () => ({ ...fleet, queue: undefined }) };
+    path.startsWith("/console/github/") ? old(path, options) : { ok: true, json: async () => ({ ...fleet, queue: undefined }) };
   const ui = await open({ snapshot });
   assert.equal(doing(ui, "rev"), "idle");
   assert.equal(doing(ui, "unknown"), "issue?");

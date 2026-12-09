@@ -25,7 +25,7 @@ test("three leases use separate five-part rows with bounded chips and full hover
       writable,
       snapshot: async (path) => ({
         ok: true,
-        json: async () => (path.startsWith("https:") ? metadata : snapshot),
+        json: async () => (path.startsWith("/console/github/") ? metadata : snapshot),
       }),
     });
     await ui.settle();

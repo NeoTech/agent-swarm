@@ -77,7 +77,7 @@ test("each web secret alone serves the page and the console snapshot", async (t)
     assert.equal(answer.status, 200);
     assert.match(answer.headers.get("Content-Type") ?? "", /text\/html/);
     assert.equal(answer.headers.get("Cache-Control"), "no-store");
-    assert.match(answer.headers.get("Content-Security-Policy"), /connect-src 'self' https:\/\/api\.github\.com;/);
+    assert.match(answer.headers.get("Content-Security-Policy"), /connect-src 'self';/);
     const html = await answer.text();
     assert.match(html, /fleet/i);
     for (const value of [full, view, ...Object.values(bindings)])

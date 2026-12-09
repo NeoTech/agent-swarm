@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { shapeIssue } from "../dist/github_meta.js";
 import { browser, descendants } from "./helpers/web_console_browser.mjs";
 
 const cases = JSON.parse(readFileSync(new URL("../../schema/pr-lease-refs.json", import.meta.url), "utf8"));
@@ -35,9 +36,10 @@ async function page(snapshot = data) {
   const view = await browser({
     channels: ["example/repo"],
     snapshot: async (path) => {
-      if (!path.startsWith("https://api.github.com/")) return response(snapshot);
+      if (!path.startsWith("/console/github/")) return response(snapshot);
       calls.push(path);
-      return response(github[path.split("/").pop()]);
+      // The page gets what the broker sends: the output of shapeIssue (the contract of issue #394).
+      return response(shapeIssue(github[path.split("/").pop()]));
     },
   });
   await view.settle();
@@ -49,7 +51,7 @@ test("a lease on a pull request shows pr:N with the PR title and its /pull/ link
   const view = await page();
   assert.deepEqual(
     [...view.calls].sort(),
-    [5380, 4081, 77, 9].map((n) => "https://api.github.com/repos/example/repo/issues/" + n).sort(),
+    [5380, 4081, 77, 9].map((n) => "/console/github/example/repo/issues/" + n).sort(),
     "no new GitHub call: the issue read tells PR or issue",
   );
   for (const id of ["fleet", "leases"]) {

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { shapeIssue } from "../dist/github_meta.js";
 import { browser, descendants } from "./helpers/web_console_browser.mjs";
 
 const data = {
@@ -23,7 +24,8 @@ const metadata = {
     { name: "bad", color: "red;display:none" },
   ],
 };
-const response = (status = 200, body = metadata, headers = {}) => ({
+// The page gets what the broker sends: the output of shapeIssue, not the raw GitHub shape (the contract of issue #394).
+const response = (status = 200, body = shapeIssue(metadata), headers = {}) => ({
   ok: status === 200,
   status,
   json: async () => body,
@@ -35,7 +37,7 @@ async function page(options = {}) {
     channels: ["example/repo"],
     ...options,
     snapshot: async (path, init) => {
-      if (!path.startsWith("https://api.github.com/")) return response(200, data);
+      if (!path.startsWith("/console/github/")) return response(200, data);
       calls.push({ path, init });
       return options.github ? options.github(path) : response();
     },
@@ -48,9 +50,9 @@ test("live lease views share metadata, safe chips and persistent cache; messages
   const view = await page();
   assert.deepEqual(
     view.calls.map(({ path }) => path),
-    ["https://api.github.com/repos/example/repo/issues/125", "https://api.github.com/repos/other/project/issues/7"],
+    ["/console/github/example/repo/issues/125", "/console/github/other/project/issues/7"],
   );
-  assert.equal(view.calls[0].init.credentials, "omit");
+  assert.equal(view.calls[0].init.credentials, "same-origin");
   assert.equal(view.calls[0].init.referrerPolicy, "no-referrer");
   for (const id of ["fleet", "leases"]) {
     assert.match(view.el(id).textContent, /A title <script>unsafe<\/script>/);
@@ -106,13 +108,15 @@ test("404 and failed requests leave plain keys and do not repeat on each refresh
   }
 });
 
-for (const status of [403, 429])
-  test(`HTTP ${status} pauses all calls across reload until reset`, async () => {
+for (const status of [429])
+  test(`broker HTTP ${status} pauses all calls across reload until the retry time and shows it`, async () => {
     const reset = Date.now() + 120000;
     const view = await page({
-      github: () => response(status, {}, { "x-ratelimit-reset": String(Math.ceil(reset / 1000)), "retry-after": "60" }),
+      github: () => response(status, { error: "rate_limited", retry_at: reset }, { "retry-after": "60" }),
     });
     assert.equal(view.calls.length, 1);
+    assert.equal(view.el("github-status").hidden, false);
+    assert.match(view.el("github-status").textContent, /paused by a rate limit.*next try is at/);
     const reload = await page({ storage: view.storage });
     assert.equal(reload.calls.length, 0);
     reload.context.Date = class extends Date {
@@ -130,4 +134,28 @@ test("disabled storage still shares in-memory answers", async () => {
   await runInNewContext("refresh()", view.context);
   await view.settle();
   assert.equal(view.calls.length, 2);
+});
+
+test("an issue lease with a pr field shows pr:N linked to the PR when GitHub gives no data (issue #394)", async () => {
+  const withPr = {
+    ...data,
+    leases: [
+      { key: "issue:394", holder: "worker", pr: 400 },
+      { key: "issue:395", holder: "worker" },
+    ],
+  };
+  const keys = (node) => descendants(node, "a").filter((a) => a.className === "lease-key");
+  for (const github of [() => response(500, {}), () => response(429, { retry_at: Date.now() + 600000 })]) {
+    const view = await browser({
+      channels: ["example/repo"],
+      snapshot: async (path) => (path.startsWith("/console/github/") ? github() : response(200, withPr)),
+    });
+    await view.settle();
+    for (const id of ["fleet", "leases"]) {
+      const links = keys(view.el(id));
+      assert.equal(links.find((a) => a.textContent === "pr:400")?.href, "https://github.com/example/repo/pull/400", id);
+      assert.equal(links.some((a) => a.textContent === "issue:394"), false, id);
+      assert.equal(links.find((a) => a.textContent === "issue:395")?.href, "https://github.com/example/repo/issues/395");
+    }
+  }
 });
