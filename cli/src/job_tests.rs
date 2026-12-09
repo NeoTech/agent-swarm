@@ -86,7 +86,9 @@ impl Setup {
     }
 
     fn folder(&self) -> PathBuf {
-        self.home.join("jobs/job-1")
+        // Two joins: on Windows, "jobs/job-1" is not the same text as the
+        // path that coor makes (`jobs\job-1`).
+        self.home.join("jobs").join("job-1")
     }
 }
 
