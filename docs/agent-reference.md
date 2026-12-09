@@ -35,7 +35,8 @@ settings and no network. A person reads the table in the README.
   values print as one line of JSON. A bad expression exits `2` before any
   request; a filter that fails on the data exits `1` and prints nothing. It
   implies `--json`. A command that prints one JSON line for each item (monitor,
-  inbox, `admin audit`, `token list`) runs it on each item. The commands that
+  inbox, `admin audit`, `admin profile show|list`, `token list`) runs it on
+  each item. The commands that
   change a state refuse it: use their `list` or `show` form. Use it in place
   of `grep`, `python3` or a host `jq`.
 - Agent roles from low to high: `reader` (monitor), `sender` (and send),
@@ -397,7 +398,7 @@ The group also has `access`, `console`, `notes`, `cloudflare` and `login`: run
 
     coor admin audit [--since <time>] [--agent <id>] [--op <operation>] [--limit <n>] [--json] [--jq <expression>]
     coor admin alias set <agent-id> <name> | remove <agent-id> | list
-    coor admin profile set|show|list
+    coor admin profile set|show|list   (show and list take --jq <expression>)
 
 ## coor install
 

@@ -66,6 +66,61 @@ fn inbox_jq_error_prints_nothing_and_leaves_the_page_unread() {
 }
 
 #[test]
+fn the_inbox_gap_line_stays_visible_with_and_without_jq() {
+    let page = json!({"messages": [envelope(3, "GO")], "through": 3, "gap": {"from": 1, "to": 2}});
+    let broker = Broker::start();
+    let home = home(&broker);
+    // Without --jq the gap line comes first on stdout, then the message line.
+    let mock = inbox_mock(page.clone());
+    let plain = run(&home, &mock, &["inbox"]);
+    assert_eq!(plain.code, Some(0), "{}", plain.stderr);
+    let lines: Vec<&str> = plain.stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "{}", plain.stdout);
+    assert!(lines[0].contains("inbox_gap"), "{}", plain.stdout);
+    assert!(lines[1].contains("\"seq\":3"), "{}", plain.stdout);
+    // With --jq stdout has only results, and the gap goes to stderr.
+    let mock = inbox_mock(page);
+    let filtered = run(&home, &mock, &["inbox", "--jq", ".body"]);
+    ok(&filtered, "GO\n");
+    assert!(filtered.stderr.contains("inbox_gap"), "{}", filtered.stderr);
+    assert_eq!(mock.lines().len(), 2, "{:?}", mock.lines());
+}
+
+#[test]
+fn admin_profile_list_jq_filters_each_profile_and_set_refuses_it() {
+    let profiles = json!({"profiles": [
+        {"agent_id": "m5-worker-1", "purpose": "build"},
+        {"agent_id": "m5-worker-2", "purpose": "review"}
+    ]});
+    let mock = Mock::start(vec![health(), ("/profiles", profiles)]);
+    let broker = Broker::start();
+    let home = home(&broker);
+    ok(
+        &run(
+            &home,
+            &mock,
+            &["admin", "profile", "list", "--jq", ".agent_id"],
+        ),
+        "m5-worker-1\nm5-worker-2\n",
+    );
+    let before = mock.lines().len();
+    let args = [
+        "admin",
+        "profile",
+        "set",
+        "m5-worker-1",
+        "--purpose",
+        "x",
+        "--jq",
+        ".",
+    ];
+    let refused = run(&home, &mock, &args);
+    assert_eq!(refused.code, Some(2), "{}", refused.stderr);
+    assert!(refused.stderr.contains("--jq is for"), "{}", refused.stderr);
+    assert_eq!(mock.lines().len(), before);
+}
+
+#[test]
 fn token_list_jq_filters_each_token_line_and_issue_and_revoke_refuse_it() {
     let tokens = json!({"tokens": [
         {"token_id": "0123456789abcdef", "agent": "m5-worker-1", "role": "worker", "state": "live"},

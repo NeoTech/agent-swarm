@@ -218,6 +218,7 @@ fn a_bad_expression_stops_each_new_command_before_any_request() {
         vec!["queue", "merge", "train", "show", "--jq", ".["],
         vec!["inbox", "--jq", ".["],
         vec!["token", "list", "--jq", ".["],
+        vec!["admin", "profile", "list", "--jq", ".["],
         vec!["next", "--dry-run", "--issues", "-", "--jq", ".["],
     ] {
         let bad = run(&home, &mock, &args);
@@ -241,6 +242,7 @@ fn the_help_of_each_new_command_names_the_flag() {
         vec!["queue", "merge", "train", "--help"],
         vec!["inbox", "--help"],
         vec!["token", "--help"],
+        vec!["admin", "profile", "--help"],
         vec!["next", "--help"],
     ] {
         let help = coor(&home, &args);

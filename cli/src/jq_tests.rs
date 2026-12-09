@@ -121,6 +121,14 @@ fn an_object_or_array_result_escapes_c1_and_the_unicode_line_breaks() {
 }
 
 #[test]
+fn an_object_result_escapes_del_as_a_string_result_does() {
+    let input = json!({"body": "a\u{7f}b"});
+    let object = run("{b: .body}", &input);
+    assert_eq!(object, [format!("{{\"b\":\"a{}u007fb\"}}", '\\')]);
+    assert_eq!(run(".body", &input), [format!("\"a{}u007fb\"", '\\')]);
+}
+
+#[test]
 fn render_lines_filters_each_json_line_and_prints_nothing_on_an_error() {
     let jq = Jq::compile(".a").unwrap();
     assert_eq!(

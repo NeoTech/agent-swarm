@@ -57,14 +57,18 @@ Issue: #393. The flag has the meaning of `gh --jq`.
 - **Chosen**: `--jq` on each other command that prints JSON and only reads:
   `coor admin audit`, `coor churn list`, `coor metrics`, `coor model summary`,
   `coor queue build list`, `coor queue merge train show`, `coor inbox`,
-  `coor token list` (also with `--console`) and `coor next --dry-run`. The
-  flag implies `--json` where the command has `--json`.
+  `coor token list` (also with `--console`), `coor admin profile show|list`
+  and `coor next --dry-run`. The flag implies `--json` where the command has
+  `--json`.
 - **Chosen**: a command that prints one JSON line for each item (`admin
-  audit`, `token list`, `inbox`) runs the expression on each item, as the
-  monitor does. The other commands run it on the one answer that `--json`
-  prints.
+  audit`, `admin profile show|list`, `token list`, `inbox`) runs the
+  expression on each item, as the monitor does. The other commands run it on
+  the one answer that `--json` prints.
 - **Chosen**: each command filters all of its output before the first line
-  prints. A filter that fails on the data prints nothing and exits 1.
+  prints. A filter that fails on the data prints nothing and exits 1. To do
+  this, `admin audit`, `admin profile show|list` and `inbox` now build their
+  whole output before they write it, also without `--jq`. The output and its
+  order do not change; an invalid entry now prints no earlier line.
 - **Chosen**: `coor inbox --jq` filters a whole page before the output and the
   acknowledgment. A filter error leaves the page unread: no message is lost.
   A message with no result is still acknowledged, as the monitor moves its
@@ -74,14 +78,17 @@ Issue: #393. The flag has the meaning of `gh --jq`.
   before it reads the snapshot, but the poll is the read itself: a filter
   error after it leaves only an answered poll, the same as a timeout.
 - **Chosen**: `coor next --dry-run --jq` keeps the exit code of the dry run
-  (5 when no issue is free) after the filtered line prints.
-- **Chosen**: a non-string result escapes C1 characters, U+2028 and U+2029 as
+  (5 when no issue is free) after the filtered line prints. When the filter
+  also fails, the filter error (exit 1) wins: the agent sees that its
+  expression is wrong.
+- **Chosen**: a non-string result escapes DEL, C1 characters, U+2028 and U+2029 as
   `\uXXXX` (delta review of #395, NIT 1). JSON does not escape them, and a
   line reader that splits on them would see more than one line. The JSON
   value stays the same.
 - **Dropped**: `--jq` on the forms that change a state: `churn clear`,
   `model record`, `queue build take|release`, the train steps other than
-  `show`, `token issue|revoke` and `next` without `--dry-run`. The reason of
+  `show`, `token issue|revoke`, `admin profile set` and `next` without
+  `--dry-run`. The reason of
   393.2 holds. They refuse the flag with a usage error (exit 2) that names
   the read-only form, before any request. `model check` prints no JSON and
   refuses it too.

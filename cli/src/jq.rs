@@ -193,11 +193,11 @@ pub fn only_for(form: &str) -> CoorError {
     CoorError::Usage(format!("--jq is for '{form}' only"))
 }
 
-/// A compact JSON result escapes the line breaks that JSON itself does not escape: C1 (for
+/// A compact JSON result escapes the control characters that JSON itself does not escape: DEL, C1 (for
 /// example NEL and the 8-bit CSI), U+2028 and U+2029. These characters occur only inside JSON
 /// strings, where `\uXXXX` is the same value. One result stays one line for each line reader.
 fn escape_breaks(json: &str) -> String {
-    let odd = |c: char| ('\u{80}'..='\u{9f}').contains(&c) || c == '\u{2028}' || c == '\u{2029}';
+    let odd = |c: char| ('\u{7f}'..='\u{9f}').contains(&c) || c == '\u{2028}' || c == '\u{2029}';
     if !json.chars().any(odd) {
         return json.to_owned();
     }

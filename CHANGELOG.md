@@ -36,14 +36,16 @@
 - New: `--jq <expression>` on the other commands that print JSON and only
   read (#393): `coor admin audit`, `coor churn list`, `coor metrics`, `coor
   model summary`, `coor queue build list`, `coor queue merge train show`,
-  `coor inbox`, `coor token list` and `coor next --dry-run`. It implies
-  `--json`. `admin audit`, `token list` and `inbox` run it on each item. Each
+  `coor inbox`, `coor token list`, `coor admin profile show|list` and `coor
+  next --dry-run`. It implies `--json`. `admin audit`, `admin profile`,
+  `token list` and `inbox` run it on each item. Each
   command filters all output before the first line, so a filter error prints
   nothing (exit 1); `coor inbox` then leaves the page unread. The forms that
   change a state (`churn clear`, `model record`, `queue build take|release`,
-  the train steps other than `show`, `token issue|revoke`, `next` without
-  `--dry-run`) refuse the flag before any request. An object or list result
-  now escapes C1 characters, U+2028 and U+2029, so one result is one line.
+  the train steps other than `show`, `token issue|revoke`, `admin profile
+  set`, `next` without `--dry-run`) refuse the flag before any request. An
+  object or list result now escapes DEL, C1 characters, U+2028 and U+2029, so
+  one result is one line.
   `coor help --agent` describes the flag.
 
 - New: `coor console` shows what blocks each PR (#388). After the PR number
