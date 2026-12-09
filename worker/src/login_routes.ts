@@ -2,7 +2,7 @@
 
 import { hashToken, mintToken } from "./auth.js";
 import { readJsonText } from "./body.js";
-import { seal, sealKey } from "./console_seal.js";
+import { REFRESH_TOKEN_RE, grantText, seal, sealKey } from "./console_seal.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { type LoginEnv, record, verifyGitHub } from "./github_login.js";
 import { type Result, errorResponse, refusalResponse, refuse } from "./protocol.js";
@@ -66,6 +66,10 @@ export async function loginRoute(
     (previousId === undefined || input.value.agent !== undefined || input.value.role !== undefined)
   )
     return errorResponse(400, "bad_request", "refresh needs a coor token and takes no agent or role");
+  // The GitHub refresh token of a console sign-in (#381). A header, because an old broker refuses a new body key.
+  const renewal = request.headers.get("X-Coor-GitHub-Refresh");
+  if (renewal !== null && !REFRESH_TOKEN_RE.test(renewal))
+    return errorResponse(400, "bad_request", "the X-Coor-GitHub-Refresh header is not a GitHub refresh token");
   const allowed = await stub.fetch(`${OBJECT_ORIGIN}/login/admit`, { method: "POST" });
   if (allowed.status !== 204) return allowed;
 
@@ -74,8 +78,11 @@ export async function loginRoute(
   const { id: account, login, permission } = verified.value;
   const { id, hash, token } = await mintToken();
   // A console session keeps its GitHub grant sealed with a key from the new token, for the permission check (#154).
+  // The channel object stores the seal only for a console session, so no other login keeps a refresh token.
   const sealed =
-    input.value.role === "console" || previous !== null ? await seal(bearer, await sealKey(token), id) : undefined;
+    input.value.role === "console" || previous !== null
+      ? await seal(grantText(bearer, renewal), await sealKey(token), id)
+      : undefined;
   const refresh =
     previous !== null && previousId !== undefined ? { id: previousId, hash: await hashToken(previous) } : undefined;
   const answer = await stub.fetch(`${OBJECT_ORIGIN}/login/issue`, {

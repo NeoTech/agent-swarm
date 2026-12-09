@@ -13,6 +13,7 @@ pub mod next;
 pub mod next_fixtures;
 mod post;
 mod replay;
+pub mod routes;
 pub mod run;
 mod status;
 mod stream;

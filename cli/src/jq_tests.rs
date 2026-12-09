@@ -97,6 +97,71 @@ fn a_string_with_a_control_character_prints_as_one_quoted_line() {
 }
 
 #[test]
+fn an_object_or_array_result_escapes_c1_and_the_unicode_line_breaks() {
+    let input = json!({"body": "a\u{85}b\u{2028}c\u{9b}2J\u{2029}d é"});
+    let object = run("{b: .body}", &input);
+    // The escapes as text: a backslash, then u and four hex digits.
+    let esc = |hex: &str| format!("{}u{hex}", '\\');
+    let text = format!(
+        "\"a{}b{}c{}2J{}d é\"",
+        esc("0085"),
+        esc("2028"),
+        esc("009b"),
+        esc("2029")
+    );
+    assert_eq!(object, [format!("{{\"b\":{text}}}")]);
+    let array = run("[.body]", &input);
+    assert_eq!(array, [format!("[{text}]")]);
+    // The escaped text is the same JSON value.
+    let back: Value = serde_json::from_str(&object[0]).unwrap();
+    assert_eq!(back["b"], input["body"]);
+    for text in object.iter().chain(&array) {
+        assert!(!text.contains(['\u{85}', '\u{9b}', '\u{2028}', '\u{2029}']));
+    }
+}
+
+#[test]
+fn an_object_result_escapes_del_as_a_string_result_does() {
+    let input = json!({"body": "a\u{7f}b"});
+    let object = run("{b: .body}", &input);
+    assert_eq!(object, [format!("{{\"b\":\"a{}u007fb\"}}", '\\')]);
+    assert_eq!(run(".body", &input), [format!("\"a{}u007fb\"", '\\')]);
+}
+
+#[test]
+fn render_lines_filters_each_json_line_and_prints_nothing_on_an_error() {
+    let jq = Jq::compile(".a").unwrap();
+    assert_eq!(
+        jq.render_lines("{\"a\":1}\n\n{\"a\":\"x\"}\n").unwrap(),
+        "1\nx\n"
+    );
+    assert_eq!(jq.render_lines("").unwrap(), "");
+    let err = Jq::compile(".a | keys")
+        .unwrap()
+        .render_lines("{\"a\":{}}\n{\"a\":1}\n")
+        .unwrap_err();
+    assert_eq!(err.exit_code(), 1);
+    let bad = jq.render_lines("not json\n").unwrap_err();
+    assert!(matches!(bad, CoorError::Protocol(_)), "{bad:?}");
+}
+
+#[test]
+fn filter_text_keeps_the_text_without_a_filter() {
+    assert_eq!(
+        filter_text(None, "{\"a\":1}\n".into()).unwrap(),
+        "{\"a\":1}\n"
+    );
+    assert_eq!(
+        filter_text(Some(".a"), "{\"a\":1}\n".into()).unwrap(),
+        "1\n"
+    );
+    assert_eq!(only_for("coor churn list").exit_code(), 2);
+    assert!(only_for("coor churn list")
+        .to_string()
+        .contains("'coor churn list'"));
+}
+
+#[test]
 fn a_filter_that_fails_on_the_data_is_not_a_usage_error() {
     let err = Jq::compile("keys").unwrap().apply(&json!(1)).unwrap_err();
     assert!(matches!(err, CoorError::Io(_)), "{err:?}");

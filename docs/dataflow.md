@@ -209,7 +209,7 @@ sequenceDiagram
   T->>B: GET console (every 5 s), GET health (every 30 s), POST messages
 ```
 
-The broker keeps the GitHub token of a console session only as a seal that
+The broker keeps the GitHub tokens (access and refresh) of a console session only as a seal that
 is bound to that session. Agent login keeps no GitHub token. Push permission
 gives at most a `worker` agent token. A console session needs `admin` or
 `maintain`, or `push` for a login on the console allow-list of the channel

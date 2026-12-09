@@ -27,7 +27,7 @@ import { checkBodyLeaks, checkLeaks } from "./token_leaks.js";
 import { tokenRoutes } from "./token_routes.js";
 import { parseReplayQuery, parseSendBody } from "./validate.js";
 import { containsWebSecret, webCredential, webPage, type WebConsoleEnv } from "./web_console.js";
-import { consoleRoute } from "./console_routes.js";
+import { consoleRenewRoute, consoleRoute } from "./console_routes.js";
 import { githubMeta, type GithubMetaEnv } from "./github_meta.js";
 import { churnRoute } from "./churn_routes.js";
 import { workflowRoute } from "./workflow_routes.js";
@@ -180,9 +180,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
       ? errorResponse(400, "bad_request", "metrics needs one channel parameter")
       : route(alias, env, ctx);
   }
-  if (url.pathname === "/health") {
-    return publicHealth(request, url, env, ctx);
-  }
+  if (url.pathname === "/health") return publicHealth(request, url, env, ctx);
   if (!url.pathname.startsWith(CHANNEL_PREFIX)) {
     return errorResponse(404, "not_found", "unknown route");
   }
@@ -249,6 +247,8 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if (resource === "model" && parts.length === 3) return modelRoute(request, url, stub, credential);
   if ((resource === "console" || resource === "inbox") && parts.length === 3)
     return consoleRoute(request, url, stub, credential, resource, env, ctx);
+  if (resource === "console" && parts.length === 4 && parts[3] === "renew")
+    return consoleRenewRoute(request, url, stub, credential);
   if ((resource === "backup" || resource === "recovery") && parts.length === 4)
     return operationsRoute(
       request,
@@ -280,9 +280,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if (accessRequests) return accessRoute(request, url, stub, credential, channel.key);
   if (resource === "aliases" && parts.length === 3) return aliasRoute(request, stub, credential, env);
   if (resource === "notes" && parts.length === 3) return notesRoute(request, stub, credential, env);
-  if (resource === "health" && parts.length === 3) {
-    return health(request, url, env, () => stub, credential);
-  }
+  if (resource === "health" && parts.length === 3) return health(request, url, env, () => stub, credential);
   if (resource === "metrics" && parts.length === 3) {
     if (request.method !== "GET") return errorResponse(405, "method_not_allowed", "metrics needs GET");
     if (url.search !== "") return errorResponse(400, "bad_request", "metrics takes no query parameter");

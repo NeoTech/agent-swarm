@@ -38,6 +38,8 @@ export const AUDIT_OPERATIONS = [
   "console_deny",
   "console_suspend",
   "console_resume",
+  // One entry for each renewal of the GitHub sign-in of a console session (NeoTech/agent-swarm#381).
+  "console_renew",
   "access_request",
   "access_approve",
   "access_deny",

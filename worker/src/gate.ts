@@ -17,6 +17,7 @@ import {
 } from "./token_rules.js";
 import type { TokenInfo, TokenTable } from "./token_table.js";
 import type { ConsoleSessions, SessionInfo } from "./console_sessions.js";
+import { serveRenewal } from "./console_renew.js";
 import { LEAK_ACTOR, parseSeenReport } from "./token_leaks.js";
 
 /** The only roles that a channel-admin can issue (#214). */
@@ -116,6 +117,12 @@ export class Gate {
    */
   recheck(header: string | null, now: number): Promise<void> {
     return this.sessions?.recheck(decodeCredential(header), now) ?? Promise.resolve();
+  }
+
+  /** The `console/renew` route (#381). It does not admit: a suspended session must be able to renew. */
+  renew(header: string | null, now: number): Promise<Response> {
+    const ended = (refusal: Refusal, id: string) => this.ended(refusal, id, now);
+    return serveRenewal(decodeCredential(header), now, this.tokens, this.sessions, ended);
   }
 
   /** The refusal of an ended token. An ended console session says why (#154); an agent token keeps the old text. */

@@ -55,7 +55,9 @@ setup with `coor login --private-repo`.
 
 The broker uses the GitHub token to check the app and the selected
 repository. It reads `permissions.push` from `GET /repos/<owner>/<repo>`.
-It does not keep the GitHub token. It saves only the new channel credential.
+It does not keep the GitHub token of an agent sign-in. The CLI saves only the
+new channel credential. For a console session the broker keeps the GitHub
+tokens in a sealed form and renews them ([console](console.md#renewal-of-the-github-sign-in)).
 If a public sign-in still shows repository permissions, check earlier
 access grants for the OAuth app in GitHub settings. An empty scope request
 does not remove an earlier grant.

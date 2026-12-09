@@ -193,6 +193,8 @@ and earlier OAuth grants.
 3. Set **Authorization callback URL** to the same broker URL. The form
    requires this field. The device flow does not use this URL.
 4. Select **Enable Device Flow**. Keep **Expire user access tokens** on.
+   The broker renews the sign-in of a console session with its refresh
+   token ([console](console.md#renewal-of-the-github-sign-in)).
    If GitHub does not show the expiry setting, use the settings available
    for your account. Register the application.
 5. Copy the **Client ID**. Generate a client secret. Keep both values

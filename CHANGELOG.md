@@ -6,9 +6,21 @@
   versions have RUSTSEC-2026-0649 (`RawValue` from a map skips the JSON
   check) and RUSTSEC-2026-0650 (a deeply nested `Value` can overflow the
   stack). `Cargo.lock` had 1.0.157 from commit 36b4cb2. `cli/Cargo.toml` now
-  also refuses an older version. A test pins both files, and a test shows
-  that `coor monitor` drops a deeply nested stream frame with one diagnostic
-  and continues.
+  also refuses an older version. A test pins both files. A separate test
+  pins the degenerate-input rule: `coor monitor` drops a deeply nested
+  stream frame with one diagnostic and continues. That test is not a
+  regression test for the advisory; it also passes on older versions.
+
+- Fix: a console session stays signed in when GitHub expires its access tokens
+  (#381). `coor login --console` now gives the broker the refresh token, which
+  the broker seals with the access token and uses before the 8 hours end.
+  `coor login --console --refresh` now renews that sign-in and shows no code;
+  it signs in again only when the renewal is refused or not possible. The new
+  route is `console/renew` and the new audit operation is `console_renew`.
+  Deploy the broker and update the CLI, then sign in once more: an older
+  session has no refresh token. After a rollback to an older broker, a renewable
+  session is suspended and needs one new sign-in.
+>>>>>>> origin/main
 
 - New: the console bell rings when an agent changes to `stalled` (#387). The
   terminal and the web console count it in the bell once, and do not ring
@@ -38,8 +50,23 @@
   once; a message with no result prints nothing, and the position still moves.
   A bad expression stops the command before it reads a file, opens a stream or
   sends a request (exit code 2). The commands that change a state refuse the
-  flag. Not yet: the other commands that print JSON. New dependencies: the
-  jaq crates (MIT). See `docs/decisions/393-jq-flag.md`.
+  flag. New dependencies: the jaq crates (MIT). See
+  `docs/decisions/393-jq-flag.md`.
+
+- New: `--jq <expression>` on the other commands that print JSON and only
+  read (#393): `coor admin audit`, `coor churn list`, `coor metrics`, `coor
+  model summary`, `coor queue build list`, `coor queue merge train show`,
+  `coor inbox`, `coor token list`, `coor admin profile show|list` and `coor
+  next --dry-run`. It implies `--json`. `admin audit`, `admin profile`,
+  `token list` and `inbox` run it on each item. Each
+  command filters all output before the first line, so a filter error prints
+  nothing (exit 1); `coor inbox` then leaves the page unread. The forms that
+  change a state (`churn clear`, `model record`, `queue build take|release`,
+  the train steps other than `show`, `token issue|revoke`, `admin profile
+  set`, `next` without `--dry-run`) refuse the flag before any request. An
+  object or list result now escapes DEL, C1 characters, U+2028 and U+2029, so
+  one result is one line.
+  `coor help --agent` describes the flag.
 
 - New: `coor console` shows what blocks each PR (#388). After the PR number
   of a PR lease and of the `review`, `fixup` and `merge` values of the Doing
@@ -91,7 +118,6 @@
   again with it). If not, it stops as before. The file is read one time for
   each ended token, and a token that ended is never used again, so there is no
   loop. No token goes into an error or a log.
-
 - New: `coor agent init --tool-config-dir <dir>` and `--token-file <file>`
   (#378). The first sets `TOOL_CONFIG_DIR` for a host with several logins, and
   the preflight of `init` now checks that login, not the login of the shell.

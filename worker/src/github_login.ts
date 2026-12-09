@@ -12,6 +12,8 @@ export interface GitHubIdentity {
   login: string;
   /** `public`: read access to a public repository only, which each account has (#336). */
   permission: "admin" | "maintain" | "push" | "pull" | "public";
+  /** When the access token ends (ms), from the app check. Absent for a token with no expiry (#381). */
+  expiresAt?: number;
 }
 
 export function githubLogin(value: unknown): value is string {
@@ -54,7 +56,8 @@ export async function verifyGitHub(
       return refuse(401, "github_token", "GitHub did not accept the token for this OAuth app");
     if (!checked.ok) return unavailable();
     const authorization: unknown = await checked.json();
-    const { id, login } = record(record(authorization)["user"]);
+    const { user, expires_at: expiry } = record(authorization);
+    const { id, login } = record(user);
     if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !githubLogin(login)) return unavailable();
 
     // Use the user token so permissions describe this account, not the app.
@@ -76,16 +79,19 @@ export async function verifyGitHub(
     const { full_name: name, permissions, private: privateRepo } = record(repository);
     if (typeof name !== "string" || name.toLowerCase() !== channel) return denied();
     const access = record(permissions);
-    if (access["admin"] === true) return { ok: true, value: { id, login, permission: "admin" } };
-    if (access["maintain"] === true) return { ok: true, value: { id, login, permission: "maintain" } };
-    if (access["push"] === true) return { ok: true, value: { id, login, permission: "push" } };
+    const ends = typeof expiry === "string" ? Date.parse(expiry) : NaN;
+    const found = (permission: GitHubIdentity["permission"]): Result<GitHubIdentity> => ({
+      ok: true,
+      value: { id, login, permission, ...(Number.isFinite(ends) ? { expiresAt: ends } : {}) },
+    });
+    if (access["admin"] === true) return found("admin");
+    if (access["maintain"] === true) return found("maintain");
+    if (access["push"] === true) return found("push");
     // Public visibility gives pull=true to everyone. Only a private repository
     // response proves read access when the account cannot push.
-    if (privateRepo === true && access["pull"] === true && access["push"] === false)
-      return { ok: true, value: { id, login, permission: "pull" } };
+    if (privateRepo === true && access["pull"] === true && access["push"] === false) return found("pull");
     // Read access to a public repository gives no access by itself. An admin must approve the account (#336).
-    if (privateRepo === false && access["pull"] === true && access["push"] === false)
-      return { ok: true, value: { id, login, permission: "public" } };
+    if (privateRepo === false && access["pull"] === true && access["push"] === false) return found("public");
     return denied();
   } catch {
     // Never expose GitHub response content, headers or exception messages.
