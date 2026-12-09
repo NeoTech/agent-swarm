@@ -35,7 +35,7 @@ async function page(snapshot = data) {
   const view = await browser({
     channels: ["example/repo"],
     snapshot: async (path) => {
-      if (!path.startsWith("https://api.github.com/")) return response(snapshot);
+      if (!path.startsWith("/console/github/")) return response(snapshot);
       calls.push(path);
       return response(github[path.split("/").pop()]);
     },
@@ -49,7 +49,7 @@ test("a lease on a pull request shows pr:N with the PR title and its /pull/ link
   const view = await page();
   assert.deepEqual(
     [...view.calls].sort(),
-    [5380, 4081, 77, 9].map((n) => "https://api.github.com/repos/example/repo/issues/" + n).sort(),
+    [5380, 4081, 77, 9].map((n) => "/console/github/example/repo/issues/" + n).sort(),
     "no new GitHub call: the issue read tells PR or issue",
   );
   for (const id of ["fleet", "leases"]) {

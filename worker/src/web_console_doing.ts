@@ -39,7 +39,8 @@ function doingOf(agent) {
     // A work lease: the labels of its linked PR, or of the issue when the lease names no PR.
     const target = pr ? linkedPrTarget(lease) : leaseTarget(lease);
     const data = target ? githubCached(target)?.data : null;
-    if (!data) { add('issue?', number, 'issues'); continue; }
+    // Issue #394: a lease that names a PR links that PR, also without GitHub data. The word issue? is for no PR and no data.
+    if (!data) { if (pr) add('issue', pr, 'pull'); else add('issue?', number, 'issues'); continue; }
     const fixup = data.state !== 'closed' && data.labels.some(label => FIXUP_LABELS.includes(label.name));
     if (fixup) add('fixup', pr ?? number, pr ? 'pull' : 'issues'); else add('issue', number, 'issues');
   }

@@ -941,8 +941,9 @@ Agents report nothing new.
 
 An agent with more than one shows each value, for example `review, fixup`.
 Each value links to its PR or issue. When the GitHub reader has no data for
-the issue or the PR (not loaded yet, an error or a rate limit), the value is
-`issue?`. The Doing chips in the filter area show one value only. The `issue`
+the issue or the PR (not loaded yet, an error or a rate limit), a lease that
+names a PR (`pr`) shows `issue` and links the PR (#394). A lease without a
+`pr` shows `issue?`. The Doing chips in the filter area show one value only. The `issue`
 chip also shows `issue?`. The browser saves the Doing chip with the view.
 
 `coor console` (the terminal console) shows the same values with the same
@@ -965,8 +966,26 @@ shows `pr:<N>`, the PR title and a link to
 `https://github.com/<channel>/pull/<N>`. This applies in the Fleet table,
 in the Leases list and in lease messages. An issue lease keeps `issue:<N>`
 and its link to `.../issues/<N>`. Without GitHub data (not loaded yet, an
-error or a rate limit), the lease keeps `issue:<N>`. There are no new
-GitHub reads and no new lease kind: the broker key stays `issue:<N>`.
+error or a rate limit), a lease that has a `pr` field shows `pr:<pr>` with
+the `/pull/` link (#394). A lease without a `pr` keeps `issue:<N>`. There
+is no new lease kind: the broker key stays `issue:<N>`.
+
+The web page reads the title, state and labels from the broker, not from
+GitHub (#394). The route is `GET /console/github/<owner>/<repo>/issues/<N>`.
+It needs the same web login as `/console/channels`. The broker asks GitHub
+once for each target, keeps the answer for 5 minutes (a missing target or a
+failed read: 1 minute) and gives it to every open tab, so the 60 calls an
+hour of one browser address no longer apply. The answer holds only the
+title, the state, the labels and the PR number refs. Set the Worker secret
+`COOR_GITHUB_TOKEN` to a read-only token for public data to use the limit of
+5000 calls an hour. Without it, the broker asks GitHub without a login and
+the limit is shared by the Cloudflare address of the Worker. A limit answer
+gives `429` with `retry_at` (milliseconds) and `Retry-After`; the broker
+keeps the last good data and makes no read until the reset (at least 1
+minute). While the lookups are paused, the page shows the time of the next
+try below the status line. The token never goes to the browser, a message or
+a log line. See `docs/decisions/394-broker-lease-metadata.md`. The terminal
+console `coor console` is not changed: it still reads GitHub itself.
 
 A PR lease follows the issue lease that it references when the same agent
 holds both, so that one task shows as one group. The PR references the

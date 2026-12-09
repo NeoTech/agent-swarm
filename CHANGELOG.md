@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Fix: the web console gets lease titles and labels through the broker (#394).
+  The new route `GET /console/github/<owner>/<repo>/issues/<N>` (web login
+  needed) reads GitHub one time for each target, keeps the answer 5 minutes
+  and serves every open tab, so the board no longer spends the 60 calls an
+  hour of the browser address. The optional Worker secret `COOR_GITHUB_TOKEN`
+  (read-only, public data) raises the limit to 5000 an hour. A lease with a
+  `pr` field shows `pr:<N>` with the PR link, and the Doing value `issue`
+  with the PR link, also without GitHub data; `issue?` stays for a lease
+  without a PR. A paused lookup shows the time of the next try. The page
+  policy no longer lists `api.github.com`. See
+  `docs/decisions/394-broker-lease-metadata.md`.
+
 - New: `coor console` shows what blocks each PR (#388). After the PR number
   of a PR lease and of the `review`, `fixup` and `merge` values of the Doing
   line it shows `draft`, `conflicts`, `checks red` or `checks pending`, and
