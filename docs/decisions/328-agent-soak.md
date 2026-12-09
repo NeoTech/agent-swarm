@@ -4,7 +4,7 @@ Issue: NeoTech/agent-swarm#328. Decided by the issue worker `finwork328-1`.
 The maintainer accepted the scope of #328
 ([comment](https://github.com/NeoTech/agent-swarm/issues/328#issuecomment-7446668816)).
 The three parts (#329, #330, #331) are merged and closed. The issue stays
-open for two items: the move of the fleet of the account `mkinney` to
+open for two items: the move of the fleet that the issue names to
 `coor agent`, and the done-means "one Codex agent and one Claude agent run
 on `coor agent` for 24 hours without a manual step"
 ([check of 2026-12-06](https://github.com/NeoTech/agent-swarm/issues/328#issuecomment-7463241583)).
