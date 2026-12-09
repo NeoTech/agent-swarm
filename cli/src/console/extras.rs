@@ -114,6 +114,8 @@ struct Filters {
     hide_fleet: bool,
     hide_view: bool,
     hide_detail: bool,
+    // Issue #387: `stalled_bell = false` turns the stalled alert off; the default is on.
+    stalled_bell: Option<bool>,
     seen: super::bell::Marks,
 }
 impl Model {
@@ -184,6 +186,7 @@ impl Model {
         self.arrange = arrange;
         self.keep_focus_visible();
         self.restore_marks(&filters.seen);
+        self.set_stalled_bell(filters.stalled_bell.unwrap_or(true));
         self.show_services = filters.services;
         // Resolve against the unfiltered snapshot, then use an independent ID for the filter.
         self.agent_filter = filters.agent;
@@ -202,7 +205,7 @@ impl Model {
         let (search, fleet) = (safe(&self.search), safe(&self.fleet_filter));
         let filters = serde_json::json!({"search":search,"fleet":fleet,"agent":if self.filter_agent { self.agent_filter.as_str() } else { "" },"role":self.role,"services":self.show_services,"kind":self.kind,"doing":self.doing.filter});
         let text = format!(
-            "search = {}\nfleet = {}\nagent = {}\nrole = {}\nservices = {}\nkind = {}\ndoing = {}\noutdated = {}\nsort = {}\nlayout = {}\nhide_fleet = {}\nhide_view = {}\nhide_detail = {}\n{}",
+            "search = {}\nfleet = {}\nagent = {}\nrole = {}\nservices = {}\nkind = {}\ndoing = {}\noutdated = {}\nsort = {}\nlayout = {}\nhide_fleet = {}\nhide_view = {}\nhide_detail = {}\nstalled_bell = {}\n{}",
             filters["search"],
             filters["fleet"],
             filters["agent"],
@@ -216,6 +219,7 @@ impl Model {
             self.arrange.hide_fleet,
             self.arrange.hide_view,
             self.arrange.hide_detail,
+            self.stalled_bell(),
             self.marks_toml(home)
         );
         std::fs::write(home.join("console.toml"), text)

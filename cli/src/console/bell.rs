@@ -20,6 +20,12 @@ pub(super) type Marks = BTreeMap<String, Vec<u64>>;
 #[derive(Default)]
 pub(super) struct Bell {
     seen: RefCell<BTreeSet<u64>>,
+    /// The agents that the last snapshot showed as stalled (#387); `None` before the first snapshot.
+    stalled: Option<BTreeSet<String>>,
+    /// The agents that became stalled and that the user has not gone to yet.
+    alerts: BTreeSet<String>,
+    /// True when `stalled_bell = false` is in console.toml.
+    stalled_off: bool,
 }
 
 /// Only marks that a client cannot forge count (#232). `human` alone does not.
@@ -63,6 +69,42 @@ impl Model {
             .collect()
     }
 
+    /// Issue #387: an agent that changes to `stalled` rings once. The first snapshot only sets the
+    /// start state, and an agent that stays stalled does not ring again. An older broker sends no
+    /// `stalled`, so nothing rings. A recovered agent loses its alert.
+    pub(super) fn note_stalled(&mut self) {
+        let now: BTreeSet<String> = self.data["agents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|agent| agent["status"]["stalled"] == true)
+            .filter_map(|agent| agent["agent_id"].as_str().map(str::to_owned))
+            .collect();
+        if let Some(before) = &self.bell.stalled {
+            if !self.bell.stalled_off {
+                self.bell.alerts.extend(now.difference(before).cloned());
+            }
+        }
+        self.bell.alerts.retain(|id| now.contains(id));
+        self.bell.stalled = Some(now);
+    }
+
+    /// The agents that became stalled and wait for the user.
+    pub(super) fn stall_alerts(&self) -> usize {
+        self.bell.alerts.len()
+    }
+
+    pub(super) fn set_stalled_bell(&mut self, on: bool) {
+        self.bell.stalled_off = !on;
+        if !on {
+            self.bell.alerts.clear();
+        }
+    }
+
+    pub(super) fn stalled_bell(&self) -> bool {
+        !self.bell.stalled_off
+    }
+
     /// True while the console still reads older pages: the broker has newer messages.
     fn catching_up(&self) -> bool {
         let loaded = self.messages.back().and_then(seq_of).unwrap_or(0);
@@ -92,7 +134,7 @@ impl Model {
     /// goes away.
     pub(super) fn next_unread(&mut self) {
         let Some(seq) = self.unread_persons().first().copied() else {
-            return self.say("No unread person message.".into());
+            return self.next_stalled();
         };
         self.show_view(0);
         self.cursor.focus = Focus::View;
@@ -110,6 +152,26 @@ impl Model {
             self.say(format!("Filters cleared to show message {seq}."));
         }
         self.cursor_to(seq);
+    }
+
+    /// `n` with no unread person message: the fleet cursor goes to the oldest stalled alert.
+    fn next_stalled(&mut self) {
+        let Some(id) = self.bell.alerts.iter().next().cloned() else {
+            return self.say("No unread person message.".into());
+        };
+        self.bell.alerts.remove(&id);
+        self.cursor.focus = Focus::Fleet;
+        let at = self
+            .agents()
+            .iter()
+            .position(|agent| agent["agent_id"].as_str() == Some(&id));
+        match at {
+            Some(at) => {
+                self.selected = at;
+                self.say(format!("{id} is stalled."));
+            }
+            None => self.say(format!("{id} is stalled; a filter hides it.")),
+        }
     }
 
     fn marks_key(&self) -> Option<String> {
