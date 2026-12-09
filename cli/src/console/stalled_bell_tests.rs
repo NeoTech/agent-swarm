@@ -158,3 +158,19 @@ fn n_clears_the_doing_and_outdated_filters_when_they_hide_the_stalled_agent() {
     assert_eq!(model.agent(), "b1");
     assert_eq!(model.stall_alerts(), 0);
 }
+
+#[test]
+fn n_shows_a_stalled_service_agent_that_the_services_rule_hides() {
+    let mut model = Model::new("example/repo");
+    let mut watcher = agent("r1", Some(false));
+    watcher["role"] = json!("reader");
+    snapshot(&mut model, &[agent("a1", Some(false)), watcher.clone()]);
+    watcher["status"]["stalled"] = json!(true);
+    snapshot(&mut model, &[agent("a1", Some(false)), watcher]);
+    assert!(!model.show_services);
+    assert!(!model.agents().iter().any(|a| a["agent_id"] == "r1"));
+    model.key(KeyCode::Char('n')).unwrap();
+    assert!(model.show_services);
+    assert_eq!(model.agent(), "r1");
+    assert_eq!(model.stall_alerts(), 0);
+}

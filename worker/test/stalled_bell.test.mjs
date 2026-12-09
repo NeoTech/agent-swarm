@@ -146,3 +146,40 @@ test("a second stall sends a browser notification again", async () => {
   await poll([agent("a1", true)]);
   assert.equal(notes.length, 2);
 });
+
+test("a second stall sends a browser notification again after a toast click", async () => {
+  const notes = [];
+  const fleet = { now: [] };
+  const ui = await browser({
+    channels: ["example/repo"],
+    writable: true,
+    notification: Object.assign(
+      function Notification(title, options) {
+        notes.push([title, options.body]);
+      },
+      { permission: "granted", requestPermission: async () => "granted" },
+    ),
+    snapshot: async () => ({
+      ok: true,
+      json: async () => ({ viewer: "web-console-operator", agents: fleet.now, leases: [], messages: [], last_seq: 0 }),
+    }),
+  });
+  await ui.settle();
+  ui.el("notifications").onclick();
+  await ui.settle();
+  const poll = async (agents) => {
+    fleet.now = agents;
+    ui.intervals.at(-1).fn();
+    await ui.settle();
+  };
+  await poll([agent("a1", false)]);
+  await poll([agent("a1", true)]);
+  assert.equal(notes.length, 1);
+  // The click on the toast takes the alert; it must not keep the announce key.
+  ui.el("toasts").children[0].onclick();
+  assert.equal(ui.el("bell").textContent, "🔔 0");
+  await poll([agent("a1", false)]);
+  await poll([agent("a1", true)]);
+  assert.equal(ui.el("bell").textContent, "🔔 1");
+  assert.equal(notes.length, 2);
+});
