@@ -374,3 +374,9 @@ fn an_admin_cancel_names_the_agent_and_a_reason() {
     assert!(parse(&args(&["review", "next", "--agent", "uma-mk"])).is_err());
     assert!(USAGE.contains("--agent <id>"));
 }
+#[test]
+fn the_queue_usage_names_each_train_step() {
+    let line = "coor queue merge train <show|built|started|result|confirm|land|done|stop>";
+    assert!(USAGE.contains(line), "{USAGE}");
+    assert!(crate::queue_train::TRAIN_USAGE.contains("train confirm"));
+}
