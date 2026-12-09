@@ -1,5 +1,6 @@
 //! The records of `coor agent run` (NeoTech/agent-swarm#330): `loop.log` with UTC times (RFC 3339), one `runs/sessions.tsv` line for each session, and the count of sessions of one UTC day for DAILY_MAX.
 
+use std::cell::Cell;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -43,14 +44,30 @@ pub fn next_day(seconds: i64) -> i64 {
 pub struct Log {
     path: PathBuf,
     token: Token,
+    /// The time of the last line (Unix seconds), for [`Log::beat_at`].
+    last: Cell<i64>,
 }
+
+/// The heartbeat line of a loop that waits or runs a session (#328: `coor agent soak`).
+pub const ALIVE: &str = "alive";
 
 impl Log {
     pub fn new(root: &Path, token: Token) -> Log {
         Log {
             path: root.join(LOG_FILE),
             token,
+            last: Cell::new(now()),
         }
+    }
+
+    /// Write the [`ALIVE`] line when no line was written for `every`
+    /// seconds before `at`. True when it wrote the line.
+    pub fn beat_at(&self, at: i64, every: i64) -> bool {
+        if at - self.last.get() < every {
+            return false;
+        }
+        self.line(ALIVE);
+        true
     }
 
     /// Write one line. A line with a token is never written. A failed write
@@ -68,7 +85,9 @@ impl Log {
         } else {
             flat
         };
-        let line = format!("{} {flat}\n", rfc3339(now()));
+        let at = now();
+        self.last.set(at);
+        let line = format!("{} {flat}\n", rfc3339(at));
         if std::fs::metadata(&self.path).is_ok_and(|m| m.len() > MAX_LOG) {
             let _ = std::fs::rename(&self.path, self.path.with_extension("log.1"));
         }
@@ -146,6 +165,30 @@ mod tests {
         let text = std::fs::read_to_string(dir.join(LOG_FILE)).unwrap();
         assert!(!text.contains(secret), "{text}");
         assert!(text.contains("plain line"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_quiet_log_gets_an_alive_line_after_the_interval() {
+        // #328 review: soak needs a record during a long wait or session.
+        let dir = std::env::temp_dir().join(format!("coor-beat-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = Log::new(
+            &dir,
+            Token::new("coor_live_0123456789abcdef0123456789abcdef").unwrap(),
+        );
+        log.line("start: agent bot");
+        let t = now();
+        assert!(!log.beat_at(t + 599, 600), "too early");
+        assert!(log.beat_at(t + 600, 600));
+        // The alive line resets the interval (its time is the real clock).
+        assert!(!log.beat_at(now() + 1, 600));
+        let text = std::fs::read_to_string(dir.join(LOG_FILE)).unwrap();
+        assert_eq!(
+            text.lines().filter(|l| l.ends_with(" alive")).count(),
+            1,
+            "{text}"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

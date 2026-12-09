@@ -16,6 +16,9 @@ pub mod service_args;
 mod service_ctl;
 mod service_files;
 pub mod service_unit;
+pub mod soak;
+pub mod soak_args;
+mod soak_report;
 pub(crate) mod token_file;
 
 // The loop of #330 runs on Unix only: it needs process groups and SIGTERM.
@@ -46,8 +49,10 @@ Commands:
   run <name>   run the loop of the agent: one headless session for each round
   service      install|check|remove <name>|--all: keep the loop running as a
                systemd user unit or a launchd agent (--help for options)
+  soak <name>  check that the agent ran the last 24 h with no manual step
 
-coor agent is not supported on Windows.
+coor agent init, run and service are not supported on Windows; soak only
+reads files and works on each system.
 ";
 
 /// The refusal on a system without systemd or launchd (decision in
@@ -92,6 +97,13 @@ pub fn run(
                 return show(out, service_args::SERVICE_USAGE);
             }
             service::run(&args, env, out)
+        }
+        Some("soak") => {
+            let args = soak_args::parse_soak(&words[1..])?;
+            if args.help {
+                return show(out, soak_args::SOAK_USAGE);
+            }
+            soak::run(&args, env, out)
         }
         Some(word) => Err(CoorError::Usage(format!(
             "unknown agent command '{word}'; run 'coor agent --help'"

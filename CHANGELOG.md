@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- New: `coor agent soak <name> [--hours <n>]` checks that a headless agent ran
+  the last 24 hours (or `n`) with no manual step (#328). It reads `loop.log`,
+  `loop.log.1` and `runs/sessions.tsv`, changes nothing and needs no network.
+  It prints `PASS` (exit 0), or `FAIL` (exit 1) with one `problem:` line for
+  each loop end by a signal, error end with no restart, self-stop, pause,
+  STOP file, missing record before the window, window with no session or
+  time of more than 30 min with no `loop.log` record. A
+  restart by the service after an error or a crash is not a problem, but an
+  end with exit 2 is: systemd does not restart it.
+  `docs/agent.md` also has the steps to move a fleet kit to `coor agent`.
+- Change: the `loop.log` line of a `coor agent run` that ends with an error is
+  now `end: exit <code>: <error>` (it was `end: <error>`), so that `soak`
+  knows if the service starts the loop again. A running loop also writes an
+  `alive` line when it wrote no line for 10 minutes, so that `soak` sees a
+  loop that stopped with no end line.
 - New: the merge train demo (#349, stage 3). `npm run demo:train -- --repo
   <owner>/coor-train-demo` runs a merger that follows
   `docs/decisions/349-merge-train.md` section 8 against a throwaway GitHub
@@ -29,7 +44,6 @@
   Deploy the broker and update the CLI, then sign in once more: an older
   session has no refresh token. After a rollback to an older broker, a renewable
   session is suspended and needs one new sign-in.
->>>>>>> origin/main
 
 - New: the console bell rings when an agent changes to `stalled` (#387). The
   terminal and the web console count it in the bell once, and do not ring

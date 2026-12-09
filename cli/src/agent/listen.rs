@@ -113,6 +113,9 @@ impl Loop<'_> {
                 }
             }
         }
+        // A record in each interval, also in a long wait or session, so
+        // that `coor agent soak` sees a loop that stopped with no end line.
+        self.log.beat_at(now(), super::soak::BEAT_S);
         let expired = self.holds.expire(now());
         if !expired.is_empty() {
             self.log

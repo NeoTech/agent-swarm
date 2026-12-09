@@ -8,6 +8,7 @@ It has three parts (NeoTech/agent-swarm#328):
 | `coor agent init <name>` | Available (#329). This page. |
 | `coor agent run <name>` | Available (#330). See [coor agent run](#coor-agent-run). |
 | `coor agent service install\|check\|remove <name>` | Available (#331). See [coor agent service](#coor-agent-service). |
+| `coor agent soak <name>` | Available (#328). See [coor agent soak](#coor-agent-soak). |
 
 A new contributor runs these commands:
 
@@ -570,8 +571,104 @@ program, else its real path):
   240; a Mac with no gui session of the user; a systemd path with a space, a
   quote, `%`, `$`, `\` or `;`.
 
+## coor agent soak
+
+```text
+coor agent soak <name> [--hours <n>] [--agents-dir <dir>]
+```
+
+`soak` checks that an agent ran the last `n` hours (default 24, at most 720)
+with no manual step. It reads `loop.log`, `loop.log.1` and
+`runs/sessions.tsv` of the agent folder. It changes nothing and does not use
+the network.
+
+The result is `PASS` (exit 0) only when all of these are true:
+
+- `loop.log` has a record from before the window. The loop was running and
+  not paused when the window started.
+- No loop end by a signal (`end: SIGTERM`, `SIGHUP`, `SIGINT`) and no plain
+  `end` (`--rounds`) is in the window. A person, a clean reboot or a new
+  `service install` gives such an end.
+- Each error end (`end: exit <code>: <error>`) is followed by a new `start`.
+  The service manager made that restart, so it is not a manual step. A
+  `start` with no end before it (a crash or SIGKILL) also counts as a
+  restart by the service.
+- No error end has exit 2 (a usage or config error, for example `the
+  monitor of the agent ended`). The systemd unit does not restart exit 2, so
+  a later `start` can be a manual step. An error end with no exit code (the
+  line of a coor before this check) fails for the same reason.
+- No `self-stop` and no `pause` (the STOP file, a HOLD or a FREEZE) is in
+  the window, and the STOP file does not exist now.
+- At least one session started in the window.
+- No time in the window is longer than 30 min with no `loop.log` record. A
+  running loop writes an `alive` line when it wrote no line for 10 min,
+  also during a long wait or a long session. A longer silence means that the
+  loop was not running: for example a SIGKILL that the service did not
+  restart (the systemd start limit). A log of a coor before this check has
+  no `alive` line, so it fails.
+
+Otherwise the result is `FAIL` (exit 1), with one `problem:` line for each
+reason. A pause by an other agent (a HOLD of a coordinator) also gives
+`FAIL`: the check cannot know who sent it. Read the reason, then decide.
+
+```text
+$ coor agent soak bot
+agent bot: soak check of 24 h, 2026-12-08T10:00:00Z to 2026-12-09T10:00:00Z
+loop.log: records from 2026-12-07T09:12:40Z to 2026-12-09T09:58:03Z; longest silence in the window 0h 10m
+loop starts in the window: 1 (1 by the service after an error or a crash)
+sessions in the window: 31 (tool codex), 9 with RESULT: DONE
+PASS: agent bot ran 24 h with no manual step
+```
+
+The longest silence is the longest time in the window with no `loop.log`
+record. More than 30 min is a `FAIL`.
+
+Limits of the check:
+
+- A power loss or a hard reset writes no end line. The next `start` looks
+  like a crash restart and passes when it comes in 30 min. Look at the host
+  uptime if that matters.
+- A `start` with no end line before it counts as a restart by the service.
+  A person who runs `coor agent run` by hand in 30 min after a crash is not
+  seen.
+- The service waits 30 s before a restart. A `soak` in those 30 s gives
+  `did not start again`. Run it again after a minute.
+
+## Move a fleet kit to coor agent
+
+A fleet that has its own loop scripts, listener and unit files (the kit)
+moves to `coor agent` in these steps. Do one agent at a time.
+
+1. Stop the old loop at an idle point, then stop and disable its service
+   and its listener. Two loops on one clone or one token give two monitors
+   and fight for the leases: `coor agent run` refuses a second monitor of
+   the same COOR_HOME, but not a loop of an other kit with an other folder.
+2. Make the agent folder: `coor agent init <name> --tool <tool>`. Give the
+   login folder of the tool with `--tool-config-dir` and the token with
+   `--token-file` (see [Quick start](#quick-start-on-a-host-with-several-logins)).
+   The new folder has its own clone. The old clone and the old token are
+   not used.
+3. Move the limits of the kit to `agent.env`: `SLEEP_S`, `IDLE_SLEEP_S`,
+   `SESSION_TIMEOUT_S`, `DAILY_MAX` and `MODEL`.
+4. Move the startup prompt of the kit to the marked section of the coor
+   skill of the repository (`coor skill install`, then edit). See
+   [coor agent run](#coor-agent-run).
+5. `coor agent service install <name>`, then `coor agent service check
+   <name>`. On Linux, enable linger once (`loginctl enable-linger`), so the
+   service starts at boot.
+6. Do not touch the agent for 24 hours. Then run `coor agent soak <name>`.
+   On `FAIL`, fix the cause of each `problem:` line and start the 24 hours
+   again.
+7. When `soak` gives `PASS`, revoke the old token (`coor token revoke`) and
+   delete the files of the kit.
+
+The done-means of NeoTech/agent-swarm#328 is a `PASS` of `coor agent soak`
+for one agent with `TOOL=codex` and one agent with `TOOL=claude`.
+
 ## Windows
 
-`coor agent` is not supported on Windows. The agent loop and its service need
+`coor agent soak` only reads files, so it also works on Windows (for
+example on a log that you copied from a Linux host). The other `coor agent`
+commands are not supported on Windows. The agent loop and its service need
 systemd (Linux) or launchd (macOS). On Windows, `coor agent init` stops with
 an error. Use WSL.
