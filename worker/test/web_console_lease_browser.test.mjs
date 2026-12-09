@@ -38,7 +38,7 @@ test("an outdated client keeps each key on one line and dashboard full width", {
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       await page.route("**/*", (route) => {
         const url = new URL(route.request().url());
-        if (url.hostname === "api.github.com") return route.fulfill({ json: metadata });
+        if (url.pathname.startsWith("/console/github/")) return route.fulfill({ json: metadata });
         if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: webConsolePage(true) });
         return route.fulfill({
           json: url.pathname === "/console/channels" ? { channels: ["example/repo"] } : outdated,
@@ -72,7 +72,7 @@ test("lease rows fit desktop and phones with AA age text in both themes", { skip
         try {
           await page.route("**/*", (route) => {
             const url = new URL(route.request().url());
-            if (url.hostname === "api.github.com") return route.fulfill({ json: metadata });
+            if (url.pathname.startsWith("/console/github/")) return route.fulfill({ json: metadata });
             if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: webConsolePage(false) });
             return route.fulfill({
               json: url.pathname === "/console/channels" ? { channels: ["example/repo"] } : snapshot,

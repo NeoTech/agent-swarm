@@ -9,6 +9,14 @@ function directory(env: Env): DurableObjectStub {
   return env.CHANNEL.get(env.CHANNEL.idFromName("\u0000coor-channel-directory"));
 }
 
+/** True when `key` (lower case `owner/repo`) is a channel that this broker has seen. */
+export async function isKnownChannel(env: Env, key: string): Promise<boolean> {
+  const answer = await directory(env).fetch(`${OBJECT_ORIGIN}/directory`);
+  if (!answer.ok) return false;
+  const body = await answer.json<{ channels?: unknown }>();
+  return Array.isArray(body.channels) && body.channels.includes(key);
+}
+
 /** Only web logins can read the broker-wide names. Agent credentials stay channel-scoped. */
 export async function webChannels(request: Request, env: Env): Promise<Response> {
   const caller = await webCredential(request, env);

@@ -57,6 +57,7 @@ ${webConsoleInboxPanel}
 <time id="updated"></time>
 </header>
 <p id="status" role="status"></p>
+<p id="github-status" role="status" class="muted" hidden></p>
 <nav class="console-nav" aria-label="Page sections"><a id="jump-fleet" href="#section-fleet">Fleet (0)</a><a id="jump-leases" href="#section-leases">Leases (0)</a><a id="jump-messages" href="#section-messages">Messages</a>${writable ? '<a id="jump-send" href="#section-send">Send</a><a id="jump-admin" href="#section-admin">Admin help</a>' : ""}</nav>
 <p id="new-version" hidden><a href="">New version deployed - reload</a></p>
 <details id="filter-disclosure" class="filter-disclosure" open><summary id="filter-toggle">Filters<span id="filter-summary" class="muted"></span></summary>
