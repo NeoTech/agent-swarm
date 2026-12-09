@@ -1,3 +1,5 @@
+//! Tests of the `--jq` filter of #393: the output rules of `gh --jq` and the jq language of the public jq manual.
+
 use super::*;
 use serde_json::json;
 
