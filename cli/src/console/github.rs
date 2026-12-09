@@ -8,6 +8,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub(super) const API: &str = "https://api.github.com";
 /// The cache time of one answer, also of a failed one; the web console uses the same.
 pub(super) const TTL: Duration = Duration::from_secs(600);
+/// Issue #388: the PR state costs three calls, so the reader reads it at most this often for
+/// one PR. GitHub gives 60 calls an hour to a client without a credential.
+pub(super) const STATE_EVERY: Duration = Duration::from_secs(1800);
+/// The answer time of a PR state in the cache: one read interval and one reader cycle.
+pub(super) const STATE_TTL: Duration = Duration::from_secs(1800 + 600);
 /// The shortest pause after a rate limit answer; the web console uses the same.
 const MIN_PAUSE: Duration = Duration::from_secs(60);
 /// The longest pause: a bad reset header cannot stop the reader for a day.
@@ -32,22 +37,41 @@ pub(super) struct Issue {
 
 /// The result of one read: data (`None` for an error) or a rate limit pause.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Fetch {
-    Data(Option<Issue>),
+pub(super) enum Fetch<T = Issue> {
+    Data(Option<T>),
     Paused(Duration),
 }
 
 /// The answers by issue or PR number of the channel repository.
-#[derive(Default)]
-pub(super) struct Cache {
-    entries: HashMap<u64, (Instant, Option<Issue>)>,
+pub(super) struct Cache<T = Issue> {
+    entries: HashMap<u64, (Instant, Option<T>)>,
     pending: HashSet<u64>,
     pause: Option<Instant>,
+    /// How long one answer stays fresh.
+    ttl: Duration,
 }
 
-impl Cache {
+impl<T> Default for Cache<T> {
+    fn default() -> Self {
+        Self {
+            entries: HashMap::new(),
+            pending: HashSet::new(),
+            pause: None,
+            ttl: TTL,
+        }
+    }
+}
+
+impl<T> Cache<T> {
+    /// An empty cache whose answers stay fresh for `ttl`.
+    pub fn with_ttl(ttl: Duration) -> Self {
+        Self {
+            ttl,
+            ..Self::default()
+        }
+    }
     /// The data of a number while its answer is fresh. `None`: not loaded, an error or expired.
-    pub fn get(&self, number: u64, now: Instant) -> Option<&Issue> {
+    pub fn get(&self, number: u64, now: Instant) -> Option<&T> {
         self.entries
             .get(&number)
             .filter(|(expires, _)| *expires > now)
@@ -72,11 +96,11 @@ impl Cache {
         out
     }
     /// Keep one answer. A pause keeps no data: the number is asked again after the pause.
-    pub fn loaded(&mut self, number: u64, fetch: Fetch, now: Instant) {
+    pub fn loaded(&mut self, number: u64, fetch: Fetch<T>, now: Instant) {
         self.pending.remove(&number);
         match fetch {
             Fetch::Data(data) => {
-                self.entries.insert(number, (now + TTL, data));
+                self.entries.insert(number, (now + self.ttl, data));
             }
             Fetch::Paused(wait) => self.pause = Some(now + wait),
         }
@@ -128,21 +152,22 @@ pub(super) fn agent() -> ureq::Agent {
         .into()
 }
 
-/// Read one issue or PR of `repo` without a credential. A refused URL is an error;
-/// each other failure is `Data(None)`, which shows as `issue?`.
-pub(super) fn fetch(
-    agent: &ureq::Agent,
-    base: &str,
-    repo: &str,
-    number: u64,
-) -> Result<Fetch, CoorError> {
-    let url = crate::url_check::checked_url(format!("{base}/repos/{repo}/issues/{number}"))?;
+/// The answer of one GitHub call: a JSON body, a rate limit pause or any other failure.
+pub(super) enum Got {
+    Json(Value),
+    Paused(Duration),
+    Failed,
+}
+
+/// One GET of a checked URL without a credential. 403 and 429 give a pause; each other failure
+/// gives `Failed`.
+pub(super) fn get_json(agent: &ureq::Agent, url: &str) -> Got {
     let Ok(mut response) = agent
-        .get(&url)
+        .get(url)
         .header("Accept", "application/vnd.github+json")
         .call()
     else {
-        return Ok(Fetch::Data(None));
+        return Got::Failed;
     };
     let status = response.status().as_u16();
     if status == 403 || status == 429 {
@@ -157,21 +182,98 @@ pub(super) fn fetch(
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_secs());
-        return Ok(Fetch::Paused(pause(
-            reset.as_deref(),
-            retry.as_deref(),
-            now,
-        )));
+        return Got::Paused(pause(reset.as_deref(), retry.as_deref(), now));
     }
     if status != 200 {
-        return Ok(Fetch::Data(None));
+        return Got::Failed;
     }
-    let data = response
+    response
         .body_mut()
         .with_config()
         .limit(MAX_BYTES)
         .read_to_string()
         .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-    Ok(Fetch::Data(data.as_ref().and_then(parse)))
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .map_or(Got::Failed, Got::Json)
 }
+
+/// Read one issue or PR of `repo` without a credential. A refused URL is an error;
+/// each other failure is `Data(None)`, which shows as `issue?`.
+pub(super) fn fetch(
+    agent: &ureq::Agent,
+    base: &str,
+    repo: &str,
+    number: u64,
+) -> Result<Fetch, CoorError> {
+    let url = crate::url_check::checked_url(format!("{base}/repos/{repo}/issues/{number}"))?;
+    Ok(match get_json(agent, &url) {
+        Got::Paused(wait) => Fetch::Paused(wait),
+        Got::Failed => Fetch::Data(None),
+        Got::Json(value) => Fetch::Data(parse(&value)),
+    })
+}
+
+/// Issue #263: the GitHub reader of the Doing line. It reads without a credential,
+/// one number at a time, and stops the batch at a rate limit answer.
+pub(super) fn reader(
+    repo: String,
+    requests: std::sync::mpsc::Receiver<Vec<u64>>,
+    updates: std::sync::mpsc::Sender<super::Update>,
+) {
+    reader_at(API, &repo, requests, &updates);
+}
+
+/// `reader` with the GitHub address as an argument, so that a test can use a local server.
+pub(super) fn reader_at(
+    base: &str,
+    repo: &str,
+    requests: std::sync::mpsc::Receiver<Vec<u64>>,
+    updates: &std::sync::mpsc::Sender<super::Update>,
+) {
+    let agent = agent();
+    // When the state of each PR was read: a state is read at most once in `STATE_EVERY`.
+    let mut stated: HashMap<u64, Instant> = HashMap::new();
+    for batch in requests {
+        let mut paused = None;
+        for number in batch {
+            let mut fetch = match paused {
+                Some(wait) => Fetch::Paused(wait),
+                None => fetch(&agent, base, repo, number).unwrap_or(Fetch::Data(None)),
+            };
+            // Issue #388: an open pull request also gets its blocker state, with the same
+            // pause. A pause there drops the issue answer too, so that both are asked after
+            // the pause. A closed or merged PR has no blocker state, and a fresh one is kept.
+            let mut state = None;
+            let open_pr = matches!(&fetch, Fetch::Data(Some(issue)) if issue.pr && !issue.closed);
+            let fresh = stated
+                .get(&number)
+                .is_some_and(|at| at.elapsed() < STATE_EVERY);
+            if open_pr && !fresh {
+                match super::pr_state::fetch(&agent, base, repo, number)
+                    .unwrap_or(Fetch::Data(None))
+                {
+                    Fetch::Paused(wait) => fetch = Fetch::Paused(wait),
+                    other => {
+                        stated.insert(number, Instant::now());
+                        state = Some(other);
+                    }
+                }
+            }
+            if let Fetch::Paused(wait) = fetch {
+                paused = Some(wait);
+            }
+            if updates.send(super::Update::Github(number, fetch)).is_err() {
+                return;
+            }
+            if let Some(state) = state {
+                if updates.send(super::Update::PrState(number, state)).is_err() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "github_reader_tests.rs"]
+mod reader_tests;

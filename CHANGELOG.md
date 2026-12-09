@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- New: `coor console` shows what blocks each PR (#388). After the PR number
+  of a PR lease and of the `review`, `fixup` and `merge` values of the Doing
+  line it shows `draft`, `conflicts`, `checks red` or `checks pending`, and
+  `changes requested @ head` or `reviewed @ old head`. The agent detail lists
+  the head, the reviews and the check runs. The reads are public and paused at
+  a rate limit, as for the Doing line. The state of a PR is read at most every
+  30 minutes and not for a closed PR, to stay in the 60 calls an hour. `N open threads`
+  is not part of this change: it needs the GraphQL API and a credential. See
+  `docs/console.md`.
+
 - New: build slots across hosts, first slice (#389, broker only). `POST
   .../build` gives a slot (the lease `file:build/<host>/<n>`) on the host
   with the most free slots, or on the host that `host` names. `GET .../build`

@@ -269,7 +269,7 @@ fn the_fleet_shows_doing_and_the_d_key_filters_it() {
     let mut model = fleet();
     let start = Instant::now();
     // Issue #293: issue 5 too, so that a lease on a PR shows as pr:N.
-    assert_eq!(model.github_wanted(start), [40, 6, 5]);
+    assert_eq!(model.github_wanted(start), [40, 6, 5, 8]);
     model
         .doing
         .github

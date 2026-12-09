@@ -25,6 +25,8 @@ fn leases_and_messages(model: &Model, id: &str, rows: &mut Vec<Row>) {
     rows.push(Row::text(format!("Leases: {}", count(held.len()))));
     for (lease, grouped) in model.grouped(&held) {
         rows.push(fleet::lease_row(model, lease, grouped, now).into());
+        // Issue #388: the review heads and the check names of a PR lease.
+        rows.extend(model.pr_detail(lease).into_iter().map(Row::text));
         // A linked pull request that the agent holds shows its URL at its own lease.
         let own = |url: &String| {
             held.iter()
