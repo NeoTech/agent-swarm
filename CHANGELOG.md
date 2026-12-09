@@ -16,7 +16,9 @@
   now `end: exit <code>: <error>` (it was `end: <error>`), so that `soak`
   knows if the service starts the loop again. A running loop also writes an
   `alive` line when it wrote no line for 10 minutes, so that `soak` sees a
-  loop that stopped with no end line.
+  loop that stopped with no end line. The loop also writes this line during a
+  long stream of monitor events with no pause, so that `soak` gives no false
+  `FAIL` for a busy channel.
 - New: the merge train demo (#349, stage 3). `npm run demo:train -- --repo
   <owner>/coor-train-demo` runs a merger that follows
   `docs/decisions/349-merge-train.md` section 8 against a throwaway GitHub

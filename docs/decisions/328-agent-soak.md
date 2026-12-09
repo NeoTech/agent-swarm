@@ -36,8 +36,8 @@ that makes them repeatable and the result visible.
   this is a false FAIL on macOS, on the safe side.
 - **Known limits, in the docs.** A power loss writes no end line, so the
   next `start` in 30 min passes as a crash restart. A manual `coor agent
-  run` in 30 min after a crash also passes as a restart by the service. A `soak` in the 30 s before a
-  service restart gives `did not start again`.
+  run` in 30 min after a crash also passes as a restart by the service. A
+  `soak` in the 30 s before a service restart gives `did not start again`.
 - **Fail closed on a pause.** The check cannot tell a HOLD of a person from
   a HOLD of a coordinator agent. A false FAIL costs one look at the reason;
   a false PASS would close the issue on wrong evidence.
@@ -50,6 +50,14 @@ that makes them repeatable and the result visible.
   record each 10 min, and a gap of more than three beats (30 min) means that
   the loop was not running. A log of an older coor has no `alive` line and
   fails (fail closed).
+- **A beat after each monitor event (finish of #328).** The pump took all
+  waiting events first and wrote the beat only after them. A stream of
+  events with no pause and no log line (for example `ack` lines) for more
+  than 30 min then gave a false FAIL. `Drain::drain` in `listen.rs` now
+  checks the beat after each event too. The check is one compare of two
+  numbers, so its cost is small. Dropped: a beat thread of its own, because
+  a thread that writes `alive` while the loop is stuck would hide a stuck
+  loop from `soak`.
 - **Default window 24 h, at most 720 h.** 24 h is the window of the issue.
 - **Platform-neutral code.** The check only reads files, so it builds on
   Windows too (the CI matrix). It does not refuse on Windows, because a log

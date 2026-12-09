@@ -95,27 +95,59 @@ pub fn key_names(key: &str, n: u64) -> bool {
         .is_some_and(|head| head.is_empty() || head.ends_with([':', '/', '#']))
 }
 
-impl Loop<'_> {
-    /// Handle each event that the monitor sent, and end old holds.
-    pub fn pump(&mut self) {
+/// The receiving side of the monitor events: [`Drain::drain`] takes each
+/// event and writes the heartbeat after each one.
+pub(super) trait Drain {
+    fn events(&self) -> &Receiver<Event>;
+    fn handle(&mut self, event: Event);
+    /// Write the [`super::record::ALIVE`] line when the interval is over.
+    fn beat(&self);
+
+    /// Handle each waiting event. The heartbeat comes after each event too,
+    /// so a stream of events with no pause and no log line still gets a
+    /// record in each interval (#328: `coor agent soak` must not see a
+    /// running loop as stopped).
+    fn drain(&mut self) {
         // A short wait for each line: the monitor sends the next one only
         // after the loop took this one (a rendezvous channel).
-        while let Ok(event) = self.events.recv_timeout(Duration::from_millis(5)) {
-            match event {
-                Event::Line(text) => self.on_line(&text),
-                Event::Note(text) => {
-                    let text = text.strip_prefix("coor monitor: ").unwrap_or(&text);
-                    self.log.line(&format!("monitor: {text}"));
-                }
-                Event::Ended(why) => {
-                    self.log.line(&format!("monitor ended: {why}"));
-                    self.monitor_ended = Some(why);
-                }
+        while let Ok(event) = self.events().recv_timeout(Duration::from_millis(5)) {
+            self.handle(event);
+            self.beat();
+        }
+        self.beat();
+    }
+}
+
+impl Drain for Loop<'_> {
+    fn events(&self) -> &Receiver<Event> {
+        &self.events
+    }
+
+    fn handle(&mut self, event: Event) {
+        match event {
+            Event::Line(text) => self.on_line(&text),
+            Event::Note(text) => {
+                let text = text.strip_prefix("coor monitor: ").unwrap_or(&text);
+                self.log.line(&format!("monitor: {text}"));
+            }
+            Event::Ended(why) => {
+                self.log.line(&format!("monitor ended: {why}"));
+                self.monitor_ended = Some(why);
             }
         }
+    }
+
+    fn beat(&self) {
         // A record in each interval, also in a long wait or session, so
         // that `coor agent soak` sees a loop that stopped with no end line.
         self.log.beat_at(now(), super::soak::BEAT_S);
+    }
+}
+
+impl Loop<'_> {
+    /// Handle each event that the monitor sent, and end old holds.
+    pub fn pump(&mut self) {
+        self.drain();
         let expired = self.holds.expire(now());
         if !expired.is_empty() {
             self.log
@@ -223,7 +255,9 @@ impl Loop<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::record::{Log, LOG_FILE};
     use super::*;
+    use std::cell::RefCell;
 
     #[test]
     fn a_lease_key_names_its_number_only() {
@@ -254,5 +288,58 @@ mod tests {
         assert_eq!(lines, ["{\"a\":1}", "{\"b\":2}"]);
         drop(rx);
         assert!(sink.write_all(b"x\n").is_err());
+    }
+
+    /// A drain with a fake clock: each event takes 60 s and writes no log
+    /// line. `order` records each event and each `alive` line in turn.
+    struct Stream {
+        rx: Receiver<Event>,
+        log: Log,
+        clock: i64,
+        order: RefCell<Vec<&'static str>>,
+    }
+
+    impl Drain for Stream {
+        fn events(&self) -> &Receiver<Event> {
+            &self.rx
+        }
+        fn handle(&mut self, _event: Event) {
+            self.clock += 60;
+            self.order.borrow_mut().push("event");
+        }
+        fn beat(&self) {
+            if self.log.beat_at(self.clock, 600) {
+                self.order.borrow_mut().push("alive");
+            }
+        }
+    }
+
+    #[test]
+    fn a_stream_of_events_with_no_pause_still_gets_an_alive_line() {
+        // #328 (review NIT of PR #402): 30 events with no pause span 30 min.
+        // The loop must write a record in each 10 min, not only at the end.
+        let dir = std::env::temp_dir().join(format!("coor-drain-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let token = Token::new("coor_live_0123456789abcdef0123456789abcdef").unwrap();
+        let (tx, rx) = mpsc::sync_channel(64);
+        for i in 0..30 {
+            tx.send(Event::Line(format!("ack {i} by other"))).unwrap();
+        }
+        drop(tx);
+        let mut stream = Stream {
+            rx,
+            log: Log::new(&dir, token),
+            clock: now(),
+            order: RefCell::new(Vec::new()),
+        };
+        stream.drain();
+        let order = stream.order.into_inner();
+        assert_eq!(order.iter().filter(|w| **w == "event").count(), 30);
+        // The first beat comes after the 10th event (600 s), not after all 30.
+        let first_alive = order.iter().position(|w| *w == "alive");
+        assert_eq!(first_alive, Some(10), "{order:?}");
+        let text = std::fs::read_to_string(dir.join(LOG_FILE)).unwrap();
+        assert!(text.lines().any(|l| l.ends_with(" alive")), "{text}");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
