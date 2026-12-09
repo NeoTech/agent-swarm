@@ -27,7 +27,9 @@ function noteStalled() {
   if (!agentsLoaded) return;
   const now = new Set(agents.filter(agent => agent.status && agent.status.stalled === true).map(agent => agent.agent_id));
   if (stalledKnown && stalledBell) for (const id of now) if (!stalledKnown.has(id)) stallAlerts.add(id);
-  for (const id of [...stallAlerts]) if (!now.has(id)) { stallAlerts.delete(id); announced.delete('stalled:' + id); }
+  for (const id of [...stallAlerts]) if (!now.has(id)) stallAlerts.delete(id);
+  // A toast click or the switch removes the alert, not the key: forget the key of each agent that is not stalled now.
+  for (const key of [...announced]) if (typeof key === 'string' && key.startsWith('stalled:') && !now.has(key.slice(8))) announced.delete(key);
   stalledKnown = now;
 }
 function inboxKey() { return 'coor.console.unread.' + repository + '.' + viewer; }

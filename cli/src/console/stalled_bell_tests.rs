@@ -137,3 +137,24 @@ fn n_clears_the_fleet_filters_when_they_hide_the_stalled_agent() {
     assert_eq!(model.agent(), "b1");
     assert!(!header(&model).contains("bell"));
 }
+
+#[test]
+fn n_clears_the_doing_and_outdated_filters_when_they_hide_the_stalled_agent() {
+    let mut model = Model::new("example/repo");
+    snapshot(
+        &mut model,
+        &[agent("a1", Some(false)), agent("b1", Some(false))],
+    );
+    snapshot(
+        &mut model,
+        &[agent("a1", Some(false)), agent("b1", Some(true))],
+    );
+    model.doing.filter = 1;
+    model.outdated = true;
+    assert!(!model.agents().iter().any(|a| a["agent_id"] == "b1"));
+    model.key(KeyCode::Char('n')).unwrap();
+    assert_eq!(model.doing.filter, 0);
+    assert!(!model.outdated);
+    assert_eq!(model.agent(), "b1");
+    assert_eq!(model.stall_alerts(), 0);
+}

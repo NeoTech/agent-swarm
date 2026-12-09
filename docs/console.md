@@ -428,7 +428,8 @@ recovers loses its alert, and a second stall rings again. The first snapshot
 of a channel only sets the start state, so an agent that is already stalled
 when you open the console does not ring. An older broker sends no `stalled`,
 so nothing rings. If a fleet filter hides the stalled agent, `n` clears the
-fleet search and the role filter first, and the footer says so.
+fleet search, the role filter, the Doing filter and the outdated filter first. If the
+services, retired or gone rule still hides it, `n` shows those agents too. The footer says so.
 
 The default is on, as for the person bell. The terminal console reads
 `stalled_bell = false` in `console.toml` to turn it off; the web console has

@@ -154,7 +154,7 @@ impl Model {
         self.cursor_to(seq);
     }
 
-    /// `n` with no unread person message: the fleet cursor goes to the oldest stalled alert.
+    /// `n` with no unread person message: the fleet cursor goes to the first stalled alert (the smallest agent id).
     fn next_stalled(&mut self) {
         let Some(id) = self.bell.alerts.iter().next().cloned() else {
             return self.say("No unread person message.".into());
@@ -173,7 +173,21 @@ impl Model {
             // A filter hides the agent: clear the fleet filters, as `next_unread` does for a message.
             self.fleet_filter.clear();
             self.role = 0;
+            self.doing.filter = 0;
+            self.outdated = false;
             found = at(self);
+            if found.is_none()
+                && self.data["agents"].as_array().is_some_and(|all| {
+                    all.iter()
+                        .any(|agent| agent["agent_id"].as_str() == Some(&id))
+                })
+            {
+                // The services, retired or gone rule hides it: show all three.
+                self.show_services = true;
+                self.show_retired = true;
+                self.show_gone = true;
+                found = at(self);
+            }
             cleared = found.is_some();
         }
         match found {
