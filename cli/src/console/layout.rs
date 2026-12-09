@@ -83,7 +83,8 @@ pub(super) fn header(model: &Model, width: u16) -> Line<'static> {
     let at = parts.len();
     parts.push(format!("{version} {}", field(broker, "commit")));
     // Issue #314: unread person messages. It is not a filter, so a cut does not count it.
-    let unread = model.unread_persons().len();
+    // Issue #387: an agent that became stalled counts like an unread person message.
+    let unread = model.unread_persons().len() + model.stall_alerts();
     if unread > 0 {
         parts.push(format!("bell {unread}"));
     }

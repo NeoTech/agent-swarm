@@ -416,7 +416,27 @@ it, so it stays unread. While the console still loads older pages of the feed,
 no message is read. The console sends no acknowledgement to the broker. The
 explicit `Seen` receipt stays in the web console only.
 
-`n` moves the cursor to the oldest unread person message. If a filter hides
+#### Stalled agents (#387)
+
+An agent that changes to `stalled` (see Agent status) rings the bell once in
+both consoles. The header says `bell N` and counts it as one more unread item.
+The web console also shows a toast, and a browser notification when you
+enabled them. A click on the toast, or `n` in the terminal console when no
+person message is unread, takes the alert: `n` puts the fleet cursor on the
+agent. An agent that stays stalled does not ring again. An agent that
+recovers loses its alert, and a second stall rings again. The first snapshot
+of a channel only sets the start state, so an agent that is already stalled
+when you open the console does not ring. An older broker sends no `stalled`,
+so nothing rings. If a fleet filter hides the stalled agent, `n` clears the
+fleet search, the role filter, the Doing filter and the outdated filter first. If the
+services, retired or gone rule still hides it, `n` shows those agents too. The footer says so.
+
+The default is on, as for the person bell. The terminal console reads
+`stalled_bell = false` in `console.toml` to turn it off; the web console has
+the checkbox "Ring when an agent becomes stalled" in the person messages panel
+(the choice stays in the browser).
+
+For a person message, `n` moves the cursor to the oldest unread one. If a filter hides
 it, `n` first clears the search, the thread, the kind, the agent and the role
 filters, and the footer says so. The console saves the read marks in
 `console.toml`, for each channel and console identity (at most 2000). If the

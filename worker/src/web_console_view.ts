@@ -351,7 +351,7 @@ el('reset-view').onclick = event => {
   resetSections(); setFilterDisclosure(); applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
   role = 'all'; doing = 'all'; outdated = false; retired = false; gone = false; latestRelease = null; sort = 'leases'; direction = -1; selectedOwner = '';
   hideProfile();
-  base = ''; after = 0; repository = ''; agents = []; leases = []; queueEntries = []; churn = []; hostGroups = []; hostHistory = {}; aliases = []; messages = []; brokerTime = null;
+  base = ''; after = 0; repository = ''; agents = []; agentsLoaded = false; leases = []; queueEntries = []; churn = []; hostGroups = []; hostHistory = {}; aliases = []; messages = []; brokerTime = null;
   el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; updatedAt = null; updateClock();
   el('status').textContent = 'Select a channel.'; render();
 };

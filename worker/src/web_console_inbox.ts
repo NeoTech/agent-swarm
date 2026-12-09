@@ -3,7 +3,8 @@ export const webConsoleInboxPanel = `
 <div style="position:absolute;right:16px;top:20px"><button id="bell" aria-expanded="false" aria-controls="inbox">🔔 0</button></div>
 <section id="inbox" hidden aria-label="Person messages"><h2>Person messages</h2>
 <p>Seen ✓ confirms that you saw a message. Opening a message does not send a confirmation.</p>
-<button id="notifications">Enable browser notifications</button><div id="inbox-messages"></div></section>
+<button id="notifications">Enable browser notifications</button>
+<label><input type="checkbox" id="stalled-bell" checked> Ring when an agent becomes stalled</label><div id="inbox-messages"></div></section>
 <div id="toasts" aria-live="polite"></div>`;
 
 export const webConsoleInbox = String.raw`
@@ -17,6 +18,20 @@ let notificationsEnabled = false;
 const personMessage = message => message.kind === 'msg' && (message.notify === true || Boolean(message.operator) || /^web-console[:.-]/.test(message.from));
 // A stored message can still have the legacy colon sender of the same console user (#130).
 const isViewer = id => viewer !== '' && (id === viewer || id === viewer.replace(/^web-console-/, 'web-console:'));
+// Issue #387: an agent that changes to stalled rings once. The first snapshot of a channel only sets the start state; an
+// agent that stays stalled does not ring again; an older broker sends no stalled, so nothing rings. Default: on, as the person bell.
+let agentsLoaded = false, stalledKnown = null, stallAlerts = new Set(), stalledBell = true;
+function stallSwitchKey() { return 'coor.console.stalledbell'; }
+function noteStalled() {
+  // Only a received snapshot of this channel sets the start state; the empty list after a channel switch does not.
+  if (!agentsLoaded) return;
+  const now = new Set(agents.filter(agent => agent.status && agent.status.stalled === true).map(agent => agent.agent_id));
+  if (stalledKnown && stalledBell) for (const id of now) if (!stalledKnown.has(id)) stallAlerts.add(id);
+  for (const id of [...stallAlerts]) if (!now.has(id)) stallAlerts.delete(id);
+  // A toast click or the switch removes the alert, not the key: forget the key of each agent that is not stalled now.
+  for (const key of [...announced]) if (typeof key === 'string' && key.startsWith('stalled:') && !now.has(key.slice(8))) announced.delete(key);
+  stalledKnown = now;
+}
 function inboxKey() { return 'coor.console.unread.' + repository + '.' + viewer; }
 function saveRead() {
   try { localStorage.setItem(inboxKey(), JSON.stringify([...readMessages].slice(-2000))); } catch { /* The current session still works. */ }
@@ -70,7 +85,7 @@ async function inboxSend(message, kind, body, button) {
 function renderInbox() {
   const scope = repository + ':' + viewer;
   if (scope !== inboxScope) {
-    inboxScope = scope; announced = new Set(); dismissed = new Set(); readMessages = new Set();
+    inboxScope = scope; announced = new Set(); dismissed = new Set(); readMessages = new Set(); stalledKnown = null; stallAlerts = new Set();
     try {
       const saved = JSON.parse(localStorage.getItem(inboxKey()) || '[]');
       if (Array.isArray(saved)) readMessages = new Set(saved.filter(Number.isSafeInteger));
@@ -78,9 +93,23 @@ function renderInbox() {
   }
   const inbox = messages.filter(message => personMessage(message) && !isViewer(message.from) && (message.to === 'all' || isViewer(message.to))).slice().reverse();
   const unread = inbox.filter(message => !readMessages.has(message.seq));
-  el('bell').textContent = '🔔 ' + unread.length;
-  document.title = (unread.length ? '(' + unread.length + ') ' : '') + 'coor console';
+  noteStalled();
+  const count = unread.length + stallAlerts.size;
+  el('bell').textContent = '🔔 ' + count;
+  document.title = (count ? '(' + count + ') ' : '') + 'coor console';
   el('toasts').replaceChildren();
+  for (const id of stallAlerts) {
+    const toast = text('button', display(id) + ' is stalled');
+    toast.onclick = () => { stallAlerts.delete(id); renderInbox(); };
+    el('toasts').append(toast);
+    if (!announced.has('stalled:' + id)) {
+      announced.add('stalled:' + id);
+      if (notificationsEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try { new Notification('coor console', {body: display(id) + ' is stalled'}); }
+        catch { setStatus('Browser notification is unavailable.'); }
+      }
+    }
+  }
   for (const message of unread) {
     if (!dismissed.has(message.seq)) {
       const toast = text('button', display(message.from) + ': ' + message.body);
@@ -128,6 +157,14 @@ function renderInbox() {
 }
 function setupInbox() {
   el('bell').onclick = () => { el('inbox').hidden = !el('inbox').hidden; el('bell').setAttribute('aria-expanded', String(!el('inbox').hidden)); };
+  try { stalledBell = localStorage.getItem(stallSwitchKey()) !== 'off'; } catch { /* The default is on. */ }
+  el('stalled-bell').checked = stalledBell;
+  el('stalled-bell').onchange = () => {
+    stalledBell = el('stalled-bell').checked;
+    if (!stalledBell) stallAlerts.clear();
+    try { localStorage.setItem(stallSwitchKey(), stalledBell ? 'on' : 'off'); } catch { /* The page keeps the choice. */ }
+    renderInbox();
+  };
   el('notifications').onclick = () => { void (async () => {
     if (typeof Notification === 'undefined') { setStatus('Browser notifications are unavailable.'); return; }
     try { notificationsEnabled = await Notification.requestPermission() === 'granted'; el('notifications').textContent = notificationsEnabled ? 'Browser notifications enabled' : 'Enable browser notifications'; }

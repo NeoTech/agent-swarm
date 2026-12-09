@@ -54,3 +54,21 @@ Dropped: mtime alone (a `touch` would hide a hang).
 
 The console bell rule for `stalled` (the issue says "can ring"). It needs a
 rule in both consoles and the shared bell cases.
+
+## The stalled bell (follow-up of the audit comment on #387)
+
+Chosen: the console bell is a counter, not a sound. An agent that changes to
+`stalled` adds one to the counter. The count stays until the user takes the
+alert (a click on the web toast, or `n` in the terminal console when no person
+message is unread) or the agent recovers. The default is on, as the person
+bell. The switch is `stalled_bell = false` in `console.toml` (terminal) and a
+checkbox kept in the browser (web).
+
+Why: the person bell has no sound either, so a new sound would be a new
+behaviour. One counter keeps one rule. The first snapshot only sets the start
+state, so opening the console does not ring for old stalls. An older broker
+sends no `stalled`, so nothing rings.
+
+Dropped: a terminal BEL character (noisy over SSH, and the person bell has
+none); a new key for the stalled alert (`n` already means "next unread"); a
+saved read mark (the alert is about the present state, so it is not saved).

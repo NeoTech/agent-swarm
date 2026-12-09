@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- New: the console bell rings when an agent changes to `stalled` (#387). The
+  terminal and the web console count it in the bell once, and do not ring
+  again while the agent stays stalled. The web console adds a toast and a
+  browser notification. `stalled_bell = false` in `console.toml` and the
+  checkbox in the web person messages panel turn it off; the default is on.
+  An older broker sends no `stalled`, so nothing rings.
+
 - Fix: the web console gets lease titles and labels through the broker (#394).
   The new route `GET /console/github/<owner>/<repo>/issues/<N>` (web login
   needed) reads GitHub one time for each target, keeps the answer 5 minutes

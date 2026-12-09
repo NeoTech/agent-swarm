@@ -56,6 +56,8 @@ mod quit;
 mod recipient;
 mod renewal;
 mod send_modal;
+#[cfg(test)]
+mod stalled_bell_tests;
 mod status;
 mod status_line;
 mod term;
