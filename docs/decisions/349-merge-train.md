@@ -800,3 +800,64 @@ above in these points. Each one keeps the safety rules of section 10.
 Not built in stage 2: stage 3 (the demo on a throwaway repository: a train
 of three PRs that lands on one gate run) and stage 4 (the offer to
 NeoTech/Camcraft).
+
+## 17. Stage 3 as built
+
+The agent `finwork349-1` built stage 3. How to run it:
+`docs/merge-train-demo.md`.
+
+- **The merger driver.** `worker/scripts/train_demo/` follows section 8
+  with the real `coor` CLI, git and the GitHub CLI: `next`, build of each
+  candidate on the train base (`coor-train/<base>/<id>/<n>`), one gate run
+  for each candidate, the read of each run at GitHub before `confirm` and
+  before the landing (step 4), `check`, `gh pr merge --match-head-commit`,
+  `train land`, `train done` and the delete of the candidate branches.
+- **The gate workflow.** `demo/merge-train/gate.yml` is the workflow of
+  section 11, item 1 (`workflow_dispatch` with `ref` and `train`, the two
+  report steps). Its gate is `demo/merge-train/gate.sh`: red when a file
+  under `src/` has the line `RED`. It is a file for the demo repository,
+  not a workflow of this repository.
+- **Scenario.** Phase 1: three PRs, one train, one gate run, three
+  landings, `tree_match: true`. Phase 2: three PRs with the red PR in the
+  middle. With `bisect` the runs are: the full set (red), the first two
+  (red), the first one (green). The broker names the red PR, it leaves the
+  queue, the first PR lands, and the last PR forms a new train of one.
+
+Decisions taken in stage 3 (Autonomous Work Law):
+
+1. **The broker of the demo is local.** The demo starts the Worker in
+   Miniflare on the host of the merger, with the local test identities.
+   Why: AGENTS.md permits no test against a real Cloudflare account unless
+   the issue says so, and #349 does not. Dropped: a deployed broker.
+2. **The merger relays the gate result.** A GitHub-hosted runner cannot
+   reach a local broker. So the report steps of `gate.yml` run only when
+   the repository has the variable `COOR_URL` and the secret
+   `COOR_CI_TOKEN`. Without them, the driver reads the run at GitHub and
+   sends `train_started` and `train_result` with a `ci-reporter` identity.
+   The read at GitHub happens in both cases, so the relay adds no trust.
+   With a reachable broker, the steps report the same run and the relay
+   repeats the same report (no change, section 6.3).
+3. **`run` is the run id** (`github.run_id`, `databaseId` in
+   `gh run list`). Why: `gh run view` takes it, and it is unique in the
+   repository. The merger finds the run of a candidate by its run name
+   `train <id> candidate <commit>`.
+4. **The next candidate of a split** is the middle of the open range:
+   the longest green prefix `g` and the shortest red prefix `r` of the
+   train base give `g + ceil((r - g) / 2)` members.
+5. **A guard on the repository.** The demo pushes only to a repository
+   whose name starts with `coor-train-demo`, so it cannot push to
+   NeoTech/Camcraft or to this repository by mistake.
+6. **Commits of the demo** have the generic author `coor train demo`
+   (AGENTS.md, Privacy).
+
+Tests: `worker/test/train_demo.test.mjs` runs the full scenario offline
+(the real CLI and Worker, a local bare git repository as origin and a
+stand-in for the GitHub CLI, `worker/test/support/fake_gh.mjs`, that runs
+`gate.sh`). `worker/test/train_demo_unit.test.mjs` pins the split size,
+the tested candidate and the read of a run. `worker/test/train_demo_live.test.mjs`
+is the `integration` test on a real throwaway repository; it runs only
+with `COOR_TRAIN_DEMO_REPO` set.
+
+The run on GitHub needs a throwaway public repository. To make one is an
+outward action on an owner account, so the maintainer makes it (see
+`docs/merge-train-demo.md`).
