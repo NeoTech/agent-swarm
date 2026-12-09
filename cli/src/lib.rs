@@ -88,6 +88,8 @@ mod preflight_usage_tests;
 pub mod profile;
 pub mod queue;
 mod queue_after;
+mod queue_build;
+mod queue_build_text;
 mod queue_parse;
 mod queue_train;
 mod queue_train_land;

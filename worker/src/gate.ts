@@ -57,6 +57,7 @@ const ACTIONS: Record<string, Action> = {
   // The build slots of #389 are leases of the caller; the list is a lease list.
   "/lease/build": "lease",
   "/lease/build/list": "list_leases",
+  "/lease/build/release": "lease",
   "/lease/release": "lease",
   "/lease/heartbeat": "lease",
   "/lease/list": "list_leases",
