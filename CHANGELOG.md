@@ -8,8 +8,12 @@
   It prints `PASS` (exit 0), or `FAIL` (exit 1) with one `problem:` line for
   each loop end by a signal, error end with no restart, self-stop, pause,
   STOP file, missing record before the window or window with no session. A
-  restart by the service after an error or a crash is not a problem.
+  restart by the service after an error or a crash is not a problem, but an
+  end with exit 2 is: systemd does not restart it.
   `docs/agent.md` also has the steps to move a fleet kit to `coor agent`.
+- Change: the `loop.log` line of a `coor agent run` that ends with an error is
+  now `end: exit <code>: <error>` (it was `end: <error>`), so that `soak`
+  knows if the service starts the loop again.
 
 - Fix: a console session stays signed in when GitHub expires its access tokens
   (#381). `coor login --console` now gives the broker the refresh token, which

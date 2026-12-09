@@ -50,7 +50,8 @@ Commands:
                systemd user unit or a launchd agent (--help for options)
   soak <name>  check that the agent ran the last 24 h with no manual step
 
-coor agent is not supported on Windows.
+coor agent init, run and service are not supported on Windows; soak only
+reads files and works on each system.
 ";
 
 /// The refusal on a system without systemd or launchd (decision in

@@ -27,6 +27,16 @@ that makes them repeatable and the result visible.
   with no end before it (a crash or SIGKILL), are restarts by the service
   manager: they pass. The loop must be running and not paused at the start
   of the window, and at least one session must start in the window.
+- **The error end line has the exit code (review of this change).** The
+  systemd unit has `RestartPreventExitStatus=2`, and a usage or config error
+  (also `the monitor of the agent ended`) exits 2. So a `start` after such an
+  end can be a person. `coor agent run` now writes `end: exit <code>:
+  <error>` (`soak::error_end`), and `soak` fails on exit 2 and on an error
+  end with no code (a line of an older coor). launchd restarts exit 2, so
+  this is a false FAIL on macOS, on the safe side.
+- **Known limits, in the docs.** A power loss writes no end line, so the
+  next `start` passes as a crash restart. A `soak` in the 30 s before a
+  service restart gives `did not start again`.
 - **Fail closed on a pause.** The check cannot tell a HOLD of a person from
   a HOLD of a coordinator agent. A false FAIL costs one look at the reason;
   a false PASS would close the issue on wrong evidence.
@@ -35,7 +45,8 @@ that makes them repeatable and the result visible.
 - **Default window 24 h, at most 720 h.** 24 h is the window of the issue.
 - **Platform-neutral code.** The check only reads files, so it builds on
   Windows too (the CI matrix). It does not refuse on Windows, because a log
-  copied from a Linux host can be checked there.
+  copied from a Linux host can be checked there. The help of `coor agent`
+  and the Windows section of `docs/agent.md` say so.
 - **The move of a kit is a doc section.** The steps are in `docs/agent.md`
   ("Move a fleet kit to coor agent"). The kit of the fleet is not in this
   repository, so the steps name the settings of `agent.env` and the skill

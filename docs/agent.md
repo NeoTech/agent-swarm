@@ -343,11 +343,16 @@ The result is `PASS` (exit 0) only when all of these are true:
 - `loop.log` has a record from before the window. The loop was running and
   not paused when the window started.
 - No loop end by a signal (`end: SIGTERM`, `SIGHUP`, `SIGINT`) and no plain
-  `end` (`--rounds`) is in the window. A person, a reboot or a new
+  `end` (`--rounds`) is in the window. A person, a clean reboot or a new
   `service install` gives such an end.
-- Each error end (`end: <error>`) is followed by a new `start`. The service
-  manager made that restart, so it is not a manual step. A `start` with no
-  end before it (a crash or SIGKILL) also counts as a restart by the service.
+- Each error end (`end: exit <code>: <error>`) is followed by a new `start`.
+  The service manager made that restart, so it is not a manual step. A
+  `start` with no end before it (a crash or SIGKILL) also counts as a
+  restart by the service.
+- No error end has exit 2 (a usage or config error, for example `the
+  monitor of the agent ended`). The systemd unit does not restart exit 2, so
+  a later `start` can be a manual step. An error end with no exit code (the
+  line of a coor before this check) fails for the same reason.
 - No `self-stop` and no `pause` (the STOP file, a HOLD or a FREEZE) is in
   the window, and the STOP file does not exist now.
 - At least one session started in the window.
@@ -368,6 +373,13 @@ PASS: agent bot ran 24 h with no manual step
 The longest silence is the longest time in the window with no `loop.log`
 record. It is information only: a preflight `WAIT` until a usage reset can
 be long.
+
+Limits of the check:
+
+- A power loss or a hard reset writes no end line. The next `start` looks
+  like a crash restart and passes. Look at the host uptime if that matters.
+- The service waits 30 s before a restart. A `soak` in those 30 s gives
+  `did not start again`. Run it again after a minute.
 
 ## Move a fleet kit to coor agent
 
@@ -402,6 +414,8 @@ for one agent with `TOOL=codex` and one agent with `TOOL=claude`.
 
 ## Windows
 
-`coor agent` is not supported on Windows. The agent loop and its service need
+`coor agent soak` only reads files, so it also works on Windows (for
+example on a log that you copied from a Linux host). The other `coor agent`
+commands are not supported on Windows. The agent loop and its service need
 systemd (Linux) or launchd (macOS). On Windows, `coor agent init` stops with
 an error. Use WSL.

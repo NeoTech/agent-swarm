@@ -24,8 +24,9 @@ pub enum Kind {
     /// `end: SIGTERM|SIGHUP|SIGINT` or a plain `end` (`--rounds`): a stop
     /// from outside the loop.
     Stop(String),
-    /// `end: <error>`: the loop failed; the service starts it again.
-    Failed(String),
+    /// `end: exit <code>: <error>` ([`error_end`]): the loop failed. The
+    /// code is `None` in the line of an older coor (`end: <error>`).
+    Failed(Option<u8>, String),
     /// `self-stop: <why>`: the loop wrote STOP; a person must remove it.
     SelfStop(String),
     /// `pause: <why>`: the STOP file or a HOLD or FREEZE.
@@ -69,14 +70,31 @@ pub fn parse_log(text: &str) -> Vec<Line> {
     lines
 }
 
+/// The exit code that the systemd unit does not restart
+/// (`RestartPreventExitStatus=2` in service_unit.rs): a usage or config error.
+pub const NO_RESTART_EXIT: u8 = 2;
+
+/// The loop.log line of a loop that ends with an error. It has the exit code,
+/// so that `soak` knows if the service starts the loop again.
+pub fn error_end(err: &CoorError) -> String {
+    format!("end: exit {}: {err}", err.exit_code())
+}
+
 fn kind(text: &str) -> Kind {
     if text == "end" {
         return Kind::Stop("end (--rounds or no service)".into());
     }
     if let Some(why) = text.strip_prefix("end: ") {
-        return match why {
-            "SIGTERM" | "SIGHUP" | "SIGINT" => Kind::Stop(why.into()),
-            _ => Kind::Failed(why.into()),
+        if let "SIGTERM" | "SIGHUP" | "SIGINT" = why {
+            return Kind::Stop(why.into());
+        }
+        let coded = why
+            .strip_prefix("exit ")
+            .and_then(|rest| rest.split_once(": "))
+            .and_then(|(code, rest)| Some((code.parse::<u8>().ok()?, rest)));
+        return match coded {
+            Some((code, rest)) => Kind::Failed(Some(code), rest.into()),
+            None => Kind::Failed(None, why.into()),
         };
     }
     if text.starts_with("start: ") {
@@ -150,7 +168,7 @@ impl State {
                 self.running = true;
                 self.paused = false;
             }
-            Kind::Stop(_) | Kind::Failed(_) => self.running = false,
+            Kind::Stop(_) | Kind::Failed(..) => self.running = false,
             Kind::SelfStop(_) | Kind::Pause(_) => self.paused = true,
             Kind::PauseEnded => self.paused = false,
             Kind::Other => {}
@@ -201,7 +219,15 @@ pub fn judge(lines: &[Line], sessions: &[Session], stop_file: bool, from: i64, t
             Kind::Stop(why) => soak.problems.push(format!(
                 "{at} the loop ended ({why}): a person, a reboot or a new service install stopped it"
             )),
-            Kind::Failed(why) => failed = Some((line.at, why.clone())),
+            // systemd does not restart exit 2, so the next start can be a
+            // person. An older coor wrote no code: fail closed.
+            Kind::Failed(Some(NO_RESTART_EXIT), why) => soak.problems.push(format!(
+                "{at} the loop ended with exit {NO_RESTART_EXIT} ({why}): systemd does not restart it, so a later start can be a manual step"
+            )),
+            Kind::Failed(None, why) => soak.problems.push(format!(
+                "{at} the loop ended with an error and no exit code (an older coor) ({why}): a later start can be a manual step"
+            )),
+            Kind::Failed(Some(_), why) => failed = Some((line.at, why.clone())),
             Kind::SelfStop(why) => soak.problems.push(format!("{at} self-stop: {why}")),
             Kind::Pause(why) => soak.problems.push(format!("{at} pause: {why}")),
             Kind::PauseEnded | Kind::Other => {}

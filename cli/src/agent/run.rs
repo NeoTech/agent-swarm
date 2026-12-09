@@ -184,7 +184,7 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
     agent.log.line(&match &result {
         Ok(_) if signals::requested() => format!("end: {}", signals::name()),
         Ok(_) => "end".to_string(),
-        Err(err) => format!("end: {err}"),
+        Err(err) => super::soak::error_end(err),
     });
     result
 }

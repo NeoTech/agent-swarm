@@ -44,6 +44,8 @@ fn each_loop_line_gets_its_kind_and_other_lines_are_skipped() {
         (20, "pause: the STOP file /a/STOP"),
         (21, "pause ended: rounds start again"),
         (40, "end: the monitor ended"),
+        (41, "end: exit 6: cannot reach the broker: x"),
+        (42, "end: exit two: y"),
         (50, "end"),
         (60, "self-stop: 5 fast failures"),
         (70, "ended after 4 h: HOLD all (x)"),
@@ -60,7 +62,12 @@ fn each_loop_line_gets_its_kind_and_other_lines_are_skipped() {
             (20, Kind::Pause("the STOP file /a/STOP".into())),
             (21, Kind::PauseEnded),
             (30, Kind::Stop("SIGTERM".into())),
-            (40, Kind::Failed("the monitor ended".into())),
+            (40, Kind::Failed(None, "the monitor ended".into())),
+            (
+                41,
+                Kind::Failed(Some(6), "cannot reach the broker: x".into())
+            ),
+            (42, Kind::Failed(None, "exit two: y".into())),
             (50, Kind::Stop("end (--rounds or no service)".into())),
             (60, Kind::SelfStop("5 fast failures".into())),
             (70, Kind::Other),
@@ -124,13 +131,54 @@ fn a_loop_that_ran_the_whole_window_passes() {
 #[test]
 fn a_restart_by_the_service_after_an_error_or_a_crash_passes() {
     let mut lines = started_before();
-    lines.push((FROM + H, "end: the monitor ended: connection lost"));
+    lines.push((FROM + H, "end: exit 6: cannot reach the broker"));
     lines.push((FROM + H + 30, "start: agent bot (bot) tool codex pid 8"));
     // A crash (SIGKILL, OOM): no end line, then a new start.
     lines.push((FROM + 2 * H, "start: agent bot (bot) tool codex pid 9"));
     let soak = check(&lines, &session(FROM + 3 * H, "codex", ""), false);
     assert_eq!(soak.problems, Vec::<String>::new());
     assert_eq!((soak.starts, soak.restarts), (2, 2));
+}
+
+/// The end line that `coor agent run` writes on an error, then a start.
+fn error_then_start(err: &CoorError) -> Soak {
+    let end = error_end(err);
+    let mut lines = started_before();
+    lines.push((FROM + H, end.as_str()));
+    lines.push((FROM + H + 30, "start: agent bot (bot) tool codex pid 8"));
+    check(&lines, &session(FROM + 3 * H, "codex", ""), false)
+}
+
+#[test]
+fn an_exit_2_end_fails_because_systemd_does_not_restart_it() {
+    // review of this PR: the Config error "the monitor of the agent ended"
+    // exits 2, systemd keeps it down (RestartPreventExitStatus=2), and a
+    // start after it can be a person.
+    let soak = error_then_start(&CoorError::Config(
+        "the monitor of the agent ended: closed".into(),
+    ));
+    assert_eq!(soak.problems.len(), 1, "{:?}", soak.problems);
+    assert!(
+        soak.problems[0].contains(
+            "the loop ended with exit 2 (the monitor of the agent ended: closed): systemd does not restart it"
+        ),
+        "{:?}",
+        soak.problems
+    );
+    // A restartable error passes through the same writer and parser.
+    let soak = error_then_start(&CoorError::BrokerUnreachable("down".into()));
+    assert_eq!(soak.problems, Vec::<String>::new());
+    assert_eq!(soak.restarts, 1);
+    // A line of an older coor has no code: fail closed.
+    let mut lines = started_before();
+    lines.push((FROM + H, "end: the monitor ended"));
+    lines.push((FROM + H + 30, "start: agent bot"));
+    let soak = check(&lines, &session(FROM + 3 * H, "codex", ""), false);
+    assert!(
+        soak.problems[0].contains("no exit code (an older coor)"),
+        "{:?}",
+        soak.problems
+    );
 }
 
 /// loop.log lines, the STOP file, and a text of the expected problem.
@@ -170,7 +218,10 @@ fn each_manual_step_or_gap_fails_with_its_reason() {
             "the loop ended (end (--rounds or no service))",
         ),
         (
-            vec![(FROM - H, "start: agent bot"), (NOW - H, "end: no login")],
+            vec![
+                (FROM - H, "start: agent bot"),
+                (NOW - H, "end: exit 1: no login"),
+            ],
             false,
             "ended with an error and did not start again: no login",
         ),
