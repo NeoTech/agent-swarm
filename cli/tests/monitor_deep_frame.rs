@@ -1,4 +1,4 @@
-//! A deeply nested stream frame against the `coor monitor` binary: the stack-overflow case of RUSTSEC-2026-0650 (serde_json < 1.0.157, NeoTech/agent-swarm#376) and the degenerate-input rule of AGENTS.md.
+//! The serde_json floor of NeoTech/agent-swarm#376 (RUSTSEC-2026-0649, RUSTSEC-2026-0650) and a deeply nested stream frame against the `coor monitor` binary (the degenerate-input rule of AGENTS.md; the parser's nesting limit rejects it, so it is not a regression test for the advisory).
 // Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
