@@ -112,6 +112,40 @@ mod unix {
         assert!(args.contains(&"--disable-web-search") && args.contains(&"--always-approve"));
     }
 
+    /// #399: each session gets COOR_SESSION_HOME. coor refuses `coor token`
+    /// with the settings folder of the agent; `coor skill show` runs.
+    #[test]
+    fn a_session_cannot_run_coor_token_with_the_folder_of_its_agent() {
+        let agent = Agent::new("codex", &[]);
+        let ran = run::finish(
+            agent
+                .command(&["--rounds", "1"], "ok")
+                .env("FAKE_COOR", env!("CARGO_BIN_EXE_coor"))
+                .spawn()
+                .unwrap(),
+        );
+        assert_eq!(ran.code, Some(0), "{}\n{}", ran.stderr, agent.log());
+        let call = &agent.calls()[0];
+        let home = agent.root().join("coor");
+        assert!(
+            call.contains(&format!("env=COOR_SESSION_HOME={}\n", home.display())),
+            "{call}"
+        );
+        assert!(call.contains("guard.token=2"), "{call}");
+        assert!(call.contains("guard.skill=0"), "{call}");
+        let why: String = std::fs::read_dir(&agent.fake)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.to_string_lossy().contains("guard.token."))
+            .map(|p| std::fs::read_to_string(p).unwrap())
+            .collect();
+        assert!(
+            why.contains("headless session") && why.contains("'coor token'"),
+            "{why}"
+        );
+        agent.assert_no_token(&[&ran.stdout, &ran.stderr]);
+    }
+
     #[test]
     fn an_agy_turn_without_the_result_line_is_resumed() {
         let (agent, _) = rounds("agy", 2);

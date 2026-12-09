@@ -63,6 +63,8 @@ fn command(run: &Run, args: &[String]) -> Command {
         command.env_remove(key);
     }
     command.env("COOR_HOME", run.coor_home);
+    // coor refuses the subcommands outside the round set with this folder (#399).
+    command.env(crate::session_guard::ENV_SESSION_HOME, run.coor_home);
     for (key, value) in &run.plan.set_env {
         command.env(key, value);
     }
