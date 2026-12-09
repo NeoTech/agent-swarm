@@ -32,8 +32,42 @@ fn check(lines: &[(i64, &str)], sessions: &str, stop_file: bool) -> Soak {
     )
 }
 
+/// A start before the window, then the `alive` lines of a loop that runs.
 fn started_before() -> Vec<(i64, &'static str)> {
-    vec![(FROM - H, "start: agent bot (bot) tool codex pid 7")]
+    let mut lines = vec![(FROM - H, "start: agent bot (bot) tool codex pid 7")];
+    lines.extend(
+        (FROM..=NOW)
+            .step_by(BEAT_S as usize)
+            .map(|at| (at, "alive")),
+    );
+    lines
+}
+
+#[test]
+fn a_loop_that_stopped_with_no_end_line_fails() {
+    // Review of #402: SIGKILL in hour 1, and no restart (systemd start
+    // limit). No end line; only the silence shows it.
+    let mut lines = vec![(FROM - H, "start: agent bot (bot) tool codex pid 7")];
+    lines.push((FROM + H, "session start x: codex"));
+    let soak = check(&lines, &session(FROM + H, "codex", "RESULT: DONE"), false);
+    assert_eq!(soak.problems.len(), 1, "{:?}", soak.problems);
+    assert!(
+        soak.problems[0].contains("no loop.log record for 23h 00m")
+            && soak.problems[0].contains("the loop was not running"),
+        "{:?}",
+        soak.problems
+    );
+    assert_eq!(soak.silence_from, FROM + H);
+    let text = report("bot", 24, &soak);
+    assert!(!text.contains("PASS"), "{text}");
+    // A gap of three beats passes; one second more fails.
+    let gap = |len: i64| {
+        let mut lines = started_before();
+        lines.retain(|(at, _)| !(FROM + H < *at && *at < FROM + H + len));
+        check(&lines, &session(FROM + H, "codex", ""), false).problems
+    };
+    assert_eq!(gap(MAX_SILENCE_S), Vec::<String>::new());
+    assert!(gap(MAX_SILENCE_S + BEAT_S).len() == 1);
 }
 
 #[test]
@@ -112,7 +146,7 @@ fn a_loop_that_ran_the_whole_window_passes() {
         "the session before the window does not count"
     );
     assert_eq!(soak.tools.iter().collect::<Vec<_>>(), vec!["codex"]);
-    assert_eq!(soak.silence, 22 * H);
+    assert_eq!(soak.silence, BEAT_S);
     let text = report("bot", 24, &soak);
     assert!(
         text.ends_with("PASS: agent bot ran 24 h with no manual step\n"),
@@ -123,7 +157,7 @@ fn a_loop_that_ran_the_whole_window_passes() {
         "{text}"
     );
     assert!(
-        text.contains("longest silence in the window 22h 00m"),
+        text.contains("longest silence in the window 0h 10m"),
         "{text}"
     );
 }

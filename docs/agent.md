@@ -356,6 +356,12 @@ The result is `PASS` (exit 0) only when all of these are true:
 - No `self-stop` and no `pause` (the STOP file, a HOLD or a FREEZE) is in
   the window, and the STOP file does not exist now.
 - At least one session started in the window.
+- No time in the window is longer than 30 min with no `loop.log` record. A
+  running loop writes an `alive` line when it wrote no line for 10 min,
+  also during a long wait or a long session. A longer silence means that the
+  loop was not running: for example a SIGKILL that the service did not
+  restart (the systemd start limit). A log of a coor before this check has
+  no `alive` line, so it fails.
 
 Otherwise the result is `FAIL` (exit 1), with one `problem:` line for each
 reason. A pause by an other agent (a HOLD of a coordinator) also gives
@@ -364,20 +370,23 @@ reason. A pause by an other agent (a HOLD of a coordinator) also gives
 ```text
 $ coor agent soak bot
 agent bot: soak check of 24 h, 2026-12-08T10:00:00Z to 2026-12-09T10:00:00Z
-loop.log: records from 2026-12-07T09:12:40Z to 2026-12-09T09:58:03Z; longest silence in the window 1h 05m
+loop.log: records from 2026-12-07T09:12:40Z to 2026-12-09T09:58:03Z; longest silence in the window 0h 10m
 loop starts in the window: 1 (1 by the service after an error or a crash)
 sessions in the window: 31 (tool codex), 9 with RESULT: DONE
 PASS: agent bot ran 24 h with no manual step
 ```
 
 The longest silence is the longest time in the window with no `loop.log`
-record. It is information only: a preflight `WAIT` until a usage reset can
-be long.
+record. More than 30 min is a `FAIL`.
 
 Limits of the check:
 
 - A power loss or a hard reset writes no end line. The next `start` looks
-  like a crash restart and passes. Look at the host uptime if that matters.
+  like a crash restart and passes when it comes in 30 min. Look at the host
+  uptime if that matters.
+- A `start` with no end line before it counts as a restart by the service.
+  A person who runs `coor agent run` by hand in 30 min after a crash is not
+  seen.
 - The service waits 30 s before a restart. A `soak` in those 30 s gives
   `did not start again`. Run it again after a minute.
 

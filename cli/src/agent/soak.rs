@@ -8,6 +8,8 @@ use crate::error::CoorError;
 
 use super::layout::{self, Layout};
 use super::soak_args::SoakArgs;
+pub use super::soak_report::report;
+use super::soak_report::{span, time};
 
 /// The loop log of the agent folder (`record::LOG_FILE`; record.rs is Unix only).
 pub const LOG_FILE: &str = "loop.log";
@@ -69,6 +71,14 @@ pub fn parse_log(text: &str) -> Vec<Line> {
     lines.sort_by_key(|line| line.at);
     lines
 }
+
+/// The loop writes a loop.log record at least this often (`Log::beat_at` in
+/// the monitor pump, also during a wait and a session).
+pub const BEAT_S: i64 = 600;
+/// A longer time in the window with no loop.log record is a FAIL: the loop
+/// was not running (a crash with no restart, a stop with no end line).
+/// Three beats, so that one late beat does not fail the check.
+pub const MAX_SILENCE_S: i64 = 3 * BEAT_S;
 
 /// The exit code that the systemd unit does not restart
 /// (`RestartPreventExitStatus=2` in service_unit.rs): a usage or config error.
@@ -150,8 +160,20 @@ pub struct Soak {
     pub tools: BTreeSet<String>,
     /// The longest time in the window with no loop.log record, in seconds.
     pub silence: i64,
+    /// The start of that time.
+    pub silence_from: i64,
     /// Each reason for FAIL. Empty: PASS.
     pub problems: Vec<String>,
+}
+
+impl Soak {
+    /// Keep the time `before..at` if it is the longest silence.
+    fn quiet(&mut self, before: i64, at: i64) {
+        if at - before > self.silence {
+            self.silence = at - before;
+            self.silence_from = before;
+        }
+    }
 }
 
 /// The state of the loop after some lines.
@@ -205,8 +227,9 @@ pub fn judge(lines: &[Line], sessions: &[Session], stop_file: bool, from: i64, t
     }
     let mut failed: Option<(i64, String)> = None;
     let mut before = from;
+    soak.silence_from = from;
     for line in lines.iter().filter(|l| (from..=to).contains(&l.at)) {
-        soak.silence = soak.silence.max(line.at - before);
+        soak.quiet(before, line.at);
         before = line.at;
         let at = time(line.at);
         match &line.kind {
@@ -234,7 +257,15 @@ pub fn judge(lines: &[Line], sessions: &[Session], stop_file: bool, from: i64, t
         }
         state.take(&line.kind);
     }
-    soak.silence = soak.silence.max(to - before);
+    soak.quiet(before, to);
+    if soak.first.is_some() && soak.silence > MAX_SILENCE_S {
+        soak.problems.push(format!(
+            "{} no loop.log record for {} (the loop writes one at least each {} min): the loop was not running",
+            time(soak.silence_from),
+            span(soak.silence),
+            BEAT_S / 60
+        ));
+    }
     if let Some((at, why)) = failed {
         soak.problems.push(format!(
             "{} the loop ended with an error and did not start again: {why}",
@@ -257,64 +288,6 @@ pub fn judge(lines: &[Line], sessions: &[Session], stop_file: bool, from: i64, t
             .push("no session started in the window".into());
     }
     soak
-}
-
-/// RFC 3339 text of a time.
-fn time(seconds: i64) -> String {
-    jiff::Timestamp::from_second(seconds)
-        .map(|t| t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
-        .unwrap_or_else(|_| seconds.to_string())
-}
-
-/// `3h 07m`.
-fn span(seconds: i64) -> String {
-    let minutes = seconds.max(0) / 60;
-    format!("{}h {:02}m", minutes / 60, minutes % 60)
-}
-
-/// The report of the check. The last line is `PASS: ...` or `FAIL: ...`.
-pub fn report(name: &str, hours: u64, soak: &Soak) -> String {
-    let mut text = format!(
-        "agent {name}: soak check of {hours} h, {} to {}\n",
-        time(soak.from),
-        time(soak.to)
-    );
-    match (soak.first, soak.last) {
-        (Some(first), Some(last)) => text.push_str(&format!(
-            "loop.log: records from {} to {}; longest silence in the window {}\n",
-            time(first),
-            time(last),
-            span(soak.silence)
-        )),
-        _ => text.push_str("loop.log: no record\n"),
-    }
-    text.push_str(&format!(
-        "loop starts in the window: {} ({} by the service after an error or a crash)\n",
-        soak.starts, soak.restarts
-    ));
-    let tools = if soak.tools.is_empty() {
-        "-".to_string()
-    } else {
-        soak.tools.iter().cloned().collect::<Vec<_>>().join(", ")
-    };
-    text.push_str(&format!(
-        "sessions in the window: {} (tool {tools}), {} with RESULT: DONE\n",
-        soak.sessions, soak.done
-    ));
-    for problem in &soak.problems {
-        text.push_str(&format!("problem: {problem}\n"));
-    }
-    if soak.problems.is_empty() {
-        text.push_str(&format!(
-            "PASS: agent {name} ran {hours} h with no manual step\n"
-        ));
-    } else {
-        text.push_str(&format!(
-            "FAIL: agent {name}: {} problems\n",
-            soak.problems.len()
-        ));
-    }
-    text
 }
 
 /// A file that may be missing (empty text). Bad UTF-8 is replaced.

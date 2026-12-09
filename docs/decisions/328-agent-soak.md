@@ -35,13 +35,21 @@ that makes them repeatable and the result visible.
   end with no code (a line of an older coor). launchd restarts exit 2, so
   this is a false FAIL on macOS, on the safe side.
 - **Known limits, in the docs.** A power loss writes no end line, so the
-  next `start` passes as a crash restart. A `soak` in the 30 s before a
+  next `start` in 30 min passes as a crash restart. A manual `coor agent
+  run` in 30 min after a crash also passes as a restart by the service. A `soak` in the 30 s before a
   service restart gives `did not start again`.
 - **Fail closed on a pause.** The check cannot tell a HOLD of a person from
   a HOLD of a coordinator agent. A false FAIL costs one look at the reason;
   a false PASS would close the issue on wrong evidence.
-- **The longest silence is information only.** A preflight `WAIT` until a
-  usage reset can last hours on a healthy agent, so a limit would be a guess.
+- **A silence of more than 30 min fails (review of PR #402).** A loop that
+  gets SIGKILL and is not started again (the systemd start limit) writes no
+  end line. Without a limit, `soak` gave `PASS` for it. Now the loop writes
+  an `alive` line to `loop.log` when it wrote no line for 10 min
+  (`Log::beat_at` in the monitor pump, which runs in each wait, preflight and
+  session). So a preflight `WAIT` of hours on a healthy agent still has a
+  record each 10 min, and a gap of more than three beats (30 min) means that
+  the loop was not running. A log of an older coor has no `alive` line and
+  fails (fail closed).
 - **Default window 24 h, at most 720 h.** 24 h is the window of the issue.
 - **Platform-neutral code.** The check only reads files, so it builds on
   Windows too (the CI matrix). It does not refuse on Windows, because a log
@@ -54,7 +62,11 @@ that makes them repeatable and the result visible.
 
 ## Dropped
 
-- **A gap limit between log records.** See the longest silence above.
+- **The longest silence as information only** (the first form of this
+  change). It gave a false `PASS` for a loop that stayed dead.
+- **A limit from the sleep and timeout values of `agent.env`.** The values
+  can change during the window; a fixed beat is simpler and does not depend
+  on them.
 - **A broker query (`coor who`, the status of the agent).** The status shows
   the state now, not the 24 hours before. The local files have the history,
   and the check stays offline.

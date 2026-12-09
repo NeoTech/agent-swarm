@@ -23,7 +23,9 @@ PASS needs all of these:
   - an error end is followed by a new start (the service restarted it);
   - no self-stop, no pause (STOP file, HOLD, FREEZE) in the window, and no
     STOP file now;
-  - at least one session started in the window.
+  - at least one session started in the window;
+  - no time longer than 30 min with no loop.log record (a running loop
+    writes an alive line each 10 min when it has nothing else to write).
 
   --hours <n>         The length of the window, 1 to 720 (default 24).
   --agents-dir <dir>  The folder of the agent folders (default: ~/agents).

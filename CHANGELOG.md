@@ -7,13 +7,16 @@
   `loop.log.1` and `runs/sessions.tsv`, changes nothing and needs no network.
   It prints `PASS` (exit 0), or `FAIL` (exit 1) with one `problem:` line for
   each loop end by a signal, error end with no restart, self-stop, pause,
-  STOP file, missing record before the window or window with no session. A
+  STOP file, missing record before the window, window with no session or
+  time of more than 30 min with no `loop.log` record. A
   restart by the service after an error or a crash is not a problem, but an
   end with exit 2 is: systemd does not restart it.
   `docs/agent.md` also has the steps to move a fleet kit to `coor agent`.
 - Change: the `loop.log` line of a `coor agent run` that ends with an error is
   now `end: exit <code>: <error>` (it was `end: <error>`), so that `soak`
-  knows if the service starts the loop again.
+  knows if the service starts the loop again. A running loop also writes an
+  `alive` line when it wrote no line for 10 minutes, so that `soak` sees a
+  loop that stopped with no end line.
 
 - Security: the CLI needs `serde_json` 1.0.157 or later (#376). Older
   versions have RUSTSEC-2026-0649 (`RawValue` from a map skips the JSON
