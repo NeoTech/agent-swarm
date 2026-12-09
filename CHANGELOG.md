@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Security: the CLI needs `serde_json` 1.0.157 or later (#376). Older
+  versions have RUSTSEC-2026-0649 (`RawValue` from a map skips the JSON
+  check) and RUSTSEC-2026-0650 (a deeply nested `Value` can overflow the
+  stack). `Cargo.lock` had 1.0.157 from commit 36b4cb2. `cli/Cargo.toml` now
+  also refuses an older version. A test pins both files, and a test shows
+  that `coor monitor` drops a deeply nested stream frame with one diagnostic
+  and continues.
+
 - New: the console bell rings when an agent changes to `stalled` (#387). The
   terminal and the web console count it in the bell once, and do not ring
   again while the agent stays stalled. The web console adds a toast and a
