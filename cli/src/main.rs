@@ -262,112 +262,111 @@ fn main() -> ExitCode {
             coor::VERSION,
             coor::PROTOCOL_VERSION
         )),
-        Ok(Command::Sub { name, args }) => match name {
-            Subcommand::Join => finish(
-                name,
-                join::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
-            ),
-            Subcommand::Login => finish(
-                name,
-                login::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
-            ),
-            Subcommand::SelfUpdate => finish(
-                name,
-                coor::release::self_update(&args, &env).map(|()| ExitCode::SUCCESS),
-            ),
-            Subcommand::Queue => {
-                finish(name, coor::queue::run(&args, &env).map(|text| show(&text)))
-            }
-            Subcommand::Recovery => finish(
-                name,
-                coor::recovery::run(&args, &env).map(|text| show(&text)),
-            ),
-            Subcommand::Backup => {
-                finish(name, coor::backup::run(&args, &env).map(|text| show(&text)))
-            }
-            Subcommand::Who => finish(name, who::run(&args, &env).map(|text| show(&text))),
-            Subcommand::Notes => {
-                finish(name, coor::notes::run(&args, &env).map(|text| show(&text)))
-            }
-            Subcommand::Status => {
-                finish(name, coor::status::run(&args, &env).map(|text| show(&text)))
-            }
-            Subcommand::Metrics => finish(
-                name,
-                coor::host_poll::run(&args, &env).map(|text| show(&text)),
-            ),
-            Subcommand::Churn => {
-                finish(name, coor::churn::run(&args, &env).map(|text| show(&text)))
-            }
-            Subcommand::Digest => {
-                finish(name, coor::digest::run(&args, &env).map(|text| show(&text)))
-            }
-            Subcommand::Doctor => finish(
-                name,
-                doctor::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
-            ),
-            Subcommand::Inbox => finish(
-                name,
-                coor::inbox::run(&args, &env, &mut std::io::stdout()).map(|()| ExitCode::SUCCESS),
-            ),
-            Subcommand::Console => {
-                #[cfg(feature = "console")]
-                let result = coor::console::run(&args, &env).map(|()| ExitCode::SUCCESS);
-                #[cfg(not(feature = "console"))]
-                let result = Err(CoorError::Usage(
-                    "build with --features console to use coor console".into(),
-                ));
-                finish(name, result)
-            }
-            Subcommand::Monitor => finish(name, run_monitor(&args)),
-            Subcommand::Send => finish(name, run_send(&args)),
-            Subcommand::Lease => finish(name, run_lease(&args)),
-            Subcommand::Next => finish(name, run_next(&args)),
-            Subcommand::Install => finish(name, run_install(&args)),
-            Subcommand::Profile => finish(
-                name,
-                coor::profile::run(&args, &env, &mut std::io::stdout().lock(), false)
-                    .map(|()| ExitCode::SUCCESS),
-            ),
-            Subcommand::Admin => finish(name, run_admin(&args)),
-            Subcommand::Bridge => finish(
-                name,
-                coor::bridge::run(
-                    &args,
-                    &env,
-                    &mut std::io::stdout().lock(),
-                    &mut std::io::stderr(),
-                )
-                .map(|()| ExitCode::SUCCESS),
-            ),
-            Subcommand::Preflight => {
-                finish(name, coor::preflight::run(&args, &env).map(ExitCode::from))
-            }
-            Subcommand::Model => finish(
-                name,
-                coor::model::run(&args, &env, &mut std::io::stdout().lock()).map(ExitCode::from),
-            ),
-            Subcommand::UpdateOrder => finish(
-                name,
-                coor::update_order::run(&args, &env, &install_release).map(ExitCode::from),
-            ),
-            Subcommand::Skill => finish(name, run_skill(&args)),
-            Subcommand::Agent => finish(
-                name,
-                coor::agent::run(
-                    &args,
-                    &env,
-                    &mut std::io::stdin().lock(),
-                    &mut std::io::stdout().lock(),
-                    &mut std::io::stderr(),
-                )
-                .map(ExitCode::from),
-            ),
-            Subcommand::Token => finish(name, run_token(&args)),
+        // #399: a headless session runs only the round subcommands with the
+        // settings folder of its agent.
+        Ok(Command::Sub { name, args }) => match coor::session_guard::refusal(name, &args, &env) {
+            Some(why) => finish(name, Err(CoorError::Usage(why))),
+            None => run_sub(name, args),
         },
         Err(err) => {
             eprintln!("coor: {err}");
             ExitCode::from(EXIT_USAGE)
         }
+    }
+}
+
+/// Run one subcommand.
+fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
+    match name {
+        Subcommand::Job => finish(name, coor::job::run(&args, &env).map(ExitCode::from)),
+        Subcommand::Join => finish(
+            name,
+            join::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
+        ),
+        Subcommand::Login => finish(
+            name,
+            login::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
+        ),
+        Subcommand::SelfUpdate => finish(
+            name,
+            coor::release::self_update(&args, &env).map(|()| ExitCode::SUCCESS),
+        ),
+        Subcommand::Queue => finish(name, coor::queue::run(&args, &env).map(|text| show(&text))),
+        Subcommand::Recovery => finish(
+            name,
+            coor::recovery::run(&args, &env).map(|text| show(&text)),
+        ),
+        Subcommand::Backup => finish(name, coor::backup::run(&args, &env).map(|text| show(&text))),
+        Subcommand::Who => finish(name, who::run(&args, &env).map(|text| show(&text))),
+        Subcommand::Notes => finish(name, coor::notes::run(&args, &env).map(|text| show(&text))),
+        Subcommand::Status => finish(name, coor::status::run(&args, &env).map(|text| show(&text))),
+        Subcommand::Metrics => finish(
+            name,
+            coor::host_poll::run(&args, &env).map(|text| show(&text)),
+        ),
+        Subcommand::Churn => finish(name, coor::churn::run(&args, &env).map(|text| show(&text))),
+        Subcommand::Digest => finish(name, coor::digest::run(&args, &env).map(|text| show(&text))),
+        Subcommand::Doctor => finish(
+            name,
+            doctor::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
+        ),
+        Subcommand::Inbox => finish(
+            name,
+            coor::inbox::run(&args, &env, &mut std::io::stdout()).map(|()| ExitCode::SUCCESS),
+        ),
+        Subcommand::Console => {
+            #[cfg(feature = "console")]
+            let result = coor::console::run(&args, &env).map(|()| ExitCode::SUCCESS);
+            #[cfg(not(feature = "console"))]
+            let result = Err(CoorError::Usage(
+                "build with --features console to use coor console".into(),
+            ));
+            finish(name, result)
+        }
+        Subcommand::Monitor => finish(name, run_monitor(&args)),
+        Subcommand::Send => finish(name, run_send(&args)),
+        Subcommand::Lease => finish(name, run_lease(&args)),
+        Subcommand::Next => finish(name, run_next(&args)),
+        Subcommand::Install => finish(name, run_install(&args)),
+        Subcommand::Profile => finish(
+            name,
+            coor::profile::run(&args, &env, &mut std::io::stdout().lock(), false)
+                .map(|()| ExitCode::SUCCESS),
+        ),
+        Subcommand::Admin => finish(name, run_admin(&args)),
+        Subcommand::Bridge => finish(
+            name,
+            coor::bridge::run(
+                &args,
+                &env,
+                &mut std::io::stdout().lock(),
+                &mut std::io::stderr(),
+            )
+            .map(|()| ExitCode::SUCCESS),
+        ),
+        Subcommand::Preflight => {
+            finish(name, coor::preflight::run(&args, &env).map(ExitCode::from))
+        }
+        Subcommand::Model => finish(
+            name,
+            coor::model::run(&args, &env, &mut std::io::stdout().lock()).map(ExitCode::from),
+        ),
+        Subcommand::UpdateOrder => finish(
+            name,
+            coor::update_order::run(&args, &env, &install_release).map(ExitCode::from),
+        ),
+        Subcommand::Skill => finish(name, run_skill(&args)),
+        Subcommand::Agent => finish(
+            name,
+            coor::agent::run(
+                &args,
+                &env,
+                &mut std::io::stdin().lock(),
+                &mut std::io::stdout().lock(),
+                &mut std::io::stderr(),
+            )
+            .map(ExitCode::from),
+        ),
+        Subcommand::Token => finish(name, run_token(&args)),
     }
 }

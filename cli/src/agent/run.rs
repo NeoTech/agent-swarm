@@ -31,11 +31,13 @@ const LOCK_FILE: &str = "loop.lock";
 
 /// The variables that the loop and its sessions never take from the shell:
 /// the settings come from the agent folder.
-pub const COOR_VARS: [&str; 4] = [
+pub const COOR_VARS: [&str; 5] = [
     settings::ENV_HOME,
     settings::ENV_WORKER_URL,
     settings::ENV_CHANNEL,
     settings::ENV_AGENT_ID,
+    // The loop and its preflight are not a session; each session gets its own value (#399).
+    crate::session_guard::ENV_SESSION_HOME,
 ];
 
 /// The state of the loop.

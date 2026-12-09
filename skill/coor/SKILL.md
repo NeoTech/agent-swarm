@@ -579,6 +579,14 @@ session left, and sleeps.
 - After many fast failures in a row the loop writes the reason into the
   `STOP` file and starts no new session.
 - A session does not start `coor monitor` and does not wait for messages.
+- A session runs only these coor subcommands with the settings folder of
+  its agent: `send`, `who`, `lease`, `queue`, `next`, `status`, `inbox`,
+  `notes`, `digest`, `doctor`, `preflight` and `skill show`. coor refuses
+  each other subcommand (exit 2). See "The tool lists of a session" in
+  `docs/agent.md` of NeoTech/agent-swarm.
+- A one-task job that a scheduler starts (not `coor agent run`) gets its own
+  identity with `coor job run --token-file <file> -- <command>`. A job with
+  no job token has no coor: its starter relays its `ASK:`.
 
 The loop gives this prompt to each session. A repository can replace it:
 change the text between the two marks in its own

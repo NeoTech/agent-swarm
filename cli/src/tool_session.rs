@@ -6,11 +6,13 @@ use crate::error::CoorError;
 use crate::preflight_tool::Tool;
 
 /// The deny rules of each claude and grok session: no privilege change, no
-/// history rewrite, no merge or close (the review rules decide those).
-/// A guide, not a security control: an allowed program (`find`, `awk`,
-/// `python3`, `node`, `make`, `cargo`) can run any command
-/// (docs/decisions/330-agent-run.md).
-pub const DENY: [&str; 11] = [
+/// history rewrite, no merge or close (the review rules decide those), and
+/// no coor subcommand outside the round set of `session_guard::ROUND`
+/// (NeoTech/agent-swarm#399). A guide, not a security control: an allowed
+/// program (`find`, `awk`, `python3`, `node`, `make`, `cargo`) can run any
+/// command (docs/decisions/330-agent-run.md). coor itself refuses the coor
+/// rules in a session (`session_guard`). docs/agent.md lists each rule.
+pub const DENY: [&str; 30] = [
     "Bash(sudo:*)",
     "Bash(su:*)",
     "Bash(git push --force:*)",
@@ -22,11 +24,35 @@ pub const DENY: [&str; 11] = [
     "Bash(gh pr close:*)",
     "Bash(gh issue close:*)",
     "Bash(gh repo delete:*)",
+    "Bash(coor monitor:*)",
+    "Bash(coor install:*)",
+    "Bash(coor admin:*)",
+    "Bash(coor token:*)",
+    "Bash(coor skill install:*)",
+    "Bash(coor login:*)",
+    "Bash(coor self-update:*)",
+    "Bash(coor join:*)",
+    "Bash(coor backup:*)",
+    "Bash(coor recovery:*)",
+    "Bash(coor console:*)",
+    "Bash(coor profile:*)",
+    "Bash(coor bridge:*)",
+    "Bash(coor update-order:*)",
+    "Bash(coor agent:*)",
+    "Bash(coor churn:*)",
+    "Bash(coor metrics:*)",
+    "Bash(coor model:*)",
+    "Bash(coor job:*)",
 ];
 
 /// The tools of a headless claude session (`--permission-mode acceptEdits`).
+/// coor: only the subcommands of one round (`session_guard::ROUND`).
 pub const CLAUDE_ALLOWED: &str = "Read Edit Write Glob Grep TodoWrite Skill Agent \
-Bash(git:*) Bash(gh:*) Bash(coor:*) Bash(cargo:*) Bash(rustc:*) Bash(rustup:*) Bash(npm:*) \
+Bash(git:*) Bash(gh:*) Bash(coor send:*) Bash(coor who:*) Bash(coor lease:*) \
+Bash(coor queue:*) Bash(coor next:*) Bash(coor status:*) Bash(coor inbox:*) \
+Bash(coor notes:*) Bash(coor digest:*) Bash(coor doctor:*) Bash(coor preflight:*) \
+Bash(coor skill show:*) Bash(coor help:*) Bash(coor version) \
+Bash(cargo:*) Bash(rustc:*) Bash(rustup:*) Bash(npm:*) \
 Bash(npx:*) Bash(node:*) Bash(make:*) Bash(python3:*) Bash(ls:*) Bash(cat:*) Bash(head:*) \
 Bash(tail:*) Bash(wc:*) Bash(grep:*) Bash(rg:*) Bash(sed:*) Bash(awk:*) Bash(find:*) Bash(sort:*) \
 Bash(uniq:*) Bash(diff:*) Bash(mkdir:*) Bash(cp:*) Bash(mv:*) Bash(rm:*) Bash(touch:*) \
