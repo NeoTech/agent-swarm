@@ -249,10 +249,11 @@ pub fn run(
                 Err(err) => Err(not_holder(err)),
             }
         }
-        LeaseAction::List => {
+        LeaseAction::List { jq } => {
+            let jq = jq.as_deref().map(crate::jq::Jq::compile).transpose()?;
             let answer = with_retries(options, || client.get_json("leases"))?;
             leases_of(&answer)?;
-            print(out, &answer)
+            crate::jq::print_or(out, jq.as_ref(), &answer, print)
         }
     }
 }
