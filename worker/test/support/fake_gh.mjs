@@ -76,6 +76,12 @@ function prView(s, number, json) {
 function prMerge(s, number, opts) {
   const pr = s.prs.find((p) => p.number === number);
   if (!pr || pr.state !== "OPEN") fail(`PR #${number} is not open`);
+  // FAKE_GH_REFUSE_FIRST_MERGE=1: the first merge of each PR fails, as GitHub's 405 "Base branch was modified".
+  if (process.env.FAKE_GH_REFUSE_FIRST_MERGE === "1" && !pr.refused) {
+    pr.refused = true;
+    save(s);
+    fail("GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)");
+  }
   if (opts["match-head-commit"] !== pr.head) fail(`head of #${number} is not ${opts["match-head-commit"]}`);
   const before = main();
   const tree = mergeTree(before, pr.head);
@@ -96,14 +102,20 @@ function workflowRun(s, workflow, fields) {
     execFileSync("tar", ["-xf", "tree.tar"], { cwd: dir });
     const gate = spawnSync("sh", ["gate.sh"], { cwd: dir, encoding: "utf8" });
     const id = 9_000_000_000 + s.runs.length + 1;
+    // As on GitHub: the run is not in the list at the first look, and it is in progress at the first view.
     s.runs.unshift({
       databaseId: id,
       workflow,
+      workflowName: "coor train gate",
+      headBranch: "main",
       displayTitle: `train ${fields.train} candidate ${fields.ref}`,
-      status: "completed",
-      conclusion: gate.status === 0 ? "success" : "failure",
+      status: "queued",
+      conclusion: "",
+      outcome: gate.status === 0 ? "success" : "failure",
       url: `https://github.invalid/runs/${id}`,
       event: "workflow_dispatch",
+      lists: 0,
+      views: 0,
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -139,10 +151,20 @@ if (group === "pr" && verb === "create") {
   save(s);
 } else if (group === "run" && verb === "list") {
   const runs = s.runs.filter((r) => r.workflow === opts.workflow && (!opts.event || r.event === opts.event));
-  out(runs.slice(0, Number(opts.limit ?? 20)).map((r) => pick(r, opts.json)));
+  for (const r of runs) r.lists += 1;
+  save(s);
+  const shown = runs.filter((r) => r.lists > 1);
+  out(shown.slice(0, Number(opts.limit ?? 20)).map((r) => pick(r, opts.json)));
 } else if (group === "run" && verb === "view") {
   const run = s.runs.find((r) => r.databaseId === Number(arg));
   if (!run) fail(`no run ${arg}`);
+  run.views += 1;
+  if (run.views === 1) run.status = "in_progress";
+  else {
+    run.status = "completed";
+    run.conclusion = run.outcome;
+  }
+  save(s);
   out(pick(run, opts.json));
 } else {
   fail(`unknown command: ${words.join(" ")}`, 2);

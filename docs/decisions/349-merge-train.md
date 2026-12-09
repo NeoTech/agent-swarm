@@ -835,8 +835,9 @@ Decisions taken in stage 3 (Autonomous Work Law):
    `COOR_CI_TOKEN`. Without them, the driver reads the run at GitHub and
    sends `train_started` and `train_result` with a `ci-reporter` identity.
    The read at GitHub happens in both cases, so the relay adds no trust.
-   With a reachable broker, the steps report the same run and the relay
-   repeats the same report (no change, section 6.3).
+   With a reachable broker, the steps report the same run first. Then the
+   relay gets 409 `stale_result` or `train_state` (the candidate is
+   closed), and the merger reads the train again with `train show`.
 3. **`run` is the run id** (`github.run_id`, `databaseId` in
    `gh run list`). Why: `gh run view` takes it, and it is unique in the
    repository. The merger finds the run of a candidate by its run name
@@ -849,6 +850,21 @@ Decisions taken in stage 3 (Autonomous Work Law):
    NeoTech/Camcraft or to this repository by mistake.
 6. **Commits of the demo** have the generic author `coor train demo`
    (AGENTS.md, Privacy).
+7. **The read of a run** (section 8, step 4) checks the run name, the
+   workflow name `coor train gate`, the event `workflow_dispatch` and the
+   base branch. The run name alone is an input that each caller of the
+   dispatch sets.
+8. **Step 1 of section 8, in part.** Before each build and each merge
+   the merger reads each member: open, same head, not a draft, not
+   `CONFLICTING`, and no changed path under `train_solo_paths` (default
+   `.github/`) when the train has more than one member. GitHub can show
+   `mergeable: UNKNOWN` just after a merge; that is not a conflict.
+   The merge conditions of a repository (labels, hold lines) are not
+   part of the demo. A repository that uses trains adds them.
+9. **A failed merge.** `gh pr merge` is tried three times (GitHub can
+   refuse a merge just after the merge before it). Then the merger sends
+   `train_stop` with `not mergeable: #N`; it does not wait for the lease
+   to expire. The candidate branches are deleted also after an error.
 
 Tests: `worker/test/train_demo.test.mjs` runs the full scenario offline
 (the real CLI and Worker, a local bare git repository as origin and a

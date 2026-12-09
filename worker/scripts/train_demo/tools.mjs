@@ -51,6 +51,7 @@ export function gitIn(dir, env = process.env) {
 export function ghFor(repo, program = process.env.COOR_GH || "gh", env = process.env) {
   const gh = (args, options = {}) => must(program, [...args, "--repo", repo], { env, timeoutMs: 60_000, ...options });
   gh.json = async (args) => JSON.parse(await gh(args));
+  gh.try = (args) => runProgram(program, [...args, "--repo", repo], { env, timeoutMs: 60_000 });
   gh.program = program;
   gh.repo = repo;
   return gh;

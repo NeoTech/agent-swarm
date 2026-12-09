@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { startBroker } from "./support/broker.mjs";
 import { BIN, skip as noBinary } from "./support/cli_bin.mjs";
 import { checkRepo, runDemo } from "../scripts/train_demo/demo.mjs";
+import { queued } from "../scripts/train_demo/merger.mjs";
 
 const FAKE_GH = fileURLToPath(new URL("./support/fake_gh.mjs", import.meta.url));
 const REPO = "example/coor-train-demo-local";
@@ -48,7 +49,13 @@ test(
     const gh = join(dir, "gh");
     await writeFile(gh, `#!/bin/sh\nexec "${process.execPath}" "${FAKE_GH}" "$@"\n`);
     await chmod(gh, 0o755);
-    const env = { ...process.env, FAKE_GH_ORIGIN: origin, FAKE_GH_STATE: join(dir, "gh-state.json") };
+    // Each first `gh pr merge` fails as GitHub's 405 can: the merger tries again and the train still lands.
+    const env = {
+      ...process.env,
+      FAKE_GH_ORIGIN: origin,
+      FAKE_GH_STATE: join(dir, "gh-state.json"),
+      FAKE_GH_REFUSE_FIRST_MERGE: "1",
+    };
     const work = join(dir, "work");
     const report = await runDemo({ repo: REPO, origin, bin: BIN, brokerUrl: url, dir: work, gh, env, gate: { poll: 10 } });
     const [green, red] = report.phases;
@@ -91,7 +98,9 @@ test(
     );
     assert.ok(red.trains.flatMap((t) => t.tree_match).every((m) => m === true));
     assert.deepEqual(red.trains.map((t) => t.end), ["landed", "landed"]);
-    assert.deepEqual(red.queue.main ?? [], [], "the merge queue is empty: the red PR left it");
+    assert.ok(Array.isArray(red.queue.entries), JSON.stringify(red.queue));
+    assert.deepEqual(queued(red.queue, "main"), [], "the merge queue is empty: the red PR left it");
+    assert.deepEqual(queued(green.queue, "main"), []);
     const files = (names, phase) => phase.prs.filter((p) => names.includes(p.name)).map((p) => p.file);
     const expected = ["src/base.txt", ...files(["a", "b", "c"], green), ...files(["d", "f"], red)];
     assert.deepEqual(report.main_files.sort(), expected.sort());
