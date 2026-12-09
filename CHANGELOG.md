@@ -2,8 +2,12 @@
 
 ## Unreleased
 
+## 0.1.11
+
+Read the [upgrade notes](#upgrade-notes-0111) before you upgrade.
+
 - New: `coor agent soak <name> [--hours <n>]` checks that a headless agent ran
-  the last 24 hours (or `n`) with no manual step (#328). It reads `loop.log`,
+  the last 24 hours (or `n`) with no manual step (#328, #402, #405). It reads `loop.log`,
   `loop.log.1` and `runs/sessions.tsv`, changes nothing and needs no network.
   It prints `PASS` (exit 0), or `FAIL` (exit 1) with one `problem:` line for
   each loop end by a signal, error end with no restart, self-stop, pause,
@@ -18,8 +22,8 @@
   `alive` line when it wrote no line for 10 minutes, so that `soak` sees a
   loop that stopped with no end line. The loop also writes this line during a
   long stream of monitor events with no pause, so that `soak` gives no false
-  `FAIL` for a busy channel.
-- New: the merge train demo (#349, stage 3). `npm run demo:train -- --repo
+  `FAIL` for a busy channel (#402, #405).
+- New: the merge train demo (#349, stage 3, #404). `npm run demo:train -- --repo
   <owner>/coor-train-demo` runs a merger that follows
   `docs/decisions/349-merge-train.md` section 8 against a throwaway GitHub
   repository with a local broker: three PRs land on one gate run, then a red
@@ -28,7 +32,24 @@
   scenario offline. See `docs/merge-train-demo.md`. Fix: the usage of
   `coor queue` now names the train step `confirm`.
 
-- Security: the CLI needs `serde_json` 1.0.157 or later (#376). Older
+- New: `coor job run --token-file <file> [--home <dir>] [--revoke] --
+  <program>` gives a one-task job its own short-lived identity (#399, #403).
+  The job token must have the role `reader`, `sender` or `worker` and must
+  not be the token of the starter. The job runs with its own `COOR_HOME`
+  folder (mode 700). At the end coor releases the leases of the job and
+  removes the folder; `--revoke` also ends the token. On Unix the job runs in
+  a process group, so a signal to coor also ends the job.
+- Change: a headless session of `coor agent run` runs only the coor commands
+  of one round (#399, #403): `send`, `who`, `lease`, `queue`, `next`,
+  `status`, `inbox`, `notes`, `digest`, `doctor`, `preflight`, `skill show`,
+  `help` and `version`. The claude allow list no longer has `Bash(coor:*)`,
+  and `DENY` lists each other subcommand. coor itself also refuses each other
+  subcommand (exit 2) in a session that uses the settings folder of its
+  agent, for all four tools. This guard is not a security boundary: the role
+  of the token stays the real limit. `docs/agent.md` lists the tool lists of
+  each session. See `docs/decisions/399-agent-tool-lists.md`.
+
+- Security: the CLI needs `serde_json` 1.0.157 or later (#376, #400). Older
   versions have RUSTSEC-2026-0649 (`RawValue` from a map skips the JSON
   check) and RUSTSEC-2026-0650 (a deeply nested `Value` can overflow the
   stack). `Cargo.lock` had 1.0.157 from commit 36b4cb2. `cli/Cargo.toml` now
@@ -38,7 +59,7 @@
   regression test for the advisory; it also passes on older versions.
 
 - Fix: a console session stays signed in when GitHub expires its access tokens
-  (#381). `coor login --console` now gives the broker the refresh token, which
+  (#381, #383). `coor login --console` now gives the broker the refresh token, which
   the broker seals with the access token and uses before the 8 hours end.
   `coor login --console --refresh` now renews that sign-in and shows no code;
   it signs in again only when the renewal is refused or not possible. The new
@@ -47,14 +68,14 @@
   session has no refresh token. After a rollback to an older broker, a renewable
   session is suspended and needs one new sign-in.
 
-- New: the console bell rings when an agent changes to `stalled` (#387). The
+- New: the console bell rings when an agent changes to `stalled` (#387, #396). The
   terminal and the web console count it in the bell once, and do not ring
   again while the agent stays stalled. The web console adds a toast and a
   browser notification. `stalled_bell = false` in `console.toml` and the
   checkbox in the web person messages panel turn it off; the default is on.
   An older broker sends no `stalled`, so nothing rings.
 
-- Fix: the web console gets lease titles and labels through the broker (#394).
+- Fix: the web console gets lease titles and labels through the broker (#394, #398).
   The new route `GET /console/github/<owner>/<repo>/issues/<N>` (web login
   needed) reads GitHub one time for each target, keeps the answer 5 minutes
   and serves every open tab, so the board no longer spends the 60 calls an
@@ -68,7 +89,7 @@
   `docs/decisions/394-broker-lease-metadata.md`.
 
 - New: `--jq <expression>` on `coor who`, `coor lease list`, `coor queue
-  <review|merge> list` and `coor monitor` (#393). It filters the JSON with a
+  <review|merge> list` and `coor monitor` (#393, #395). It filters the JSON with a
   jq expression, as `gh --jq` does: a string prints without quotes, other
   values print as one line of JSON. No `jq` program is necessary. `coor
   monitor --jq` runs the expression on each message and prints each result at
@@ -79,7 +100,7 @@
   `docs/decisions/393-jq-flag.md`.
 
 - New: `--jq <expression>` on the other commands that print JSON and only
-  read (#393): `coor admin audit`, `coor churn list`, `coor metrics`, `coor
+  read (#393, #401): `coor admin audit`, `coor churn list`, `coor metrics`, `coor
   model summary`, `coor queue build list`, `coor queue merge train show`,
   `coor inbox`, `coor token list`, `coor admin profile show|list` and `coor
   next --dry-run`. It implies `--json`. `admin audit`, `admin profile`,
@@ -93,7 +114,7 @@
   one result is one line.
   `coor help --agent` describes the flag.
 
-- New: `coor console` shows what blocks each PR (#388). After the PR number
+- New: `coor console` shows what blocks each PR (#388, #390). After the PR number
   of a PR lease and of the `review`, `fixup` and `merge` values of the Doing
   line it shows `draft`, `conflicts`, `checks red` or `checks pending`, and
   `changes requested @ head` or `reviewed @ old head`. The agent detail lists
@@ -103,7 +124,7 @@
   is not part of this change: it needs the GraphQL API and a credential. See
   `docs/console.md`.
 
-- New: build slots across hosts (#389). `POST .../build` gives a slot (the
+- New: build slots across hosts (#389, #392, #397). `POST .../build` gives a slot (the
   lease `file:build/<host>/<n>`) on the host with the most free slots, or on
   the host that `host` names. `GET .../build` lists the hosts and the waiting
   line. The limit of a host follows its newest snapshot: lower by one when the
@@ -120,7 +141,7 @@
   the output. See `docs/protocol.md`, section 30.
 
 - New: a session that makes no progress shows as `stalled` within minutes
-  (#387, first part). `coor status set session --watch <file>` names the file
+  (#387, first part, #391). `coor status set session --watch <file>` names the file
   whose growth shows progress (the output log of the session). `coor monitor`
   reads its size at each heartbeat and sends the age of the last growth, never
   the path. The broker marks the status `stalled` after 20 minutes without
@@ -129,7 +150,7 @@
   colours, and `coor who` prints `stalled`. Nothing is killed or restarted. The
   bell rule is not part of this change.
 
-- New: `coor preflight` can keep a sub on an even weekly pace (#385). Two
+- New: `coor preflight` can keep a sub on an even weekly pace (#385, #386). Two
   optional keys of `[preflight.usage.<tool>]`: `pace_margin` (percent points)
   and `pace_action` (`"review-only"`, the default, or `"wait"`). A weekly
   limit whose used percent is more than the share of the week that has
@@ -138,22 +159,22 @@
   `pace_margin` nothing changes. See `docs/protocol.md`, section 25.
 
 - Fix: a running `coor console` that finds its session replaced reads the
-  `credentials` file again (#382). If the file has a different console token
+  `credentials` file again (#382, #384). If the file has a different console token
   for the channel, the console continues with it (a send that met the end goes
   again with it). If not, it stops as before. The file is read one time for
   each ended token, and a token that ended is never used again, so there is no
   loop. No token goes into an error or a log.
 - New: `coor agent init --tool-config-dir <dir>` and `--token-file <file>`
-  (#378). The first sets `TOOL_CONFIG_DIR` for a host with several logins, and
+  (#378, #380). The first sets `TOOL_CONFIG_DIR` for a host with several logins, and
   the preflight of `init` now checks that login, not the login of the shell.
   The second reads the credentials file of `coor token issue --out`, so the
   token never reaches the screen. The quick start of `docs/agent.md` shows both.
 - Fix: the preflight of `coor agent run` uses the login folder of the agent
-  (#377). The child `coor preflight` now gets `TOOL_CONFIG_DIR` in the
+  (#377, #379). The child `coor preflight` now gets `TOOL_CONFIG_DIR` in the
   variable of its tool (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), as the session
   does. Before, the usage check read the default login (`~/.claude`) and
   could wait for ever on the wrong account.
-- New: host metrics report each usage window of a sub (#374). The snapshot
+- New: host metrics report each usage window of a sub (#374, #375). The snapshot
   has a `windows` list (`session_5h`, `week`, `week_model` with its model
   family; `percent`, `resets_at`, `measured_at`) from `coor preflight`. The
   tool profile says which windows a tool has: a window it does not have is
@@ -162,7 +183,7 @@
   detail shows all windows. The broker drops a damaged window alone. The old
   `usage` value stays for one release as the highest window. See
   `docs/protocol.md`, section 29.
-- New: the terminal console shows the host snapshots of #364 (#370). Each
+- New: the terminal console shows the host snapshots of #364 (#370, #373). Each
   agent with a snapshot has a host line (label, load against cores, free
   memory, disk, builds, runner, usage, capacity, age) in the Fleet and in
   the agent detail, flag words in brackets, the `[stale]` mark in text for a
@@ -181,7 +202,36 @@
   `prefixes`); a red result removes a PR only after the holder confirms
   the run (`train confirm`). New: `coor queue merge enqueue --solo` and
   `coor queue merge solo` (a train of one), the gate alarm and the
-  `train_*` events. With the mode off the queue works as before.
+  `train_*` events. With the mode off the queue works as before (#371).
+
+### Upgrade notes (0.1.11)
+
+- **Order.** Deploy the broker first. Then upgrade each client with
+  `coor self-update`. See [release order](docs/release.md#release-order).
+  An older broker has no `console/renew` route, no build slots
+  (`.../build`), no `stalled` status, no lease metadata route and no merge
+  train mode.
+- **No breaking protocol change.** The release adds routes (`console/renew`,
+  `GET /console/github/<owner>/<repo>/issues/<N>`, `.../build`), the audit
+  operation `console_renew`, optional fields (`windows` of a host snapshot,
+  `stalled` and `progress_at` of a status) and the optional merge train mode,
+  which is off by default. A client of 0.1.10 works with the new broker.
+- **Deprecation.** The `usage` value of a host snapshot stays for this
+  release only, as the highest window. Read `windows` instead (#374).
+- **Sign in once more.** After the broker deploy and the CLI upgrade, run
+  `coor login --console` once: an older console session has no refresh token.
+  After a rollback to an older broker, a renewable session is suspended and
+  needs one new sign-in (#381).
+- **Behaviour change: headless sessions.** A session of `coor agent run` can
+  run only the coor commands of one round. An agent kit that runs other coor
+  commands (for example `token`, `admin` or `monitor`) in a session gets exit
+  2. Run them outside the session (#399).
+- **Behaviour change: `loop.log`.** The end line of a loop that ends with an
+  error is now `end: exit <code>: <error>`, and a running loop writes `alive`
+  lines. Update a script that parses `loop.log` (#328).
+- **Optional Worker secret.** `COOR_GITHUB_TOKEN` (read-only, public data)
+  raises the GitHub limit of the lease metadata route to 5000 calls an hour
+  (#394).
 
 ## 0.1.10
 
