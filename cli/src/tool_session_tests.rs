@@ -240,8 +240,7 @@ fn doc_block(doc: &str, name: &str) -> Vec<String> {
 }
 
 /// #399: docs/agent.md lists the tools of each session, and the lists agree
-/// with the constants and the session plans. Unix path text, as above.
-#[cfg(unix)]
+/// with the constants. Runs on each host.
 #[test]
 fn docs_agent_md_lists_the_tools_of_each_session() {
     let doc = include_str!("../../docs/agent.md").replace("\r\n", "\n");
@@ -253,6 +252,14 @@ fn docs_agent_md_lists_the_tools_of_each_session() {
     assert_eq!(doc_block(&doc, "deny"), deny);
     let keys: Vec<String> = API_KEYS.iter().map(|k| k.to_string()).collect();
     assert_eq!(doc_block(&doc, "api-keys"), keys);
+}
+
+/// #399: docs/agent.md names each limit flag of the codex, grok and agy
+/// sessions, and the session plans have it. Unix path text, as above.
+#[cfg(unix)]
+#[test]
+fn docs_agent_md_names_the_limit_flags_of_each_tool() {
+    let doc = include_str!("../../docs/agent.md").replace("\r\n", "\n");
     let env = |key: &str| (key == "HOME").then(|| "/h".to_string());
     for (tool, parts) in [
         (
