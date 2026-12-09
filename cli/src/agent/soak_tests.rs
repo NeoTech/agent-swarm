@@ -1,20 +1,19 @@
-// Unit tests: AGENTS.md permits unwrap, expect and panic in tests.
+// Unit tests of the soak judge and the log parsers (#328). AGENTS.md permits unwrap, expect and panic in tests.
 use super::*;
-use crate::agent::soak_args::parse_soak;
 
-const NOW: i64 = 1_800_000_000;
-const H: i64 = 3600;
-const FROM: i64 = NOW - 24 * H;
+pub(super) const NOW: i64 = 1_800_000_000;
+pub(super) const H: i64 = 3600;
+pub(super) const FROM: i64 = NOW - 24 * H;
 
 /// loop.log text from (time, text) pairs.
-fn log(lines: &[(i64, &str)]) -> String {
+pub(super) fn log(lines: &[(i64, &str)]) -> String {
     lines
         .iter()
         .map(|(at, text)| format!("{} {text}\n", time(*at)))
         .collect()
 }
 
-fn session(at: i64, tool: &str, result: &str) -> String {
+pub(super) fn session(at: i64, tool: &str, result: &str) -> String {
     let stamp = jiff::Timestamp::from_second(at)
         .unwrap()
         .strftime("%Y%m%dT%H%M%SZ")
@@ -33,7 +32,7 @@ fn check(lines: &[(i64, &str)], sessions: &str, stop_file: bool) -> Soak {
 }
 
 /// A start before the window, then the `alive` lines of a loop that runs.
-fn started_before() -> Vec<(i64, &'static str)> {
+pub(super) fn started_before() -> Vec<(i64, &'static str)> {
     let mut lines = vec![(FROM - H, "start: agent bot (bot) tool codex pid 7")];
     lines.extend(
         (FROM..=NOW)
@@ -313,115 +312,4 @@ fn a_restart_ends_a_pause_of_the_old_loop() {
     lines.push((FROM - 20, "start: agent bot pid 10"));
     let soak = check(&lines, &session(FROM + H, "claude", ""), false);
     assert_eq!(soak.problems, Vec::<String>::new());
-}
-
-struct Folder(std::path::PathBuf);
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn folder(tag: &str) -> Folder {
-    let dir = std::env::temp_dir().join(format!("coor-soak-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("bot").join("runs")).unwrap();
-    Folder(dir)
-}
-
-fn soak_words(dir: &Path) -> Vec<String> {
-    vec![
-        "bot".into(),
-        "--agents-dir".into(),
-        dir.display().to_string(),
-    ]
-}
-
-#[test]
-fn the_command_reads_both_logs_and_the_session_table() {
-    let dir = folder("run");
-    let root = dir.0.join("bot");
-    let args = parse_soak(&soak_words(&dir.0)).unwrap();
-    let env = |_: &str| None;
-    let mut out = Vec::new();
-    assert!(run_at(&args, &env, &mut out, NOW).is_err(), "no agent.env");
-
-    std::fs::write(root.join("agent.env"), "AGENT=bot\n").unwrap();
-    // The start is only in the moved log.
-    std::fs::write(root.join(OLD_LOG_FILE), log(&started_before())).unwrap();
-    std::fs::write(root.join(LOG_FILE), log(&[(FROM + H, "session start x")])).unwrap();
-    std::fs::write(
-        root.join("runs").join(SESSIONS_FILE),
-        session(FROM + H, "claude", "RESULT: DONE"),
-    )
-    .unwrap();
-    let mut out = Vec::new();
-    assert_eq!(run_at(&args, &env, &mut out, NOW).unwrap(), 0);
-    let text = String::from_utf8(out).unwrap();
-    assert!(
-        text.starts_with("agent bot: soak check of 24 h, "),
-        "{text}"
-    );
-    assert!(
-        text.ends_with("PASS: agent bot ran 24 h with no manual step\n"),
-        "{text}"
-    );
-
-    std::fs::write(root.join("STOP"), "x").unwrap();
-    let mut out = Vec::new();
-    assert_eq!(run_at(&args, &env, &mut out, NOW).unwrap(), 1);
-    let text = String::from_utf8(out).unwrap();
-    assert!(text.contains("problem: the STOP file"), "{text}");
-
-    // A 1-hour window that starts before the first record fails.
-    let mut short = args.clone();
-    short.hours = 1;
-    std::fs::remove_file(root.join("STOP")).unwrap();
-    let mut out = Vec::new();
-    assert_eq!(run_at(&short, &env, &mut out, FROM - 1).unwrap(), 1);
-    let text = String::from_utf8(out).unwrap();
-    assert!(text.contains("after the start of the window"), "{text}");
-}
-
-#[test]
-fn bad_utf8_in_a_log_is_not_an_error() {
-    let dir = folder("utf8");
-    let root = dir.0.join("bot");
-    std::fs::write(root.join("agent.env"), "AGENT=bot\n").unwrap();
-    let mut bytes = log(&started_before()).into_bytes();
-    bytes.extend_from_slice(b"\xff\xfe broken\n");
-    std::fs::write(root.join(LOG_FILE), bytes).unwrap();
-    let args = parse_soak(&soak_words(&dir.0)).unwrap();
-    let mut out = Vec::new();
-    // No session: FAIL, but a clean one.
-    assert_eq!(run_at(&args, &|_| None, &mut out, NOW).unwrap(), 1);
-}
-
-#[test]
-fn coor_agent_lists_and_dispatches_soak() {
-    let words = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    let mut out = Vec::new();
-    let code = crate::agent::run(
-        &words(&["soak", "--help"]),
-        &|_| None,
-        &mut std::io::empty(),
-        &mut out,
-        &mut Vec::new(),
-    )
-    .unwrap();
-    assert_eq!(code, 0);
-    assert!(String::from_utf8(out)
-        .unwrap()
-        .starts_with("Usage: coor agent soak <name>"));
-    assert!(crate::agent::USAGE.contains("  soak <name>"));
-    assert!(crate::agent::run_quiet(&words(&["soak", "bot", "--hours", "0"]), &|_| None).is_err());
-}
-
-#[cfg(unix)]
-#[test]
-fn the_file_names_are_those_of_the_loop() {
-    assert_eq!(LOG_FILE, crate::agent::record::LOG_FILE);
-    assert_eq!(SESSIONS_FILE, crate::agent::record::SESSIONS_FILE);
-    assert_eq!(OLD_LOG_FILE, format!("{LOG_FILE}.1"));
 }

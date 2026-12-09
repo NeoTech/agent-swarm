@@ -349,3 +349,7 @@ pub fn run(
 #[cfg(test)]
 #[path = "soak_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "soak_cmd_tests.rs"]
+mod cmd_tests;
