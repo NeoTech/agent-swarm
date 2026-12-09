@@ -36,7 +36,7 @@ pub mod run;
 #[cfg(unix)]
 mod session;
 #[cfg(unix)]
-mod signals;
+pub(crate) mod signals;
 
 pub const USAGE: &str = "\
 Usage: coor agent <command> [args]

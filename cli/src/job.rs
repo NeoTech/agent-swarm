@@ -8,34 +8,48 @@ use std::process::Command;
 use crate::args::{Word, Words};
 use crate::credentials::{self, Token};
 use crate::error::CoorError;
-use crate::http::Client;
-use crate::lease_key::LeaseKey;
 use crate::settings::{self, Overrides, Settings, CONFIG_FILE};
+
+#[path = "job_broker.rs"]
+mod job_broker;
+
+/// The folder of the job locks in `<home>/jobs/`. An agent id cannot start
+/// with `.`, so no job folder has this name.
+const LOCKS: &str = ".locks";
 
 /// The usage text of `coor job`.
 pub const USAGE: &str = "\
-Usage: coor job run --token-file <file> [--home <dir>] -- <program> [args...]
+Usage: coor job run --token-file <file> [--home <dir>] [--revoke] -- <program> [args...]
 
 Run one command with its own coor identity. An admin issues the job token
-first (coor token issue <job id> --role worker --ttl-days 1 --out <file>).
+first (coor token issue <job id> --role worker --ttl-days 7 --out <file>).
 
   run                make <home>/jobs/<job id>/ (mode 700) with config.toml
                      and credentials, run <program> with COOR_HOME set to it,
                      release each lease of the job id, and remove the folder
-  --token-file <f>   the credentials file of the job token (mode 600)
+  --token-file <f>   the credentials file of the job token (mode 600); its
+                     role must be reader, sender or worker
   --home <dir>       the settings folder of the starter (default: COOR_HOME,
                      then ~/.coor): the broker and channel come from it
+  --revoke           end the job token at the end (a token for one job)
 
-The exit code is the exit code of <program>. coor gives its own code (2, 6)
-when it refuses before the start. One job at a time for each job id. A
+The exit code is the exit code of <program> (1 after a signal). Before the
+start, an error of coor gives the exit code of coor (2 for a refusal). One
+job at a time for each job id. On Unix, SIGTERM, SIGINT or SIGHUP to coor
+ends the program, and the end of coor ends each process of the job. A
 headless session of coor agent run cannot run coor job.
 ";
+
+/// The roles that a job token can have: no role that manages tokens or the
+/// leases of other agents.
+pub const JOB_ROLES: [&str; 3] = ["reader", "sender", "worker"];
 
 /// The options of `coor job run`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobArgs {
     pub token_file: PathBuf,
     pub home: Option<String>,
+    pub revoke: bool,
     pub program: Vec<String>,
 }
 
@@ -52,7 +66,7 @@ pub fn parse(words: &[String]) -> Result<Option<JobArgs>, CoorError> {
     if program.is_empty() {
         return Err(usage());
     }
-    let (mut token_file, mut home) = (None, None);
+    let (mut token_file, mut home, mut revoke) = (None, None, false);
     let mut options = Words::new(&words[1..split]);
     while let Some(word) = options.next() {
         let Word::Option(name, inline) = word else {
@@ -61,6 +75,11 @@ pub fn parse(words: &[String]) -> Result<Option<JobArgs>, CoorError> {
         let slot = match name.as_str() {
             "token-file" => &mut token_file,
             "home" => &mut home,
+            "revoke" => {
+                crate::args::no_value(&name, &inline)?;
+                revoke = true;
+                continue;
+            }
             "help" => return Ok(None),
             _ => return Err(crate::args::unknown("job", &name)),
         };
@@ -72,31 +91,78 @@ pub fn parse(words: &[String]) -> Result<Option<JobArgs>, CoorError> {
     Ok(Some(JobArgs {
         token_file: PathBuf::from(token_file.ok_or_else(usage)?),
         home,
+        revoke,
         program,
     }))
 }
 
+/// The agent id and the role of a token (the identity route).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    pub agent: String,
+    pub role: String,
+}
+
 /// The outside parts of a job, so that a test can give its own.
 pub struct Io<'a> {
-    /// The agent id of a token (the identity route).
-    pub identity: &'a dyn Fn(&Settings, &Token) -> Result<String, CoorError>,
+    /// The identity of a token.
+    pub identity: &'a dyn Fn(&Settings, &Token) -> Result<Identity, CoorError>,
     /// Run the command to its end: its exit code, `None` after a signal.
     pub run: &'a dyn Fn(&mut Command) -> Result<Option<i32>, CoorError>,
-    /// Release each lease of the job id.
-    pub release: &'a dyn Fn(&Settings, &Token, &str, &mut dyn Write),
+    /// Release each lease of the job id, and end the token when the bool is true.
+    pub release: &'a Release<'a>,
+}
+
+/// The release step of [`Io`]: settings, token, job id, revoke, stderr.
+pub type Release<'a> = dyn Fn(&Settings, &Token, &str, bool, &mut dyn Write) + 'a;
+
+fn start_error(err: std::io::Error) -> CoorError {
+    CoorError::Io(format!("cannot start the command of the job: {err}"))
+}
+
+/// Run the command in its own process group, led by the watchdog of the
+/// agent loop: a signal to coor ends the group, and the end of coor in any
+/// way (also SIGKILL) ends it too. A process that the job left in the
+/// background ends with the job.
+#[cfg(unix)]
+fn run_child(command: &mut Command) -> Result<Option<i32>, CoorError> {
+    use crate::agent::signals;
+    use std::os::unix::process::CommandExt;
+    signals::install();
+    let group = signals::Group::start()?;
+    let pgid = i32::try_from(group.id())
+        .map_err(|_| CoorError::Io("the job process group id is out of range".into()))?;
+    let mut child = command.process_group(pgid).spawn().map_err(start_error)?;
+    loop {
+        let status = child
+            .try_wait()
+            .map_err(|err| CoorError::Io(format!("cannot wait for the job: {err}")))?;
+        if let Some(status) = status {
+            group.end_rest();
+            return Ok(status.code());
+        }
+        if signals::requested() {
+            group.end(&mut child, std::time::Duration::from_secs(10));
+            return Ok(None);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+#[cfg(not(unix))]
+fn run_child(command: &mut Command) -> Result<Option<i32>, CoorError> {
+    command
+        .status()
+        .map(|status| status.code())
+        .map_err(start_error)
 }
 
 /// Run `coor job` with the broker and real processes.
 pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
     let io = Io {
-        identity: &identity,
-        run: &|command| {
-            command
-                .status()
-                .map(|status| status.code())
-                .map_err(|err| CoorError::Io(format!("cannot start the command of the job: {err}")))
-        },
-        release: &release_leases,
+        identity: &job_broker::identity,
+        run: &run_child,
+        release: &job_broker::release,
     };
     run_with(
         words,
@@ -118,8 +184,8 @@ impl JobFolder {
     /// Take the lock of the job id, remove a folder that an ended job left,
     /// and make the folder again (mode 700).
     fn make(jobs: &Path, agent: &str, diag: &mut dyn Write) -> Result<JobFolder, CoorError> {
-        crate::cursor::create_private_dir(jobs)?;
-        let lock_path = jobs.join(format!("{agent}.lock"));
+        crate::cursor::create_private_dir(&jobs.join(LOCKS))?;
+        let lock_path = jobs.join(LOCKS).join(format!("{agent}.lock"));
         let file = File::options()
             .write(true)
             .create(true)
@@ -212,11 +278,17 @@ pub fn run_with(
     let starter = settings::load(&overrides, env)?;
     let worker = worker_url(&starter.home, env)?;
     let token = crate::agent::token_file::read(&args.token_file)?;
-    let agent = (io.identity)(&starter, &token)?;
+    let Identity { agent, role } = (io.identity)(&starter, &token)?;
     if starter.agent_id.as_deref() == Some(agent.as_str()) {
         return Err(CoorError::Config(format!(
             "the job token is a token of {agent}, the agent of {}: give the job a token of its own job id",
             starter.home.display()
+        )));
+    }
+    if !JOB_ROLES.contains(&role.as_str()) {
+        return Err(CoorError::Config(format!(
+            "the job token of {agent} has the role {role}: a job token has the role {}",
+            JOB_ROLES.join(", ")
         )));
     }
     let folder = JobFolder::make(&starter.home.join("jobs"), &agent, diag)?;
@@ -239,6 +311,7 @@ pub fn run_with(
         settings::ENV_WORKER_URL,
         settings::ENV_CHANNEL,
         settings::ENV_AGENT_ID,
+        crate::session_guard::ENV_SESSION_HOME,
     ] {
         command.env_remove(key);
     }
@@ -249,7 +322,7 @@ pub fn run_with(
         groups: Vec::new(),
         ..starter
     };
-    (io.release)(&job, &token, &agent, diag);
+    (io.release)(&job, &token, &agent, args.revoke, diag);
     folder.finish(diag);
     match ended? {
         Some(code) => Ok(u8::try_from(code).unwrap_or(1)),
@@ -257,57 +330,6 @@ pub fn run_with(
             let _ = writeln!(diag, "coor job: the command of {agent} ended by a signal");
             Ok(1)
         }
-    }
-}
-
-/// The agent id of a token, from the identity route. No error shows the token.
-fn identity(settings: &Settings, token: &Token) -> Result<String, CoorError> {
-    let answer = Client::new(&settings.endpoint, &settings.channel, token)
-        .get_json("identity")
-        .map_err(|err| match err {
-            CoorError::Refused { status, .. } => CoorError::Config(format!(
-                "the broker refused the job token (HTTP {status}); coor job wrote nothing"
-            )),
-            other => CoorError::Transport(token.scrub(&other.to_string())),
-        })?;
-    answer["agent"]
-        .as_str()
-        .filter(|agent| crate::message::is_agent_id(agent))
-        .map(str::to_string)
-        .ok_or_else(|| CoorError::Protocol("the identity answer has no agent id".into()))
-}
-
-/// Release each lease that the job id holds: no process of the job runs now.
-fn release_leases(settings: &Settings, token: &Token, agent: &str, diag: &mut dyn Write) {
-    let client = Client::new(&settings.endpoint, &settings.channel, token);
-    let answer = match client.get_json("leases") {
-        Ok(answer) => answer,
-        Err(err) => {
-            let _ = writeln!(
-                diag,
-                "coor job: cannot list the leases of {agent}: {}",
-                token.scrub(&err.to_string())
-            );
-            return;
-        }
-    };
-    let keys = answer["leases"].as_array().cloned().unwrap_or_default();
-    for key in keys
-        .iter()
-        .filter(|l| l["holder"].as_str() == Some(agent))
-        .filter_map(|l| l["key"].as_str())
-    {
-        let line = match LeaseKey::parse(key) {
-            Ok(parsed) => match client.delete_json(&format!("leases/{}", parsed.path_part())) {
-                Ok(_) => format!("coor job: released the lease {key} of {agent}"),
-                Err(err) => format!(
-                    "coor job: cannot release the lease {key}: {}",
-                    token.scrub(&err.to_string())
-                ),
-            },
-            Err(_) => format!("coor job: the lease {key:?} has a key that coor cannot release"),
-        };
-        let _ = writeln!(diag, "{line}");
     }
 }
 

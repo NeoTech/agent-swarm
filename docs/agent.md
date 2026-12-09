@@ -459,7 +459,7 @@ share one settings folder, and the job sends its own messages, takes its own
 leases and posts its own `ASK:`.
 
 ```text
-coor job run --token-file <file> [--home <dir>] -- <program> [args...]
+coor job run --token-file <file> [--home <dir>] [--revoke] -- <program> [args...]
 ```
 
 1. An admin issues a job token once, to a file, with a short life:
@@ -479,22 +479,31 @@ coor job run --token-file <file> [--home <dir>] -- <program> [args...]
 3. `coor job run` does these steps:
    - It reads the broker and the channel from the settings of the starter
      (`--home`, then `COOR_HOME`, then `~/.coor`).
-   - It asks the broker who the token is. A refused token, or a token of the
-     agent of the starter, is an error (exit 2) and coor writes nothing.
-   - It takes the lock `<home>/jobs/<job id>.lock`. A second job with the
-     same job id is refused (exit 2) while the first runs.
+   - It asks the broker who the token is. These are errors (exit 2), and
+     coor writes nothing: a refused token, a token of the agent of the
+     starter, and a token with a role other than `reader`, `sender` or
+     `worker`.
+   - It takes the lock `<home>/jobs/.locks/<job id>.lock`. A second job
+     with the same job id is refused (exit 2) while the first runs.
    - It makes `<home>/jobs/<job id>/` (mode 700) with `config.toml` and
      `credentials` (mode 600).
    - It runs the program with `COOR_HOME` set to that folder, and without
      `COOR_WORKER_URL`, `COOR_CHANNEL` and `COOR_AGENT_ID` of the shell.
    - At the end it releases each lease that the job id holds and removes the
-     folder. The exit code is the exit code of the program (1 after a
-     signal).
+     folder. With `--revoke` it also ends the job token (the token revokes
+     itself), for a token that serves one job only. The exit code is the
+     exit code of the program (1 after a signal). Before the program starts,
+     an error of coor gives the exit code of coor (2 for a refusal).
 
-A job that is killed (SIGKILL, a crash of the host) leaves its folder with a
-copy of the token. The next `coor job run` with the same job id removes it
-first. You can also remove `<home>/jobs/<job id>/` by hand. The token stays
-valid until it expires; `coor token revoke --agent job-1` ends it at once.
+On Linux and macOS the program runs in its own process group with a
+watchdog, as a session of `coor agent run` does. SIGTERM, SIGINT or SIGHUP to
+coor ends each process of the job, and then coor releases the leases and
+removes the folder. A process that the job left in the background also ends.
+When coor itself ends without its cleanup (SIGKILL, a crash), the watchdog
+ends the job, but the folder with a copy of the token stays. The next
+`coor job run` with the same job id removes it first. You can also remove
+`<home>/jobs/<job id>/` by hand. The token stays valid until it expires;
+`coor token revoke --agent job-1` ends it at once.
 
 A session of `coor agent run` cannot run `coor job`.
 

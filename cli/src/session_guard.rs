@@ -35,21 +35,26 @@ pub fn allowed(sub: Subcommand, args: &[String]) -> bool {
         || (sub == Subcommand::Skill && args.first().map(String::as_str) == Some(SKILL_READ))
 }
 
-/// The value of `--home` before a `--` word, if the arguments have one.
-fn home_flag(args: &[String]) -> Option<String> {
+/// Each value of `--home` before a `--` word. A parser keeps the first or
+/// the last value, so the guard checks each one.
+fn home_flags(args: &[String]) -> Vec<String> {
+    let mut found = Vec::new();
     let mut words = args.iter();
     while let Some(word) = words.next() {
         if word == "--" {
-            return None;
+            break;
         }
         if word == "--home" {
-            return words.next().cloned();
-        }
-        if let Some(value) = word.strip_prefix("--home=") {
-            return Some(value.to_string());
+            // `--home` with no value: coor refuses the line, and the guard
+            // checks the default folder.
+            if let Some(value) = words.next() {
+                found.push(value.clone());
+            }
+        } else if let Some(value) = word.strip_prefix("--home=") {
+            found.push(value.to_string());
         }
     }
-    None
+    found
 }
 
 /// True when two paths name the same folder. A path that cannot be resolved
@@ -74,14 +79,20 @@ pub fn refusal(
     if allowed(sub, args) {
         return None;
     }
-    let flags = Overrides {
-        home: home_flag(args),
-        ..Overrides::default()
-    };
-    if let Ok(home) = settings::home_dir(&flags, env) {
-        if !same_folder(&home, Path::new(&session)) {
-            return None;
-        }
+    let session = Path::new(&session);
+    let flags = home_flags(args);
+    // No `--home`, or an empty one: the folder is COOR_HOME, then ~/.coor.
+    // No folder at all: refuse.
+    let default_used = flags.is_empty() || flags.iter().any(String::is_empty);
+    let refused = (default_used
+        && settings::home_dir(&Overrides::default(), env)
+            .map_or(true, |home| same_folder(&home, session)))
+        || flags
+            .iter()
+            .filter(|flag| !flag.is_empty())
+            .any(|flag| same_folder(Path::new(flag), session));
+    if !refused {
+        return None;
     }
     let round: Vec<&str> = ROUND.iter().map(|s| s.word()).collect();
     Some(format!(

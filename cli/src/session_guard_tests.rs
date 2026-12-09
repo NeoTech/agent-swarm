@@ -97,6 +97,21 @@ fn a_different_settings_folder_is_not_refused() {
         &other
     )
     .is_some());
+    // A parser can keep the last --home: each value is checked.
+    for args in [
+        vec!["issue", "x", "--home", "/tmp/x", "--home", SESSION],
+        vec!["issue", "x", "--home=/tmp/x", "--home", SESSION],
+        vec!["issue", "x", "--home", SESSION, "--home", "/tmp/x"],
+        // An empty --home means COOR_HOME, which is the session folder.
+        vec!["issue", "x", "--home", ""],
+        vec!["issue", "x", "--home=", "--home", "/tmp/x"],
+    ] {
+        let args: Vec<String> = args.into_iter().map(str::to_string).collect();
+        assert!(
+            refusal(Subcommand::Token, &args, &same).is_some(),
+            "{args:?}"
+        );
+    }
     // A --home after `--` is not an option.
     assert!(refusal(Subcommand::Token, &words("list -- --home /tmp/x"), &same).is_some());
 }

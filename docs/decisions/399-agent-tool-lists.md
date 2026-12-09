@@ -45,6 +45,10 @@ The guard compares the settings folder of the command (`--home`, then
 that runs coor with its own `COOR_HOME` still works. When coor cannot find
 the folder of the command, it refuses.
 
+The guard checks each `--home` value of the line, because a subcommand
+parser can keep the first or the last one. An empty `--home` means the
+default folder, as in `settings::home_dir`.
+
 Dropped: a refusal for each process with the variable (it breaks the tests
 of this repository in a headless clone); a check of the agent id (a
 different folder can hold the same token).
@@ -62,6 +66,18 @@ identity route, takes a lock for each job id, makes `<home>/jobs/<job id>/`
 of the job id and removes the folder. A folder that a killed job left is
 removed by the next run with the same job id.
 
+- The token role must be `reader`, `sender` or `worker`. A job does not get
+  a role that manages tokens or the leases of other agents.
+- The locks are in `jobs/.locks/`: an agent id cannot start with `.`, so a
+  job id such as `x.lock` cannot collide with the lock of job `x`.
+- On Unix the program runs in its own process group with the watchdog of
+  `coor agent run` (`agent::signals::Group`). A signal to coor ends the
+  group and then coor cleans up; the end of coor in any way ends the group,
+  so a job never runs on without its lock.
+- `--revoke` ends the token at the end with `POST .../identity/revoke` (a
+  token can end itself, #254), for a token that serves one job. Without it,
+  the token stays for the next job of the same job id.
+
 Why: the issue proposes `coor job` or a documented `join` flow. `coor join`
 needs the GitHub device flow (a person), and only an admin can issue a token
 (docs/protocol.md, section 13). A job token that an admin issues in advance
@@ -74,8 +90,10 @@ Dropped:
   it, and a worker that mints tokens is a new trust rule (effort:max).
 - A folder in the system temp folder: other users can list it on some hosts.
   The folder of the starter is already private.
-- A revoke at the end: a worker token cannot revoke itself. The short
-  `--ttl-days` and `coor token revoke --agent` are the controls.
+- A revoke at the end by default: a pool of job ids (`job-1`, `job-2`)
+  reuses each token, and only an admin can issue a new one. The revoke is
+  the option `--revoke`; the short `--ttl-days` and `coor token revoke
+  --agent` are the other controls.
 
 A job with no job token has no identity; `docs/agent.md` says that its
 starter relays its `ASK:`.

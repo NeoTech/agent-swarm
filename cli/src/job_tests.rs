@@ -100,29 +100,54 @@ fn no_env(_: &str) -> Option<String> {
     None
 }
 
-fn job_identity(_: &Settings, _: &Token) -> Result<String, CoorError> {
-    Ok("job-1".into())
+fn as_id(agent: &str, role: &str) -> Result<Identity, CoorError> {
+    Ok(Identity {
+        agent: agent.into(),
+        role: role.into(),
+    })
+}
+
+fn job_identity(_: &Settings, _: &Token) -> Result<Identity, CoorError> {
+    as_id("job-1", "worker")
 }
 
 /// One run with a fake identity, process and release. Answers the result,
-/// the stderr text and the releases.
+/// the stderr text and the releases (`<agent>`, or `<agent> revoke`).
 fn run_fake(
     setup: &Setup,
-    identity: &dyn Fn(&Settings, &Token) -> Result<String, CoorError>,
+    identity: &dyn Fn(&Settings, &Token) -> Result<Identity, CoorError>,
+    process: &dyn Fn(&mut Command) -> Result<Option<i32>, CoorError>,
+) -> (Result<u8, CoorError>, String, Vec<String>) {
+    run_fake_with(setup, &[], identity, process)
+}
+
+fn run_fake_with(
+    setup: &Setup,
+    flags: &[&str],
+    identity: &dyn Fn(&Settings, &Token) -> Result<Identity, CoorError>,
     process: &dyn Fn(&mut Command) -> Result<Option<i32>, CoorError>,
 ) -> (Result<u8, CoorError>, String, Vec<String>) {
     let released = RefCell::new(Vec::new());
-    let release = |s: &Settings, _: &Token, agent: &str, _: &mut dyn Write| {
+    let release = |s: &Settings, _: &Token, agent: &str, revoke: bool, _: &mut dyn Write| {
         assert_eq!(s.agent_id.as_deref(), Some(agent));
-        released.borrow_mut().push(agent.to_string());
+        let entry = if revoke {
+            format!("{agent} revoke")
+        } else {
+            agent.to_string()
+        };
+        released.borrow_mut().push(entry);
     };
     let io = Io {
         identity,
         run: process,
         release: &release,
     };
+    let mut words = setup.args();
+    for (i, flag) in flags.iter().enumerate() {
+        words.insert(1 + i, flag.to_string());
+    }
     let (mut out, mut diag) = (Vec::new(), Vec::new());
-    let result = run_with(&setup.args(), &no_env, &io, &mut out, &mut diag);
+    let result = run_with(&words, &no_env, &io, &mut out, &mut diag);
     let diag = String::from_utf8(diag).unwrap();
     (result, diag, released.into_inner())
 }
@@ -139,6 +164,7 @@ fn a_job_runs_with_its_own_folder_and_the_folder_is_removed_at_the_end() {
         assert!(envs.contains(&(OsStr::new("COOR_HOME"), Some(folder.as_os_str()))));
         // The settings of the shell do not reach the job.
         assert!(envs.contains(&(OsStr::new("COOR_AGENT_ID"), None)));
+        assert!(envs.contains(&(OsStr::new("COOR_SESSION_HOME"), None)));
         let config = std::fs::read_to_string(folder.join(CONFIG_FILE)).unwrap();
         assert!(config.contains("agent_id = \"job-1\""), "{config}");
         assert!(config.contains("channel = \"o/r\""), "{config}");
@@ -169,7 +195,7 @@ fn a_job_runs_with_its_own_folder_and_the_folder_is_removed_at_the_end() {
 #[test]
 fn the_token_of_the_starter_is_refused() {
     let setup = Setup::new();
-    let me = |_: &Settings, _: &Token| Ok("me".to_string());
+    let me = |_: &Settings, _: &Token| as_id("me", "worker");
     let process = |_: &mut Command| -> Result<Option<i32>, CoorError> { panic!("ran") };
     let (result, _, released) = run_fake(&setup, &me, &process);
     let err = result.unwrap_err().to_string();
@@ -178,12 +204,53 @@ fn the_token_of_the_starter_is_refused() {
     assert!(!setup.home.join("jobs").exists());
 }
 
+/// A token with a role that manages tokens or other leases is refused.
+#[test]
+fn a_job_token_with_a_high_role_is_refused() {
+    let setup = Setup::new();
+    let process = |_: &mut Command| -> Result<Option<i32>, CoorError> { panic!("ran") };
+    for role in [
+        "admin",
+        "channel-admin",
+        "coordinator",
+        "bridge",
+        "ci-reporter",
+    ] {
+        let high = move |_: &Settings, _: &Token| as_id("job-1", role);
+        let (result, _, _) = run_fake(&setup, &high, &process);
+        let err = result.unwrap_err();
+        assert!(
+            err.to_string().contains(&format!("the role {role}")),
+            "{err}"
+        );
+        assert_eq!(err.exit_code(), 2);
+        assert!(!setup.home.join("jobs").exists());
+    }
+    for role in JOB_ROLES {
+        let low = move |_: &Settings, _: &Token| as_id("job-1", role);
+        let ok = |_: &mut Command| Ok(Some(0));
+        assert_eq!(run_fake(&setup, &low, &ok).0.unwrap(), 0, "{role}");
+    }
+}
+
+#[test]
+fn revoke_ends_the_job_token_after_the_job() {
+    let setup = Setup::new();
+    let ok = |_: &mut Command| Ok(Some(0));
+    let (result, _, released) = run_fake_with(&setup, &["--revoke"], &job_identity, &ok);
+    assert_eq!(result.unwrap(), 0);
+    assert_eq!(released, ["job-1 revoke"]);
+    assert!(parse(&words("run --revoke=yes --token-file f -- x")).is_err());
+}
+
+/// The lock of a job id is in `jobs/.locks/`: the job id `x.lock` and the
+/// job id `x` do not share a path.
 #[test]
 fn a_second_job_with_the_same_job_id_is_refused() {
     let setup = Setup::new();
-    let jobs = setup.home.join("jobs");
-    crate::cursor::create_private_dir(&jobs).unwrap();
-    let held = File::create(jobs.join("job-1.lock")).unwrap();
+    let locks = setup.home.join("jobs").join(LOCKS);
+    crate::cursor::create_private_dir(&locks).unwrap();
+    let held = File::create(locks.join("job-1.lock")).unwrap();
     held.try_lock().unwrap();
     let process = |_: &mut Command| -> Result<Option<i32>, CoorError> { panic!("ran") };
     let (result, _, _) = run_fake(&setup, &job_identity, &process);
@@ -231,7 +298,7 @@ fn a_command_that_cannot_start_or_ends_by_a_signal_still_removes_the_folder() {
 #[test]
 fn a_refused_identity_writes_nothing() {
     let setup = Setup::new();
-    let refused = |_: &Settings, _: &Token| -> Result<String, CoorError> {
+    let refused = |_: &Settings, _: &Token| -> Result<Identity, CoorError> {
         Err(CoorError::Config("the broker refused the job token".into()))
     };
     let process = |_: &mut Command| -> Result<Option<i32>, CoorError> { panic!("ran") };

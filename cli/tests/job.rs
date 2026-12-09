@@ -9,6 +9,79 @@ mod unix {
     use super::common::{run, Broker};
 
     fn job(starter: &std::path::Path, token_file: &std::path::Path, script: &str) -> run::Run {
+        run::finish(job_command(starter, token_file, script).spawn().unwrap())
+    }
+
+    fn alive(pid: &str) -> bool {
+        std::process::Command::new("kill")
+            .args(["-0", pid.trim()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    }
+
+    fn kill(pid: u32, signal: &str) {
+        let status = std::process::Command::new("kill")
+            .args(["-s", signal, &pid.to_string()])
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    /// A job that takes lease 8, writes its pid, and sleeps; then `signal`
+    /// to coor. Answers the run of coor, the pid of the job and the folder.
+    fn stopped_job(signal: &str) -> (run::Run, String, std::path::PathBuf, Broker) {
+        let broker = Broker::start();
+        let starter = broker.home("me");
+        let job_home = broker.agent_home("job-1");
+        let pid_file = starter.join("job.pid");
+        let script = format!(
+            "\"$COOR_BIN\" lease take 8 || exit 9; echo $$ > {0}.tmp; mv {0}.tmp {0}; sleep 30",
+            pid_file.display()
+        );
+        let child = job_command(&starter, &job_home.join("credentials"), &script)
+            .spawn()
+            .unwrap();
+        run::wait_for("the job pid", || pid_file.exists());
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        kill(child.id(), signal);
+        let ran = run::finish(child);
+        let _ = std::fs::remove_dir_all(&job_home);
+        (ran, pid, starter, broker)
+    }
+
+    /// #399 review: SIGTERM to coor ends the job, releases its lease and
+    /// removes the folder with the token.
+    #[test]
+    fn sigterm_to_coor_ends_the_job_and_cleans_up() {
+        let (ran, pid, starter, _broker) = stopped_job("TERM");
+        assert_eq!(ran.code, Some(1), "{}", ran.stderr);
+        assert!(!alive(&pid), "the job runs on after coor");
+        assert!(
+            ran.stderr.contains("released the lease issue:8 of job-1"),
+            "{}",
+            ran.stderr
+        );
+        assert!(!starter.join("jobs/job-1").exists());
+        let _ = std::fs::remove_dir_all(&starter);
+    }
+
+    /// SIGKILL to coor: the watchdog ends the job, so no job runs on with a
+    /// folder that the next run removes.
+    #[test]
+    fn sigkill_to_coor_ends_the_job_too() {
+        let (ran, pid, starter, _broker) = stopped_job("KILL");
+        assert_eq!(ran.code, None);
+        run::wait_for("the end of the job", || !alive(&pid));
+        let _ = std::fs::remove_dir_all(&starter);
+    }
+
+    fn job_command(
+        starter: &std::path::Path,
+        token_file: &std::path::Path,
+        script: &str,
+    ) -> std::process::Command {
         let token_file = token_file.display().to_string();
         let mut command = run::coor_command(
             starter,
@@ -24,7 +97,7 @@ mod unix {
             ],
         );
         command.env("COOR_BIN", env!("CARGO_BIN_EXE_coor"));
-        run::finish(command.spawn().unwrap())
+        command
     }
 
     #[test]
