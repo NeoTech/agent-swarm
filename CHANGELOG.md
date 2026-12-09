@@ -15,6 +15,15 @@
   now `end: exit <code>: <error>` (it was `end: <error>`), so that `soak`
   knows if the service starts the loop again.
 
+- Security: the CLI needs `serde_json` 1.0.157 or later (#376). Older
+  versions have RUSTSEC-2026-0649 (`RawValue` from a map skips the JSON
+  check) and RUSTSEC-2026-0650 (a deeply nested `Value` can overflow the
+  stack). `Cargo.lock` had 1.0.157 from commit 36b4cb2. `cli/Cargo.toml` now
+  also refuses an older version. A test pins both files. A separate test
+  pins the degenerate-input rule: `coor monitor` drops a deeply nested
+  stream frame with one diagnostic and continues. That test is not a
+  regression test for the advisory; it also passes on older versions.
+
 - Fix: a console session stays signed in when GitHub expires its access tokens
   (#381). `coor login --console` now gives the broker the refresh token, which
   the broker seals with the access token and uses before the 8 hours end.
