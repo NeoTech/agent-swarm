@@ -4,7 +4,7 @@ export const webConsoleInboxPanel = `
 <section id="inbox" hidden aria-label="Person messages"><h2>Person messages</h2>
 <p>Seen ✓ confirms that you saw a message. Opening a message does not send a confirmation.</p>
 <button id="notifications">Enable browser notifications</button>
-<label><input type="checkbox" id="stalled-bell" checked> Ring when an agent becomes stalled (#387)</label><div id="inbox-messages"></div></section>
+<label><input type="checkbox" id="stalled-bell" checked> Ring when an agent becomes stalled</label><div id="inbox-messages"></div></section>
 <div id="toasts" aria-live="polite"></div>`;
 
 export const webConsoleInbox = String.raw`
@@ -20,12 +20,14 @@ const personMessage = message => message.kind === 'msg' && (message.notify === t
 const isViewer = id => viewer !== '' && (id === viewer || id === viewer.replace(/^web-console-/, 'web-console:'));
 // Issue #387: an agent that changes to stalled rings once. The first snapshot of a channel only sets the start state; an
 // agent that stays stalled does not ring again; an older broker sends no stalled, so nothing rings. Default: on, as the person bell.
-let stalledKnown = null, stallAlerts = new Set(), stalledBell = true;
+let agentsLoaded = false, stalledKnown = null, stallAlerts = new Set(), stalledBell = true;
 function stallSwitchKey() { return 'coor.console.stalledbell'; }
 function noteStalled() {
+  // Only a received snapshot of this channel sets the start state; the empty list after a channel switch does not.
+  if (!agentsLoaded) return;
   const now = new Set(agents.filter(agent => agent.status && agent.status.stalled === true).map(agent => agent.agent_id));
   if (stalledKnown && stalledBell) for (const id of now) if (!stalledKnown.has(id)) stallAlerts.add(id);
-  for (const id of [...stallAlerts]) if (!now.has(id)) stallAlerts.delete(id);
+  for (const id of [...stallAlerts]) if (!now.has(id)) { stallAlerts.delete(id); announced.delete('stalled:' + id); }
   stalledKnown = now;
 }
 function inboxKey() { return 'coor.console.unread.' + repository + '.' + viewer; }
@@ -161,7 +163,7 @@ function setupInbox() {
     try { localStorage.setItem(stallSwitchKey(), stalledBell ? 'on' : 'off'); } catch { /* The page keeps the choice. */ }
     renderInbox();
   };
-  el('notifications').onclick =() => { void (async () => {
+  el('notifications').onclick = () => { void (async () => {
     if (typeof Notification === 'undefined') { setStatus('Browser notifications are unavailable.'); return; }
     try { notificationsEnabled = await Notification.requestPermission() === 'granted'; el('notifications').textContent = notificationsEnabled ? 'Browser notifications enabled' : 'Enable browser notifications'; }
     catch { setStatus('Browser notification permission is unavailable.'); }

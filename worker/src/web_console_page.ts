@@ -139,7 +139,7 @@ async function refresh() {
     const snapshot = await call('/console?after=' + after);
     viewer = snapshot.viewer || '';
     latestRelease = snapshot.broker?.latest_release || snapshot.broker?.version || null;
-    agents = snapshot.agents; leases = snapshot.leases; queueEntries = Array.isArray(snapshot.queue?.entries) ? snapshot.queue.entries : []; churn = Array.isArray(snapshot.churn) ? snapshot.churn : []; hostGroups = Array.isArray(snapshot.hosts) ? snapshot.hosts : []; hostHistory = snapshot.host_history && typeof snapshot.host_history === 'object' ? snapshot.host_history : {}; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
+    agents = snapshot.agents; agentsLoaded = true; leases = snapshot.leases; queueEntries = Array.isArray(snapshot.queue?.entries) ? snapshot.queue.entries : []; churn = Array.isArray(snapshot.churn) ? snapshot.churn : []; hostGroups = Array.isArray(snapshot.hosts) ? snapshot.hosts : []; hostHistory = snapshot.host_history && typeof snapshot.host_history === 'object' ? snapshot.host_history : {}; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
     messages = messages.concat(snapshot.messages).slice(-1000);
     // Issue #296: the status line is above the page sections, so it changes inside keepScroll too.
     keepScroll(() => { render(); refreshProfile(); el('status').textContent = snapshot.gap ? 'Some older messages expired.' : ''; });
@@ -156,7 +156,7 @@ function openChannel() {
   if (!channel) {
     setStatus('Use owner/repo for the channel.'); return;
   }
-  repository = channel.join('/'); agents = []; leases = []; queueEntries = []; churn = []; hostGroups = []; hostHistory = {}; clearedHere.clear(); aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
+  repository = channel.join('/'); agents = []; agentsLoaded = false; leases = []; queueEntries = []; churn = []; hostGroups = []; hostHistory = {}; clearedHere.clear(); aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
   hideProfile();
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
   render(); updatedAt = null; updateClock();

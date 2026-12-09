@@ -427,14 +427,15 @@ agent. An agent that stays stalled does not ring again. An agent that
 recovers loses its alert, and a second stall rings again. The first snapshot
 of a channel only sets the start state, so an agent that is already stalled
 when you open the console does not ring. An older broker sends no `stalled`,
-so nothing rings.
+so nothing rings. If a fleet filter hides the stalled agent, `n` clears the
+fleet search and the role filter first, and the footer says so.
 
 The default is on, as for the person bell. The terminal console reads
 `stalled_bell = false` in `console.toml` to turn it off; the web console has
 the checkbox "Ring when an agent becomes stalled" in the person messages panel
 (the choice stays in the browser).
 
-`n` moves the cursor to the oldest unread person message. If a filter hides
+For a person message, `n` moves the cursor to the oldest unread one. If a filter hides
 it, `n` first clears the search, the thread, the kind, the agent and the role
 filters, and the footer says so. The console saves the read marks in
 `console.toml`, for each channel and console identity (at most 2000). If the

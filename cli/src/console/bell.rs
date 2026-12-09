@@ -161,16 +161,28 @@ impl Model {
         };
         self.bell.alerts.remove(&id);
         self.cursor.focus = Focus::Fleet;
-        let at = self
-            .agents()
-            .iter()
-            .position(|agent| agent["agent_id"].as_str() == Some(&id));
-        match at {
+        let at = |model: &Self| {
+            model
+                .agents()
+                .iter()
+                .position(|agent| agent["agent_id"].as_str() == Some(&id))
+        };
+        let mut found = at(self);
+        let mut cleared = false;
+        if found.is_none() {
+            // A filter hides the agent: clear the fleet filters, as `next_unread` does for a message.
+            self.fleet_filter.clear();
+            self.role = 0;
+            found = at(self);
+            cleared = found.is_some();
+        }
+        match found {
             Some(at) => {
                 self.selected = at;
-                self.say(format!("{id} is stalled."));
+                let note = if cleared { "; filters cleared" } else { "" };
+                self.say(format!("{id} is stalled{note}."));
             }
-            None => self.say(format!("{id} is stalled; a filter hides it.")),
+            None => self.say(format!("{id} is stalled; it is not in the fleet.")),
         }
     }
 

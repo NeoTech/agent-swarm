@@ -116,3 +116,24 @@ fn the_switch_turns_the_alert_off_and_console_toml_keeps_it() {
     assert!(saved.contains("stalled_bell = false"), "{saved}");
     std::fs::remove_dir_all(&home).unwrap();
 }
+
+#[test]
+fn n_clears_the_fleet_filters_when_they_hide_the_stalled_agent() {
+    let mut model = Model::new("example/repo");
+    snapshot(
+        &mut model,
+        &[agent("a1", Some(false)), agent("b1", Some(false))],
+    );
+    snapshot(
+        &mut model,
+        &[agent("a1", Some(false)), agent("b1", Some(true))],
+    );
+    model.fleet_filter = "a1".into();
+    model.role = 1;
+    assert!(!model.agents().iter().any(|a| a["agent_id"] == "b1"));
+    model.key(KeyCode::Char('n')).unwrap();
+    assert!(model.fleet_filter.is_empty());
+    assert_eq!(model.role, 0);
+    assert_eq!(model.agent(), "b1");
+    assert!(!header(&model).contains("bell"));
+}

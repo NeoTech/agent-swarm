@@ -87,3 +87,62 @@ test("the switch turns the alert off and the page keeps the choice", async () =>
   const again = await setup(storage);
   assert.equal(again.ui.el("stalled-bell").checked, false);
 });
+
+test("a channel switch does not ring for an agent that is already stalled", async () => {
+  const ui = await browser({
+    channels: ["example/one", "example/two"],
+    writable: true,
+    snapshot: async (path) => ({
+      ok: true,
+      json: async () => ({
+        viewer: "web-console-operator",
+        agents: path.includes("/example/two/") ? [agent("b1", true)] : [agent("a1", false)],
+        leases: [],
+        messages: [],
+        last_seq: 0,
+      }),
+    }),
+  });
+  ui.el("channel").value = "example/one";
+  ui.el("load").onclick();
+  await ui.settle();
+  ui.el("channel").value = "example/two";
+  ui.el("load").onclick();
+  await ui.settle();
+  ui.intervals.at(-1).fn();
+  await ui.settle();
+  assert.equal(ui.el("bell").textContent, "🔔 0");
+});
+
+test("a second stall sends a browser notification again", async () => {
+  const notes = [];
+  const fleet = { now: [] };
+  const ui = await browser({
+    channels: ["example/repo"],
+    writable: true,
+    notification: Object.assign(
+      function Notification(title, options) {
+        notes.push([title, options.body]);
+      },
+      { permission: "granted", requestPermission: async () => "granted" },
+    ),
+    snapshot: async () => ({
+      ok: true,
+      json: async () => ({ viewer: "web-console-operator", agents: fleet.now, leases: [], messages: [], last_seq: 0 }),
+    }),
+  });
+  await ui.settle();
+  ui.el("notifications").onclick();
+  await ui.settle();
+  const poll = async (agents) => {
+    fleet.now = agents;
+    ui.intervals.at(-1).fn();
+    await ui.settle();
+  };
+  await poll([agent("a1", false)]);
+  await poll([agent("a1", true)]);
+  assert.equal(notes.length, 1);
+  await poll([agent("a1", false)]);
+  await poll([agent("a1", true)]);
+  assert.equal(notes.length, 2);
+});
