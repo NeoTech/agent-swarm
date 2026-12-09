@@ -57,6 +57,7 @@ ${webConsoleInboxPanel}
 <time id="updated"></time>
 </header>
 <p id="status" role="status"></p>
+<p id="github-status" role="status" class="muted" hidden></p>
 <nav class="console-nav" aria-label="Page sections"><a id="jump-fleet" href="#section-fleet">Fleet (0)</a><a id="jump-leases" href="#section-leases">Leases (0)</a><a id="jump-messages" href="#section-messages">Messages</a>${writable ? '<a id="jump-send" href="#section-send">Send</a><a id="jump-admin" href="#section-admin">Admin help</a>' : ""}</nav>
 <p id="new-version" hidden><a href="">New version deployed - reload</a></p>
 <details id="filter-disclosure" class="filter-disclosure" open><summary id="filter-toggle">Filters<span id="filter-summary" class="muted"></span></summary>
@@ -139,7 +140,7 @@ async function refresh() {
     const snapshot = await call('/console?after=' + after);
     viewer = snapshot.viewer || '';
     latestRelease = snapshot.broker?.latest_release || snapshot.broker?.version || null;
-    agents = snapshot.agents; leases = snapshot.leases; queueEntries = Array.isArray(snapshot.queue?.entries) ? snapshot.queue.entries : []; churn = Array.isArray(snapshot.churn) ? snapshot.churn : []; hostGroups = Array.isArray(snapshot.hosts) ? snapshot.hosts : []; hostHistory = snapshot.host_history && typeof snapshot.host_history === 'object' ? snapshot.host_history : {}; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
+    agents = snapshot.agents; agentsLoaded = true; leases = snapshot.leases; queueEntries = Array.isArray(snapshot.queue?.entries) ? snapshot.queue.entries : []; churn = Array.isArray(snapshot.churn) ? snapshot.churn : []; hostGroups = Array.isArray(snapshot.hosts) ? snapshot.hosts : []; hostHistory = snapshot.host_history && typeof snapshot.host_history === 'object' ? snapshot.host_history : {}; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
     messages = messages.concat(snapshot.messages).slice(-1000);
     // Issue #296: the status line is above the page sections, so it changes inside keepScroll too.
     keepScroll(() => { render(); refreshProfile(); el('status').textContent = snapshot.gap ? 'Some older messages expired.' : ''; });
@@ -156,7 +157,7 @@ function openChannel() {
   if (!channel) {
     setStatus('Use owner/repo for the channel.'); return;
   }
-  repository = channel.join('/'); agents = []; leases = []; queueEntries = []; churn = []; hostGroups = []; hostHistory = {}; clearedHere.clear(); aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
+  repository = channel.join('/'); agents = []; agentsLoaded = false; leases = []; queueEntries = []; churn = []; hostGroups = []; hostHistory = {}; clearedHere.clear(); aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
   hideProfile();
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
   render(); updatedAt = null; updateClock();

@@ -1,10 +1,9 @@
 //! Tests that each command line value of the form `<owner/repo>` (`--repo`, `--channel`, `--confirm`, a positional repository) goes through `Channel::parse`, so a token-shaped value is refused before any settings read, broker request or `gh` call (NeoTech/agent-swarm#251; same class as #237, #244, #247).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::cell::RefCell;
-
 use crate::channel::Channel;
 use crate::error::CoorError;
+use std::cell::RefCell;
 
 type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 type Case = (
@@ -16,8 +15,7 @@ fn words(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
 
-/// Values that `Channel::parse` refuses. The first two hold a token form;
-/// the last passed the old hand-rolled check of `queue merge audit`.
+/// Values that `Channel::parse` refuses: the first two hold a token form; the last passed the old check of `queue merge audit`.
 fn refused_values() -> Vec<String> {
     let coor = format!("coor1.{}.{}", "0123456789abcdef", "A".repeat(43));
     let github = format!("gho_{}", "a1".repeat(18));
@@ -34,10 +32,8 @@ fn ok<T>(result: Result<T, CoorError>) -> Result<(), CoorError> {
 }
 
 /// Each subcommand with a repository value, and the file that parses it.
-/// `v` is the value under test. A command that reads its settings through
-/// `args::settings_option` takes `--channel`.
+/// `v` is the value under test. A command with `args::settings_option` takes `--channel`.
 fn cases() -> Vec<Case> {
-    /// `coor admin <words>` with output to nowhere.
     fn admin(words: &[String], e: Env) -> Result<(), CoorError> {
         crate::install::cloudflare_admin::run(words, e, &mut sink(), &mut sink())
     }
@@ -282,6 +278,15 @@ fn cases() -> Vec<Case> {
         (
             "churn.rs",
             Box::new(|e, v| ok(crate::churn::run(&words(&["list", "--channel", v]), e))),
+        ),
+        (
+            "queue_build.rs",
+            Box::new(|e, v| {
+                ok(crate::queue_build::run(
+                    &words(&["list", "--channel", v]),
+                    e,
+                ))
+            }),
         ),
         (
             "alias.rs",

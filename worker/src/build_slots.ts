@@ -1,0 +1,188 @@
+// The build slot queue of NeoTech/agent-swarm#389 on the lease table: `take` gives a free slot on a host whose limit is not reached, or a place in the waiting line; `list` shows the limits and the line; `release` frees the slot and leaves the line.
+
+import { type BuildHost, BuildLimits } from "./build_limit.js";
+import type { BuildQueue, Waiting } from "./build_queue.js";
+import { type BuildInput, parseSlotKey, slotKey } from "./build_rules.js";
+import type { HostGroup } from "./host_snapshot.js";
+import type { DeskAnswer, LeaseDesk } from "./lease_desk.js";
+import type { Envelope, LeaseInfo } from "./protocol.js";
+
+interface Live {
+  hosts: BuildHost[];
+  /** The live slot leases of each host, by slot number. */
+  held: Map<string, Map<number, LeaseInfo>>;
+  messages: Envelope[];
+}
+
+function live(desk: LeaseDesk, limits: BuildLimits, groups: readonly HostGroup[], channel: string, now: number): Live {
+  const listed = desk.list(channel, now);
+  const held = new Map<string, Map<number, LeaseInfo>>();
+  for (const lease of (listed.body as { leases: LeaseInfo[] }).leases) {
+    const slot = parseSlotKey(lease.key);
+    if (slot === null) continue;
+    const slots = held.get(slot.host) ?? new Map<number, LeaseInfo>();
+    slots.set(slot.n, lease);
+    held.set(slot.host, slots);
+  }
+  return { hosts: limits.resolve(groups), held, messages: listed.messages };
+}
+
+const used = (state: Live, host: string): number => state.held.get(host)?.size ?? 0;
+const room = (state: Live, h: BuildHost): number => h.limit - used(state, h.host);
+
+/** The lowest slot number of a host that has no lease. With fewer leases than the limit it is at most the limit. */
+function freeSlot(state: Live, host: string): number {
+  const slots = state.held.get(host);
+  let n = 1;
+  while (slots?.has(n) === true) n++;
+  return n;
+}
+
+const summary = (state: Live): object[] =>
+  state.hosts.map((h) => ({ host: h.host, limit: h.limit, used: used(state, h.host) }));
+
+function takeSlot(
+  desk: LeaseDesk,
+  channel: string,
+  holder: string,
+  key: string,
+  now: number,
+  maxHeld: number | null,
+  before: Envelope[],
+): DeskAnswer {
+  const answer = desk.take(channel, holder, { key, kind: "file", modules: [], pr: null, branch: null }, now, maxHeld);
+  return { ...answer, messages: [...before, ...answer.messages] };
+}
+
+/** Choose the host for a wish (a named host, or any) from the free room; the host with most room wins, the label breaks a tie. */
+function choose(hosts: readonly BuildHost[], rooms: Map<string, number>, wish: string | null): BuildHost | undefined {
+  const free = (h: BuildHost): number => rooms.get(h.host) ?? 0;
+  return hosts
+    .filter((h) => (wish === null || h.host === wish) && free(h) > 0)
+    .sort((a, b) => free(b) - free(a) || (a.host < b.host ? -1 : 1))[0];
+}
+
+/**
+ * The free room of each host once the agents that wait ahead of `holder` have their slots. The waiting line is first
+ * come first served: a slot that frees goes to the head of the line, not to the next caller. An agent that is not in
+ * the line is behind all of it.
+ */
+function roomBehind(state: Live, ahead: readonly Waiting[]): Map<string, number> {
+  const rooms = new Map(state.hosts.map((h) => [h.host, room(state, h)]));
+  for (const w of ahead) {
+    const pick = choose(state.hosts, rooms, w.host);
+    if (pick !== undefined) rooms.set(pick.host, (rooms.get(pick.host) ?? 0) - 1);
+  }
+  return rooms;
+}
+
+/**
+ * Give a build slot. An agent that holds a slot gets it again with a renewed expiry (one slot for each agent). Else
+ * the host is the named one, or the host with most free slots (the label breaks a tie). Never two holders of one
+ * slot: the lease table owns the key. A slot that frees goes to the head of the waiting line first. A full fleet
+ * answers `409 build_full` with the limits, or with `wait` a place in the line (`202`); the agent asks again.
+ */
+export function buildTake(
+  desk: LeaseDesk,
+  limits: BuildLimits,
+  queue: BuildQueue,
+  groups: readonly HostGroup[],
+  channel: string,
+  holder: string,
+  input: BuildInput,
+  now: number,
+  maxHeld: number | null,
+): DeskAnswer {
+  const state = live(desk, limits, groups, channel, now);
+  const refuseWith = (status: number, code: string, message: string): DeskAnswer => ({
+    status,
+    body: { error: { code, message }, hosts: summary(state) },
+    messages: state.messages,
+  });
+  const own = [...state.held.values()].flatMap((slots) => [...slots.values()]).find((l) => l.holder === holder);
+  if (own !== undefined) {
+    if (input.host !== null && parseSlotKey(own.key)?.host !== input.host)
+      return refuseWith(409, "build_held", `you hold ${own.key}: release it first`);
+    queue.leave(holder);
+    return takeSlot(desk, channel, holder, own.key, now, maxHeld, state.messages);
+  }
+  if (input.host !== null && !state.hosts.some((h) => h.host === input.host))
+    return refuseWith(404, "unknown_host", `no host ${input.host} has a snapshot`);
+  const holders = new Set([...state.held.values()].flatMap((slots) => [...slots.values()].map((l) => l.holder)));
+  const line = queue.waiting(now).filter((w) => w.agent === holder || !holders.has(w.agent));
+  const mine = line.findIndex((w) => w.agent === holder);
+  const ahead = mine < 0 ? line : line.slice(0, mine);
+  const pick = choose(state.hosts, roomBehind(state, ahead), input.host);
+  if (pick === undefined) {
+    if (!input.wait || state.hosts.length === 0)
+      return refuseWith(409, "build_full", "no build slot is free: ask again later");
+    queue.join(holder, input.host, now);
+    return {
+      status: 202,
+      body: { queued: true, position: ahead.length + 1, hosts: summary(state) },
+      messages: state.messages,
+    };
+  }
+  const answer = takeSlot(
+    desk,
+    channel,
+    holder,
+    slotKey(pick.host, freeSlot(state, pick.host)),
+    now,
+    maxHeld,
+    state.messages,
+  );
+  // A take that the token limit refused keeps the place in the line.
+  if (answer.status === 201) queue.leave(holder);
+  return answer;
+}
+
+/** Free the slot of the caller and leave the waiting line (`lineOnly`: leave the line only). `released` says what changed; a call with nothing to free is `200`. */
+export function buildRelease(
+  desk: LeaseDesk,
+  limits: BuildLimits,
+  queue: BuildQueue,
+  groups: readonly HostGroup[],
+  channel: string,
+  holder: string,
+  now: number,
+  lineOnly = false,
+): DeskAnswer {
+  const state = live(desk, limits, groups, channel, now);
+  const left = queue.leave(holder);
+  // A line-only leave never frees a slot: a client that leaves after a refusal must not free a slot that it holds.
+  if (lineOnly) return { status: 200, body: { released: null, left_queue: left }, messages: state.messages };
+  const own = [...state.held.values()].flatMap((slots) => [...slots.values()]).find((l) => l.holder === holder);
+  if (own === undefined) return { status: 200, body: { released: null, left_queue: left }, messages: state.messages };
+  const answer = desk.release(channel, holder, own.key, now);
+  return {
+    ...answer,
+    body: answer.status === 200 ? { released: own.key, left_queue: left } : answer.body,
+    messages: [...state.messages, ...answer.messages],
+  };
+}
+
+/** The hosts with their limits, the slots that are held and the waiting line. */
+export function buildList(
+  desk: LeaseDesk,
+  limits: BuildLimits,
+  queue: BuildQueue,
+  groups: readonly HostGroup[],
+  channel: string,
+  now: number,
+): DeskAnswer {
+  const state = live(desk, limits, groups, channel, now);
+  const hosts = state.hosts.map((h) => ({
+    ...h,
+    used: used(state, h.host),
+    slots: [...(state.held.get(h.host) ?? [])]
+      .sort(([a], [b]) => a - b)
+      .map(([n, l]) => ({ n, holder: l.holder, expires_at: l.expires_at })),
+  }));
+  const holders = new Set([...state.held.values()].flatMap((slots) => [...slots.values()].map((l) => l.holder)));
+  const waiting = queue
+    .waiting(now)
+    .filter((w) => !holders.has(w.agent))
+    .map((w, i) => ({ position: i + 1, agent: w.agent, host: w.host }));
+  return { status: 200, body: { hosts, waiting, now: new Date(now).toISOString() }, messages: state.messages };
+}

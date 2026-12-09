@@ -52,7 +52,7 @@ function leaseAge(taken, now, kind) {
 // Issue #357: the holder of a lease works in a session (a status session that is not stale): no age warning.
 function holderWorking(lease) {
   const holder = agents.find(item => item.agent_id === lease.holder);
-  return !!holder && !!holder.status && holder.status.state === 'session' && holder.status.stale !== true;
+  return !!holder && !!holder.status && holder.status.state === 'session' && holder.status.stale !== true && holder.status.stalled !== true;
 }
 function agedLease(lease, grouped = false) {
   const age = leaseAge(lease.taken_ms, brokerTime, lease.kind);
@@ -351,7 +351,7 @@ el('reset-view').onclick = event => {
   resetSections(); setFilterDisclosure(); applyTheme('auto'); el('search').value = ''; el('agent-filter').value = ''; el('services').checked = false;
   role = 'all'; doing = 'all'; outdated = false; retired = false; gone = false; latestRelease = null; sort = 'leases'; direction = -1; selectedOwner = '';
   hideProfile();
-  base = ''; after = 0; repository = ''; agents = []; leases = []; queueEntries = []; churn = []; hostGroups = []; hostHistory = {}; aliases = []; messages = []; brokerTime = null;
+  base = ''; after = 0; repository = ''; agents = []; agentsLoaded = false; leases = []; queueEntries = []; churn = []; hostGroups = []; hostHistory = {}; aliases = []; messages = []; brokerTime = null;
   el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; updatedAt = null; updateClock();
   el('status').textContent = 'Select a channel.'; render();
 };

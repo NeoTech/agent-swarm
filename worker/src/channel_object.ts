@@ -209,6 +209,7 @@ export class Channel implements DurableObject {
           () => this.console.activityTimes(),
           (agent) => this.console.preflight.model(agent),
           () => this.console.hosts.latest(now),
+          () => this.console.stalledAgents(now),
         );
       if (url.pathname === "/model" && request.method === "GET")
         return Response.json(
@@ -247,7 +248,7 @@ export class Channel implements DurableObject {
   /** The lease routes (channel_lease.ts). The answer goes to the readers before the caller gets it. */
   private async lease(path: string, value: unknown, caller: Caller, now: number): Promise<Response> {
     const parts = { storage: this.state.storage, log: this.log, desk: this.desk, workflow: this.workflow };
-    const answer = leaseAnswer(parts, path, value, caller, now);
+    const answer = leaseAnswer({ ...parts, hosts: this.console.hosts }, path, value, caller, now);
     if (answer instanceof Response) return answer;
     if (answer === null) return errorResponse(500, "internal", "the broker could not complete the request");
     if (answer.auditLine !== undefined) console.log(answer.auditLine);

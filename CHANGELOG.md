@@ -11,6 +11,82 @@
   Deploy the broker and update the CLI, then sign in once more: an older
   session has no refresh token. After a rollback to an older broker, a renewable
   session is suspended and needs one new sign-in.
+
+- New: the console bell rings when an agent changes to `stalled` (#387). The
+  terminal and the web console count it in the bell once, and do not ring
+  again while the agent stays stalled. The web console adds a toast and a
+  browser notification. `stalled_bell = false` in `console.toml` and the
+  checkbox in the web person messages panel turn it off; the default is on.
+  An older broker sends no `stalled`, so nothing rings.
+
+- Fix: the web console gets lease titles and labels through the broker (#394).
+  The new route `GET /console/github/<owner>/<repo>/issues/<N>` (web login
+  needed) reads GitHub one time for each target, keeps the answer 5 minutes
+  and serves every open tab, so the board no longer spends the 60 calls an
+  hour of the browser address. The optional Worker secret `COOR_GITHUB_TOKEN`
+  (read-only, public data) raises the limit to 5000 an hour. A lease with a
+  `pr` field shows `pr:<N>` with the PR link, and the Doing value `issue`
+  (with the issue link), also without GitHub data; `issue?` stays for a
+  lease without a PR. The route serves only repositories of known channels;
+  the broker logs the status code of a GitHub 401 or 5xx. A paused lookup shows the time of the next try. The page
+  policy no longer lists `api.github.com`. See
+  `docs/decisions/394-broker-lease-metadata.md`.
+
+- New: `--jq <expression>` on `coor who`, `coor lease list`, `coor queue
+  <review|merge> list` and `coor monitor` (#393). It filters the JSON with a
+  jq expression, as `gh --jq` does: a string prints without quotes, other
+  values print as one line of JSON. No `jq` program is necessary. `coor
+  monitor --jq` runs the expression on each message and prints each result at
+  once; a message with no result prints nothing, and the position still moves.
+  A bad expression stops the command before it reads a file, opens a stream or
+  sends a request (exit code 2). The commands that change a state refuse the
+  flag. Not yet: the other commands that print JSON. New dependencies: the
+  jaq crates (MIT). See `docs/decisions/393-jq-flag.md`.
+
+- New: `coor console` shows what blocks each PR (#388). After the PR number
+  of a PR lease and of the `review`, `fixup` and `merge` values of the Doing
+  line it shows `draft`, `conflicts`, `checks red` or `checks pending`, and
+  `changes requested @ head` or `reviewed @ old head`. The agent detail lists
+  the head, the reviews and the check runs. The reads are public and paused at
+  a rate limit, as for the Doing line. The state of a PR is read at most every
+  30 minutes and not for a closed PR, to stay in the 60 calls an hour. `N open threads`
+  is not part of this change: it needs the GraphQL API and a credential. See
+  `docs/console.md`.
+
+- New: build slots across hosts (#389). `POST .../build` gives a slot (the
+  lease `file:build/<host>/<n>`) on the host with the most free slots, or on
+  the host that `host` names. `GET .../build` lists the hosts and the waiting
+  line. The limit of a host follows its newest snapshot: lower by one when the
+  load is above the core count, higher by one when it is below half, never
+  below 1, never above `build_limit` (else the core count); a stale snapshot
+  keeps the last limit. A full fleet answers `409 build_full`, or with `"wait":
+  true` a place in the waiting line (`202`, first come first served, an entry
+  ends after 120 seconds without an ask). `DELETE .../build` frees the slot
+  and leaves the line (`?scope=line`: the line only; `take` uses it after an
+  error, so a refusal never frees a slot that the caller holds). New command `coor queue build take|release|list`:
+  `take --wait [--timeout <s>]` asks until it has a slot (exit 5 on a full
+  fleet or the timeout), and `--result-file <path>` writes the state as JSON
+  (`waiting`, `granted`, `timeout`, `refused`) for an agent that does not read
+  the output. See `docs/protocol.md`, section 30.
+
+- New: a session that makes no progress shows as `stalled` within minutes
+  (#387, first part). `coor status set session --watch <file>` names the file
+  whose growth shows progress (the output log of the session). `coor monitor`
+  reads its size at each heartbeat and sends the age of the last growth, never
+  the path. The broker marks the status `stalled` after 20 minutes without
+  growth (`[watch] stall_minutes` in `config.toml`; `0` = off, else 5 to 1440). Both consoles
+  show `stalled 34m:` in red and give the leases of that agent the usual age
+  colours, and `coor who` prints `stalled`. Nothing is killed or restarted. The
+  bell rule is not part of this change.
+
+- New: `coor preflight` can keep a sub on an even weekly pace (#385). Two
+  optional keys of `[preflight.usage.<tool>]`: `pace_margin` (percent points)
+  and `pace_action` (`"review-only"`, the default, or `"wait"`). A weekly
+  limit whose used percent is more than the share of the week that has
+  passed plus the margin gives `READY review-only`, or `WAIT pace: ...` with
+  `retry=` the time at which the line reaches `used - margin`. Without
+  `pace_margin` nothing changes. See `docs/protocol.md`, section 25.
+
 - Fix: a running `coor console` that finds its session replaced reads the
   `credentials` file again (#382). If the file has a different console token
   for the channel, the console continues with it (a send that met the end goes

@@ -80,9 +80,11 @@ function githubCached(target) {
 function liveLeaseLink(lease) {
   const key = lease.key;
   const node = document.createElement('span'); node.className = 'lease-line';
-  const keyNode = key === 'review' && leaseTarget(lease) ? link(key, repository, lease.pr, 'pull') : leaseLink(key);
-  keyNode.className = 'lease-key'; keyNode.title = key; node.append(keyNode);
   const target = leaseTarget(lease), data = target && githubCached(target)?.data;
+  let keyNode = key === 'review' && leaseTarget(lease) ? link(key, repository, lease.pr, 'pull') : leaseLink(key);
+  // Issue #394: an issue lease that names a PR shows pr:<N> with its link also when GitHub data is missing.
+  if (!data && linkedPrTarget(lease)) keyNode = link('pr:' + lease.pr, repository, lease.pr, 'pull');
+  keyNode.className = 'lease-key'; keyNode.title = key; node.append(keyNode);
   const title = text('span', data?.title || ''); title.className = 'github-title'; title.title = data?.title || '';
   const chips = document.createElement('span'); chips.className = 'lease-chips';
   node.append(title, chips);
@@ -105,9 +107,18 @@ function liveLeaseLink(lease) {
   }
   return node;
 }
+// Issue #394: say when a paused lookup tries again (the reset time of the limit).
+function showGithubPause() {
+  const note = el('github-status');
+  if (!note) return;
+  const paused = Date.now() < githubPause;
+  note.hidden = !paused;
+  note.textContent = paused ? 'GitHub data is paused by a rate limit. The next try is at ' + new Date(githubPause).toLocaleTimeString() + '.' : '';
+}
 async function loadLeaseMetadata() {
   const savedPause = githubRead(githubPauseKey);
   if (Number.isFinite(savedPause)) githubPause = Math.max(githubPause, savedPause);
+  showGithubPause();
   if (githubLoading || Date.now() < githubPause) return;
   githubLoading = true;
   let changed = false;
@@ -119,15 +130,15 @@ async function loadLeaseMetadata() {
       attempted.add(target);
       let data = null;
       try {
-        const response = await fetch('https://api.github.com/repos/' + target, {
-          credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
-          headers: {Accept: 'application/vnd.github+json'}, signal: AbortSignal.timeout(10000)
+        // Issue #394: the broker reads GitHub once for all tabs (cache of a few minutes), so the per-IP limit of the browser does not apply.
+        const response = await fetch('/console/github/' + target, {
+          credentials: 'same-origin', referrerPolicy: 'no-referrer', redirect: 'error', signal: AbortSignal.timeout(10000)
         });
-        if (response.status === 403 || response.status === 429) {
-          const reset = Number(response.headers.get('x-ratelimit-reset')) * 1000;
-          const retry = response.headers.get('retry-after');
-          const retryTime = retry === null ? 0 : /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry);
-          githubPause = Math.max(Date.now() + 60000, Number.isFinite(reset) ? reset : 0, Number.isFinite(retryTime) ? retryTime : 0);
+        if (response.status === 429) {
+          let retryAt = 0;
+          try { retryAt = Number((await response.json()).retry_at); } catch { /* Use the header or the minimum. */ }
+          const retry = Number(response.headers.get('retry-after'));
+          githubPause = Math.max(Date.now() + 60000, Number.isFinite(retryAt) ? retryAt : 0, Number.isFinite(retry) && retry > 0 ? Date.now() + retry * 1000 : 0);
           githubWrite(githubPauseKey, githubPause);
           break;
         }
@@ -139,6 +150,7 @@ async function loadLeaseMetadata() {
     }
   } finally {
     githubLoading = false;
+    showGithubPause();
     if (changed) keepScroll(render);
   }
 }

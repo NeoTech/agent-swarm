@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::error::CoorError;
+pub use crate::preflight_pace::PaceAction;
 
 /// The CLI program that the agent runs in. It is the program, not the model:
 /// an agy session that runs a Claude model is `agy`.
@@ -95,6 +96,10 @@ pub struct Profile {
     pub pools: BTreeMap<String, Vec<String>>,
     /// `remaining-tabs` only: the pool to check without `--model`. `None`: each pool.
     pub default_pool: Option<String>,
+    /// Percent points over the weekly pace line (#385). `None`: no pace check.
+    pub pace_margin: Option<f64>,
+    /// What a weekly limit over `pace line + pace_margin` gives.
+    pub pace_action: PaceAction,
 }
 
 fn words(items: &[&str]) -> Vec<String> {
@@ -117,6 +122,8 @@ pub fn builtin(tool: Tool) -> Profile {
         required: Vec::new(),
         pools: BTreeMap::new(),
         default_pool: None,
+        pace_margin: None,
+        pace_action: PaceAction::ReviewOnly,
     };
     match tool {
         // `claude -p /usage` is headless and makes no model call (about 2 s).
@@ -186,6 +193,9 @@ pub struct Patch {
     pub pools: Option<BTreeMap<String, Vec<String>>>,
     /// An empty text checks each pool without `--model`.
     pub default_pool: Option<String>,
+    /// Absent: no pace check (#385).
+    pub pace_margin: Option<f64>,
+    pub pace_action: Option<PaceAction>,
 }
 
 /// The `[preflight.usage]` table of config.toml.
@@ -217,6 +227,15 @@ impl UsageTable {
             if p.review_percent > p.wait_percent {
                 return Err(format!("{name}: review_percent is above wait_percent"));
             }
+            if p.pace_margin.is_some_and(|m| !fine(m)) {
+                return Err(format!(
+                    "{name}: pace_margin must be a number from 0 to 100"
+                ));
+            }
+            let patch = self.patch(tool);
+            if patch.pace_action.is_some() && patch.pace_margin.is_none() {
+                return Err(format!("{name}: pace_action needs pace_margin"));
+            }
             if !(1..=3600).contains(&p.timeout) {
                 return Err(format!("{name}: timeout must be 1 to 3600 seconds"));
             }
@@ -226,14 +245,8 @@ impl UsageTable {
 
     /// The profile of a tool: the built-in one with the overrides.
     pub fn profile(&self, tool: Tool) -> Profile {
-        let patch = match tool {
-            Tool::Claude => &self.claude,
-            Tool::Agy => &self.agy,
-            Tool::Codex => &self.codex,
-            Tool::Grok => &self.grok,
-        };
         let mut profile = builtin(tool);
-        let patch = patch.clone();
+        let patch = self.patch(tool).clone();
         if let Some(skip) = patch.skip {
             profile.skip = Some(skip).filter(|s| !s.trim().is_empty());
         }
@@ -250,7 +263,18 @@ impl UsageTable {
         if let Some(pool) = patch.default_pool {
             profile.default_pool = Some(pool).filter(|s| !s.trim().is_empty());
         }
+        profile.pace_margin = patch.pace_margin.or(profile.pace_margin);
+        profile.pace_action = patch.pace_action.unwrap_or(profile.pace_action);
         profile
+    }
+
+    fn patch(&self, tool: Tool) -> &Patch {
+        match tool {
+            Tool::Claude => &self.claude,
+            Tool::Agy => &self.agy,
+            Tool::Codex => &self.codex,
+            Tool::Grok => &self.grok,
+        }
     }
 }
 

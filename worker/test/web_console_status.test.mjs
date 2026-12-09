@@ -21,7 +21,7 @@ test("each shared status case gives the same line and result as the TUI", () => 
   const context = {};
   runInNewContext(`${webConsoleStatus}\nthis.statusTexts = statusTexts;`, context);
   const now = Date.parse(shared.broker_time);
-  assert.equal(shared.cases.length, 12);
+  assert.equal(shared.cases.length, 15);
   for (const item of shared.cases)
     assert.deepEqual(
       { ...context.statusTexts(item.status, now, utcClock) },

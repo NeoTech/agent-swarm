@@ -1,5 +1,4 @@
 // coor broker Worker entry: validates each request at the edge, then routes /v1/channels/<owner>/<repo>/... to one Durable Object for each channel; Cloudflare Workers and Durable Objects docs, NeoTech/agent-swarm#11 (Research 2/7).
-
 import { profileRoute } from "./profile_routes.js";
 import { statusRoute } from "./status_routes.js";
 import { hostRoute } from "./host_routes.js";
@@ -20,22 +19,23 @@ import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { parseHeartbeatBody, parseKeyPath, parseReleaseQuery, parseTakeBody } from "./lease_rules.js";
 import { type LoginEnv } from "./github_login.js";
 import { accessRoute, consoleAllowRoute, loginRoute } from "./login_routes.js";
+import { parseBuildBody } from "./build_rules.js";
 import { parseNextBody } from "./next_rules.js";
 import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, errorResponse, refusalResponse } from "./protocol.js";
 import { type Credential, holdsToken } from "./token_rules.js";
 import { checkBodyLeaks, checkLeaks } from "./token_leaks.js";
 import { tokenRoutes } from "./token_routes.js";
 import { parseReplayQuery, parseSendBody } from "./validate.js";
-
 import { containsWebSecret, webCredential, webPage, type WebConsoleEnv } from "./web_console.js";
 import { consoleRenewRoute, consoleRoute } from "./console_routes.js";
+import { githubMeta, type GithubMetaEnv } from "./github_meta.js";
 import { churnRoute } from "./churn_routes.js";
 import { workflowRoute } from "./workflow_routes.js";
 
 export { Channel } from "./channel_object.js";
 
 /** COOR_DEV_AUTH and COOR_ADMIN_SECRET are in worker/src/auth.ts. */
-export interface Env extends AuthEnv, LoginEnv, WebConsoleEnv {
+export interface Env extends AuthEnv, LoginEnv, WebConsoleEnv, GithubMetaEnv {
   CHANNEL: DurableObjectNamespace;
   /** The time of the install, set by `coor install` (docs/install.md). It is not a secret. */
   COOR_DEPLOYED_AT?: string;
@@ -117,8 +117,7 @@ async function leases(
     if (!text.ok) return refusalResponse(text.refusal);
     const input = parseTakeBody(text.value);
     if (!input.ok) return refusalResponse(input.refusal);
-    // The key and the modules go into the `lease` message that each reader gets.
-    const texts = [input.value.key, ...input.value.modules, input.value.branch];
+    const texts = [input.value.key, ...input.value.modules, input.value.branch]; // all go into the `lease` message that each reader gets
     if (holdsToken(...texts) || containsAdminSecret(adminSecret, ...texts)) return tokenInText();
     return command(stub, "/lease/take", credential, { channel, ...input.value });
   }
@@ -131,7 +130,7 @@ async function leases(
   return command(stub, "/lease/release", credential, { channel, key: key.value, reason: reason.value });
 }
 
-/** The dispatcher route of docs/protocol.md (section 14). The candidate list is data from the client. */
+/** The dispatcher route of docs/protocol.md (section 14). The candidate list is data from the client; the channel object takes the holder from the credential. */
 async function next(
   request: Request,
   url: URL,
@@ -146,23 +145,42 @@ async function next(
   if (!text.ok) return refusalResponse(text.refusal);
   const input = parseNextBody(text.value);
   if (!input.ok) return refusalResponse(input.refusal);
-  // The command has no agent: the channel object takes the holder from the credential.
   return command(stub, "/lease/next", credential, { channel, next: input.value });
+}
+
+/** The build slot route of docs/protocol.md (section 30): `POST` takes a slot or a place in the line, `DELETE` frees the slot and leaves the line, `GET` lists the hosts, their limits and the line. */
+async function build(
+  request: Request,
+  url: URL,
+  stub: DurableObjectStub,
+  channel: string,
+  credential: Credential,
+): Promise<Response> {
+  const lineOnly = request.method === "DELETE" && url.search === "?scope=line"; // leaves the line, frees no slot
+  if (url.search !== "" && !lineOnly) return errorResponse(400, "bad_request", "this route takes no query parameter");
+  if (request.method === "GET") return command(stub, "/lease/build/list", credential, { channel });
+  if (request.method === "DELETE")
+    return command(stub, "/lease/build/release", credential, { channel, line_only: lineOnly });
+  if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "build needs GET, POST or DELETE");
+  const text = await readJsonText(request, MAX_REQUEST_BYTES);
+  if (!text.ok) return refusalResponse(text.refusal);
+  const input = parseBuildBody(text.value);
+  if (!input.ok) return refusalResponse(input.refusal);
+  return command(stub, "/lease/build", credential, { channel, build: input.value });
 }
 
 async function route(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/console") return webPage(request, env);
   if (url.pathname === "/console/channels") return webChannels(request, env);
+  if (url.pathname.startsWith("/console/github/")) return githubMeta(request, env);
   if (url.pathname === "/metrics") {
     const alias = metricsAlias(request);
     return alias === null
       ? errorResponse(400, "bad_request", "metrics needs one channel parameter")
       : route(alias, env, ctx);
   }
-  if (url.pathname === "/health") {
-    return publicHealth(request, url, env, ctx);
-  }
+  if (url.pathname === "/health") return publicHealth(request, url, env, ctx);
   if (!url.pathname.startsWith(CHANNEL_PREFIX)) {
     return errorResponse(404, "not_found", "unknown route");
   }
@@ -262,9 +280,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if (accessRequests) return accessRoute(request, url, stub, credential, channel.key);
   if (resource === "aliases" && parts.length === 3) return aliasRoute(request, stub, credential, env);
   if (resource === "notes" && parts.length === 3) return notesRoute(request, stub, credential, env);
-  if (resource === "health" && parts.length === 3) {
-    return health(request, url, env, () => stub, credential);
-  }
+  if (resource === "health" && parts.length === 3) return health(request, url, env, () => stub, credential);
   if (resource === "metrics" && parts.length === 3) {
     if (request.method !== "GET") return errorResponse(405, "method_not_allowed", "metrics needs GET");
     if (url.search !== "") return errorResponse(400, "bad_request", "metrics takes no query parameter");
@@ -325,6 +341,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     return leases(request, url, stub, channel.display, credential, parts.slice(2), env.COOR_ADMIN_SECRET);
   }
   if (resource === "churn") return churnRoute(request, url, stub, credential, parts.slice(3));
+  if (resource === "build" && parts.length === 3) return build(request, url, stub, channel.display, credential);
   if (resource === "next" && parts.length === 3) return next(request, url, stub, channel.display, credential);
   if (resource === "bridge" && parts.length === 4 && parts[3] === "leases")
     return bridgeRoute(request, url, stub, channel.display, credential, env.COOR_ADMIN_SECRET);

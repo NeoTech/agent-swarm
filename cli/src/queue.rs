@@ -1,14 +1,16 @@
 //! Review reservations and merge ordering for issue #82; broker queue operations in docs/protocol.md.
 use crate::args::SETTINGS_USAGE;
 use crate::error::CoorError;
-use crate::queue_parse::{is_sha, parse};
+#[cfg(test)]
+use crate::queue_parse::parse;
+use crate::queue_parse::{is_sha, parse_jq};
 use crate::queue_train::check_train;
 use crate::{credentials, http, settings};
 #[cfg(test)]
 use serde_json::json;
 use serde_json::Value;
 
-const USAGE: &str = "Usage: coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n       coor queue merge solo --pr <N> --head <SHA> --base <branch> [--clear --reason <text>] [settings]\n       coor queue merge train <show|built|started|result|land|done|stop> [options] [settings]\n       coor queue merge main-result --base <branch> --head <SHA> --run <N> --result <green|red> [settings]\n       coor queue merge main-clear --base <branch> --reason <text> [--reset] [settings]\n       coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]\n       coor queue merge bisect --workflow <file> [options] (see --help)\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --branch <name>         head branch of the PR (enqueue only, optional): links\n                          the entry to the issue lease of that branch\n  --after <PR[,PR]>       merge enqueue only, optional, repeatable: serve this\n                          entry only after each named PR left the merge queue;\n                          a PR that is not in the queue does not block\n  --lease-id <ID>         generation from next (check and release)\n  --verdict <clean|changes>  review release only, optional: the result of the\n                          review of this head; a merge entry shows it\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n  --require-clean-review <true|false> --reason <text>  rules (admin): refuse a\n                          merge without a clean review of its head\n  --refresh-order <true|false> --reason <text>  rules (admin): when a PR that\n                          GitHub reports as conflicting is at the front of the\n                          merge queue, order its refresh once\n  --bisect-red-main <true|false> --reason <text>  rules (admin): let the merger\n                          agent bisect a red post-merge run of several merges\n                          (coor queue merge bisect --help)\n  --conflicting <true|false>  conflict (merge): report the conflict state of a\n                          queued PR head; refresh-ack: stop the 10 minute\n                          fallback of an order\n  --review-queue-max <1-100> --merge-queue-max <1-100>
+const USAGE: &str = "Usage: coor queue build <take|release|list> [options] (see coor queue build --help)\n       coor queue <review|merge> <enqueue|next|check|release|cancel|list|hold|priority|rules> [options] [settings]\n       coor queue merge solo --pr <N> --head <SHA> --base <branch> [--clear --reason <text>] [settings]\n       coor queue merge train <show|built|started|result|land|done|stop> [options] [settings]\n       coor queue merge main-result --base <branch> --head <SHA> --run <N> --result <green|red> [settings]\n       coor queue merge main-clear --base <branch> --reason <text> [--reset] [settings]\n       coor queue merge audit [--repo <owner/repo>] [--base <branch>] [--since <age>] [--post]\n       coor queue merge bisect --workflow <file> [options] (see --help)\n\n  --pr <N> --head <40 hex SHA> --base <branch>  exact PR identity\n  --host <opaque ID>      review build host (enqueue only)\n  --branch <name>         head branch of the PR (enqueue only, optional): links\n                          the entry to the issue lease of that branch\n  --after <PR[,PR]>       merge enqueue only, optional, repeatable: serve this\n                          entry only after each named PR left the merge queue;\n                          a PR that is not in the queue does not block\n  --lease-id <ID>         generation from next (check and release)\n  --verdict <clean|changes>  review release only, optional: the result of the\n                          review of this head; a merge entry shows it\n  --hold <true|false> --reason <text>           manual hold for the whole channel:\n                          the holder of coordinator:main or an admin\n  --priority <normal|fix-hold> --reason <text>  override (admin)\n  --review-limit <N> --host-limit <N> --agent-limit <N> --reason <text>\n  --require-clean-review <true|false> --reason <text>  rules (admin): refuse a\n                          merge without a clean review of its head\n  --refresh-order <true|false> --reason <text>  rules (admin): when a PR that\n                          GitHub reports as conflicting is at the front of the\n                          merge queue, order its refresh once\n  --bisect-red-main <true|false> --reason <text>  rules (admin): let the merger\n                          agent bisect a red post-merge run of several merges\n                          (coor queue merge bisect --help)\n  --conflicting <true|false>  conflict (merge): report the conflict state of a\n                          queued PR head; refresh-ack: stop the 10 minute\n                          fallback of an order\n  --review-queue-max <1-100> --merge-queue-max <1-100>
                           rules (admin): the most entries of each queue kind
                           (defaults 30 and 10); a full review queue never
                           refuses a merge
@@ -136,14 +138,22 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     if args.len() >= 2 && args[0] == "merge" && args[1] == "bisect" {
         return crate::bisect::run(&args[2..], env);
     }
+    // The build slots of the hosts: leases with a waiting line (#389).
+    if args.first().is_some_and(|word| word == "build") {
+        return crate::queue_build::run(&args[1..], env);
+    }
     // The merge train operations of the merger and the gate workflow (#349).
     if args.len() >= 2 && args[0] == "merge" && args[1] == "train" {
         return crate::queue_train::run(&args[2..], env);
     }
-    let (flags, body, help) = parse(args)?;
+    let (flags, body, help, jq) = parse_jq(args)?;
     if help {
-        return Ok(format!("{USAGE}\n{SETTINGS_USAGE}"));
+        return Ok(format!(
+            "{USAGE}\n{}\n  Only 'queue <kind> list' takes --jq; the other verbs refuse it.\n\n{SETTINGS_USAGE}",
+            crate::jq::JQ_USAGE
+        ));
     }
+    let jq = jq.as_deref().map(crate::jq::Jq::compile).transpose()?;
     let settings = settings::load(&flags, env)?;
     let token = credentials::load_channel(&settings.home, &settings.channel)?;
     let answer = http::Client::new(&settings.endpoint, &settings.channel, &token)
@@ -153,6 +163,9 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     // after `coor login`). The `agent_id` of config.toml is free text and is
     // not that name, so it is never compared with `answer["agent"]` (#147).
     check_answer(&answer, &body)?;
+    if let Some(jq) = jq {
+        return Ok(token.scrub(&jq.render(&answer)?));
+    }
     let text = serde_json::to_string(&answer)
         .map_err(|_| CoorError::Protocol("cannot format queue response".into()))?;
     Ok(format!("{}\n", token.scrub(&text)))

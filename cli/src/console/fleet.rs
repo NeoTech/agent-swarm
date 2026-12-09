@@ -131,7 +131,7 @@ pub(super) fn summary(model: &Model, agent: &Value, words: &[String]) -> Vec<Lin
     lines.extend(host_view::line(&model.data, id).map(marked));
     lines.push(Line::from(counts));
     // The first span is the word `Doing:`.
-    let doing = super::doing::line(&model.doing_items(id));
+    let doing = model.doing_line(id);
     lines.push(find::highlight(doing, words, 1));
     lines.extend(status::lines(agent, now).into_iter().map(marked));
     lines
@@ -155,7 +155,7 @@ fn compact(model: &Model, agent: &Value, words: &[String], one_line: bool) -> Ve
     if let Some(line) = version_view::line(agent, &model.data["broker"]) {
         parts.push(vec![Span::styled("update", line.style)]);
     }
-    let doing = super::doing::line(&model.doing_items(id));
+    let doing = model.doing_line(id);
     parts.push(find::highlight(doing, words, 1).spans);
     // Issue #370: a host flag (`stale`, `overloaded`) shows without the detail.
     parts.extend(host_view::warning(&model.data, id).map(|text| vec![Span::raw(text)]));

@@ -443,7 +443,27 @@ it, so it stays unread. While the console still loads older pages of the feed,
 no message is read. The console sends no acknowledgement to the broker. The
 explicit `Seen` receipt stays in the web console only.
 
-`n` moves the cursor to the oldest unread person message. If a filter hides
+#### Stalled agents (#387)
+
+An agent that changes to `stalled` (see Agent status) rings the bell once in
+both consoles. The header says `bell N` and counts it as one more unread item.
+The web console also shows a toast, and a browser notification when you
+enabled them. A click on the toast, or `n` in the terminal console when no
+person message is unread, takes the alert: `n` puts the fleet cursor on the
+agent. An agent that stays stalled does not ring again. An agent that
+recovers loses its alert, and a second stall rings again. The first snapshot
+of a channel only sets the start state, so an agent that is already stalled
+when you open the console does not ring. An older broker sends no `stalled`,
+so nothing rings. If a fleet filter hides the stalled agent, `n` clears the
+fleet search, the role filter, the Doing filter and the outdated filter first. If the
+services, retired or gone rule still hides it, `n` shows those agents too. The footer says so.
+
+The default is on, as for the person bell. The terminal console reads
+`stalled_bell = false` in `console.toml` to turn it off; the web console has
+the checkbox "Ring when an agent becomes stalled" in the person messages panel
+(the choice stays in the browser).
+
+For a person message, `n` moves the cursor to the oldest unread one. If a filter hides
 it, `n` first clears the search, the thread, the kind, the agent and the role
 filters, and the footer says so. The console saves the read marks in
 `console.toml`, for each channel and console identity (at most 2000). If the
@@ -695,6 +715,15 @@ on a WAIT and clears only `waiting` on a READY.
   text. The web console puts the full text in the tooltip of the cell.
 - A stale status starts with `stale:`: after its `until` time, or, without
   `until`, older than 4 hours. The broker decides it.
+- A session with a watch file (`coor status set session --watch <file>`, #387)
+  that did not grow for the stall limit (default 20 minutes, `[watch]
+  stall_minutes` in `config.toml`, `0` = off, else 5 to 1440) starts with `stalled 34m:`: the
+  age counts from the last progress, by the broker clock. The line is red.
+  The leases of that agent get the age colours of any other lease, and
+  `coor who` shows `stalled` in the STATE column. The console takes no action:
+  the operator or a coordinator decides. A watched session with no `coor
+  monitor` of the same agent id on the same host also shows `stalled` after
+  the limit: no progress report arrives.
 - An agent that never set a status, or an older broker, shows no status.
 - The web console has the column `Status` after `Last seen`. The TUI shows
   the status in the compact entry, and both lines in the agent detail.
@@ -959,8 +988,9 @@ Agents report nothing new.
 
 An agent with more than one shows each value, for example `review, fixup`.
 Each value links to its PR or issue. When the GitHub reader has no data for
-the issue or the PR (not loaded yet, an error or a rate limit), the value is
-`issue?`. The Doing chips in the filter area show one value only. The `issue`
+the issue or the PR (not loaded yet, an error or a rate limit), a lease that
+names a PR (`pr`) shows `issue` and links the issue, as with data (#394). A lease without a
+`pr` shows `issue?`. The Doing chips in the filter area show one value only. The `issue`
 chip also shows `issue?`. The browser saves the Doing chip with the view.
 
 `coor console` (the terminal console) shows the same values with the same
@@ -983,8 +1013,27 @@ shows `pr:<N>`, the PR title and a link to
 `https://github.com/<channel>/pull/<N>`. This applies in the Fleet table,
 in the Leases list and in lease messages. An issue lease keeps `issue:<N>`
 and its link to `.../issues/<N>`. Without GitHub data (not loaded yet, an
-error or a rate limit), the lease keeps `issue:<N>`. There are no new
-GitHub reads and no new lease kind: the broker key stays `issue:<N>`.
+error or a rate limit), a lease that has a `pr` field shows `pr:<pr>` with
+the `/pull/` link (#394). A lease without a `pr` keeps `issue:<N>`. There
+is no new lease kind: the broker key stays `issue:<N>`.
+
+The web page reads the title, state and labels from the broker, not from
+GitHub (#394). The route is `GET /console/github/<owner>/<repo>/issues/<N>`.
+It needs the same web login as `/console/channels`. The broker asks GitHub
+once for each target, keeps the answer for 5 minutes (a missing target or a
+failed read: 1 minute) and gives it to every open tab, so the 60 calls an
+hour of one browser address no longer apply. The answer holds only the
+title, the state, the labels and the PR number refs. The route answers only
+for repositories that are channels of this broker (others: `404`). Set the Worker secret
+`COOR_GITHUB_TOKEN` to a read-only token for public data to use the limit of
+5000 calls an hour. Without it, the broker asks GitHub without a login and
+the limit is shared by the Cloudflare address of the Worker. A limit answer
+gives `429` with `retry_at` (milliseconds) and `Retry-After`; the broker
+keeps the last good data and makes no read until the reset (at least 1
+minute). While the lookups are paused, the page shows the time of the next
+try below the status line. The token never goes to the browser, a message or
+a log line. See `docs/decisions/394-broker-lease-metadata.md`. The terminal
+console `coor console` is not changed: it still reads GitHub itself.
 
 A PR lease follows the issue lease that it references when the same agent
 holds both, so that one task shows as one group. The PR references the
@@ -1269,3 +1318,51 @@ Select it to show them. Each fleet row shows the live state next to the
 last seen time. The choice is saved in `coor.console.view` (key `gone`).
 Clear filters and Reset view clear it. `?dashboard=1` does not load the
 saved view, so a dashboard always hides gone agents.
+
+## What blocks a pull request (issue #388)
+
+`coor console` shows one short state after the PR number: on a PR lease
+(`pr:12 [conflicts, checks red] <title>`) and on the `review`, `fixup` and
+`merge` values of the Doing line (`review #12 [draft]`). A PR with no blocker
+shows no state. The state has these parts, in this order:
+
+- `draft`;
+- `conflicts`: GitHub says `mergeable` is false. A PR that GitHub still
+  computes (`mergeable` is null) shows nothing;
+- `checks red` (a check run of the head commit failed, timed out, was
+  cancelled or needs action) or `checks pending` (a run is not complete). Red
+  wins over pending;
+- `changes requested @ head`: the newest change request that its author did
+  not replace with an approval or a dismissal is on the current head sha;
+  `reviewed @ old head`: otherwise, the newest review is on an older head. A
+  comment review does not end a change request. A PR with no review shows
+  nothing.
+
+The agent detail (Enter on the agent) adds, under each PR lease, the head
+sha, each review with its commit and each check run with its result.
+
+The reader makes three REST calls for each open PR (`pulls/N`, the check runs
+of its head and the reviews, up to 500), without a credential. It does not
+read the state of a closed or merged PR. It reads the state of one PR at most
+one time in 30 minutes, and the cache keeps it for 40 minutes. A failed state
+call (404 or network error) also counts as a read: it is not asked again for 30
+minutes, and "no state" stays for up to 40 minutes. After a push, the state of
+the old head (`checks red`, `changes requested @ head`) can stay on the line
+for up to 40 minutes. The issue call
+stays on the 10 minute answer time. The pause is the same as for the Doing
+line. A rate limit answer drops the whole answer, so that both are asked again
+after the pause. The console reads the PR of each lease, of each active review
+or merge slot and of each `pr` field. It writes nothing to GitHub.
+
+The call budget: GitHub gives 60 calls an hour to a client without a
+credential. One open PR costs 6 issue calls and about 6 to 8 state calls in
+one hour, so about 12 to 14 calls. About four PRs in flight fit in the
+budget. More PRs give a rate limit pause: the answers stay old until it
+ends, and the lines show no state. The detail shows the 20 newest reviews and
+the number of older ones.
+
+Not shown: `N open threads`. GitHub gives the resolved state of a review
+thread only in the GraphQL API, which needs a credential. The console has no
+GitHub credential. A first reader of the checks that are commit statuses and
+not check runs is also not part of this slice. The PR numbers that an agent
+status names are not read; only leases, queue slots and `pr` fields are.

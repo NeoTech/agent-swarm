@@ -10,6 +10,7 @@ use crate::cursor::{self, Cursor};
 use crate::error::{one_line, CoorError};
 use crate::host_poll;
 use crate::http::{self, Client};
+use crate::jq::Jq;
 use crate::message::{self, Reader, Refusal};
 use crate::settings::Settings;
 use crate::status;
@@ -17,6 +18,8 @@ use crate::stream::{Incoming, Stream};
 
 #[path = "monitor_jitter.rs"]
 mod jitter;
+#[path = "monitor_print.rs"]
+mod print;
 #[path = "monitor_replay.rs"]
 mod replay;
 use jitter::with_jitter;
@@ -65,9 +68,12 @@ pub struct MonitorOptions {
     /// `coor agent run` (#330): send no status change on HOLD or GO; the
     /// loop sets the status by its own scope rules.
     pub no_status: bool,
+    /// `--jq` (#393): print the results of this expression, not the line of the message.
+    pub jq: Option<String>,
 }
 
 struct Session<'a> {
+    jq: Option<Jq>,
     settings: &'a Settings,
     token: &'a Token,
     client: Client,
@@ -83,6 +89,8 @@ struct Session<'a> {
     healthy: bool,
     /// Issue #364: the host snapshot at the connect and at each heartbeat, and the poll answer.
     host: host_poll::MonitorHost,
+    /// Issue #387: the progress of the watch file of the session, at each heartbeat.
+    watch: crate::watch::MonitorWatch,
     out: &'a mut dyn Write,
     diag: &'a mut dyn Write,
 }
@@ -99,11 +107,13 @@ pub fn run(
     out: &mut dyn Write,
     diag: &mut dyn Write,
 ) -> Result<(), CoorError> {
+    let jq = options.jq.as_deref().map(Jq::compile).transpose()?;
     let mut cursor = Cursor::open(&settings.home, &settings.channel)?;
     if let Some(from) = options.from {
         cursor.set(from)?;
     }
     let mut session = Session {
+        jq,
         settings,
         token,
         client: Client::new(&settings.endpoint, &settings.channel, token),
@@ -119,6 +129,7 @@ pub fn run(
         remaining: options.limit,
         healthy: false,
         host: host_poll::MonitorHost::default(),
+        watch: crate::watch::MonitorWatch::default(),
         out,
         diag,
     };
@@ -192,6 +203,13 @@ impl Session<'_> {
         }
     }
 
+    /// Issue #387: the age of the last growth of the watch file; a failure is a note.
+    fn watch_beat(&mut self) {
+        if let Some(note) = self.watch.beat(&self.client, self.settings) {
+            self.note(&note);
+        }
+    }
+
     fn position(&self) -> u64 {
         self.cursor.get().unwrap_or(0)
     }
@@ -221,6 +239,7 @@ impl Session<'_> {
         stream.send_json(&json!({"op": "subscribe", "after": self.position()}))?;
         self.flush_outbox();
         self.host_beat();
+        self.watch_beat();
         let idle_limit = self.timings.heartbeat * 2 + self.timings.connect;
         let mut last_seen = Instant::now();
         let mut next_heartbeat = Instant::now() + self.timings.heartbeat;
@@ -231,6 +250,7 @@ impl Session<'_> {
                 stream.ping()?;
                 self.flush_outbox();
                 self.host_beat();
+                self.watch_beat();
                 next_heartbeat = now + self.timings.heartbeat;
             }
             if now.duration_since(last_seen) > idle_limit {
@@ -316,12 +336,7 @@ impl Session<'_> {
                 }
                 self.host.see(value, &envelope, &self.reader);
                 if self.reader.wants(&envelope) {
-                    writeln!(self.out, "{}", if value["kind"] == "ack" {
-                        format!("ack {} by {}", value["reply_to"], envelope.from)
-                    } else { envelope.line })
-                        .and_then(|()| self.out.flush())
-                        .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))?;
-                    printed = true;
+                    printed = self.print(value, envelope)?;
                 }
             }
             Err(Refusal::Unsupported(reason)) => {

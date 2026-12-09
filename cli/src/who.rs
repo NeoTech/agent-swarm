@@ -8,7 +8,7 @@ use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAG
 use crate::error::CoorError;
 use crate::{credentials, http, message, settings};
 
-const USAGE: &str = "Usage: coor who [--json] [--live] [settings]\n\nList the open streams of one channel. Use --json for JSON output.\nUse --live to omit agents in the gone state, as the console fleet list does.\n";
+const USAGE: &str = "Usage: coor who [--json] [--jq <expression>] [--live] [settings]\n\nList the open streams of one channel. Use --json for JSON output.\nUse --jq to filter the JSON output (it implies --json).\nUse --live to omit agents in the gone state, as the console fleet list does.\n";
 
 #[derive(Deserialize, Serialize)]
 struct Presence {
@@ -37,6 +37,9 @@ struct Stream {
     /// Issue #364: the label, age and stale mark of the newest host snapshot. An older broker does not send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     host: Option<HostMark>,
+    /// Issue #387: a session with a watch file that did not grow within the stall limit. An older broker does not send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stalled: Option<bool>,
 }
 
 /// The host mark of a presence stream (#364): an opaque label and the age of the snapshot.
@@ -61,6 +64,10 @@ impl HostMark {
 impl Stream {
     /// The live state of the agent; for an older broker, from the stale mark of the stream.
     fn agent_state(&self) -> &str {
+        // A gone agent is not stalled: `--live` still hides it.
+        if self.stalled == Some(true) && self.state.as_deref() != Some("gone") {
+            return "stalled";
+        }
         match (self.state.as_deref(), self.stale) {
             (Some(state), _) => state,
             (None, Some(true)) => "gone",
@@ -124,6 +131,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     let mut help = false;
     let mut json = false;
     let mut live = false;
+    let mut jq_text = None;
     let mut words = Words::new(args);
     while let Some(word) = words.next() {
         let Word::Option(name, inline) = word else {
@@ -144,6 +152,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
                 no_value(&name, &inline)?;
                 live = true;
             }
+            "jq" => crate::jq::option(&mut jq_text, &mut words, inline)?,
             _ => {
                 if !settings_option(&mut flags, &mut words, &name, inline)? {
                     return Err(unknown("who", &name));
@@ -152,8 +161,13 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
         }
     }
     if help {
-        return Ok(format!("{USAGE}\n{SETTINGS_USAGE}"));
+        return Ok(format!(
+            "{USAGE}\n{}\n{SETTINGS_USAGE}",
+            crate::jq::JQ_USAGE
+        ));
     }
+    // A bad expression stops the command before it reads a file or sends a request.
+    let jq = jq_text.as_deref().map(crate::jq::Jq::compile).transpose()?;
 
     let settings = settings::load(&flags, env)?;
     let token = credentials::load_channel(&settings.home, &settings.channel)?;
@@ -168,6 +182,10 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
         presence
             .streams
             .retain(|stream| stream.agent_state() != "gone");
+    }
+    if let Some(jq) = jq {
+        let value = serde_json::to_value(&presence).map_err(|_| invalid())?;
+        return jq.render(&value);
     }
     if json {
         let text = serde_json::to_string(&presence).map_err(|_| invalid())?;
@@ -257,7 +275,30 @@ mod tests {
             client_version: None,
             model: None,
             host: None,
+            stalled: None,
         }
+    }
+
+    // Issue #387: a stalled session reads `stalled` in the STATE column; an older broker sends no field.
+    #[test]
+    fn stalled_session_shows_in_the_state_column() {
+        let mut stuck = stream(Some("live"), Some(false));
+        stuck.stalled = Some(true);
+        assert_eq!(stuck.agent_state(), "stalled");
+        let mut gone = stream(Some("gone"), Some(false));
+        gone.stalled = Some(true);
+        assert_eq!(gone.agent_state(), "gone");
+        let mut fine = stream(Some("live"), Some(false));
+        fine.stalled = Some(false);
+        assert_eq!(fine.agent_state(), "live");
+        assert_eq!(stream(Some("live"), Some(false)).agent_state(), "live");
+        let text = table(&[stuck], None).unwrap();
+        assert!(text.lines().nth(1).unwrap().contains("stalled"), "{text}");
+        let parsed: Presence = serde_json::from_str(
+            r#"{"streams":[{"agent_id":"agent-one","role":"worker","connected_at":null,"last_seen":null,"streams":1,"stale":false,"state":"live","stalled":true}]}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.streams[0].agent_state(), "stalled");
     }
 
     // Issue #364: the HOST column marks an old snapshot as stale; without host marks there is no column.

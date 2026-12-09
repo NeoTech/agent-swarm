@@ -62,6 +62,9 @@ test("the web console shows no age mark on a lease of a holder in a fresh sessio
   assert.equal(await marked({ state: "waiting", since, stale: false }), true);
   assert.equal(await marked({ state: "session", since, stale: true }), true);
   assert.equal(await marked({ state: "session", since, stale: false }), false);
+  // Issue #387: a stalled session is not work in progress: the lease keeps its age mark.
+  assert.equal(await marked({ state: "session", since, stale: false, stalled: true, progress_at: since }), true);
+  assert.equal(await marked({ state: "session", since, stale: false, stalled: false, progress_at: since }), false);
 });
 
 test("the leases section drops the age mark when the holder starts a session, with no other change", async () => {

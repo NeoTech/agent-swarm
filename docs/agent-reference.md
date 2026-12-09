@@ -130,6 +130,20 @@ Role: worker (`list`: reader). Review slots and the merge order. Two queues:
     coor queue merge solo --pr <N> --head <SHA> --base <branch> [--clear --reason <text>]
     coor queue merge train <show|built|started|result|confirm|land|done|stop> [options]
 
+Build slots (the build limit of each host, with a waiting line):
+
+    coor queue build take [--host <label> | --any] [--wait [--timeout <seconds>]] [--result-file <path>] [--json]
+    coor queue build release [--json]
+    coor queue build list [--json]
+
+- `take` gives a slot (the lease `file:build/<host>/<n>`) on a host below its
+  limit and prints it. Exit 5 means no slot now (without `--wait`) or the
+  timeout ended. With `--wait` it holds a place in the line (first come first
+  served) and asks every 5 seconds. Keep the slot with `coor lease heartbeat`
+  and run `release` when the build ends. `--result-file` writes the state
+  (`waiting`, `granted`, `timeout`, `refused`) as JSON for a background agent.
+  A slot does not run or approve anything. See `docs/protocol.md`, section 30.
+
 - An entry names an exact PR: `--pr <N> --head <40 hex SHA> --base <branch>`.
 - `enqueue` reserves a place. `next` takes the lease of the front entry and
   prints a `--lease-id`. `check` and `release` need that id. `release` of a
@@ -178,12 +192,21 @@ pattern. Read them at the start of each session.
 Role: reader. Set or clear the state of the loop of your agent. It goes to the
 broker as the agent status, not as a channel message.
 
-    coor status set <state> [--until <time>] [--text <short text>] [--last-result <line>]
+    coor status set <state> [--until <time>] [--text <short text>] [--last-result <line>] [--watch <file>]
     coor status clear [--only <state>]
 
 - `<state>`: `session`, `sleeping`, `limited`, `stopped`, `waiting` or `ready`.
 - `--until`: an RFC 3339 time or a time from now (`+20m`, `+2h`).
 - `--text` and `--last-result`: first line only, at most 200 characters.
+- `--watch <file>` (only for `set session`): the file whose growth shows
+  progress, for example the output log of the session. `coor monitor` reads
+  its size at each heartbeat. The broker marks the session `stalled` when the
+  file did not grow for 20 minutes (`[watch] stall_minutes` in `config.toml`;
+  `0` turns the rule off; other values are 5 to 1440). The path stays on this
+  host. A watched session needs a `coor monitor` with the same agent id on the
+  same host: without one, no progress arrives and the session shows `stalled`
+  after the limit. A new `set` without
+  `--watch`, or `clear`, ends the watch. Nothing is killed or restarted.
 
 ## coor preflight
 

@@ -771,6 +771,7 @@ lists the optional features of the broker in `features`:
 | `aliases` | the channel alias routes | 22 |
 | `audit` | `GET .../audit` | 15 |
 | `bridge` | `POST .../bridge/leases` | 24 |
+| `build-slots` | `POST .../build` and `GET .../build` | 30 |
 | `churn` | `GET .../churn` and `POST .../churn/clear` | 7 |
 | `host-metrics` | `POST .../host` and `GET .../host` | 29 |
 | `inbox` | the console inbox | 21 |
@@ -2308,9 +2309,41 @@ Each field of a profile can change in `[preflight.usage.<tool>]` of
 | `pools` | agy only | Pool name -> words of its model names. |
 | `default_pool` | agy: `"Gemini Models"` | The pool without `--model`. `""`: each pool counts. |
 | `skip` | codex, grok: the reason | A text skips the check. `""` runs it (set `command` too). |
+| `pace_margin` | absent | Percent points over the weekly pace line (#385). Absent: no pace check. |
+| `pace_action` | `"review-only"` | What a weekly limit over the pace line gives: `"review-only"` or `"wait"`. Needs `pace_margin`. |
 
-A percent that is not a number from 0 to 100, a `review_percent` above
-`wait_percent`, or a `timeout` outside 1 to 3600 is a preflight error. On
+**Pace check (#385).** The pace check is off by default. With
+`pace_margin`, the check also keeps a sub on an even weekly pace. It
+applies to each read limit whose label contains `week` (any case), with a
+reset time 0 to 168 hours in the future: `Current week (all models)` and
+model week lines (claude), `Weekly Limit Remaining` (agy). A session limit,
+a limit with no reset time and a reset more than 168 hours away get no
+pace check.
+
+- pace line = `100 * (168 h - hours to reset) / 168 h`, the share of the
+  week that has passed.
+- `used <= line + pace_margin`: no change.
+- `used > line + pace_margin` with `pace_action = "review-only"`:
+  `READY review-only`. The stderr line of the check names it:
+  `...; pace: claude Current week (all models) 58% used, 28% of the week gone (margin 10)`.
+- `used > line + pace_margin` with `pace_action = "wait"`:
+  `WAIT pace: claude Current week (all models) 58% used, 28% of the week gone (margin 10) retry=<s>`.
+  The retry is the time at which the line reaches `used - pace_margin`,
+  from 1 to 86400 s.
+
+The `review_percent` and `wait_percent` limits come first: a usage `WAIT`
+wins over the pace check. With more than one limit over its line, the limit
+furthest over its line is named.
+
+```toml
+[preflight.usage.claude]
+pace_margin = 10
+pace_action = "review-only"
+```
+
+A percent that is not a number from 0 to 100 (also `pace_margin`), a
+`review_percent` above `wait_percent`, a `pace_action` without
+`pace_margin`, or a `timeout` outside 1 to 3600 is a preflight error. On
 Windows a program that npm installs is a `.cmd` file, and the command does
 not go through a shell: give `command = ["claude.cmd", "-p", "/usage"]`.
 Else the result is `WAIT usage: cannot start claude: <reason>`. `<reason>`
@@ -2378,6 +2411,19 @@ Only `state` is necessary.
 A new status replaces the old one: `until` and `text` are cleared when the
 body does not have them. The answer is `200` with `{"status": {...}}`.
 
+**Watch and progress (#387).** `{"state": "session", "watch": true,
+"stall_min": 20}` marks a session as watched: `stall_min` is the stall limit
+in minutes, 0 or 5 to 1440 (0 = off; default 20 with `watch`; a limit below the
+5-minute heartbeat would show a false stall). `watch` is only
+for `session`, and `stall_min` needs `watch`. The path of the watch file
+never goes to the broker. The monitor then posts
+`{"op": "progress", "age_s": <seconds>}` to the same route at each
+heartbeat: `age_s` (0 to 86400) is the age of the last growth of the file
+by the clock of the host. The broker gives the progress time as its own
+clock minus `age_s`, and never moves it back. The answer is `200` with
+`{"applied": true|false, "status": {...}|null}`; `applied` is `false` unless
+the stored state is a watched `session`. A new set clears the progress.
+
 **Clear.** `DELETE .../status` clears `state`, `until` and `text`, and keeps
 `last_result`. `DELETE .../status?only=<state>` clears only when the stored
 state is `<state>`. The answer is `200` with
@@ -2391,6 +2437,13 @@ state is `<state>`. The answer is `200` with
  "text": "HOLD from coordinator", "last_result": "RESULT: DONE draft PR #5333",
  "stale": false}
 ```
+
+`stalled` (`true` or `false`) and `progress_at` (the later of the reported
+progress and `since`; `null` without a watch) are the fields of #387:
+`stalled` is `true` when the state is `session`, the session has a watch,
+`stall_min` is not 0 and the broker time is more than `stall_min` minutes
+after `progress_at`. The presence route (`coor who`) has `stalled` for each
+stream. An older broker has neither field.
 
 `since` is the broker time of the last change. `state` is `null` after a
 clear. With `until`, `stale` is `true` when the broker time is after
@@ -2729,3 +2782,97 @@ off`.
 **`[host]` table** of `config.toml`: `label` (opaque label), `build_limit`
 (1 or more), `capacity` (a capacity level), `report` (`true` by default).
 Another key is a config error.
+
+## 30. Build slots
+
+Issue #389. The broker feature is `build-slots`. The command is `coor queue build` (section 30, "Command").
+A build slot is the lease `file:build/<host>/<n>` (`n` from 1 to 999, `host`
+a host label of section 29). The lease table keeps one holder for each key,
+so a slot never has two holders. The broker gives slots on a host up to the
+limit of that host. It does not run the build.
+
+**Limit.** The maximum of a host is `build_limit` of its newest snapshot,
+else its `cores`, never below 1. The limit starts at the maximum. Each
+call (take or list) steps the limit once, when the newest snapshot of the host
+is newer than the one that set the limit. Snapshots between two calls count
+once, so the limit follows the calls, not each snapshot. The step is: lower
+by one when `load_1m` is above `cores`, higher by one when it is below half
+of `cores`, else the same. The limit is never below 1 and never above the
+maximum. The maximum is never above 999, the highest slot number. The snapshot has the 1-minute load, so the rule uses it, not the
+5-minute load (decision record `docs/decisions/389-build-slots.md`). A stale
+snapshot (section 29) keeps the last limit. The broker clock decides on stale
+and on newer. A lease above a lowered limit stays until it ends: the limit
+only stops new slots.
+
+**Take.** `POST .../build` with `{}`, `{"any": true}` or `{"host": "<label>"}`,
+and the optional `"wait": true` (role `lease`). Another field, a bad label,
+both `host` and `any`, or a `wait` that is not a boolean: `400`. The holder
+is the agent of the token. The token lease limit of section 13 counts a slot.
+
+- The agent holds a slot already: the answer is `200` with that lease,
+  renewed. With `host` of a different host: `409 build_held`.
+- Else the broker takes the lowest free slot number of the named host, or of
+  the host with the most free slots (the label breaks a tie). The answer is
+  `201` with the lease object of section 8, and one `lease` message.
+- A host that is named and has no snapshot: `404 unknown_host`.
+- No free slot, no `wait`: `409 build_full` with `hosts: [{host, limit, used}]`.
+  It is not final: the agent asks again later. With no host snapshot at all
+  the answer is `409 build_full` also with `wait` (nobody can serve a line).
+- A take that the token limit refuses (`409 lease_limit`) keeps the place in
+  the line; only a granted slot (`201`) removes the entry.
+- No free slot, with `wait`: `202` with `{"queued": true, "position": N,
+  "hosts": [...]}`. The agent is in the waiting line. It asks again with the
+  same body; each ask renews the entry and keeps the place. The answer to an
+  ask is `201` when the agent gets a slot, else `202` again.
+- The refusals `404 unknown_host` and `409 build_held` carry the same `hosts`.
+
+**Waiting line.** First come first served, for all callers. A slot that
+frees is reserved for the head of the line: a later caller, also one with no
+`wait`, gets `409 build_full` or a later place. The broker lets each waiting
+agent have a host in the order of the line (a named host, else the host with
+most free room), so an agent that waits for a full host does not hold back an
+agent for a free host. An entry is dropped when its agent has not asked for
+120 seconds (a dead agent does not block the line), when the agent gets a
+slot, or when it calls `DELETE`. The line is stored in the channel storage.
+It is not a message and not a lease. It gives no approval.
+
+**Release.** `DELETE .../build` (role `lease`) frees the slot of the caller
+and removes its waiting entry: `200 {"released": "<key>" | null,
+"left_queue": true | false}`. A caller with nothing to free gets `200` with
+`released: null`. `DELETE .../build?scope=line` leaves the waiting line only and
+frees no slot: `released` is always `null`. The command uses it after each
+error of `take` (a refusal such as `409 build_held` says that the caller holds
+a slot, and that slot must stay). No other query parameter is valid (`400`). `DELETE .../leases/file:build/<host>/<n>` still frees one
+slot, but leaves the waiting entry.
+
+**Renew.** As each lease: `POST .../heartbeat`. A slot expires when its
+heartbeat stops.
+
+**List.** `GET .../build` (role `list_leases`) gives `{"hosts": [{host, limit,
+max, stale, load_1m, cores, used, slots: [{n, holder, expires_at}]}], "waiting":
+[{position, agent, host}], "now"}`. `host` of a waiting entry is null for any host.
+
+**Command.** `coor queue build take [--host <label> | --any] [--wait
+[--timeout <seconds>]] [--result-file <path>] [--json]`, `coor queue build
+release [--json]` and `coor queue build list [--json]`. `take` prints the slot
+on one line (exit 0). A full fleet without `--wait` is exit 5. With `--wait`
+the command asks every 5 seconds until it has a slot or the timeout ends
+(default 900, at most 86400 seconds; then it leaves the line and exits 5). A
+lost answer (network) is asked again; a refusal ends the command and leaves
+the line (not the slot that the caller may hold). A result file that cannot be
+written also ends the command and leaves the line. `--any` sends `{"any": true}`
+(the same as `{}`). The
+timeout is the sum of the waits, not a clock read.
+
+**Result file.** `--result-file <path>` makes `take` write the state as one
+JSON object, in one step (a temporary file `<path>.tmp`, then a rename), so a
+reader never sees half a file: `{"state": "waiting", "position": N,
+"waited_s": S}` at each ask that is queued; then `{"state": "granted", "key",
+"host", "slot", "lease_id", "expires_at"}`, or `{"state": "timeout",
+"waited_s": S}`, or `{"state": "refused", "code": "<code>"}`. The file has no
+token. A granted slot whose result file cannot be written is released and the
+command fails with an I/O error.
+
+A client that takes `file:build/<host>/<n>` with `POST .../leases` still
+works, but the limit does not apply to it: use `POST .../build`. That lease
+counts as used, so later takes see the slot as held.

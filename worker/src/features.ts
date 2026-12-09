@@ -13,6 +13,7 @@ export const BROKER_FEATURES: readonly string[] = Object.freeze([
   "aliases",
   "audit",
   "bridge",
+  "build-slots",
   "churn",
   "host-metrics",
   "inbox",

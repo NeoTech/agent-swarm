@@ -114,7 +114,11 @@ impl Model {
         } else {
             format!(" {title}")
         };
-        format!("pr:{number}{title}{rest}")
+        // Issue #388: the blocker state follows the PR number.
+        let state = self
+            .pr_blocker(number)
+            .map_or_else(String::new, |state| format!(" [{state}]"));
+        format!("pr:{number}{state}{title}{rest}")
     }
     /// The GitHub link of a PR lease: `https://github.com/<channel>/pull/<N>`.
     pub(super) fn pr_url(&self, lease: &Value) -> Option<String> {

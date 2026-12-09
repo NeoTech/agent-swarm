@@ -212,6 +212,7 @@ impl Model {
         self.can_send = data["can_send"].as_bool().unwrap_or(true)
             && !matches!(data["role"].as_str(), Some("viewer" | "reader"));
         self.data = data;
+        self.note_stalled();
         self.drop_old_thread();
         self.selected = self
             .agents()

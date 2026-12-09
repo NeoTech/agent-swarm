@@ -8,6 +8,7 @@ use jiff::{civil, Timestamp};
 
 use crate::preflight::{Level, Outcome, MAX_RETRY};
 use crate::preflight_checks::{run_limited, Check};
+use crate::preflight_pace::pace_check;
 use crate::preflight_tool::{Format, Given, Profile, UsageTable};
 
 /// Runs the usage command: argv and time limit to the output, or a short reason.
@@ -316,6 +317,9 @@ pub fn judge(readings: &[Reading], profile: &Profile, now: Timestamp) -> Check {
             ),
             detail,
         };
+    }
+    if let Some(check) = pace_check(readings, profile, now, &detail) {
+        return check;
     }
     let level = if readings.iter().any(|r| r.used >= profile.review_percent) {
         Level::ReviewOnly

@@ -35,7 +35,7 @@ const setup = async (options = {}) => {
     channels: ["example/repo"],
     snapshot: async (path) => ({
       ok: true,
-      json: async () => (path.startsWith("https:") ? { title, labels: [{ name: "P3", color: "d93f0b" }] } : data),
+      json: async () => (path.startsWith("/console/github/") ? { title, labels: [{ name: "P3", color: "d93f0b" }] } : data),
     }),
     ...options,
   });

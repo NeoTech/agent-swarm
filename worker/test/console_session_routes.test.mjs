@@ -27,6 +27,8 @@ const ROUTES = [
   { path: "metrics", internal: "/metrics" },
   { path: "audit", internal: "/audit" },
   { path: "leases", internal: "/lease/list" },
+  // Issue #389: the build slot list is a lease list.
+  { path: "build", internal: "/lease/build/list" },
   // Issue #332: the Churning box. A clear of a key that does not churn changes nothing and answers 200.
   { path: "churn", internal: "/churn/list" },
   { path: "churn/clear", body: { key: "issue:1" }, internal: "/churn/clear" },

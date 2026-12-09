@@ -171,4 +171,13 @@ fn a_lease_of_a_holder_in_a_fresh_session_has_no_age_colour() {
     assert_eq!(tone(json!({"state":"session","stale":true})), Color::Red);
     assert_eq!(tone(json!({"state":"session","stale":false})), Color::Reset);
     assert_eq!(tone(serde_json::Value::Null), Color::Red);
+    // Issue #387: a stalled session is not work in progress; an older broker sends no `stalled`.
+    assert_eq!(
+        tone(json!({"state":"session","stale":false,"stalled":true})),
+        Color::Red
+    );
+    assert_eq!(
+        tone(json!({"state":"session","stale":false,"stalled":false})),
+        Color::Reset
+    );
 }
