@@ -132,6 +132,182 @@ fn agy_answers_and_result_lines_are_read() {
     );
 }
 
+/// The rules of a claude tool list: split at a space outside parentheses,
+/// as claude reads `--allowedTools` (`Bash(git push --force:*)` is one rule).
+fn split_rules(text: &str) -> Vec<String> {
+    let (mut rules, mut rule, mut depth) = (Vec::new(), String::new(), 0u32);
+    for c in text.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if c.is_whitespace() && depth == 0 {
+            if !rule.is_empty() {
+                rules.push(std::mem::take(&mut rule));
+            }
+        } else {
+            rule.push(c);
+        }
+    }
+    if !rule.is_empty() {
+        rules.push(rule);
+    }
+    rules
+}
+
+#[test]
+fn a_rule_with_a_space_stays_one_rule() {
+    assert_eq!(
+        split_rules("Read  Bash(git push --force:*) Bash(pwd)"),
+        ["Read", "Bash(git push --force:*)", "Bash(pwd)"]
+    );
+    let all = split_rules(CLAUDE_ALLOWED);
+    assert!(all
+        .iter()
+        .all(|r| !r.contains(' ') || r.starts_with("Bash(")));
+    assert!(all.contains(&"Bash(coor skill show:*)".to_string()));
+}
+
+/// The coor rules of a claude session (`Bash(coor ...)`), without the
+/// `Bash(` and `:*)` parts.
+fn coor_rules(rules: &[String]) -> Vec<String> {
+    rules
+        .iter()
+        .filter_map(|r| r.strip_prefix("Bash(coor "))
+        .map(|r| r.trim_end_matches(')').trim_end_matches(":*").to_string())
+        .collect()
+}
+
+/// #399: no `Bash(coor:*)`. The allow list has the round set of the session
+/// guard, and the deny list has each other subcommand.
+#[test]
+fn the_coor_rules_follow_the_round_set_of_the_session_guard() {
+    use crate::command::Subcommand;
+    use crate::session_guard::{ROUND, SKILL_READ};
+    assert!(!CLAUDE_ALLOWED.contains("Bash(coor:*)"));
+    let mut want: Vec<String> = ROUND.iter().map(|s| s.word().to_string()).collect();
+    want.extend([
+        format!("skill {SKILL_READ}"),
+        "help".into(),
+        "version".into(),
+    ]);
+    assert_eq!(coor_rules(&split_rules(CLAUDE_ALLOWED)), want);
+    let deny: Vec<String> = DENY.iter().map(|r| r.to_string()).collect();
+    let denied = coor_rules(&deny);
+    for sub in Subcommand::ALL {
+        let word = sub.word();
+        let rule = if sub == Subcommand::Skill {
+            "skill install".to_string()
+        } else {
+            word.to_string()
+        };
+        assert_eq!(
+            denied.contains(&rule),
+            !ROUND.contains(&sub),
+            "coor {word}: in the deny list exactly when it is outside the round set"
+        );
+    }
+    // Each claude and grok session gets the coor rules.
+    let env = |key: &str| (key == "HOME").then(|| "/h".to_string());
+    let claude = plan(&input(Tool::Claude, None, &env)).unwrap();
+    let deny = &claude.args[claude
+        .args
+        .iter()
+        .position(|a| a == "--disallowedTools")
+        .unwrap()
+        + 1];
+    assert!(deny.contains("Bash(coor token:*)") && deny.contains("Bash(coor admin:*)"));
+    let grok = plan(&input(Tool::Grok, None, &env)).unwrap();
+    assert!(grok.args.iter().any(|a| a == "Bash(coor update-order:*)"));
+}
+
+/// The lines of the fenced block after `<!-- name -->` in docs/agent.md.
+fn doc_block(doc: &str, name: &str) -> Vec<String> {
+    let mark = format!("<!-- {name} -->");
+    let start = doc
+        .find(&mark)
+        .unwrap_or_else(|| panic!("docs/agent.md has no {mark}"));
+    let rest = &doc[start + mark.len()..];
+    let open = rest.find("```text\n").unwrap() + "```text\n".len();
+    let close = rest[open..].find("```").unwrap();
+    rest[open..open + close]
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// #399: docs/agent.md lists the tools of each session, and the lists agree
+/// with the constants. Runs on each host.
+#[test]
+fn docs_agent_md_lists_the_tools_of_each_session() {
+    let doc = include_str!("../../docs/agent.md").replace("\r\n", "\n");
+    assert_eq!(
+        doc_block(&doc, "claude-allowed"),
+        split_rules(CLAUDE_ALLOWED)
+    );
+    let deny: Vec<String> = DENY.iter().map(|r| r.to_string()).collect();
+    assert_eq!(doc_block(&doc, "deny"), deny);
+    let keys: Vec<String> = API_KEYS.iter().map(|k| k.to_string()).collect();
+    assert_eq!(doc_block(&doc, "api-keys"), keys);
+}
+
+/// #399: docs/agent.md names each limit flag of the codex, grok and agy
+/// sessions, and the session plans have it. Unix path text, as above.
+#[cfg(unix)]
+#[test]
+fn docs_agent_md_names_the_limit_flags_of_each_tool() {
+    let doc = include_str!("../../docs/agent.md").replace("\r\n", "\n");
+    let env = |key: &str| (key == "HOME").then(|| "/h".to_string());
+    for (tool, parts) in [
+        (
+            Tool::Claude,
+            &[
+                "--permission-mode acceptEdits",
+                "--allowedTools",
+                "--disallowedTools",
+                "WebFetch WebSearch",
+            ][..],
+        ),
+        (
+            Tool::Codex,
+            &[
+                "-s workspace-write",
+                "approval_policy=\"never\"",
+                "sandbox_workspace_write.writable_roots",
+                "sandbox_workspace_write.network_access=true",
+            ][..],
+        ),
+        (
+            Tool::Grok,
+            &[
+                "--always-approve",
+                "--disable-web-search",
+                "--max-turns 400",
+                "--deny",
+            ][..],
+        ),
+        (Tool::Agy, &["--output-format json", "--print-timeout"][..]),
+    ] {
+        let args = plan(&input(tool, None, &env)).unwrap().args.join(" ");
+        for part in parts {
+            assert!(
+                args.contains(part),
+                "{}: no {part} in the plan",
+                tool.name()
+            );
+            assert!(
+                doc.contains(&format!("`{part}`")),
+                "docs/agent.md does not name `{part}` ({})",
+                tool.name()
+            );
+        }
+    }
+    assert!(doc.contains(&format!("up to {AGY_RESUMES} times")));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_missing_program_or_login_is_a_clear_refusal() {

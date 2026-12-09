@@ -48,11 +48,12 @@ pub enum Subcommand {
     Digest,
     Metrics,
     Model,
+    Job,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 29] = [
+    pub const ALL: [Subcommand; 30] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -82,6 +83,7 @@ impl Subcommand {
         Subcommand::Digest,
         Subcommand::Metrics,
         Subcommand::Model,
+        Subcommand::Job,
     ];
 
     /// The word on the command line.
@@ -116,6 +118,7 @@ impl Subcommand {
             Subcommand::Digest => "digest",
             Subcommand::Metrics => "metrics",
             Subcommand::Model => "model",
+            Subcommand::Job => "job",
         }
     }
 
@@ -133,6 +136,7 @@ impl Subcommand {
             Subcommand::Digest => "NeoTech/agent-swarm#351",
             Subcommand::Metrics => "NeoTech/agent-swarm#364",
             Subcommand::Model => "NeoTech/agent-swarm#355",
+            Subcommand::Job => "NeoTech/agent-swarm#399",
             Subcommand::Console | Subcommand::Inbox => "NeoTech/agent-swarm#101",
             Subcommand::Backup | Subcommand::Recovery => "NeoTech/agent-swarm#20",
             Subcommand::Monitor | Subcommand::Send => "NeoTech/agent-swarm#3",
@@ -168,6 +172,7 @@ impl Subcommand {
             Subcommand::Digest => "list the open PRs that wait for the maintainer (read-only)",
             Subcommand::Metrics => "poll the host snapshot of one agent (load, memory, usage)",
             Subcommand::Model => "check a local model endpoint; per-model, per-role counts",
+            Subcommand::Job => "run one command with its own short-lived identity (job token)",
             Subcommand::Inbox => "print unread messages and acknowledge delivery",
             Subcommand::Monitor => {
                 "print one line for each channel message; replay from the cursor"

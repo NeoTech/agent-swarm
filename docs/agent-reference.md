@@ -322,6 +322,28 @@ for each round.
 - `soak` reads `loop.log` and `runs/sessions.tsv` and exits `0` (`PASS`) when
   the agent ran the last `--hours` (default 24) with no manual step, `1`
   (`FAIL`, one `problem:` line for each reason) when not. It changes nothing.
+- A session of `run` runs only `send`, `who`, `lease`, `queue`, `next`,
+  `status`, `inbox`, `notes`, `digest`, `doctor`, `preflight` and
+  `skill show` with the settings folder of its agent. Each other subcommand
+  exits `2` (docs/agent.md, "The tool lists of a session").
+
+## coor job
+
+Role: the role of the job token (an admin issues it). Run one command with
+its own short-lived coor identity. Not in a session of `coor agent run`.
+
+    coor job run --token-file <file> [--home <dir>] [--revoke] -- <program> [args...]
+
+- The broker and the channel come from the settings of the starter
+  (`--home`, `COOR_HOME`, then `~/.coor`). The token file needs mode 600,
+  and the token needs the role `reader`, `sender` or `worker`. `--revoke`
+  ends the token after the job.
+- coor makes `<home>/jobs/<job id>/` (mode 700), runs the program with
+  `COOR_HOME` set to it, releases each lease of the job id, and removes the
+  folder. A signal to coor ends the job and then cleans up. A folder that a
+  killed coor left is removed at the next run.
+- The exit code is the exit code of the program. coor refuses with `2` before
+  the start: the token of the starter, a second job with the same job id.
 
 ## coor update-order
 

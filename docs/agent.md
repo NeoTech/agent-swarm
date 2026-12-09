@@ -222,7 +222,8 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
   skill (`.claude/skills/coor/SKILL.md` of the clone, else the skill built into
   coor). The new direct messages go to the session as
   `inbox.d/<stamp>.jsonl`.
-- **The tools.** `claude -p` (CLAUDE_CONFIG_DIR, acceptEdits with allow and
+- **The tools.** See [the tool lists of a session](#the-tool-lists-of-a-session)
+  for each list and limit. `claude -p` (CLAUDE_CONFIG_DIR, acceptEdits with allow and
   deny lists), `codex exec -C <clone> -s workspace-write` (CODEX_HOME,
   writable cargo, sccache, `.git` and agent folders, `-o` result file),
   `grok -p` (no API key, `--always-approve` with the deny list, web off) and
@@ -268,6 +269,249 @@ An agent with a model on its own hardware (an OpenAI-compatible endpoint)
 adds a `[model]` table to the `config.toml` of its COOR_HOME. Each preflight
 of the loop then checks the endpoint, and a down endpoint is a WAIT. See
 [local model agents](local-models.md).
+
+## The tool lists of a session
+
+Each session of `coor agent run` gets a fixed set of tools. The lists are in
+`cli/src/tool_session.rs`. The test
+`docs_agent_md_lists_the_tools_of_each_session` compares this section with
+the code: a change of one without the other fails the test.
+
+The lists are a guide, not a security control. An allowed program (`find`,
+`awk`, `python3`, `node`, `make`, `cargo`) can start any command
+(docs/decisions/330-agent-run.md). For coor itself, coor makes a second
+check: see [coor in a session](#coor-in-a-session).
+
+### claude
+
+`claude -p` runs with `--permission-mode acceptEdits`. A tool that is not in
+the `--allowedTools` list needs a person to approve it. A session has no
+person, so the tool does not run. `--allowedTools` gets this list, one rule
+for each line:
+
+<!-- claude-allowed -->
+```text
+Read
+Edit
+Write
+Glob
+Grep
+TodoWrite
+Skill
+Agent
+Bash(git:*)
+Bash(gh:*)
+Bash(coor send:*)
+Bash(coor who:*)
+Bash(coor lease:*)
+Bash(coor queue:*)
+Bash(coor next:*)
+Bash(coor status:*)
+Bash(coor inbox:*)
+Bash(coor notes:*)
+Bash(coor digest:*)
+Bash(coor doctor:*)
+Bash(coor preflight:*)
+Bash(coor skill show:*)
+Bash(coor help:*)
+Bash(coor version)
+Bash(cargo:*)
+Bash(rustc:*)
+Bash(rustup:*)
+Bash(npm:*)
+Bash(npx:*)
+Bash(node:*)
+Bash(make:*)
+Bash(python3:*)
+Bash(ls:*)
+Bash(cat:*)
+Bash(head:*)
+Bash(tail:*)
+Bash(wc:*)
+Bash(grep:*)
+Bash(rg:*)
+Bash(sed:*)
+Bash(awk:*)
+Bash(find:*)
+Bash(sort:*)
+Bash(uniq:*)
+Bash(diff:*)
+Bash(mkdir:*)
+Bash(cp:*)
+Bash(mv:*)
+Bash(rm:*)
+Bash(touch:*)
+Bash(echo:*)
+Bash(printf:*)
+Bash(date:*)
+Bash(pwd)
+Bash(test:*)
+Bash(jq:*)
+Bash(sleep:*)
+```
+
+`--disallowedTools` gets the deny list below and `WebFetch WebSearch`.
+
+### The deny list (claude and grok)
+
+<!-- deny -->
+```text
+Bash(sudo:*)
+Bash(su:*)
+Bash(git push --force:*)
+Bash(git push -f:*)
+Bash(git push --force-with-lease:*)
+Bash(git reset --hard:*)
+Bash(git clean:*)
+Bash(gh pr merge:*)
+Bash(gh pr close:*)
+Bash(gh issue close:*)
+Bash(gh repo delete:*)
+Bash(coor monitor:*)
+Bash(coor install:*)
+Bash(coor admin:*)
+Bash(coor token:*)
+Bash(coor skill install:*)
+Bash(coor login:*)
+Bash(coor self-update:*)
+Bash(coor join:*)
+Bash(coor backup:*)
+Bash(coor recovery:*)
+Bash(coor console:*)
+Bash(coor profile:*)
+Bash(coor bridge:*)
+Bash(coor update-order:*)
+Bash(coor agent:*)
+Bash(coor churn:*)
+Bash(coor metrics:*)
+Bash(coor model:*)
+Bash(coor job:*)
+```
+
+### codex
+
+`codex exec` has no allow list and no deny list. It runs in its sandbox with
+`-s workspace-write` and `approval_policy="never"` (no question to a person),
+and with `sandbox_workspace_write.network_access=true`. The sandbox writes
+only the clone and the folders of `sandbox_workspace_write.writable_roots`:
+the cargo folder (`CARGO_HOME` or `~/.cargo`), the sccache folder
+(`SCCACHE_DIR` or the default of sccache), the `.git` folder of the clone and
+the agent folder.
+
+### grok
+
+`grok -p` runs with `--always-approve` (no question to a person), one
+`--deny` flag for each rule of the deny list, `--disable-web-search` and
+`--max-turns 400`. coor removes the API key variables below: grok runs on the
+subscription login only.
+
+### agy
+
+`agy -p` has no allow list, no deny list and no sandbox flag. It runs with
+`--output-format json` and `--print-timeout` (the `SESSION_TIMEOUT_S` of
+`agent.env`). coor removes the API key variables below. coor resumes the
+conversation up to 8 times until the answer has a `RESULT:` line. A Claude
+or GPT `MODEL` needs `AGY_ALLOW_CLAUDE_GPT=1`.
+
+### The API key variables that grok and agy do not get
+
+<!-- api-keys -->
+```text
+XAI_API_KEY
+GROK_API_KEY
+OPENAI_API_KEY
+ANTHROPIC_API_KEY
+GEMINI_API_KEY
+GOOGLE_API_KEY
+```
+
+### coor in a session
+
+A round needs only these coor subcommands: `send`, `who`, `lease`, `queue`,
+`next`, `status`, `inbox`, `notes`, `digest`, `doctor`, `preflight` and
+`skill show` (also `help` and `version`). The claude allow list has only
+these. The deny list has each other subcommand, for example `token`,
+`admin`, `login`, `install`, `self-update`, `backup`, `recovery`,
+`update-order` (the loop runs it at an idle point), `monitor` (the loop holds
+the one monitor) and `job`.
+
+coor makes the same check for each tool, also for codex and agy, which have
+no deny list. `coor agent run` sets `COOR_SESSION_HOME` to the settings
+folder of the agent for each session. In a process with this variable, coor
+refuses each subcommand outside the round set when the settings folder of the
+command (`--home`, then `COOR_HOME`, then `~/.coor`) is that folder. The
+refusal has exit code 2 and names the subcommands that a session can run:
+
+```text
+coor token: a headless session of coor agent run cannot run 'coor token' with the settings folder of its agent; it can run: send, who, lease, queue, next, status, inbox, notes, digest, doctor, preflight, skill show (docs/agent.md, 'The tool lists of a session')
+```
+
+coor does not refuse a command with a different settings folder: a test with
+its own `COOR_HOME`, or a `coor job run` folder. This check is not a security
+boundary either. A session that removes the variable or copies the
+credentials file goes around it. The real limit is the role of the agent
+token on the broker: give each agent the lowest role that its work needs.
+
+## One-task jobs: coor job run
+
+A scheduler that starts a one-task headless job (not `coor agent run`) gives
+the job its own coor identity with `coor job run`. Then two agents never
+share one settings folder, and the job sends its own messages, takes its own
+leases and posts its own `ASK:`.
+
+```text
+coor job run --token-file <file> [--home <dir>] [--revoke] -- <program> [args...]
+```
+
+1. An admin issues a job token once, to a file, with a short life:
+
+   ```bash
+   coor token issue job-1 --role worker --ttl-days 7 --out ~/job-1.cred
+   ```
+
+   The job id is an agent id. Make one job id for each job that can run at
+   the same time (`job-1`, `job-2`, ...). Keep the file with mode 600.
+2. The scheduler starts each job with a free job id:
+
+   ```bash
+   coor job run --token-file ~/job-1.cred -- claude -p "Do issue 42."
+   ```
+
+3. `coor job run` does these steps:
+   - It reads the broker and the channel from the settings of the starter
+     (`--home`, then `COOR_HOME`, then `~/.coor`).
+   - It asks the broker who the token is. These are errors (exit 2), and
+     coor writes nothing: a refused token, a token of the agent of the
+     starter, and a token with a role other than `reader`, `sender` or
+     `worker`.
+   - It takes the lock `<home>/jobs/.locks/<job id>.lock`. A second job
+     with the same job id is refused (exit 2) while the first runs.
+   - It makes `<home>/jobs/<job id>/` (mode 700) with `config.toml` and
+     `credentials` (mode 600).
+   - It runs the program with `COOR_HOME` set to that folder, and without
+     `COOR_WORKER_URL`, `COOR_CHANNEL` and `COOR_AGENT_ID` of the shell.
+   - At the end it releases each lease that the job id holds and removes the
+     folder. With `--revoke` it also ends the job token (the token revokes
+     itself), for a token that serves one job only. The exit code is the
+     exit code of the program (1 after a signal). Before the program starts,
+     an error of coor gives the exit code of coor (2 for a refusal).
+
+On Linux and macOS the program runs in its own process group with a
+watchdog, as a session of `coor agent run` does. SIGTERM, SIGINT or SIGHUP to
+coor ends each process of the job, and then coor releases the leases and
+removes the folder. A process that the job left in the background also ends.
+When coor itself ends without its cleanup (SIGKILL, a crash), the watchdog
+ends the job, but the folder with a copy of the token stays. The next
+`coor job run` with the same job id removes it first. You can also remove
+`<home>/jobs/<job id>/` by hand. The token stays valid until it expires;
+`coor token revoke --agent job-1` ends it at once.
+
+A session of `coor agent run` cannot run `coor job`.
+
+**A job with no job token** has no coor identity. It must not use the
+settings folder of its starter. Its starter relays for it: the job writes
+its `ASK:` as a comment on the issue or the PR and puts the same line in its
+final report, and the starter sends that line with its own `coor send`.
 
 ## coor agent service
 

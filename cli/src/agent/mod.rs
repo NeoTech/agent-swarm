@@ -19,7 +19,7 @@ pub mod service_unit;
 pub mod soak;
 pub mod soak_args;
 mod soak_report;
-mod token_file;
+pub(crate) mod token_file;
 
 // The loop of #330 runs on Unix only: it needs process groups and SIGTERM.
 #[cfg(unix)]
@@ -39,7 +39,7 @@ pub mod run;
 #[cfg(unix)]
 mod session;
 #[cfg(unix)]
-mod signals;
+pub(crate) mod signals;
 
 pub const USAGE: &str = "\
 Usage: coor agent <command> [args]
