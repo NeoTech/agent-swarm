@@ -1,7 +1,9 @@
 //! Review reservations and merge ordering for issue #82; broker queue operations in docs/protocol.md.
 use crate::args::SETTINGS_USAGE;
 use crate::error::CoorError;
-use crate::queue_parse::{is_sha, parse};
+#[cfg(test)]
+use crate::queue_parse::parse;
+use crate::queue_parse::{is_sha, parse_jq};
 use crate::queue_train::check_train;
 use crate::{credentials, http, settings};
 #[cfg(test)]
@@ -140,10 +142,14 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     if args.len() >= 2 && args[0] == "merge" && args[1] == "train" {
         return crate::queue_train::run(&args[2..], env);
     }
-    let (flags, body, help) = parse(args)?;
+    let (flags, body, help, jq) = parse_jq(args)?;
     if help {
-        return Ok(format!("{USAGE}\n{SETTINGS_USAGE}"));
+        return Ok(format!(
+            "{USAGE}\n{}\n  Only 'queue <kind> list' takes --jq; the other verbs refuse it.\n\n{SETTINGS_USAGE}",
+            crate::jq::JQ_USAGE
+        ));
     }
+    let jq = jq.as_deref().map(crate::jq::Jq::compile).transpose()?;
     let settings = settings::load(&flags, env)?;
     let token = credentials::load_channel(&settings.home, &settings.channel)?;
     let answer = http::Client::new(&settings.endpoint, &settings.channel, &token)
@@ -153,6 +159,9 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     // after `coor login`). The `agent_id` of config.toml is free text and is
     // not that name, so it is never compared with `answer["agent"]` (#147).
     check_answer(&answer, &body)?;
+    if let Some(jq) = jq {
+        return Ok(token.scrub(&jq.render(&answer)?));
+    }
     let text = serde_json::to_string(&answer)
         .map_err(|_| CoorError::Protocol("cannot format queue response".into()))?;
     Ok(format!("{}\n", token.scrub(&text)))

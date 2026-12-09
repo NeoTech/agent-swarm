@@ -39,8 +39,9 @@ fn run_monitor(words: &[String]) -> Result<ExitCode, CoorError> {
     let parsed = args::parse_monitor(words)?;
     if parsed.help {
         return Ok(show(&format!(
-            "{}\n{}",
+            "{}{}\n{}",
             args::MONITOR_USAGE,
+            coor::jq::MONITOR_JQ_USAGE,
             args::SETTINGS_USAGE
         )));
     }
@@ -49,6 +50,7 @@ fn run_monitor(words: &[String]) -> Result<ExitCode, CoorError> {
         limit: parsed.once.then_some(1),
         all: parsed.all,
         from: parsed.from,
+        jq: parsed.jq,
         ..MonitorOptions::default()
     };
     if settings.len() == 1 {
