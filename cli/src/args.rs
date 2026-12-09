@@ -7,7 +7,7 @@ use crate::settings::Overrides;
 
 /// The usage text of `coor monitor`.
 pub const MONITOR_USAGE: &str = "\
-Usage: coor monitor [--once] [--all] [--from <seq>] [settings]
+Usage: coor monitor [--once] [--all] [--from <seq>] [--jq <expression>] [settings]
 
 Print one line of JSON for each message, with its channel. Repeat --channel
 to monitor multiple channels. Each channel keeps its own position.
@@ -55,6 +55,8 @@ pub struct MonitorArgs {
     pub once: bool,
     pub all: bool,
     pub from: Option<u64>,
+    /// `--jq` (#393): the filter of each printed message.
+    pub jq: Option<String>,
     pub help: bool,
 }
 
@@ -193,6 +195,7 @@ pub fn parse_monitor(args: &[String]) -> Result<MonitorArgs, CoorError> {
                 no_value(&name, &inline)?;
                 parsed.once = true;
             }
+            "jq" => crate::jq::option(&mut parsed.jq, &mut words, inline)?,
             "all" => {
                 no_value(&name, &inline)?;
                 parsed.all = true;

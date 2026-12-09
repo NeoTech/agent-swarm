@@ -121,7 +121,28 @@ fn the_other_commands() {
     assert!(
         matches!(forced, LeaseAction::Release { reason: Some(ref why), .. } if why == "the worker session ended")
     );
-    assert_eq!(parse(&["list"]).unwrap().action, LeaseAction::List);
+    assert_eq!(
+        parse(&["list"]).unwrap().action,
+        LeaseAction::List { jq: None }
+    );
+    // #393: --jq belongs to the read-only list; a bad expression is refused at parse time.
+    assert_eq!(
+        parse(&["list", "--jq", ".leases[].key"]).unwrap().action,
+        LeaseAction::List {
+            jq: Some(".leases[].key".into())
+        }
+    );
+    for bad in [
+        vec!["list", "--jq", ".["],
+        vec!["list", "--jq"],
+        vec!["list", "--jq", ""],
+        vec!["list", "--jq", ".a", "--jq", ".b"],
+        vec!["take", "issue:7", "--jq", "."],
+        vec!["renew", "--jq", "."],
+        vec!["release", "issue:7", "--jq", "."],
+    ] {
+        assert_eq!(parse(&bad).unwrap_err().exit_code(), 2, "{bad:?}");
+    }
     assert_eq!(parse(&["--help"]).unwrap().action, LeaseAction::Help);
     assert_eq!(parse(&["take", "-h"]).unwrap().action, LeaseAction::Help);
 }

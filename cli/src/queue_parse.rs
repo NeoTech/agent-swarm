@@ -1,6 +1,7 @@
 //! The argument parser of `coor queue` (issues #82, #186, #190, #334, #352 and the train rules of #349): the wire body of each broker queue operation in docs/protocol.md section 20.
 use crate::args::{no_value, settings_option, unknown, Word, Words};
 use crate::error::CoorError;
+use crate::queue_after::after;
 use crate::settings;
 use serde_json::{json, Map, Value};
 
@@ -27,32 +28,10 @@ fn boolean(name: &str, text: &str) -> Result<Value, CoorError> {
         _ => Err(CoorError::Usage(format!("--{name} needs true or false"))),
     }
 }
-/// The most dependencies of one merge entry; the broker checks the same cap (#186).
-const MAX_AFTER: usize = 16;
 /// The most path prefixes of the rule `train_solo_paths` (#349).
 pub(crate) const MAX_SOLO_PATHS: usize = 20;
 /// The most characters of one path prefix of `train_solo_paths`.
 const MAX_PATH_CHARS: usize = 200;
-/// Add the PRs of one `--after` value (a comma list) to the dependency list of the body.
-fn after(body: &mut Map<String, Value>, text: &str) -> Result<(), CoorError> {
-    let list = body.entry("after").or_insert_with(|| json!([]));
-    let Value::Array(items) = list else {
-        return Err(CoorError::Usage("repeated queue option".into()));
-    };
-    for part in text.split(',') {
-        let pr = number(part.trim(), crate::lease_key::MAX_NUMBER)?;
-        if items.contains(&pr) {
-            return Err(CoorError::Usage("--after names a PR two times".into()));
-        }
-        items.push(pr);
-    }
-    if items.len() > MAX_AFTER {
-        return Err(CoorError::Usage(format!(
-            "--after takes at most {MAX_AFTER} PRs"
-        )));
-    }
-    Ok(())
-}
 /// The path prefixes of `--train-solo-paths`: a comma list of 1 to 20 distinct
 /// relative paths, each without a space, a control character or `..` (#349).
 pub(crate) fn solo_paths(text: &str) -> Result<Value, CoorError> {
@@ -211,7 +190,14 @@ fn allowed(op: &str) -> Result<&'static [&'static str], CoorError> {
 fn usage(text: String) -> CoorError {
     CoorError::Usage(text)
 }
+pub(crate) type Parsed = (settings::Overrides, Value, bool, Option<String>);
+/// The parser without the `--jq` expression, for the tests of the wire body.
+#[cfg(test)]
 pub(crate) fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool), CoorError> {
+    parse_jq(args).map(|(flags, body, help, _)| (flags, body, help))
+}
+pub(crate) fn parse_jq(args: &[String]) -> Result<Parsed, CoorError> {
+    let mut jq: Option<String> = None;
     let mut flags = settings::Overrides::default();
     let mut words = Words::new(args);
     let mut plain = Vec::new();
@@ -225,6 +211,7 @@ pub(crate) fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool
                     no_value(&name, &inline)?;
                     help = true;
                 }
+                "jq" => crate::jq::option(&mut jq, &mut words, inline)?,
                 "after" => after(&mut body, &words.value(&name, inline)?)?,
                 "reset" => {
                     no_value(&name, &inline)?;
@@ -262,7 +249,7 @@ pub(crate) fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool
         }
     }
     if help {
-        return Ok((flags, Value::Null, true));
+        return Ok((flags, Value::Null, true, None));
     }
     if plain.len() != 2 || !["review", "merge"].contains(&plain[0].as_str()) {
         return Err(usage("use coor queue <review|merge> <operation>".into()));
@@ -287,9 +274,13 @@ pub(crate) fn parse(args: &[String]) -> Result<(settings::Overrides, Value, bool
     if op == "solo" {
         body.entry("solo").or_insert(json!(true));
     }
+    // #393: only the read-only `list` has --jq: any other operation changes the queue first.
+    if jq.is_some() && op != "list" {
+        return Err(usage("--jq is for 'coor queue <kind> list'".into()));
+    }
     body.insert("kind".into(), json!(plain[0]));
     body.insert("op".into(), json!(op));
-    Ok((flags, Value::Object(body), false))
+    Ok((flags, Value::Object(body), false, jq))
 }
 /// True for a full lowercase Git commit SHA (40 hex digits).
 pub(crate) fn is_sha(text: &str) -> bool {
