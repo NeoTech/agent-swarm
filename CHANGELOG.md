@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- New: the merge train demo (#349, stage 3). `npm run demo:train -- --repo
+  <owner>/coor-train-demo` runs a merger that follows
+  `docs/decisions/349-merge-train.md` section 8 against a throwaway GitHub
+  repository with a local broker: three PRs land on one gate run, then a red
+  PR leaves the queue through the bisect split. The gate workflow template is
+  `demo/merge-train/gate.yml`. `npm run test:train-demo` runs the same
+  scenario offline. See `docs/merge-train-demo.md`. Fix: the usage of
+  `coor queue` now names the train step `confirm`.
+
 - Security: the CLI needs `serde_json` 1.0.157 or later (#376). Older
   versions have RUSTSEC-2026-0649 (`RawValue` from a map skips the JSON
   check) and RUSTSEC-2026-0650 (a deeply nested `Value` can overflow the
