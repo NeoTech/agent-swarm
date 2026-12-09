@@ -10,7 +10,31 @@ use crate::args::Words;
 use crate::error::CoorError;
 
 /// The help lines of the flag. Each command with the flag adds them to its usage text.
-pub const JQ_USAGE: &str = "  --jq <expression>  filter the JSON output with a jq expression, as 'gh --jq' does:\n                     a string prints without quotes, other values print as\n                     one line of JSON. No jq program is necessary. A bad\n                     expression stops the command before it sends a request\n";
+pub const JQ_USAGE: &str = "  --jq <expression>  filter the JSON output with a jq expression, as 'gh --jq' does:\n                     a string prints without quotes (quoted and escaped when it\n                     has a control character), other values print as one line of\n                     JSON. No jq program is necessary. A bad expression stops the\n                     command before it sends a request (exit 2); a filter that\n                     fails on the answer exits 1\n";
+
+/// A raw string result is data from a channel member: when it holds a control character (new
+/// line, ESC, C1, U+2028 or U+2029) it prints as a quoted string with escapes, so one result is
+/// always one line and cannot move the cursor or fake a message line.
+fn safe_string(text: &str) -> String {
+    let odd = |c: char| c.is_control() || c == '\u{2028}' || c == '\u{2029}';
+    if !text.chars().any(odd) {
+        return text.to_owned();
+    }
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if odd(c) => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
 
 /// A compiled jq expression.
 pub struct Jq {
@@ -24,17 +48,20 @@ impl std::fmt::Debug for Jq {
 }
 
 /// The help lines of `coor monitor --jq`.
-pub const MONITOR_JQ_USAGE: &str =
-    "  --jq <expression>  apply a jq expression to the JSON of each message and print
+pub const MONITOR_JQ_USAGE: &str = "  --jq <expression>
+                  apply a jq expression to the JSON of each message and print
                   each result on its own line, as 'gh --jq' does: a string
-                  prints without quotes, other values print as one line of
+                  prints without quotes (quoted and escaped when it has a
+                  control character), other values print as one line of
                   JSON. A message with no result prints nothing, and the
                   position still moves, and --once waits for the first
                   printed result. No jq program is necessary. A bad
-                  expression stops the command before it opens a stream. An
-                  expression that fails on a message (for example '.a | keys'
-                  when 'a' is not an object) stops the monitor with the
-                  position before that message: add '?' (for example '.a[]?')
+                  expression stops the command before it opens a stream (exit
+                  2). An expression that fails on a message (for example
+                  '.a | keys' when 'a' is not an object) stops the monitor
+                  (exit 1) with the position before that message, and
+                  the error names its seq: add '?' (for example '.a[]?'), or
+                  skip it on purpose with --from <seq>
 ";
 
 /// The writer of a command that prints one answer: `plain` prints the answer as it is.
@@ -115,9 +142,9 @@ impl Jq {
             .run((ctx, input))
             .map(unwrap_valr)
             .map(|result| match result {
-                Ok(Val::TStr(bytes)) => Ok(String::from_utf8_lossy(bytes.as_ref()).into_owned()),
+                Ok(Val::TStr(bytes)) => Ok(safe_string(&String::from_utf8_lossy(bytes.as_ref()))),
                 Ok(value) => Ok(value.to_string()),
-                Err(error) => Err(CoorError::Usage(format!("--jq failed: {error}"))),
+                Err(error) => Err(CoorError::Io(format!("--jq failed: {error}"))),
             })
             .collect()
     }

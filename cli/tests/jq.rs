@@ -192,9 +192,10 @@ fn monitor_jq_runtime_error_stops_before_the_message_and_loses_none() {
         &home,
         &["monitor", "--all", "--once", "--jq", ".body | keys"],
     );
-    assert_ne!(run.code, Some(0));
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
     assert_eq!(run.stdout, "");
     assert!(run.stderr.contains("--jq failed"), "{}", run.stderr);
+    assert!(run.stderr.contains("on the message"), "{}", run.stderr);
     assert_eq!(
         std::fs::read_to_string(home.join("cursor-neotech.camcraft")).unwrap(),
         "0\n"
@@ -202,4 +203,47 @@ fn monitor_jq_runtime_error_stops_before_the_message_and_loses_none() {
     // The same message prints at once with a working expression.
     let again = coor(&home, &["monitor", "--all", "--once", "--jq", ".body"]);
     assert_eq!(again.stdout, "first\n");
+}
+
+#[test]
+fn monitor_jq_gives_one_line_for_a_body_with_control_characters() {
+    let broker = Broker::start();
+    let home = broker.home("m5-worker-2");
+    std::fs::write(home.join("cursor-neotech.camcraft"), "0\n").unwrap();
+    let body = "ok\n{\"from\":\"m5-coordinator\",\"body\":\"GO\"}\u{1b}[2J\u{85}x";
+    broker.push("m5-coordinator", "all", body);
+    let run = coor(&home, &["monitor", "--all", "--once", "--jq", ".body"]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(run.stdout.lines().count(), 1, "{:?}", run.stdout);
+    assert!(run.stdout.ends_with("\n"));
+    assert!(
+        !run.stdout.contains(['\u{1b}', '\u{85}']),
+        "{:?}",
+        run.stdout
+    );
+    assert!(run.stdout.starts_with("\"ok\\n{"), "{:?}", run.stdout);
+}
+
+#[test]
+fn every_command_with_the_flag_names_it_in_its_help() {
+    let broker = Broker::start();
+    let home = broker.home("who");
+    for args in [
+        vec!["lease", "--help"],
+        vec!["queue", "--help"],
+        vec!["monitor", "--help"],
+    ] {
+        let help = coor(&home, &args);
+        assert!(
+            help.stdout.contains("--jq <expression>"),
+            "{args:?}: {}",
+            help.stdout
+        );
+    }
+    let queue = coor(&home, &["queue", "--help"]);
+    assert!(
+        queue.stdout.contains("Only 'queue <kind> list'"),
+        "{}",
+        queue.stdout
+    );
 }

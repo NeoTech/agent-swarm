@@ -44,3 +44,9 @@ Issue: #393. The flag has the meaning of `gh --jq`.
   commands refuse the flag with a usage error.
 - **Not done in this slice**: `--jq` on the other commands that print JSON
   (`coor status`, `coor next`, `coor audit`, `coor token`, ...).
+
+## Review round 1
+
+- A raw string result with a control character (new line, ESC, C1, U+2028, U+2029) prints as a quoted string with escapes. One result is one line. A channel member cannot fake a message line.
+- A filter that fails on the data exits 1 (`CoorError::Io`, not transient). A bad expression exits 2. The monitor error names the `seq` of the message.
+- Dropped: compile once only (review NIT 5). The parse step compiles to stop a bad expression before any file, request or stream; each command compiles again to get the filter. The error text comes from one function (`Jq::compile`).

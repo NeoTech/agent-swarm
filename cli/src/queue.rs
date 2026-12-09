@@ -145,7 +145,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     let (flags, body, help, jq) = parse_jq(args)?;
     if help {
         return Ok(format!(
-            "{USAGE}\n{}\n{SETTINGS_USAGE}",
+            "{USAGE}\n{}\n  Only 'queue <kind> list' takes --jq; the other verbs refuse it.\n\n{SETTINGS_USAGE}",
             crate::jq::JQ_USAGE
         ));
     }

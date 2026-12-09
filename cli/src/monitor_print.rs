@@ -13,7 +13,7 @@ impl Session<'_> {
     /// `Ok(false)` means: the expression gave no result, so nothing printed (`--once` goes on).
     pub(super) fn print(&mut self, value: &Value, envelope: Envelope) -> Result<bool, CoorError> {
         let text = match &self.jq {
-            Some(jq) => jq.render(value)?,
+            Some(jq) => jq.render(value).map_err(|err| at_seq(err, value))?,
             None if value["kind"] == "ack" => {
                 format!("ack {} by {}\n", value["reply_to"], envelope.from)
             }
@@ -24,5 +24,17 @@ impl Session<'_> {
             .and_then(|()| self.out.flush())
             .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))?;
         Ok(!text.is_empty())
+    }
+}
+
+/// Name the seq of the message that the expression failed on, so the user can pass `--from <seq>`
+/// on purpose: the sender of a message, not the user, makes it fail.
+fn at_seq(err: CoorError, value: &Value) -> CoorError {
+    match err {
+        CoorError::Io(why) => CoorError::Io(format!(
+            "{why} (on the message {}; the position stays before it)",
+            value["seq"]
+        )),
+        other => other,
     }
 }

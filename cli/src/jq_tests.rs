@@ -82,3 +82,23 @@ fn the_option_takes_one_non_empty_value() {
         2
     );
 }
+
+#[test]
+fn a_string_with_a_control_character_prints_as_one_quoted_line() {
+    let input = json!({"a": "x\ny", "b": "e\u{1b}[2J", "c": "q\"\\", "d": "a\u{85}b\u{2028}", "e": "plain é"});
+    assert_eq!(run(".a", &input), [r#""x\ny""#]);
+    assert_eq!(run(".b", &input), [r#""e\u001b[2J""#]);
+    assert_eq!(run(".d", &input), [r#""a\u0085b\u2028""#]);
+    assert_eq!(run(".e", &input), ["plain é"]);
+    assert_eq!(run(".c", &input), [r#"q"\"#]);
+    for text in run(".a, .b, .d", &input) {
+        assert!(!text.contains(['\n', '\u{1b}', '\u{85}', '\u{2028}']));
+    }
+}
+
+#[test]
+fn a_filter_that_fails_on_the_data_is_not_a_usage_error() {
+    let err = Jq::compile("keys").unwrap().apply(&json!(1)).unwrap_err();
+    assert!(matches!(err, CoorError::Io(_)), "{err:?}");
+    assert_eq!(err.exit_code(), 1);
+}
