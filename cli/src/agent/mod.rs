@@ -18,6 +18,7 @@ mod service_files;
 pub mod service_unit;
 pub mod soak;
 pub mod soak_args;
+mod soak_need;
 mod soak_report;
 pub(crate) mod token_file;
 
@@ -49,7 +50,8 @@ Commands:
   run <name>   run the loop of the agent: one headless session for each round
   service      install|check|remove <name>|--all: keep the loop running as a
                systemd user unit or a launchd agent (--help for options)
-  soak <name>  check that the agent ran the last 24 h with no manual step
+  soak <name>  check that the agent ran the last 24 h with no manual step;
+               more names and --need-tool check a set (--help for options)
 
 coor agent init, run and service are not supported on Windows; soak only
 reads files and works on each system.

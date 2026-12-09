@@ -16,6 +16,12 @@ Read the [upgrade notes](#upgrade-notes-0111) before you upgrade.
   restart by the service after an error or a crash is not a problem, but an
   end with exit 2 is: systemd does not restart it.
   `docs/agent.md` also has the steps to move a fleet kit to `coor agent`.
+- New: `coor agent soak` takes several agent names and `--need-tool <tool>`
+  (repeatable). A `summary:` comes after the reports: `PASS` needs each agent
+  to pass and, for each needed tool, one passing agent that used only that
+  tool in the window. So the done-means of #328 is one command:
+  `coor agent soak <codex agent> <claude agent> --need-tool codex --need-tool
+  claude`. One name with no `--need-tool` gives the same output as before.
 - Change: the `loop.log` line of a `coor agent run` that ends with an error is
   now `end: exit <code>: <error>` (it was `end: <error>`), so that `soak`
   knows if the service starts the loop again. A running loop also writes an

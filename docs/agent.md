@@ -8,7 +8,7 @@ It has three parts (NeoTech/agent-swarm#328):
 | `coor agent init <name>` | Available (#329). This page. |
 | `coor agent run <name>` | Available (#330). See [coor agent run](#coor-agent-run). |
 | `coor agent service install\|check\|remove <name>` | Available (#331). See [coor agent service](#coor-agent-service). |
-| `coor agent soak <name>` | Available (#328). See [coor agent soak](#coor-agent-soak). |
+| `coor agent soak <name>...` | Available (#328). See [coor agent soak](#coor-agent-soak). |
 
 A new contributor runs these commands:
 
@@ -574,11 +574,11 @@ program, else its real path):
 ## coor agent soak
 
 ```text
-coor agent soak <name> [--hours <n>] [--agents-dir <dir>]
+coor agent soak <name>... [--need-tool <tool>]... [--hours <n>] [--agents-dir <dir>]
 ```
 
-`soak` checks that an agent ran the last `n` hours (default 24, at most 720)
-with no manual step. It reads `loop.log`, `loop.log.1` and
+`soak` checks that each named agent ran the last `n` hours (default 24, at
+most 720) with no manual step. It reads `loop.log`, `loop.log.1` and
 `runs/sessions.tsv` of the agent folder. It changes nothing and does not use
 the network.
 
@@ -623,6 +623,32 @@ PASS: agent bot ran 24 h with no manual step
 The longest silence is the longest time in the window with no `loop.log`
 record. More than 30 min is a `FAIL`.
 
+### Several agents and needed tools
+
+With more than one name, or with `--need-tool`, `soak` prints the report of
+each agent and then a `summary:`. The last line is `PASS` (exit 0) only when:
+
+- each named agent passes; and
+- for each `--need-tool <tool>`, at least one agent that passed used only
+  that tool in all its sessions of the window. The tool is the second field
+  of `runs/sessions.tsv`. An agent with two tools in the window counts for
+  no tool, so one agent cannot stand in for two.
+
+A missing agent folder is exit 2 before any report. With one name and no
+`--need-tool`, the output has no summary and is the same as before.
+
+```text
+$ coor agent soak cx cl --need-tool codex --need-tool claude
+agent cx: soak check of 24 h, ...
+...
+PASS: agent cx ran 24 h with no manual step
+agent cl: soak check of 24 h, ...
+...
+PASS: agent cl ran 24 h with no manual step
+summary:
+PASS: 2 agents ran 24 h with no manual step, needed tools codex, claude
+```
+
 Limits of the check:
 
 - A power loss or a hard reset writes no end line. The next `start` looks
@@ -662,8 +688,15 @@ moves to `coor agent` in these steps. Do one agent at a time.
 7. When `soak` gives `PASS`, revoke the old token (`coor token revoke`) and
    delete the files of the kit.
 
-The done-means of NeoTech/agent-swarm#328 is a `PASS` of `coor agent soak`
-for one agent with `TOOL=codex` and one agent with `TOOL=claude`.
+The done-means of NeoTech/agent-swarm#328 is a `PASS` of this one check, for
+one agent with `TOOL=codex` and one agent with `TOOL=claude`:
+
+```text
+coor agent soak <codex agent> <claude agent> --need-tool codex --need-tool claude
+```
+
+Run it on the host of the two agents, or copy both agent folders to one
+place and give `--agents-dir`.
 
 ## Windows
 

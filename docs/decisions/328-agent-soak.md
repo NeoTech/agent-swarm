@@ -55,12 +55,28 @@ that makes them repeatable and the result visible.
   events with no pause and no log line (for example `ack` lines) for more
   than 30 min then gave a false FAIL. `Drain::drain` in `listen.rs` now
   checks the beat after each event too. The check is one read of the clock
-  and one compare, so its cost is small. One drain takes at most 256 events
-  (`DRAIN_MAX`), then returns to its caller: with a beat after each event,
+  and one compare, so its cost is small. One drain takes at most
+  `DRAIN_MAX` events (`cli/src/agent/listen.rs`), then returns to its caller.
+  `Loop::wait` sleeps 100 ms between two pumps, so this also limits the rate;
+  the monitor channel is a rendezvous channel, so the monitor waits and no
+  event is lost. With a beat after each event,
   a stream with no pause must not keep the loop from its wait, preflight
   and session checks. Dropped: a beat thread of its own, because a thread
   that writes `alive` while the loop is stuck would hide a stuck loop from
   `soak`.
+- **One check for the pair of the done-means (finish of #328).** The
+  done-means names two agents with two tools. A `PASS` of two separate
+  checks does not show the tools, and a person must compare them by hand.
+  `soak` now takes several names and `--need-tool <tool>`. The summary needs
+  each agent to pass and, for each needed tool, one passing agent that used
+  only that tool in all sessions of the window (the tool field of
+  `runs/sessions.tsv`, which `round.rs` writes from the tool profile). An
+  agent with two tools counts for none, so one agent cannot stand in for
+  both. The tool comes from the sessions, not from `TOOL=` in `agent.env`,
+  because the sessions show what ran; a changed `agent.env` shows only what
+  will run. All folders are read before the first report, so a missing folder
+  is exit 2 and not a half report. One name with no `--need-tool` keeps the
+  old output, so a script that reads it does not break.
 - **Default window 24 h, at most 720 h.** 24 h is the window of the issue.
 - **Platform-neutral code.** The check only reads files, so it builds on
   Windows too (the CI matrix). It does not refuse on Windows, because a log
@@ -83,6 +99,9 @@ that makes them repeatable and the result visible.
   and the check stays offline.
 - **Reading `service.log` of the service manager.** Its text belongs to
   systemd or launchd and differs by host. `loop.log` has each start and end.
+- **A fixed `--done-means` flag** that holds the two tool names. The general
+  `--need-tool` costs one more word on the command line and also serves a
+  fleet with other tools (grok, agy).
 - **Closing #328 from code.** The 24-hour runs happen on the hosts of the
   fleet, with real logins and tokens. Only a person with those hosts can
   run them and post the `soak` result.

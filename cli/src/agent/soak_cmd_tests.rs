@@ -106,6 +106,86 @@ fn coor_agent_lists_and_dispatches_soak() {
     assert!(crate::agent::run_quiet(&words(&["soak", "bot", "--hours", "0"]), &|_| None).is_err());
 }
 
+/// An agent folder `name` in `dir` that ran the whole window with `tool`.
+fn ran(dir: &Path, name: &str, tool: &str) {
+    let root = dir.join(name);
+    std::fs::create_dir_all(root.join("runs")).unwrap();
+    std::fs::write(root.join("agent.env"), format!("AGENT={name}\n")).unwrap();
+    std::fs::write(root.join(LOG_FILE), log(&started_before())).unwrap();
+    std::fs::write(
+        root.join("runs").join(SESSIONS_FILE),
+        session(FROM + H, tool, "RESULT: DONE"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_done_means_pair_is_one_check() {
+    let dir = folder("pair");
+    ran(&dir.0, "cx", "codex");
+    ran(&dir.0, "cl", "claude");
+    let pair = |names: &[&str]| {
+        let mut words: Vec<String> = names.iter().map(|s| s.to_string()).collect();
+        words.extend(
+            [
+                "--need-tool",
+                "codex",
+                "--need-tool",
+                "claude",
+                "--agents-dir",
+            ]
+            .iter()
+            .map(|s| s.to_string()),
+        );
+        words.push(dir.0.display().to_string());
+        parse_soak(&words).unwrap()
+    };
+    let mut out = Vec::new();
+    assert_eq!(
+        run_at(&pair(&["cx", "cl"]), &|_| None, &mut out, NOW).unwrap(),
+        0
+    );
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("PASS: agent cx ran 24 h"), "{text}");
+    assert!(text.contains("PASS: agent cl ran 24 h"), "{text}");
+    assert!(
+        text.ends_with("PASS: 2 agents ran 24 h with no manual step, needed tools codex, claude\n"),
+        "{text}"
+    );
+
+    // Only the codex agent: the claude need fails.
+    let mut out = Vec::new();
+    assert_eq!(run_at(&pair(&["cx"]), &|_| None, &mut out, NOW).unwrap(), 1);
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("only the tool claude"), "{text}");
+
+    // A STOP file on the claude agent fails it and its need.
+    std::fs::write(dir.0.join("cl").join("STOP"), "x").unwrap();
+    let mut out = Vec::new();
+    assert_eq!(
+        run_at(&pair(&["cx", "cl"]), &|_| None, &mut out, NOW).unwrap(),
+        1
+    );
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("problem: agent cl did not pass"), "{text}");
+
+    // A missing folder is an error before any report.
+    let mut out = Vec::new();
+    assert!(run_at(&pair(&["cx", "nobody"]), &|_| None, &mut out, NOW).is_err());
+    assert!(out.is_empty());
+}
+
+#[test]
+fn one_name_with_no_need_has_no_summary() {
+    let dir = folder("one");
+    ran(&dir.0, "bot", "codex");
+    let args = parse_soak(&soak_words(&dir.0)).unwrap();
+    let mut out = Vec::new();
+    assert_eq!(run_at(&args, &|_| None, &mut out, NOW).unwrap(), 0);
+    let text = String::from_utf8(out).unwrap();
+    assert!(!text.contains("summary:"), "{text}");
+}
+
 #[cfg(unix)]
 #[test]
 fn the_file_names_are_those_of_the_loop() {

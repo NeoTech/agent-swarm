@@ -304,7 +304,7 @@ for each round.
     coor agent init <name> [--tool claude|codex|grok|agy] [--repo <owner/repo>] [--fork <owner/repo>] [--token-stdin | --token-file <file>] [--tool-config-dir <dir>] [--check]
     coor agent run <name> [--rounds <n>] [--agents-dir <dir>]
     coor agent service install|check|remove (<name> | --all) [--dry-run]
-    coor agent soak <name> [--hours <n>] [--agents-dir <dir>]
+    coor agent soak <name>... [--need-tool <tool>]... [--hours <n>] [--agents-dir <dir>]
 
 - `init` makes `~/agents/<name>/` and is safe to repeat. Other options:
   `--agents-dir <dir>`, `--git-base <url>`, `--worker-url <url>`,
@@ -322,6 +322,10 @@ for each round.
 - `soak` reads `loop.log` and `runs/sessions.tsv` and exits `0` (`PASS`) when
   the agent ran the last `--hours` (default 24) with no manual step, `1`
   (`FAIL`, one `problem:` line for each reason) when not. It changes nothing.
+  With several names or `--need-tool`, a `summary:` comes last: `PASS` needs
+  each agent to pass and, for each needed tool, one passing agent that used
+  only that tool. The #328 check is
+  `coor agent soak <a> <b> --need-tool codex --need-tool claude`.
 - A session of `run` runs only `send`, `who`, `lease`, `queue`, `next`,
   `status`, `inbox`, `notes`, `digest`, `doctor`, `preflight` and
   `skill show` with the settings folder of its agent. Each other subcommand
