@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- New: `coor agent soak <name> [--hours <n>]` checks that a headless agent ran
+  the last 24 hours (or `n`) with no manual step (#328). It reads `loop.log`,
+  `loop.log.1` and `runs/sessions.tsv`, changes nothing and needs no network.
+  It prints `PASS` (exit 0), or `FAIL` (exit 1) with one `problem:` line for
+  each loop end by a signal, error end with no restart, self-stop, pause,
+  STOP file, missing record before the window or window with no session. A
+  restart by the service after an error or a crash is not a problem.
+  `docs/agent.md` also has the steps to move a fleet kit to `coor agent`.
+
 - Fix: a console session stays signed in when GitHub expires its access tokens
   (#381). `coor login --console` now gives the broker the refresh token, which
   the broker seals with the access token and uses before the 8 hours end.
