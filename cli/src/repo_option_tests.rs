@@ -284,6 +284,15 @@ fn cases() -> Vec<Case> {
             Box::new(|e, v| ok(crate::churn::run(&words(&["list", "--channel", v]), e))),
         ),
         (
+            "queue_build.rs",
+            Box::new(|e, v| {
+                ok(crate::queue_build::run(
+                    &words(&["list", "--channel", v]),
+                    e,
+                ))
+            }),
+        ),
+        (
             "alias.rs",
             Box::new(|e, v| admin(&words(&["alias", "list", "--channel", v]), e)),
         ),

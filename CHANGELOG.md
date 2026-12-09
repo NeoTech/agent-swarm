@@ -12,15 +12,20 @@
   is not part of this change: it needs the GraphQL API and a credential. See
   `docs/console.md`.
 
-- New: build slots across hosts, first slice (#389, broker only). `POST
-  .../build` gives a slot (the lease `file:build/<host>/<n>`) on the host
-  with the most free slots, or on the host that `host` names. `GET .../build`
-  lists the hosts. The limit of a host follows its newest snapshot: lower by
-  one when the load is above the core count, higher by one when it is below
-  half, never below 1, never above `build_limit` (else the core count); a stale snapshot keeps the
-  last limit. A full fleet answers `409 build_full`. Not yet: the waiting
-  queue, the `coor` command and the result file. See `docs/protocol.md`,
-  section 30.
+- New: build slots across hosts (#389). `POST .../build` gives a slot (the
+  lease `file:build/<host>/<n>`) on the host with the most free slots, or on
+  the host that `host` names. `GET .../build` lists the hosts and the waiting
+  line. The limit of a host follows its newest snapshot: lower by one when the
+  load is above the core count, higher by one when it is below half, never
+  below 1, never above `build_limit` (else the core count); a stale snapshot
+  keeps the last limit. A full fleet answers `409 build_full`, or with `"wait":
+  true` a place in the waiting line (`202`, first come first served, an entry
+  ends after 120 seconds without an ask). `DELETE .../build` frees the slot
+  and leaves the line. New command `coor queue build take|release|list`:
+  `take --wait [--timeout <s>]` asks until it has a slot (exit 5 on a full
+  fleet or the timeout), and `--result-file <path>` writes the state as JSON
+  (`waiting`, `granted`, `timeout`, `refused`) for an agent that does not read
+  the output. See `docs/protocol.md`, section 30.
 
 - New: a session that makes no progress shows as `stalled` within minutes
   (#387, first part). `coor status set session --watch <file>` names the file

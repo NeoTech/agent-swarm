@@ -2,8 +2,9 @@
 
 import { bridgeLease } from "./bridge_desk.js";
 import { BuildLimits } from "./build_limit.js";
+import { BuildQueue } from "./build_queue.js";
 import { parseBuildBody } from "./build_rules.js";
-import { buildList, buildTake } from "./build_slots.js";
+import { buildList, buildRelease, buildTake } from "./build_slots.js";
 import type { HostDesk } from "./host_snapshot.js";
 import { internalLease } from "./commands.js";
 import type { DeskAnswer, LeaseDesk } from "./lease_desk.js";
@@ -42,15 +43,18 @@ export function leaseAnswer(
     caller.limits === null ? null : Math.max(0, caller.limits.leases - workflow.held(caller.agent, now));
   // The GitHub bridge holds leases for `github:<login>` agents only (NeoTech/agent-swarm#202).
   if (path === "/bridge/lease") answer = bridgeLease(desk, value, caller, now);
-  else if (path === "/lease/build" || path === "/lease/build/list") {
+  else if (path === "/lease/build" || path === "/lease/build/list" || path === "/lease/build/release") {
     // The build slots of #389. The Worker validated the request; a second parse here refuses a different form.
     const record = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
     const channel = record["channel"];
-    const limits = new BuildLimits(storage); // the table is created if it is absent; the class holds no state
+    const limits = new BuildLimits(storage); // the tables are created if they are absent; the classes hold no state
+    const queue = new BuildQueue(storage);
     const input = parseBuildBody(JSON.stringify(record["build"] ?? {}));
     if (typeof channel !== "string" || !input.ok) console.error("coor: the Worker sent a bad build command");
-    else if (path === "/lease/build/list") answer = buildList(desk, limits, hosts.groups(now), channel, now);
-    else answer = buildTake(desk, limits, hosts.groups(now), channel, caller.agent, input.value, now, left());
+    else if (path === "/lease/build/list") answer = buildList(desk, limits, queue, hosts.groups(now), channel, now);
+    else if (path === "/lease/build/release")
+      answer = buildRelease(desk, limits, queue, hosts.groups(now), channel, caller.agent, now);
+    else answer = buildTake(desk, limits, queue, hosts.groups(now), channel, caller.agent, input.value, now, left());
   } else if (command === null) {
     console.error("coor: the Worker sent a bad lease command");
   } else if (path === "/lease/next") {

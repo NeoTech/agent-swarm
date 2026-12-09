@@ -151,7 +151,7 @@ async function next(
   return command(stub, "/lease/next", credential, { channel, next: input.value });
 }
 
-/** The build slot route of docs/protocol.md (section 30): `POST` takes a slot, `GET` lists the hosts and their limits. */
+/** The build slot route of docs/protocol.md (section 30): `POST` takes a slot or a place in the line, `DELETE` frees the slot and leaves the line, `GET` lists the hosts, their limits and the line. */
 async function build(
   request: Request,
   url: URL,
@@ -161,7 +161,8 @@ async function build(
 ): Promise<Response> {
   if (url.search !== "") return errorResponse(400, "bad_request", "this route takes no query parameter");
   if (request.method === "GET") return command(stub, "/lease/build/list", credential, { channel });
-  if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "build needs GET or POST");
+  if (request.method === "DELETE") return command(stub, "/lease/build/release", credential, { channel });
+  if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "build needs GET, POST or DELETE");
   const text = await readJsonText(request, MAX_REQUEST_BYTES);
   if (!text.ok) return refusalResponse(text.refusal);
   const input = parseBuildBody(text.value);

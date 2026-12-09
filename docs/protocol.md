@@ -2761,7 +2761,7 @@ Another key is a config error.
 
 ## 30. Build slots
 
-Issue #389 (first slice: the broker). The broker feature is `build-slots`.
+Issue #389. The broker feature is `build-slots`. The command is `coor queue build` (section 30, "Command").
 A build slot is the lease `file:build/<host>/<n>` (`n` from 1 to 999, `host`
 a host label of section 29). The lease table keeps one holder for each key,
 so a slot never has two holders. The broker gives slots on a host up to the
@@ -2780,8 +2780,9 @@ snapshot (section 29) keeps the last limit. The broker clock decides on stale
 and on newer. A lease above a lowered limit stays until it ends: the limit
 only stops new slots.
 
-**Take.** `POST .../build` with `{}`, `{"any": true}` or `{"host": "<label>"}`
-(role `lease`). Another field, a bad label or both fields: `400`. The holder
+**Take.** `POST .../build` with `{}`, `{"any": true}` or `{"host": "<label>"}`,
+and the optional `"wait": true` (role `lease`). Another field, a bad label,
+both `host` and `any`, or a `wait` that is not a boolean: `400`. The holder
 is the agent of the token. The token lease limit of section 13 counts a slot.
 
 - The agent holds a slot already: the answer is `200` with that lease,
@@ -2790,16 +2791,55 @@ is the agent of the token. The token lease limit of section 13 counts a slot.
   the host with the most free slots (the label breaks a tie). The answer is
   `201` with the lease object of section 8, and one `lease` message.
 - A host that is named and has no snapshot: `404 unknown_host`.
-- No free slot: `409 build_full` with `hosts: [{host, limit, used}]`. The
-  refusal `409 build_full` is not final: the agent asks again later. The
-  waiting queue is not in this slice.
+- No free slot, no `wait`: `409 build_full` with `hosts: [{host, limit, used}]`.
+  It is not final: the agent asks again later. With no host snapshot at all
+  the answer is `409 build_full` also with `wait` (nobody can serve a line).
+- No free slot, with `wait`: `202` with `{"queued": true, "position": N,
+  "hosts": [...]}`. The agent is in the waiting line. It asks again with the
+  same body; each ask renews the entry and keeps the place. The answer to an
+  ask is `201` when the agent gets a slot, else `202` again.
 - The refusals `404 unknown_host` and `409 build_held` carry the same `hosts`.
 
-**Release and renew.** As each lease: `DELETE .../leases/file:build/<host>/<n>`
-and `POST .../heartbeat`. A slot expires when its heartbeat stops.
+**Waiting line.** First come first served, for all callers. A slot that
+frees is reserved for the head of the line: a later caller, also one with no
+`wait`, gets `409 build_full` or a later place. The broker lets each waiting
+agent have a host in the order of the line (a named host, else the host with
+most free room), so an agent that waits for a full host does not hold back an
+agent for a free host. An entry is dropped when its agent has not asked for
+120 seconds (a dead agent does not block the line), when the agent gets a
+slot, or when it calls `DELETE`. The line is stored in the channel storage.
+It is not a message and not a lease. It gives no approval.
+
+**Release.** `DELETE .../build` (role `lease`) frees the slot of the caller
+and removes its waiting entry: `200 {"released": "<key>" | null,
+"left_queue": true | false}`. A caller with nothing to free gets `200` with
+`released: null`. `DELETE .../leases/file:build/<host>/<n>` still frees one
+slot, but leaves the waiting entry.
+
+**Renew.** As each lease: `POST .../heartbeat`. A slot expires when its
+heartbeat stops.
 
 **List.** `GET .../build` (role `list_leases`) gives `{"hosts": [{host, limit,
-max, stale, load_1m, cores, used, slots: [{n, holder, expires_at}]}], "now"}`.
+max, stale, load_1m, cores, used, slots: [{n, holder, expires_at}]}], "waiting":
+[{position, agent, host}], "now"}`. `host` of a waiting entry is null for any host.
+
+**Command.** `coor queue build take [--host <label> | --any] [--wait
+[--timeout <seconds>]] [--result-file <path>] [--json]`, `coor queue build
+release [--json]` and `coor queue build list [--json]`. `take` prints the slot
+on one line (exit 0). A full fleet without `--wait` is exit 5. With `--wait`
+the command asks every 5 seconds until it has a slot or the timeout ends
+(default 900, at most 86400 seconds; then it leaves the line and exits 5). A
+lost answer (network) is asked again; a refusal ends the command. The
+timeout is the sum of the waits, not a clock read.
+
+**Result file.** `--result-file <path>` makes `take` write the state as one
+JSON object, in one step (a temporary file `<path>.tmp`, then a rename), so a
+reader never sees half a file: `{"state": "waiting", "position": N,
+"waited_s": S}` at each ask that is queued; then `{"state": "granted", "key",
+"host", "slot", "lease_id", "expires_at"}`, or `{"state": "timeout",
+"waited_s": S}`, or `{"state": "refused", "code": "<code>"}`. The file has no
+token. A granted slot whose result file cannot be written is released and the
+command fails with an I/O error.
 
 A client that takes `file:build/<host>/<n>` with `POST .../leases` still
 works, but the limit does not apply to it: use `POST .../build`. That lease

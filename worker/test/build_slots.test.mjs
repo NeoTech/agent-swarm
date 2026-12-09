@@ -89,14 +89,17 @@ test("slot keys round trip; a key that is not a slot is not parsed", () => {
 });
 
 test("the take body: host, any or empty; an unknown field, a bad label or both are refused", () => {
-  assert.deepEqual(parseBuildBody("{}").value, { host: null });
-  assert.deepEqual(parseBuildBody('{"any":true}').value, { host: null });
-  assert.deepEqual(parseBuildBody('{"host":"box-1"}').value, { host: "box-1" });
+  assert.deepEqual(parseBuildBody("{}").value, { host: null, wait: false });
+  assert.deepEqual(parseBuildBody('{"any":true}').value, { host: null, wait: false });
+  assert.deepEqual(parseBuildBody('{"host":"box-1"}').value, { host: "box-1", wait: false });
+  assert.deepEqual(parseBuildBody('{"wait":true}').value, { host: null, wait: true });
   for (const bad of [
     '{"host":"Box"}',
     '{"host":1}',
     '{"any":false}',
     '{"host":"a","any":true}',
+    '{"wait":1}',
+    '{"wait":"yes"}',
     '{"x":1}',
     "[]",
     "nope",
@@ -223,7 +226,7 @@ test("an unknown host is 404; a bad body is 400; a snapshot of another host does
   assert.equal((await takeSlot(base, "w1", { host: "nowhere" })).status, 404);
   assert.equal((await takeSlot(base, "w1", { host: "Bad Host" })).status, 400);
   assert.equal((await takeSlot(base, "w1", "not json")).status, 400);
-  assert.equal((await call(base, "w1", "DELETE", undefined)).status, 405);
+  assert.equal((await call(base, "w1", "PUT", undefined)).status, 405);
 });
 
 test("race: eight agents ask at once for two slots; exactly two get one and no slot has two holders", async () => {

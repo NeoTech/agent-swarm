@@ -130,6 +130,20 @@ Role: worker (`list`: reader). Review slots and the merge order. Two queues:
     coor queue merge solo --pr <N> --head <SHA> --base <branch> [--clear --reason <text>]
     coor queue merge train <show|built|started|result|confirm|land|done|stop> [options]
 
+Build slots (the build limit of each host, with a waiting line):
+
+    coor queue build take [--host <label> | --any] [--wait [--timeout <seconds>]] [--result-file <path>] [--json]
+    coor queue build release [--json]
+    coor queue build list [--json]
+
+- `take` gives a slot (the lease `file:build/<host>/<n>`) on a host below its
+  limit and prints it. Exit 5 means no slot now (without `--wait`) or the
+  timeout ended. With `--wait` it holds a place in the line (first come first
+  served) and asks every 5 seconds. Keep the slot with `coor lease heartbeat`
+  and run `release` when the build ends. `--result-file` writes the state
+  (`waiting`, `granted`, `timeout`, `refused`) as JSON for a background agent.
+  A slot does not run or approve anything. See `docs/protocol.md`, section 30.
+
 - An entry names an exact PR: `--pr <N> --head <40 hex SHA> --base <branch>`.
 - `enqueue` reserves a place. `next` takes the lease of the front entry and
   prints a `--lease-id`. `check` and `release` need that id. `release` of a
