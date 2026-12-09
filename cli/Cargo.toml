@@ -32,6 +32,9 @@ toml = { version = "1", default-features = false, features = ["parse", "serde"] 
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 webpki-roots = "1"
+jaq-core = "3"
+jaq-std = "3"
+jaq-json = "2"
 
 [lints]
 workspace = true

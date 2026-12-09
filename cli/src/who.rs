@@ -8,7 +8,7 @@ use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAG
 use crate::error::CoorError;
 use crate::{credentials, http, message, settings};
 
-const USAGE: &str = "Usage: coor who [--json] [--live] [settings]\n\nList the open streams of one channel. Use --json for JSON output.\nUse --live to omit agents in the gone state, as the console fleet list does.\n";
+const USAGE: &str = "Usage: coor who [--json] [--jq <expression>] [--live] [settings]\n\nList the open streams of one channel. Use --json for JSON output.\nUse --jq to filter the JSON output (it implies --json).\nUse --live to omit agents in the gone state, as the console fleet list does.\n";
 
 #[derive(Deserialize, Serialize)]
 struct Presence {
@@ -131,6 +131,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     let mut help = false;
     let mut json = false;
     let mut live = false;
+    let mut jq_text = None;
     let mut words = Words::new(args);
     while let Some(word) = words.next() {
         let Word::Option(name, inline) = word else {
@@ -151,6 +152,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
                 no_value(&name, &inline)?;
                 live = true;
             }
+            "jq" => crate::jq::option(&mut jq_text, &mut words, inline)?,
             _ => {
                 if !settings_option(&mut flags, &mut words, &name, inline)? {
                     return Err(unknown("who", &name));
@@ -159,8 +161,13 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
         }
     }
     if help {
-        return Ok(format!("{USAGE}\n{SETTINGS_USAGE}"));
+        return Ok(format!(
+            "{USAGE}\n{}\n{SETTINGS_USAGE}",
+            crate::jq::JQ_USAGE
+        ));
     }
+    // A bad expression stops the command before it reads a file or sends a request.
+    let jq = jq_text.as_deref().map(crate::jq::Jq::compile).transpose()?;
 
     let settings = settings::load(&flags, env)?;
     let token = credentials::load_channel(&settings.home, &settings.channel)?;
@@ -175,6 +182,10 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
         presence
             .streams
             .retain(|stream| stream.agent_state() != "gone");
+    }
+    if let Some(jq) = jq {
+        let value = serde_json::to_value(&presence).map_err(|_| invalid())?;
+        return jq.render(&value);
     }
     if json {
         let text = serde_json::to_string(&presence).map_err(|_| invalid())?;

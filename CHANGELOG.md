@@ -9,6 +9,17 @@
   checkbox in the web person messages panel turn it off; the default is on.
   An older broker sends no `stalled`, so nothing rings.
 
+- New: `--jq <expression>` on `coor who`, `coor lease list`, `coor queue
+  <review|merge> list` and `coor monitor` (#393). It filters the JSON with a
+  jq expression, as `gh --jq` does: a string prints without quotes, other
+  values print as one line of JSON. No `jq` program is necessary. `coor
+  monitor --jq` runs the expression on each message and prints each result at
+  once; a message with no result prints nothing, and the position still moves.
+  A bad expression stops the command before it reads a file, opens a stream or
+  sends a request (exit code 2). The commands that change a state refuse the
+  flag. Not yet: the other commands that print JSON. New dependencies: the
+  jaq crates (MIT). See `docs/decisions/393-jq-flag.md`.
+
 - New: `coor console` shows what blocks each PR (#388). After the PR number
   of a PR lease and of the `review`, `fixup` and `merge` values of the Doing
   line it shows `draft`, `conflicts`, `checks red` or `checks pending`, and

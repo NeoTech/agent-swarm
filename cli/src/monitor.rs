@@ -10,6 +10,7 @@ use crate::cursor::{self, Cursor};
 use crate::error::{one_line, CoorError};
 use crate::host_poll;
 use crate::http::{self, Client};
+use crate::jq::Jq;
 use crate::message::{self, Reader, Refusal};
 use crate::settings::Settings;
 use crate::status;
@@ -17,6 +18,8 @@ use crate::stream::{Incoming, Stream};
 
 #[path = "monitor_jitter.rs"]
 mod jitter;
+#[path = "monitor_print.rs"]
+mod print;
 #[path = "monitor_replay.rs"]
 mod replay;
 use jitter::with_jitter;
@@ -65,9 +68,12 @@ pub struct MonitorOptions {
     /// `coor agent run` (#330): send no status change on HOLD or GO; the
     /// loop sets the status by its own scope rules.
     pub no_status: bool,
+    /// `--jq` (#393): print the results of this expression, not the line of the message.
+    pub jq: Option<String>,
 }
 
 struct Session<'a> {
+    jq: Option<Jq>,
     settings: &'a Settings,
     token: &'a Token,
     client: Client,
@@ -101,11 +107,13 @@ pub fn run(
     out: &mut dyn Write,
     diag: &mut dyn Write,
 ) -> Result<(), CoorError> {
+    let jq = options.jq.as_deref().map(Jq::compile).transpose()?;
     let mut cursor = Cursor::open(&settings.home, &settings.channel)?;
     if let Some(from) = options.from {
         cursor.set(from)?;
     }
     let mut session = Session {
+        jq,
         settings,
         token,
         client: Client::new(&settings.endpoint, &settings.channel, token),
@@ -328,12 +336,7 @@ impl Session<'_> {
                 }
                 self.host.see(value, &envelope, &self.reader);
                 if self.reader.wants(&envelope) {
-                    writeln!(self.out, "{}", if value["kind"] == "ack" {
-                        format!("ack {} by {}", value["reply_to"], envelope.from)
-                    } else { envelope.line })
-                        .and_then(|()| self.out.flush())
-                        .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))?;
-                    printed = true;
+                    printed = self.print(value, envelope)?;
                 }
             }
             Err(Refusal::Unsupported(reason)) => {

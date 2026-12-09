@@ -11,7 +11,7 @@ Usage: coor lease take <key> [--kind <kind>] [--modules <paths>] [--pr <n>]
                        [--branch <name>] [settings]
        coor lease renew [<key> [--branch <name>] [--pr <n>]] [settings]
        coor lease release <key> [--reason <text>] [settings]
-       coor lease list [settings]
+       coor lease list [--jq <expression>] [settings]
 
 A lease gives one agent a key. It expires 15 minutes after the last heartbeat,
 by the clock of the broker. 'coor monitor' sends the heartbeats.
@@ -33,6 +33,9 @@ by the clock of the broker. 'coor monitor' sends the heartbeats.
                     the role coordinator to release the lease of a different
                     agent. It goes into the channel log and the console
   list              show the live leases of the channel
+  --jq <expression> filter the output of 'list' with a jq expression, as 'gh
+                    --jq' does: a string prints without quotes, other values
+                    print as one line of JSON. No jq program is necessary
   --kind <kind>     work (default), research, review or fixup for an issue;
                     coordinator:main has only the kind coordinator
   --modules <paths> the paths that the work changes, divided by ','; an overlap
@@ -70,7 +73,11 @@ pub enum LeaseAction {
         /// Why a coordinator or an admin releases the lease of a different agent.
         reason: Option<String>,
     },
-    List,
+    /// `--jq` filters the list (#393). Only this read-only verb has it: a take, renew or release
+    /// has changed the lease before the filter could fail, so it prints the plain answer.
+    List {
+        jq: Option<String>,
+    },
     Help,
 }
 
@@ -121,6 +128,7 @@ pub fn parse_lease(words: &[String]) -> Result<LeaseArgs, CoorError> {
     let mut pr: Option<u64> = None;
     let mut branch: Option<String> = None;
     let mut reason: Option<String> = None;
+    let mut jq: Option<String> = None;
     let mut help = false;
     let mut reader = Words::new(words);
     while let Some(word) = reader.next() {
@@ -136,6 +144,7 @@ pub fn parse_lease(words: &[String]) -> Result<LeaseArgs, CoorError> {
             "kind" => kind = Some(reader.value(&name, inline)?),
             "modules" => modules.push(reader.value(&name, inline)?),
             "reason" => reason = Some(args::reason(reader.value(&name, inline)?)?),
+            "jq" => crate::jq::option(&mut jq, &mut reader, inline)?,
             "branch" => {
                 let text = reader.value(&name, inline)?;
                 branch = Some(parse_branch(&text).ok_or_else(|| {
@@ -187,6 +196,9 @@ pub fn parse_lease(words: &[String]) -> Result<LeaseArgs, CoorError> {
         return Err(usage(
             "--branch and --pr are options of 'coor lease take' and 'coor lease renew'",
         ));
+    }
+    if verb != "list" && jq.is_some() {
+        return Err(usage("--jq is an option of 'coor lease list'"));
     }
     if verb != "release" && reason.is_some() {
         return Err(usage("--reason is an option of 'coor lease release'"));
@@ -251,7 +263,7 @@ pub fn parse_lease(words: &[String]) -> Result<LeaseArgs, CoorError> {
             key: need_key(key)?,
             reason,
         },
-        "list" if key.is_none() => LeaseAction::List,
+        "list" if key.is_none() => LeaseAction::List { jq },
         "list" => return Err(usage("coor lease list takes no key")),
         _ => {
             return Err(usage(format!(
