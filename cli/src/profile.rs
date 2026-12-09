@@ -5,12 +5,14 @@ use crate::{credentials, http, message, settings};
 use serde_json::{json, Map, Value};
 use std::io::Write;
 
-pub const USAGE: &str = "Usage: coor admin profile set <agent> [--name <name>] [--owner <login>] [--contact <text>] [--purpose <text>] [--group <group>] [settings]\n       coor admin profile show <agent> [settings]\n       coor admin profile list [settings]\n       coor profile set <agent> [--contact <text>] [--purpose <text>] [settings]\nRepeated --group values replace the profile groups. Use --group= to clear them.\n";
+pub const USAGE: &str = "Usage: coor admin profile set <agent> [--name <name>] [--owner <login>] [--contact <text>] [--purpose <text>] [--group <group>] [settings]\n       coor admin profile show <agent> [--jq <expression>] [settings]\n       coor admin profile list [--jq <expression>] [settings]\n       coor profile set <agent> [--contact <text>] [--purpose <text>] [settings]\nRepeated --group values replace the profile groups. Use --group= to clear them.\nshow and list print one JSON line for each profile. --jq <expression> runs a jq\nexpression on each line, as 'gh --jq' does (set refuses it).\n";
 struct Options {
     settings: settings::Overrides,
     action: String,
     agent: Option<String>,
     fields: Map<String, Value>,
+    /// `--jq` of `show` and `list` (#393).
+    jq: Option<String>,
 }
 pub fn valid_owner(value: &str) -> bool {
     !value.is_empty()
@@ -32,6 +34,7 @@ fn parse(args: &[String], admin: bool) -> Result<Option<Options>, CoorError> {
         action: String::new(),
         agent: None,
         fields: Map::new(),
+        jq: None,
     };
     let mut groups = Vec::new();
     let mut words = Words::new(args);
@@ -43,6 +46,9 @@ fn parse(args: &[String], admin: bool) -> Result<Option<Options>, CoorError> {
             Word::Option(name, inline) if name == "help" => {
                 no_value(&name, &inline)?;
                 return Ok(None);
+            }
+            Word::Option(name, inline) if name == "jq" => {
+                crate::jq::option(&mut options.jq, &mut words, inline)?;
             }
             Word::Option(name, inline) => {
                 if ["name", "owner", "contact", "purpose", "group"].contains(&name.as_str()) {
@@ -84,6 +90,10 @@ fn parse(args: &[String], admin: bool) -> Result<Option<Options>, CoorError> {
     }
     if options.action.is_empty() {
         return Ok(None);
+    }
+    // #393: set changes the profile first; only show and list take --jq.
+    if options.jq.is_some() && options.action == "set" {
+        return Err(crate::jq::only_for("coor admin profile show|list"));
     }
     if options
         .agent
@@ -138,10 +148,12 @@ pub fn run(
     let profiles = answer["profiles"]
         .as_array()
         .ok_or_else(|| CoorError::Protocol("invalid profile list".into()))?;
+    let mut text = String::new();
     for profile in profiles {
-        write(out, &format!("{profile}\n"))?;
+        text.push_str(&format!("{profile}\n"));
     }
-    Ok(())
+    // #393: all lines are filtered before the first one prints.
+    write(out, &crate::jq::filter_text(options.jq.as_deref(), text)?)
 }
 fn write(out: &mut dyn Write, text: &str) -> Result<(), CoorError> {
     out.write_all(text.as_bytes())
@@ -180,6 +192,19 @@ mod tests {
             vec!["set", "worker", "--owner", "bad/login"],
         ] {
             assert!(parse(&args(&words), true).is_err());
+        }
+        let list = parse(&args(&["list", "--jq", ".agent_id"]), true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(list.jq.as_deref(), Some(".agent_id"));
+        for bad in [
+            vec!["set", "worker", "--purpose", "Build", "--jq", "."],
+            vec!["list", "--jq", ".["],
+        ] {
+            assert_eq!(
+                parse(&args(&bad), true).err().map(|e| e.exit_code()),
+                Some(2)
+            );
         }
         assert!(parse(&args(&["set", "worker", "--owner", "Other"]), false).is_err());
         assert!(parse(&args(&["set", "worker", "--purpose", "Build"]), false).is_ok());

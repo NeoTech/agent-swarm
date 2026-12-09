@@ -11,7 +11,7 @@ use crate::settings::Overrides;
 /// The usage text of `coor next`.
 pub const NEXT_USAGE: &str = "\
 Usage: coor next [--lane <lane>] [--effort <effort>] [--issues <file>]
-                 [--rules <file>] [--dry-run] [--nonce <key>] [settings]
+                 [--rules <file>] [--dry-run [--jq <expression>]] [--nonce <key>] [settings]
 
 Give the next free issue by the Pick order, and take its lease in the same
 step. Two agents never get the same issue. The answer is the lease object on
@@ -25,6 +25,8 @@ one line of JSON: 'key' is issue:<N>.
   --rules <file>     a Pick order file in place of the built-in one
   --dry-run          print the order of the free issues by the issue list
                      only. It does not call the broker and takes no lease
+  --jq <expression>  with --dry-run only: filter its JSON line, as 'gh --jq'
+                     does. A run that takes a lease refuses --jq
   --nonce <key>      the retry key of an earlier run that got no answer
 
 Without --issues, coor runs 'gh issue list' for the channel. The program name
@@ -55,6 +57,8 @@ pub struct NextArgs {
     pub rules: Option<PathBuf>,
     pub dry_run: bool,
     pub nonce: Option<String>,
+    /// `--jq` of `--dry-run` (#393).
+    pub jq: Option<String>,
     pub help: bool,
 }
 
@@ -88,6 +92,7 @@ pub fn parse_next(words: &[String]) -> Result<NextArgs, CoorError> {
             "help" => parsed.help = true,
             "dry-run" if inline.is_none() => parsed.dry_run = true,
             "dry-run" => return Err(usage("the option --dry-run takes no value")),
+            "jq" => crate::jq::option(&mut parsed.jq, &mut reader, inline)?,
             "lane" => {
                 let lane = reader.value(&name, inline)?;
                 if !is_lane_name(&lane) {
@@ -126,6 +131,10 @@ pub fn parse_next(words: &[String]) -> Result<NextArgs, CoorError> {
         return Err(usage(
             "--nonce has no use with --dry-run: a dry run takes no lease",
         ));
+    }
+    // #393: a run without --dry-run takes a lease first; a filter error after it would hide the lease.
+    if parsed.jq.is_some() && !parsed.dry_run && !parsed.help {
+        return Err(crate::jq::only_for("coor next --dry-run"));
     }
     Ok(parsed)
 }
@@ -167,6 +176,22 @@ mod tests {
         assert_eq!(args.nonce.as_deref(), Some("retry-key-1"));
         assert!(parse(&["--dry-run"]).unwrap().dry_run);
         assert!(parse(&["-h"]).unwrap().help);
+        let dry = parse(&["--dry-run", "--jq", ".candidates[].issue"]).unwrap();
+        assert_eq!(dry.jq.as_deref(), Some(".candidates[].issue"));
+    }
+
+    #[test]
+    fn jq_needs_dry_run() {
+        for bad in [
+            vec!["--jq", "."],
+            vec!["--dry-run", "--jq", ".["],
+            vec!["--dry-run", "--jq"],
+        ] {
+            let err = parse(&bad).unwrap_err();
+            assert_eq!(err.exit_code(), 2, "{bad:?}");
+            assert!(err.to_string().contains("--jq"), "{bad:?}: {err}");
+        }
+        assert!(parse(&["--jq", ".", "--help"]).unwrap().help);
     }
 
     #[test]

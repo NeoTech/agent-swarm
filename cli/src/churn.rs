@@ -9,10 +9,10 @@ use serde_json::{json, Value};
 use std::fmt::Write;
 
 pub const USAGE: &str = "\
-Usage: coor churn list [--json] [settings]
+Usage: coor churn list [--json] [--jq <expression>] [settings]
        coor churn clear <key> [settings]
 list: print the items of the Churning box: key, cycles, agents, last release time and reasons.
-      --json prints the broker answer.
+      --json prints the broker answer. --jq <expression> filters it (it implies --json).
 clear: remove one item from the box after you act on it. The key shows again after a new
        short hold. <key> is an issue number, issue:<N>, review, file:<path> or coordinator:main.
        Only an admin token or a person in the console can clear.
@@ -29,9 +29,18 @@ pub enum Action {
 
 /// Parse the words after `coor churn`. `None` means: print the help.
 pub fn parse(args: &[String]) -> Result<Option<(Action, settings::Overrides)>, CoorError> {
+    Ok(parse_jq(args)?.map(|(action, overrides, _)| (action, overrides)))
+}
+
+/// One parsed `coor churn` command with the `--jq` expression of `list` (#393).
+pub type Parsed = (Action, settings::Overrides, Option<String>);
+
+/// Parse the words after `coor churn` with `--jq`. Only `list` takes it, and it implies `--json`.
+pub fn parse_jq(args: &[String]) -> Result<Option<Parsed>, CoorError> {
     let mut overrides = settings::Overrides::default();
     let mut plain = Vec::new();
     let mut json = false;
+    let mut jq = None;
     let mut words = Words::new(args);
     while let Some(word) = words.next() {
         match word {
@@ -44,6 +53,9 @@ pub fn parse(args: &[String]) -> Result<Option<(Action, settings::Overrides)>, C
                 no_value(&name, &inline)?;
                 json = true;
             }
+            Word::Option(name, inline) if name == "jq" => {
+                crate::jq::option(&mut jq, &mut words, inline)?;
+            }
             Word::Option(name, inline) => {
                 if !settings_option(&mut overrides, &mut words, &name, inline)? {
                     return Err(unknown("churn", &name));
@@ -51,9 +63,12 @@ pub fn parse(args: &[String]) -> Result<Option<(Action, settings::Overrides)>, C
             }
         }
     }
+    if jq.is_some() && !matches!(plain.as_slice(), [verb] if verb == "list") {
+        return Err(crate::jq::only_for("coor churn list"));
+    }
     let action = match plain.as_slice() {
         [] => return Ok(None),
-        [verb] if verb == "list" => Action::List(json),
+        [verb] if verb == "list" => Action::List(json || jq.is_some()),
         [verb, key] if verb == "clear" && !json => Action::Clear(
             LeaseKey::parse(key)
                 .map_err(CoorError::Usage)?
@@ -62,7 +77,7 @@ pub fn parse(args: &[String]) -> Result<Option<(Action, settings::Overrides)>, C
         ),
         _ => return Err(CoorError::Usage(USAGE.into())),
     };
-    Ok(Some((action, overrides)))
+    Ok(Some((action, overrides, jq)))
 }
 
 /// Text from the broker without control characters: the terminal shows it as data.
@@ -148,15 +163,16 @@ pub fn apply(client: &Client, action: &Action) -> Result<String, CoorError> {
 
 /// Run `coor churn`.
 pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<String, CoorError> {
-    let Some((action, overrides)) = parse(args)? else {
+    let Some((action, overrides, jq)) = parse_jq(args)? else {
         return Ok(format!("{USAGE}\n{SETTINGS_USAGE}"));
     };
     let settings = settings::load(&overrides, env)?;
     let token = credentials::load_channel(&settings.home, &settings.channel)?;
-    apply(
+    let text = apply(
         &Client::new(&settings.endpoint, &settings.channel, &token),
         &action,
-    )
+    )?;
+    crate::jq::filter_text(jq.as_deref(), text)
 }
 
 #[cfg(test)]

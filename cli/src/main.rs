@@ -179,7 +179,16 @@ fn run_next(words: &[String]) -> Result<ExitCode, CoorError> {
     };
     let mut out = std::io::stdout().lock();
     let mut diag = std::io::stderr();
-    if options.dry_run {
+    if let Some(jq) = coor::jq::compile_option(parsed.jq.as_deref())? {
+        // #393: filter the line of the dry run; its exit code (5: no free issue) stays.
+        let mut line = Vec::new();
+        let result = next::dry_run(&rules, &options, &mut line, &mut diag);
+        let text = jq.render_lines(&String::from_utf8_lossy(&line))?;
+        out.write_all(text.as_bytes())
+            .and_then(|()| out.flush())
+            .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))?;
+        result?;
+    } else if options.dry_run {
         // A dry run reads no token and calls no broker.
         next::dry_run(&rules, &options, &mut out, &mut diag)?;
     } else {

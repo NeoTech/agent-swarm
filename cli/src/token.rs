@@ -126,18 +126,35 @@ fn issue(
     print(out, &answer)
 }
 
-fn list(client: &Client, console_only: bool, out: &mut dyn Write) -> Result<(), CoorError> {
+fn list(
+    client: &Client,
+    console_only: bool,
+    jq: Option<&str>,
+    out: &mut dyn Write,
+) -> Result<(), CoorError> {
+    let jq = crate::jq::compile_option(jq)?;
     let answer = client.get_json("tokens")?;
     let tokens = answer
         .get("tokens")
         .and_then(Value::as_array)
         .ok_or_else(|| CoorError::Protocol("the answer has no 'tokens' list".into()))?;
-    for token in tokens {
-        if !console_only || token.get("role").and_then(Value::as_str) == Some("console") {
+    let shown = tokens.iter().filter(|token| {
+        !console_only || token.get("role").and_then(Value::as_str) == Some("console")
+    });
+    let Some(jq) = jq else {
+        for token in shown {
             print(out, token)?;
         }
+        return Ok(());
+    };
+    // #393: each token line is filtered before the first output.
+    let mut text = String::new();
+    for token in shown {
+        text.push_str(&jq.render(token)?);
     }
-    Ok(())
+    out.write_all(text.as_bytes())
+        .and_then(|()| out.flush())
+        .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))
 }
 
 /// Run `coor token`. `credential` is the admin secret or an admin token.
@@ -178,8 +195,8 @@ pub fn run(
                 write_line,
             )
         }
-        TokenAction::List => list(&client, false, out),
-        TokenAction::ListConsole => list(&client, true, out),
+        TokenAction::List => list(&client, false, args.jq.as_deref(), out),
+        TokenAction::ListConsole => list(&client, true, args.jq.as_deref(), out),
         TokenAction::Revoke(target) => {
             let payload = match target {
                 RevokeTarget::Token(id) => json!({"token_id": id}),

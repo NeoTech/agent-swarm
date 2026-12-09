@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::io::Write;
 
 pub const USAGE: &str = "\
-Usage: coor admin audit [--since <time>] [--agent <agent_id>] [--op <operation>] [--limit <n>] [--json] [settings]
+Usage: coor admin audit [--since <time>] [--agent <agent_id>] [--op <operation>] [--limit <n>] [--json] [--jq <expression>] [settings]
 
 Prints the audit lines of the channel from the last 30 days, the newest
 first: time, operation, actor, target and reason, separated by tabs.
@@ -32,6 +32,8 @@ match, a note on stderr says so. Activity lines can push the security lines
                     queue_cancel, train_stop, train_result or queue_solo
   --limit <n>       at most n lines, the newest; 1 to 5000 (default 1000)
   --json            one JSON object for each line
+  --jq <expression> run the expression on the JSON object of each line (it
+                    implies --json)
 ";
 
 /// The most lines that one answer of the broker has (`MAX_AUDIT_LIMIT` of worker/src/audit.ts).
@@ -76,6 +78,8 @@ struct Options {
     op: Option<String>,
     limit: Option<String>,
     json: bool,
+    /// `--jq` (#393): the filter of each JSON line.
+    jq: Option<String>,
 }
 
 /// True for a whole number from 1 to `MAX_LIMIT`, without a leading zero.
@@ -170,6 +174,7 @@ fn parse(args: &[String]) -> Result<Option<(settings::Overrides, Options)>, Coor
                 no_value(&name, &inline)?;
                 options.json = true;
             }
+            "jq" => crate::jq::option(&mut options.jq, &mut words, inline)?,
             "since" | "agent" | "op" | "limit" => {
                 let value = words.value(&name, inline)?;
                 let (slot, valid, rule) = match name.as_str() {
@@ -252,9 +257,11 @@ pub fn run(
     env: &dyn Fn(&str) -> Option<String>,
     out: &mut dyn Write,
 ) -> Result<(), CoorError> {
-    let Some((flags, options)) = parse(args)? else {
+    let Some((flags, mut options)) = parse(args)? else {
         return write(out, &format!("{USAGE}\n{SETTINGS_USAGE}"));
     };
+    let jq = crate::jq::compile_option(options.jq.as_deref())?;
+    options.json |= jq.is_some();
     let settings = settings::load(&flags, env)?;
     // The audit route takes a token of the channel, never the broker admin secret.
     let token = credentials::load_channel(&settings.home, &settings.channel).map_err(|err| {
@@ -272,9 +279,15 @@ pub fn run(
     if says_no_match(&answer, entries.len(), options.json) {
         write(out, "No audit line matches.\n")?;
     }
+    let mut text = String::new();
     for entry in entries {
-        write(out, &line(entry, options.json, &token)?)?;
+        text.push_str(&line(entry, options.json, &token)?);
     }
+    // #393: the filter runs on all lines before the first one prints.
+    if let Some(jq) = &jq {
+        text = token.scrub(&jq.render_lines(&text)?);
+    }
+    write(out, &text)?;
     if let Some(note) = more_note(&answer, entries.len()) {
         eprintln!("{note}");
     }

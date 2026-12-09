@@ -199,3 +199,18 @@ fn only_the_admin_secret_gives_an_error_that_names_the_roles() {
     );
     assert!(out.is_empty());
 }
+
+#[test]
+fn jq_is_kept_out_of_the_route_and_a_bad_one_is_a_usage_error() {
+    let parsed = options(&["--jq", ".what", "--op", "command"]);
+    assert_eq!(parsed.jq.as_deref(), Some(".what"));
+    assert_eq!(route(&parsed), "audit?op=command");
+    for bad in [
+        vec!["--jq", ".["],
+        vec!["--jq"],
+        vec!["--jq", ".", "--jq", "."],
+    ] {
+        let err = parse(&args(&bad)).unwrap_err();
+        assert_eq!(err.exit_code(), 2, "{bad:?}");
+    }
+}

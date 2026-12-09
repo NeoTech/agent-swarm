@@ -11,7 +11,7 @@ use std::time::Duration;
 pub const USAGE: &str = "\
 Usage: coor queue build take [--host <label> | --any] [--wait [--timeout <seconds>]] [--result-file <path>] [--json] [settings]
        coor queue build release [--json] [settings]
-       coor queue build list [--json] [settings]
+       coor queue build list [--json] [--jq <expression>] [settings]
 take:    ask for a build slot (the lease file:build/<host>/<n>). Exit 0 and the slot on one line when you hold it.
          Without --wait a full fleet is exit 5 (no slot now). With --wait the command asks again every 5 seconds
          and holds a place in the waiting line (first come first served) until it gets a slot or the timeout
@@ -23,6 +23,7 @@ take:    ask for a build slot (the lease file:build/<host>/<n>). Exit 0 and the 
          The file never holds a token.
 release: free your slot and leave the waiting line. Nothing to free is not an error.
 list:    the hosts with limit, maximum and used slots, who holds each slot, and the waiting line.
+         --jq <expression> filters the JSON answer of list (it implies --json); take and release refuse it.
 The broker, not this command, decides the limit. A slot does not run the build.
 ";
 
@@ -51,7 +52,17 @@ pub enum Action {
 }
 
 /// Parse the words after `coor queue build`. `None` means: print the help.
+#[cfg(test)]
 pub fn parse(args: &[String]) -> Result<Option<(Action, settings::Overrides)>, CoorError> {
+    Ok(parse_jq(args)?.map(|(action, overrides, _)| (action, overrides)))
+}
+
+/// One parsed `coor queue build` command with the `--jq` expression of `list` (#393).
+pub type Parsed = (Action, settings::Overrides, Option<String>);
+
+/// Parse the words after `coor queue build` with `--jq`. Only `list` takes it, and it implies `--json`.
+pub fn parse_jq(args: &[String]) -> Result<Option<Parsed>, CoorError> {
+    let mut jq = None;
     let mut overrides = settings::Overrides::default();
     let mut plain = Vec::new();
     let mut take = Take {
@@ -106,6 +117,7 @@ pub fn parse(args: &[String]) -> Result<Option<(Action, settings::Overrides)>, C
                 "result-file" => {
                     take.result_file = Some(PathBuf::from(words.value(&name, inline)?));
                 }
+                "jq" => crate::jq::option(&mut jq, &mut words, inline)?,
                 _ => {
                     if !settings_option(&mut overrides, &mut words, &name, inline)? {
                         return Err(unknown("queue build", &name));
@@ -129,14 +141,18 @@ pub fn parse(args: &[String]) -> Result<Option<(Action, settings::Overrides)>, C
             "--host, --any, --wait, --timeout and --result-file belong to 'take'".into(),
         ));
     }
+    // #393: take and release change the slots first; only list takes --jq.
+    if jq.is_some() && !matches!(plain.as_slice(), [verb] if verb == "list") {
+        return Err(crate::jq::only_for("coor queue build list"));
+    }
     let action = match plain.as_slice() {
         [] => return Ok(None),
         [verb] if verb == "take" => Action::Take(take),
         [verb] if verb == "release" => Action::Release(take.json),
-        [verb] if verb == "list" => Action::List(take.json),
+        [verb] if verb == "list" => Action::List(take.json || jq.is_some()),
         _ => return Err(CoorError::Usage(USAGE.into())),
     };
-    Ok(Some((action, overrides)))
+    Ok(Some((action, overrides, jq)))
 }
 
 /// The broker calls of `take` and `release`. A test gives a fake.
@@ -292,7 +308,7 @@ fn print(answer: &Value, token: &crate::credentials::Token) -> Result<String, Co
 
 /// Run `coor queue build`.
 pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<String, CoorError> {
-    let Some((action, overrides)) = parse(args)? else {
+    let Some((action, overrides, jq)) = parse_jq(args)? else {
         return Ok(format!("{USAGE}\n{SETTINGS_USAGE}"));
     };
     let settings = settings::load(&overrides, env)?;
@@ -318,7 +334,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
         Action::List(json) => {
             let answer = client.get_json("build")?;
             if json {
-                return print(&answer, &token);
+                return crate::jq::filter_text(jq.as_deref(), print(&answer, &token)?);
             }
             Ok(format_list(&answer)?)
         }
