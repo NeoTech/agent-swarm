@@ -1,7 +1,9 @@
 //! GitHub device login tests from GitHub OAuth device-flow documentation and RFC 9112.
 
 use super::*;
+use crate::login_device::{poll, Poll};
 use std::cell::Cell;
+use std::time::Duration;
 
 #[test]
 fn device_flow_polls_at_the_required_interval_and_shows_only_the_user_code() {
@@ -39,7 +41,7 @@ fn device_flow_polls_at_the_required_interval_and_shows_only_the_user_code() {
         waits.push(interval.as_secs());
     })
     .unwrap();
-    assert!(found.authorization() == format!("Bearer {access_token}"));
+    assert!(found.access.authorization() == format!("Bearer {access_token}"));
     assert_eq!(waits, [5, 5, 10]);
     let output = String::from_utf8(output).unwrap();
     assert_eq!(
@@ -264,6 +266,13 @@ fn a_login_that_cannot_store_its_token_revokes_it() {
     }
 }
 
+fn grant(refresh: Option<&str>) -> Grant {
+    Grant {
+        access: Token::new("gho_test-only-github-token").unwrap(),
+        refresh: refresh.map(|text| Token::new(text).unwrap()),
+    }
+}
+
 /// The broker answer of the login exchange, with the token of the test.
 fn login_answer(token: &Token, agent: &str, role: &str) -> (u16, String) {
     let text = &token.authorization()[7..];
@@ -289,7 +298,7 @@ fn an_incomplete_or_dropped_login_answer_revokes_its_token() {
             .endpoint
             .http_url(&settings.channel, "login")
             .unwrap();
-        let github = Token::new("gho_test-only-github-token").unwrap();
+        let github = grant(None);
         let result = exchange(
             &crate::http::agent(),
             &settings,
@@ -334,7 +343,7 @@ fn an_access_request_answer_is_an_error_with_the_next_step() {
             .endpoint
             .http_url(&settings.channel, "login")
             .unwrap();
-        let github = Token::new("gho_test-only-github-token").unwrap();
+        let github = grant(None);
         let result = exchange(
             &crate::http::agent(),
             &settings,

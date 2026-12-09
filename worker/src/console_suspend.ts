@@ -10,14 +10,16 @@ export const SUSPEND_RETRY_MS = 60_000;
 
 /**
  * What the person can do about a suspension. Each text ends with a full stop.
- * `--refresh` replaces the suspended session, so it does not stay and count
- * against the token limit of the agent.
+ * `--refresh` renews the stored sign-in (#381). If it must sign in again, it
+ * replaces the suspended session, so it does not stay and count against the
+ * token limit of the agent.
  */
 export const HINT = {
   wait: "No action is necessary: the session resumes after the next good GitHub check.",
   access:
     "Ask a repository admin to give back the access, or a broker admin to put the login on the console allow-list again: the session resumes after the next good GitHub check, with no new sign-in.",
-  signIn: "Sign in again with 'coor login --console --refresh': the new session replaces this one.",
+  signIn:
+    "Run 'coor login --console --refresh': it renews the sign-in, and only if GitHub refuses that it signs in again and the new session replaces this one.",
   operator:
     "Ask the broker operator to set the GitHub app of the Worker: the session resumes after the next good check.",
 } as const;
