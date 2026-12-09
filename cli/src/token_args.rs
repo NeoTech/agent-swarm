@@ -8,7 +8,7 @@ use crate::settings::Overrides;
 /// The usage text of `coor token`.
 pub const TOKEN_USAGE: &str = "\
 Usage: coor token issue <agent_id> --out <file> [--role <role>] [limits] [settings]
-       coor token list [--console] [settings]
+       coor token list [--console] [--jq <expression>] [settings]
        coor token revoke <token_id> [settings]
        coor token revoke --agent <agent_id> [settings]
        coor token revoke --console-login <github_login> [settings]
@@ -41,6 +41,8 @@ A channel-admin manages agent tokens in its own channel.
   list              one line of JSON for each token: id, agent, role and state
   --console         list only console sessions: GitHub login, created, last
                     used and last permission check
+  --jq <expression> list only: run the expression on the JSON of each token
+                    line, as 'gh --jq' does (issue and revoke refuse it)
   revoke            the broker refuses the token at once and closes its
                     streams. With --agent: each token of that agent. With
                     --console-login: each console session of that GitHub
@@ -108,6 +110,8 @@ pub struct TokenArgs {
     pub confirm: Option<String>,
     /// The value of `--reason`: why the admin issues or revokes.
     pub reason: Option<String>,
+    /// `--jq` of `list` (#393): the filter of each token line.
+    pub jq: Option<String>,
 }
 
 fn usage(text: impl Into<String>) -> CoorError {
@@ -142,6 +146,7 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
     let mut limits: Vec<(&'static str, u64)> = Vec::new();
     let (mut all, mut help, mut console) = (false, false, false);
     let mut console_login = None;
+    let mut jq = None;
     let mut reader = Words::new(words);
     while let Some(word) = reader.next() {
         let (name, inline) = match word {
@@ -160,6 +165,7 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
         };
         match name.as_str() {
             "help" => help = true,
+            "jq" => crate::jq::option(&mut jq, &mut reader, inline)?,
             "owner" => {
                 let value = reader.value(&name, inline)?;
                 if !crate::profile::valid_owner(&value) {
@@ -209,6 +215,7 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
             action,
             confirm: confirm.clone(),
             reason: reason.clone(),
+            jq: jq.clone(),
         })
     };
     if help {
@@ -230,6 +237,10 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
         || out.is_some()
         || ttl_days.is_some()
         || !limits.is_empty();
+    // #393: issue and revoke change the tokens first; only list takes --jq.
+    if jq.is_some() && verb != "list" {
+        return Err(crate::jq::only_for("coor token list"));
+    }
     let revoke_only = agent.is_some() || all || confirm.is_some() || console_login.is_some();
     let no_reason = verb != "issue" && verb != "revoke" && reason.is_some();
     if (verb != "issue" && issue_only)

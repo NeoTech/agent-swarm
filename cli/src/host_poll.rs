@@ -21,7 +21,7 @@ pub const DEFAULT_TIMEOUT: u64 = 60;
 pub const MAX_POLL_AGE: Duration = Duration::from_secs(15 * 60);
 
 const USAGE: &str = "\
-Usage: coor metrics <agent id> [--timeout <seconds>] [--json] [settings]
+Usage: coor metrics <agent id> [--timeout <seconds>] [--json] [--jq <expression>] [settings]
 
 Ask one agent for a fresh host snapshot and print it. The agent measures now
 and answers. The order is the command 'metrics' (REQ metrics <agent id>): a
@@ -29,6 +29,10 @@ web console login, an admin or coordinator token, or the holder of
 coordinator:main can send it. The answer goes to the asker.
   --timeout <s>  wait at most this long for the snapshot (default 60, 1 to 600)
   --json         print the snapshot as JSON
+  --jq <expression>
+                 filter the JSON snapshot (it implies --json). The poll goes
+                 out before the filter runs: a filter that fails on the
+                 snapshot exits 1, and the poll stays answered
 ";
 
 /// True when the message is a poll for this agent: the command `metrics` with exactly this
@@ -191,12 +195,14 @@ pub struct Request {
     pub agent: String,
     pub timeout: u64,
     pub json: bool,
+    /// `--jq` (#393): the filter of the JSON snapshot; it implies `json`.
+    pub jq: Option<String>,
 }
 
 /// Parse the words after `coor metrics`. `None` means: print the help.
 pub fn parse(args: &[String]) -> Result<Option<(Request, settings::Overrides)>, CoorError> {
     let mut flags = settings::Overrides::default();
-    let (mut agent, mut timeout, mut json) = (None, DEFAULT_TIMEOUT, false);
+    let (mut agent, mut timeout, mut json, mut jq) = (None, DEFAULT_TIMEOUT, false, None);
     let mut words = Words::new(args);
     while let Some(word) = words.next() {
         match word {
@@ -213,6 +219,7 @@ pub fn parse(args: &[String]) -> Result<Option<(Request, settings::Overrides)>, 
                     no_value(&name, &inline)?;
                     json = true;
                 }
+                "jq" => crate::jq::option(&mut jq, &mut words, inline)?,
                 "timeout" => {
                     timeout = words
                         .value(&name, inline)?
@@ -238,7 +245,8 @@ pub fn parse(args: &[String]) -> Result<Option<(Request, settings::Overrides)>, 
         Request {
             agent,
             timeout,
-            json,
+            json: json || jq.is_some(),
+            jq,
         },
         flags,
     )))
@@ -324,7 +332,9 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     let mut read = || client.get_json(&path);
     let wait = Duration::from_secs(request.timeout);
     match wait_for(seq, wait, Duration::from_secs(2), &mut read) {
-        Ok(snapshot) if request.json => Ok(format!("{snapshot}\n")),
+        Ok(snapshot) if request.json => {
+            crate::jq::filter_text(request.jq.as_deref(), format!("{snapshot}\n"))
+        }
         Ok(snapshot) => Ok(format!("{} {}\n", request.agent, host::summary(&snapshot))),
         Err(last) => Err(timeout_error(
             &request.agent,

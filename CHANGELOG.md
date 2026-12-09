@@ -30,8 +30,21 @@
   once; a message with no result prints nothing, and the position still moves.
   A bad expression stops the command before it reads a file, opens a stream or
   sends a request (exit code 2). The commands that change a state refuse the
-  flag. Not yet: the other commands that print JSON. New dependencies: the
-  jaq crates (MIT). See `docs/decisions/393-jq-flag.md`.
+  flag. New dependencies: the jaq crates (MIT). See
+  `docs/decisions/393-jq-flag.md`.
+
+- New: `--jq <expression>` on the other commands that print JSON and only
+  read (#393): `coor admin audit`, `coor churn list`, `coor metrics`, `coor
+  model summary`, `coor queue build list`, `coor queue merge train show`,
+  `coor inbox`, `coor token list` and `coor next --dry-run`. It implies
+  `--json`. `admin audit`, `token list` and `inbox` run it on each item. Each
+  command filters all output before the first line, so a filter error prints
+  nothing (exit 1); `coor inbox` then leaves the page unread. The forms that
+  change a state (`churn clear`, `model record`, `queue build take|release`,
+  the train steps other than `show`, `token issue|revoke`, `next` without
+  `--dry-run`) refuse the flag before any request. An object or list result
+  now escapes C1 characters, U+2028 and U+2029, so one result is one line.
+  `coor help --agent` describes the flag.
 
 - New: `coor console` shows what blocks each PR (#388). After the PR number
   of a PR lease and of the `review`, `fixup` and `merge` values of the Doing

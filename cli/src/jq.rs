@@ -143,7 +143,7 @@ impl Jq {
             .map(unwrap_valr)
             .map(|result| match result {
                 Ok(Val::TStr(bytes)) => Ok(safe_string(&String::from_utf8_lossy(bytes.as_ref()))),
-                Ok(value) => Ok(value.to_string()),
+                Ok(value) => Ok(escape_breaks(&value.to_string())),
                 Err(error) => Err(CoorError::Io(format!("--jq failed: {error}"))),
             })
             .collect()
@@ -158,6 +158,58 @@ impl Jq {
         }
         Ok(text)
     }
+
+    /// Run the expression on each line of a JSON lines text (the `--json` output of a command:
+    /// one JSON value on each line). All lines are filtered before the caller prints, so a filter
+    /// error prints nothing.
+    pub fn render_lines(&self, json_lines: &str) -> Result<String, CoorError> {
+        let mut text = String::new();
+        for line in json_lines.lines().filter(|line| !line.trim().is_empty()) {
+            let value: Value = serde_json::from_str(line)
+                .map_err(|_| CoorError::Protocol("cannot read the JSON for --jq".into()))?;
+            text.push_str(&self.render(&value)?);
+        }
+        Ok(text)
+    }
+}
+
+/// Compile the text of `--jq` when the command line has it.
+pub fn compile_option(text: Option<&str>) -> Result<Option<Jq>, CoorError> {
+    text.map(Jq::compile).transpose()
+}
+
+/// Filter the `--json` output of a command with `jq`; without a filter the text stays.
+pub fn filter_text(jq: Option<&str>, json_lines: String) -> Result<String, CoorError> {
+    match compile_option(jq)? {
+        Some(jq) => jq.render_lines(&json_lines),
+        None => Ok(json_lines),
+    }
+}
+
+/// The usage error of a command that changes a state, or that prints no JSON (#393): only the
+/// named read-only form takes `--jq`. A filter error after a change would leave a changed state
+/// and a failed command.
+pub fn only_for(form: &str) -> CoorError {
+    CoorError::Usage(format!("--jq is for '{form}' only"))
+}
+
+/// A compact JSON result escapes the line breaks that JSON itself does not escape: C1 (for
+/// example NEL and the 8-bit CSI), U+2028 and U+2029. These characters occur only inside JSON
+/// strings, where `\uXXXX` is the same value. One result stays one line for each line reader.
+fn escape_breaks(json: &str) -> String {
+    let odd = |c: char| ('\u{80}'..='\u{9f}').contains(&c) || c == '\u{2028}' || c == '\u{2029}';
+    if !json.chars().any(odd) {
+        return json.to_owned();
+    }
+    json.chars()
+        .map(|c| {
+            if odd(c) {
+                format!("\\u{:04x}", c as u32)
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

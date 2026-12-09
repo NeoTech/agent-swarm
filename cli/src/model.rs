@@ -13,13 +13,15 @@ use crate::{credentials, http, settings};
 
 pub const USAGE: &str = "\
 Usage: coor model check [settings]
-       coor model summary [--json] [settings]
+       coor model summary [--json] [--jq <expression>] [settings]
        coor model record <event> --role <role> [--count <n>] [settings]
 
 check    check the endpoint of the [model] table in config.toml: the TCP port,
          then GET /v1/models must list the model id. Exit 0 when up, 20 when
          down. No broker request.
 summary  the model of each agent and the counts per model id and role.
+         --json prints the broker answer; --jq <expression> filters it (it
+         implies --json). Only summary takes --jq.
 record   add <event> for the model of this agent: task, pr, finding, rework
          or contradicted. --role is a lowercase name; give the lease kind
          (work, review, ...) so it shares the row of the task counts.
@@ -95,7 +97,7 @@ pub fn run(
 ) -> Result<u8, CoorError> {
     let mut flags = settings::Overrides::default();
     let (mut help, mut json_out) = (false, false);
-    let (mut role, mut count) = (None, None);
+    let (mut role, mut count, mut jq) = (None, None, None);
     let mut plain = Vec::new();
     let mut words = Words::new(args);
     while let Some(word) = words.next() {
@@ -115,6 +117,7 @@ pub fn run(
                 no_value(&name, &inline)?;
                 json_out = true;
             }
+            "jq" => crate::jq::option(&mut jq, &mut words, inline)?,
             "role" => role = Some(words.value(&name, inline)?),
             "count" => count = Some(words.value(&name, inline)?),
             _ if settings_option(&mut flags, &mut words, &name, inline)? => {}
@@ -130,6 +133,10 @@ pub fn run(
         return Ok(if help { 0 } else { 2 });
     }
     let usage = |text: &str| Err(CoorError::Usage(text.into()));
+    // #393: check prints no JSON, and record changes a count first.
+    if jq.is_some() && (plain[0] != "summary" || plain.len() != 1) {
+        return Err(crate::jq::only_for("coor model summary"));
+    }
     match (plain[0].as_str(), plain.len()) {
         ("check", 1) => {
             let home = settings::home_dir(&flags, env)?;
@@ -155,8 +162,8 @@ pub fn run(
         }
         ("summary", 1) => {
             let answer = client(&flags, env)?.get_json("model")?;
-            let text = if json_out {
-                format!("{answer}\n")
+            let text = if json_out || jq.is_some() {
+                crate::jq::filter_text(jq.as_deref(), format!("{answer}\n"))?
             } else {
                 summary_table(&answer)?
             };

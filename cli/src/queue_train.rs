@@ -10,7 +10,7 @@ use crate::{credentials, http, settings};
 use serde_json::{json, Map, Value};
 
 pub const TRAIN_USAGE: &str = "\
-Usage: coor queue merge train show [--base <branch>] [settings]
+Usage: coor queue merge train show [--base <branch>] [--jq <expression>] [settings]
        coor queue merge train built --base <branch> --train <id> --lease-id <ID> --base-head <SHA> --candidate <SHA> --prs <PR[,PR]>
        coor queue merge train started --base <branch> --train <id> --candidate <SHA> --run <N>
        coor queue merge train result --base <branch> --train <id> --candidate <SHA> --run <N> --result <green|red>
@@ -19,7 +19,8 @@ Usage: coor queue merge train show [--base <branch>] [settings]
        coor queue merge train done --base <branch> --train <id> --lease-id <ID> --main-head <SHA> --candidate <SHA>
        coor queue merge train stop --base <branch> --train <id> --reason <text> [--lease-id <ID>]
 
-  show      print the live train of each base (or of --base)
+  show      print the live train of each base (or of --base) as one JSON
+            list; --jq <expression> filters it (the other steps refuse --jq)
   built     the merger pushed a candidate branch: record it (train lease holder)
   started   the gate run has a runner (role ci-reporter or admin)
   result    the result of the gate run on the candidate (ci-reporter or admin)
@@ -113,6 +114,8 @@ pub(crate) struct TrainArgs {
     pub candidate: Option<String>,
     pub flags: settings::Overrides,
     pub help: bool,
+    /// `show` only (#393): the `--jq` filter of the printed trains.
+    pub jq: Option<String>,
 }
 
 fn prs(text: &str) -> Result<Value, CoorError> {
@@ -186,6 +189,7 @@ pub(crate) fn parse(args: &[String]) -> Result<TrainArgs, CoorError> {
     let mut plain = Vec::new();
     let mut values: Map<String, Value> = Map::new();
     let mut help = false;
+    let mut jq = None;
     while let Some(word) = words.next() {
         match word {
             Word::Plain(text) => plain.push(text),
@@ -194,6 +198,7 @@ pub(crate) fn parse(args: &[String]) -> Result<TrainArgs, CoorError> {
                     no_value(&name, &inline)?;
                     help = true;
                 }
+                "jq" => crate::jq::option(&mut jq, &mut words, inline)?,
                 "base" | "train" | "lease-id" | "base-head" | "candidate" | "prs" | "run"
                 | "result" | "pr" | "head" | "repo" | "main-head" | "reason" => {
                     let text = words.value(&name, inline)?;
@@ -234,6 +239,7 @@ pub(crate) fn parse(args: &[String]) -> Result<TrainArgs, CoorError> {
         candidate: None,
         flags: settings::Overrides::default(),
         help: true,
+        jq: None,
     };
     if help {
         return Ok(TrainArgs { flags, ..empty() });
@@ -244,6 +250,10 @@ pub(crate) fn parse(args: &[String]) -> Result<TrainArgs, CoorError> {
         ));
     }
     let step = plain[0].clone();
+    // #393: each step but show changes the train first; only show takes --jq.
+    if jq.is_some() && step != "show" {
+        return Err(crate::jq::only_for("coor queue merge train show"));
+    }
     let (allowed, needed) = step_options(&step)?;
     if let Some(name) = values.keys().find(|k| !allowed.contains(&k.as_str())) {
         return Err(CoorError::Usage(format!(
@@ -289,6 +299,7 @@ pub(crate) fn parse(args: &[String]) -> Result<TrainArgs, CoorError> {
         candidate,
         flags,
         help: false,
+        jq,
     })
 }
 
@@ -346,7 +357,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     };
     let text = serde_json::to_string(&answer)
         .map_err(|_| CoorError::Protocol("cannot format queue response".into()))?;
-    Ok(format!("{}\n", token.scrub(&text)))
+    crate::jq::filter_text(parsed.jq.as_deref(), format!("{}\n", token.scrub(&text)))
 }
 
 #[cfg(test)]

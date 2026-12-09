@@ -88,11 +88,20 @@ fn the_arguments_are_checked() {
         Request {
             agent: "worker-one".into(),
             timeout: 5,
-            json: true
+            json: true,
+            jq: None,
         }
     );
     let (request, _) = parse(&words(&["worker-one"])).unwrap().unwrap();
     assert_eq!(request.timeout, DEFAULT_TIMEOUT);
+    // #393: --jq implies --json.
+    let (request, _) = parse(&words(&["worker-one", "--jq", ".load"]))
+        .unwrap()
+        .unwrap();
+    assert!(request.json);
+    assert_eq!(request.jq.as_deref(), Some(".load"));
+    let err = parse(&words(&["worker-one", "--jq", ".["])).unwrap_err();
+    assert_eq!(err.exit_code(), 2);
     assert!(parse(&words(&[])).unwrap().is_none());
     assert!(parse(&words(&["--help"])).unwrap().is_none());
     for bad in [
