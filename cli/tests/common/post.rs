@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::net::TcpStream;
 use std::sync::atomic::Ordering;
 
-pub(super) fn handle(stream: &mut TcpStream, state: &State, body: &[u8]) {
+pub(super) fn handle(stream: &mut TcpStream, state: &State, body: &[u8], caller: Option<&str>) {
     let Ok(value) = serde_json::from_slice::<Value>(body) else {
         return answer(stream, 400, &error_body("bad_request", "malformed JSON"));
     };
@@ -19,7 +19,11 @@ pub(super) fn handle(stream: &mut TcpStream, state: &State, body: &[u8]) {
         Some(seq) => (200, seq),
         None => {
             let mut stored = value.clone();
-            stored["from"] = json!("sender-from-token");
+            let from = match caller {
+                Some(agent) if state.from_caller.load(Ordering::SeqCst) => agent,
+                _ => "sender-from-token",
+            };
+            stored["from"] = json!(from);
             let seq = store(state, stored);
             state.nonces.lock().unwrap().insert(nonce, seq);
             (201, seq)
@@ -34,4 +38,31 @@ pub(super) fn handle(stream: &mut TcpStream, state: &State, body: &[u8]) {
     }
     let stored = state.log.lock().unwrap()[seq as usize - 1].clone();
     answer(stream, status, &stored);
+}
+
+/// The `ts` of a stored message: a fixed time, or the current time with `live_ts` (#413).
+pub(super) fn stamp(state: &State) -> Value {
+    if !state.live_ts.load(Ordering::SeqCst) {
+        return json!("2026-11-29T10:15:02.120Z");
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    json!(coor::merge_audit::format_time(secs))
+}
+
+/// The answer of the presence route: the streams of the test (#413), or one stale reader.
+pub(super) fn presence(state: &State) -> Value {
+    if let Some(streams) = state.presence.lock().unwrap().clone() {
+        return json!({"streams": streams});
+    }
+    json!({"streams": [{
+        "agent_id": "test-agent",
+        "role": "reader",
+        "connected_at": "2026-11-30T00:00:00.000Z",
+        "last_seen": "2026-11-30T00:05:00.000Z",
+        "streams": 1,
+        "stale": true
+    }]})
 }

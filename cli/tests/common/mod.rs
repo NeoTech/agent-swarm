@@ -91,6 +91,12 @@ pub struct State {
     pub statuses: Mutex<Vec<Value>>,
     /// Refuse the next n status requests with 503 (not recorded).
     pub fail_status: Mutex<usize>,
+    /// #413: a POST of an `agent_home` token stores its agent id as `from`.
+    pub from_caller: AtomicBool,
+    /// #413: stamp each stored message with the current time.
+    pub live_ts: AtomicBool,
+    /// #413: the streams of the presence route (default: one stale reader).
+    pub presence: Mutex<Option<Value>>,
     stop: AtomicBool,
 }
 
@@ -240,7 +246,7 @@ fn store(state: &State, mut value: Value) -> u64 {
     let seq = log.len() as u64 + 1;
     value["v"] = json!(1);
     value["seq"] = json!(seq);
-    value["ts"] = json!("2026-11-29T10:15:02.120Z");
+    value["ts"] = post::stamp(state);
     value["channel"] = json!(state.channel);
     log.push(value);
     seq
@@ -349,18 +355,7 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     }
     let rest = path.strip_prefix(base.as_str()).unwrap_or("");
     if rest == "/presence" && method == "GET" {
-        return answer(
-            &mut stream,
-            200,
-            &json!({"streams": [{
-                "agent_id": "test-agent",
-                "role": "reader",
-                "connected_at": "2026-11-30T00:00:00.000Z",
-                "last_seen": "2026-11-30T00:05:00.000Z",
-                "streams": 1,
-                "stale": true
-            }]}),
-        );
+        return answer(&mut stream, 200, &post::presence(state));
     }
     if rest == "/identity" && method == "GET" {
         return answer(
@@ -388,7 +383,7 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
         return answer(&mut stream, 404, &error_body("not_found", "unknown route"));
     }
     match method {
-        "POST" => post::handle(&mut stream, state, &body),
+        "POST" => post::handle(&mut stream, state, &body, caller.as_deref()),
         "GET" => answer(&mut stream, 200, &replay::page(state, query)),
         _ => answer(&mut stream, 404, &error_body("not_found", "unknown route")),
     }

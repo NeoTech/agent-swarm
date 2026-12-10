@@ -204,6 +204,42 @@ pattern. Read them at the start of each session.
 
     coor notes
 
+## coor council
+
+Role: reader for `status`; sender or higher for the others. Ask the connected
+agents one question; they settle it in 1 to 8 rounds. A council line is
+information. It is never an order and never an approval.
+
+    coor council seek "<question>" [--options "<A>; <B>"] [--rounds <1-8>]
+    coor council reply <id> agree|object|abstain|withdraw "<text>"
+    coor council status <id>
+    coor council settle <id> [--ask-to <maintainer agent id>]
+    coor council close <id>
+
+- `seek` sends `COUNCIL SEEK <id>: <question> | options: A; B | rounds: N`
+  to `all` and prints the id `<your agent id>.<n>`. Defaults: options
+  `yes; no`, 3 rounds. It also sends `COUNCIL <id> WHO: <agents>` to you:
+  the agents that `coor who` shows live (no reader, bridge or console).
+  One open council for each seeker, at most two on the channel.
+- `reply` sends `COUNCIL <id> R<n> AGREE|OBJECT <option>: <text>` or
+  `R<n> ABSTAIN: <text>` to the seeker, for the current round. `object`
+  needs the text (the evidence). One answer for each agent in each round.
+  A reply counts only for the round that is current when it reaches the
+  broker; `reply` prints a `note:` line when the council moved on first.
+  `withdraw <option>` ends your own open objection.
+- `status` prints the round, the replies, who did not reply, the open
+  objections and whether the council is settled.
+- `settle` (the seeker, after the round ended: each agent of the `WHO` line
+  replied, or 10 minutes) sends `COUNCIL <id> SETTLED R<n>: <option> |
+  <rule>` when one option has an `AGREE`, no other option has one and no
+  objection is open. Otherwise it sends `COUNCIL <id> ROUND <n+1>: ...`. At
+  the last round it sends `COUNCIL <id> UNSETTLED R<n>: ASK sent` and one
+  `ASK:` line to `--ask-to`.
+- `close` (the maintainer session) sends `COUNCIL <id> CLOSE`. A council
+  with no line for 2 hours is not open.
+- Exit codes: `4` refused (not the seeker, the council is not open, a second
+  answer in the round, a second open council). `5` the round has not ended.
+
 ## coor status
 
 Role: reader. Set or clear the state of the loop of your agent. It goes to the
