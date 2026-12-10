@@ -691,7 +691,7 @@ nothing.
 | C4 | Audit: store, pick-up, refusal, expiry and cancel each write one line. | Broker | Required (Q4) |
 | C5 | Wrap of `K` to the recipient: the receiving agent has an X25519 key pair (`~/.coor/runner/<channel>.key`, mode 0600) and publishes the public key to the broker. The creating CLI wraps `K` with X25519, HKDF-SHA256 and AES-256-GCM (a fixed profile in the spirit of RFC 9180) and puts only the wrapped key in the message. The creating CLI pins the fingerprint of each recipient key. The first pin and each key change are confirmed out of band (the host operator reads the fingerprint to the operator of the creating agent), never through the broker. | Both CLIs; the broker stores only the public key | Required (Q3, Q4) |
 | C6 | Only a JIT config is stored, never a registration token (13.6). | Creating CLI | Required (Q2, Q4) |
-| C7 | Edge refusal: the broker refuses message text with a registration token form, a `github_pat_`, `ghp_` or `ghs_` token, a PEM key or an encoded JIT config (section 11, stage 2). The broker checks the fixed form of a `runner_secret` body and refuses a body with an unwrapped key. | Broker, message edge | Recommended (stage 2 work) |
+| C7 | Edge refusal: the broker refuses message text with a registration token form, a `github_pat_`, `ghp_` or `ghs_` token, a PEM key or an encoded JIT config (section 11, stage 2). The broker checks the fixed form of a `runner_secret` body and refuses a body with an unwrapped key. | Broker, message edge | Edge forms done in stage 2 (13.11). The `runner_secret` body check comes with that kind. |
 
 ### 13.5 Security analysis
 
@@ -817,7 +817,8 @@ The maintainer answered Q1 to Q4 on 2026-12-06 with "Accept all four
    secret. This is the recommended option that the maintainer accepted. C7
    is stage 2 work. The maintainer's record line says "1 to 5". An ASK was
    posted ([the ASK comment](https://github.com/NeoTech/agent-swarm/issues/304#issuecomment-7456152385)).
-   C1 to C6 applies until his answer.
+   The maintainer answered: C1 to C6 holds
+   ([the correction](https://github.com/NeoTech/agent-swarm/issues/304#issuecomment-7456270803)).
 
 ### 13.9 Dropped alternatives
 
@@ -866,6 +867,81 @@ checks each of these against the live pages and a throwaway repository:
   not need it, as the broker stores only cipher text).
 - With a JIT config, the host cannot change the labels that the creating
   agent set at `generate-jitconfig` (13.5, D3, Q2).
+
+Stage 1 checked these facts:
+[the stage 1 comment](https://github.com/NeoTech/agent-swarm/issues/304#issuecomment-7456278355)
+(8 verified, 0 contradicted, 4 need the live tests L1 and L2).
+
+### 13.11 Implementation status
+
+| Stage | Status | Where |
+| --- | --- | --- |
+| 1. Verify facts | Done. Read-only. | [Stage 1 comment](https://github.com/NeoTech/agent-swarm/issues/304#issuecomment-7456278355) |
+| 2. Edge refusal (C7, edge forms) | Done in this stage. | `worker/src/github_secrets.ts`, `worker/src/token_rules.ts`, `cli/src/secret_forms.rs` |
+
+**Stage 2: what the broker refuses.** `holdsToken` is the one rule for
+each client text that the broker stores (decision 6.10): a message body
+and its `to` and command fields, a lease key, a module, a branch, a reason,
+a channel name and the other stored texts. The message log uses the same
+rule as a last guard. Stage 2 adds three forms to it. `coor send` refuses
+the same forms before it writes the message to its outbox file.
+
+| Form | Rule | Source |
+| --- | --- | --- |
+| GitHub token | `ghs_`, `ghp_`, `gho_`, `ghu_`, `ghr_`, `github_pat_` and 20 or more characters. This was already in place before stage 2. | GitHub token prefixes |
+| PEM private key | The header line `-----BEGIN <label>PRIVATE KEY-----`, label up to 40 characters of `A-Z`, `0-9` and space. A public key or a certificate is not refused. | RFC 7468, sections 10 and 11 |
+| Registration token | 29 characters of `A-Z` and `0-9`, at least one letter and one digit, no letter or digit next to it. | GitHub OpenAPI examples `authentication-token` and `authentication-token-2` (`github/rest-api-description` `96e7bb2a6ec9`). The schema documents no form. If GitHub changes the form, this rule misses it. C6 (JIT config only) does not depend on this rule. |
+| Encoded JIT config | Each run of base64 or base64url characters (spaces and line ends included, `=` removed) is decoded from each of the four offsets. The decoded text holds both `".runner"` and `".credentials"`. A decoded config (the two JSON keys, each before a `:`) is refused too. | Stage 1, finding 3; RFC 4648 |
+
+Decisions taken alone (Autonomous Work Law):
+
+- **One rule, not a new error code.** The three forms go into
+  `holdsToken`, so each route and the message log refuse them with the
+  answer that they give for a broker token (HTTP 400 `bad_request`). A
+  new code would tell a sender which form matched. Dropped: a separate
+  check in each route.
+- **The PEM header is enough.** The broker refuses the text at the
+  header. It does not parse the key. Dropped: a refusal only for a full
+  key block, which a cut message would pass.
+- **The registration token form is a heuristic.** It can refuse an
+  unrelated 29-character upper-case code with a digit. This cost is small
+  in a coordination channel. Dropped: no check, because C7 names the form.
+- **The CLI checks too.** The private outbox of `coor send` is a file on
+  the host. A refused secret must not be in it. Dropped: a check on the
+  broker only.
+- **No fixed form of a `runner_secret` body yet.** That message kind does
+  not exist. Its body check (C7, second part) comes with the stage that
+  adds the kind.
+
+**Plan after stage 2.** Stages 3 to 6 of section 11 describe option A
+(the App in the Worker), which is dropped (13.9). Section 13 needs these
+stages instead (they replace stages 3 to 6 of section 11). Each stage is
+one draft PR with tests:
+
+- **Stage 3. Runner secret store** (broker): the `runner-secrets` routes of 13.2
+  (reserve, store, pick-up, cancel, expiry alarm), the `runner_creator`,
+  `labels` and `protected_labels` channel settings, and C1 to C4 with
+  their audit lines. A test double gives each secret. It is not deployed to a
+  live broker before stage 5.
+- **Stage 4. Wrap and pin** (CLI): the X25519 key of the receiving agent, the
+  wrap of `K` (C5), the key pin and the `runner_secret` body check of
+  C7.
+- **Stage 5. Create and receive** (CLI): the creating CLI makes a JIT config only
+  (C6) with the token of Q1, against a fake GitHub; the receiving CLI
+  starts the runner with `ACTIONS_RUNNER_INPUT_JITCONFIG` and a new
+  0700 directory (stage 1, findings 1 and 2), and the job-started hook.
+  A live broker can store a runner secret only after stages 3 to 5 and
+  the tests that show C1 to C6.
+- **Stage 6. Labels of existing runners**
+  ([requirement of 2026-12-09](https://github.com/NeoTech/agent-swarm/issues/304#issuecomment-7562679344)):
+  `coor runner labels <runner name> --add|--remove|--set`, and the labels
+  in `coor runner list`. Section 13.7 puts no GitHub credential in the
+  Worker. Thus the creating CLI calls the GitHub label endpoints with
+  the token of Q1, and the broker checks the labels against the channel
+  settings and the caller role (D3), and writes the audit line. This
+  needs no runner secret and does not depend on C1 to C6. It can come
+  before stage 3 if the fleet needs it first.
+- **Stage 7. Backup, console and docs**: stages 7 and 8 of section 11.
 
 [rest-runners]: https://docs.github.com/en/rest/actions/self-hosted-runners
 [app-perms]: https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps

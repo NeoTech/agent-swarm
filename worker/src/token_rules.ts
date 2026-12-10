@@ -2,6 +2,7 @@
 
 import { githubLogin } from "./github_login.js";
 import { clientVersion } from "./client_versions.js";
+import { PEM_PRIVATE_KEY_SOURCE, REGISTRATION_TOKEN_SOURCE, holdsJitConfig } from "./github_secrets.js";
 import { MAX_BODY_BYTES, type Result, refuse } from "./protocol.js";
 import { isAgentId, isWellFormed } from "./validate.js";
 
@@ -129,8 +130,19 @@ export const MIN_ADMIN_SECRET_LEN = 32;
 
 /** `coor1.<token id>.<secret>`: 16 hex characters, then 32 random bytes in base64url. */
 export const TOKEN_RE = /^coor1\.([0-9a-f]{16})\.[A-Za-z0-9_-]{43}$/;
-/** The same form in a longer text, to keep a token out of the log. */
-const TOKEN_IN_TEXT_RE = /coor1\.[0-9a-f]{16}\.[A-Za-z0-9_-]{43}|(?:gh[opusr]_|github_pat_)[A-Za-z0-9_]{20,}/;
+/**
+ * The same form in a longer text, to keep a token out of the log: a broker
+ * token, a GitHub token, a PEM private key header and a GitHub registration
+ * token (#304, condition C7).
+ */
+const TOKEN_IN_TEXT_RE = new RegExp(
+  [
+    String.raw`coor1\.[0-9a-f]{16}\.[A-Za-z0-9_-]{43}`,
+    String.raw`(?:gh[opusr]_|github_pat_)[A-Za-z0-9_]{20,}`,
+    PEM_PRIVATE_KEY_SOURCE,
+    REGISTRATION_TOKEN_SOURCE,
+  ].join("|"),
+);
 export const TOKEN_ID_RE = /^[0-9a-f]{16}$/;
 export const HASH_RE = /^[0-9a-f]{64}$/;
 /** Agent ids that are addresses or broker names. No token can have one. */
@@ -144,9 +156,13 @@ export function scrubTokens(text: string): string {
   return text.replace(new RegExp(TOKEN_IN_TEXT_RE.source, "g"), SCRUBBED_TOKEN);
 }
 
-/** True if one of the texts holds the form of a token. Each client text that the broker stores goes through this rule (decision 6.10). */
+/**
+ * True if one of the texts holds the form of a token, a private key or an
+ * encoded JIT config. Each client text that the broker stores goes through
+ * this rule (decision 6.10; #304, condition C7).
+ */
 export function holdsToken(...texts: (string | null | undefined)[]): boolean {
-  return texts.some((text) => typeof text === "string" && TOKEN_IN_TEXT_RE.test(text));
+  return texts.some((text) => typeof text === "string" && (TOKEN_IN_TEXT_RE.test(text) || holdsJitConfig(text)));
 }
 
 /** The role of a new token when the admin names none: the role with the least permission (docs/permissions.md, section 4). */

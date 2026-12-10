@@ -807,6 +807,16 @@ Issue #6 implements this section. It follows the security rules of #19
   the token form: a message body, a lease key, a module, a reason (HTTP 400,
   `bad_request`) and a channel name (HTTP 400, `bad_channel`). The message
   log also refuses to store such a text from each other path.
+- The token form includes these GitHub secrets (#304, condition C7 of
+  `docs/decisions/304-runner-enrolment.md`): a GitHub token (`ghs_`, `ghp_`,
+  `gho_`, `ghu_`, `ghr_`, `github_pat_`); the header line of a PEM private
+  key (`-----BEGIN … PRIVATE KEY-----`, RFC 7468); the form of a registration
+  token (29 characters of `A-Z` and `0-9` with at least one letter and one
+  digit, as in the GitHub OpenAPI examples; GitHub documents no form); and an
+  encoded JIT config (base64 or base64url of a JSON object with the keys
+  `.runner` and `.credentials`, also wrapped, after other base64 characters,
+  or decoded). `coor send` refuses the same forms before it writes the
+  message to its outbox.
 
 **Roles.** A token has one role. From `reader` through `admin`, each
 role has the permissions of the roles before it.
