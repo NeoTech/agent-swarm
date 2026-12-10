@@ -637,8 +637,8 @@ each agent and then a `summary:`. The last line is `PASS` (exit 0) only when:
 
 The tool of `--need-tool` is `claude`, `codex`, `grok` or `agy`. An other
 word is exit 2, so a typo does not look like a failed run. A missing agent
-folder is exit 2 before any report. With one name and no
-`--need-tool`, the output has no summary and is the same as before.
+folder or a log that cannot be read is exit 2 before any report. With one name and no
+`--need-tool`, the output has no summary.
 
 ```text
 $ coor agent soak cx cl --need-tool codex --need-tool claude

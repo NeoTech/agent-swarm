@@ -8,8 +8,11 @@
   passing agent that used only that tool in all its sessions of the window.
   So the done-means of #328 is one command:
   `coor agent soak <codex agent> <claude agent> --need-tool codex --need-tool
-  claude`. One name with no `--need-tool` gives the same output as before.
-  A missing agent folder or an unknown tool is exit 2 before any report.
+  claude`. One name with no `--need-tool` gives no summary, as before. A
+  `runs/sessions.tsv` line with no tool now shows as the tool `-`.
+  A missing agent folder, a log that cannot be read or an unknown tool is
+  exit 2 before any report (a log that could not be read was exit 1, the
+  code of `FAIL`).
 
 ## 0.1.11
 

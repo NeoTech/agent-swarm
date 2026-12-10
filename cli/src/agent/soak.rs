@@ -300,7 +300,8 @@ fn read_optional(path: &Path) -> Result<String, CoorError> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(err) => Err(CoorError::Io(format!(
+        // A folder error (exit 2), so that a script can tell it from a FAIL (exit 1).
+        Err(err) => Err(CoorError::Config(format!(
             "cannot read {}: {err}",
             path.display()
         ))),

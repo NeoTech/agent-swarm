@@ -73,6 +73,21 @@ fn the_command_reads_both_logs_and_the_session_table() {
 }
 
 #[test]
+fn a_log_that_cannot_be_read_is_exit_2_not_a_fail() {
+    let dir = folder("unreadable");
+    let root = dir.0.join("bot");
+    std::fs::write(root.join("agent.env"), "AGENT=bot\n").unwrap();
+    // A folder in the place of loop.log cannot be read as a file.
+    std::fs::create_dir_all(root.join(LOG_FILE)).unwrap();
+    let args = parse_soak(&soak_words(&dir.0)).unwrap();
+    let mut out = Vec::new();
+    let err = run_at(&args, &|_| None, &mut out, NOW).unwrap_err();
+    assert_eq!(err.exit_code(), 2, "{err}");
+    assert!(err.to_string().contains("cannot read"), "{err}");
+    assert!(out.is_empty());
+}
+
+#[test]
 fn bad_utf8_in_a_log_is_not_an_error() {
     let dir = folder("utf8");
     let root = dir.0.join("bot");
