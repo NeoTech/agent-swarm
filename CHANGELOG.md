@@ -9,6 +9,11 @@
   build list` and `GET .../build` show the age and the limit of each slot
   (`age_s`, `taken_at`, `hard_limit`). A `--pid` option is not part of this
   change. A slot taken before this release has no limit until it is released.
+- Change: the console shows an issue lease with a linked pull request as
+  "PR open", with no amber or red age (#410, first part). The coor skill
+  says to release an issue lease when its PR opens, and to take it again for
+  the next PR of the same issue. The bridge part (end the lease on a PR
+  event) is not done: it needs a decision on the bridge trust rule.
 
 - New: `coor agent soak` takes several agent names and `--need-tool <tool>`
   (repeatable; `claude`, `codex`, `grok` or `agy`). A `summary:` comes after
