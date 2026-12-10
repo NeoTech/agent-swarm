@@ -25,6 +25,31 @@ test("lease age uses the short-kind boundaries", async () => {
   assert.equal(runInNewContext("leaseAge(undefined, 0).text", ui.context), "age unknown");
 });
 
+test("an old issue lease with a linked pull request shows PR open and no age warning (issue #410)", async () => {
+  const ui = await browser({
+    channels: ["example/repo"],
+    snapshot: snapshot({
+      agents: [agent("worker")],
+      leases: [
+        { key: "issue:1", holder: "worker", kind: "work", taken_ms: now - 18 * hour, pr: 7, branch: "issue/1-x" },
+        { key: "issue:2", holder: "worker", kind: "work", taken_ms: now - 18 * hour },
+      ],
+    }),
+  });
+  const fleet = ui.el("fleet");
+  const lines = descendants(fleet, "span").filter((node) => String(node.className).includes("lease-age"));
+  const texts = lines.map((node) => node.textContent);
+  assert.ok(texts.includes("PR open"));
+  assert.ok(
+    texts.some((t) => t.includes("18h 0m")),
+    "a lease with no PR keeps its age",
+  );
+  const redLines = ["a", "div", "span", "li"]
+    .flatMap((tag) => descendants(fleet, tag))
+    .filter((node) => /lease-line/.test(String(node.className)) && /lease-age-red/.test(String(node.className)));
+  assert.equal(redLines.length, 1, "only the lease with no PR is red");
+});
+
 test("issue references cannot create links outside a GitHub repository", async () => {
   const ui = await browser();
   for (const [key, channel] of [

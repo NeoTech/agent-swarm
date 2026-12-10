@@ -123,6 +123,12 @@ coor monitor >> "$LOG" 2>&1; echo "coor monitor ended, exit $?"
   runs, also when you are blocked. An issue lease has no maximum age.
   Release each lease when you stop work on its key. Stop the monitor when
   your session ends.
+- **Release an issue lease when its PR opens (issue #410).** Open the PR,
+  link it to the lease (`coor lease renew issue:<N> --pr <PR>`; the console
+  then shows "PR open", not a red age), then release the lease. Do not hold it until the merge. An issue
+  that you work in several PRs: release after each PR opens, and take the
+  lease again when you start the next PR. Keep the lease between two PRs
+  only while you still change code for the issue.
 
 ### Wake only for your own lines
 
