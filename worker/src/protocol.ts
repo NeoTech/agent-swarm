@@ -24,6 +24,8 @@ export const RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 export const LEASE_TTL_MS = 15 * 60 * 1000;
 /** The hard limit of the review lock (docs/protocol.md, section 9). */
 export const REVIEW_LIMIT_MS = 90 * 60 * 1000;
+/** The hard age limit of a build slot lease `file:build/<host>/<n>`: heartbeats stop renewing it after this time (docs/protocol.md, section 30; NeoTech/agent-swarm#409). */
+export const BUILD_LIMIT_MS = 3 * 60 * 60 * 1000;
 /** The most module paths on one lease. */
 export const MAX_MODULES = 32;
 /** The most characters of a module path or of the path in a `file:` key. */

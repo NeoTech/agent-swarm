@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fix: a `file:build/<host>/<n>` build slot now ends 3 hours after its take,
+  also when its agent forgets to release it and its `coor monitor` keeps
+  sending heartbeats. Before, the monitor renewed the slot with no limit and
+  the slot stayed taken while the host built nothing (#409). `coor queue
+  build list` and `GET .../build` show the age and the limit of each slot
+  (`age_s`, `taken_at`, `hard_limit`). A `--pid` option is not part of this
+  change. A slot taken before this release has no limit until it is released.
 - Change: the console shows an issue lease with a linked pull request as
   "PR open", with no amber or red age (#410, first part). The coor skill
   says to release an issue lease when its PR opens, and to take it again for

@@ -8,11 +8,12 @@ import {
   workflowIsEmpty,
 } from "./backup_workflow.js";
 import { isBridgeHolder, isBridgeLease } from "./bridge_rules.js";
+import { parseSlotKey } from "./build_rules.js";
 import { githubLogin } from "./github_login.js";
 import { parseChannelName } from "./channel.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import { keyFamily, parseTakeBody } from "./lease_rules.js";
-import { MAX_LEASES, RETENTION_MS } from "./protocol.js";
+import { BUILD_LIMIT_MS, MAX_LEASES, RETENTION_MS } from "./protocol.js";
 import { holdsToken, isReason } from "./token_rules.js";
 import { isAgentId, isSenderId, isWellFormed, parseSendBody } from "./validate.js";
 import { legacyReviews } from "./workflow_service.js";
@@ -271,6 +272,10 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
     if (key === "review") {
       const hard = whole(row["hard_ms"]);
       if (hard > taken + 90 * 60_000 || expires > hard) return bad();
+    } else if (parseSlotKey(key) !== null && row["hard_ms"] !== null) {
+      // A build slot (NeoTech/agent-swarm#409). A lease from before the limit has no hard time.
+      const hard = whole(row["hard_ms"]);
+      if (hard > taken + BUILD_LIMIT_MS || expires > hard) return bad();
     } else if (row["hard_ms"] !== null) return bad();
     if (row["pick"] !== null && !/^[A-Za-z0-9_-]{8,64}$/.test(text(row["pick"]))) return bad();
     if (row["lane"] !== null && !/^[a-z][a-z0-9_-]{0,63}$/.test(text(row["lane"]))) return bad();

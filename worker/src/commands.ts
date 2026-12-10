@@ -4,7 +4,7 @@ import { parseSendBody, type SendInput } from "./validate.js";
 import { DEV_AUTH_MODE } from "./auth.js";
 import { type TakeInput, isBranch, keyFamily } from "./lease_rules.js";
 import type { LeaseTimes } from "./lease_table.js";
-import { LEASE_KINDS, LEASE_TTL_MS, REVIEW_LIMIT_MS } from "./protocol.js";
+import { BUILD_LIMIT_MS, LEASE_KINDS, LEASE_TTL_MS, REVIEW_LIMIT_MS } from "./protocol.js";
 import { type Role, isReason, isRole } from "./token_rules.js";
 
 /** The state that each WebSocket keeps across hibernation. */
@@ -81,7 +81,7 @@ export function internalLease(
  * than 15 minutes.
  */
 export function leaseTimes(env: unknown): LeaseTimes {
-  const times: LeaseTimes = { ttlMs: LEASE_TTL_MS, reviewLimitMs: REVIEW_LIMIT_MS };
+  const times: LeaseTimes = { ttlMs: LEASE_TTL_MS, reviewLimitMs: REVIEW_LIMIT_MS, buildLimitMs: BUILD_LIMIT_MS };
   if (typeof env !== "object" || env === null) return times;
   const vars = env as Record<string, unknown>;
   if (vars["COOR_DEV_AUTH"] !== DEV_AUTH_MODE || vars["COOR_ADMIN_SECRET"] !== undefined) return times;
@@ -93,5 +93,6 @@ export function leaseTimes(env: unknown): LeaseTimes {
   return {
     ttlMs: short("COOR_TEST_LEASE_TTL_MS", LEASE_TTL_MS),
     reviewLimitMs: short("COOR_TEST_REVIEW_LIMIT_MS", REVIEW_LIMIT_MS),
+    buildLimitMs: short("COOR_TEST_BUILD_LIMIT_MS", BUILD_LIMIT_MS),
   };
 }

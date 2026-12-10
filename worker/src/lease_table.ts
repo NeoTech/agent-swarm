@@ -1,10 +1,11 @@
 // Lease table on SQLite: at most one holder for each key, expiry from the broker clock only, the 90-minute review limit (docs/protocol.md, sections 7 to 9); Cloudflare Durable Objects SQLite storage API docs.
 
+import { parseSlotKey } from "./build_rules.js";
 import { Metrics } from "./metrics.js";
 import type { LogStorage } from "./log.js";
 import { overlappingModules } from "./lease_rules.js";
 import { LEASE_COLUMNS, type LeaseRow, createLeaseTable, toLease, whole, wholeOrNull } from "./lease_row.js";
-import { type LeaseKind, MAX_LEASES } from "./protocol.js";
+import { BUILD_LIMIT_MS, type LeaseKind, MAX_LEASES } from "./protocol.js";
 
 export type { LeaseRow } from "./lease_row.js";
 
@@ -13,6 +14,8 @@ export interface LeaseTimes {
   ttlMs: number;
   /** The review lock lives at most this long after its take. */
   reviewLimitMs: number;
+  /** A build slot lease lives at most this long after its take, whatever the heartbeats (NeoTech/agent-swarm#409). Absent: `BUILD_LIMIT_MS`. */
+  buildLimitMs?: number;
 }
 
 export interface TakeRequest {
@@ -103,6 +106,13 @@ export class LeaseTable {
     return lease.hard_ms === null ? next : Math.min(next, lease.hard_ms);
   }
 
+  /** The hard end of a new lease: the review lock and a build slot have one, no other lease has. */
+  private hardLimit(key: string, now: number): number | null {
+    if (key === "review") return now + this.times.reviewLimitMs;
+    if (parseSlotKey(key) !== null) return now + (this.times.buildLimitMs ?? BUILD_LIMIT_MS);
+    return null;
+  }
+
   /** Delete each lease whose time is over. Returns the deleted leases, the earliest first. */
   expire(now: number): LeaseRow[] {
     return this.storage.transactionSync(() => {
@@ -169,7 +179,7 @@ export class LeaseTable {
       }
       const count = sql.exec("SELECT COUNT(*) AS n FROM leases").toArray()[0];
       if (count === undefined || whole(count, "n") >= MAX_LEASES) return { expired, status: "full" };
-      const hard = request.key === "review" ? now + this.times.reviewLimitMs : null;
+      const hard = this.hardLimit(request.key, now);
       const lease: LeaseRow = {
         key: request.key,
         kind: request.kind,
