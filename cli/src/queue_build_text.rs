@@ -77,6 +77,17 @@ pub fn format_release(answer: &Value) -> Result<String, CoorError> {
     Ok(text)
 }
 
+/// ` · age 2h05m · limit <hard limit>` of a slot (issue #409), or nothing for a broker that sends no age.
+fn age_note(slot: &Value) -> String {
+    let Some(age) = slot["age_s"].as_u64() else {
+        return String::new();
+    };
+    let limit = slot["hard_limit"]
+        .as_str()
+        .map_or(String::new(), |t| format!(" · limit {}", safe(t)));
+    format!(" · age {}h{:02}m{limit}", age / 3600, age % 3600 / 60)
+}
+
 /// The text of a list answer: each host with its slots, then the waiting line.
 pub fn format_list(answer: &Value) -> Result<String, CoorError> {
     let bad = || CoorError::Protocol("the build list answer has invalid data".into());
@@ -110,9 +121,10 @@ pub fn format_list(answer: &Value) -> Result<String, CoorError> {
             );
             writeln!(
                 text,
-                "  slot {n} · {} · until {}",
+                "  slot {n} · {} · until {}{}",
                 safe(holder),
-                safe(slot["expires_at"].as_str().unwrap_or("?"))
+                safe(slot["expires_at"].as_str().unwrap_or("?")),
+                age_note(slot)
             )
             .map_err(|_| bad())?;
         }

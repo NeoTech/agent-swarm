@@ -2856,11 +2856,22 @@ a slot, and that slot must stay). No other query parameter is valid (`400`). `DE
 slot, but leaves the waiting entry.
 
 **Renew.** As each lease: `POST .../heartbeat`. A slot expires when its
-heartbeat stops.
+heartbeat stops. A slot also has a hard age limit of 3 hours after its take
+(issue #409), as the review lock has one (section 9): a heartbeat or a
+second take never moves the expiry past `hard_limit`. An agent that forgets
+to release a slot, while its monitor sends heartbeats, loses the slot at that
+time, with the usual `expire` message. The broker clock decides. A slot that
+was taken before this limit existed has no hard limit. A backup restore keeps
+the limit and refuses one that is later than 3 hours after the take.
 
 **List.** `GET .../build` (role `list_leases`) gives `{"hosts": [{host, limit,
-max, stale, load_1m, cores, used, slots: [{n, holder, expires_at}]}], "waiting":
+max, stale, load_1m, cores, used, slots: [{n, holder, expires_at, taken_at,
+hard_limit, age_s}]}], "waiting":
 [{position, agent, host}], "now"}`. `host` of a waiting entry is null for any host.
+`age_s` is the whole seconds since the take, by the broker clock; `taken_at` and
+`hard_limit` are null for a lease with no such time. `coor queue build list` prints
+`age 2h05m · limit <time>` for each slot. The process of a build is not known to the
+broker: no `--pid` option exists yet.
 
 **Command.** `coor queue build take [--host <label> | --any] [--wait
 [--timeout <seconds>]] [--result-file <path>] [--json]`, `coor queue build

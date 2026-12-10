@@ -99,7 +99,7 @@ test("coor queue build: take, full, wait in the line with a result file, release
   run = await coor(one, ["queue", "build", "list"]);
   assert.match(
     run.stdout,
-    /^box-1 · 1\/1 used \(max 1\)\n {2}slot 1 · worker-one · until \S+\nwaiting 1 · worker-two · any host\n$/,
+    /^box-1 · 1\/1 used \(max 1\)\n {2}slot 1 · worker-one · until \S+ · age 0h0\dm · limit \S+\nwaiting 1 · worker-two · any host\n$/,
   );
   run = await coor(one, ["queue", "build", "release"]);
   assert.equal(run.stdout, "Released file:build/box-1/1.\n");

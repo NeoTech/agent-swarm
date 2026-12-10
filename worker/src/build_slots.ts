@@ -177,7 +177,15 @@ export function buildList(
     used: used(state, h.host),
     slots: [...(state.held.get(h.host) ?? [])]
       .sort(([a], [b]) => a - b)
-      .map(([n, l]) => ({ n, holder: l.holder, expires_at: l.expires_at })),
+      .map(([n, l]) => ({
+        n,
+        holder: l.holder,
+        expires_at: l.expires_at,
+        // The age and the hard limit come from the broker clock (NeoTech/agent-swarm#409).
+        taken_at: l.taken_at ?? null,
+        hard_limit: l.hard_limit ?? null,
+        age_s: l.taken_at === undefined ? null : Math.max(0, Math.floor((now - Date.parse(l.taken_at)) / 1000)),
+      })),
   }));
   const holders = new Set([...state.held.values()].flatMap((slots) => [...slots.values()].map((l) => l.holder)));
   const waiting = queue

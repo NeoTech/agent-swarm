@@ -357,6 +357,14 @@ fn text_of_a_slot_a_release_and_a_list() {
         format_list(&list).unwrap(),
         "box-1 · 1/2 used (max 4) · stale\n  slot 1 · w1 · until 2026-12-08T17:00:00Z\nwaiting 1 · w2 · any host\nwaiting 2 · w3 · box-1\n"
     );
+    // Issue #409: a broker that sends the age shows it; hours and minutes, and the hard limit.
+    let aged = json!({"hosts": [{"host": "box-1", "limit": 2, "max": 4, "used": 1,
+        "slots": [{"n": 1, "holder": "w1", "expires_at": "2026-12-08T17:00:00Z",
+            "taken_at": "2026-12-08T14:00:00Z", "age_s": 7500, "hard_limit": "2026-12-08T17:00:00Z"}]}]});
+    assert_eq!(
+        format_list(&aged).unwrap(),
+        "box-1 · 1/2 used (max 4)\n  slot 1 · w1 · until 2026-12-08T17:00:00Z · age 2h05m · limit 2026-12-08T17:00:00Z\n"
+    );
     assert!(format_list(&json!({"hosts": []}))
         .unwrap()
         .contains("No host"));
