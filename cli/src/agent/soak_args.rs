@@ -2,6 +2,7 @@
 
 use crate::args::{no_value, unknown, Word, Words};
 use crate::error::CoorError;
+use crate::preflight_tool::Tool;
 
 /// The window of the check without `--hours`: the 24 hours of #328.
 pub const DEFAULT_HOURS: u64 = 24;
@@ -9,11 +10,13 @@ pub const DEFAULT_HOURS: u64 = 24;
 const MAX_HOURS: u64 = 720;
 
 pub const SOAK_USAGE: &str = "\
-Usage: coor agent soak <name> [--hours <n>] [--agents-dir <dir>]
+Usage: coor agent soak <name>... [--need-tool <tool>]... [--hours <n>]
+                       [--agents-dir <dir>]
 
-Check that a headless agent ran the last n hours (default 24) with no manual
-step. The check reads loop.log (and loop.log.1) and runs/sessions.tsv of the
-agent folder. It changes nothing and needs no network.
+Check that each named headless agent ran the last n hours (default 24) with
+no manual step. The check reads loop.log (and loop.log.1) and
+runs/sessions.tsv of each agent folder. It changes nothing and needs no
+network.
 
 PASS needs all of these:
   - loop.log has a record from before the window, and the loop was running
@@ -27,6 +30,15 @@ PASS needs all of these:
   - no time longer than 30 min with no loop.log record (a running loop
     writes an alive line each 10 min when it has nothing else to write).
 
+With more than one name or with --need-tool, a summary line comes last. It
+is PASS only when each agent passes and, for each --need-tool, at least one
+agent that passed used only that tool in all its sessions of the window.
+
+The done-means of NeoTech/agent-swarm#328 is one check:
+  coor agent soak <codex agent> <claude agent> --need-tool codex --need-tool claude
+
+  --need-tool <tool>  claude, codex, grok or agy: a tool that one passing
+                      agent must use (repeatable).
   --hours <n>         The length of the window, 1 to 720 (default 24).
   --agents-dir <dir>  The folder of the agent folders (default: ~/agents).
 
@@ -38,7 +50,10 @@ error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SoakArgs {
     pub help: bool,
-    pub name: String,
+    /// The agent names, in the order given, each once.
+    pub names: Vec<String>,
+    /// The tools of `--need-tool`, in the order given, each once.
+    pub need_tools: Vec<String>,
     pub hours: u64,
     pub agents_dir: Option<String>,
 }
@@ -47,7 +62,8 @@ impl Default for SoakArgs {
     fn default() -> Self {
         SoakArgs {
             help: false,
-            name: String::new(),
+            names: Vec::new(),
+            need_tools: Vec::new(),
             hours: DEFAULT_HOURS,
             agents_dir: None,
         }
@@ -59,14 +75,9 @@ pub fn parse_soak(words: &[String]) -> Result<SoakArgs, CoorError> {
     let mut words = Words::new(words);
     while let Some(word) = words.next() {
         let (name, inline) = match word {
-            Word::Plain(value) if args.name.is_empty() => {
-                args.name = value;
+            Word::Plain(value) => {
+                args.names.push(value);
                 continue;
-            }
-            Word::Plain(_) => {
-                return Err(CoorError::Usage(
-                    "coor agent soak takes one agent name".into(),
-                ))
             }
             Word::Option(name, inline) => (name, inline),
         };
@@ -87,12 +98,40 @@ pub fn parse_soak(words: &[String]) -> Result<SoakArgs, CoorError> {
                         ))
                     })?;
             }
+            "need-tool" => {
+                let tool = words.value(&name, inline)?;
+                // A typo must be a usage error, not a FAIL after a good run.
+                if Tool::parse(&tool).is_none() {
+                    let known: Vec<&str> = Tool::ALL.iter().map(|t| t.name()).collect();
+                    return Err(CoorError::Usage(format!(
+                        "--need-tool {tool}: not a tool; use one of {}",
+                        known.join(", ")
+                    )));
+                }
+                if !args.need_tools.contains(&tool) {
+                    args.need_tools.push(tool);
+                }
+            }
             "agents-dir" => args.agents_dir = Some(words.value(&name, inline)?),
             _ => return Err(unknown("agent soak", &name)),
         }
     }
-    if !args.help {
-        super::layout::check_name(&args.name)?;
+    // The names are checked after the loop, so that --help works with any name.
+    if args.help {
+        return Ok(args);
+    }
+    if args.names.is_empty() {
+        return Err(CoorError::Usage(
+            "coor agent soak needs at least one agent name".into(),
+        ));
+    }
+    for (at, value) in args.names.iter().enumerate() {
+        super::layout::check_name(value)?;
+        if args.names[..at].contains(value) {
+            return Err(CoorError::Usage(format!(
+                "coor agent soak: the agent {value} is named twice"
+            )));
+        }
     }
     Ok(args)
 }
@@ -111,7 +150,7 @@ mod tests {
         assert_eq!(args.hours, 24);
         assert_eq!(args.agents_dir, None);
         let args = parse_soak(&words(&["bot", "--hours", "48", "--agents-dir=/a"])).unwrap();
-        assert_eq!(args.name, "bot");
+        assert_eq!(args.names, vec!["bot"]);
         assert_eq!(args.hours, 48);
         assert_eq!(args.agents_dir.as_deref(), Some("/a"));
         assert!(parse_soak(&words(&["--help"])).unwrap().help);
@@ -119,12 +158,41 @@ mod tests {
             &["bot", "--hours", "0"][..],
             &["bot", "--hours", "721"],
             &["bot", "--hours", "x"],
-            &["bot", "two"],
+            &["bot", "bot"],
+            &["bot", "--need-tool"],
+            &["bot", "--need-tool", ""],
+            &["bot", "--need-tool", "a b"],
+            &["bot", "--need-tool", "Claude"],
+            &["bot", "--need-tool", "cladue"],
+            &["--need-tool", "codex"],
             &["Bad/Name"],
             &[],
             &["bot", "--loud"],
         ] {
             assert!(parse_soak(&words(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn several_names_and_needed_tools_are_kept_in_order() {
+        let args = parse_soak(&words(&[
+            "cx",
+            "--need-tool",
+            "codex",
+            "cl",
+            "--need-tool=claude",
+            "--need-tool",
+            "codex",
+        ]))
+        .unwrap();
+        assert_eq!(args.names, vec!["cx", "cl"]);
+        assert_eq!(args.need_tools, vec!["codex", "claude"]);
+    }
+
+    #[test]
+    fn help_works_with_any_name() {
+        for with_help in [&["Bad/Name", "--help"][..], &["bot", "bot", "--help"]] {
+            assert!(parse_soak(&words(with_help)).unwrap().help, "{with_help:?}");
         }
     }
 }

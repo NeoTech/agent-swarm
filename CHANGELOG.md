@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- New: `coor agent soak` takes several agent names and `--need-tool <tool>`
+  (repeatable; `claude`, `codex`, `grok` or `agy`). A `summary:` comes after
+  the reports: `PASS` needs each agent to pass and, for each needed tool, one
+  passing agent that used only that tool in all its sessions of the window.
+  So the done-means of #328 is one command:
+  `coor agent soak <codex agent> <claude agent> --need-tool codex --need-tool
+  claude`. One name with no `--need-tool` gives no summary, as before. A
+  `runs/sessions.tsv` line with no tool now shows as the tool `-`.
+  A missing agent folder, a log that cannot be read or an unknown tool is
+  exit 2 before any report (a log that could not be read was exit 1, the
+  code of `FAIL`).
+
 ## 0.1.11
 
 Read the [upgrade notes](#upgrade-notes-0111) before you upgrade.

@@ -1,4 +1,4 @@
-//! `coor agent soak` (NeoTech/agent-swarm#328, "Done means"): check from loop.log and runs/sessions.tsv that one agent ran a time window with no manual step; the record formats are those of record.rs and run.rs (#330).
+//! `coor agent soak` (NeoTech/agent-swarm#328, "Done means"): check from loop.log and runs/sessions.tsv that each named agent ran a time window with no manual step; the record formats are those of record.rs and run.rs (#330).
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -8,6 +8,7 @@ use crate::error::CoorError;
 
 use super::layout::{self, Layout};
 use super::soak_args::SoakArgs;
+use super::soak_need::summary;
 pub use super::soak_report::report;
 use super::soak_report::{span, time};
 
@@ -279,9 +280,13 @@ pub fn judge(lines: &[Line], sessions: &[Session], stop_file: bool, from: i64, t
     for session in sessions.iter().filter(|s| (from..=to).contains(&s.at)) {
         soak.sessions += 1;
         soak.done += usize::from(session.done);
-        if !session.tool.is_empty() {
-            soak.tools.insert(session.tool.clone());
-        }
+        // A line with no tool counts as the tool `-`, so that it cannot
+        // hide from the one-tool rule of `--need-tool` (soak_need.rs).
+        soak.tools.insert(if session.tool.is_empty() {
+            "-".to_string()
+        } else {
+            session.tool.clone()
+        });
     }
     if soak.sessions == 0 {
         soak.problems
@@ -295,15 +300,40 @@ fn read_optional(path: &Path) -> Result<String, CoorError> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(err) => Err(CoorError::Io(format!(
+        // A folder error (exit 2), so that a script can tell it from a FAIL (exit 1).
+        Err(err) => Err(CoorError::Config(format!(
             "cannot read {}: {err}",
             path.display()
         ))),
     }
 }
 
+/// Check the agent folder `name` for the window `from..=now`.
+fn check_folder(agents: &Path, name: &str, from: i64, now: i64) -> Result<Soak, CoorError> {
+    let layout = Layout::new(agents, name)?;
+    if !layout.env_file().is_file() {
+        return Err(CoorError::Config(format!(
+            "{} does not exist: run coor agent init {name} first",
+            layout.env_file().display(),
+        )));
+    }
+    let mut log = read_optional(&layout.root.join(OLD_LOG_FILE))?;
+    log.push('\n');
+    log.push_str(&read_optional(&layout.root.join(LOG_FILE))?);
+    let sessions = read_optional(&layout.runs().join(SESSIONS_FILE))?;
+    Ok(judge(
+        &parse_log(&log),
+        &parse_sessions(&sessions),
+        layout.stop_file().exists(),
+        from,
+        now,
+    ))
+}
+
 /// Run `coor agent soak` with the window that ends at `now` (Unix seconds).
-/// The answer is the exit code: 0 PASS, 1 FAIL.
+/// The answer is the exit code: 0 PASS, 1 FAIL. Each agent gets its report.
+/// With more than one agent or with `--need-tool`, the summary of
+/// soak_need.rs comes last and gives the code.
 pub fn run_at(
     args: &SoakArgs,
     env: &dyn Fn(&str) -> Option<String>,
@@ -311,30 +341,31 @@ pub fn run_at(
     now: i64,
 ) -> Result<u8, CoorError> {
     let agents = layout::agents_dir(args.agents_dir.as_deref(), env)?;
-    let layout = Layout::new(&agents, &args.name)?;
-    if !layout.env_file().is_file() {
-        return Err(CoorError::Config(format!(
-            "{} does not exist: run coor agent init {} first",
-            layout.env_file().display(),
-            args.name
-        )));
-    }
-    let mut log = read_optional(&layout.root.join(OLD_LOG_FILE))?;
-    log.push('\n');
-    log.push_str(&read_optional(&layout.root.join(LOG_FILE))?);
-    let sessions = read_optional(&layout.runs().join(SESSIONS_FILE))?;
     let hours =
         i64::try_from(args.hours).map_err(|_| CoorError::Usage("--hours is too large".into()))?;
-    let soak = judge(
-        &parse_log(&log),
-        &parse_sessions(&sessions),
-        layout.stop_file().exists(),
-        now - hours * 3600,
-        now,
-    );
-    out.write_all(report(&args.name, args.hours, &soak).as_bytes())
+    // Check each folder before the first report: a missing folder is a
+    // usage error (exit 2), not a FAIL after half a report.
+    let mut results = Vec::with_capacity(args.names.len());
+    for name in &args.names {
+        results.push((
+            name.clone(),
+            check_folder(&agents, name, now - hours * 3600, now)?,
+        ));
+    }
+    let mut text = String::new();
+    for (name, soak) in &results {
+        text.push_str(&report(name, args.hours, soak));
+    }
+    let pass = if results.len() > 1 || !args.need_tools.is_empty() {
+        let (summary, pass) = summary(&results, &args.need_tools, args.hours);
+        text.push_str(&summary);
+        pass
+    } else {
+        results.iter().all(|(_, soak)| soak.problems.is_empty())
+    };
+    out.write_all(text.as_bytes())
         .map_err(|err| CoorError::Io(format!("cannot write the report: {err}")))?;
-    Ok(if soak.problems.is_empty() { 0 } else { 1 })
+    Ok(if pass { 0 } else { 1 })
 }
 
 /// Run `coor agent soak` for the window that ends now.
