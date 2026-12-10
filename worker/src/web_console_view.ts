@@ -69,6 +69,11 @@ function agedLease(lease, grouped = false) {
   const ageNode = text('span', (age.tone ? '⏳ ' : '') + age.text); ageNode.className = 'lease-age';
   const limits = LEASE_AGES[lease.kind] || LEASE_AGES.short;
   ageNode.title = 'Held age: amber after ' + limits[0] + ' h; red after ' + limits[1] + ' h.';
+  // Issue #410: an issue lease with a linked pull request waits for review: "PR open", no age warning.
+  if (/^issue:[1-9][0-9]*$/.test(lease.key) && Number.isSafeInteger(lease.pr) && lease.pr > 0) {
+    node.className = node.className.split(' ').filter(name => name !== age.tone).join(' ');
+    ageNode.textContent = 'PR open'; ageNode.title = 'The pull request of this issue is open. Held ' + age.text + '.';
+  }
   node.append(ageNode);
   return node;
 }
