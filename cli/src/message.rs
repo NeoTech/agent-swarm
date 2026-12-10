@@ -138,6 +138,8 @@ pub fn contains_token(text: &str) -> bool {
                     >= 20
             })
         })
+        // A PEM private key, a registration token or a JIT config (#304, condition C7).
+        || crate::secret_forms::contains_github_secret(text)
 }
 
 /// Read the `seq` of a JSON value, if it is a whole number from 1 to `MAX_SEQ`.
