@@ -891,7 +891,7 @@ the same forms before it writes the message to its outbox file.
 | GitHub token | `ghs_`, `ghp_`, `gho_`, `ghu_`, `ghr_`, `github_pat_` and 20 or more characters. This was already in place before stage 2. | GitHub token prefixes |
 | PEM private key | The header line `-----BEGIN <label>PRIVATE KEY-----`, label up to 40 characters of `A-Z`, `0-9` and space. A public key or a certificate is not refused. | RFC 7468, sections 10 and 11 |
 | Registration token | 29 characters of `A-Z` and `0-9`, at least one letter and one digit, no letter or digit next to it. | GitHub OpenAPI examples `authentication-token` and `authentication-token-2` (`github/rest-api-description` `96e7bb2a6ec9`). The schema documents no form. If GitHub changes the form, this rule misses it. C6 (JIT config only) does not depend on this rule. |
-| Encoded JIT config | Each run of base64 or base64url characters (spaces and line ends included, `=` removed) is decoded from each of the four offsets. The decoded text holds both `".runner"` and `".credentials"`. A decoded config (the two JSON keys, each before a `:`) is refused too. | Stage 1, finding 3; RFC 4648 |
+| Encoded JIT config | Each run of base64 or base64url characters (space, tab, CR and LF included, `=` removed) is decoded from each of the four offsets. The decoded runs of the text hold both `".runner"` and `".credentials"`, in one run or in two: another character that cuts the config (a quote mark, a `\/` escape, a markdown quote) does not hide it. A decoded config (the two JSON keys, each before a `:`) is refused too. A plain scan, no regular expression: an 8 MB run gives an answer and does not exhaust the stack. | Stage 1, finding 3; RFC 4648 |
 
 Decisions taken alone (Autonomous Work Law):
 

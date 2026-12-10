@@ -814,8 +814,8 @@ Issue #6 implements this section. It follows the security rules of #19
   token (29 characters of `A-Z` and `0-9` with at least one letter and one
   digit, as in the GitHub OpenAPI examples; GitHub documents no form); and an
   encoded JIT config (base64 or base64url of a JSON object with the keys
-  `.runner` and `.credentials`, also wrapped, after other base64 characters,
-  or decoded). `coor send` refuses the same forms before it writes the
+  `.runner` and `.credentials`, also wrapped, cut into parts, after other
+  base64 characters, or decoded). `coor send` refuses the same forms before it writes the
   message to its outbox.
 
 **Roles.** A token has one role. From `reader` through `admin`, each

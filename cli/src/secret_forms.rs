@@ -76,38 +76,54 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 
 /// True if `key` is in `text` and the next character that is not a space is `:`.
 fn holds_json_key(text: &str, key: &str) -> bool {
-    text.match_indices(key)
-        .any(|(at, _)| text[at + key.len()..].trim_start().starts_with(':'))
+    text.match_indices(key).any(|(at, _)| {
+        text[at + key.len()..]
+            .trim_start_matches([' ', '\t', '\r', '\n'])
+            .starts_with(':')
+    })
 }
 
-/// An encoded JIT config, in base64 or base64url, also wrapped or after other base64 characters, or one that was decoded.
+/// Space, tab, CR and LF: a wrapped block. The Worker uses the same set.
+fn is_run_space(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\r' | b'\n')
+}
+
+/// An encoded JIT config, in base64 or base64url, also wrapped, after other base64 characters, or cut into parts by other characters, or one that was decoded. The two keys can be in different runs.
 fn holds_jit_config(text: &str) -> bool {
     if holds_json_key(text, "\".runner\"") && holds_json_key(text, "\".credentials\"") {
         return true;
     }
-    let mut run: Vec<u8> = Vec::new();
-    let mut span = 0usize;
-    let check = |run: &mut Vec<u8>, span: &mut usize| {
-        let found = *span >= MIN_BASE64_RUN
-            && (0..4).any(|offset| {
+    let bytes = text.as_bytes();
+    let mut found = [false; JIT_KEYS.len()];
+    let mut check = |start: usize, end: usize| {
+        if end - start >= MIN_BASE64_RUN {
+            let run: Vec<u8> = bytes[start..end]
+                .iter()
+                .copied()
+                .filter(|b| *b != b'=' && !is_run_space(*b))
+                .collect();
+            for offset in 0..4 {
                 let decoded = decode(run.get(offset..).unwrap_or_default());
-                JIT_KEYS.iter().all(|key| contains(&decoded, key))
-            });
-        run.clear();
-        *span = 0;
-        found
-    };
-    for b in text.bytes() {
-        if is_base64_char(b) || (span > 0 && b.is_ascii_whitespace()) {
-            span += 1;
-            if is_base64_char(b) && b != b'=' {
-                run.push(b);
+                for (hit, key) in found.iter_mut().zip(JIT_KEYS) {
+                    *hit |= contains(&decoded, key);
+                }
             }
-        } else if check(&mut run, &mut span) {
-            return true;
+        }
+        found.iter().all(|hit| *hit)
+    };
+    let mut start: Option<usize> = None;
+    for (i, &b) in bytes.iter().enumerate() {
+        if is_base64_char(b) {
+            start.get_or_insert(i);
+        } else if !is_run_space(b) {
+            if let Some(from) = start.take() {
+                if check(from, i) {
+                    return true;
+                }
+            }
         }
     }
-    check(&mut run, &mut span)
+    start.is_some_and(|from| check(from, bytes.len()))
 }
 
 #[cfg(test)]

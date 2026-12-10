@@ -20,15 +20,28 @@ export const REGISTRATION_TOKEN_SOURCE =
 
 /** The two JSON keys of a JIT config that hold the runner identity and its credentials (stage 1 on #304). */
 const JIT_KEYS = ['".runner"', '".credentials"'] as const;
-/** The same keys in clear JSON, for a JIT config that was decoded before it was sent. */
-const JIT_KEY_RES = [/"\.runner"\s*:/, /"\.credentials"\s*:/] as const;
-/**
- * A run of base64 or base64url characters. Spaces and line ends can split a
- * run (a wrapped block), so they are part of it and are removed before the
- * decode. Padding `=` is removed too. The shortest run that can hold both
- * keys is longer than 16 characters.
- */
-const BASE64_RUN_RE = /[A-Za-z0-9+/_\-=][A-Za-z0-9+/_\-=\s]{15,}/g;
+/** The same keys in clear JSON, for a JIT config that was decoded before it was sent. The CLI uses the same space set. */
+const JIT_KEY_RES = [/"\.runner"[ \t\r\n]*:/, /"\.credentials"[ \t\r\n]*:/] as const;
+/** The shortest run of base64 characters that the check decodes. */
+const MIN_BASE64_RUN = 16;
+
+function isBase64Char(code: number): boolean {
+  return (
+    (code >= 0x41 && code <= 0x5a) || // A-Z
+    (code >= 0x61 && code <= 0x7a) || // a-z
+    (code >= 0x30 && code <= 0x39) || // 0-9
+    code === 0x2b || // +
+    code === 0x2f || // /
+    code === 0x5f || // _
+    code === 0x2d || // -
+    code === 0x3d // =
+  );
+}
+
+/** Space, tab, CR and LF: a wrapped block. The CLI uses the same set. */
+function isRunSpace(code: number): boolean {
+  return code === 0x20 || code === 0x09 || code === 0x0d || code === 0x0a;
+}
 
 /** The decoded bytes of `run` from `offset`, as a Latin-1 text, or "" when nothing is left. It never throws. */
 function decodeFrom(run: string, offset: number): string {
@@ -42,21 +55,43 @@ function decodeFrom(run: string, offset: number): string {
   }
 }
 
-function holdsJitKeys(decoded: string): boolean {
-  return JIT_KEYS.every((key) => decoded.includes(key));
-}
-
 /**
- * True if `text` holds an encoded JIT config, or one that was decoded. Each
- * run of base64 characters is decoded from each of the four offsets, so a
- * run that starts with other base64 characters (a word before the config)
- * cannot hide it. The cost is linear in the text length.
+ * True if `text` holds an encoded JIT config, or one that was decoded.
+ *
+ * A run is a sequence of base64 or base64url characters, with spaces and
+ * line ends in it (a wrapped block); `=` is removed. Each run of 16 or more
+ * characters is decoded from each of the four offsets, so a word of base64
+ * characters before the config cannot hide it. The two keys can be in
+ * different runs: a config that a quote mark, a `\/` escape or another
+ * character cuts into parts is still found. A plain scan, no regular
+ * expression, so a long run cannot exhaust the stack. The cost is linear in
+ * the text length.
  */
 export function holdsJitConfig(text: string): boolean {
   if (JIT_KEY_RES.every((re) => re.test(text))) return true;
-  for (const match of text.matchAll(BASE64_RUN_RE)) {
-    const run = match[0].replace(/[\s=]/g, "");
-    for (let offset = 0; offset < 4; offset++) if (holdsJitKeys(decodeFrom(run, offset))) return true;
+  const found = JIT_KEYS.map(() => false);
+  /** Decode the run `text[start, end)` and mark the keys in it; true when both keys are found. */
+  const check = (start: number, end: number): boolean => {
+    if (end - start >= MIN_BASE64_RUN) {
+      const run = text.slice(start, end).replace(/[ \t\r\n=]/g, "");
+      for (let offset = 0; offset < 4; offset++) {
+        const decoded = decodeFrom(run, offset);
+        JIT_KEYS.forEach((key, i) => {
+          if (decoded.includes(key)) found[i] = true;
+        });
+      }
+    }
+    return found.every(Boolean);
+  };
+  let start = -1;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (isBase64Char(code)) {
+      if (start < 0) start = i;
+    } else if (start >= 0 && !isRunSpace(code)) {
+      if (check(start, i)) return true;
+      start = -1;
+    }
   }
-  return false;
+  return start >= 0 && check(start, text.length);
 }

@@ -134,6 +134,40 @@ fn jit_config_is_refused_in_each_encoding_and_position() {
     }
 }
 
+/// The base64 of the fake config, cut in two at a 4-character group between the two keys.
+fn cut_config() -> (String, String) {
+    let json = fake_jit_json();
+    let text = encode(json.as_bytes(), false);
+    let at = json.find("\".credentials\"").unwrap_or(0) / 3 * 4 - 4;
+    (text[..at].to_string(), text[at..].to_string())
+}
+
+#[test]
+fn jit_config_cut_into_parts_is_refused() {
+    let (head, tail) = cut_config();
+    for cut in [
+        "\"", "\\", "|", ".", ",", "*", "\u{a0}", "\u{b}", "\u{2028}", "\u{feff}",
+    ] {
+        assert!(contains_token(&format!("{head}{cut}{tail}")), "{cut:?}");
+    }
+    assert!(
+        contains_token(&format!("> {head}\n> {tail}\n")),
+        "markdown quote"
+    );
+    assert!(!contains_token(&head), "one part alone has only one key");
+}
+
+#[test]
+fn very_long_run_gives_an_answer() {
+    assert!(!contains_token(&"A".repeat(8_000_000)));
+    let long = format!(
+        "{} {}",
+        "a".repeat(4_000_001),
+        encode(fake_jit_json().as_bytes(), false)
+    );
+    assert!(holds_jit_config(&long));
+}
+
 #[test]
 fn other_base64_and_texts_that_name_the_files_are_not_refused() {
     assert!(!holds_jit_config(&encode(

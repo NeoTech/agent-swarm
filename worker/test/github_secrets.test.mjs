@@ -90,6 +90,27 @@ test("an encoded JIT config is refused in each encoding and position", () => {
     assert.ok(holdsToken(`${prefix}${b64(json)}`), prefix);
 });
 
+/** The base64 of the fake config, cut in two at a 4-character group between the two keys. */
+function cutConfig() {
+  const json = fakeJitJson();
+  const text = b64(json);
+  const at = Math.floor(json.indexOf('".credentials"') / 3) * 4 - 4;
+  return [text.slice(0, at), text.slice(at)];
+}
+
+test("a JIT config that another character cuts into parts is refused (review of stage 2)", () => {
+  const [head, tail] = cutConfig();
+  for (const cut of ['"', "\\", "|", ".", ",", "*", "\u00a0", "\v", "\u2028", "\ufeff"])
+    assert.ok(holdsToken(`${head}${cut}${tail}`), JSON.stringify(cut));
+  assert.ok(holdsToken(`> ${head}\n> ${tail}\n`), "markdown quote");
+  assert.ok(!holdsToken(`${head}`), "one part alone has only one key");
+});
+
+test("a very long run of base64 characters gives an answer and does not throw", () => {
+  assert.equal(holdsToken("A".repeat(8_000_000)), false);
+  assert.equal(holdsJitConfig(`${"a".repeat(4_000_001)} ${fakeJitConfig()}`), true);
+});
+
 test("other base64 and text that names the JIT files are not refused", () => {
   assert.ok(!holdsJitConfig(b64(JSON.stringify({ runner: "x", credentials: "y" }))));
   assert.ok(!holdsJitConfig(b64(JSON.stringify({ ".runner": "x" }))));
@@ -142,6 +163,12 @@ test("the broker refuses each form in a message, a module, a branch and a reason
   const log = await replay(mf);
   assert.equal(log.status, 200);
   assert.ok(log.body.messages.every((m) => !Object.values(secrets).some((s) => m.body.includes(s.slice(0, 16)))));
+
+  const channel = await mf.dispatchFetch(`http://localhost/v1/channels/NeoTech/${secrets.registration}/messages`, {
+    headers: { Authorization: "Bearer dev:m5-worker-1" },
+  });
+  assert.equal(channel.status, 400, "channel name");
+  assert.ok(!(await channel.text()).includes(secrets.registration), "channel name: answer");
 
   const module = await take(mf, "m5-worker-1", { key: "issue:9", kind: "work", modules: [secrets.registration] });
   assert.equal(module.status, 400, "module");
