@@ -631,10 +631,13 @@ each agent and then a `summary:`. The last line is `PASS` (exit 0) only when:
 - each named agent passes; and
 - for each `--need-tool <tool>`, at least one agent that passed used only
   that tool in all its sessions of the window. The tool is the second field
-  of `runs/sessions.tsv`. An agent with two tools in the window counts for
-  no tool, so one agent cannot stand in for two.
+  of `runs/sessions.tsv`; a line with no tool counts as the tool `-`. An
+  agent with two tools in the window counts for no tool, so one agent cannot
+  stand in for two.
 
-A missing agent folder is exit 2 before any report. With one name and no
+The tool of `--need-tool` is `claude`, `codex`, `grok` or `agy`. An other
+word is exit 2, so a typo does not look like a failed run. A missing agent
+folder is exit 2 before any report. With one name and no
 `--need-tool`, the output has no summary and is the same as before.
 
 ```text

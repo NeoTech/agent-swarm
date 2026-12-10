@@ -1,4 +1,4 @@
-//! `coor agent soak` (NeoTech/agent-swarm#328, "Done means"): check from loop.log and runs/sessions.tsv that one agent ran a time window with no manual step; the record formats are those of record.rs and run.rs (#330).
+//! `coor agent soak` (NeoTech/agent-swarm#328, "Done means"): check from loop.log and runs/sessions.tsv that each named agent ran a time window with no manual step; the record formats are those of record.rs and run.rs (#330).
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -280,9 +280,13 @@ pub fn judge(lines: &[Line], sessions: &[Session], stop_file: bool, from: i64, t
     for session in sessions.iter().filter(|s| (from..=to).contains(&s.at)) {
         soak.sessions += 1;
         soak.done += usize::from(session.done);
-        if !session.tool.is_empty() {
-            soak.tools.insert(session.tool.clone());
-        }
+        // A line with no tool counts as the tool `-`, so that it cannot
+        // hide from the one-tool rule of `--need-tool` (soak_need.rs).
+        soak.tools.insert(if session.tool.is_empty() {
+            "-".to_string()
+        } else {
+            session.tool.clone()
+        });
     }
     if soak.sessions == 0 {
         soak.problems

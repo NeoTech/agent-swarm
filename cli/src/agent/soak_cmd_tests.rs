@@ -169,21 +169,60 @@ fn the_done_means_pair_is_one_check() {
     let text = String::from_utf8(out).unwrap();
     assert!(text.contains("problem: agent cl did not pass"), "{text}");
 
-    // A missing folder is an error before any report.
+    // A missing folder is a usage or folder error (exit 2) before any report.
     let mut out = Vec::new();
-    assert!(run_at(&pair(&["cx", "nobody"]), &|_| None, &mut out, NOW).is_err());
+    let err = run_at(&pair(&["cx", "nobody"]), &|_| None, &mut out, NOW).unwrap_err();
+    assert_eq!(err.exit_code(), 2, "{err}");
     assert!(out.is_empty());
+
+    // One agent with two tools in the window counts for neither need.
+    std::fs::remove_file(dir.0.join("cl").join("STOP")).unwrap();
+    let both = session(FROM + H, "codex", "") + &session(FROM + 2 * H, "claude", "");
+    std::fs::write(dir.0.join("cx").join("runs").join(SESSIONS_FILE), both).unwrap();
+    let mut out = Vec::new();
+    assert_eq!(run_at(&pair(&["cx"]), &|_| None, &mut out, NOW).unwrap(), 1);
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("PASS: agent cx ran 24 h"), "{text}");
+    assert!(text.contains("only the tool codex"), "{text}");
+    assert!(text.contains("only the tool claude"), "{text}");
+}
+
+#[test]
+fn a_session_line_with_no_tool_breaks_the_one_tool_rule() {
+    let dir = folder("notool");
+    ran(&dir.0, "bot", "codex");
+    let lines = session(FROM + H, "codex", "") + &session(FROM + 2 * H, "", "");
+    std::fs::write(dir.0.join("bot").join("runs").join(SESSIONS_FILE), lines).unwrap();
+    let mut args = parse_soak(&soak_words(&dir.0)).unwrap();
+    args.need_tools = vec!["codex".into()];
+    let mut out = Vec::new();
+    assert_eq!(run_at(&args, &|_| None, &mut out, NOW).unwrap(), 1);
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("(tool -, codex)"), "{text}");
+    assert!(text.contains("only the tool codex"), "{text}");
 }
 
 #[test]
 fn one_name_with_no_need_has_no_summary() {
     let dir = folder("one");
     ran(&dir.0, "bot", "codex");
-    let args = parse_soak(&soak_words(&dir.0)).unwrap();
+    let mut args = parse_soak(&soak_words(&dir.0)).unwrap();
     let mut out = Vec::new();
     assert_eq!(run_at(&args, &|_| None, &mut out, NOW).unwrap(), 0);
     let text = String::from_utf8(out).unwrap();
     assert!(!text.contains("summary:"), "{text}");
+
+    // One name with --need-tool gets the summary.
+    args.need_tools = vec!["codex".into()];
+    let mut out = Vec::new();
+    assert_eq!(run_at(&args, &|_| None, &mut out, NOW).unwrap(), 0);
+    let text = String::from_utf8(out).unwrap();
+    assert!(
+        text.ends_with(
+            "summary:\nPASS: 1 agents ran 24 h with no manual step, needed tools codex\n"
+        ),
+        "{text}"
+    );
 }
 
 #[cfg(unix)]
