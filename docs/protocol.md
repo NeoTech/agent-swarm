@@ -2862,7 +2862,9 @@ second take never moves the expiry past `hard_limit`. An agent that forgets
 to release a slot, while its monitor sends heartbeats, loses the slot at that
 time, with the usual `expire` message. The broker clock decides. A slot that
 was taken before this limit existed has no hard limit. A backup restore keeps
-the limit and refuses one that is later than 3 hours after the take.
+the limit and refuses one that is later than 3 hours after the take. A
+hot-file lease on a repository path under `build/` (for example
+`file:build/Dockerfile`) is not a slot and has no hard limit.
 
 **List.** `GET .../build` (role `list_leases`) gives `{"hosts": [{host, limit,
 max, stale, load_1m, cores, used, slots: [{n, holder, expires_at, taken_at,

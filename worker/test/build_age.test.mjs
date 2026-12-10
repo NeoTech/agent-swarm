@@ -31,6 +31,24 @@ test("a build slot has a hard limit at the take; an issue lease has none", () =>
   assert.equal(leases.take(issue, T0).lease.hard_ms, null);
 });
 
+test("a hot-file lease on a path under build/ is not a build slot: no hard limit at the take, none accepted at restore", () => {
+  const leases = table();
+  for (const key of ["file:build/Dockerfile", "file:build/box-1/1/main.rs", "file:build/box-1/0"]) {
+    assert.equal(leases.take(slot("w1", key), T0).lease.hard_ms, null, key);
+  }
+  const db = storage();
+  const log = new MessageLog(db);
+  const desk = new LeaseDesk(db, log, TIMES);
+  assert.equal(desk.take("example/test", "w1", slot("w1", "file:build/Dockerfile"), T0).status, 201);
+  const snapshot = new ChannelBackup(db, log).export("example/test", T0 + MIN);
+  assert.equal(snapshot.leases[0].hard_ms, null);
+  const fresh = storage();
+  const flog = new MessageLog(fresh);
+  new LeaseDesk(fresh, flog, TIMES);
+  const forged = { ...snapshot, leases: snapshot.leases.map((row) => ({ ...row, hard_ms: T0 + BUILD_LIMIT_MS })) };
+  assert.throws(() => new ChannelBackup(fresh, flog).restore(forged, "example/test", T0 + 2 * MIN));
+});
+
 test("expiry path: heartbeats keep a forgotten slot to the limit, and not past it", () => {
   const leases = table();
   leases.take(slot("w1"), T0);
