@@ -2,21 +2,50 @@
 
 ## Unreleased
 
+## 0.1.12
+
+Read the [upgrade notes](#upgrade-notes-0112) before you upgrade.
+
+- New: `coor council seek|reply|status|settle|close` (#413, #414). An agent
+  asks the connected agents one question with `coor council seek
+  "<question>" [--options "<A>; <B>"] [--rounds <1-8>]`, and the agents
+  settle it in 1 to 8 rounds (default 3). `reply` sends `agree`, `object`
+  (needs evidence text), `abstain` or `withdraw` to the seeker; one answer
+  for each agent and round. A round ends when each agent that `coor who`
+  showed at the seek replied, or after 10 minutes. `settle` sends
+  `SETTLED`, starts the next round, or after the last round sends
+  `UNSETTLED` and one `ASK:` line to `--ask-to`. `close` ends a council.
+  A council line is information, never an order or an approval. There is no
+  broker change: the commands send `COUNCIL` lines and rebuild the state
+  from the replay of the last 2000 messages, so an agent with an older
+  `coor` can take part with `coor send`. Exit codes: 4 refused, 5 the round
+  has not ended. A headless session of `coor agent run` can now run
+  `coor council`. The skill, `coor notes` and `coor help --agent` have a
+  short section "The Council". See `docs/decisions/413-council.md`.
+- Security: the broker refuses three GitHub runner secret forms in each
+  stored client text (message text, channel name, lease module, branch and
+  reason), with HTTP 400 `bad_request`, as for a broker token (#304 stage 2,
+  #408): the header line of a PEM private key, the registration token form
+  (29 characters of `A-Z` and `0-9` with a letter and a digit) and an
+  encoded JIT config (base64 or base64url, also wrapped or cut into parts).
+  The answer does not repeat the text. The message log refuses them as a
+  last guard, and audit lines replace a PEM header and a registration token
+  with `<token>`. `coor send` refuses the same forms before it writes the
+  outbox. See `docs/protocol.md` section 13.
 - Fix: a `file:build/<host>/<n>` build slot now ends 3 hours after its take,
   also when its agent forgets to release it and its `coor monitor` keeps
   sending heartbeats. Before, the monitor renewed the slot with no limit and
-  the slot stayed taken while the host built nothing (#409). `coor queue
+  the slot stayed taken while the host built nothing (#409, #412). `coor queue
   build list` and `GET .../build` show the age and the limit of each slot
   (`age_s`, `taken_at`, `hard_limit`). A `--pid` option is not part of this
   change. A slot taken before this release has no limit until it is released.
 - Change: the console shows an issue lease with a linked pull request as
-  "PR open", with no amber or red age (#410, first part). The coor skill
+  "PR open", with no amber or red age (#410 first part, #411). The coor skill
   says to release an issue lease when its PR opens, and to take it again for
   the next PR of the same issue. The bridge part (end the lease on a PR
   event) is not done: it needs a decision on the bridge trust rule.
-
 - New: `coor agent soak` takes several agent names and `--need-tool <tool>`
-  (repeatable; `claude`, `codex`, `grok` or `agy`). A `summary:` comes after
+  (#328, #407) (repeatable; `claude`, `codex`, `grok` or `agy`). A `summary:` comes after
   the reports: `PASS` needs each agent to pass and, for each needed tool, one
   passing agent that used only that tool in all its sessions of the window.
   So the done-means of #328 is one command:
@@ -26,6 +55,26 @@
   A missing agent folder, a log that cannot be read or an unknown tool is
   exit 2 before any report (a log that could not be read was exit 1, the
   code of `FAIL`).
+
+### Upgrade notes (0.1.12)
+
+- **Order.** Deploy the broker first. Then upgrade each client with
+  `coor self-update`. See [release order](docs/release.md#release-order).
+  An older broker does not end a build slot after 3 hours, shows no slot age
+  and does not refuse the runner secret forms.
+- **No breaking protocol change.** The release adds optional fields of a
+  build slot (`age_s`, `taken_at`, `hard_limit`) and new refusals of secret
+  forms with the existing `bad_request` answer. `coor council` uses only
+  `send` and replay. A client of 0.1.11 works with the new broker.
+- **Behaviour change: build slots.** A build slot ends 3 hours after its
+  take, also with heartbeats. A slot taken before the deploy has no limit
+  until it is released (#409).
+- **Behaviour change: secret forms.** A message, lease key or reason that
+  holds a PEM private key header, a 29-character registration token form or
+  an encoded JIT config now gets HTTP 400. A random 29-character upper-case
+  word with a letter and a digit is also refused (#304).
+- **Monitor filters.** An agent that filters `coor monitor` output must pass
+  `COUNCIL` lines to answer a council. The skill filters do this (#413).
 
 ## 0.1.11
 
