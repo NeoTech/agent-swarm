@@ -1,6 +1,7 @@
 //! The summary of `coor agent soak` for several agents and `--need-tool` (NeoTech/agent-swarm#328, "Done means": one Codex agent and one Claude agent); it reads the [`Soak`] results of soak.rs.
 
 use super::soak::Soak;
+use super::soak_report::count;
 
 /// The problems of the summary: one for each needed tool that no passing
 /// agent used alone in the window. An agent counts for a tool only when it
@@ -44,13 +45,13 @@ pub fn summary(results: &[(String, Soak)], need_tools: &[String], hours: u64) ->
     let pass = failed.is_empty() && missing.is_empty();
     if pass {
         text.push_str(&format!(
-            "PASS: {} agents ran {hours} h with no manual step{tools}\n",
-            results.len()
+            "PASS: {} ran {hours} h with no manual step{tools}\n",
+            count(results.len(), "agent")
         ));
     } else {
         text.push_str(&format!(
-            "FAIL: {} problems in the summary{tools}\n",
-            failed.len() + missing.len()
+            "FAIL: {} in the summary{tools}\n",
+            count(failed.len() + missing.len(), "problem")
         ));
     }
     (text, pass)
@@ -104,7 +105,7 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("tool codex in"), "{text}");
-        assert!(text.ends_with("FAIL: 1 problems in the summary, needed tools codex, claude\n"));
+        assert!(text.ends_with("FAIL: 1 problem in the summary, needed tools codex, claude\n"));
     }
 
     #[test]
@@ -129,7 +130,7 @@ mod tests {
         // With no needed tool, a passing agent with two tools passes.
         let (text, pass) = summary(&results, &[], 24);
         assert!(pass, "{text}");
-        assert!(text.ends_with("PASS: 1 agents ran 24 h with no manual step\n"));
+        assert!(text.ends_with("PASS: 1 agent ran 24 h with no manual step\n"));
     }
 
     #[test]
@@ -137,9 +138,6 @@ mod tests {
         let results = [agent("a", &["codex"], true), agent("b", &["codex"], false)];
         let (text, pass) = summary(&results, &[], 6);
         assert!(!pass);
-        assert!(
-            text.ends_with("FAIL: 1 problems in the summary\n"),
-            "{text}"
-        );
+        assert!(text.ends_with("FAIL: 1 problem in the summary\n"), "{text}");
     }
 }

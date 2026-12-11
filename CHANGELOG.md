@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Change: the `FAIL` and `PASS` lines of `coor agent soak` use the singular
+  for a count of 1 (#328): `FAIL: agent <name>: 1 problem`,
+  `PASS: 1 agent ran ...` and `FAIL: 1 problem in the summary`. A script
+  that reads these lines must take both forms.
+
 ## 0.1.12
 
 Read the [upgrade notes](#upgrade-notes-0112) before you upgrade.
