@@ -7,8 +7,9 @@ destination=${2:-$HOME/.local/bin/coor}
 kind=${3:-cli}
 repository=NeoTech/agent-swarm
 source_build=0
+# update: the cli asset over a running coor (coor self-update); no first-install hints (issue #416).
 case "$kind" in
-  cli|worker) ;;
+  cli|worker|update) ;;
   *) echo 'Invalid asset kind.' >&2; exit 1 ;;
 esac
 stage=$(mktemp -d)
@@ -30,7 +31,7 @@ if [ "$tag" = latest ]; then
 fi
 
 if [ "$source_build" = 1 ]; then
-  [ "$kind" = cli ] || { echo 'No release exists. A Worker bundle needs a release.' >&2; exit 1; }
+  [ "$kind" != worker ] || { echo 'No release exists. A Worker bundle needs a release.' >&2; exit 1; }
   command -v cargo >/dev/null 2>&1 || { echo 'No release exists. Install Rust 1.89 or later, then run this script again.' >&2; exit 1; }
   command -v git >/dev/null 2>&1 || { echo 'The source build needs git.' >&2; exit 1; }
   echo 'No release exists. Build coor from the main branch with Cargo.' >&2
@@ -100,6 +101,10 @@ cp "$binary" "$pending"
 chmod 755 "$pending"
 mv -f "$pending" "$destination"
 pending=
+# The caller prints "Updated coor X -> Y".
+if [ "$kind" = update ]; then
+  exit 0
+fi
 printf 'Installed coor to %s.\n' "$destination"
 case ":$PATH:" in
   *":$(dirname "$destination"):"*) ;;

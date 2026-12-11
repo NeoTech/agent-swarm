@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Fix: `coor self-update` with no `--to` works when the default settings
+  have a broker URL (`worker_url` or `COOR_WORKER_URL`) and no channel
+  (#416). Before, it stopped with "no channel" and installed nothing. It
+  now reads the version of that broker from `/health` and installs that
+  release, with a note on stderr. A channel that is set must still be
+  valid. After an update, `coor self-update` prints only
+  `Updated coor X -> Y`, not the first-install text (`Add <dir> to PATH,
+  then run coor join <owner/repo>.`). The installers have a new kind,
+  `update`. See `docs/decisions/416-self-update-without-channel.md`.
 - Change: the `FAIL` and `PASS` lines of `coor agent soak` use the singular
   for a count of 1 (#328): `FAIL: agent <name>: 1 problem`,
   `PASS: 1 agent ran ...` and `FAIL: 1 problem in the summary`. A script

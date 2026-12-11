@@ -7,7 +7,7 @@ use std::time::Duration;
 use crate::error::CoorError;
 use crate::install::version;
 
-pub const USAGE: &str = "Usage: coor self-update [--to <vX.Y.Z>] [--force]\n\nInstall the release that the configured broker runs, or the selected tag,\nover this executable. A dev broker or no broker settings: the latest release.\nRefuse a downgrade unless --force is set. Requires sh and curl on Unix,\nor PowerShell on Windows. If gh is present, require its attestation check.\n";
+pub const USAGE: &str = "Usage: coor self-update [--to <vX.Y.Z>] [--force]\n\nInstall the release that the configured broker runs, or the selected tag,\nover this executable. The broker URL (worker_url or COOR_WORKER_URL) is\nenough; no channel is needed. A dev broker or no broker URL: the latest\nrelease. Refuse a downgrade unless --force is set. Requires sh and curl on Unix,\nor PowerShell on Windows. If gh is present, require its attestation check.\n";
 
 pub fn check_tag(tag: &str) -> Result<(), CoorError> {
     let valid = tag.strip_prefix('v').is_some_and(|text| {
@@ -92,8 +92,32 @@ impl Drop for TempDir {
     }
 }
 
+/// What the installer puts at the destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asset {
+    /// A Worker bundle folder (`coor install`).
+    Worker,
+    /// The CLI over a coor that runs now. The installer gives no first-install hints (#416).
+    Update,
+}
+
+impl Asset {
+    /// The kind argument of scripts/install.sh and scripts/install.ps1.
+    pub fn kind(self) -> &'static str {
+        match self {
+            Asset::Worker => "worker",
+            Asset::Update => "update",
+        }
+    }
+}
+
+/// The one line that a completed update prints (#416).
+pub fn updated_line(current: &str, tag: &str) -> String {
+    format!("Updated coor {current} -> {}", tag.trim_start_matches('v'))
+}
+
 /// Run the same checked installer as a first installation. Never execute the asset.
-pub fn install_asset(tag: &str, destination: &Path, worker: bool) -> Result<(), CoorError> {
+pub fn install_asset(tag: &str, destination: &Path, asset: Asset) -> Result<(), CoorError> {
     check_tag(tag)?;
     let stage = TempDir::new()?;
     let windows = std::env::consts::OS == "windows";
@@ -121,7 +145,7 @@ pub fn install_asset(tag: &str, destination: &Path, worker: bool) -> Result<(), 
         .arg(&script)
         .arg(tag)
         .arg(destination)
-        .arg(if worker { "worker" } else { "cli" })
+        .arg(asset.kind())
         .status()
         .map_err(|err| CoorError::Io(format!("cannot start the release installer: {err}")))?;
     if !status.success() {
@@ -179,7 +203,10 @@ pub fn self_update(
     check_upgrade(crate::VERSION, &tag, force)?;
     let executable =
         std::env::current_exe().map_err(|_| CoorError::Io("cannot find this executable".into()))?;
-    install_asset(&tag, &executable, false)
+    install_asset(&tag, &executable, Asset::Update)?;
+    use std::io::Write;
+    writeln!(std::io::stdout(), "{}", updated_line(crate::VERSION, &tag))
+        .map_err(|_| CoorError::Io("cannot write to stdout".into()))
 }
 
 #[cfg(test)]
@@ -202,6 +229,16 @@ mod tests {
         ] {
             assert!(check_tag(tag).is_err());
         }
+    }
+
+    #[test]
+    fn an_update_says_only_updated() {
+        assert_eq!(
+            updated_line("0.1.11", "v0.1.12"),
+            "Updated coor 0.1.11 -> 0.1.12"
+        );
+        assert_eq!(Asset::Update.kind(), "update");
+        assert_eq!(Asset::Worker.kind(), "worker");
     }
 
     #[test]

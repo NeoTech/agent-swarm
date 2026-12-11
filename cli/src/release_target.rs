@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+use crate::endpoint::Endpoint;
 use crate::error::CoorError;
 use crate::release::check_tag;
 use crate::settings;
@@ -37,18 +38,20 @@ pub fn resolve(
     env: &dyn Fn(&str) -> Option<String>,
     diag: &mut dyn std::io::Write,
 ) -> Result<Target, CoorError> {
-    let settings = match settings::load(&settings::Overrides::default(), env) {
-        Ok(settings) => settings,
-        Err(error) => match endpoint_is_set(env) {
-            Ok(false) => {
-                note(diag, &format!("no broker settings ({error})"))?;
-                return Ok(Target::Latest("no broker is set up"));
-            }
-            Ok(true) => return Err(settings_error(error)),
-            Err(file_error) => return Err(settings_error(file_error)),
-        },
+    resolve_with(env, diag, &crate::http::health)
+}
+
+/// `resolve` with the health request as a parameter, so that a test needs no network.
+pub fn resolve_with(
+    env: &dyn Fn(&str) -> Option<String>,
+    diag: &mut dyn std::io::Write,
+    health: &dyn Fn(&Endpoint) -> Result<Value, CoorError>,
+) -> Result<Target, CoorError> {
+    let endpoint = match broker_endpoint(env, diag).map_err(settings_error)? {
+        Some(endpoint) => endpoint,
+        None => return Ok(Target::Latest("no broker is set up")),
     };
-    let health = crate::http::health(&settings.endpoint).map_err(|error| {
+    let health = health(&endpoint).map_err(|error| {
         CoorError::BrokerUnreachable(format!(
             "{error}; cannot read the broker version. Use --to <vX.Y.Z> to select a release"
         ))
@@ -56,18 +59,55 @@ pub fn resolve(
     from_health(&health)
 }
 
-/// True when `COOR_WORKER_URL` or the `worker_url` of config.toml names a broker.
-/// An unreadable or malformed config.toml is an error, not "no broker".
-fn endpoint_is_set(env: &dyn Fn(&str) -> Option<String>) -> Result<bool, CoorError> {
-    let set = |value: Option<String>| value.is_some_and(|v| !v.trim().is_empty());
-    if set(env(settings::ENV_WORKER_URL)) {
-        return Ok(true);
-    }
-    let Ok(home) = settings::home_dir(&settings::Overrides::default(), env) else {
-        return Ok(false);
+/// The broker of the default settings, or `None` when `COOR_WORKER_URL` and the
+/// `worker_url` of config.toml are both empty. An unreadable or malformed config.toml
+/// is an error, not "no broker".
+///
+/// Issue #416: the broker version comes from `/health`, which needs no channel. Each
+/// agent has its own settings folder, so the default folder often has a `worker_url`
+/// and no channel. Then only the `worker_url` is used. A channel that is set must be
+/// valid, so the full settings are checked.
+fn broker_endpoint(
+    env: &dyn Fn(&str) -> Option<String>,
+    diag: &mut dyn std::io::Write,
+) -> Result<Option<Endpoint>, CoorError> {
+    let flags = settings::Overrides::default();
+    let file = match settings::home_dir(&flags, env) {
+        Ok(home) => settings::read_config(&home.join(settings::CONFIG_FILE))?,
+        Err(error) if !is_set(env(settings::ENV_WORKER_URL)) => {
+            note(diag, &format!("no broker settings ({error})"))?;
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
     };
-    let file = settings::read_config(&home.join(settings::CONFIG_FILE))?;
-    Ok(set(file.worker_url))
+    // The same order as settings::load: the environment, then the file.
+    let Some(url) = env(settings::ENV_WORKER_URL)
+        .or(file.worker_url)
+        .filter(|url| !url.trim().is_empty())
+    else {
+        note(
+            diag,
+            &format!(
+                "no broker settings (no worker_url in {}, and {} is not set)",
+                settings::CONFIG_FILE,
+                settings::ENV_WORKER_URL
+            ),
+        )?;
+        return Ok(None);
+    };
+    if is_set(env(settings::ENV_CHANNEL).or(file.channel)) {
+        return settings::load(&flags, env).map(|settings| Some(settings.endpoint));
+    }
+    let endpoint = Endpoint::parse(&url)?;
+    note(
+        diag,
+        "no channel is set; the broker URL is enough to read the broker version",
+    )?;
+    Ok(Some(endpoint))
+}
+
+fn is_set(value: Option<String>) -> bool {
+    value.is_some_and(|v| !v.trim().is_empty())
 }
 
 fn settings_error(error: CoorError) -> CoorError {
@@ -182,14 +222,78 @@ mod tests {
         assert!(refused(&env).contains("--to"));
     }
 
+    /// Resolve with a fake `/health` that answers `version` and records the health URL.
+    fn asked(env: &dyn Fn(&str) -> Option<String>, version: &str) -> (Target, String, String) {
+        let url = std::cell::RefCell::new(String::new());
+        let health = |endpoint: &Endpoint| {
+            *url.borrow_mut() = endpoint.health_url()?;
+            Ok(serde_json::json!({ "version": version }))
+        };
+        let mut diag = Vec::new();
+        let target = resolve_with(env, &mut diag, &health).unwrap();
+        (target, url.into_inner(), String::from_utf8(diag).unwrap())
+    }
+
+    /// Issue #416: the default config.toml holds only `worker_url`.
     #[test]
-    fn a_broker_url_from_the_environment_with_no_channel_stops() {
+    fn a_broker_url_in_the_file_with_no_channel_asks_the_broker() {
+        let env = home_with("file-url", "worker_url = \"https://b.example.dev\"\n", None);
+        let (target, url, diag) = asked(&env, "0.1.12");
+        assert_eq!(target, Target::Broker("v0.1.12".into()));
+        assert_eq!(url, "https://b.example.dev/health");
+        assert!(diag.contains("no channel"), "{diag}");
+    }
+
+    #[test]
+    fn a_broker_url_from_the_environment_with_no_channel_asks_the_broker() {
         let env = home_with(
             "env-url",
             "",
             Some((settings::ENV_WORKER_URL, "https://b.example.dev")),
         );
-        assert!(refused(&env).contains("channel"));
+        let (target, url, _) = asked(&env, "0.1.12");
+        assert_eq!(target, Target::Broker("v0.1.12".into()));
+        assert_eq!(url, "https://b.example.dev/health");
+    }
+
+    #[test]
+    fn a_dev_broker_with_no_channel_keeps_the_latest_release() {
+        let env = home_with("dev-url", "worker_url = \"https://b.example.dev\"\n", None);
+        let (target, _, _) = asked(&env, "0.1.13-dev.1+abc1234");
+        assert!(matches!(target, Target::Latest(_)), "{target:?}");
+    }
+
+    #[test]
+    fn full_settings_ask_the_broker() {
+        let config = "worker_url = \"https://b.example.dev\"\nchannel = \"o/r\"\n";
+        let env = home_with("full", config, None);
+        let (target, url, diag) = asked(&env, "0.1.12");
+        assert_eq!(target, Target::Broker("v0.1.12".into()));
+        assert_eq!(url, "https://b.example.dev/health");
+        assert!(diag.is_empty(), "{diag}");
+    }
+
+    #[test]
+    fn a_bad_broker_url_with_no_channel_stops() {
+        let env = home_with("bad-url", "worker_url = \"ftp://b.example.dev\"\n", None);
+        let text = refused(&env);
+        assert!(
+            text.contains("worker_url") && text.contains("--to"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn an_unreachable_broker_names_to() {
+        let env = home_with("down", "worker_url = \"https://b.example.dev\"\n", None);
+        let down = |_: &Endpoint| Err(CoorError::Transport("connection refused".into()));
+        let mut diag = Vec::new();
+        let error = resolve_with(&env, &mut diag, &down).unwrap_err();
+        assert!(
+            matches!(error, CoorError::BrokerUnreachable(_)),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains("--to"), "{error}");
     }
 
     #[test]
