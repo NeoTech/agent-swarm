@@ -15,6 +15,8 @@
   for a count of 1 (#328): `FAIL: agent <name>: 1 problem`,
   `PASS: 1 agent ran ...` and `FAIL: 1 problem in the summary`. A script
   that reads these lines must take both forms.
+- Change: `coor agent service` with no agent name says `1 of 1 agent
+  failed` when its one agent fails, not `1 of 1 agents failed` (#328).
 
 ## 0.1.12
 
