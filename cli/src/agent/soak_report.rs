@@ -16,6 +16,7 @@ pub fn span(seconds: i64) -> String {
 }
 
 /// `1 problem`, `2 problems`: a count and a noun in the correct number.
+/// The plural adds `s`, so use it only for nouns with a regular plural.
 pub fn count(n: usize, noun: &str) -> String {
     if n == 1 {
         format!("1 {noun}")
@@ -87,11 +88,13 @@ mod tests {
             problems: vec!["x".into()],
             ..Soak::default()
         };
-        assert!(report("bot", 24, &soak).ends_with("FAIL: agent bot: 1 problem\n"));
+        let text = report("bot", 24, &soak);
+        assert!(text.ends_with("FAIL: agent bot: 1 problem\n"), "{text}");
         let two = Soak {
             problems: vec!["x".into(), "y".into()],
             ..Soak::default()
         };
-        assert!(report("bot", 24, &two).ends_with("FAIL: agent bot: 2 problems\n"));
+        let text = report("bot", 24, &two);
+        assert!(text.ends_with("FAIL: agent bot: 2 problems\n"), "{text}");
     }
 }
