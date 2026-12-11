@@ -234,7 +234,7 @@ fn one_name_with_no_need_has_no_summary() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.ends_with(
-            "summary:\nPASS: 1 agents ran 24 h with no manual step, needed tools codex\n"
+            "summary:\nPASS: 1 agent ran 24 h with no manual step, needed tools codex\n"
         ),
         "{text}"
     );

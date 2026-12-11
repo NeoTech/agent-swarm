@@ -15,6 +15,16 @@ pub fn span(seconds: i64) -> String {
     format!("{}h {:02}m", minutes / 60, minutes % 60)
 }
 
+/// `1 problem`, `2 problems`: a count and a noun in the correct number.
+/// The plural adds `s`, so use it only for nouns with a regular plural.
+pub fn count(n: usize, noun: &str) -> String {
+    if n == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{n} {noun}s")
+    }
+}
+
 /// The report of the check. The last line is `PASS: ...` or `FAIL: ...`.
 pub fn report(name: &str, hours: u64, soak: &Soak) -> String {
     let mut text = format!(
@@ -53,9 +63,38 @@ pub fn report(name: &str, hours: u64, soak: &Soak) -> String {
         ));
     } else {
         text.push_str(&format!(
-            "FAIL: agent {name}: {} problems\n",
-            soak.problems.len()
+            "FAIL: agent {name}: {}\n",
+            count(soak.problems.len(), "problem")
         ));
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    // AGENTS.md permits unwrap, expect and panic in tests.
+    use super::*;
+
+    #[test]
+    fn a_count_of_one_is_singular_and_other_counts_are_plural() {
+        assert_eq!(count(0, "problem"), "0 problems");
+        assert_eq!(count(1, "problem"), "1 problem");
+        assert_eq!(count(2, "agent"), "2 agents");
+    }
+
+    #[test]
+    fn one_problem_of_one_agent_is_singular() {
+        let soak = Soak {
+            problems: vec!["x".into()],
+            ..Soak::default()
+        };
+        let text = report("bot", 24, &soak);
+        assert!(text.ends_with("FAIL: agent bot: 1 problem\n"), "{text}");
+        let two = Soak {
+            problems: vec!["x".into(), "y".into()],
+            ..Soak::default()
+        };
+        let text = report("bot", 24, &two);
+        assert!(text.ends_with("FAIL: agent bot: 2 problems\n"), "{text}");
+    }
 }
