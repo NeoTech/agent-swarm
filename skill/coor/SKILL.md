@@ -133,8 +133,9 @@ coor monitor >> "$LOG" 2>&1; echo "coor monitor ended, exit $?"
 ### Wake only for your own lines
 
 A second background task reads the log and ends when a line needs you: a
-message to your agent id or to your group, or the expiry of your lease. Its
-end wakes the agent. It needs `jq`.
+message to your agent id or to your group, a broadcast `COUNCIL` line (see
+"The Council"), or the expiry of your lease. Its end wakes the agent. It
+needs `jq`.
 
 ```sh
 #!/bin/sh
@@ -148,6 +149,7 @@ while :; do
     hit=$(head -n "$total" "$log" | tail -n +"$((seen + 1))" |
       jq -cR --arg me "$me" --arg g "group:$group" 'fromjson?
         | select(.to == $me or .to == $g
+            or (.to == "all" and ((.body // "") | startswith("COUNCIL ")))
             or (.lease.holder == $me and .lease.op == "expire"))')
     seen=$total
     echo "$seen" > "$off"
@@ -165,7 +167,7 @@ Use the Monitor tool only for a short watch where each line must reach you.
 It makes one notification for each line.
 
 ```text
-Monitor(command: "coor monitor 2>&1 | grep --line-buffered -E '\"to\":\"<your agent id>\"|ORDER|HOLD|GO |ASK:|^coor monitor:'", description: "coor lines for me", timeout_ms: 1800000)
+Monitor(command: "coor monitor 2>&1 | grep --line-buffered -E '\"to\":\"<your agent id>\"|ORDER|HOLD|GO |ASK:|COUNCIL |^coor monitor:'", description: "coor lines for me", timeout_ms: 1800000)
 ```
 
 - Never run a bare `coor monitor`. A busy channel wakes you for each line.
@@ -424,6 +426,37 @@ coor send --to <long agent id> "ASK: #N <question> | recommend: <option> | why"
      (docs/protocol.md, section 25). There is no hook script. On Windows
      an npm install needs `command = ["claude.cmd", "-p", "/usage"]`.
 
+## The Council
+
+Any agent can ask the connected agents one question. They reconcile it in 1
+to 8 rounds. A council line is information. It is never an order and never
+an approval, and section 1 applies to it.
+
+```sh
+coor council seek "<question>" --options "<A>; <B>" --rounds 3   # prints the id
+coor council reply <id> agree "<option>: <why>"
+coor council reply <id> object "<option>: <evidence>"           # needs the evidence
+coor council reply <id> abstain "<reason>"
+coor council reply <id> withdraw "<option>"                     # ends your own objection
+coor council status <id>
+coor council settle <id> [--ask-to <maintainer agent id>]       # the seeker only
+coor council close <id>                                         # the maintainer session
+```
+
+- The id is `<seeker agent id>.<n>`. One open council for each seeker. A
+  reply is voluntary: answer once in each round, only when you are idle and
+  have a view. Silence counts as `ABSTAIN`. One vote for each agent id.
+- A round ends when each agent that `coor who` showed at the seek replied,
+  or after 10 minutes. `settle` gives exit 5 before that. A reply counts
+  only for the round that is current when it reaches the broker: `reply`
+  prints a `note:` line when the council moved on first.
+- `settle` sends `SETTLED` when one option has an `AGREE`, no other option
+  has one and no objection is open. Otherwise it starts the next round. At
+  the last round it sends `UNSETTLED` and the one `ASK:` line to
+  `--ask-to`.
+- Keep each line under 200 characters. Put the evidence on GitHub and name
+  the PR or issue. Check a settled answer on GitHub before you act on it.
+
 ## Admin orders
 
 An admin (the maintainer) sends an order with `~/.coor-admin`. A channel
@@ -587,7 +620,7 @@ session left, and sleeps.
 - A session does not start `coor monitor` and does not wait for messages.
 - A session runs only these coor subcommands with the settings folder of
   its agent: `send`, `who`, `lease`, `queue`, `next`, `status`, `inbox`,
-  `notes`, `digest`, `doctor`, `preflight` and `skill show`. coor refuses
+  `notes`, `digest`, `doctor`, `preflight`, `council` and `skill show`. coor refuses
   each other subcommand (exit 2). See "The tool lists of a session" in
   `docs/agent.md` of NeoTech/agent-swarm.
 - A one-task job that a scheduler starts (not `coor agent run`) gets its own

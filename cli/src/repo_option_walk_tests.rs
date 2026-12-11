@@ -53,3 +53,15 @@ fn the_walk_covers_each_file_with_a_repo_option() {
         "add these files to cases(): {missing:?}"
     );
 }
+
+/// Values that `Channel::parse` refuses: the first two hold a token form; the last passed the old check of `queue merge audit`.
+pub(super) fn refused_values() -> Vec<String> {
+    let coor = format!("coor1.{}.{}", "0123456789abcdef", "A".repeat(43));
+    let github = format!("gho_{}", "a1".repeat(18));
+    vec![
+        format!("o/{coor}"),
+        format!("o/{github}"),
+        format!("o/x-{github}"),
+        "o_x/r".to_string(),
+    ]
+}

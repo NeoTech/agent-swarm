@@ -49,11 +49,12 @@ pub enum Subcommand {
     Metrics,
     Model,
     Job,
+    Council,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 30] = [
+    pub const ALL: [Subcommand; 31] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -84,6 +85,7 @@ impl Subcommand {
         Subcommand::Metrics,
         Subcommand::Model,
         Subcommand::Job,
+        Subcommand::Council,
     ];
 
     /// The word on the command line.
@@ -119,6 +121,7 @@ impl Subcommand {
             Subcommand::Metrics => "metrics",
             Subcommand::Model => "model",
             Subcommand::Job => "job",
+            Subcommand::Council => "council",
         }
     }
 
@@ -137,6 +140,7 @@ impl Subcommand {
             Subcommand::Metrics => "NeoTech/agent-swarm#364",
             Subcommand::Model => "NeoTech/agent-swarm#355",
             Subcommand::Job => "NeoTech/agent-swarm#399",
+            Subcommand::Council => "NeoTech/agent-swarm#413",
             Subcommand::Console | Subcommand::Inbox => "NeoTech/agent-swarm#101",
             Subcommand::Backup | Subcommand::Recovery => "NeoTech/agent-swarm#20",
             Subcommand::Monitor | Subcommand::Send => "NeoTech/agent-swarm#3",
@@ -174,6 +178,7 @@ impl Subcommand {
             Subcommand::Model => "check a local model endpoint; per-model, per-role counts",
             Subcommand::Job => "run one command with its own short-lived identity (job token)",
             Subcommand::Inbox => "print unread messages and acknowledge delivery",
+            Subcommand::Council => "ask the fleet one question; settle it in 1 to 8 rounds",
             Subcommand::Monitor => {
                 "print one line for each channel message; replay from the cursor"
             }

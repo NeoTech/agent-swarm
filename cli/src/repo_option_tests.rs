@@ -15,18 +15,6 @@ fn words(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
 
-/// Values that `Channel::parse` refuses: the first two hold a token form; the last passed the old check of `queue merge audit`.
-fn refused_values() -> Vec<String> {
-    let coor = format!("coor1.{}.{}", "0123456789abcdef", "A".repeat(43));
-    let github = format!("gho_{}", "a1".repeat(18));
-    vec![
-        format!("o/{coor}"),
-        format!("o/{github}"),
-        format!("o/x-{github}"),
-        "o_x/r".to_string(),
-    ]
-}
-
 fn ok<T>(result: Result<T, CoorError>) -> Result<(), CoorError> {
     result.map(|_| ())
 }
@@ -208,6 +196,15 @@ fn cases() -> Vec<Case> {
         (
             "who.rs",
             Box::new(|e, v| ok(crate::who::run(&words(&["--channel", v]), e))),
+        ),
+        (
+            "council.rs",
+            Box::new(|e, v| {
+                ok(crate::council::run(
+                    &words(&["status", "a.1", "--channel", v]),
+                    e,
+                ))
+            }),
         ),
         (
             "preflight.rs",
@@ -398,3 +395,4 @@ fn a_valid_repo_value_passes_the_option_edge() {
 
 #[path = "repo_option_walk_tests.rs"]
 mod walk;
+use walk::refused_values;

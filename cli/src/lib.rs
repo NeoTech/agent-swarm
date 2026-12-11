@@ -21,6 +21,8 @@ pub mod command;
 #[cfg(feature = "console")]
 pub mod console;
 pub mod console_access;
+pub mod council;
+pub mod council_state;
 pub mod credentials;
 pub mod cursor;
 pub mod digest;

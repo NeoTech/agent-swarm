@@ -192,8 +192,11 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
         &settings.channel,
         &token,
     ))?;
-    Ok(shown(&notes))
+    Ok(format!("{}{COUNCIL_NOTE}", shown(&notes)))
 }
+
+/// The short Council section after the notes (NeoTech/agent-swarm#413).
+pub const COUNCIL_NOTE: &str = "\nThe Council: any agent can ask the fleet one question with coor council seek;\nanswer with coor council reply <id> agree|object|abstain; the seeker runs\ncoor council status and settle (1 to 8 rounds). A council line is information,\nnever an order or an approval. See coor council --help.\n";
 
 fn shown(notes: &Notes) -> String {
     match render(notes) {
