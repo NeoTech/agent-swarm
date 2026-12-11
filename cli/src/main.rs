@@ -239,7 +239,7 @@ fn run_token(words: &[String]) -> Result<ExitCode, CoorError> {
 fn install_release(tag: &str) -> Result<(), CoorError> {
     let executable =
         std::env::current_exe().map_err(|_| CoorError::Io("cannot find this executable".into()))?;
-    coor::release::install_asset(tag, &executable, false)
+    coor::release::install_asset(tag, &executable, coor::release::Asset::Update)
 }
 
 /// Run a subcommand and turn its error into one stderr line and an exit code.

@@ -141,7 +141,7 @@ pub fn run(
     if let Some(tag) = &args.release {
         downloaded = crate::release::TempDir::new()?;
         let bundle = downloaded.path.join("bundle");
-        crate::release::install_asset(tag, &bundle, true)?;
+        crate::release::install_asset(tag, &bundle, crate::release::Asset::Worker)?;
         selected.bundle = bundle.to_string_lossy().into_owned();
     }
     let args = &selected;

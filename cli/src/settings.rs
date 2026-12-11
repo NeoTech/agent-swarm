@@ -48,7 +48,7 @@ pub struct Settings {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ConfigFile {
     pub(crate) worker_url: Option<String>,
-    channel: Option<String>,
+    pub(crate) channel: Option<String>,
     channels: Option<Vec<String>>,
     agent_id: Option<String>,
     #[serde(default)]

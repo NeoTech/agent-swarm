@@ -204,6 +204,9 @@ test("self-update replaces a copy only after verification and refuses a downgrad
     );
     assert.equal(installed.status, 0, installed.stderr);
     assert.deepEqual(readFileSync(executable), f.payload);
+    // Issue #416: an update says only "Updated coor X -> Y", not the first-install hints.
+    assert.match(installed.stdout, /^Updated coor \S+ -> 0\.1\.0\n$/);
+    assert.doesNotMatch(installed.stdout + installed.stderr, /to PATH|coor join/);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

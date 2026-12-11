@@ -57,22 +57,50 @@ case "$(basename "$0")" in
 esac
 `;
 
+/** Run the installer with stub tools in a new folder; `check` gets the result, the destination and the folder. */
+function withInstaller(scenario, args, check) {
+  const folder = mkdtempSync(join(tmpdir(), "coor-install-"));
+  try {
+    const bin = join(folder, "bin");
+    mkdirSync(bin);
+    for (const tool of ["curl", "git", "cargo", "uname", "gh"]) {
+      writeFileSync(join(bin, tool), stub, { mode: 0o755 });
+    }
+    writeFileSync(join(folder, "binary"), binary);
+    writeFileSync(join(folder, "checksum"), `${checksum}  coor-v0.1.0-x86_64-unknown-linux-gnu\n`);
+    const destination = join(folder, "destination", "coor");
+    const result = spawnSync("sh", [installer, ...args(destination)], {
+      env: { ...process.env, HOME: folder, PATH: `${bin}:${process.env.PATH}`, FIXTURE: folder, SCENARIO: scenario },
+      encoding: "utf8",
+    });
+    check(result, destination, folder);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+// Issue #416: a first install gives the PATH and join hints; an update (coor self-update) prints nothing.
+test("installer: a first install gives the first-install hints", () => {
+  withInstaller("release", (destination) => ["v0.1.0", destination, "cli"], (result, destination) => {
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(destination, "utf8"), binary);
+    assert.match(result.stdout, /Installed coor to/);
+    assert.match(result.stdout, /to PATH, then run coor join/);
+  });
+});
+
+test("installer: an update gives no first-install hints", () => {
+  withInstaller("release", (destination) => ["v0.1.0", destination, "update"], (result, destination) => {
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(destination, "utf8"), binary);
+    assert.equal(result.stdout, "");
+    assert.doesNotMatch(result.stderr, /PATH|coor join/);
+  });
+});
+
 for (const scenario of ["source", "release", "old-gh", "checksum", "attestation", "api-error", "transport"]) {
   test(`installer: ${scenario}`, () => {
-    const folder = mkdtempSync(join(tmpdir(), "coor-install-"));
-    try {
-      const bin = join(folder, "bin");
-      mkdirSync(bin);
-      for (const tool of ["curl", "git", "cargo", "uname", "gh"]) {
-        writeFileSync(join(bin, tool), stub, { mode: 0o755 });
-      }
-      writeFileSync(join(folder, "binary"), binary);
-      writeFileSync(join(folder, "checksum"), `${checksum}  coor-v0.1.0-x86_64-unknown-linux-gnu\n`);
-      const destination = join(folder, "destination", "coor");
-      const result = spawnSync("sh", [installer, "latest", destination], {
-        env: { ...process.env, HOME: folder, PATH: `${bin}:${process.env.PATH}`, FIXTURE: folder, SCENARIO: scenario },
-        encoding: "utf8",
-      });
+    withInstaller(scenario, (destination) => ["latest", destination], (result, destination, folder) => {
       const success = scenario === "source" || scenario === "release" || scenario === "old-gh";
       assert.equal(result.status === 0, success, result.stderr);
       assert.equal(existsSync(destination), success);
@@ -80,8 +108,6 @@ for (const scenario of ["source", "release", "old-gh", "checksum", "attestation"
       if (success) assert.equal(readFileSync(destination, "utf8"), binary);
       // a gh without `gh attestation` (older than 2.49) counts as absent: checksum only, with a note
       if (scenario === "old-gh") assert.match(result.stderr, /older than 2\.49/);
-    } finally {
-      rmSync(folder, { recursive: true, force: true });
-    }
+    });
   });
 }

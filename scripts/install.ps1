@@ -2,7 +2,8 @@
 param(
     [string]$Tag = 'latest',
     [string]$Destination = "$env:USERPROFILE\bin\coor.exe",
-    [ValidateSet('cli', 'worker')][string]$Kind = 'cli'
+    # update: the cli asset over a running coor (coor self-update); no install message (issue #416).
+    [ValidateSet('cli', 'worker', 'update')][string]$Kind = 'cli'
 )
 $ErrorActionPreference = 'Stop'
 $repository = 'NeoTech/agent-swarm'
@@ -66,7 +67,8 @@ try {
         }
         if (Test-Path $backup) { Remove-Item $backup -ErrorAction SilentlyContinue }
     }
-    Write-Output "Installed $Tag to $Destination"
+    # The caller prints "Updated coor X -> Y".
+    if ($Kind -ne 'update') { Write-Output "Installed $Tag to $Destination" }
 } finally {
     if ($pending -and (Test-Path $pending)) { Remove-Item $pending -Force }
     Remove-Item $stage -Recurse -Force
