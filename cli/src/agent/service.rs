@@ -15,6 +15,7 @@ use super::service_files::{
     delete_if_there, first_difference, io, pending_mark, read_text, write_text,
 };
 use super::service_unit::{self, Kind, Spec};
+use super::soak_report::count;
 
 /// The facts of the host that the service text uses.
 pub struct Host {
@@ -126,7 +127,10 @@ pub fn run_on(
         }
     }
     if failed > 0 {
-        say(out, &format!("{failed} of {} agents failed", names.len()))?;
+        say(
+            out,
+            &format!("{failed} of {} failed", count(names.len(), "agent")),
+        )?;
     }
     Ok(if drift == 0 && failed == 0 {
         0

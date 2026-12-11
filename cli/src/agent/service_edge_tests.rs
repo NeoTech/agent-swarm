@@ -23,6 +23,19 @@ fn all_goes_on_past_a_broken_agent_and_fails_at_the_end() {
 }
 
 #[test]
+fn all_with_one_broken_agent_says_one_of_one_agent() {
+    let f = fixture("all-one-broken", Kind::Systemd);
+    std::fs::write(f.agents.join("bot/agent.env"), "TOOL=nosuchtool\n").unwrap();
+    let mut fake = Fake::default();
+    let (result, out) = go(&f, &args(Action::Install, None), &mut fake);
+    assert_eq!(result.unwrap(), EXIT_FAILURE, "{out}");
+    assert!(out.contains("error: agent bot:"), "{out}");
+    assert!(out.contains("1 of 1 agent failed"), "{out}");
+    assert!(!out.contains("agents failed"), "{out}");
+    std::fs::remove_dir_all(&f.dir).unwrap();
+}
+
+#[test]
 fn install_refuses_a_tool_that_is_not_on_path_and_writes_nothing() {
     let mut f = fixture("no-tool", Kind::Systemd);
     f.host.path = Some("/nowhere".into());
