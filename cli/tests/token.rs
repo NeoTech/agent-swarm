@@ -198,6 +198,58 @@ fn an_admin_token_works_when_the_file_has_no_admin_secret() {
     assert!(none.stderr.contains("admin_secret"), "{}", none.stderr);
 }
 
+/// #426: the admin credential is in a folder below the settings folder. The
+/// error names that folder, and does not tell the admin to write a token.
+#[test]
+fn a_token_command_with_no_credential_names_the_admin_folder() {
+    let broker = Broker::start();
+    let home = broker.home("m5-person");
+    std::fs::remove_file(home.join("credentials")).unwrap();
+    let admin = home.join("admin");
+    std::fs::create_dir(&admin).unwrap();
+    std::fs::copy(home.join("config.toml"), admin.join("config.toml")).unwrap();
+    write_credentials(
+        &admin,
+        &format!("admin_secret = \"{}\"\n", broker.token()),
+        0o600,
+    );
+    let out = home.join("new-credentials");
+    let run = issue(&home, "m5-worker-2", "worker", &out);
+    assert_eq!(run.code, Some(2));
+    assert_eq!(run.stdout, "");
+    for want in [
+        "needs an admin credential",
+        "admin_secret",
+        &format!("in {};", home.display()),
+        &format!("try --home {};", admin.display()),
+    ] {
+        assert!(run.stderr.contains(want), "{want}: {}", run.stderr);
+    }
+    assert!(!run.stderr.contains("write the line"), "{}", run.stderr);
+    assert!(!run.stderr.contains(broker.token()));
+    assert!(!out.exists());
+    for words in [
+        vec!["token", "list"],
+        vec!["token", "revoke", "--agent", "m5-worker-2"],
+        vec!["admin", "alias", "list"],
+    ] {
+        let run = coor(&home, &words);
+        assert_eq!(run.code, Some(2), "{words:?}");
+        assert!(run.stderr.contains("try --home "), "{}", run.stderr);
+    }
+    assert!(broker.state.request_lines.lock().unwrap().is_empty());
+    // The folder of the hint works.
+    let run = coor(&home, &["token", "list", "--home", admin.to_str().unwrap()]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    // A command of an agent keeps the hint for an agent.
+    let send = coor(&home, &["send", "hello"]);
+    assert!(
+        send.stderr.contains("write the line token"),
+        "{}",
+        send.stderr
+    );
+}
+
 #[test]
 fn issue_never_replaces_a_file_and_bad_words_cost_no_request() {
     let broker = Broker::start();
