@@ -17,6 +17,7 @@ use crate::status::{self, Action};
 use crate::tool_session;
 
 use super::env_file::{self as keys, AgentEnv};
+use super::extras;
 use super::holds::Holds;
 use super::layout::{self, Layout};
 use super::listen::{self, Event};
@@ -149,6 +150,8 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         .to_string();
     tool_session::check_tool(tool, &config_dir, env("PATH").as_deref())
         .map_err(CoorError::Config)?;
+    // A missing or bad TOOL_ENV_FILE or FOCUS_FILE is refused at the start too (#468).
+    extras::load(&agent_env, &layout.root, tool).map_err(CoorError::Config)?;
     let holds = Holds::read(&layout.root.join(HOLDS_FILE))?;
     signals::install();
     let client = Client::new(&settings.endpoint, &settings.channel, &token);
@@ -343,8 +346,11 @@ impl Loop<'_> {
                 self.wait(Duration::from_secs(30));
                 continue;
             }
-            let level = match self.preflight() {
-                Ok(level) => level,
+            let ready = self
+                .files_ready()
+                .and_then(|extras| Ok((self.preflight()?, extras)));
+            let (level, extras) = match ready {
+                Ok(ready) => ready,
                 Err(retry) => {
                     self.wait(Duration::from_secs(retry));
                     continue;
@@ -354,7 +360,7 @@ impl Loop<'_> {
             // A round that fails (a session that cannot start, a record
             // that cannot be written) is a fast failure, not the loop end:
             // a restart would only fail again.
-            let sleep = match self.round(&level) {
+            let sleep = match self.round(&level, &extras) {
                 Ok(sleep) => sleep,
                 Err(err) => {
                     // The `session` status of the failed round must not stay (#357).

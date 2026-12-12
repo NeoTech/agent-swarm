@@ -1,4 +1,4 @@
-//! End-to-end test of `coor wrap` with a resize that cuts a wide character: keys, output and window size pass through a real pseudo-terminal (Unix only, no network).
+//! End-to-end test of `coor wrap` when a resize cuts a wide character: a `sh` program in a real pseudo-terminal (Unix only, no network).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::mpsc;

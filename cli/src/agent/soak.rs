@@ -1,6 +1,6 @@
 //! `coor agent soak` (NeoTech/agent-swarm#328, "Done means"): check from loop.log and runs/sessions.tsv that each named agent ran a time window with no manual step; the record formats are those of record.rs and run.rs (#330).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::Path;
 
@@ -51,6 +51,8 @@ pub struct Line {
 pub struct Session {
     pub at: i64,
     pub tool: String,
+    /// The model of the session; `-` is the default of the tool (#468).
+    pub model: String,
     pub done: bool,
 }
 
@@ -137,6 +139,11 @@ pub fn parse_sessions(text: &str) -> Vec<Session> {
             Some(Session {
                 at,
                 tool: fields.get(1).unwrap_or(&"").to_string(),
+                model: fields
+                    .get(2)
+                    .filter(|m| !m.is_empty())
+                    .unwrap_or(&"-")
+                    .to_string(),
                 done: fields
                     .get(5)
                     .is_some_and(|r| r.trim_start().starts_with("RESULT: DONE")),
@@ -159,6 +166,8 @@ pub struct Soak {
     pub sessions: usize,
     pub done: usize,
     pub tools: BTreeSet<String>,
+    /// The number of sessions of each model in the window (#468).
+    pub models: BTreeMap<String, usize>,
     /// The longest time in the window with no loop.log record, in seconds.
     pub silence: i64,
     /// The start of that time.
@@ -287,6 +296,7 @@ pub fn judge(lines: &[Line], sessions: &[Session], stop_file: bool, from: i64, t
         } else {
             session.tool.clone()
         });
+        *soak.models.entry(session.model.clone()).or_default() += 1;
     }
     if soak.sessions == 0 {
         soak.problems
