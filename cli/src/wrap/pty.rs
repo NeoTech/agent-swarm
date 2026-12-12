@@ -38,6 +38,10 @@ pub struct Run<'a> {
     /// `COOR_WRAP_TRACE=1`: one log line for each kind of escape sequence
     /// from the terminal of the user, at most one for each kind in a second.
     pub trace: bool,
+    /// Called after the deliverer asks for Enter and before the wrapper takes
+    /// the writer lock. coor gives `None`. A test gives a hook that presses a
+    /// key in this gap, the gap that the check under the lock closes (#450).
+    pub before_enter: Option<&'a mut dyn FnMut()>,
 }
 
 /// The end of one run.
@@ -261,6 +265,12 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
                     no_enter += usize::from(typed_at.is_none());
                 }
                 Step::Enter => {
+                    if let Some(hook) = run.before_enter.as_mut() {
+                        hook();
+                    }
+                    // `write::enter` locks the writer first: a key that comes
+                    // now waits for it, and a key that came before shows in
+                    // `last_key`.
                     let last_key = || {
                         let shared = lock(&shared);
                         (shared.last_key, shared.last_key_kind)

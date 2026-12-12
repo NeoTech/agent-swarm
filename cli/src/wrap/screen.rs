@@ -26,10 +26,36 @@ impl Profile {
             name: "claude".into(),
             prompt: "❯".into(),
             framed: true,
-            dialog: Vec::new(),
+            dialog: CLAUDE_DIALOG
+                .iter()
+                .map(|text| (*text).to_string())
+                .collect(),
             input_when_busy: true,
         })
     }
+}
+
+/// Texts that a dialog of Claude Code shows: the permission question, its
+/// footer and the footer of a selection such as the folder trust question
+/// (#449). A text that shows in the transcript only holds the lines; it never
+/// lets coor type.
+const CLAUDE_DIALOG: [&str; 4] = [
+    "Do you want to",
+    "Esc to cancel",
+    "Enter to confirm",
+    "enter to confirm",
+];
+
+/// True when the row is the selected option of a numbered menu: the prompt
+/// glyph, then `1.` or a different number with a dot (#449). Spaces before
+/// the glyph and between the glyph and the number are allowed.
+fn menu_cursor(line: &str, prompt: &str) -> bool {
+    let Some(rest) = line.trim_start().strip_prefix(prompt) else {
+        return false;
+    };
+    let rest = rest.trim_start_matches(|c: char| c.is_whitespace());
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    digits > 0 && rest[digits..].starts_with('.')
 }
 
 /// The input field as the screen shows it.
@@ -56,13 +82,6 @@ pub fn is_text(cell: &vt100::Cell) -> bool {
 fn rows(screen: &vt100::Screen, profile: &Profile) -> Option<(usize, usize)> {
     let (rows, cols) = screen.size();
     let lines: Vec<String> = screen.rows(0, cols).collect();
-    if profile
-        .dialog
-        .iter()
-        .any(|text| !text.is_empty() && lines.iter().any(|line| line.contains(text.as_str())))
-    {
-        return None;
-    }
     let frame = |row: usize| {
         lines
             .get(row)
@@ -85,6 +104,37 @@ fn rows(screen: &vt100::Screen, profile: &Profile) -> Option<(usize, usize)> {
     })
 }
 
+/// The rows of the input field when it has the focus, as (first, end).
+/// `None`: no field shows, a dialog shows outside the field, or a menu has
+/// the focus (#449).
+fn focused(screen: &vt100::Screen, profile: &Profile) -> Option<(usize, usize)> {
+    let (first, end) = rows(screen, profile)?;
+    let lines: Vec<String> = screen.rows(0, screen.size().1).collect();
+    // The text in the field is not a dialog: a typed line that contains a
+    // dialog text must get its Enter, else it holds each later line (#449).
+    let dialog = |line: &str| {
+        let mut texts = profile.dialog.iter().filter(|text| !text.is_empty());
+        texts.any(|text| line.contains(text.as_str()))
+    };
+    if lines
+        .iter()
+        .enumerate()
+        .any(|(row, line)| !(first..end).contains(&row) && dialog(line))
+    {
+        return None;
+    }
+    // A menu with a selected option shows on a different row: the menu, not
+    // the field, has the focus, also when an empty framed row shows (#449).
+    if lines
+        .iter()
+        .enumerate()
+        .any(|(row, line)| row != first && menu_cursor(line, profile.prompt.as_str()))
+    {
+        return None;
+    }
+    Some((first, end))
+}
+
 /// The cells with visible text in the field, in order: the rows of the
 /// field, without the prompt.
 fn text_cells<'a>(
@@ -105,7 +155,7 @@ fn text_cells<'a>(
 /// (a long line wraps, and a tool can indent the next rows). Empty when no
 /// field shows. A dim hint text is not text (#453).
 pub fn field_text(screen: &vt100::Screen, profile: &Profile) -> String {
-    rows(screen, profile)
+    focused(screen, profile)
         .map(|found| {
             text_cells(screen, profile, found)
                 .flat_map(|cell| cell.contents().chars().collect::<Vec<_>>())
@@ -122,7 +172,7 @@ pub fn compact(line: &str) -> String {
 
 /// Read the input field from the screen.
 pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
-    let Some((first, end)) = rows(screen, profile) else {
+    let Some((first, end)) = focused(screen, profile) else {
         return Field::Absent;
     };
     let typed = text_cells(screen, profile, (first, end)).next().is_some();

@@ -24,6 +24,7 @@ maintainer can overrule each one.
   | `serde_json` | 1.0.154 | MIT OR Apache-2.0 | messages |
   | `toml` | 1.2.3 | MIT OR Apache-2.0 | read `config.toml` and `credentials` |
   | `getrandom` | 0.3.4 | MIT OR Apache-2.0 | the retry key and the reconnect jitter |
+  | `libc` | 0.2.191 | MIT OR Apache-2.0 | Unix only: `O_NOFOLLOW` and `geteuid()` for the `coor wrap` log (#452) |
 
   The licences of the full tree are MIT, Apache-2.0, ISC, BSD-3-Clause,
   Unicode-3.0, CDLA-Permissive-2.0 and Unlicense. There is no copyleft

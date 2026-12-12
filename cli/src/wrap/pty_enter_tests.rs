@@ -1,66 +1,92 @@
-//! End-to-end test of the Enter rule of `coor wrap` (NeoTech/agent-swarm#453): a `sh` fake tool that shows a different text in its input field after the typed text, in a real pseudo-terminal (Unix only, no network).
+//! End-to-end test of the Enter check under the writer lock of `coor wrap` (NeoTech/agent-swarm#450, `docs/decisions/446-coor-wrap.md` item 11): a key of the user between the last `View` and Enter, with the fake tool of pty_tests.rs (Unix only, no network).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::sync::mpsc;
+use std::io::Write;
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::classify::Action;
-use super::deliver::{Deliverer, OTHER_TEXT};
+use super::deliver::{Deliverer, KEY_AFTER_TEXT};
 use super::feed::Feed;
-use super::pty::{self, Run, Terminal};
-use super::pty_tests::{dir, lines, timings, NoKeys};
+use super::pty::{self, Outcome, Run, Terminal};
+use super::pty_tests::{dir, direct, lines, timings, wait_for, NoKeys};
 use super::screen::Profile;
 
-/// A fake tool with a framed input field. It does not show the typed text:
-/// it shows a text of its own in the field (as a tool that completes the
-/// input, or a menu at the left edge). Each read goes to the file `got` as
-/// `typed`, and Enter as `enter`.
-const OTHER: &str = r#"#!/bin/sh
-dir="$1"
-( while [ ! -e "$dir/stop" ]; do sleep 0.05; done; kill 0 ) &
-frame='──────────────────────────────'
-cr=$(printf '\r')
-stty -icanon -echo min 1 time 0
-draw() { printf '\033[2J\033[H%s\r\n%s\r\n❯\302\240%s\r\n%s' 'fake tool' "$frame" "$1" "$frame"; }
-draw ''
-while :; do
-  c=$(dd bs=4096 count=1 2>/dev/null; echo .); c=${c%.}
-  [ -z "$c" ] && break
-  case "$c" in
-    *"$cr"*) printf 'enter\n' >> "$dir/got" ;;
-    *) printf 'typed\n' >> "$dir/got"; draw 'a menu entry of the tool' ;;
-  esac
-done
-"#;
+type Notes = Arc<Mutex<Vec<String>>>;
+/// The feed, the number of hook calls and the thread of one wrapper.
+type Started = (
+    Sender<Feed>,
+    Arc<Mutex<usize>>,
+    std::thread::JoinHandle<Result<Outcome, crate::error::CoorError>>,
+);
 
-/// Wait up to 15 s for a note that has the text.
-fn noted(notes: &Mutex<Vec<String>>, text: &str) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(15);
-    while Instant::now() < deadline {
-        if notes.lock().unwrap().iter().any(|n| n.contains(text)) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(10));
+/// The screen of the tool as the user sees it.
+#[derive(Clone, Default)]
+struct Screen(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Screen {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
     }
-    false
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
-#[test]
-fn a_field_with_a_different_text_gets_no_enter() {
-    let dir = dir("other");
-    std::fs::write(dir.0.join("other.sh"), OTHER).unwrap();
-    let notes = Arc::new(Mutex::new(Vec::<String>::new()));
-    let (feed, feed_rx) = mpsc::channel();
-    let (_keys, keys_rx) = mpsc::channel::<Vec<u8>>();
-    let program = vec![
-        "sh".to_string(),
-        dir.0.join("other.sh").display().to_string(),
-        dir.0.display().to_string(),
-    ];
-    let seen = Arc::clone(&notes);
+impl Screen {
+    /// Wait up to 15 s for the text.
+    fn shows(&self, text: &str) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            if String::from_utf8_lossy(&self.0.lock().unwrap()).contains(text) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        false
+    }
+}
+
+/// What the hook before Enter does.
+#[derive(Clone, Copy)]
+enum Hook {
+    /// Press `x` once, and wait until the tool echoes it. The key thread
+    /// records the key before it writes the key to the tool, so the echo
+    /// tells that `last_key` holds the key.
+    PressKey,
+    /// Nothing.
+    Nothing,
+}
+
+/// Run the wrapper on the fake tool (mode `field`, which echoes the input)
+/// with the hook. Gives the feed, the number of hook calls and the thread.
+fn start(path: &std::path::Path, notes: Notes, hook: Hook) -> Started {
+    let (feed_tx, feed_rx) = mpsc::channel();
+    let (keys_tx, keys_rx) = mpsc::channel::<Vec<u8>>();
+    let calls = Arc::new(Mutex::new(0usize));
+    let counted = Arc::clone(&calls);
+    let screen = Screen::default();
+    let seen = screen.clone();
+    let program = [
+        "sh",
+        &format!("{}/tool.sh", path.display()),
+        &path.display().to_string(),
+        "field",
+    ]
+    .map(String::from);
     let handle = std::thread::spawn(move || {
-        let mut note = |line: &str| seen.lock().unwrap().push(line.to_string());
+        let mut note = |line: &str| notes.lock().unwrap().push(line.to_string());
+        let mut before_enter = || {
+            let mut calls = counted.lock().unwrap();
+            *calls += 1;
+            if matches!(hook, Hook::PressKey) && *calls == 1 {
+                keys_tx.send(b"x".to_vec()).unwrap();
+                assert!(seen.shows("NUDGE read the logx"), "no echo of the key");
+            }
+        };
         let run = Run {
             program: &program,
             env: &[],
@@ -69,22 +95,63 @@ fn a_field_with_a_different_text_gets_no_enter() {
             feed: feed_rx,
             note: &mut note,
             trace: false,
+            before_enter: Some(&mut before_enter),
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),
-            output: Box::new(std::io::sink()),
-            size: Box::new(|| Some((80, 24))),
+            output: Box::new(screen),
+            size: Box::new(|| Some((120, 24))),
         };
         pty::run(run, terminal)
     });
+    (feed_tx, calls, handle)
+}
+
+/// Wait up to 15 s for a note that has the text.
+fn noted(notes: &Notes, text: &str) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while Instant::now() < deadline {
+        if notes.lock().unwrap().iter().any(|n| n.contains(text)) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    false
+}
+
+#[test]
+fn a_key_between_the_last_view_and_enter_stops_enter() {
+    let dir = dir("latekey");
+    let notes = Notes::default();
+    let (feed, calls, handle) = start(&dir.0, Arc::clone(&notes), Hook::PressKey);
     feed.send(Feed::Action(Action::Nudge)).unwrap();
-    assert!(noted(&notes, "typed: NUDGE"), "{:?}", notes.lock());
-    let why = format!("coor wrap: no Enter for the typed line: {OTHER_TEXT}");
+    // The deliverer saw no key in its `View` and asked for Enter. Only the
+    // check under the writer lock sees the key of the hook.
+    let why = format!("no Enter for the typed line: {KEY_AFTER_TEXT} (input: text)");
     assert!(noted(&notes, &why), "{:?}", notes.lock());
-    let got = lines(&dir.0);
-    assert!(got.iter().any(|l| l == "typed"), "{got:?}");
-    assert!(got.iter().all(|l| l != "enter"), "no Enter: {got:?}");
+    // Many times the delivery timings: an Enter would put a line in the file.
+    std::thread::sleep(Duration::from_millis(1000));
+    assert!(lines(&dir.0).is_empty(), "{:?}", lines(&dir.0));
     std::fs::write(dir.0.join("stop"), "").unwrap();
     let outcome = handle.join().unwrap().unwrap();
+    assert_eq!(*calls.lock().unwrap(), 1, "one Enter was asked for");
     assert_eq!(outcome.no_enter, 1);
+    assert_eq!(
+        outcome.code, 1,
+        "the tool ended with the signal of the test"
+    );
+    assert!(lines(&dir.0).is_empty(), "{:?}", lines(&dir.0));
+}
+
+#[test]
+fn the_hook_without_a_key_does_not_stop_enter() {
+    let dir = dir("nolatekey");
+    let notes = Notes::default();
+    let (feed, calls, handle) = start(&dir.0, Arc::clone(&notes), Hook::Nothing);
+    feed.send(Feed::Action(Action::Nudge)).unwrap();
+    assert_eq!(wait_for(&dir.0, 1), ["NUDGE read the log"]);
+    feed.send(direct("quit")).unwrap();
+    let outcome = handle.join().unwrap().unwrap();
+    assert_eq!((outcome.code, outcome.no_enter), (7, 0));
+    assert_eq!(*calls.lock().unwrap(), 2, "the nudge and quit");
 }

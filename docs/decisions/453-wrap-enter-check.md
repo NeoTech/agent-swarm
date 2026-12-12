@@ -81,7 +81,7 @@ a wrapped line gets its Enter; a failed write gives no Enter),
 menu in the field), `cli/src/wrap/write_tests.rs` (a key after the text: no
 Enter at the write step; the lock order; a failed write of the line and of
 Enter; the Type step of the loop forgets a line that failed),
-`cli/src/wrap/pty_enter_tests.rs` (end to end: a fake tool that
+`cli/src/wrap/pty_other_text_tests.rs` (end to end: a fake tool that
 shows a different text gets no Enter), `cli/src/wrap/input_tests.rs` (text
 after each string start is a key; known answers are no key; `ESC [` and
 `ESC O` at the end of a read are an Alt key).
