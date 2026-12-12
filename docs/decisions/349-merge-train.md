@@ -846,8 +846,9 @@ Decisions taken in stage 3 (Autonomous Work Law):
    the longest green prefix `g` and the shortest red prefix `r` of the
    train base give `g + ceil((r - g) / 2)` members.
 5. **A guard on the repository.** The demo pushes only to a repository
-   whose name starts with `coor-train-demo`, so it cannot push to
-   NeoTech/Camcraft or to this repository by mistake.
+   whose name starts with `coor-train-demo` or `coor-bisect-demo` (the
+   repository of #367, section 18), so it cannot push to NeoTech/Camcraft
+   or to this repository by mistake.
 6. **Commits of the demo** have the generic author `coor train demo`
    (AGENTS.md, Privacy).
 7. **The read of a run** (section 8, step 4) checks the run name, the

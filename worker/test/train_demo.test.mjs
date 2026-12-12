@@ -3,14 +3,16 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startBroker } from "./support/broker.mjs";
 import { BIN, skip as noBinary } from "./support/cli_bin.mjs";
+import { checkReport, reportProblems } from "../scripts/train_demo/check.mjs";
 import { checkRepo, runDemo } from "../scripts/train_demo/demo.mjs";
 import { queued } from "../scripts/train_demo/merger.mjs";
+import { coorAs } from "../scripts/train_demo/tools.mjs";
 
 const FAKE_GH = fileURLToPath(new URL("./support/fake_gh.mjs", import.meta.url));
 const REPO = "example/coor-train-demo-local";
@@ -117,5 +119,47 @@ test(
     assert.equal(again.phases[0].trains[0].gate_runs.length, 1);
     assert.deepEqual(again.phases[0].trains[0].tree_match, [true]);
     assert.equal(again.main_files.length, report.main_files.length + 5);
+
+    // The check of the command: both reports pass; a report of a run that landed nothing does not.
+    assert.deepEqual(reportProblems(report), []);
+    assert.deepEqual(reportProblems(again), []);
+    const nothing = structuredClone(report);
+    for (const t of nothing.phases[0].trains) Object.assign(t, { landed: [], tree_match: [], end: "void" });
+    assert.match(reportProblems(nothing).join("\n"), /green: the landed PRs: \[\]/);
+    assert.throws(() => checkReport(nothing), /does not show the expected result/);
+    const twoRuns = structuredClone(report);
+    twoRuns.phases[0].trains[0].gate_runs.push(twoRuns.phases[0].trains[0].gate_runs[0]);
+    assert.match(reportProblems(twoRuns).join("\n"), /green: the gate runs/);
   },
 );
+
+test("demo: the GitHub rate limit stops the run and blames no PR", { skip, timeout: 120_000 }, async () => {
+  const origin = join(dir, "limited.git");
+  git(["init", "--quiet", "--bare", "--initial-branch", "main", origin]);
+  const gh = join(dir, "gh-limited");
+  await writeFile(gh, `#!/bin/sh\nexec "${process.execPath}" "${FAKE_GH}" "$@"\n`);
+  await chmod(gh, 0o755);
+  const env = {
+    ...process.env,
+    FAKE_GH_ORIGIN: origin,
+    FAKE_GH_STATE: join(dir, "gh-limited-state.json"),
+    FAKE_GH_RATE_LIMIT: "1",
+  };
+  const lines = [];
+  // A channel of its own: the queue of the other test stays empty.
+  const run = runDemo({
+    repo: `${REPO}-limited`, origin, bin: BIN, brokerUrl: url, dir: join(dir, "limited-work"), gh, env,
+    gate: { poll: 10 }, log: (line) => lines.push(line),
+  });
+  await assert.rejects(run, /the GitHub rate limit refused the merge of #1; run again after the reset/);
+  const text = lines.join("\n");
+  assert.match(text, /stop \(GitHub rate limit\)/);
+  assert.doesNotMatch(text, /not mergeable/, "a rate limit is not a fault of the PR");
+  assert.equal(text.match(/gate run [0-9]+ is/g).length, 1, "no new train, no second gate run");
+  // The broker keeps each PR in the queue, and no candidate branch is left.
+  const settings = join(dir, "limited-work", "settings");
+  const merger = (await readdir(settings)).find((name) => name.startsWith("demo-merger-"));
+  const list = await coorAs(BIN, join(settings, merger), { env })(["queue", "merge", "list"]);
+  assert.deepEqual(queued(list, "main").map((e) => e.pr), [1, 2, 3]);
+  assert.equal(git(["--git-dir", origin, "for-each-ref", "refs/heads/coor-train/"]), "");
+});

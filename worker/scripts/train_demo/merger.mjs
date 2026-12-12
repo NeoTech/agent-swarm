@@ -54,6 +54,9 @@ export function memberProblem(m, view, alone, soloPaths) {
   return undefined;
 }
 
+/** True when a GitHub CLI error is the rate limit of the account (GitHub REST and GraphQL docs, "Rate limits"). */
+export const rateLimited = (stderr) => /rate limit/i.test(stderr);
+
 /** The merge entries of `base` in a `queue merge list` answer (`entries`; `main` is the post-merge results). */
 export const queued = (list, base) => (list.entries ?? []).filter((e) => e.kind === "merge" && e.base === base);
 
@@ -138,18 +141,22 @@ export function merger({ coor, ci, git, gh, base = "main", gate = {}, soloPaths 
     return train;
   }
 
-  /** `gh pr merge` with a short retry (GitHub can refuse a merge right after the one before). True when merged. */
+  /**
+   * `gh pr merge` with a short retry (GitHub can refuse a merge right after the one before). Answers `merged`,
+   * `refused` (the PR cannot merge) or `limited` (the rate limit of the GitHub account: not a fault of the PR).
+   */
   async function merge(m) {
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const out = await gh.try(["pr", "merge", String(m.pr), "--merge", "--match-head-commit", m.head, "--delete-branch"]);
-      if (out.code === 0) return true;
+      if (out.code === 0) return "merged";
       const now = await view(m.pr);
-      if (now.state === "MERGED") return true;
+      if (now.state === "MERGED") return "merged";
       log(`#${m.pr}: gh pr merge failed (try ${attempt}): ${out.stderr.trim()}`);
-      if (now.state !== "OPEN" || now.headRefOid !== m.head) return false;
+      if (now.state !== "OPEN" || now.headRefOid !== m.head) return "refused";
+      if (rateLimited(out.stderr)) return "limited";
       await sleep(poll * 2);
     }
-    return false;
+    return "refused";
   }
 
   /** Section 8, steps 4 to 6: land each member of the landing set in order, then the tree check. */
@@ -166,7 +173,13 @@ export function merger({ coor, ci, git, gh, base = "main", gate = {}, soloPaths 
       const member = ["--pr", String(m.pr), "--head", m.head];
       await coor(["queue", "merge", "check", ...member, ...lease(train)]);
       // A failure before the merge stops the landing (section 8, step 5): the train does not wait for its lease.
-      if (!(await merge(m))) return stop(train, `not mergeable: #${m.pr}`);
+      const merged = await merge(m);
+      if (merged === "limited") {
+        // A reason that names no member: each member goes back to the queue. A new train would meet the same limit.
+        await stop(train, "GitHub rate limit");
+        throw new Error(`train ${t.id}: the GitHub rate limit refused the merge of #${m.pr}; run again after the reset`);
+      }
+      if (merged !== "merged") return stop(train, `not mergeable: #${m.pr}`);
       train = (await coor(["queue", "merge", "train", "land", ...lease(train), ...member, "--repo", gh.repo])).train;
       row.landed.push(m.pr);
       log(`train ${t.id}: #${m.pr} landed as ${train.base_head ?? "?"}`);

@@ -76,6 +76,8 @@ function prView(s, number, json) {
 function prMerge(s, number, opts) {
   const pr = s.prs.find((p) => p.number === number);
   if (!pr || pr.state !== "OPEN") fail(`PR #${number} is not open`);
+  // FAKE_GH_RATE_LIMIT=1: each merge fails with the GraphQL rate limit; the reads work (seen on GitHub, #349).
+  if (process.env.FAKE_GH_RATE_LIMIT === "1") fail("GraphQL: API rate limit already exceeded for user ID 1.");
   // FAKE_GH_REFUSE_FIRST_MERGE=1: the first merge of each PR fails, as GitHub's 405 "Base branch was modified".
   if (process.env.FAKE_GH_REFUSE_FIRST_MERGE === "1" && !pr.refused) {
     pr.refused = true;

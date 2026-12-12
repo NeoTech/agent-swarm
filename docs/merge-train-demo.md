@@ -7,7 +7,7 @@ a red PR leaves the queue through the split, and that the good PRs land.
 The demo uses:
 
 - a throwaway public repository on GitHub (its name starts with
-  `coor-train-demo`), with GitHub-hosted runners;
+  `coor-train-demo` or `coor-bisect-demo`), with GitHub-hosted runners;
 - a local broker: the Worker in Miniflare on your computer, with the local
   test identities (no Cloudflare account);
 - the `coor` CLI, git and the GitHub CLI.
