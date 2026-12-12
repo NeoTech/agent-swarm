@@ -12,6 +12,15 @@
 - New: `coor agent init --from-cursor <old coor folder>` (#436) continues at
   the position of the old folder of an agent that moves. See
   `docs/decisions/436-agent-start-position.md`.
+- Fix: `coor preflight --tool claude` (also in `coor agent init`) no longer
+  waits for ever when the `/usage` output has no `Current week (all models)`
+  line, for example on a Team seat (#435). It reads week lines for each
+  model and short labels such as `Weekly limit`. When it cannot read the
+  layout, it says `usage unknown: <why>` on stderr and continues. The new key
+  `unknown_action` in `[preflight.usage.claude]` can be `"full"` (default),
+  `"review-only"` or `"wait"` (the result before this change). Each limit
+  that it can read still counts, and a failed usage command is still a WAIT.
+  See `docs/decisions/435-usage-unknown.md`.
 - New: `coor runner` (#304) adds and removes ephemeral GitHub Actions runners
   for the repository of a channel. An approved host uses one command each:
   `coor runner add --labels a,b --runner-dir <dir>` and

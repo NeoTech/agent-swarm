@@ -67,10 +67,8 @@ fn each_profile_field_is_overridable_and_codex_and_grok_are_skipped() {
     );
     assert_eq!(claude.markers, ["CLAUDECODE"]);
     assert_eq!(claude.required, ["Current session"]);
-    assert_eq!(
-        builtin(Tool::Claude).required,
-        ["Current week (all models)"]
-    );
+    // No label is required: the layout differs between logins (#435).
+    assert!(builtin(Tool::Claude).required.is_empty());
     // An empty default pool: each agy pool counts without --model.
     assert_eq!(
         builtin(Tool::Agy).default_pool.as_deref(),
@@ -118,11 +116,12 @@ fn a_profile_that_could_turn_the_gate_off_is_refused() {
 
 #[test]
 fn a_capital_resets_and_a_fraction_are_read_as_given() {
-    use crate::preflight_usage::{judge, parse_used_lines};
+    use crate::preflight_usage::judge;
+    use crate::preflight_used_lines::read_used_lines;
     let now: jiff::Timestamp = "2026-12-03T20:00:00Z".parse().unwrap();
     let limits = ["Current session".to_string()];
     let text = "Current session: 94.6% used \u{b7} Resets 9pm (UTC)\n";
-    let readings = parse_used_lines(text, &limits, &[], now).unwrap();
+    let readings = read_used_lines(text, &limits, now).readings;
     assert_eq!(
         readings[0].reset,
         Some("2026-12-03T21:00:00Z".parse().unwrap())

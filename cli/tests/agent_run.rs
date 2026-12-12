@@ -261,8 +261,8 @@ mod unix {
         let seat = agent.f.tmp.join("seat-login");
         std::fs::create_dir_all(&seat).unwrap();
         agent.set_env(&[("TOOL_CONFIG_DIR", seat.to_str().unwrap())]);
-        let mut child = agent.spawn(&[], "ok");
-        // The fake `claude -p /usage` prints no usage line: the preflight waits.
+        let mut child = agent.spawn(&[], "fail");
+        // The fake `claude -p /usage` fails: the preflight waits.
         agent.wait_log("preflight WAIT", 30);
         term(&child);
         assert!(child.wait().unwrap().success());

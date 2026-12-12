@@ -94,6 +94,9 @@ pub mod preflight_usage;
 mod preflight_usage_real_tests;
 #[cfg(test)]
 mod preflight_usage_tests;
+pub mod preflight_used_lines;
+#[cfg(test)]
+mod preflight_used_lines_tests;
 pub mod profile;
 pub mod queue;
 mod queue_after;

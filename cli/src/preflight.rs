@@ -39,7 +39,9 @@ The result goes to the broker as the agent status (no channel message).
   --tool <program>  the CLI program of the agent, not the model (default
                     claude; markers such as CLAUDECODE win; a contradicting
                     --tool is a WAIT). claude, agy: 85% used = review-only,
-                    95% or a failed usage command = WAIT. codex, grok: not
+                    95% or a failed usage command = WAIT. A claude output
+                    that coor cannot read = usage unknown, no WAIT (set
+                    unknown_action to change it). codex, grok: not
                     checked. Profiles: [preflight.usage.<tool>].
   --model <name>    the model of the session: agy checks only its pool
                     (without --model: the Gemini pool, the agy default)

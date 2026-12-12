@@ -78,6 +78,12 @@
   refuse the unknown key. A silently ignored hook could give READY where
   the operator expected a check.
 
+## Changed later
+
+- The required `Current week (all models)` line and the WAIT for a claude
+  output without a known line are replaced by
+  [435](435-usage-unknown.md): *usage unknown* does not wait.
+
 ## Dropped
 
 - Regular expressions in the profile: they need a new dependency.
