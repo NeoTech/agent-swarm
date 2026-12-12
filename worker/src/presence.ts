@@ -1,6 +1,7 @@
 // Channel presence for NeoTech/agent-swarm#63, from the Cloudflare Durable Objects WebSocket Hibernation API; live state from #238.
 
 import type { ModelRecord } from "./agent_model.js";
+import { presenceFields } from "./client_kind.js";
 import type { ClientVersions } from "./client_versions.js";
 import type { Aliases } from "./aliases.js";
 import type { SocketState } from "./commands.js";
@@ -47,6 +48,8 @@ export function presence(
   const streams = open.map((state) => ({
     agent_id: state.agent,
     client_version: versions?.get(state.agent) ?? null,
+    // Issue #463: the kind of client of this stream (display only); null for an older client.
+    ...presenceFields(state.client),
     ...aliases?.fields(state.agent),
     role: state.role,
     connected_at: isoTime(state.connectedAt),

@@ -14,7 +14,13 @@ use super::{error_body, State};
 // The callback type of tungstenite fixes the large error type.
 #[allow(clippy::result_large_err)]
 pub(super) fn serve_stream(stream: TcpStream, state: &Arc<State>, authorized: bool) {
-    let check = |_req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
+    let check = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
+        let kind = req
+            .headers()
+            .get("x-coor-client-kind")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        state.client_kinds.lock().unwrap().push(kind.to_owned());
         if authorized {
             return Ok(resp);
         }

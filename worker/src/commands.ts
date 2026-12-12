@@ -2,6 +2,7 @@
 
 import { parseSendBody, type SendInput } from "./validate.js";
 import { DEV_AUTH_MODE } from "./auth.js";
+import { type ClientMark, storedClientKind } from "./client_kind.js";
 import { type TakeInput, isBranch, keyFamily } from "./lease_rules.js";
 import type { LeaseTimes } from "./lease_table.js";
 import { BUILD_LIMIT_MS, LEASE_KINDS, LEASE_TTL_MS, REVIEW_LIMIT_MS } from "./protocol.js";
@@ -20,13 +21,15 @@ export interface SocketState {
   // Null for a stream that opened before presence was available.
   connectedAt: number | null;
   lastSeen: number | null;
+  /** Issue #463: the kind of client that the stream named (display only), or null. */
+  client: ClientMark | null;
 }
 
 export function socketState(ws: WebSocket): SocketState | null {
   const value: unknown = ws.deserializeAttachment();
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
-  const { agent, subscribed, role, token, expires, connectedAt, lastSeen } = record;
+  const { agent, subscribed, role, token, expires, connectedAt, lastSeen, client } = record;
   if (typeof agent !== "string" || typeof subscribed !== "boolean" || !isRole(role)) return null;
   return {
     agent,
@@ -36,6 +39,7 @@ export function socketState(ws: WebSocket): SocketState | null {
     expires: typeof expires === "number" ? expires : null,
     connectedAt: typeof connectedAt === "number" ? connectedAt : null,
     lastSeen: typeof lastSeen === "number" ? lastSeen : null,
+    client: storedClientKind(client),
   };
 }
 

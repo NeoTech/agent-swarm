@@ -5,6 +5,7 @@ import { hostRoute } from "./host_routes.js";
 import { modelRoute } from "./model_routes.js";
 import { auditQueryText, parseAuditQuery } from "./audit.js";
 import { userAgentVersion } from "./client_versions.js";
+import { CLIENT_KIND_HEADER, clientKind, clientKindHeader } from "./client_kind.js";
 import { aliasRoute } from "./alias_routes.js";
 import { notesRoute } from "./notes_routes.js";
 import { type AuthEnv, containsAdminSecret, readCredential } from "./auth.js";
@@ -351,8 +352,15 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
     return errorResponse(426, "upgrade_required", "the stream needs a WebSocket upgrade");
   }
+  // Issue #463: the client kind is checked at the edge; only its canonical form goes to the object.
+  const client = clientKind(request.headers.get(CLIENT_KIND_HEADER));
   return stub.fetch(`${OBJECT_ORIGIN}/stream`, {
-    headers: { Upgrade: "websocket", ...authHeader(credential), "X-Coor-Channel": channel.display },
+    headers: {
+      Upgrade: "websocket",
+      ...authHeader(credential),
+      "X-Coor-Channel": channel.display,
+      ...(client === null ? {} : { [CLIENT_KIND_HEADER]: clientKindHeader(client) }),
+    },
   });
 }
 
