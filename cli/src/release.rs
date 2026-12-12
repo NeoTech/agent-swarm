@@ -1,8 +1,7 @@
-//! Release selection and checked installation using the GitHub Releases API and gh attestations (docs.github.com).
+//! Release selection and checked installation using GitHub Releases (latest tag: release_latest.rs) and gh attestations (docs.github.com).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
 
 use crate::error::CoorError;
 use crate::install::version;
@@ -36,34 +35,6 @@ pub fn check_upgrade(current: &str, tag: &str, force: bool) -> Result<(), CoorEr
         Some(_) => Ok(()),
         None => Err(CoorError::Config("cannot compare release versions".into())),
     }
-}
-
-fn latest() -> Result<String, CoorError> {
-    let failure = |_| CoorError::Transport("cannot read the latest GitHub release".into());
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(60)))
-        .user_agent("coor-release-installer")
-        .build()
-        .into();
-    let url = crate::url_check::checked_url(
-        "https://api.github.com/repos/NeoTech/agent-swarm/releases/latest".into(),
-    )?;
-    let text = agent
-        .get(&url)
-        .call()
-        .map_err(failure)?
-        .body_mut()
-        .with_config()
-        .limit(1024 * 1024)
-        .read_to_string()
-        .map_err(failure)?;
-    let data: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|_| CoorError::Protocol("invalid GitHub release response".into()))?;
-    let tag = data["tag_name"]
-        .as_str()
-        .ok_or_else(|| CoorError::Protocol("release has no tag".into()))?;
-    check_tag(tag)?;
-    Ok(tag.into())
 }
 
 /// A unique staging directory. It never reads the settings folder.
@@ -195,7 +166,7 @@ pub fn self_update(
                 }
                 Target::Latest(reason) => {
                     note(diag, &format!("{reason}; using the latest release"))?;
-                    latest()?
+                    crate::release_latest::latest(diag)?
                 }
             }
         }

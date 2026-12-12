@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Fix: `coor wrap` types nothing while a dialog of Claude Code shows, also
+  when an empty framed input field shows on the same screen (#449). The
+  built-in `claude` profile now has dialog texts (`Do you want to`,
+  `Esc to cancel`, `Enter to confirm`), and a row with the prompt glyph and
+  a numbered option (`❯ 1. Yes`) blocks the field for each profile. Before,
+  coor could type a line and press Enter into a permission question. The
+  text in the input field itself is not a dialog: a direct message that
+  contains a dialog text still gets its Enter. A dialog that opens after
+  coor typed a line now stops the Enter.
 - New: the folder `examples/config/` (#458) has example settings files to
   copy: a basic agent, an agent with groups and several channels, `coor wrap`
   (nudge only, direct senders, nudges off, a profile for a different tool),
@@ -20,6 +29,14 @@
   `wrap` stream; the send continues. The value is display only. Broker
   feature `client-kind`. Deploy the broker before the clients. See
   `docs/decisions/463-client-kind.md`.
+- Fix: `coor self-update`, `scripts/install.sh` and `scripts/install.ps1`
+  read the latest release from the redirect of the GitHub release page
+  (#454). This route is not part of the GitHub API rate limit. The API
+  route is only the second source. A `403` or `429` from the API with no
+  requests left now names the rate limit, the reset time and
+  `--to vX.Y.Z`, not `connection failed`. Each information line of
+  `coor self-update` starts with `note:`. See
+  `docs/decisions/454-latest-release-source.md`.
 
 ## 0.1.15
 
