@@ -329,7 +329,9 @@ pub fn run(
     }
     let count = report.count;
     let root = layout.root.display();
-    let summary = match (args.check, count + problems) {
+    // A setting problem is not a change: init does not change these keys.
+    let total = if args.check { count + problems } else { count };
+    let summary = match (args.check, total) {
         (true, 0) => format!("agent {}: no drift in {root}\n", args.name),
         (true, _) if problems > 0 => format!(
             "agent {}: {count} differences and {} in {root}\n",

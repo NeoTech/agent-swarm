@@ -22,7 +22,13 @@ AGENTS.md.
   - Refused keys: `COOR_*` (the loop sets them), the login folder variable
     of the tool (`TOOL_CONFIG_DIR` sets it), the session markers of each tool
     (coor removes them), and, for grok and agy, the API key variables. Those
-    tools run on the subscription login only (#330).
+    tools run on the subscription login only (#330). For codex also
+    `CARGO_HOME` and `SCCACHE_DIR`: the sandbox writable roots come from
+    the loop environment (`codex_roots`), so a new value would point
+    outside the sandbox.
+  - `coor preflight` does not get the variables. Its usage check of a claude
+    agent on a local server still reads the subscription login. The docs
+    name `PREFLIGHT=off` as the way around it.
 - **FOCUS_FILE.** UTF-8 text, at most 8192 bytes, not empty, no control
   character except a line end or a tab. It goes after the filled coor startup
   prompt, under `## Standing instructions of the owner (FOCUS_FILE)`, with

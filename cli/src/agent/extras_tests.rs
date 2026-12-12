@@ -132,6 +132,13 @@ fn a_bad_tool_env_file_is_an_error_that_shows_no_value() {
         assert!(err.contains("subscription login"), "{err}");
     }
     assert!(read_tool_env(&file, Tool::Claude).is_ok());
+    // codex: the sandbox writes only the cargo and sccache folders of the loop.
+    for key in ["CARGO_HOME", "SCCACHE_DIR"] {
+        write(&file, &format!("{key}=/opt/x\n"), 0o600);
+        let err = read_tool_env(&file, Tool::Codex).unwrap_err();
+        assert!(err.contains("outside the codex sandbox"), "{err}");
+        assert!(read_tool_env(&file, Tool::Claude).is_ok());
+    }
     // A missing file and a folder are errors with the key and the path.
     let missing = env(&[(keys::TOOL_ENV_FILE, "no-such.env")]);
     let err = load(&missing, &dir, Tool::Claude).unwrap_err();

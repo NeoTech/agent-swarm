@@ -155,6 +155,13 @@ fn reserved(tool: Tool, key: &str) -> Option<&'static str> {
     if tool.config_folder().0 == Some(key) {
         return Some("is the login folder of the tool: set TOOL_CONFIG_DIR in agent.env");
     }
+    // The codex sandbox may write only the cargo and sccache folders of the
+    // loop environment (`tool_session::codex_roots`).
+    if tool == Tool::Codex && matches!(key, "CARGO_HOME" | "SCCACHE_DIR") {
+        return Some(
+            "sets a folder outside the codex sandbox: set it in the environment of the loop",
+        );
+    }
     if matches!(tool, Tool::Grok | Tool::Agy) && tool_session::API_KEYS.contains(&key) {
         return Some("is an API key: grok and agy run on the subscription login only");
     }

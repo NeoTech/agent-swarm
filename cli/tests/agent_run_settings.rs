@@ -150,9 +150,17 @@ mod unix {
         let check = agent.f.init(&["bot", "--check"], None);
         assert_eq!(check.code, Some(1), "{}", check.stdout);
         assert!(
-            check.stdout.contains("1 setting problem"),
+            check.stdout.contains("0 differences and 1 setting problem"),
             "{}",
             check.stdout
+        );
+        // Without --check, a setting problem is shown but is not a change.
+        let plain = agent.f.init(&["bot"], None);
+        assert!(
+            plain.stdout.contains("setting: FOCUS_FILE ")
+                && plain.stdout.contains("agent bot: nothing to change"),
+            "{}",
+            plain.stdout
         );
 
         std::fs::write(root.join("focus.md"), FOCUS).unwrap();

@@ -14,8 +14,11 @@
   `runs/sessions.tsv` records the model that ran: a `MODEL` that the tool does
   not take is now `-`, not the dropped value. `coor agent init` reports
   `MODEL`, `TOOL_ENV_FILE` and `FOCUS_FILE` on `setting:` lines; with
-  `--check`, a bad value is a problem (exit 1). `coor agent soak` shows the
-  number of sessions of each model.
+  `--check`, a bad value is a problem (exit 1). Risk: an agent with a
+  `MODEL` that its tool does not take (for example grok with a model that
+  does not start with `grok-`) now fails `init --check`; the loop still runs
+  the tool default. `coor agent soak` shows the number of sessions of each
+  model.
 - New: the folder `examples/config/` (#458) has example settings files to
   copy: a basic agent, an agent with groups and several channels, `coor wrap`
   (nudge only, direct senders, nudges off, a profile for a different tool),

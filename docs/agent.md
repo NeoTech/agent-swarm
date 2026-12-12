@@ -328,7 +328,7 @@ them and does not write them.
 | Key | Value |
 | --- | --- |
 | `MODEL` | The model of each session: `--model` for claude and agy, `-m` for codex and grok. Empty: the default model of the tool. grok takes only a `grok-` model; agy takes a Claude or GPT model only with `AGY_ALLOW_CLAUDE_GPT=1`. Another value is not used: the log has a line, and the tool default runs. |
-| `TOOL_ENV_FILE` | A file of `KEY=value` lines in the format of `agent.env`. The variables go into the environment of the tool only, not into the loop or its preflight. The file must have no group or other permission (`chmod 600`). The log and `init` show the keys, never the values. A `COOR_` variable, the login folder variable of the tool (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), a tool session marker and, for grok and agy, an API key are refused. |
+| `TOOL_ENV_FILE` | A file of `KEY=value` lines in the format of `agent.env`. The variables go into the environment of the tool only, not into the loop or its preflight. The file must have no group or other permission (`chmod 600`). The log and `init` show the keys, never the values. A `COOR_` variable, the login folder variable of the tool (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), a tool session marker, for codex `CARGO_HOME` and `SCCACHE_DIR` (the sandbox writes only the folders of the loop environment), and for grok and agy an API key are refused. |
 | `FOCUS_FILE` | A file with the standing instructions of the owner (UTF-8 text, at most 8192 bytes). Its text goes into the startup prompt of each round, after the coor startup text, under the heading `## Standing instructions of the owner (FOCUS_FILE)`. |
 
 A file path is a full path or a path in the agent folder. `coor` reads both
@@ -336,6 +336,12 @@ files again before each round. A missing, unreadable or bad file refuses the
 start of the loop (exit 2). Before a later round it is a preflight `WAIT`
 (`preflight WAIT FOCUS_FILE ...: next try in <IDLE_SLEEP_S> s`). The loop never
 skips the file.
+
+`coor preflight` does not get the variables of `TOOL_ENV_FILE`. Its usage
+check still reads the subscription login of `TOOL_CONFIG_DIR`. For an agent
+on a local model server, the subscription limit can give a `WAIT` that the
+sessions do not need. Set `PREFLIGHT=off` for such an agent if that
+happens.
 
 A claude agent on a local model server that serves the Anthropic Messages
 API:
