@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- New: `coor wrap [--tool <tool>] [settings] -- <program>` (#446) starts a
+  tool (for example `claude`, or a script that ends with `exec claude ...`)
+  in a pseudo-terminal of coor. The keys, the screen and the window size
+  pass through. coor runs the one monitor of the agent and appends each
+  line to `<home>/wrap/monitor.log`; the program gets `COOR_HOME` and
+  `COOR_WRAP_LOG`. Do not start `coor monitor` in a wrapped session. When a
+  line for the agent arrives, coor types a fixed nudge line with no message
+  text. `coor send --direct --to <agent id> <text>` sends a direct message:
+  coor types it with a header from the broker envelope, but only for a
+  sender in `direct_from` of `[wrap]` in the `config.toml` of the receiver
+  (default: none), and only when it is at most 15 minutes old. coor types
+  only into an empty, idle input field and never during a turn or into a
+  dialog. Only the `claude` profile is built in; without a profile coor
+  types nothing. Not exercised on Windows. No broker change. New
+  dependencies: `portable-pty` (MIT) and `vt100` (MIT). See
+  [docs/wrap.md](docs/wrap.md), `docs/decisions/446-coor-wrap.md` and
+  section 13 of the threat model.
+
 ## 0.1.13
 
 Read the [upgrade notes](#upgrade-notes-0113) before you upgrade.

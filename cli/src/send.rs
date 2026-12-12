@@ -9,6 +9,10 @@ use crate::http::{self, Client};
 use crate::message;
 use crate::settings::Settings;
 
+/// The body word of a direct message (`coor send --direct`, NeoTech/agent-swarm#446):
+/// `coor wrap` of the receiver types such a message as it is.
+pub const DIRECT_WORD: &str = "DIRECT ";
+
 /// What `coor send` does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SendOptions {

@@ -1,0 +1,268 @@
+//! `coor wrap` (NeoTech/agent-swarm#446): run a tool in a pseudo-terminal of coor, run the one monitor of the agent into a log file, and type a nudge or a direct message into the input field of the tool; the options follow `coor job` (#399).
+
+pub mod classify;
+pub mod config;
+pub mod deliver;
+pub mod feed;
+pub mod pty;
+pub mod screen;
+
+use std::io::{IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::{Duration, Instant};
+
+use crate::args::{no_value, settings_option, unknown, Word, Words};
+use crate::error::CoorError;
+use crate::settings::{self, Overrides};
+
+use classify::{nudge_text, Receiver};
+use deliver::{Deliverer, Timings};
+use feed::Feed;
+
+/// The usage text of `coor wrap`.
+pub const USAGE: &str = "\
+Usage: coor wrap [--tool <name>] [settings] -- <program> [args...]
+
+Run <program> (for example claude) in a pseudo-terminal of coor. The keys
+and the screen of the user pass through. coor runs the one monitor of the
+agent and appends each line to <home>/wrap/monitor.log. When a line for the
+agent arrives, coor types a fixed nudge line and Enter into the input field
+of the tool. A message of 'coor send --direct' from a sender in 'direct_from'
+of [wrap] in config.toml is typed as it is (no control characters, at most
+2000 characters, at most 15 minutes old). coor types only when the input
+field shows and is empty, the tool is quiet and the user pressed no key.
+
+  --tool <name>   the profile of the input field (default: the file name of
+                  <program>). Built in: claude. Other profiles come from
+                  [wrap.tool.<name>]. With no profile, coor types nothing
+
+The program gets COOR_HOME (the settings folder) and COOR_WRAP_LOG (the log
+file). The exit code is the exit code of <program> (1 after a signal). A
+headless session of coor agent run cannot run coor wrap.
+";
+
+/// The wait for a monitor that ends at once (an other monitor holds the cursor).
+const START_WAIT: Duration = Duration::from_millis(1500);
+
+/// The options of `coor wrap`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WrapArgs {
+    pub overrides: Overrides,
+    pub tool: Option<String>,
+    pub program: Vec<String>,
+}
+
+/// Parse the words after `coor wrap`. `Ok(None)` asks for the help text.
+pub fn parse(words: &[String]) -> Result<Option<WrapArgs>, CoorError> {
+    let usage = || CoorError::Usage(USAGE.lines().next().unwrap_or_default().into());
+    let split = words.iter().position(|w| w == "--");
+    let mut parsed = WrapArgs::default();
+    let mut options = Words::new(&words[..split.unwrap_or(words.len())]);
+    while let Some(word) = options.next() {
+        let Word::Option(name, inline) = word else {
+            return Err(usage());
+        };
+        match name.as_str() {
+            "help" => {
+                no_value(&name, &inline)?;
+                return Ok(None);
+            }
+            "tool" => {
+                if parsed.tool.is_some() {
+                    return Err(CoorError::Usage("--tool was given twice".into()));
+                }
+                let tool = options.value(&name, inline)?;
+                if tool.is_empty() || tool.chars().any(char::is_control) {
+                    return Err(CoorError::Usage("--tool needs a name".into()));
+                }
+                parsed.tool = Some(tool);
+            }
+            _ if settings_option(&mut parsed.overrides, &mut options, &name, inline.clone())? => {}
+            _ => return Err(unknown("wrap", &name)),
+        }
+    }
+    parsed.program = split.map(|at| words[at + 1..].to_vec()).unwrap_or_default();
+    if parsed.program.is_empty() {
+        return Err(usage());
+    }
+    Ok(Some(parsed))
+}
+
+/// The tool name: `--tool`, else the file name of the program.
+pub fn tool_name(args: &WrapArgs) -> String {
+    args.tool.clone().unwrap_or_else(|| {
+        args.program
+            .first()
+            .and_then(|program| Path::new(program).file_stem())
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    })
+}
+
+/// The environment of the program: the settings folder and the log, and
+/// the settings that were given as flags.
+pub fn child_env(home: &Path, log: &Path, flags: &Overrides) -> Vec<(String, String)> {
+    let mut env = vec![
+        (settings::ENV_HOME.to_string(), home.display().to_string()),
+        ("COOR_WRAP_LOG".to_string(), log.display().to_string()),
+    ];
+    for (key, value) in [
+        (settings::ENV_WORKER_URL, &flags.worker_url),
+        (settings::ENV_CHANNEL, &flags.channel),
+        (settings::ENV_AGENT_ID, &flags.agent_id),
+    ] {
+        if let Some(value) = value {
+            env.push((key.to_string(), value.clone()));
+        }
+    }
+    env
+}
+
+/// The raw mode of the terminal of the user. A drop restores it, also
+/// after an error.
+struct RawMode;
+
+impl RawMode {
+    fn on() -> Result<RawMode, CoorError> {
+        crossterm::terminal::enable_raw_mode().map_err(|err| {
+            CoorError::Io(format!("cannot set the raw mode of the terminal: {err}"))
+        })?;
+        Ok(RawMode)
+    }
+}
+
+impl Drop for RawMode {
+    fn drop(&mut self) {
+        let _ = crossterm::terminal::disable_raw_mode();
+    }
+}
+
+/// Run `coor wrap`: the exit code of the program.
+pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
+    let Some(args) = parse(words)? else {
+        let mut out = std::io::stdout().lock();
+        out.write_all(format!("{USAGE}\n{}", crate::args::SETTINGS_USAGE).as_bytes())
+            .and_then(|()| out.flush())
+            .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))?;
+        return Ok(0);
+    };
+    let settings = settings::load(&args.overrides, env)?;
+    let agent_id = settings.agent_id.clone().ok_or_else(|| {
+        CoorError::Config(format!(
+            "no agent id: set agent_id in {}, {} or --agent-id",
+            settings.home.join(settings::CONFIG_FILE).display(),
+            settings::ENV_AGENT_ID
+        ))
+    })?;
+    let config = config::load(&settings.home)?;
+    let token = crate::credentials::load_channel(&settings.home, &settings.channel)?;
+    let home: PathBuf = std::path::absolute(&settings.home).map_err(|err| {
+        CoorError::Io(format!("cannot resolve {}: {err}", settings.home.display()))
+    })?;
+    let log_path = home.join("wrap").join("monitor.log");
+    let log = feed::Log::open(&log_path)?;
+    let log_text = log_path.display().to_string();
+    let tool = tool_name(&args);
+    let profile = config.profile(&tool);
+    let mut deliverer = Deliverer::new(
+        Timings::default(),
+        config.nudge.then(|| nudge_text(&log_text)),
+    );
+    let me = Receiver {
+        agent_id,
+        now: 0,
+        direct_from: config.direct_from.clone(),
+    };
+    let rx = feed::start(settings, token, me, log.clone());
+    // A second monitor on the same cursor ends at once: refuse before the start.
+    let deadline = Instant::now() + START_WAIT;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(left) {
+            Ok(Feed::Action(action)) => deliverer.push(action),
+            Ok(Feed::Ended(why)) => {
+                return Err(CoorError::Config(format!(
+                    "the monitor of the agent ended before the start: {why}"
+                )))
+            }
+            Err(RecvTimeoutError::Timeout) => break,
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(CoorError::Io(
+                    "the monitor of the agent ended before the start".into(),
+                ))
+            }
+        }
+    }
+    let typing = match &profile {
+        Some(profile) => format!("tool profile {}", profile.name),
+        None => format!("no profile for '{tool}': nothing is typed"),
+    };
+    let start = format!(
+        "coor wrap: log {log_text} · {typing} · {} direct sender(s)",
+        config.direct_from.len()
+    );
+    let _ = log.line(&start);
+    eprintln!("{start}");
+    let child_env = child_env(&home, &log_path, &args.overrides);
+    let mut note = |line: &str| {
+        let _ = log.line(line);
+    };
+    let run = pty::Run {
+        program: &args.program,
+        env: &child_env,
+        profile,
+        deliverer,
+        feed: rx,
+        note: &mut note,
+    };
+    let raw = if std::io::stdin().is_terminal() {
+        Some(RawMode::on()?)
+    } else {
+        None
+    };
+    let terminal = pty::Terminal {
+        input: Box::new(std::io::stdin()),
+        output: Box::new(std::io::stdout()),
+        size: Box::new(|| crossterm::terminal::size().ok()),
+    };
+    let outcome = pty::run(run, terminal);
+    // The terminal of the user is restored before the end lines.
+    drop(raw);
+    let outcome = outcome?;
+    for line in end_lines(&outcome, &log_text) {
+        let _ = log.line(&line);
+        eprintln!("{line}");
+    }
+    Ok(outcome.code)
+}
+
+/// The stderr lines after the end of the program: a monitor that ended, and
+/// the lines that were not typed or got no Enter.
+pub fn end_lines(outcome: &pty::Outcome, log: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(why) = &outcome.monitor_ended {
+        let why: String = why
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        lines.push(format!("coor wrap: the monitor ended: {why}"));
+    }
+    let (waiting, no_enter) = (outcome.waiting, outcome.no_enter);
+    if waiting + no_enter > 0 {
+        lines.push(format!(
+            "coor wrap: {} line(s) were not sent to the program: {waiting} not typed, \
+             {no_enter} typed with no Enter. The messages are in the log {log}",
+            waiting + no_enter
+        ));
+    }
+    lines
+}
+
+#[cfg(test)]
+#[path = "mod_tests.rs"]
+pub(crate) mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_tests.rs"]
+mod pty_tests;
