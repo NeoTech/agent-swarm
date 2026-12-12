@@ -40,6 +40,7 @@ pub mod endpoint;
 pub mod error;
 pub mod features;
 pub mod host;
+pub mod host_label;
 pub mod host_poll;
 pub mod http;
 pub mod inbox;

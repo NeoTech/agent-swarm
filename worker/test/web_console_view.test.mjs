@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { webConsolePage } from "../dist/web_console_page.js";
+import { choose } from "./helpers/web_console_browser.mjs";
 import { Element, descendants } from "./support/fake_dom.mjs";
 
 const snapshot = () => ({
@@ -41,12 +42,7 @@ async function page(writable, storedTheme = null, showServices = true, aliases =
     createTextNode: (text) => String(text),
     createDocumentFragment: () => new Element(),
     documentElement: root,
-    querySelectorAll: (selector) =>
-      selector.includes("role") ? [...elements].filter(([id]) => id.startsWith("role-")).map(([, node]) => node) : [],
   };
-  for (const [id, node] of elements) {
-    if (id.startsWith("role-")) node.dataset.role = id.slice(5) === "all" ? "" : id.slice(5);
-  }
   elements.get("services").checked = showServices;
   let data = { ...snapshot(), aliases };
   const context = {
@@ -135,11 +131,11 @@ for (const writable of [false, true]) {
     assert.deepEqual(agents(view), ["a-reader", "m-admin", "z-worker"]);
     view.el("sort-leases").onclick();
     assert.deepEqual(agents(view), ["a-reader", "m-admin", "z-worker"]);
-    view.el("role-worker").onclick();
+    choose(view, "role-filter", "worker");
     assert.deepEqual(agents(view), ["z-worker"]);
     await runInNewContext("refresh()", view.context);
     assert.deepEqual(agents(view), ["z-worker"]);
-    view.el("role-all").onclick();
+    choose(view, "role-filter", "all");
     view.el("agent-filter").value = "M-ADMIN";
     view.el("agent-filter").oninput();
     assert.deepEqual(agents(view), ["m-admin"]);
@@ -170,15 +166,9 @@ for (const writable of [false, true]) {
 test("theme selection is stored and minute timer updates relative times", async () => {
   const view = await page(false, "dark");
   assert.equal(view.root.getAttribute("data-theme"), "dark");
-  assert.equal(view.el("theme").value, "dark");
-  view.el("theme").value = "light";
-  view.el("theme").onchange();
+  view.el("theme").onclick();
   assert.equal(view.saved.get("theme"), "light");
   assert.equal(view.root.getAttribute("data-theme"), "light");
-  view.el("theme").value = "auto";
-  view.el("theme").onchange();
-  assert.equal(view.saved.get("theme"), "auto");
-  assert.equal(view.root.getAttribute("data-theme"), "auto");
   const first = descendants(view.el("fleet")).find((node) => node.tagName === "TIME");
   assert.equal(first.title, "2026-11-30T12:05:00.000Z");
   assert.equal(first.textContent, "1m");
@@ -206,9 +196,9 @@ test("fleet hides service roles by default and shows names, hover IDs and agent 
   assert.deepEqual(agents(view), ["Pilot <script>"]);
   view.el("agent-filter").value = "";
   view.el("agent-filter").oninput();
-  view.el("role-reader").onclick();
+  choose(view, "role-filter", "reader");
   assert.deepEqual(agents(view), ["a-reader"]);
-  view.el("role-all").onclick();
+  choose(view, "role-filter", "all");
   view.el("services").checked = true;
   view.el("services").onchange();
   assert.deepEqual(agents(view), ["Pilot <script>", "m-admin", "a-reader"]);
@@ -231,11 +221,11 @@ test("malformed repository keys stay text and Clear resets all filters", async (
   view.el("search").oninput();
   view.el("agent-filter").value = "unknown";
   view.el("agent-filter").oninput();
-  view.el("role-worker").onclick();
+  choose(view, "role-filter", "worker");
   view.el("clear-filters").onclick();
   assert.equal(view.el("search").value, "");
   assert.equal(view.el("agent-filter").value, "");
-  assert.equal(view.el("role-all").getAttribute("aria-pressed"), "true");
+  assert.equal(view.el("role-filter").value, "all");
   assert.equal(view.el("fleet").children.length, 1);
   assert.equal(view.el("services").checked, false);
 });
@@ -263,8 +253,7 @@ test("full login has owner chips and safe profile cards; viewers have CLI help o
   });
   view.setData(data);
   await runInNewContext("refresh()", view.context);
-  const chips = view.el("owner-filters").children;
-  chips.find((chip) => chip.textContent === "ExampleUser").onclick();
+  choose(view, "owner-filter", "owner:ExampleUser");
   assert.deepEqual(agents(view), ["z-worker"]);
   const row = view.el("fleet").children[0];
   assert.equal(row.children[1].textContent, "ExampleUser");
@@ -324,7 +313,7 @@ test("full login has owner chips and safe profile cards; viewers have CLI help o
     assert.match(ui.html, /Ask the owner first/);
     if (!writable) {
       assert.match(ui.html, /An admin does these steps/);
-      assert.doesNotMatch(ui.html, /id="agent-card"|id="owner-filters"/);
+      assert.doesNotMatch(ui.html, /id="agent-card"|id="owner-filter"/);
     }
   }
 });
@@ -345,7 +334,7 @@ test("retired agents are hidden by default and the Retired chip shows them", asy
   assert.equal(view.el("fleet-heading").textContent, "Fleet (3)");
   assert.equal(view.el("jump-fleet").textContent, "Fleet (3)");
   assert.equal(view.el("retired").getAttribute("aria-pressed"), "false");
-  view.el("role-worker").onclick();
+  choose(view, "role-filter", "worker");
   assert.equal(view.el("fleet-heading").textContent, "Fleet (1 of 3)");
   view.el("retired").onclick();
   assert.equal(view.el("retired").getAttribute("aria-pressed"), "true");
@@ -373,20 +362,17 @@ test("retired agents leave the To list and the owner chips until Retired is sele
   view.setData(data);
   await runInNewContext("refresh()", view.context);
   const options = () => view.el("to-list").children.map((option) => option.dataset.value);
-  const chips = () => view.el("owner-filters").children.map((chip) => chip.textContent);
+  const chips = () => view.el("owner-filter").children.map((option) => option.textContent);
   assert.ok(options().includes("z-worker"));
   assert.ok(!options().includes("fleet-dude"));
   assert.deepEqual(chips(), ["All owners", "LiveOwner", "No owner"]);
   view.el("retired").onclick();
   assert.ok(options().includes("fleet-dude"));
   assert.deepEqual(chips(), ["All owners", "GoneOwner", "LiveOwner", "No owner"]);
-  // A selected owner keeps its chip after Retired is cleared, so the operator can clear it.
-  view
-    .el("owner-filters")
-    .children.find((chip) => chip.textContent === "GoneOwner")
-    .onclick();
+  // A selected owner keeps its choice after Retired is cleared, so the operator can clear it.
+  choose(view, "owner-filter", "owner:GoneOwner");
   view.el("retired").onclick();
   assert.deepEqual(chips(), ["All owners", "GoneOwner", "LiveOwner", "No owner"]);
-  view.el("owner-filters").children[0].onclick();
+  choose(view, "owner-filter", "");
   assert.deepEqual(chips(), ["All owners", "LiveOwner", "No owner"]);
 });

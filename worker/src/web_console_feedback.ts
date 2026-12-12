@@ -1,8 +1,8 @@
 // Console disclosure, navigation and JSON presentation from WHATWG DOM and Web Storage APIs.
 export const webConsoleFeedback = String.raw`
-const sections = ['fleet', 'leases', 'messages', ...(fullDetails ? ['send', 'admin'] : [])];
+const sections = ['fleet', 'hosts', 'leases', 'messages', ...(fullDetails ? ['send', 'admin'] : [])];
 function resetSections() {
-  for (const id of sections) el('section-' + id).open = id !== 'messages' && id !== 'admin';
+  for (const id of sections) el('section-' + id).open = !['hosts', 'messages', 'admin'].includes(id);
 }
 function setupSections() {
   resetSections();
@@ -15,7 +15,8 @@ function setupSections() {
       const saved = Object.fromEntries(sections.map(name => [name, el('section-' + name).open]));
       try { localStorage.setItem('coor.console.sections', JSON.stringify(saved)); } catch { /* The section still works. */ }
     };
-    el('jump-' + id).onclick = event => { event.preventDefault(); jump(id); };
+    // Issue #438: the Hosts line is below the Fleet table and has no link in the top bar.
+    if (id !== 'hosts') el('jump-' + id).onclick = event => { event.preventDefault(); jump(id); };
   }
 }
 function jump(id) {
@@ -46,15 +47,6 @@ function roleTip(node, role) {
   node.title = ROLE_HELP[role]; node.tabIndex = 0;
   node.onclick = event => { event.stopPropagation(); const tip = el('role-tip'); tip.textContent = tip.textContent === ROLE_HELP[role] ? '' : ROLE_HELP[role]; };
   node.onkeydown = event => { if (['Enter', ' '].includes(event.key)) { event.preventDefault(); node.onclick(event); } };
-}
-function setupRoleTips() {
-  // The chips of the shared role list (web_console_roles.ts): each chip has its filter click from the view script.
-  for (const role of roles.filter(role => ROLE_HELP[role])) {
-    const chip = el('role-' + role), choose = chip.onclick;
-    roleTip(chip, role);
-    const tip = chip.onclick;
-    chip.onclick = event => { tip(event || {stopPropagation(){}}); choose(); };
-  }
 }
 let updatedAt = null;
 function updateClock() {
@@ -103,14 +95,13 @@ function setupNavigation() {
   el('top').onclick = () => window.scrollTo({top: 0, behavior: 'smooth'});
 }
 el('role-tip').onclick = () => { el('role-tip').textContent = ''; };
-setupSections(); setupNavigation(); setupRoleTips();
+setupSections(); setupNavigation();
 void refreshHealth();
 setInterval(() => { void refreshHealth(); }, 30000);
 setInterval(updateClock, 1000);
 `;
 
 export const webConsoleFeedbackStyle = String.raw`
-.console-nav{position:sticky;top:0;z-index:10;display:flex;gap:16px;white-space:nowrap;overflow-x:auto;background:var(--card);padding:10px;border-bottom:1px solid var(--line)}
 .console-section{scroll-margin-top:4rem}.console-section>summary{list-style:none;font-size:18px;font-weight:600;margin:12px 0}.console-section>summary::-webkit-details-marker{display:none}
 .console-section>summary::before{content:'▶ ';font-size:14px}.console-section[open]>summary::before{content:'▼ '}
 .console-section>summary h2{display:inline;margin:0}
@@ -120,7 +111,7 @@ export const webConsoleFeedbackStyle = String.raw`
 .clear-field input::-webkit-search-cancel-button{display:none}
 #role-tip:not(:empty){position:fixed;bottom:16px;left:16px;z-index:20;max-width:min(28rem,calc(100vw - 32px));padding:12px;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 12px #0003}
 #agent-card{position:fixed;top:16px;right:16px;z-index:15;width:min(28rem,calc(100vw - 32px));max-height:calc(100vh - 96px);overflow-y:auto;overscroll-behavior:contain;margin:0;box-shadow:0 2px 12px #0003}
-#updated{margin-left:auto;color:var(--mut)}#status,#health-status{color:var(--lease-amber)}#top{position:fixed;bottom:16px;right:16px}
+#status,#health-status{color:var(--lease-amber)}#top{position:fixed;bottom:16px;right:16px}
 :root{--json-key:#754400;--json-string:#126032;--json-number:#134eaa;--json-boolean:#8126a0;--json-null:#a52935}
 :root[data-theme="dark"]{--json-key:#ffd580;--json-string:#92e6a7;--json-number:#8ab9ff;--json-boolean:#e6a3ff;--json-null:#ffacb4}
 @media(prefers-color-scheme:dark){:root[data-theme="auto"]{--json-key:#ffd580;--json-string:#92e6a7;--json-number:#8ab9ff;--json-boolean:#e6a3ff;--json-null:#ffacb4}}
@@ -136,6 +127,6 @@ export const webConsoleFeedbackStyle = String.raw`
 }
 /* Issue #199: dashboard mode (?dashboard=1) hides the filters and the help. */
 :root[data-dashboard] body{max-width:none}
-:root[data-dashboard] :is(#filter-disclosure,[id$="-help"],[id$="-help-panel"],#owner-filters,.mobile-sort,#jump-send,#jump-admin,#section-send,#section-admin){display:none!important}
+:root[data-dashboard] :is(#filter-disclosure,[id$="-help"],[id$="-help-panel"],.mobile-sort,#jump-send,#jump-admin,#section-send,#section-admin){display:none!important}
 .json-key{color:var(--json-key)}.json-string{color:var(--json-string)}.json-number{color:var(--json-number)}.json-boolean{color:var(--json-boolean)}.json-null{color:var(--json-null)}
 `;

@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use crate::channel::Channel;
 use crate::error::CoorError;
+use crate::host_label::{host_label, machine_id};
 use crate::preflight::Outcome;
 use crate::preflight_checks::{run_limited, Host, PROBE_TIMEOUT};
 use crate::preflight_note::ENDPOINT_STATES;
@@ -53,8 +54,6 @@ pub fn save_preflight(
     }
 }
 
-/// The file of the random host label, when `[host] label` is not set.
-pub const LABEL_FILE: &str = "host-label";
 /// The capacity levels of the snapshot (the `STATUS` levels of a fleet).
 pub const CAPACITY_LEVELS: [&str; 4] = ["none", "review-only", "one-build", "full"];
 
@@ -125,40 +124,6 @@ pub fn load_config(home: &Path) -> Result<HostConfig, CoorError> {
         }
     }
     Ok(config)
-}
-
-/// The label of this host: `[host] label`, else the random label in `<home>/host-label`, made on first use.
-pub fn host_label(home: &Path, config: &HostConfig) -> Result<String, CoorError> {
-    if let Some(label) = &config.label {
-        return Ok(label.clone());
-    }
-    let path = home.join(LABEL_FILE);
-    match std::fs::read_to_string(&path) {
-        Ok(text) if is_label(text.trim()) => return Ok(text.trim().to_owned()),
-        Ok(_) => {
-            return Err(CoorError::Config(format!(
-                "{} does not hold an opaque label; delete it to make a new one",
-                path.display()
-            )))
-        }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-        Err(err) => {
-            return Err(CoorError::Io(format!(
-                "cannot read {}: {err}",
-                path.display()
-            )))
-        }
-    }
-    let mut bytes = [0u8; 4];
-    getrandom::fill(&mut bytes)
-        .map_err(|err| CoorError::Io(format!("no random source for the host label: {err}")))?;
-    let label = format!(
-        "h-{}",
-        bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
-    );
-    std::fs::write(&path, format!("{label}\n"))
-        .map_err(|err| CoorError::Io(format!("cannot write {}: {err}", path.display())))?;
-    Ok(label)
 }
 
 /// The last preflight result of one agent: its capacity and the usage of its own tool (#358, #364).
@@ -348,7 +313,7 @@ pub fn measure(
 ) -> Result<Value, CoorError> {
     let config = load_config(home)?;
     let inputs = Inputs {
-        label: host_label(home, &config)?,
+        label: host_label(home, &config, machine_id)?,
         host: Host::measure(),
         processes: process_table().map(|text| parse_processes(&text)),
         usage: read_usage(&usage_path(home, channel, agent)),
