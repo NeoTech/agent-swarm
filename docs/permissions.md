@@ -13,8 +13,8 @@ Three rules of this file wait for the maintainer. Section 7 lists them.
 A token has one role. The roles are in one line, from the least permission
 to the most: `reader`, `sender`, `worker`, `coordinator`, `admin`. Each role
 has the permissions of the roles before it. The separate role
-`channel-admin` can manage tokens, read the audit history and read its role
-and channel presence. The separate role `bridge` holds leases for
+`channel-admin` can manage tokens and runner hosts, read the audit history
+and read its role and channel presence. The separate role `bridge` holds leases for
 GitHub-only contributors (section 1b) and does nothing else. The separate
 role `ci-reporter` reports the post-merge result of a base branch
 (section 1c) and does nothing else.
@@ -41,6 +41,10 @@ role `ci-reporter` reports the post-merge result of a base branch
 | 18. Report its own preflight result (`coor preflight`) | yes | yes | yes | yes | yes | no |
 | 19. List the Churning box (`coor churn list`) | yes | yes | yes | yes | yes | no |
 | 20. Clear one item of the Churning box (`coor churn clear`) | no | no | no | no | yes, logged | no |
+| 21. List the runner hosts and runners (`coor runner list`) | yes | yes | yes | yes | yes | yes |
+| 22. Enrol itself as a runner host. Add and remove its own runners after an approval | no | no | yes, logged | yes, logged | yes, logged | no |
+| 23. Runner settings, approval and revoke of a host, labels of a runner, removal of each runner | no | no | no | no | yes, logged | yes, logged |
+| 24. Protected runner labels and the wide GitHub permission | no | no | no | no | yes, logged | no |
 
 - A "no" is HTTP 403 with the code `forbidden`. The request changes nothing.
 - Row 6, `worker`: the answer is HTTP 403 with the code `not_holder`.
@@ -86,6 +90,14 @@ role `ci-reporter` reports the post-merge result of a base branch
   list has the release reasons, so the `bridge` role cannot read it. A
   person in the console can also do row 20: a GitHub console session or a
   full web login. A read-only web login and the admin secret cannot.
+- Rows 21 to 24: the runners route (NeoTech/agent-swarm#304,
+  `docs/protocol.md`, section 31). An approval in one channel gives no right
+  in another channel. Only the agent of the setting `creator`, with the role
+  `admin` or `channel-admin`, can store a runner secret and report what
+  GitHub has. The admin secret can do rows 21, 23 and 24. Tests:
+  `worker/test/runner_hosts.test.mjs`, `worker/test/runner_secrets.test.mjs`,
+  `worker/test/runner_labels.test.mjs` and, with the `coor` binary,
+  `worker/test/runner_cli_e2e.test.mjs`.
 - Rows 16 and 17: the red-main hold (NeoTech/agent-swarm#190, section 1c).
   The role `ci-reporter` can also do row 16. A manual clear (row 13) does
   not lift a red-main hold. Only a later green result (row 16) or an admin
@@ -377,6 +389,12 @@ The broker writes one audit line to its log for each of these operations:
 | Merge train stopped (#349) | `train_stop` | `train <id> of <base> (<state>)` |
 | Train gate result sent by an admin (#349) | `train_result`, `why` is the result | `train <id> <candidate>` |
 | Solo flag of a merge entry cleared by an admin (#349) | `queue_solo` | `merge pr <N> head <SHA> solo off` |
+| Runner settings changed (#304) | `runner_config` | `runner settings: <field> <old> -> <new>` |
+| Runner host enrolled, approved, or given a protected label (#304) | `runner_enrol`, `runner_approve`, `runner_grant` | `host <agent> key <fingerprint 16>`, then the labels and the limit |
+| Runner host revoked (#304) | `runner_revoke` | `host <agent> key <fingerprint 16>: <n> runners ended` |
+| Runner secret stored, picked up, refused, expired or cancelled (#304) | `runner_secret_store`, `runner_secret_pickup`, `runner_secret_refused`, `runner_secret_expire`, `runner_secret_cancel` | `object <id 8>`, then the host; `why` is the runner name |
+| Runner removed, or its job ended (#304) | `runner_remove`, `runner_gone` | `runner <name> of host <agent>` |
+| Labels of a runner changed, or the change failed (#304) | `runner_labels` | `runner <name>: <old labels> -> <new labels>` |
 | Role change | a `token_revoke` line and a `token_issue` line | (section 4) |
 
 The line starts with `coor: audit` and one space, and then has one JSON object:
@@ -403,7 +421,7 @@ operation commit in one transaction. The security entries (`token_issue`,
 `token_revoke`, `kill_switch`, `token_login`, `console_login`,
 `profile_set`, `console_allow`, `console_deny`, `console_suspend`,
 `console_resume`, `access_request`, `access_approve`, `access_deny`,
-`access_revoke`) have their own cap of 20,000 entries. The other entries have
+`access_revoke` and each `runner_` operation) have their own cap of 20,000 entries. The other entries have
 a cap of 5,000 entries. Thus many commands or messages cannot push a token
 entry out within the 30 days. A `coordinator`, an `admin` or a
 `channel-admin` token of the channel, or a GitHub console session (role

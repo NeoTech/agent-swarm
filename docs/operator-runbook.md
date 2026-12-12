@@ -233,6 +233,20 @@ See [sign-in](login.md), [console access](console.md), and
 | HTTP 503 just after deploy | An old Durable Object can remain active briefly. Wait about one minute, then check health and retry. If failure continues, inspect diagnostics and use the [outage steps](runbook.md). |
 | Lease held by a dead host | Stop its monitor. Wait up to 15 minutes after its last heartbeat. An admin can release it sooner with a reason. |
 
+Runner enrolment (`coor runner`, [setup](admin-guide.md#turn-on-runner-enrolment-for-a-repository)).
+`coor runner list` shows the code of an ended runner:
+
+| Code or sign | Corrective action |
+| --- | --- |
+| `no_creator` | `coor runner serve` does not run on the creating agent. Start it, then ask again. |
+| `not_pinned`, `pin_mismatch` | Compare the fingerprint on the host with `coor runner key` there. Then run `coor runner pin` on the creating agent. If the key changed and nobody changed it, revoke the host and its token. |
+| `fork_policy`, `workflow_trigger` | Correct the GitHub setting or the workflow ([step 2](admin-guide.md#2-protect-a-public-repository)). |
+| `wide_permission`, `runner_group` | Correct the settings of the channel (steps 1 and 3). |
+| `github_unauthorized`, `github_forbidden` | The GitHub token ended or has a wrong permission. Make a new one and run `coor runner token`. |
+| `not_picked_up` | The host stopped before the pick-up. Run `coor runner add` again. |
+| `runner_limit` with no live runner | The creating agent did not delete the old runners on GitHub yet. Look at the output of `coor runner serve`. |
+| A backup was restored | The backup has no hosts, settings or runners of this service. Do steps 3 and 5 of the setup again. Delete old `coor-` runners on GitHub by hand. |
+
 For an admin release on a running broker:
 
 ```sh

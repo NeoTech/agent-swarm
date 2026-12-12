@@ -54,6 +54,20 @@ export const AUDIT_OPERATIONS = [
   "train_stop",
   "train_result",
   "queue_solo",
+  // Runner enrolment (NeoTech/agent-swarm#304). No entry has a secret, an unlock key or a full object id.
+  "runner_config",
+  "runner_enrol",
+  "runner_approve",
+  "runner_grant",
+  "runner_revoke",
+  "runner_remove",
+  "runner_gone",
+  "runner_labels",
+  "runner_secret_store",
+  "runner_secret_pickup",
+  "runner_secret_refused",
+  "runner_secret_expire",
+  "runner_secret_cancel",
 ] as const;
 export type AuditWhat = (typeof AUDIT_OPERATIONS)[number];
 
@@ -73,6 +87,7 @@ const SECURITY_OPERATIONS: ReadonlySet<AuditWhat> = new Set([
   "access_approve",
   "access_deny",
   "access_revoke",
+  ...AUDIT_OPERATIONS.filter((operation) => operation.startsWith("runner_")),
 ]);
 /** The table of each class and its cap. `audit_entries` also keeps the security entries from before the split. */
 const TABLES = [

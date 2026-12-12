@@ -705,3 +705,156 @@ filter matches the display name and the real ID.
 See [agent profiles](console.md#agent-profiles-in-the-web-console) to set an
 owner, contact, purpose or profile groups. The full web login shows these
 fields. The viewer login receives only the basic fleet fields.
+
+## Turn on runner enrolment for a repository
+
+`coor runner` adds and removes ephemeral GitHub Actions runners for the
+repository of a channel (NeoTech/agent-swarm#304). Each channel has its own
+labels, limits, hosts and audit entries. Nothing is on until you do these
+steps. The wire rules are in
+[protocol, section 31](protocol.md#31-runner-enrolment).
+
+You need three settings folders. Use a separate OS user for each of the
+first two, and run no agent session as that user:
+
+| Part | Token role | It has |
+| --- | --- | --- |
+| Creating agent | `channel-admin`; `admin` for protected labels | the GitHub token |
+| Runner host | `worker` | the runner release and its own key |
+| You | `admin` or `channel-admin` | no GitHub token |
+
+**Why a separate OS user on the host.** A job runs as the OS user of the
+host. It can read each file of that user, also the host key and the `worker`
+token in `~/.coor`. Use a host token that has no other use. A `channel-admin`
+or `admin` token must never be on a runner host.
+
+### 1. Make the GitHub token
+
+Only the owner of a personal account can make runners for its repository.
+Make a fine-grained personal access token for **this one repository**, with an
+end date of at most 90 days. coor refuses a classic token.
+
+| Repository | Permissions | Setting |
+| --- | --- | --- |
+| Personal account | repository: Administration (write), Metadata (read) | `--wide-permission` |
+| Organization | organization: Self-hosted runners (write); repository: Metadata (read), and Administration (read) when the repository is public | `--runner-group <id>` |
+
+**Risk of the wide permission.** Administration (write) also permits the
+deletion of the repository and changes of its branch protection. GitHub has no
+smaller permission for a personal account. coor calls only a fixed list of
+endpoints with the token, but a person who gets the token can use all its
+rights. An organization with a runner group for this one repository is the
+safer choice. In the group, select this one repository only: coor refuses
+another group.
+
+### 2. Protect a public repository
+
+A fork can send a pull request with its own workflow file. coor makes no
+runner for a public repository unless both of these are true:
+
+- **Settings** > **Actions** > **General** > approval for fork pull request
+  workflows is "Require approval for all external contributors".
+- Each workflow job that can run on a label of the channel has only events of
+  `--label-events`. The default is `workflow_dispatch`.
+
+On the host, a hook also refuses a job of another event or repository before
+its first step.
+
+### 3. Set the channel
+
+Run these commands with your admin folder. `pr-test` and `release` are
+examples.
+
+```sh
+coor runner config --creator runner-maker --labels pr-test,release
+coor runner config --protected release
+coor runner config --wide-permission --confirm example/project
+```
+
+The last two need the role `admin`. Use the last one only for a personal
+account, or for an organization that has no runner groups. `coor runner config`
+with no option shows the settings. `--max-per-host`, `--max-per-channel` and
+`--creates-per-hour` change the limits.
+
+### 4. Start the creating agent
+
+```sh
+coor runner token
+coor runner key
+coor runner serve
+```
+
+`token` asks for the GitHub token with a hidden prompt and writes it to
+`~/.coor/credentials` (mode 0600). `key` prints the fingerprint of this agent.
+`serve` must run while hosts ask for runners: keep it up with the service
+manager of the OS.
+
+### 5. Enrol and approve a host
+
+The host needs Linux or macOS. On Windows, use WSL. Unpack a release of
+`actions/runner` into a directory and do not configure it.
+
+1. On the host, run `enrol` with the fingerprint of the creating agent. It
+   prints the fingerprint of the host.
+
+   ```sh
+   coor runner enrol --creator runner-maker --creator-fingerprint <hex>
+   ```
+
+2. Read the two fingerprints **on the screens of the two machines**, or by
+   phone. Do not take them from the channel: a person with a stolen token can
+   publish another key.
+3. Approve the host, then let the creating agent trust the same key:
+
+   ```sh
+   coor runner approve build-host --fingerprint <hex> --labels pr-test
+   coor runner pin build-host --fingerprint <hex>
+   ```
+
+   Run `approve` with your admin folder and `pin` on the creating agent.
+
+A protected label needs a second approval by an `admin`, on a host with no
+other label: `coor runner approve <host> --fingerprint <hex>` with no
+`--labels`, then `coor runner grant <host> --label release`. The creating agent
+then also needs the role `admin`.
+
+### 6. Add and remove runners
+
+On the host:
+
+```sh
+coor runner add --labels pr-test --runner-dir ~/actions-runner
+coor runner remove <runner name>
+```
+
+`add` gets one runner, runs one job and removes the runner. It copies the
+release to a new private directory and deletes that directory at the end. The
+runner does not get the environment of coor: put variables for the jobs into
+the file `.env` of the release. `coor runner list` shows the hosts, the runners
+and their labels.
+
+### Labels of existing runners
+
+This also works for a runner that coor did not make:
+
+```sh
+coor runner labels machine-01 --add pr-test
+coor runner labels machine-01 --remove pr-test
+coor runner labels machine-01 --set pr-test,release
+```
+
+Each label that changes must be a label of the channel. When the runner has,
+gets or loses a protected label, the command needs the role `admin`. The audit
+entry `runner_labels` has the caller, the runner, the old and the new labels.
+
+### Turn it off
+
+- One host: `coor runner revoke <host> --reason <text>`. Its runners end.
+- The channel: `coor runner config --off`. Each runner ends. Let
+  `coor runner serve` run until `coor runner list` shows no runner "not yet
+  deleted on GitHub". Then stop it and delete the GitHub token in the GitHub
+  settings.
+- A leaked GitHub token: delete it on GitHub first.
+
+`coor admin audit --op runner_approve` and the other operations of
+[permissions, section 5](permissions.md#5-audit) show who did what.

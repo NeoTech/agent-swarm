@@ -27,6 +27,8 @@ import { type Caller, permits } from "./token_rules.js";
 import { SEEN_PATH } from "./token_leaks.js";
 import { TokenTable } from "./token_table.js";
 import { parseClientFrame, parseReplayQuery } from "./validate.js";
+import { RUNNERS_ADMIN_PATH, RUNNERS_PATH, RunnerService } from "./runner_service.js";
+import { openStream } from "./stream_open.js";
 import { subscribe } from "./stream_replay.js";
 import { Metrics } from "./metrics.js";
 import { serveHttpMetrics } from "./http_metrics.js";
@@ -47,6 +49,7 @@ export class Channel implements DurableObject {
   private readonly login: LoginDesk;
   private readonly workflow: WorkflowDesk;
   private readonly tally: ModelTally;
+  private readonly runners: RunnerService;
 
   constructor(
     private readonly state: DurableObjectState,
@@ -64,7 +67,8 @@ export class Channel implements DurableObject {
     this.tally = new ModelTally(state.storage);
     const sessions = new ConsoleSessions(state.storage, tokens, this.audit, githubVerifier(env), githubRenewer(env));
     this.gate = new Gate(tokens, this.audit, (c, version, now) => this.console.admitted(c, version, now), sessions);
-    this.admin = new ChannelAdmin(state.storage, this.gate, this.audit, this.aliases, sessions);
+    this.runners = new RunnerService(state.storage, this.audit, this.log);
+    this.admin = new ChannelAdmin(state.storage, this.gate, this.audit, this.aliases, sessions, this.runners);
     this.login = new LoginDesk(state.storage.sql, tokens, this.audit, this.admin.profiles, sessions);
   }
 
@@ -160,6 +164,12 @@ export class Channel implements DurableObject {
       }
       if (this.ops.recovery.active() && (action === "lease" || action === "bridge" || action === "force_release"))
         return errorResponse(503, "outage_active", "use the GitHub claim rules until recovery ends");
+      if ((url.pathname === RUNNERS_PATH || url.pathname === RUNNERS_ADMIN_PATH) && request.method === "POST") {
+        // Runner enrolment (#304): the event with a wrapped unlock key goes to the readers after the commit.
+        const answer = this.runners.serve(url.pathname, command, caller, now, (m) => this.broadcast(m, now));
+        await this.scheduleAlarm();
+        return answer;
+      }
       const admin = this.admin.serve(request, command, caller, now);
       if (admin !== null) {
         if (admin.auditLine !== undefined) console.log(admin.auditLine);
@@ -229,7 +239,7 @@ export class Channel implements DurableObject {
         });
       }
       if (url.pathname === "/stream" && request.method === "GET") {
-        const response = this.openStream(request, caller, now);
+        const response = openStream(request, caller, now, this.state, this.gate, this.console);
         await this.scheduleAlarm();
         return response;
       }
@@ -296,31 +306,6 @@ export class Channel implements DurableObject {
     sendFrame(ws, JSON.stringify({ op: "error", error: { code: refusal.code, message: refusal.message } }));
   }
 
-  private openStream(request: Request, caller: Caller, now: number): Response {
-    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-      return errorResponse(426, "upgrade_required", "the stream needs a WebSocket upgrade");
-    }
-    const open = this.state
-      .getWebSockets()
-      .filter((ws) => caller.token !== null && socketState(ws)?.token === caller.token).length;
-    const limited = this.gate.streamRefusal(caller, open);
-    if (limited !== null) return refusalResponse(limited);
-    const pair = new WebSocketPair();
-    const state: SocketState = {
-      agent: caller.agent,
-      subscribed: false,
-      role: caller.role,
-      token: caller.token,
-      expires: caller.expires,
-      connectedAt: now,
-      lastSeen: now,
-    };
-    this.state.acceptWebSocket(pair[1]);
-    pair[1].serializeAttachment(state);
-    this.console.seen(caller.agent, caller.role, now, "connect");
-    return new Response(null, { status: 101, webSocket: pair[0] });
-  }
-
   async webSocketMessage(ws: WebSocket, frame: string | ArrayBuffer): Promise<void> {
     try {
       const state = socketState(ws);
@@ -383,15 +368,16 @@ export class Channel implements DurableObject {
       notBefore,
       replace,
       this.console.nextExpiry(),
+      this.runners.nextExpiry(),
     );
   }
 
   /** The alarm deletes old messages and expires each lease whose heartbeat stopped. No agent has to ask. */
   async alarm(): Promise<void> {
     const now = Date.now();
-    const failed = runAlarmWork(this.state.storage, this.log, this.desk, this.workflow, this.console, now, (m) =>
-      this.broadcast(m, now),
-    );
+    const publish = (m: Envelope): void => this.broadcast(m, now);
+    const { state, log, desk, workflow, runners } = this;
+    const failed = runAlarmWork(state.storage, log, desk, workflow, this.console, now, publish, runners);
     // After a failure the next try is not immediate, so a fault cannot make a busy loop.
     await this.scheduleAlarm(failed ? now + 1000 : 0, true);
   }

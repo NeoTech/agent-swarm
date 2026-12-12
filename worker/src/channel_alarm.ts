@@ -4,6 +4,7 @@ import type { LeaseDesk } from "./lease_desk.js";
 import type { LogStorage, MessageLog } from "./log.js";
 import type { WorkflowDesk } from "./workflow_desk.js";
 import { type Envelope, RETENTION_MS } from "./protocol.js";
+import type { RunnerService } from "./runner_service.js";
 import { describe } from "./socket_output.js";
 import { queueTick } from "./workflow_service.js";
 
@@ -19,8 +20,15 @@ export function runAlarmWork(
   consoleDesk: ConsoleDesk,
   now: number,
   publish: (message: Envelope) => void,
+  runners?: RunnerService,
 ): boolean {
   let failed = false;
+  try {
+    runners?.expire(now, publish);
+  } catch (error) {
+    failed = true;
+    console.error("coor: the runner secret expiry failed:", describe(error));
+  }
   try {
     consoleDesk.purge(now);
     const deleted = log.purge(now);
@@ -50,7 +58,7 @@ export async function scheduleChannelAlarm(
   queue: WorkflowDesk,
   notBefore: number,
   replace: boolean,
-  consoleExpiry: number | null = null,
+  ...others: (number | null)[]
 ): Promise<void> {
   try {
     const oldest = log.oldestTs(),
@@ -59,7 +67,7 @@ export async function scheduleChannelAlarm(
       oldest === null ? null : oldest + RETENTION_MS + 1,
       expiry === null ? null : expiry + 1,
       queue.nextExpiry(),
-      consoleExpiry,
+      ...others,
     ].filter((time): time is number => time !== null);
     if (times.length === 0) return;
     const wanted = Math.max(Math.min(...times), notBefore),

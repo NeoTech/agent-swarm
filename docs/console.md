@@ -1286,6 +1286,15 @@ high value; `·` is a snapshot without that value). The Fleet filter finds
 the host label and the words of the flags. An agent without a snapshot, or
 an old broker, shows no host line.
 
+## Runners
+
+The web console shows the Runners section when the channel has a runner host
+or a runner (NeoTech/agent-swarm#304, docs/protocol.md, section 31). It has one
+line for each host with its state and labels, one for each live runner of
+`coor runner`, and one for each runner on GitHub with its status and labels.
+The GitHub part is as old as the last look of `coor runner serve`. The section
+is read-only. The terminal console does not show it: use `coor runner list`.
+
 ## Agent versions
 
 The web Fleet table shows Version for each agent. Mobile cards show the
