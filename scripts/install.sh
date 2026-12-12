@@ -17,16 +17,52 @@ pending=
 trap 'rm -rf "$stage"; if [ -n "$pending" ]; then rm -f "$pending"; fi' 0
 trap 'exit 1' HUP INT TERM
 
+# Issue #454: the release page answers with a redirect to .../releases/tag/<tag>, and
+# GitHub does not count it in the API rate limit (60 requests each hour for each IP
+# address without a token). The API route is only the second source.
+if [ "$tag" = latest ]; then
+  page=$(curl --silent --proto '=https' --tlsv1.2 --max-time 60 --output /dev/null \
+    --write-out '%{http_code} %{redirect_url}' \
+    "https://github.com/$repository/releases/latest" 2>/dev/null) || page=
+  case "$page" in
+    30[1278]" https://github.com/$repository/releases/tag/"*) found=${page#* https://github.com/$repository/releases/tag/} ;;
+    *) found= ;;
+  esac
+  if printf '%s\n' "$found" | LC_ALL=C grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+    tag=$found
+  else
+    echo 'Note: the release page gave no release tag. Asking the GitHub API.' >&2
+  fi
+fi
+
 # Keep an HTTP failure distinct from an absent release. Never build after a
 # failed checksum, a failed attestation, or an unavailable GitHub API.
 if [ "$tag" = latest ]; then
   status=$(curl --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --max-time 60 \
-    --output "$stage/release.json" --write-out '%{http_code}' \
-    "https://api.github.com/repos/$repository/releases/latest")
+    --output "$stage/release.json" --dump-header "$stage/headers" --write-out '%{http_code}' \
+    "https://api.github.com/repos/$repository/releases/latest") || status=000
+  header() { tr -d '\r' < "$stage/headers" 2>/dev/null | awk -v name="$1:" 'tolower($1) == name {print $2}' | tail -n 1; }
   case "$status" in
     200) tag=$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$stage/release.json") ;;
     404) source_build=1 ;;
-    *) echo 'Cannot find the latest release. Try again later.' >&2; exit 1 ;;
+    403|429)
+      reset=$(header x-ratelimit-reset)
+      wait=$(header retry-after)
+      if [ "$status" = 429 ] || [ "$(header x-ratelimit-remaining)" = 0 ] || [ -n "$wait" ]; then
+        case "$reset" in ''|*[!0-9]*) reset= ;; esac
+        case "$wait" in ''|*[!0-9]*) wait= ;; esac
+        if [ -z "$reset" ] && [ -n "$wait" ]; then reset=$(( $(date +%s) + wait )); fi
+        when='The reset time is unknown.'
+        if [ -n "$reset" ]; then
+          at=$(date -u -d "@$reset" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -r "$reset" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo "$reset (UNIX time)")
+          when="It resets at $at."
+        fi
+        printf 'The GitHub API rate limit is reached (HTTP %s, no requests remain for this IP address). %s\n' "$status" "$when" >&2
+        printf 'Name the release now: sh install.sh vX.Y.Z, or coor self-update --to vX.Y.Z.\n' >&2
+        exit 1
+      fi
+      echo "Cannot find the latest release (HTTP $status). Try again later, or name the release: sh install.sh vX.Y.Z." >&2; exit 1 ;;
+    *) echo 'Cannot find the latest release. Try again later, or name the release: sh install.sh vX.Y.Z.' >&2; exit 1 ;;
   esac
 fi
 
