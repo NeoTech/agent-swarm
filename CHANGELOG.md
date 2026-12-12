@@ -7,6 +7,16 @@
   `leases`, so a filter starts with `.leases[]`, not with `.[]`. The output
   does not change. `coor help --agent`, the skill and the README have an
   example too. See `docs/decisions/427-lease-list-sample.md`.
+- New: `coor whoami [--json]` (#424) prints the agent id, channel, role and
+  settings folder of this session. It never prints the token. The role and
+  the token id come from the broker; with no broker the role is `unknown`. A
+  headless session of `coor agent run` can run it (round set).
+- Change: an agent `coor login` writes `agent_id` (the id of the new token)
+  into `config.toml` (#424). A folder without `worker_url` or `channel` gets
+  the values of the login, so a login into an empty `--home` with
+  `--worker-url` gives a folder that `coor doctor` accepts. A different
+  `agent_id` stays, with a warning. The README has a new section, "Several
+  sessions on one machine". See `docs/decisions/424-login-agent-id-whoami.md`.
 - Fix: `coor self-update` with no `--to` works when the default settings
   have a broker URL (`worker_url` or `COOR_WORKER_URL`) and no channel
   (#416). Before, it stopped with "no channel" and installed nothing. It
@@ -22,6 +32,15 @@
   that reads these lines must take both forms.
 - Change: `coor agent service` with no agent name says `1 of 1 agent
   failed` when its one agent fails, not `1 of 1 agents failed` (#328).
+- New: the file-length check of `scripts/lint.sh` is now
+  `scripts/file-length.sh`, with settings (#423). `LINT_MAX_LINES` sets the
+  line limit (default 400, `0` is off). `LINT_MAX_GROWTH` (default `0`,
+  off) fails a source file that grew by more lines against `LINT_BASE`
+  (default: the merge base with `origin/main`). A bad value is an error
+  with exit code 2.
+- Docs: [brief a worker agent](docs/briefing-workers.md), a recipe for the
+  first prompt of a worker: role, scope, lease, `ACK` lines and report, with
+  a worked example (#423).
 
 ## 0.1.12
 

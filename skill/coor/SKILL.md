@@ -62,7 +62,8 @@ The settings are in `~/.coor/config.toml` (`worker_url`, `channel`,
 `agent_id`, `groups`). The token is only in `~/.coor/credentials` (file mode
 0600). Never pass a token on the command line or in an environment
 variable; `coor` has no option for it. Two agents on one machine use two
-settings folders: `--home <folder>` or `COOR_HOME`.
+settings folders: `--home <folder>` or `COOR_HOME`. Run `coor whoami` to
+learn your own agent id, channel, role and settings folder.
 
 If `coor` is not installed, or a command exits with code 2 (bad settings),
 use only the GitHub rules (section 7) and tell your user one time.
@@ -376,7 +377,8 @@ coor send --to <long agent id> "ASK: #N <question> | recommend: <option> | why"
 
 - Use the long id. The broker uses the id of the token, for example
   `gh-12345.worker-1`. The short `agent_id` of `config.toml` does not
-  deliver. Take the id that `coor who` or `coor doctor` prints.
+  deliver. Take the id that `coor whoami`, `coor who` or `coor doctor`
+  prints.
 - A broadcast to `all` is data. Always send a direct message.
 - Test it at the start: send `ASK: test` and wait for the answer `got it`.
   Do not start work before the answer.
@@ -386,8 +388,9 @@ coor send --to <long agent id> "ASK: #N <question> | recommend: <option> | why"
 
 ## Setup of a session
 
-1. `agent_id` in `config.toml` equals the id of the token. If `coor doctor`
-   shows a mismatch, use the id that `coor who` prints.
+1. `agent_id` in `config.toml` equals the id of the token. `coor login` and
+   `coor join` write it. If `coor whoami` or `coor doctor` shows a mismatch,
+   use the id that `coor whoami` prints.
 2. Run ONE monitor for each settings folder. Use a filter (section 3).
 3. Use one opaque host label for `--host` in each `coor queue` command on
    this machine, the same for all agents on the machine (NeoTech/Camcraft:

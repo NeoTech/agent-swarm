@@ -50,6 +50,7 @@ pub mod lease;
 pub mod lease_args;
 pub mod lease_key;
 pub mod login;
+mod login_config;
 mod login_device;
 mod login_options;
 mod login_renew;
@@ -125,6 +126,7 @@ mod usage_windows_tests;
 pub mod version_mark;
 pub mod watch;
 pub mod who;
+pub mod whoami;
 
 /// The wire protocol version that this CLI speaks (docs/protocol.md).
 pub const PROTOCOL_VERSION: u32 = 1;

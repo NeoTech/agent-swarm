@@ -10,7 +10,7 @@ fn conflict() -> CoorError {
     CoorError::Config("config.toml differs; use --force to replace it".into())
 }
 
-pub(super) fn read(home: &Path) -> Result<Option<String>, CoorError> {
+pub(crate) fn read(home: &Path) -> Result<Option<String>, CoorError> {
     let path = home.join(CONFIG_FILE);
     match std::fs::symlink_metadata(&path) {
         Ok(meta) if !meta.is_file() || meta.file_type().is_symlink() => {

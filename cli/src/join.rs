@@ -11,7 +11,7 @@ use crate::{doctor, login, settings, skill};
 
 #[cfg(test)]
 mod agent_tests;
-mod config;
+pub(crate) mod config;
 #[cfg(test)]
 mod hint_tests;
 #[cfg(test)]
