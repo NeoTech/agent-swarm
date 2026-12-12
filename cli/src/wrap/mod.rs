@@ -286,6 +286,10 @@ pub(crate) mod tests;
 mod pty_tests;
 
 #[cfg(all(test, unix))]
+#[path = "pty_resize_tests.rs"]
+mod pty_resize_tests;
+
+#[cfg(all(test, unix))]
 #[path = "pty_input_tests.rs"]
 mod pty_input_tests;
 
