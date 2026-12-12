@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Fix: `coor token` and the `coor admin` commands that use the admin
+  credential no longer say "write the line token" when the settings folder
+  has no credential (#426). The error says that an admin credential is
+  necessary and names a folder that can have one, for example
+  `try --home ~/.coor/admin` (with the full path). With no such folder, it
+  points at the `credentials-admin` file of `coor install` or at
+  `docs/admin-guide.md`. See
+  `docs/decisions/426-admin-credential-error.md`.
 - New: `coor digest --mine` and `coor digest --author <login>` (#421).
   They list what changed on the open PRs of one author since the last run
   of this settings folder, one line for each change, newest first:
