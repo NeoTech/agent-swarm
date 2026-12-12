@@ -68,7 +68,7 @@ exit 9
 "#;
 
 /// A key reader that blocks until the test ends.
-struct NoKeys(mpsc::Receiver<Vec<u8>>);
+pub(super) struct NoKeys(pub(super) mpsc::Receiver<Vec<u8>>);
 
 impl Read for NoKeys {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
@@ -84,7 +84,7 @@ impl Read for NoKeys {
 }
 
 /// The folder of one test. A drop ends the fake tool and removes the folder.
-struct Dir(PathBuf);
+pub(super) struct Dir(pub(super) PathBuf);
 
 impl Drop for Dir {
     fn drop(&mut self) {
@@ -94,7 +94,7 @@ impl Drop for Dir {
     }
 }
 
-fn dir(name: &str) -> Dir {
+pub(super) fn dir(name: &str) -> Dir {
     let path = std::env::temp_dir().join(format!("coor-446-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).unwrap();
@@ -105,14 +105,14 @@ fn dir(name: &str) -> Dir {
 }
 
 /// A direct line of a message that was sent now.
-fn direct(line: &str) -> Feed {
+pub(super) fn direct(line: &str) -> Feed {
     Feed::Action(Action::Direct {
         line: line.into(),
         sent: jiff::Timestamp::now().as_second(),
     })
 }
 
-fn timings() -> Timings {
+pub(super) fn timings() -> Timings {
     let ms = Duration::from_millis;
     Timings {
         quiet: ms(100),
@@ -162,6 +162,7 @@ fn start_in(
             deliverer: Deliverer::new(timings(), Some("NUDGE read the log".into())),
             feed: feed_rx,
             note: &mut note,
+            trace: false,
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),
@@ -173,7 +174,7 @@ fn start_in(
     (feed_tx, keys_tx, handle)
 }
 
-fn lines(dir: &Path) -> Vec<String> {
+pub(super) fn lines(dir: &Path) -> Vec<String> {
     std::fs::read_to_string(dir.join("got"))
         .unwrap_or_default()
         .lines()
@@ -182,7 +183,7 @@ fn lines(dir: &Path) -> Vec<String> {
 }
 
 /// Wait up to 15 s for the file to have `count` lines.
-fn wait_for(dir: &Path, count: usize) -> Vec<String> {
+pub(super) fn wait_for(dir: &Path, count: usize) -> Vec<String> {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         let got = lines(dir);
@@ -365,6 +366,7 @@ fn keys_output_and_size_pass_through_when_a_resize_cuts_a_wide_character() {
             deliverer: Deliverer::new(timings(), None),
             feed: feed_rx,
             note: &mut |_| {},
+            trace: false,
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),

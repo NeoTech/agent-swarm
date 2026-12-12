@@ -11,6 +11,7 @@ use crate::error::CoorError;
 
 use super::deliver::{Deliverer, Step, View, KEY_AFTER_TEXT};
 use super::feed::Feed;
+use super::input::{Input, Kind, TraceGate};
 use super::model::{self, Model};
 use super::screen::Profile;
 
@@ -33,6 +34,9 @@ pub struct Run<'a> {
     pub feed: Receiver<Feed>,
     /// One line for the log file of the wrapper.
     pub note: &'a mut dyn FnMut(&str),
+    /// `COOR_WRAP_TRACE=1`: one log line for each kind of escape sequence
+    /// from the terminal of the user, at most one for each kind in a second.
+    pub trace: bool,
 }
 
 /// The end of one run.
@@ -67,6 +71,13 @@ struct Shared {
     model: Model,
     last_output: Instant,
     last_key: Instant,
+    /// The kind of the last key, for the log. Never the text.
+    last_key_kind: Kind,
+}
+
+/// The reason of no Enter after a key, with the kind of the key.
+fn key_after_text(kind: Kind) -> String {
+    format!("{KEY_AFTER_TEXT} (input: {})", kind.name())
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -134,6 +145,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         model: Model::new(now_size),
         last_output: start,
         last_key: start,
+        last_key_kind: Kind::Text,
     }));
 
     // The screen of the tool: to the user and to the screen model.
@@ -152,15 +164,32 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         let _ = done_tx.send(());
     });
 
-    // The keys of the user: to the tool, with the time of the last key.
+    // The keys of the user: to the tool, with the time of the last key. A
+    // report or an answer of the terminal (focus, mouse, cursor position,
+    // ...) also goes to the tool, but it is not a key (#459).
     let (keys, to_tool) = (Arc::clone(&shared), Arc::clone(&writer));
+    let (trace_tx, trace_rx) = mpsc::channel::<String>();
+    let trace = run.trace;
     std::thread::spawn(move || {
         let mut buf = [0u8; 1024];
+        let (mut classifier, mut gate) = (Input::default(), TraceGate::default());
         while let Ok(n) = input.read(&mut buf) {
             if n == 0 {
                 break;
             }
-            lock(&keys).last_key = Instant::now();
+            let now = Instant::now();
+            let seen = classifier.feed(&buf[..n]);
+            if let Some(kind) = seen.key {
+                let mut shared = lock(&keys);
+                shared.last_key = now;
+                shared.last_key_kind = kind;
+            }
+            for sequence in seen.sequences.iter().filter(|_| trace) {
+                if gate.admit(sequence.kind, now) {
+                    let (kind, shape) = (sequence.kind.name(), &sequence.shape);
+                    let _ = trace_tx.send(format!("coor wrap: input: {kind} ({shape})"));
+                }
+            }
             let mut tool = lock(&to_tool);
             if tool.write_all(&buf[..n]).is_err() || tool.flush().is_err() {
                 break;
@@ -185,6 +214,9 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
             let mut shared = lock(&shared);
             shared.model.resize(new, run.profile.as_ref());
             let _ = pair.master.resize(pty_size(new));
+        }
+        while let Ok(line) = trace_rx.try_recv() {
+            (run.note)(&line);
         }
         let failed = lock(&shared).model.take_failure();
         if failed {
@@ -232,16 +264,23 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
                     // The writer first: a key that comes now waits for it,
                     // and a key that came before shows in `last_key`.
                     let mut tool = lock(&writer);
-                    let key = lock(&shared).last_key;
+                    let (key, kind) = {
+                        let shared = lock(&shared);
+                        (shared.last_key, shared.last_key_kind)
+                    };
                     if typed_at.take().is_some_and(|at| key > at) {
-                        why_no_enter = Some(KEY_AFTER_TEXT.into());
+                        why_no_enter = Some(key_after_text(kind));
                     } else {
                         let _ = tool.write_all(b"\r").and_then(|()| tool.flush());
                     }
                 }
                 Step::GiveUp(why) => {
                     typed_at = None;
-                    why_no_enter = Some(why);
+                    why_no_enter = Some(if why == KEY_AFTER_TEXT {
+                        key_after_text(lock(&shared).last_key_kind)
+                    } else {
+                        why
+                    });
                 }
             }
             if let Some(why) = why_no_enter {

@@ -232,7 +232,7 @@ the end of the program.
 
 Residual risk: a stolen token of an allowed sender can drive the session of
 each receiver that lists it, until the token is revoked. The same applies to
-a web console password when `direct_from` lists a `web-console:<user>`
+a web console password when `direct_from` lists a `web-console-<user>`
 sender. Keep `direct_from` short. List only the coordinator or the operator
 that must give orders. Revoke a leaked token at once (section 2). A text in a
 message body or a file that only looks like the header is data. See
