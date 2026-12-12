@@ -127,7 +127,8 @@ pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
 /// Read the input field and its text with no whitespace (`visible`) from the
 /// screen. The text is empty for an empty field and when no field shows. Dim
 /// text is text, except when all dim text of the field matches a hint of the
-/// profile (#451): a tool or theme can draw text of the user dim.
+/// profile (#451): a tool or theme can draw text of the user dim. A field
+/// with text gives all its text, also a dim text that matches a hint.
 pub fn read(screen: &vt100::Screen, profile: &Profile) -> (Field, String) {
     let (rows, cols) = screen.size();
     let lines: Vec<String> = screen.rows(0, cols).collect();
@@ -190,9 +191,11 @@ pub fn read(screen: &vt100::Screen, profile: &Profile) -> (Field, String) {
         }
     }
     let hint = !dim.is_empty() && profile.hint.iter().any(|h| matches(h, &dim));
-    // A hint is not text. Each other dim text is text.
-    let text = if hint { bright } else { all };
-    let state = if !text.is_empty() {
+    // For the state, a hint is not text and each other dim text is text.
+    // The text that `read` gives keeps all of it, the hint too: the check
+    // before Enter cannot tell a hint from dim text of the user that has
+    // the form of a hint, so it must see both (review of PR #471).
+    let state = if !(if hint { &bright } else { &all }).is_empty() {
         Field::Text
     } else if end - first == 1 {
         Field::Empty
@@ -200,6 +203,11 @@ pub fn read(screen: &vt100::Screen, profile: &Profile) -> (Field, String) {
         // Empty rows below the prompt: not the field of one line that the
         // profile knows.
         Field::Absent
+    };
+    let text = if state == Field::Text {
+        all
+    } else {
+        String::new()
     };
     (state, text)
 }

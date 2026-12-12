@@ -220,10 +220,12 @@ fn dim_text_that_is_not_a_hint_is_text() {
 }
 
 #[test]
-fn the_field_text_has_the_typed_line_and_not_the_hint() {
-    // A typed line in normal text next to a dim hint: only the line.
+fn the_field_text_has_the_typed_line_and_each_dim_text() {
+    // A typed line next to dim text of the hint form: the text keeps both,
+    // because a hint and dim text of the user look the same (PR #471).
     let screen = format!("{RULE}\r\n❯\u{a0}D1 \x1b[2mTry \"fix lint errors\"\x1b[0m\r\n{RULE}\r\n");
-    assert_eq!(read_text(&screen, &claude()), (Field::Text, "D1".into()));
+    let both_hint = (Field::Text, "D1Try\"fixlinterrors\"".to_string());
+    assert_eq!(read_text(&screen, &claude()), both_hint);
     // Dim text of the user next to the typed line: both are text.
     let both = format!("{RULE}\r\n❯\u{a0}\x1b[2mold \x1b[0mD1\r\n{RULE}\r\n");
     assert_eq!(read_text(&both, &claude()), (Field::Text, "oldD1".into()));

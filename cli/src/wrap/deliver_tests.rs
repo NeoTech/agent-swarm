@@ -362,3 +362,35 @@ fn the_typed_text_is_compared_with_no_whitespace() {
     let shown = screen::visible("[coor direct ·\n  from boss] fix   it");
     assert_eq!(d.step(ms(t0, 400), shows(&shown)), Step::Enter);
 }
+
+#[test]
+fn no_enter_for_a_dim_draft_of_the_hint_form_next_to_the_typed_text() {
+    // Review of PR #471: a dim draft of the user that matches the `Try "*"`
+    // hint reads as an empty field, so coor types. The screen then shows the
+    // draft and the typed line. The whole path (screen, read, step) must not
+    // send Enter.
+    let rule = "─".repeat(40);
+    let read = |field: &str| {
+        let mut parser = vt100::Parser::new(12, 60, 0);
+        let bytes = format!("{rule}\r\n❯\u{a0}{field}\r\n{rule}\r\n");
+        parser.process(bytes.as_bytes());
+        let profile = screen::Profile::built_in("claude").unwrap();
+        screen::read(parser.screen(), &profile)
+    };
+    fn at((field, text): &(Field, String)) -> View<'_> {
+        View {
+            text,
+            ..view(*field)
+        }
+    }
+    let draft = "\x1b[2mTry \"user draft\"\x1b[0m";
+    let (mut d, t0) = (deliverer(), Instant::now());
+    d.push(direct("D1"));
+    let empty = read(draft);
+    assert_eq!(d.step(t0, at(&empty)), Step::Type("D1".into()));
+    let both = read(&format!("{draft} D1"));
+    assert_eq!(both.0, Field::Text);
+    assert_eq!(d.step(ms(t0, 400), at(&both)), Step::Wait);
+    let gave_up = Step::GiveUp(NOT_ONLY_TYPED.into());
+    assert_eq!(d.step(ms(t0, 6000), at(&both)), gave_up);
+}

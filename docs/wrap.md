@@ -269,9 +269,10 @@ After coor types the text, it sends Enter only when the input field shows
 the typed text and no other text, and the user pressed no key (#451). coor
 compares the visible characters of the field with the characters that it
 typed, all of them and nothing else; it does not compare whitespace,
-because the text can wrap onto more rows of the field. A dim hint of the
-profile is not text of the field. Else it sends no Enter and writes a line
-to the log. The first line names the kind of the key, never its text:
+because the text can wrap onto more rows of the field. Here a dim text
+that matches a hint is text too: it can be text of the user in the form of
+a hint, so coor sends no Enter next to it. Else it sends no Enter and
+writes a line to the log. The first line names the kind of the key, never its text:
 
 ```text
 coor wrap: no Enter for the typed line: the user pressed a key after the text was typed (input: text)

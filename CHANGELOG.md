@@ -9,7 +9,8 @@
   `hint` of the tool profile (`hint = [...]` in `[wrap.tool.<name>]`, `*`
   matches any text). The built-in `claude` profile knows `Try "*"` and
   `Press up to edit queued messages`. Before Enter, coor also checks that
-  the field shows the typed text and no other text; else it sends no Enter
+  the field shows the typed text and no other text (dim text in the form
+  of a hint counts as other text here); else it sends no Enter
   and writes `the input field did not show the typed text alone` to the
   log. A profile in a file with no `hint` now reads each dim text as text.
 - Fix: `coor wrap` types nothing while a dialog of Claude Code shows, also
