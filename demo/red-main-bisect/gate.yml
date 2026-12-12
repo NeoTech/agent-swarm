@@ -1,0 +1,33 @@
+# The gate workflow that `coor queue merge bisect --workflow` starts (docs/protocol.md section 20.2, NeoTech/agent-swarm#367).
+# The demo copies this file to .github/workflows/coor-bisect-gate.yml of a throwaway repository.
+# It is NOT a workflow of NeoTech/agent-swarm: it has no trigger here.
+#
+# The run name holds the commit as a whole word: the bisect finds the run by it.
+name: coor bisect gate
+run-name: gate ${{ inputs.ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: commit to test (40 hex)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: check the input
+        env:
+          COMMIT: ${{ inputs.ref }}
+        run: printf '%s' "$COMMIT" | grep -Eqx '[0-9a-f]{40}' || { echo "ref is not a full commit SHA"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - run: sh gate.sh

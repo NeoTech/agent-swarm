@@ -1923,6 +1923,8 @@ its own login. That login needs read access to Actions and contents, the
 right to start a workflow and the right to comment on a PR. The broker and
 coor never read the GitHub token.
 
+`docs/red-main-bisect-demo.md` runs these steps on a throwaway repository.
+
 ### 20.3 Merge train (#349)
 
 The design is in `docs/decisions/349-merge-train.md`. Train mode is off by

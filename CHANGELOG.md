@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- New: a demo of `coor queue merge bisect` (#367). `npm run demo:bisect` in
+  `worker/` runs the command on a throwaway GitHub repository with a local
+  broker, and checks the result: the first red merge of seven, the report
+  that is sent one time, and a red result that blames no PR. `npm test` runs
+  the same scenario offline. See `docs/red-main-bisect-demo.md` and
+  `docs/decisions/367-bisect-demo.md`.
 - Fix: `coor preflight --tool claude` (also in `coor agent init`) no longer
   waits for ever when the `/usage` output has no `Current week (all models)`
   line, for example on a Team seat (#435). It reads week lines for each

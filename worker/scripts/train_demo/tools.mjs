@@ -40,10 +40,10 @@ export const DEMO_AUTHOR = {
   GIT_COMMITTER_EMAIL: "coor-train-demo@localhost",
 };
 
-/** git in the folder `dir`. */
-export function gitIn(dir, env = process.env) {
-  const git = (args, options = {}) => must("git", args, { cwd: dir, env: { ...env, ...DEMO_AUTHOR }, ...options });
-  git.try = (args) => runProgram("git", args, { cwd: dir, env: { ...env, ...DEMO_AUTHOR } });
+/** git in the folder `dir`. `author` is the generic identity of its commits. */
+export function gitIn(dir, env = process.env, author = DEMO_AUTHOR) {
+  const git = (args, options = {}) => must("git", args, { cwd: dir, env: { ...env, ...author }, ...options });
+  git.try = (args) => runProgram("git", args, { cwd: dir, env: { ...env, ...author } });
   return git;
 }
 
@@ -61,11 +61,11 @@ export function ghFor(repo, program = process.env.COOR_GH || "gh", env = process
  * The coor CLI with one settings folder (`home`): one agent, one role. A refusal (exit not 0) throws, with the
  * broker error in the message; `coor.try` answers the raw output instead.
  */
-export function coorAs(bin, home, { cwd, gh, env = process.env } = {}) {
+export function coorAs(bin, home, { cwd, gh, env = process.env, timeoutMs = 180_000 } = {}) {
   const childEnv = { ...env, COOR_HOME: home, ...(gh ? { COOR_GH: gh } : {}) };
   // The settings folder decides the broker, the channel and the agent: no outside value may change them.
   for (const key of ["COOR_WORKER_URL", "COOR_CHANNEL", "COOR_AGENT_ID"]) delete childEnv[key];
-  const options = { cwd, env: childEnv, timeoutMs: 180_000 };
+  const options = { cwd, env: childEnv, timeoutMs };
   const coor = async (args) => {
     const out = await must(bin, args, options);
     return JSON.parse(out);
