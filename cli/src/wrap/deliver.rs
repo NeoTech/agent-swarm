@@ -1,4 +1,4 @@
-//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #477): only into an empty field; a direct line also during a turn; a wait for a quiet tool has a limit; the rules are in docs/decisions/446-coor-wrap.md, docs/decisions/464-wrap-type-when-busy.md and docs/decisions/477-wrap-quiet-limit.md.
+//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #451, #453, #477): only into an empty field; a direct line also during a turn; Enter only when the field holds the typed text alone; a wait for a quiet tool has a limit; the rules are in docs/decisions/446-coor-wrap.md, docs/decisions/464-wrap-type-when-busy.md, docs/decisions/451-wrap-dim-field-text.md and docs/decisions/477-wrap-quiet-limit.md.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -49,8 +49,8 @@ impl Default for Timings {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
     pub field: Field,
-    /// The text in the input field without white space
-    /// (`screen::field_text`). Enter goes only when it is the typed line.
+    /// The text of the field with no whitespace (`screen::read`). Enter
+    /// goes only when it is the typed line and nothing else (#451, #453).
     pub text: String,
     /// The time since the last output of the tool.
     pub quiet: Duration,
@@ -186,7 +186,8 @@ impl Deliverer {
                 self.typed = None;
                 return Step::GiveUp(KEY_AFTER_TEXT.into());
             }
-            // The field must show the typed line, not only some text (#453).
+            // Enter only when the field holds the typed text and nothing
+            // else (#451, #453): never submit text that coor did not write.
             if view.field == Field::Text && view.text == *line && since >= t.settle {
                 self.typed = None;
                 self.last_enter = Some(now);
@@ -265,7 +266,7 @@ impl Deliverer {
     /// Type a line. When no other line waits, the clock of the quiet limit
     /// stops: a line that arrives before the Enter gets a new clock.
     fn type_line(&mut self, now: Instant, text: String) -> Step {
-        self.typed = Some((now, screen::compact(&text)));
+        self.typed = Some((now, screen::visible(&text)));
         if self.waiting() == 0 {
             self.waits_since = None;
         }

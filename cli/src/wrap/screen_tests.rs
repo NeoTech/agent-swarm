@@ -1,4 +1,4 @@
-//! Tests of the input field state in `coor wrap` (screen.rs, NeoTech/agent-swarm#446, #464, #453); screens of Claude Code 2.1.346, ECMA-48.
+//! Tests of the input field state in `coor wrap` (screen.rs, NeoTech/agent-swarm#446, #464, #451, #453); screens of Claude Code 2.1.346, ECMA-48.
 use super::*;
 
 fn claude() -> Profile {
@@ -186,30 +186,92 @@ fn a_profile_without_a_frame_and_with_a_dialog_text() {
         framed: false,
         dialog: vec!["Allow command?".into()],
         input_when_busy: false,
+        hint: Vec::new(),
     };
     assert_eq!(look("log line\r\n› ", &profile), Field::Empty);
     assert_eq!(look("log line\r\n› ls", &profile), Field::Text);
     assert_eq!(look("Allow command?\r\n› ", &profile), Field::Absent);
+    // No hint in the profile: each dim text is text (#451).
+    assert_eq!(
+        look("log line\r\n› \x1b[2mType here\x1b[m", &profile),
+        Field::Text
+    );
+}
+
+fn read_text(bytes: &str, profile: &Profile) -> (Field, String) {
+    let mut parser = vt100::Parser::new(12, 60, 0);
+    parser.process(bytes.as_bytes());
+    read(parser.screen(), profile)
+}
+
+#[test]
+fn dim_text_that_is_not_a_hint_is_text() {
+    // The screen of #451: text of the user that the tool draws dim.
+    let screen = format!("{RULE}\r\n❯\u{a0}\x1b[2msome text already typed\x1b[0m\r\n{RULE}\r\n");
+    assert_eq!(
+        read_text(&screen, &claude()),
+        (Field::Text, "sometextalreadytyped".into())
+    );
+    // Also during a turn, and dim text after a hint-like start.
+    let turn_dim = "❯\u{a0}\x1b[2mPress up to edit queued messages and more\x1b[0m";
+    assert_eq!(look(&turn(turn_dim), &claude()), Field::Text);
+    let unquoted = format!("{RULE}\r\n❯\u{a0}\x1b[2mTry this\x1b[0m\r\n{RULE}\r\n");
+    assert_eq!(look(&unquoted, &claude()), Field::Text);
+}
+
+#[test]
+fn the_field_text_has_the_typed_line_and_each_dim_text() {
+    // A typed line next to dim text of the hint form: the text keeps both,
+    // because a hint and dim text of the user look the same (PR #471).
+    let screen = format!("{RULE}\r\n❯\u{a0}D1 \x1b[2mTry \"fix lint errors\"\x1b[0m\r\n{RULE}\r\n");
+    let both_hint = (Field::Text, "D1Try\"fixlinterrors\"".to_string());
+    assert_eq!(read_text(&screen, &claude()), both_hint);
+    // Dim text of the user next to the typed line: both are text.
+    let both = format!("{RULE}\r\n❯\u{a0}\x1b[2mold \x1b[0mD1\r\n{RULE}\r\n");
+    assert_eq!(read_text(&both, &claude()), (Field::Text, "oldD1".into()));
+    // A line that wraps onto a second row of the field.
+    let wrapped = format!("{RULE}\r\n❯\u{a0}one two\r\n  three\r\n{RULE}\r\n");
+    assert_eq!(
+        read_text(&wrapped, &claude()),
+        (Field::Text, "onetwothree".into())
+    );
+    assert_eq!(read_text(&idle(), &claude()), (Field::Empty, String::new()));
+    assert_eq!(read_text("", &claude()), (Field::Absent, String::new()));
+}
+
+#[test]
+fn hint_patterns() {
+    assert!(matches("Try \"*\"", "Try \"fix lint errors\""));
+    assert!(matches("Try \"*\"", "Try \"\""));
+    assert!(!matches("Try \"*\"", "Try this"));
+    assert!(!matches("Try \"*\"", "Try \"x\" and more"));
+    assert!(!matches("Try \"*\"", "Try \""));
+    assert!(matches("a*b*c", "a-b-c"));
+    assert!(matches("a*b*c", "abc"));
+    assert!(!matches("a*b*c", "a-c-b"));
+    assert!(matches("Press up", "Press  up"));
+    assert!(!matches("Press up", "Press up now"));
+    assert!(matches("*", "anything"));
 }
 
 fn text_of(bytes: &str, cols: u16) -> String {
     let mut parser = vt100::Parser::new(12, cols, 0);
     parser.process(bytes.as_bytes());
-    field_text(parser.screen(), &claude())
+    read(parser.screen(), &claude()).1
 }
 
 #[test]
 fn the_field_text_is_the_typed_line_without_white_space() {
     // #453: the text of the field, not the prompt, the frame or the hint.
     let typed = "❯\u{a0}Say the word WALRUS.";
-    assert_eq!(text_of(&turn(typed), 60), compact("Say the word WALRUS."));
+    assert_eq!(text_of(&turn(typed), 60), visible("Say the word WALRUS."));
     assert_eq!(text_of(&idle(), 60), "", "a dim hint is not text");
     // A long line that wraps, with the next rows indented.
     let screen = format!("{RULE}\r\n❯\u{a0}run the tests and\r\n  then stop\r\n{RULE}\r\n");
-    assert_eq!(text_of(&screen, 60), compact("run the tests and then stop"));
+    assert_eq!(text_of(&screen, 60), visible("run the tests and then stop"));
     let long = "[coor direct · from boss · seq 9] run the tests ".repeat(3);
     let screen = format!("banner\r\n{RULE}\r\n❯\u{a0}{long}\r\n{RULE}\r\n");
-    assert_eq!(text_of(&screen, 60), compact(&long));
+    assert_eq!(text_of(&screen, 60), visible(&long));
 }
 
 #[test]
@@ -218,9 +280,9 @@ fn a_different_text_in_the_field_is_not_the_typed_line() {
     // between two frame lines.
     let menu = format!("{RULE}\r\n❯\u{a0}1. Yes\r\n{RULE}\r\n");
     assert_eq!(look(&menu, &claude()), Field::Text);
-    assert_ne!(text_of(&menu, 60), compact("[coor nudge] read the log"));
+    assert_ne!(text_of(&menu, 60), visible("[coor nudge] read the log"));
     let more = format!("{RULE}\r\n❯\u{a0}D1 and more\r\n{RULE}\r\n");
-    assert_ne!(text_of(&more, 60), compact("D1"));
+    assert_ne!(text_of(&more, 60), visible("D1"));
     assert_eq!(text_of("", 60), "", "no field");
 }
 

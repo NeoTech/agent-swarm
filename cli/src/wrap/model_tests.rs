@@ -34,7 +34,7 @@ fn a_resize_with_no_new_drawing_keeps_the_field_and_the_cursor() {
         |text: &str| format!("\x1b[2J\x1b[H漢\r\n{frame}\r\n❯\u{a0}{text}\r\n{frame}\x1b[3;3H");
     for (text, field) in [
         ("", Field::Empty),
-        ("\x1b[2mTry this\x1b[m", Field::Empty),
+        ("\x1b[2mTry \"this\"\x1b[m", Field::Empty),
         ("my text", Field::Text),
     ] {
         for size in [(80, 40), (120, 24), (61, 24), (40, 10)] {

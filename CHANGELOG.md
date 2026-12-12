@@ -16,7 +16,17 @@
   false` keeps the old rule. The start line of the log tells the limit.
   Risk: during a long turn, a nudge now goes into the input field after the
   limit; Claude Code queues it and gives it to the model at its next step.
-
+- Fix (security): `coor wrap` no longer reads dim text in the input field as
+  empty (#451). Before, a tool or theme that drew text of the user dim made
+  the field look empty, and coor typed its line and sent Enter, so the text
+  of the user was sent with it. Now dim text is text unless it matches a
+  `hint` of the tool profile (`hint = [...]` in `[wrap.tool.<name>]`, `*`
+  matches any text). The built-in `claude` profile knows `Try "*"` and
+  `Press up to edit queued messages`. Before Enter, coor also checks that
+  the field shows the typed text and no other text (dim text in the form
+  of a hint counts as other text here); else it sends no Enter
+  and writes `the input field showed a text that is not the typed line` to
+  the log (the same check and log line as #453). A profile in a file with no `hint` now reads each dim text as text.
 - New: `agent.env` of `coor agent run` takes `TOOL_ENV_FILE` and `FOCUS_FILE`
   (#468). `TOOL_ENV_FILE` names a file of `KEY=value` lines (mode 600) for
   the environment of the tool only, for example `ANTHROPIC_BASE_URL` and

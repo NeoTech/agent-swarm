@@ -20,7 +20,7 @@ fn busy() -> View {
 fn busy_shows(text: &str) -> View {
     View {
         field: Field::Text,
-        text: screen::compact(text),
+        text: screen::visible(text),
         ..busy()
     }
 }

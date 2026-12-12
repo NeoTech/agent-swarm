@@ -65,6 +65,22 @@ pub fn finish(mut child: std::process::Child) -> Run {
     }
 }
 
+/// Write `text` to the stdin of a started child and close it. A child that
+/// refuses its input can exit before it reads stdin. The write then gets
+/// `BrokenPipe` (#471). That is not an error of the test: the test checks the
+/// exit code and the output of the child. Each other error panics.
+pub fn feed_stdin(child: &mut std::process::Child, text: &[u8]) {
+    use std::io::Write;
+    let Some(mut stdin) = child.stdin.take() else {
+        panic!("the child has no piped stdin");
+    };
+    match stdin.write_all(text) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
+        Err(error) => panic!("write to the stdin of the child: {error}"),
+    }
+}
+
 pub fn coor(home: &std::path::Path, args: &[&str]) -> Run {
     finish(coor_command(home, args).spawn().unwrap())
 }

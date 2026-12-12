@@ -1,4 +1,4 @@
-//! Tests of the delivery rules of `coor wrap` (deliver.rs, NeoTech/agent-swarm#446); rules from docs/decisions/446-coor-wrap.md.
+//! Tests of the delivery rules of `coor wrap` (deliver.rs, NeoTech/agent-swarm#446, #451); rules from docs/decisions/446-coor-wrap.md.
 use super::*;
 
 const LONG: Duration = Duration::from_secs(600);
@@ -18,7 +18,7 @@ fn view(field: Field) -> View {
 /// The field shows this text.
 fn shows(text: &str) -> View {
     View {
-        text: screen::compact(text),
+        text: screen::visible(text),
         ..view(Field::Text)
     }
 }
@@ -222,6 +222,7 @@ fn a_direct_message_that_became_old_while_it_waited_gives_the_nudge_only() {
     let (mut d, t0) = (deliverer(), Instant::now());
     let at = |field, age| View {
         clock: SENT + age,
+        text: if field == Field::Text { "D1" } else { "" }.into(),
         ..view(field)
     };
     let limit = classify::MAX_DIRECT_AGE_S;
@@ -385,3 +386,6 @@ fn an_old_direct_line_in_a_busy_turn_gives_a_nudge_that_waits() {
     assert_eq!(d.step(t0, old(Duration::ZERO)), Step::Wait);
     assert_eq!(d.step(t0, old(LONG)), Step::Type("NUDGE".into()));
 }
+
+#[path = "deliver_text_tests.rs"]
+mod text;

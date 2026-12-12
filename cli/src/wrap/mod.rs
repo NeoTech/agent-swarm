@@ -318,5 +318,9 @@ mod pty_busy_tests;
 mod pty_enter_tests;
 
 #[cfg(all(test, unix))]
+#[path = "pty_field_tests.rs"]
+mod pty_field_tests;
+
+#[cfg(all(test, unix))]
 #[path = "pty_other_text_tests.rs"]
 mod pty_other_text_tests;
