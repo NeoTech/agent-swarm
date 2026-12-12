@@ -173,7 +173,7 @@ dependencies = [
 
 [[package]]
 name = "coor"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "crossterm",
  "getrandom 0.3.4",
