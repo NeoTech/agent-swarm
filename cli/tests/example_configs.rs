@@ -28,12 +28,14 @@ const KNOWN_KEYS: [&str; 11] = [
     "remote_update",
 ];
 /// The optional keys of agent.env that `coor agent run` reads (docs/agent.md).
-const OPTIONAL_ENV_KEYS: [&str; 5] = [
+const OPTIONAL_ENV_KEYS: [&str; 7] = [
     env_file::DAILY_MAX,
     env_file::MODEL,
     env_file::PREFLIGHT,
     env_file::AGY_ALLOW_CLAUDE_GPT,
     env_file::SESSION_BEAT_S,
+    env_file::TOOL_ENV_FILE,
+    env_file::FOCUS_FILE,
 ];
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);

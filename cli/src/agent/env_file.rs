@@ -30,6 +30,10 @@ pub const PREFLIGHT: &str = "PREFLIGHT";
 pub const AGY_ALLOW_CLAUDE_GPT: &str = "AGY_ALLOW_CLAUDE_GPT";
 /// Seconds between two sends of the `session` status while a session runs (#357).
 pub const SESSION_BEAT_S: &str = "SESSION_BEAT_S";
+/// A file of `KEY=value` lines for the environment of the tool only (#468); mode 600.
+pub const TOOL_ENV_FILE: &str = "TOOL_ENV_FILE";
+/// A file with the standing instructions of the owner for each round (#468).
+pub const FOCUS_FILE: &str = "FOCUS_FILE";
 
 /// The keys in the order of the file.
 pub const KEYS: [&str; 13] = [
