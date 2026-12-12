@@ -80,6 +80,14 @@ impl Model {
         })
     }
 
+    /// The text in the input field, without white space (#453).
+    pub fn field_text(&self, profile: &Profile) -> String {
+        self.parser
+            .as_ref()
+            .map(|parser| screen::field_text(parser.screen(), profile))
+            .unwrap_or_default()
+    }
+
     /// True one time after each failure, for the log.
     pub fn take_failure(&mut self) -> bool {
         std::mem::take(&mut self.failed)

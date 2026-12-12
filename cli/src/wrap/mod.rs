@@ -10,6 +10,7 @@ pub mod log_file;
 pub mod model;
 pub mod pty;
 pub mod screen;
+pub mod write;
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -296,6 +297,10 @@ pub(crate) mod tests;
 mod pty_tests;
 
 #[cfg(all(test, unix))]
+#[path = "pty_resize_tests.rs"]
+mod pty_resize_tests;
+
+#[cfg(all(test, unix))]
 #[path = "pty_input_tests.rs"]
 mod pty_input_tests;
 
@@ -304,8 +309,9 @@ mod pty_input_tests;
 mod pty_busy_tests;
 
 #[cfg(all(test, unix))]
+#[path = "pty_enter_tests.rs"]
 mod pty_enter_tests;
 
 #[cfg(all(test, unix))]
-#[path = "pty_resize_tests.rs"]
-mod pty_resize_tests;
+#[path = "pty_other_text_tests.rs"]
+mod pty_other_text_tests;
