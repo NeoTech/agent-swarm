@@ -6,6 +6,7 @@ pub mod deliver;
 pub mod feed;
 pub mod input;
 pub mod invisible;
+pub mod log_file;
 pub mod model;
 pub mod pty;
 pub mod screen;

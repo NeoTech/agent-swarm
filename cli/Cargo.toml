@@ -46,6 +46,10 @@ x25519-dalek = { version = "3", default-features = false, features = ["static_se
 [lints]
 workspace = true
 
+# Only the coor wrap log (#452): O_NOFOLLOW, O_NONBLOCK, ELOOP, ENXIO and geteuid().
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.52", features = [
     "Win32_Foundation",
