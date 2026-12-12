@@ -1301,9 +1301,15 @@ order, or an empty list. `kind` is null for a stream of an older client.
 `coor who` shows the kind in the `CLIENT` column: `monitor`,
 `agent-run`, `wrap (<tool or "no tool">, nudges on|off)`, or `unknown`
 for an older client or broker. A kind that this CLI does not know also
-shows as `unknown`. `coor send --direct --to <agent>` reads presence
-after the send. When the receiver has no `wrap` stream, it prints one
-note on stderr: the receiver gets the line only in its log. The send
+shows as `unknown`, and a tool name that does not have the profile
+name form shows as `other`. `coor who` labels each open stream, also a
+stale one. The console lists only the live streams.
+
+`coor send --direct --to <agent>` reads presence after the send. A
+`wrap` stream types the line only when it has a tool profile. When the
+receiver has no `wrap` stream with a tool profile that is not stale, the
+CLI prints one note on stderr: the receiver gets the line only in its
+log. The send
 does not stop, and the exit code does not change.
 
 The broker feature name is `client-kind` (section 12). Deploy the broker

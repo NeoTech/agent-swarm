@@ -51,8 +51,10 @@ struct Stream {
 /// The wrap fields of a presence stream (#463). Display only.
 #[derive(Deserialize, Serialize)]
 struct WrapMark {
+    #[serde(default)]
     tool: Option<String>,
-    nudges: bool,
+    #[serde(default)]
+    nudges: Option<bool>,
 }
 
 /// The host mark of a presence stream (#364): an opaque label and the age of the snapshot.
@@ -89,26 +91,22 @@ impl Stream {
         }
     }
     /// Issue #463: the CLIENT column; `unknown` for an older client or broker.
+    /// The value is display only: a kind of a newer broker shows as `unknown`, and a tool name
+    /// that is not a profile name of today shows as `other`, so no value stops `coor who`.
     fn client(&self) -> String {
         let wrap = self.wrap.as_ref();
+        let tool = wrap.and_then(|mark| mark.tool.as_deref()).map(|tool| {
+            if crate::client_kind::is_tool_name(tool) {
+                tool
+            } else {
+                "other"
+            }
+        });
         crate::client_kind::label(
             self.client_kind.as_deref(),
-            wrap.and_then(|mark| mark.tool.as_deref()),
-            wrap.map(|mark| mark.nudges),
+            tool,
+            wrap.and_then(|mark| mark.nudges),
         )
-    }
-    fn client_valid(&self) -> bool {
-        let tool = |mark: &WrapMark| {
-            mark.tool.as_deref().is_none_or(|tool| {
-                !tool.is_empty()
-                    && tool.len() <= 32
-                    && tool.chars().all(|c| {
-                        c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-')
-                    })
-            })
-        };
-        // A kind of a newer broker shows as `unknown`; only the printed tool name needs a check.
-        self.client_kind.as_deref() != Some("wrap") || self.wrap.as_ref().is_none_or(tool)
     }
     fn label(&self) -> String {
         self.display_name
@@ -140,7 +138,6 @@ impl Stream {
                 .as_ref()
                 .is_none_or(crate::model::PresenceModel::valid)
             && self.streams > 0
-            && self.client_valid()
             && self
                 .host
                 .as_ref()

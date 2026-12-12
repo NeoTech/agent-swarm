@@ -24,7 +24,7 @@ pub enum ClientKind {
 }
 
 /// The form of a tool profile name that the broker keeps (`worker/src/client_kind.ts`).
-fn is_tool_name(name: &str) -> bool {
+pub fn is_tool_name(name: &str) -> bool {
     let mut chars = name.chars();
     name.len() <= 32
         && name != "none"
@@ -101,15 +101,24 @@ pub fn agent_label(agent: &Value) -> Option<String> {
 }
 
 /// The stderr note of `coor send --direct` (#463), from the answer of the presence route:
-/// `None` when the receiver has a `coor wrap` stream. The send does not stop.
+/// `None` when the receiver has a live `coor wrap` stream with a tool profile: only such a
+/// wrap types the line. A stale stream can be dead, so it does not count. The send does not
+/// stop.
 pub fn direct_note(presence: &Value, to: &str) -> Option<String> {
     let streams: Vec<&Value> = presence["streams"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|stream| stream["agent_id"] == to)
+        .filter(|stream| stream["agent_id"] == to && stream["stale"] != true)
         .collect();
-    if streams.iter().any(|stream| stream["client_kind"] == "wrap") {
+    let wraps: Vec<&&Value> = streams
+        .iter()
+        .filter(|stream| stream["client_kind"] == "wrap")
+        .collect();
+    if wraps
+        .iter()
+        .any(|stream| stream["wrap"]["tool"].is_string())
+    {
         return None;
     }
     let unknown = streams
@@ -117,9 +126,11 @@ pub fn direct_note(presence: &Value, to: &str) -> Option<String> {
         .filter(|stream| stream["client_kind"].as_str().is_none())
         .count();
     let open = if streams.is_empty() {
-        "has no open stream".to_owned()
-    } else {
+        "has no live stream".to_owned()
+    } else if wraps.is_empty() {
         "has no coor wrap stream".to_owned()
+    } else {
+        "runs coor wrap with no tool profile, which types nothing".to_owned()
     };
     let older = match unknown {
         0 => String::new(),
@@ -201,7 +212,23 @@ mod tests {
             .unwrap()
             .contains("1 stream(s)"));
         let away = direct_note(&presence, "away").unwrap();
-        assert!(away.starts_with("away has no open stream: "), "{away}");
+        assert!(away.starts_with("away has no live stream: "), "{away}");
+        // A wrap with no tool profile types nothing; a stale wrap stream can be dead.
+        let wraps = json!({"streams": [
+            {"agent_id": "bare", "client_kind": "wrap", "wrap": {"tool": null, "nudges": false}},
+            {"agent_id": "dead", "client_kind": "wrap", "stale": true,
+             "wrap": {"tool": "claude", "nudges": true}},
+            {"agent_id": "fresh", "client_kind": "wrap", "stale": false,
+             "wrap": {"tool": "claude", "nudges": true}}
+        ]});
+        let bare = direct_note(&wraps, "bare").unwrap();
+        assert!(
+            bare.starts_with("bare runs coor wrap with no tool profile"),
+            "{bare}"
+        );
+        let dead = direct_note(&wraps, "dead").unwrap();
+        assert!(dead.starts_with("dead has no live stream: "), "{dead}");
+        assert_eq!(direct_note(&wraps, "fresh"), None);
         // A presence answer with no list is no wrap stream.
         assert!(direct_note(&json!({}), "plain").is_some());
     }

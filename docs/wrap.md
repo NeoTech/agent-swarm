@@ -157,7 +157,8 @@ exit 2. The broker needs no change.
 Before you send, check that the receiver runs under `coor wrap`: run
 `coor who` and look at the `CLIENT` column (#463). After the send,
 `coor send --direct` reads the presence of the channel. When the receiver
-has no `wrap` stream, it prints a note on stderr, for example:
+has no `wrap` stream with a tool profile that is not stale, it prints a
+note on stderr, for example:
 
 ```text
 coor send: note: gh-12.worker-1 has no coor wrap stream: it gets the direct message only in its monitor log, not in the input field of its tool

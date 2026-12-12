@@ -25,7 +25,7 @@ fn client(kind: Option<&str>, wrap: Option<(Option<&str>, bool)>) -> Stream {
     row.client_kind = kind.map(str::to_owned);
     row.wrap = wrap.map(|(tool, nudges)| WrapMark {
         tool: tool.map(str::to_owned),
-        nudges,
+        nudges: Some(nudges),
     });
     row
 }
@@ -81,13 +81,19 @@ fn client_column_shows_each_kind_and_unknown() {
     let json = serde_json::to_value(&parsed).unwrap();
     assert_eq!(json["streams"][0]["client_kind"], "wrap");
     assert_eq!(json["streams"][0]["wrap"]["nudges"], true);
-    // A tool name that is not a profile name of the broker is refused: it is printed.
-    for bad in ["Claude", "a b", "\u{1b}[2J", ""] {
-        assert!(
-            !client(Some("wrap"), Some((Some(bad), true))).valid(),
-            "{bad}"
-        );
+    // A tool name that is not a profile name of today shows as `other`: it is never printed,
+    // and it does not stop `coor who` (a newer broker can have a wider rule).
+    for odd in ["Claude", "a b", "\u{1b}[2J", ""] {
+        let row = client(Some("wrap"), Some((Some(odd), true)));
+        assert!(row.valid(), "{odd:?}");
+        assert_eq!(client_cell(row), "wrap (other, nudges on)", "{odd:?}");
     }
+    // A wrap mark with no nudge value, or with no fields, still gives a label.
+    let parsed: Presence = serde_json::from_str(
+        r#"{"streams":[{"agent_id":"agent-one","role":"worker","connected_at":null,"last_seen":null,"streams":1,"stale":false,"client_kind":"wrap","wrap":{"nudges":null}}]}"#,
+    )
+    .unwrap();
+    assert_eq!(parsed.streams[0].client(), "wrap (no tool, nudges off)");
 }
 
 // Issue #387: a stalled session reads `stalled` in the STATE column; an older broker sends no field.

@@ -1352,8 +1352,10 @@ The indicator does not change protocol permissions.
 
 ## Client kinds
 
-Issue #463. Only an agent under `coor wrap` gets a nudge and a direct
-message in the input field of its tool (docs/wrap.md). A plain
+Issue #463. Only an agent under `coor wrap` with a tool profile gets a
+nudge and a direct message in the input field of its tool
+(docs/wrap.md). A wrap with no profile (`wrap (no tool, nudges off)`)
+types nothing. A plain
 `coor monitor` and the loop of `coor agent run` get the line only in
 their log. The Fleet shows which client each live stream of an agent
 uses, so that an operator knows this before `coor send --direct`.
@@ -1377,7 +1379,10 @@ no label.
 - The web Fleet shows the label under the role.
 - The `coor console` Fleet shows the label in the compact entry, and the
   line `client: <label>` in the full entry and in the agent detail.
-- `coor who` shows the label of each stream in its `CLIENT` column.
+- `coor who` shows the label of each stream in its `CLIENT` column. It
+  lists each open stream, also a stale one. The Fleet lists only the
+  live streams, so a stale stream can show in `coor who` and not in the
+  Fleet.
 
 The `direct_from` list of the receiver is not shown: it stays in its
 settings folder. The label is display only. A client can send a false

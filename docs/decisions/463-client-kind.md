@@ -29,16 +29,19 @@ record.
 - **Labels.** One rule in both consoles and `coor who`: `monitor`,
   `agent-run`, `wrap (<tool or "no tool">, nudges on|off)`, `unknown`.
   The shared cases are in `schema/console-view-cases.json` (`clients`).
-- **`coor who`.** A `CLIENT` column after `STREAMS`. A kind that the CLI
-  does not know shows `unknown` and is not bad data. The printed tool
-  name is checked.
+- **`coor who`.** A `CLIENT` column after `STREAMS`. No client value is
+  bad data: a kind that the CLI does not know shows `unknown`, and a tool
+  name that does not have the profile name form shows `other`. So the
+  terminal never gets a raw tool name.
 - **Nudges.** `coor wrap` sends `nudges=on` only when `nudge = true` and
   a tool profile is found: with no profile it types nothing.
 - **A profile name with another form** (for example `Codex` from a
   `[wrap.tool.Codex]` table) is sent as `other`. The label is not the
   place to show free text of a settings file.
 - **`coor send --direct`.** After the send, the CLI reads presence. With
-  no `wrap` stream of the receiver it prints one note on stderr. A failed
+  no `wrap` stream of the receiver that has a tool profile and is not
+  stale, it prints one note on stderr. A wrap with no profile types
+  nothing, and a stale stream can be dead. A failed
   presence read is also a note. The exit code does not change.
 - **Feature name** `client-kind` in `/health`, with the presence route as
   its probe.
