@@ -29,6 +29,20 @@ the role `admin`. An admin token works for one channel.
 A team administrator can use a `channel-admin` token in the same file
 format. See [Add a team](admin-guide.md#add-a-team).
 
+Keep the admin credential in its own settings folder, for example
+`~/.coor/admin`, and select it with `--home`. If the selected folder has no
+credential for an admin command, the error names up to three folders below
+it that can have one:
+
+```text
+coor token: this command needs an admin credential; none in /home/user/.coor; try --home /home/user/.coor/admin; ...
+```
+
+A folder counts if its `credentials` file has an `admin_secret`, or if
+"admin" is in the folder name and the file has a token for the channel. If
+there is no such folder, the error names the `credentials-admin` file of
+`coor install` or [Install the broker](admin-guide.md#install-the-broker).
+
 ## Issue a token
 
 ```bash

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Fix: `coor token` and the `coor admin` commands that use the admin
+  credential no longer say "write the line token" when the settings folder
+  has no credential (#426). The error says that an admin credential is
+  necessary and names a folder that can have one, for example
+  `try --home ~/.coor/admin` (with the full path). With no such folder, it
+  points at the `credentials-admin` file of `coor install` or at
+  `docs/admin-guide.md`. See
+  `docs/decisions/426-admin-credential-error.md`.
 - Fix: `coor self-update` with no `--to` works when the default settings
   have a broker URL (`worker_url` or `COOR_WORKER_URL`) and no channel
   (#416). Before, it stopped with "no channel" and installed nothing. It

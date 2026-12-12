@@ -10,6 +10,11 @@ use serde::Deserialize;
 use crate::channel::Channel;
 use crate::error::CoorError;
 
+// Not `credentials/admin.rs`: .gitignore has `credentials`.
+#[path = "credentials_admin.rs"]
+mod admin;
+pub use admin::load_admin;
+
 /// The file with the token. It is never printed.
 pub const CREDENTIALS_FILE: &str = "credentials";
 /// The longest permitted credentials file.
@@ -279,21 +284,6 @@ pub fn has_only_admin_secret(home: &Path) -> bool {
     read(home).is_ok_and(|(_, parsed)| {
         parsed.admin_secret.is_some() && parsed.token.is_none() && parsed.tokens.is_empty()
     })
-}
-
-/// Read the broker admin secret or the token for the selected channel.
-pub fn load_admin(home: &Path, channel: &Channel) -> Result<Token, CoorError> {
-    let (path, parsed) = read(home)?;
-    match parsed.admin_secret.as_deref() {
-        Some(secret) => Token::new(secret).ok_or_else(|| invalid(&path, "admin_secret")),
-        None if parsed.token.is_some() || !parsed.tokens.is_empty() => {
-            agent_token(&path, &parsed, channel)
-        }
-        None => Err(CoorError::Config(format!(
-            "{} has no admin_secret or token; 'coor token' needs one of them",
-            path.display()
-        ))),
-    }
 }
 
 fn agent_token(path: &Path, file: &CredentialsFile, channel: &Channel) -> Result<Token, CoorError> {
