@@ -142,6 +142,7 @@ fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
         framed: false,
         dialog: Vec::new(),
         input_when_busy: true,
+        hint: Vec::new(),
     };
     for (key, value) in table {
         match key.as_str() {
@@ -157,6 +158,20 @@ fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
                     .ok_or_else(|| format!("'tool.{name}.framed' must be true or false"))?;
             }
             "dialog" => profile.dialog = strings(value, "dialog")?,
+            "hint" => {
+                profile.hint = strings(value, "hint")?;
+                // A hint of only `*` and spaces matches each dim text: then
+                // dim text of the user counts as empty again (#451).
+                let bad = |h: &String| {
+                    h.chars().any(char::is_control)
+                        || !h.chars().any(|c| c != '*' && !c.is_whitespace())
+                };
+                if profile.hint.iter().any(bad) {
+                    return Err(format!(
+                        "each 'tool.{name}.hint' must have visible text other than '*'"
+                    ));
+                }
+            }
             "input_when_busy" => {
                 profile.input_when_busy = value.as_bool().ok_or_else(|| {
                     format!("'tool.{name}.input_when_busy' must be true or false")
@@ -215,6 +230,23 @@ mod tests {
         let codex = refuses.profile("codex");
         assert!(!codex.as_ref().unwrap().input_when_busy);
         assert!(!refuses.type_when_busy(codex.as_ref()));
+    }
+
+    #[test]
+    fn the_hint_texts_of_a_profile() {
+        // The built-in profile knows the hints of the recorded screens.
+        let config = read("").unwrap();
+        assert_eq!(config.profile("claude").unwrap().hint.len(), 2);
+        let config = read("[tool.codex]\nprompt = \"›\"\nhint = [\"Ask *\"]\n").unwrap();
+        assert_eq!(config.profile("codex").unwrap().hint, ["Ask *"]);
+        // No `hint`: each dim text is text.
+        let config = read("[tool.codex]\nprompt = \"›\"\n").unwrap();
+        assert!(config.profile("codex").unwrap().hint.is_empty());
+        // A hint that matches each dim text is refused (#451).
+        for bad in ["\"*\"", "\" * \"", "\"\"", "\"a\\tb\"", "1"] {
+            let text = format!("[tool.x]\nprompt = \"a\"\nhint = [{bad}]\n");
+            assert!(read(&text).is_err(), "{text}");
+        }
     }
 
     #[test]

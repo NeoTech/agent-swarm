@@ -17,7 +17,8 @@ use super::screen::Profile;
 /// `got` and draws again. It ends on the line `quit` (exit 7), or with a
 /// signal when the file `stop` shows (the end of the test). In the mode
 /// `wrapped` it echoes the input itself, as a full-screen tool does: the
-/// text wraps at the terminal width and the closing frame is below it.
+/// text wraps at the terminal width and the closing frame is below it, and a
+/// report (`ESC` to the end of the read) is no text. `dim`: dim text (#451).
 const TOOL: &str = r#"#!/bin/sh
 dir="$1"; mode="$2"
 ( while [ ! -e "$dir/stop" ]; do sleep 0.05; done; kill $$ ) &
@@ -25,7 +26,7 @@ watch=$!
 frame='──────────────────────────────'
 if [ "$mode" = wrapped ]; then
   stty -icanon -echo min 1 time 0
-  nl=$(printf '\n.'); nl=${nl%.}; cr=$(printf '\r')
+  nl=$(printf '\n.'); nl=${nl%.}; cr=$(printf '\r'); esc=$(printf '\033')
   buf=''
   redraw() {
     printf '\033[2J\033[H%s\r\n%s\r\n' 'fake tool' "$frame"
@@ -35,6 +36,7 @@ if [ "$mode" = wrapped ]; then
   while :; do
     c=$(dd bs=4096 count=1 2>/dev/null; echo .); c=${c%.}
     [ -z "$c" ] && break
+    c=${c%%"$esc"*}
     case "$c" in
       *"$nl"|*"$cr")
         buf="$buf${c%?}"
@@ -52,6 +54,8 @@ draw() {
   printf '\033[2J\033[H'
   if [ "$mode" = dialog ]; then
     printf '%s\r\n' 'Do you want to allow this edit?' ' 1. Yes' ' 2. No'
+  elif [ "$mode" = dim ]; then
+    printf '%s\r\n%s\r\n❯ \033[2m%s\033[0m\r\n%s\033[3;26H' 'fake tool' "$frame" 'some text already typed' "$frame"
   else
     printf '%s\r\n' 'fake tool' "$frame" "❯ " "$frame"
     printf '\033[3;3H'
@@ -125,14 +129,15 @@ pub(super) fn timings() -> Timings {
 }
 
 /// The feed, the keys and the thread of one wrapper.
-type Started = (
+pub(super) type Notes = Arc<Mutex<Vec<String>>>;
+pub(super) type Started = (
     Sender<Feed>,
     Sender<Vec<u8>>,
     std::thread::JoinHandle<Result<Outcome, crate::error::CoorError>>,
 );
 
 /// Start the wrapper on the fake tool in a thread.
-fn start(dir: &Path, mode: &str, notes: Arc<Mutex<Vec<String>>>, cols: u16) -> Started {
+pub(super) fn start(dir: &Path, mode: &str, notes: Notes, cols: u16) -> Started {
     let window = Arc::new(Mutex::new((cols, 24)));
     start_in(dir, mode, notes, window, Output::default())
 }

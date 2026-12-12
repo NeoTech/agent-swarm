@@ -1,10 +1,10 @@
-//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464): only into an empty field; a direct line also during a turn; the rules are in docs/decisions/446-coor-wrap.md and docs/decisions/464-wrap-type-when-busy.md.
+//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #451): only into an empty field; a direct line also during a turn; Enter only when the field holds the typed text alone; the rules are in docs/decisions/446-coor-wrap.md, docs/decisions/464-wrap-type-when-busy.md and docs/decisions/451-wrap-dim-field-text.md.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use super::classify::{self, Action};
-use super::screen::Field;
+use super::screen::{self, Field};
 
 /// The times of the delivery rules. Tests use short values.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,8 +38,10 @@ impl Default for Timings {
 
 /// What the wrapper sees at one moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct View {
+pub struct View<'a> {
     pub field: Field,
+    /// The text of the field with no whitespace (`screen::read`).
+    pub text: &'a str,
     /// The time since the last output of the tool.
     pub quiet: Duration,
     /// The time since the last key of the user.
@@ -64,6 +66,11 @@ pub enum Step {
 /// The reason of a delivery with no Enter after a key of the user.
 pub const KEY_AFTER_TEXT: &str = "the user pressed a key after the text was typed";
 
+/// The reason of a delivery with no Enter when the field never showed the
+/// typed text alone.
+pub const NOT_ONLY_TYPED: &str =
+    "the input field did not show the typed text alone (other text was in the field)";
+
 /// The most direct messages that wait. An older one becomes a nudge.
 pub const MAX_WAITING: usize = 50;
 
@@ -80,6 +87,8 @@ pub struct Deliverer {
     /// True: a direct line is typed also while the tool works on a turn.
     when_busy: bool,
     typed_at: Option<Instant>,
+    /// The text that was typed last, in the form of `screen::visible`.
+    typed: String,
     last_enter: Option<Instant>,
     last_nudge: Option<Instant>,
 }
@@ -95,6 +104,7 @@ impl Deliverer {
             nudge: false,
             when_busy: false,
             typed_at: None,
+            typed: String::new(),
             last_enter: None,
             last_nudge: None,
         }
@@ -156,14 +166,21 @@ impl Deliverer {
                 self.typed_at = None;
                 return Step::GiveUp(KEY_AFTER_TEXT.into());
             }
-            if view.field == Field::Text && since >= t.settle {
+            // Enter only when the field holds the typed text and nothing
+            // else (#451): never submit text that coor did not write.
+            let only_typed = view.field == Field::Text && view.text == self.typed;
+            if only_typed && since >= t.settle {
                 self.typed_at = None;
                 self.last_enter = Some(now);
                 return Step::Enter;
             }
             if since > t.give_up {
                 self.typed_at = None;
-                return Step::GiveUp("the input field did not show the typed text".into());
+                return Step::GiveUp(if view.field == Field::Text {
+                    NOT_ONLY_TYPED.into()
+                } else {
+                    "the input field did not show the typed text".into()
+                });
             }
             return Step::Wait;
         }
@@ -185,8 +202,7 @@ impl Deliverer {
         }
         let notice = self.notice.take();
         if let Some(text) = notice.or_else(|| self.next_direct(view.clock)) {
-            self.typed_at = Some(now);
-            return Step::Type(text);
+            return self.type_text(now, text);
         }
         // The nudge waits for a quiet tool.
         if !idle {
@@ -195,12 +211,19 @@ impl Deliverer {
         if self.nudge && last_nudge.is_none_or(|d| d >= nudge_gap) {
             self.nudge = false;
             if let Some(text) = self.nudge_text.clone() {
-                self.typed_at = Some(now);
                 self.last_nudge = Some(now);
-                return Step::Type(text);
+                return self.type_text(now, text);
             }
         }
         Step::Wait
+    }
+
+    /// Type a text, and keep its visible characters for the check before
+    /// Enter.
+    fn type_text(&mut self, now: Instant, text: String) -> Step {
+        self.typed_at = Some(now);
+        self.typed = screen::visible(&text);
+        Step::Type(text)
     }
 }
 

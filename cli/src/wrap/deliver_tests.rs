@@ -1,16 +1,25 @@
-//! Tests of the delivery rules of `coor wrap` (deliver.rs, NeoTech/agent-swarm#446); rules from docs/decisions/446-coor-wrap.md.
+//! Tests of the delivery rules of `coor wrap` (deliver.rs, NeoTech/agent-swarm#446, #451); rules from docs/decisions/446-coor-wrap.md.
 use super::*;
 
 const LONG: Duration = Duration::from_secs(600);
 /// The broker time of each direct message.
 const SENT: i64 = 1_797_084_300;
 
-fn view(field: Field) -> View {
+fn view(field: Field) -> View<'static> {
     View {
         field,
+        text: "",
         quiet: LONG,
         keys_idle: LONG,
         clock: SENT,
+    }
+}
+
+/// The field shows this text (in the form of `screen::read`).
+fn shows(text: &str) -> View<'_> {
+    View {
+        text,
+        ..view(Field::Text)
     }
 }
 
@@ -36,8 +45,8 @@ fn a_nudge_is_typed_into_an_idle_field_and_enter_follows_when_the_text_shows() {
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("NUDGE".into()));
     // The text does not show yet, then shows before the settle time.
     assert_eq!(d.step(ms(t0, 50), view(Field::Empty)), Step::Wait);
-    assert_eq!(d.step(ms(t0, 100), view(Field::Text)), Step::Wait);
-    assert_eq!(d.step(ms(t0, 400), view(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 100), shows("NUDGE")), Step::Wait);
+    assert_eq!(d.step(ms(t0, 400), shows("NUDGE")), Step::Enter);
     assert_eq!(d.waiting(), 0);
     assert_eq!(d.step(ms(t0, 9000), view(Field::Empty)), Step::Wait);
 }
@@ -100,14 +109,14 @@ fn direct_messages_go_in_order_one_for_each_turn_and_before_the_nudge() {
     d.push(direct("D1"));
     d.push(direct("D2"));
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
-    assert_eq!(d.step(ms(t0, 400), view(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 400), shows("D1")), Step::Enter);
     // The gap after Enter: the next line waits.
     assert_eq!(d.step(ms(t0, 1000), view(Field::Empty)), Step::Wait);
     assert_eq!(
         d.step(ms(t0, 4000), view(Field::Empty)),
         Step::Type("D2".into())
     );
-    assert_eq!(d.step(ms(t0, 4400), view(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 4400), shows("D2")), Step::Enter);
     assert_eq!(
         d.step(ms(t0, 8000), view(Field::Empty)),
         Step::Type("NUDGE".into())
@@ -121,7 +130,7 @@ fn nudges_join_and_keep_a_gap() {
     d.push(Action::Nudge);
     assert_eq!(d.waiting(), 1);
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("NUDGE".into()));
-    assert_eq!(d.step(ms(t0, 400), view(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 400), shows("NUDGE")), Step::Enter);
     d.push(Action::Nudge);
     assert_eq!(d.step(ms(t0, 30_000), view(Field::Empty)), Step::Wait);
     assert_eq!(
@@ -158,6 +167,7 @@ fn a_direct_message_that_became_old_while_it_waited_gives_the_nudge_only() {
     let (mut d, t0) = (deliverer(), Instant::now());
     let at = |field, age| View {
         clock: SENT + age,
+        text: if field == Field::Text { "D1" } else { "" },
         ..view(field)
     };
     let limit = classify::MAX_DIRECT_AGE_S;
@@ -185,7 +195,7 @@ fn a_notice_goes_before_the_waiting_lines_by_the_same_rules() {
     assert_eq!(d.waiting(), 3);
     assert_eq!(d.step(t0, view(Field::Text)), Step::Wait);
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("NOTICE".into()));
-    assert_eq!(d.step(ms(t0, 400), view(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 400), shows("NOTICE")), Step::Enter);
     assert_eq!(
         d.step(ms(t0, 4000), view(Field::Empty)),
         Step::Type("D1".into())
@@ -193,10 +203,18 @@ fn a_notice_goes_before_the_waiting_lines_by_the_same_rules() {
 }
 
 /// The tool writes now: it works on a turn.
-fn busy(field: Field) -> View {
+fn busy(field: Field) -> View<'static> {
     View {
         quiet: Duration::ZERO,
         ..view(field)
+    }
+}
+
+/// The tool writes now, and the field shows this text.
+fn busy_shows(text: &str) -> View<'_> {
+    View {
+        quiet: Duration::ZERO,
+        ..shows(text)
     }
 }
 
@@ -210,7 +228,7 @@ fn a_direct_line_is_typed_while_the_tool_writes_and_a_nudge_is_not() {
     d.push(Action::Nudge);
     d.push(direct("D1"));
     assert_eq!(d.step(t0, busy(Field::Empty)), Step::Type("D1".into()));
-    assert_eq!(d.step(ms(t0, 400), busy(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 400), busy_shows("D1")), Step::Enter);
     // The nudge waits for a quiet tool, also after the gap.
     assert_eq!(d.step(ms(t0, 9000), busy(Field::Empty)), Step::Wait);
     assert_eq!(d.waiting(), 1);
@@ -255,15 +273,15 @@ fn two_direct_lines_in_one_busy_turn_both_get_enter_in_order() {
     d.push(direct("D1"));
     d.push(direct("D2"));
     assert_eq!(d.step(t0, busy(Field::Empty)), Step::Type("D1".into()));
-    assert_eq!(d.step(ms(t0, 100), busy(Field::Text)), Step::Wait);
-    assert_eq!(d.step(ms(t0, 400), busy(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 100), busy_shows("D1")), Step::Wait);
+    assert_eq!(d.step(ms(t0, 400), busy_shows("D1")), Step::Enter);
     // Claude Code queues the line and shows an empty field with a dim hint.
     assert_eq!(d.step(ms(t0, 1000), busy(Field::Empty)), Step::Wait);
     assert_eq!(
         d.step(ms(t0, 3400), busy(Field::Empty)),
         Step::Type("D2".into())
     );
-    assert_eq!(d.step(ms(t0, 3800), busy(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 3800), busy_shows("D2")), Step::Enter);
     assert_eq!(d.waiting(), 0);
 }
 
@@ -290,7 +308,7 @@ fn a_direct_line_never_goes_before_the_notice_of_an_ended_monitor() {
     // During the turn both wait: the notice waits for a quiet tool.
     assert_eq!(d.step(t0, busy(Field::Empty)), Step::Wait);
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("NOTICE".into()));
-    assert_eq!(d.step(ms(t0, 400), view(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 400), shows("NOTICE")), Step::Enter);
     assert_eq!(
         d.step(ms(t0, 4000), busy(Field::Empty)),
         Step::Type("D1".into())
@@ -308,4 +326,39 @@ fn an_old_direct_line_in_a_busy_turn_gives_a_nudge_that_waits() {
     };
     assert_eq!(d.step(t0, old(Duration::ZERO)), Step::Wait);
     assert_eq!(d.step(t0, old(LONG)), Step::Type("NUDGE".into()));
+}
+
+#[test]
+fn no_enter_when_the_field_holds_more_than_the_typed_text() {
+    // #451: text that was already in the field (for example dim text that
+    // read as empty) shows with the typed line. Enter would submit both.
+    let (mut d, t0) = (deliverer(), Instant::now());
+    d.push(direct("D1"));
+    assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
+    let other = "sometextalreadytypedD1";
+    assert_eq!(d.step(ms(t0, 400), shows(other)), Step::Wait);
+    assert_eq!(d.step(ms(t0, 4000), shows(other)), Step::Wait);
+    assert_eq!(
+        d.step(ms(t0, 6000), shows(other)),
+        Step::GiveUp(NOT_ONLY_TYPED.into())
+    );
+    // The same during a turn, and for a part of the typed text.
+    let (mut d, t0) = (typing_when_busy(), Instant::now());
+    d.push(direct("D1 and more"));
+    assert_eq!(
+        d.step(t0, busy(Field::Empty)),
+        Step::Type("D1 and more".into())
+    );
+    assert_eq!(d.step(ms(t0, 400), busy_shows("D1and")), Step::Wait);
+    assert_eq!(d.step(ms(t0, 500), busy_shows("D1andmore")), Step::Enter);
+}
+
+#[test]
+fn the_typed_text_is_compared_with_no_whitespace() {
+    // The tool can wrap a long line at a space and indent the next row.
+    let (mut d, t0) = (deliverer(), Instant::now());
+    d.push(direct("[coor direct · from boss] fix it"));
+    assert!(matches!(d.step(t0, view(Field::Empty)), Step::Type(_)));
+    let shown = screen::visible("[coor direct ·\n  from boss] fix   it");
+    assert_eq!(d.step(ms(t0, 400), shows(&shown)), Step::Enter);
 }

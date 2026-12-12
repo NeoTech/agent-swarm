@@ -1,4 +1,4 @@
-//! The state of the input field of a wrapped tool, read from a screen model (NeoTech/agent-swarm#446); the claude profile is from screens of Claude Code 2.1.346, recorded on 2026-12-12.
+//! The state and the text of the input field of a wrapped tool, read from a screen model (NeoTech/agent-swarm#446, #451); the claude profile is from screens of Claude Code 2.1.346, recorded on 2026-12-12.
 
 /// How the input field of one tool looks on the screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +16,10 @@ pub struct Profile {
     /// keeps it for the model (Claude Code: `Queued`, #464). False: a direct
     /// line waits for a quiet tool.
     pub input_when_busy: bool,
+    /// The hint texts of an empty field (#451). Dim text in the field is
+    /// text of the field, except when it matches one of these. `*` matches
+    /// any text.
+    pub hint: Vec<String>,
 }
 
 impl Profile {
@@ -28,6 +32,11 @@ impl Profile {
             framed: true,
             dialog: Vec::new(),
             input_when_busy: true,
+            // The two dim hints of the recorded screens (screen_tests.rs).
+            hint: vec![
+                "Try \"*\"".into(),
+                "Press up to edit queued messages".into(),
+            ],
         })
     }
 }
@@ -35,7 +44,8 @@ impl Profile {
 /// The input field as the screen shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
-    /// The field shows and has no text (a dim hint text is not text).
+    /// The field shows and has no text (a dim text that matches a hint of
+    /// the profile is not text).
     Empty,
     /// The field shows and has text, on one row or on more rows (a long
     /// line that wraps, or an input of several lines).
@@ -47,13 +57,52 @@ pub enum Field {
 /// The least number of `─` characters of a frame line.
 const FRAME_MIN: usize = 10;
 
-/// True for a cell with visible text. A dim hint text is not text.
+/// True for a cell with visible text, also dim text.
 pub fn is_text(cell: &vt100::Cell) -> bool {
-    !cell.dim() && cell.contents().chars().any(|c| !c.is_whitespace())
+    cell.contents().chars().any(|c| !c.is_whitespace())
+}
+
+/// The text with no whitespace: the form that `read` gives and that a
+/// typed line is compared in. The tool can wrap a long line at a space and
+/// indent the next row, so only the visible characters are compared.
+pub fn visible(text: &str) -> String {
+    text.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// True when the visible characters of `text` match `pattern`. A `*` of the
+/// pattern matches any text, also none.
+pub fn matches(pattern: &str, text: &str) -> bool {
+    let pattern = visible(pattern);
+    let text = visible(text);
+    let mut parts = pattern.split('*');
+    let first = parts.next().unwrap_or_default();
+    let Some(mut rest) = text.strip_prefix(first) else {
+        return false;
+    };
+    let parts: Vec<&str> = parts.collect();
+    let Some((last, middle)) = parts.split_last() else {
+        // No `*`: the whole text.
+        return rest.is_empty();
+    };
+    for part in middle {
+        match rest.find(part) {
+            Some(at) => rest = &rest[at + part.len()..],
+            None => return false,
+        }
+    }
+    rest.ends_with(last)
 }
 
 /// Read the input field from the screen.
 pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
+    read(screen, profile).0
+}
+
+/// Read the input field and its text with no whitespace (`visible`) from the
+/// screen. The text is empty for an empty field and when no field shows. Dim
+/// text is text, except when all dim text of the field matches a hint of the
+/// profile (#451): a tool or theme can draw text of the user dim.
+pub fn read(screen: &vt100::Screen, profile: &Profile) -> (Field, String) {
     let (rows, cols) = screen.size();
     let lines: Vec<String> = screen.rows(0, cols).collect();
     if profile
@@ -61,7 +110,7 @@ pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
         .iter()
         .any(|text| !text.is_empty() && lines.iter().any(|line| line.contains(text.as_str())))
     {
-        return Field::Absent;
+        return (Field::Absent, String::new());
     }
     let frame = |row: usize| {
         lines
@@ -84,18 +133,25 @@ pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
         closing(row).map(|end| (row, end))
     });
     let Some((first, end)) = found else {
-        return Field::Absent;
+        return (Field::Absent, String::new());
     };
     let skip = u16::try_from(profile.prompt.chars().count()).unwrap_or(u16::MAX);
-    let visible = |row: usize, col: u16| {
-        let row = u16::try_from(row).unwrap_or(u16::MAX);
-        screen.cell(row, col).is_some_and(is_text)
-    };
-    let typed = (first..end).any(|row| {
+    // The text of the field in order: all of it, and the parts that are
+    // dim and not dim.
+    let (mut all, mut dim, mut bright) = (String::new(), String::new(), String::new());
+    for row in first..end {
         let from = if row == first { skip } else { 0 };
-        (from..cols).any(|col| visible(row, col))
-    });
-    if typed {
+        let row = u16::try_from(row).unwrap_or(u16::MAX);
+        for cell in (from..cols).filter_map(|col| screen.cell(row, col)) {
+            let text = visible(cell.contents());
+            if cell.dim() { &mut dim } else { &mut bright }.push_str(&text);
+            all.push_str(&text);
+        }
+    }
+    let hint = !dim.is_empty() && profile.hint.iter().any(|h| matches(h, &dim));
+    // A hint is not text. Each other dim text is text.
+    let text = if hint { bright } else { all };
+    let state = if !text.is_empty() {
         Field::Text
     } else if end - first == 1 {
         Field::Empty
@@ -103,7 +159,8 @@ pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
         // Empty rows below the prompt: not the field of one line that the
         // profile knows.
         Field::Absent
-    }
+    };
+    (state, text)
 }
 
 #[cfg(test)]

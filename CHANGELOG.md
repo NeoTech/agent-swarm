@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Fix (security): `coor wrap` no longer reads dim text in the input field as
+  empty (#451). Before, a tool or theme that drew text of the user dim made
+  the field look empty, and coor typed its line and sent Enter, so the text
+  of the user was sent with it. Now dim text is text unless it matches a
+  `hint` of the tool profile (`hint = [...]` in `[wrap.tool.<name>]`, `*`
+  matches any text). The built-in `claude` profile knows `Try "*"` and
+  `Press up to edit queued messages`. Before Enter, coor also checks that
+  the field shows the typed text and no other text; else it sends no Enter
+  and writes `the input field did not show the typed text alone` to the
+  log. A profile in a file with no `hint` now reads each dim text as text.
+
 - New: the folder `examples/config/` (#458) has example settings files to
   copy: a basic agent, an agent with groups and several channels, `coor wrap`
   (nudge only, direct senders, nudges off, a profile for a different tool),

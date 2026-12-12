@@ -1,4 +1,4 @@
-//! Tests of the input field state in `coor wrap` (screen.rs, NeoTech/agent-swarm#446, #464); screens of Claude Code 2.1.346, ECMA-48.
+//! Tests of the input field state in `coor wrap` (screen.rs, NeoTech/agent-swarm#446, #464, #451); screens of Claude Code 2.1.346, ECMA-48.
 use super::*;
 
 fn claude() -> Profile {
@@ -118,10 +118,70 @@ fn a_profile_without_a_frame_and_with_a_dialog_text() {
         framed: false,
         dialog: vec!["Allow command?".into()],
         input_when_busy: false,
+        hint: Vec::new(),
     };
     assert_eq!(look("log line\r\n› ", &profile), Field::Empty);
     assert_eq!(look("log line\r\n› ls", &profile), Field::Text);
     assert_eq!(look("Allow command?\r\n› ", &profile), Field::Absent);
+    // No hint in the profile: each dim text is text (#451).
+    assert_eq!(
+        look("log line\r\n› \x1b[2mType here\x1b[m", &profile),
+        Field::Text
+    );
+}
+
+fn read_text(bytes: &str, profile: &Profile) -> (Field, String) {
+    let mut parser = vt100::Parser::new(12, 60, 0);
+    parser.process(bytes.as_bytes());
+    read(parser.screen(), profile)
+}
+
+#[test]
+fn dim_text_that_is_not_a_hint_is_text() {
+    // The screen of #451: text of the user that the tool draws dim.
+    let screen = format!("{RULE}\r\n❯\u{a0}\x1b[2msome text already typed\x1b[0m\r\n{RULE}\r\n");
+    assert_eq!(
+        read_text(&screen, &claude()),
+        (Field::Text, "sometextalreadytyped".into())
+    );
+    // Also during a turn, and dim text after a hint-like start.
+    let turn_dim = "❯\u{a0}\x1b[2mPress up to edit queued messages and more\x1b[0m";
+    assert_eq!(look(&turn(turn_dim), &claude()), Field::Text);
+    let unquoted = format!("{RULE}\r\n❯\u{a0}\x1b[2mTry this\x1b[0m\r\n{RULE}\r\n");
+    assert_eq!(look(&unquoted, &claude()), Field::Text);
+}
+
+#[test]
+fn the_field_text_has_the_typed_line_and_not_the_hint() {
+    // A typed line in normal text next to a dim hint: only the line.
+    let screen = format!("{RULE}\r\n❯\u{a0}D1 \x1b[2mTry \"fix lint errors\"\x1b[0m\r\n{RULE}\r\n");
+    assert_eq!(read_text(&screen, &claude()), (Field::Text, "D1".into()));
+    // Dim text of the user next to the typed line: both are text.
+    let both = format!("{RULE}\r\n❯\u{a0}\x1b[2mold \x1b[0mD1\r\n{RULE}\r\n");
+    assert_eq!(read_text(&both, &claude()), (Field::Text, "oldD1".into()));
+    // A line that wraps onto a second row of the field.
+    let wrapped = format!("{RULE}\r\n❯\u{a0}one two\r\n  three\r\n{RULE}\r\n");
+    assert_eq!(
+        read_text(&wrapped, &claude()),
+        (Field::Text, "onetwothree".into())
+    );
+    assert_eq!(read_text(&idle(), &claude()), (Field::Empty, String::new()));
+    assert_eq!(read_text("", &claude()), (Field::Absent, String::new()));
+}
+
+#[test]
+fn hint_patterns() {
+    assert!(matches("Try \"*\"", "Try \"fix lint errors\""));
+    assert!(matches("Try \"*\"", "Try \"\""));
+    assert!(!matches("Try \"*\"", "Try this"));
+    assert!(!matches("Try \"*\"", "Try \"x\" and more"));
+    assert!(!matches("Try \"*\"", "Try \""));
+    assert!(matches("a*b*c", "a-b-c"));
+    assert!(matches("a*b*c", "abc"));
+    assert!(!matches("a*b*c", "a-c-b"));
+    assert!(matches("Press up", "Press  up"));
+    assert!(!matches("Press up", "Press up now"));
+    assert!(matches("*", "anything"));
 }
 
 #[test]

@@ -52,3 +52,8 @@ framed = false
 # Texts of a dialog or a menu. While one of them shows anywhere on the screen,
 # coor types nothing. Default: [] (none).
 dialog = ["Allow command?"]
+# The dim hint texts of an empty field. Dim text that matches none of them
+# is text of the user, and coor types nothing into the field. `*` matches any
+# text; each hint needs text other than `*`. Whitespace is not compared.
+# Default: [] (each dim text is text).
+hint = ["Ask anything*"]
