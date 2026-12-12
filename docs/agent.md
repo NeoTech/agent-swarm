@@ -428,6 +428,7 @@ Bash(coor churn:*)
 Bash(coor metrics:*)
 Bash(coor model:*)
 Bash(coor job:*)
+Bash(coor runner:*)
 ```
 
 ### codex

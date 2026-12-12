@@ -134,6 +134,11 @@ const ALLOWED: &[(&str, &str)] = &[
         "console/github.rs",
         "pub(super) const API: &str = \"https://api.github.com\";",
     ),
+    // The base of `coor runner` (#304): each request URL from it is made by `checked_url`.
+    (
+        "runner/github.rs",
+        "const API: &str = \"https://api.github.com\";",
+    ),
     // A compare of a GitHub answer and a loopback check of a test address.
     (
         "login_device.rs",

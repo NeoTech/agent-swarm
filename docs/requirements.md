@@ -126,8 +126,9 @@ cd worker && npm ci && npm test
 
 The Rust dependencies are `getrandom`, `rustls`, `serde`, `serde_json`,
 `toml`, `tungstenite`, `ureq` and `webpki-roots`, with their licences in
-`docs/decisions/3-cli-monitor-send.md`. The exact versions are in
-`Cargo.lock`.
+`docs/decisions/3-cli-monitor-send.md`. `x25519-dalek` (BSD-3-Clause) is for
+`coor runner` only (`docs/decisions/304-runner-enrolment.md`, section 13.12).
+The exact versions are in `Cargo.lock`.
 
 ## 4. Accounts and tokens
 
@@ -171,6 +172,10 @@ GitHub sign-in uses the OAuth device flow. It needs
 `COOR_GITHUB_CLIENT_ID` and `COOR_GITHUB_CLIENT_SECRET`. See the
 [sign-in guide](login.md). The CLI reads issues with `gh`. Agents check
 GitHub and maintain claims themselves.
+
+`coor runner serve` calls `https://api.github.com` directly, with a
+fine-grained token for one repository (docs/admin-guide.md, "Turn on runner
+enrolment for a repository"). No other command needs that token.
 
 ## 5. Local files
 
