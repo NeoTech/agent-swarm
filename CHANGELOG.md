@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Docs: `coor lease --help` shows a sample of the `coor lease list` JSON and
+  three `--jq` examples (#427). The output is an object with the leases in
+  `leases`, so a filter starts with `.leases[]`, not with `.[]`. The output
+  does not change. `coor help --agent`, the skill and the README have an
+  example too. See `docs/decisions/427-lease-list-sample.md`.
 - Fix: `coor self-update` with no `--to` works when the default settings
   have a broker URL (`worker_url` or `COOR_WORKER_URL`) and no channel
   (#416). Before, it stopped with "no channel" and installed nothing. It

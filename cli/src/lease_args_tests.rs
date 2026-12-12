@@ -147,6 +147,39 @@ fn the_other_commands() {
     assert_eq!(parse(&["take", "-h"]).unwrap().action, LeaseAction::Help);
 }
 
+/// #427: the sample of the `coor lease list` JSON in the help is valid JSON, and each example
+/// of the help gives a result on it.
+#[test]
+fn the_help_sample_of_the_list_fits_the_jq_examples_of_the_help() {
+    let start = LEASE_USAGE.find("\n  {\n").unwrap();
+    let end = LEASE_USAGE.find("\n  }\n").unwrap() + "\n  }\n".len();
+    let sample: serde_json::Value = serde_json::from_str(&LEASE_USAGE[start..end]).unwrap();
+    let results: Vec<Vec<String>> = LEASE_USAGE
+        .lines()
+        .filter_map(|line| line.strip_prefix("  coor lease list --jq '"))
+        .map(|rest| {
+            let expression = rest.strip_suffix('\'').unwrap();
+            crate::jq::Jq::compile(expression)
+                .unwrap()
+                .apply(&sample)
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(
+        results,
+        [
+            ["[\"issue:1422\"]"],
+            ["issue:1422 m5-worker-2"],
+            ["issue:1422"]
+        ]
+    );
+    // The filter of the issue fails on this shape: the leases are not at the top.
+    assert!(crate::jq::Jq::compile("[.[]|.key]")
+        .unwrap()
+        .apply(&sample)
+        .is_err());
+}
+
 #[test]
 fn bad_words_are_usage_errors() {
     for bad in [

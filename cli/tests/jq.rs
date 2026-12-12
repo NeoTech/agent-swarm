@@ -79,6 +79,31 @@ fn lease_list_jq_prints_each_result_and_other_lease_verbs_refuse_it() {
     assert_eq!(broker.state.request_lines.lock().unwrap().len(), before);
 }
 
+/// #427: each `--jq` example that `coor lease --help` and `coor help --agent` print works as it is printed.
+#[test]
+fn the_lease_list_examples_of_the_help_work() {
+    let broker = Broker::start();
+    coor(&broker.agent_home("m5-worker-1"), &["lease", "take", "7"]);
+    coor(&broker.agent_home("m5-worker-2"), &["lease", "take", "8"]);
+    let home = broker.agent_home("m5-scout-3");
+    let outputs = |help: &[&str]| -> Vec<String> {
+        let text = coor(&home, help).stdout;
+        text.lines()
+            .filter_map(|line| line.trim_start().strip_prefix("coor lease list --jq '"))
+            .map(|rest| {
+                let expression = rest.strip_suffix('\'').unwrap();
+                let run = coor(&home, &["lease", "list", "--jq", expression]);
+                assert_eq!(run.code, Some(0), "{expression}: {}", run.stderr);
+                run.stdout
+            })
+            .collect()
+    };
+    let keys = "[\"issue:7\",\"issue:8\"]\n";
+    let holders = "issue:7 m5-worker-1\nissue:8 m5-worker-2\n";
+    assert_eq!(outputs(&["lease", "--help"]), [keys, holders, "issue:8\n"]);
+    assert_eq!(outputs(&["help", "--agent"]), [keys, holders]);
+}
+
 /// One HTTP answer for one request; the request line goes back.
 fn one_answer(body: Value) -> (String, std::thread::JoinHandle<(String, Value)>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
