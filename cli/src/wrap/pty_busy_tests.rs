@@ -67,6 +67,7 @@ fn a_direct_line_arrives_during_the_turn_and_the_nudge_waits_for_its_end() {
             feed: feed_rx,
             note: &mut note,
             trace: false,
+            before_enter: None,
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),
