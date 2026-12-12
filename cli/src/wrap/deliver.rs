@@ -1,4 +1,4 @@
-//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446): only into an empty, quiet field; the rules are in docs/decisions/446-coor-wrap.md.
+//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464): only into an empty field; a direct line also during a turn; the rules are in docs/decisions/446-coor-wrap.md and docs/decisions/464-wrap-type-when-busy.md.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -77,6 +77,8 @@ pub struct Deliverer {
     /// The direct lines, each with the broker time of its message.
     direct: VecDeque<(String, i64)>,
     nudge: bool,
+    /// True: a direct line is typed also while the tool works on a turn.
+    when_busy: bool,
     typed_at: Option<Instant>,
     last_enter: Option<Instant>,
     last_nudge: Option<Instant>,
@@ -91,10 +93,19 @@ impl Deliverer {
             notice: None,
             direct: VecDeque::new(),
             nudge: false,
+            when_busy: false,
             typed_at: None,
             last_enter: None,
             last_nudge: None,
         }
+    }
+
+    /// True: type a direct line also while the tool works on a turn (the
+    /// tool writes to the screen). The quiet rule then holds only the notice
+    /// and the nudge. False (the default): each line waits for a quiet tool.
+    pub fn type_when_busy(mut self, on: bool) -> Deliverer {
+        self.when_busy = on;
+        self
     }
 
     /// Take the action of one monitor line.
@@ -159,17 +170,27 @@ impl Deliverer {
         let since = |at: Option<Instant>| at.map(|at| now.saturating_duration_since(at));
         if since(self.last_enter).is_some_and(|d| d < t.gap)
             || view.field != Field::Empty
-            || view.quiet < t.quiet
             || view.keys_idle < t.keys_idle
         {
             return Step::Wait;
         }
+        let idle = view.quiet >= t.quiet;
         let nudge_gap = t.nudge_gap;
         let last_nudge = since(self.last_nudge);
+        // The notice goes first and waits for a quiet tool. A direct line
+        // never goes before it. A direct line goes during a turn only with
+        // `when_busy` (docs/decisions/464-wrap-type-when-busy.md).
+        if !idle && (self.notice.is_some() || !self.when_busy) {
+            return Step::Wait;
+        }
         let notice = self.notice.take();
         if let Some(text) = notice.or_else(|| self.next_direct(view.clock)) {
             self.typed_at = Some(now);
             return Step::Type(text);
+        }
+        // The nudge waits for a quiet tool.
+        if !idle {
+            return Step::Wait;
         }
         if self.nudge && last_nudge.is_none_or(|d| d >= nudge_gap) {
             self.nudge = false;
