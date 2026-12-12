@@ -42,7 +42,7 @@ const names = (ui) =>
     .children.map((row) => row.title)
     .sort();
 const recipients = (ui) => ui.el("to-list").children.map((option) => option.dataset.value);
-const owners = (ui) => ui.el("owner-filters").children.map((chip) => chip.textContent);
+const owners = (ui) => ui.el("owner-filter").children.map((option) => option.textContent);
 
 test("gone agents are hidden by default with a count, and the Gone chip shows them", async () => {
   const ui = await setup();

@@ -896,29 +896,31 @@ with `COOR_TRAIN_DEMO_REPO` set.
 
 The [comment of 2026-12-12 on #349](https://github.com/NeoTech/agent-swarm/issues/349#issuecomment-7644566743)
 permits the live run on `mkinney/coor-bisect-demo`, the throwaway public
-repository of #367. The run was on 2026-12-12, from 06:45 to 06:48 UTC,
-with the code of commit `b6b7c04`. Each check of the report passed.
+repository of #367. The PR numbers below are numbers of that repository.
+The run was on 2026-12-12, from 06:52 to 06:55 UTC. Each check of the
+report passed.
 
 | Train | Members | Gate runs | Landed | `tree_match` |
 | --- | --- | --- | --- | --- |
-| 1 | #28, #29, #30 | [48943255252](https://github.com/mkinney/coor-bisect-demo/actions/runs/48943255252) green | #28, #29, #30 | true |
-| 2 | #31, #32 (red), #33 | all [48943329164](https://github.com/mkinney/coor-bisect-demo/actions/runs/48943329164) red; #31 + #32 [48943355243](https://github.com/mkinney/coor-bisect-demo/actions/runs/48943355243) red; #31 [48943380226](https://github.com/mkinney/coor-bisect-demo/actions/runs/48943380226) green | #31 | true |
-| 3 | #33 | [48943431259](https://github.com/mkinney/coor-bisect-demo/actions/runs/48943431259) green | #33 | true |
+| 1 | 34, 35, 36 | [48943925334](https://github.com/mkinney/coor-bisect-demo/actions/runs/48943925334) green | 34, 35, 36 | true |
+| 2 | 37, 38 (red), 39 | 37 + 38 + 39 [48943995840](https://github.com/mkinney/coor-bisect-demo/actions/runs/48943995840) red; 37 + 38 [48944022254](https://github.com/mkinney/coor-bisect-demo/actions/runs/48944022254) red; 37 [48944048204](https://github.com/mkinney/coor-bisect-demo/actions/runs/48944048204) green | 37 | true |
+| 3 | 39 | [48944086915](https://github.com/mkinney/coor-bisect-demo/actions/runs/48944086915) green | 39 | true |
 
 Read at GitHub after the run, without the report: the candidate
-`c8fe649` of train 1 and the merge commit `bad9ad5` of #30 have the same
-tree, `497609b`. #32 is closed and not merged, and its file is not on
-`main`.
+`8e598f7` of train 1 and the merge commit `92cd472` of PR 36 have the same
+tree, `1ff0cff`. PR 38 is closed and not merged.
 
-What the run also showed:
+What the runs also showed:
 
-- **The rate limit.** Five runs before this one, from 05:36 to 06:44 UTC,
-  landed no PR. GitHub refused each `gh pr merge` with the GraphQL rate
-  limit of the account, while the reads still worked and
-  `gh api rate_limit` showed calls that were left. The first of these runs
-  reported good PRs as `not mergeable` and ended with exit 0. Decisions 10
-  and 11 of section 17 come from it. In the run that passed, each of the
-  five landings used the REST merge (`rest_merges`).
+- **The rate limit.** Five runs from 05:36 to 06:44 UTC landed no PR.
+  GitHub refused each `gh pr merge` with the GraphQL rate limit of the
+  account, while the reads still worked and `gh api rate_limit` showed
+  calls that were left. The first of these runs reported good PRs as
+  `not mergeable` and ended with exit 0. Decisions 10 and 11 of section 17
+  come from it. With them, a run at 06:45 UTC passed (PRs 28 to 33), and
+  the run above passed with the final code. The limit was still there:
+  each of the five landings used the REST merge (`rest_merges`). So the
+  landing with `gh pr merge` itself is shown only offline.
 - **The post-merge gate.** The repository also has the post-merge workflow
   of #367, which runs on each push to `main`. It ran five times, one time
   for each landing. The train does not remove these runs. That is the

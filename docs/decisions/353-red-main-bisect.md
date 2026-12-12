@@ -23,7 +23,8 @@ change it. Issue #353.
   workflow runs). The command then tells only `all` that the gate does not
   reproduce the red result: no PR comment and no directed message.
 - **Binary search.** The middle of the open range first: for seven merges
-  with the third red, the order is 3, 1, 2. At most ceil(log2(n)) gate runs.
+  with the third red, the order is 3, 1, 2. At most ceil(log2(n)) gate runs,
+  and one more on the red head when no middle commit is red.
 - **The gate starts with `workflow_dispatch`** on the base branch with the
   input `ref` (the commit). GitHub does not take a commit SHA as the `ref` of
   a dispatch, so the commit goes in an input. The command finds the run by
@@ -85,5 +86,5 @@ change it. Issue #353.
 
 - The gate workflow change in a repository (a `workflow_dispatch` input
   `ref` and a `run-name`). The maintainer owns the workflow files.
-- A demo on a test repository. It needs a test repository with a gate
-  workflow and the right to start it. The tests use a fake GitHub.
+
+The demo on a test repository was done later: `docs/decisions/367-bisect-demo.md`.

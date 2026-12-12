@@ -665,7 +665,7 @@ count. `streams` counts live streams only, and `connected` is `true` when
 the agent has a live stream.
 
 - Every agent list of both consoles uses one rule: the fleet, the Send
-  `To` list or address picker, and the owner chips of the web console.
+  `To` list or address picker, and the Owner list of the web console.
   These lists hide a `gone` agent until the operator shows gone agents.
   An agent that holds a live lease stays in the list, because it blocks
   an issue. Hidden agents are not in the fleet count.
@@ -682,7 +682,7 @@ the agent has a live stream.
   `R` (TUI) or `Retired` (web) shows it. `g` or `Gone` does not show it,
   and it is not in the gone count. Each filter adds its agents: `R` and
   `g` together show both groups. `s` (Show services), the role filter,
-  the owner chip and the search then filter the fleet rows.
+  the owner filter and the search then filter the fleet rows.
   `schema/fleet-list-cases.json` holds each filter combination; the tests
   of both consoles use it.
 - `coor who` lists open streams, not agent records. `coor who --live`
@@ -959,19 +959,30 @@ not ring the bell (`docs/decisions/232-human-bell.md`). See
 The browser saves the channel, search text, agent filter, fleet role,
 Show services, Outdated, Retired and Gone choices, sort column and sort direction in localStorage. The
 theme stays in its own `theme` key. A reload or a new tab on the same origin
-restores these settings. Auto uses the system theme. Show services includes
+restores these settings. Show services includes
 agents with the reader or admin role. These roles are hidden by default.
 Search applies to the fleet, lease keys and messages. Select a column button
 to sort. Select it again to reverse the order. Clear resets the search, agent
 and role filters only.
 
-The filters are in one area with a "Filters" line above them (#262). Select
-the line to open or close the area. A closed area shows the active filters
-on one line, for example `role: all · owner: alice · services hidden`. The
-browser saves the open or closed choice in the `coor.console.filters` key,
-as it saves the theme. Without a saved choice, the area is open on a wide
-screen and closed on a phone. The owner chips of a full login are in the
-same area.
+The page starts with one line (#438): the title, the channel list, the links
+to the sections, then the links to GitHub, the documentation and
+craftydevs.org, the bell and the theme button. `Open channel` shows only while
+the selected channel is not the open one. On a phone, these parts use more
+than one line, and only the section links stay on the screen.
+
+The theme button shows a moon or a sun. Without a saved choice, the page uses
+the system theme. Select the button to change between light and dark. The
+browser saves that choice, and the page applies it before it shows. Reset view
+goes back to the system theme.
+
+Fleet is the first section. Hosts, Runners, Leases and Messages come after it.
+
+The filters are in one area behind a "Filters" line (#262, #438). The area is
+closed until you select the line. The browser saves the open or closed choice
+in the `coor.console.filters` key. Role, Doing and Owner (full login) are
+lists. Each active filter shows as a chip on the Filters line, for example
+`role: worker ×`. Select a chip to remove that filter.
 
 The Fleet table has a Doing column (#263). It shows the kind of work of each
 agent in one word. The page computes it from the leases and the queue
@@ -990,8 +1001,9 @@ An agent with more than one shows each value, for example `review, fixup`.
 Each value links to its PR or issue. When the GitHub reader has no data for
 the issue or the PR (not loaded yet, an error or a rate limit), a lease that
 names a PR (`pr`) shows `issue` and links the issue, as with data (#394). A lease without a
-`pr` shows `issue?`. The Doing chips in the filter area show one value only. The `issue`
-chip also shows `issue?`. The browser saves the Doing chip with the view.
+`pr` shows `issue?`. The Doing list in the filter area selects one value. The
+`issue` value also shows `issue?`. The browser saves the Doing choice with the
+view.
 
 `coor console` (the terminal console) shows the same values with the same
 rules in the `Doing:` part of each fleet entry, for example
@@ -1065,7 +1077,7 @@ time after a short hold (#264). The broker finds this pattern (see
 
 - a `churn` badge on the lease in the Leases list, and on the Fleet row of
   the agent that holds it;
-- a "Churning" box above the Fleet table: the lease key with its link, the
+- a "Churning" box in the Fleet section, above the table: the lease key with its link, the
   count of short holds, the agents, the time of the last release, the last
   release reason, and the count of each distinct reason. The box is hidden
   when no lease churns.
@@ -1099,7 +1111,7 @@ change. `coor churn list` prints the items of the box
 for a script or for a person without the console (`--json` gives the broker
 answer).
 
-Select the "?" next to "Fleet role" to show the role help. It opens as a
+Select the "?" next to "Role" in the filter area to show the role help. It opens as a
 panel over the page and does not move the Fleet table. Close or Escape
 closes it. The Admin help section of a full login also has the role help.
 The page has one Admin help link, in the section links.
@@ -1139,8 +1151,9 @@ use `coor admin audit` (`docs/protocol.md`, section 15).
 
 ## Agent profiles in the web console
 
-The full web login shows an Owner column. Select an owner chip to filter
-the fleet. The `No owner` chip comes after the named owners. It shows
+The full web login shows an Owner column. Select an owner in the Owner list
+of the filter area to filter the fleet. `No owner` comes after the named
+owners. It shows
 only the agents without an owner. The console shows it when a listed
 agent has no owner, or while it is selected (#273). Click an agent row,
 or press Enter on it, to open its profile card. The card opens as a
@@ -1255,19 +1268,32 @@ Last seen in the agent detail, with the retry time of a WAIT, for example
 
 ## Hosts
 
-The web console shows the Hosts section above the Fleet table when an agent
-sent a host snapshot (NeoTech/agent-swarm#364, docs/protocol.md, section
-28). The section groups the agents by their opaque host label. Each agent
-line shows the newest snapshot: load against cores, free memory, free disk,
-builds against the build limit, the runner state, the usage of its own
-tool, the capacity level and the age. Fixed-word badges mark `overloaded`,
-`low-memory`, `low-disk` and `usage-near-limit`. A snapshot older than 15
-minutes shows the `stale` badge and grey italic text, so it does not read as
-current. A host whose agents are all stale shows `(stale)` in its heading.
-Three small charts show the short history of load, free memory and usage
-(up to 24 snapshots). Hover over a chart, or read it with a screen reader,
-to get its newest, low and high values. The Command templates include
-`metrics <agent>`: the agent measures now and answers.
+The web console shows the Hosts section below Fleet when an agent sent a host
+snapshot (NeoTech/agent-swarm#364, #438, docs/protocol.md, section 29). The
+section is closed until you open it, and the browser remembers that choice.
+Its line gives a summary, for example
+`Hosts: 6 machines · 2 busy · 1 high load`. A count of zero does not show. A
+machine is busy when a build or its runner is active.
+
+Each machine has one card. The card line shows the opaque host label, the
+agents of the machine, the load against the cores, the free memory, the free
+disk, the builds and the runner state, one time, from the newest snapshot of
+the machine. Sizes are in GB or TB. A field without a value does not show.
+Fixed-word badges mark `overloaded`, `low-memory`, `low-disk` and
+`usage-near-limit`. A snapshot older than 15 minutes is stale: its agent shows
+`(stale)`. A machine whose agents are all stale shows the `stale` badge and
+grey italic text, so it does not read as current.
+
+Open a card to see small charts of load, free memory and usage (up to 24
+snapshots), and for each agent the usage of its tool, the capacity level and
+the age. Hover over a chart, or read it with a screen reader, to get its
+newest, low and high values. The Command templates include `metrics <agent>`:
+the agent measures now and answers.
+
+Agents share a card when they send the same host label. `coor` makes the label
+from the machine ID, so all settings folders of one machine send the same one.
+An agent with an older `coor` keeps its own card until you run
+`coor self-update` on its machine and start its monitor again.
 
 The terminal console shows the same data (NeoTech/agent-swarm#370) from the
 `hosts` and `host_history` fields of the console snapshot. An agent that
@@ -1327,9 +1353,9 @@ The console snapshot marks each agent with `token_state`: `live`,
 for example the broker). `coor console` also hides `ended` agents.
 Press `R` in `coor console` to show or hide them again. While retired
 agents are hidden, they are not in the Send `To` list of the web console
-or the address picker of `coor console`. The web console also shows no
-owner chip for an owner whose agents are all retired. A selected owner
-keeps its chip.
+or the address picker of `coor console`. The Owner list of the web console
+also omits an owner whose agents are all retired. A selected owner stays in
+the list.
 
 The web console hides `gone` agents by the same rule (#238). The `Gone`
 chip next to `Retired` shows the hidden count, for example `Gone (12)`.

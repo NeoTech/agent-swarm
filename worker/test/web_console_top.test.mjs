@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { webConsolePage } from "../dist/web_console_page.js";
-import { browser } from "./helpers/web_console_browser.mjs";
+import { browser, choose } from "./helpers/web_console_browser.mjs";
 
 const help = JSON.parse(readFileSync(new URL("../src/console_help.json", import.meta.url), "utf8"));
 const data = {
@@ -29,13 +29,13 @@ const filterArea = (html) =>
     html.indexOf("</details>", html.indexOf('<details id="filter-disclosure"')),
   );
 
-test("the Role help box is gone; a ? next to Fleet role opens and closes the role help", async () => {
+test("the Role help box is gone; a ? next to Role opens and closes the role help", async () => {
   for (const writable of [false, true]) {
     const ui = await setup({ writable });
     assert.doesNotMatch(ui.html, /<details id="role-help"|<summary>Role help<\/summary>/);
     assert.match(
       filterArea(ui.html),
-      /<span>Fleet role <button id="role-help"[^>]*aria-controls="role-help-panel"[^>]*>\?<\/button><\/span>/,
+      /<label>Role <select id="role-filter">.*<\/select><\/label><button id="role-help"[^>]*aria-controls="role-help-panel"[^>]*>\?<\/button>/,
     );
     const panel = ui.html.slice(ui.html.indexOf('<section id="role-help-panel"'));
     for (const line of help) assert.ok(panel.includes(line), `the role help panel has: ${line}`);
@@ -75,57 +75,97 @@ test("each filter stays in the collapsible filter area", () => {
       "retired",
       "gone",
       "services",
-      "role-all",
-      "role-worker",
-      "role-github-only",
+      "role-filter",
+      "doing-filter",
     ])
       assert.match(area, new RegExp(`id="${id}"`), `${id} is in the filter area`);
-    assert.equal(/id="owner-filters"/.test(area), writable, "the owner chips are in the filter area of a full login");
+    assert.equal(/id="owner-filter"/.test(area), writable, "the owner choice is in the filter area of a full login");
+    // Issue #438: role, doing and owner are selects, not rows of pills.
+    assert.equal(area.match(/class="chip"/g).length, 4, "only Outdated, Retired, Gone and Clear filters are buttons");
   }
 });
 
-test("the collapsed filters show the active filters on one line", async () => {
+const chips = (ui) => ui.el("filter-chips").children;
+
+// Issue #438: each active filter is a chip that a person can remove; a default value shows no chip.
+test("each active filter is a removable chip on the filter line", async () => {
   const ui = await setup({ writable: true });
-  assert.equal(ui.el("filter-summary").textContent, "role: all · owner: all · services hidden");
-  ui.el("role-reader").onclick();
+  assert.equal(chips(ui).length, 0, "the default view has no active filter");
+  choose(ui, "role-filter", "reader");
+  choose(ui, "doing-filter", "idle");
   ui.el("outdated").onclick();
+  ui.el("retired").onclick();
   ui.el("gone").onclick();
   ui.el("search").value = "x";
   ui.el("search").oninput();
+  ui.el("agent-filter").value = "two";
+  ui.el("agent-filter").oninput();
   ui.el("services").checked = true;
   ui.el("services").onchange();
-  const owner = ui.el("owner-filters").children.find((chip) => chip.textContent === "alice");
-  owner.onclick();
-  assert.equal(
-    ui.el("filter-summary").textContent,
-    "role: reader · owner: alice · search: x · outdated only · gone shown · services shown",
+  choose(ui, "owner-filter", "owner:bob");
+  const labels = [
+    "role: reader",
+    "doing: idle",
+    "owner: bob",
+    "search: x",
+    "agent: two",
+    "outdated only",
+    "retired shown",
+    "gone shown",
+    "services shown",
+  ];
+  assert.deepEqual(
+    chips(ui).map((chip) => chip.textContent),
+    labels.map((label) => label + " ×"),
   );
+  assert.equal(chips(ui)[0].getAttribute("aria-label"), "Remove the filter role: reader");
+  // A chip removes only its filter; the focus goes to the chip that takes its place.
+  while (chips(ui).length > 0) {
+    const [first] = chips(ui);
+    first.onclick();
+    labels.shift();
+    assert.deepEqual(
+      chips(ui).map((chip) => chip.textContent),
+      labels.map((label) => label + " ×"),
+    );
+    assert.equal((chips(ui)[0] ?? ui.el("filter-toggle")).focused, true);
+  }
+  assert.equal(ui.el("role-filter").value, "all");
+  assert.equal(ui.el("doing-filter").value, "all");
+  assert.equal(ui.el("owner-filter").value, "");
+  assert.equal(ui.el("search").value + ui.el("agent-filter").value, "");
+  assert.equal(ui.el("services").checked, false);
+  assert.equal(JSON.parse(ui.storage.get("coor.console.view")).role, "all", "a removed filter is not in the saved view");
+  choose(ui, "role-filter", "worker");
   ui.el("clear-filters").onclick();
-  assert.equal(ui.el("filter-summary").textContent, "role: all · owner: all · services hidden");
-  const viewer = await setup();
-  assert.equal(viewer.el("filter-summary").textContent, "role: all · services hidden");
+  assert.equal(chips(ui).length, 0);
 });
 
-test("the browser remembers the open or closed filter area, and Reset view forgets it", async () => {
+test("the poll does not draw the chips or the owner choices again", async () => {
   const ui = await setup({ writable: true });
-  assert.equal(ui.el("filter-disclosure").open, true, "a wide screen starts open");
+  choose(ui, "role-filter", "worker");
+  const chip = chips(ui)[0],
+    option = ui.el("owner-filter").children[0];
+  ui.intervals.find((timer) => timer.ms === 5000).fn();
+  await ui.settle();
+  assert.equal(chips(ui)[0], chip);
+  assert.equal(ui.el("owner-filter").children[0], option, "an open list stays open");
+});
+
+test("the filters start closed, the browser remembers the choice, and Reset view forgets it", async () => {
+  for (const phone of [false, true])
+    assert.equal((await setup({ phone })).el("filter-disclosure").open, false, "the default is closed");
+  const ui = await setup({ writable: true });
   ui.el("filter-toggle").onclick();
-  assert.equal(ui.storage.get("coor.console.filters"), "closed");
-  const closed = await setup({ storage: ui.storage });
-  assert.equal(closed.el("filter-disclosure").open, false);
-  closed.el("filter-disclosure").open = false;
-  closed.el("filter-toggle").onclick();
-  assert.equal(closed.storage.get("coor.console.filters"), "open");
-  assert.equal(
-    (await setup({ storage: closed.storage, phone: true })).el("filter-disclosure").open,
-    true,
-    "a saved choice wins on a phone",
-  );
-  assert.equal((await setup({ phone: true })).el("filter-disclosure").open, false, "a phone starts closed");
-  const reset = await setup({ storage: new Map([["coor.console.filters", "closed"]]) });
+  assert.equal(ui.storage.get("coor.console.filters"), "open");
+  const opened = await setup({ storage: ui.storage });
+  assert.equal(opened.el("filter-disclosure").open, true);
+  opened.el("filter-toggle").onclick();
+  assert.equal(opened.storage.get("coor.console.filters"), "closed");
+  const reset = await setup({ storage: new Map([["coor.console.filters", "open"]]) });
   reset.el("reset-view").onclick({ preventDefault() {} });
   assert.equal(reset.storage.has("coor.console.filters"), false);
-  assert.equal(reset.el("filter-disclosure").open, true);
+  assert.equal(reset.el("filter-disclosure").open, false);
 });
 
 const modulePath = process.env.COOR_PLAYWRIGHT_PATH;
@@ -161,20 +201,17 @@ test(
           });
           await page.goto("https://console.test/");
           await page.locator("#fleet tr").first().waitFor();
-          assert.equal(await page.locator("#filter-disclosure .filters").first().isVisible(), true);
-          await page.locator("#filter-toggle").click();
           assert.equal(await page.locator("#filter-disclosure .filters").first().isVisible(), false);
-          assert.match(await page.locator("#filter-summary").textContent(), /^role: all · .*services hidden$/);
           const row = await page.locator("#fleet tr").first().boundingBox();
           assert.ok(row.y >= 0 && row.y + row.height <= 900, `the first Fleet row ends at ${row.y + row.height} px`);
+          await page.locator("#filter-toggle").click();
           await page.reload();
           await page.locator("#fleet tr").first().waitFor();
-          assert.equal(
-            await page.locator("#filter-disclosure").getAttribute("open"),
-            null,
-            "the closed state stays after a reload",
-          );
-          await page.locator("#filter-toggle").click();
+          assert.equal(await page.locator("#filter-disclosure .filters").first().isVisible(), true, "the open state stays");
+          await page.locator("#role-filter").selectOption("worker");
+          await page.locator("#filter-chips button").click();
+          assert.equal(await page.locator("#role-filter").inputValue(), "all");
+          assert.equal(await page.locator("#filter-toggle").evaluate((node) => node === document.activeElement), true);
           const before = await page.locator("#fleet tr").first().boundingBox();
           await page.locator("#role-help").click();
           assert.equal(await page.locator("#role-help-panel").isVisible(), true);

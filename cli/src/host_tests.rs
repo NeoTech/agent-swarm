@@ -219,7 +219,7 @@ fn no_host_name_path_user_or_token_leaves_the_host() {
 }
 
 #[test]
-fn the_host_label_is_opaque_and_stays() {
+fn the_host_label_is_opaque() {
     for good in ["a", "h-0a1b2c3d", "lab-7", &"x".repeat(32)] {
         assert!(is_label(good), "{good}");
     }
@@ -236,22 +236,6 @@ fn the_host_label_is_opaque_and_stays() {
     ] {
         assert!(!is_label(bad), "{bad}");
     }
-    let home = scratch("label");
-    let first = host_label(&home, &HostConfig::default()).unwrap();
-    assert!(
-        is_label(&first) && first.starts_with("h-") && first.len() == 10,
-        "{first}"
-    );
-    assert_eq!(host_label(&home, &HostConfig::default()).unwrap(), first);
-    let set = HostConfig {
-        label: Some("lab-7".into()),
-        ..HostConfig::default()
-    };
-    assert_eq!(host_label(&home, &set).unwrap(), "lab-7");
-    // A file that does not hold a label is an error, not a label.
-    std::fs::write(home.join(LABEL_FILE), "box.example.com\n").unwrap();
-    assert!(host_label(&home, &HostConfig::default()).is_err());
-    let _ = std::fs::remove_dir_all(&home);
 }
 
 #[test]

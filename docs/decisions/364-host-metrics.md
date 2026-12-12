@@ -14,7 +14,8 @@ Issue: #364. Decided by coor364-mk.
   `400`. The CLI builds the body from numbers only: the process table gives
   two counts (`cargo`/`rustc` processes and the runner state), never a name.
 - **Opaque label.** `[host] label`, else a random `h-<8 hex>` kept in
-  `<home>/host-label`. The label pattern has no dot, slash or capital, so a
+  `<home>/host-label`. Since #438 the label comes from the machine ID
+  (`438-calm-console.md`). The label pattern has no dot, slash or capital, so a
   host name, an address, a path or a token form cannot fit.
 - **Usage from the own tool only (#358).** `coor preflight` writes the worst
   reading of the tool that it resolved to a record file for each agent. The

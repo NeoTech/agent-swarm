@@ -75,8 +75,8 @@ test("the Churning box shows the lease link, cycles, agents, last time, last rea
   assert.equal(descendants(ui.el("churn-list"), "a")[0].href, "https://github.com/neotech/camcraft/issues/2646");
   assert.match(
     ui.html,
-    /<section id="churn-box"[^>]*hidden>[\s\S]*<details id="section-fleet"/,
-    "the box is above the Fleet table",
+    /<details id="section-fleet"[^>]*><summary>.*<\/summary>\s*<section id="churn-box"[^>]*hidden>[\s\S]*<tbody id="fleet">/,
+    "the box is in the Fleet section, above the table (#438: Fleet is the first section)",
   );
 });
 

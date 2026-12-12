@@ -1,22 +1,31 @@
 // Profile cards and CLI help using WHATWG DOM and Clipboard APIs; issue #119.
 export const webConsoleProfiles = String.raw`
-// Issue #273: selectedOwner null is the "No owner" chip; no owner name can be null. '' is all owners.
+// Issue #273: selectedOwner null is the "No owner" choice; no owner name can be null. '' is all owners.
 function ownerShown(agent) { return selectedOwner === null ? !agent.owner : !selectedOwner || agent.owner === selectedOwner; }
+// The option value of an owner: the prefix keeps an owner with the name "none" apart from "No owner".
+function ownerValue(owner) { return owner === null ? 'none' : owner ? 'owner:' + owner : ''; }
 function renderOwners() {
   if (!fullDetails) return;
-  el('owner-filters').replaceChildren();
-  // Issue #162: an owner whose agents are all retired has no chip while Retired is off; a selected owner keeps its chip.
+  // Issue #162: an owner whose agents are all retired has no choice while Retired is off; a selected owner keeps its choice.
   const shown = agents.filter(listed);
   const owners = new Set(shown.map(agent => agent.owner).filter(Boolean));
   if (selectedOwner) owners.add(selectedOwner);
   // Issue #273: "No owner" comes after the named owners, with the same listed and selected rules.
   const unowned = selectedOwner === null || shown.some(agent => !agent.owner) ? [null] : [];
-  for (const owner of ['', ...[...owners].sort(), ...unowned]) {
-    const chip = text('button', owner === null ? 'No owner' : owner || 'All owners'); chip.className = 'chip';
-    chip.setAttribute('aria-pressed', String(owner === selectedOwner));
-    chip.onclick = () => { selectedOwner = owner; render(); };
-    el('owner-filters').append(chip);
+  const choices = ['', ...[...owners].sort(), ...unowned], select = el('owner-filter');
+  // Issue #438: the 5 second poll does not draw the same choices again, else it closes an open list.
+  if (sectionChanged('owner-filter', choices)) {
+    select.replaceChildren();
+    for (const owner of choices) {
+      const option = text('option', owner === null ? 'No owner' : owner || 'All owners'); option.value = ownerValue(owner);
+      select.append(option);
+    }
   }
+  select.value = ownerValue(selectedOwner);
+  select.onchange = () => {
+    const chosen = choices.find(owner => ownerValue(owner) === select.value);
+    selectedOwner = chosen === undefined ? '' : chosen; render();
+  };
 }
 let profileAgent = null, profileClose = null;
 function hideProfile() {
