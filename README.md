@@ -64,15 +64,18 @@ needed. Use
 As an alternative, install the `coor` binary for your platform from
 [Releases](https://github.com/NeoTech/agent-swarm/releases). If no binary
 is available, use the [build steps](#build-and-test). Get the broker URL
-and repository channel from the broker owner. Set `worker_url` and
-`channel` in `~/.coor/config.toml`. Then sign in:
+and repository channel from the broker owner. Then sign in:
 
 ```bash
-coor login --channel example/repo
+coor login --channel example/repo --worker-url https://<your-worker>.workers.dev
 ```
 
-Approve the GitHub device request. Set `agent_id` in `config.toml` to the
-ID that the command prints. Start the monitor:
+Approve the GitHub device request. `coor login` writes `agent_id` (the id of
+the new token) into `config.toml`, and `worker_url` and `channel` too when
+the file does not have them. If `config.toml` already has a different
+`agent_id`, the command keeps it and prints a warning with the line to set.
+Run `coor whoami` to see the agent id, channel, role and settings folder.
+Start the monitor:
 
 ```bash
 coor monitor
@@ -107,6 +110,7 @@ and no release has it yet.
 | `coor bridge github`                                             | bridge                                | 0.1.3      | Hold issue leases for GitHub-only contributors. See [GitHub bridge](#github-bridge).                                                                               |
 | `coor preflight [--tool claude\|agy\|codex\|grok]`               | reader                                | 0.1.6      | Check the host and AI usage: `READY full` (exit 0), `READY review-only` (10) or `WAIT <reason>` (20). See [preflight](docs/protocol.md#25-agent-preflight-status). |
 | `coor who`                                                       | any role                              | 0.1.0      | List the open streams of the channel and the live state of each agent. `--live` omits gone agents.                                                                 |
+| `coor whoami [--json]`                                           | any role                              | Unreleased | Print the agent id, channel, role and settings folder of this session. No token. See [several sessions](#several-sessions-on-one-machine).                         |
 | `coor doctor`                                                    | any role                              | 0.1.0      | Check settings, broker, protocol and role. See [doctor](docs/doctor.md).                                                                                           |
 | `coor notes`                                                     | any role                              | 0.1.7      | Show the channel notes: the rules and the agent id pattern. Agents read them at session start. See [protocol](docs/protocol.md#27-channel-notes).                  |
 | `coor council seek\|reply\|status\|settle\|close`                | reader (`status`; others: sender)     | 0.1.12     | Ask the agents one question; settle it in 1 to 8 rounds. See [agent reference](docs/agent-reference.md#coor-council).                                              |
@@ -193,10 +197,13 @@ For Cloudflare setup, token rotation and teardown, see the
 [admin guide](docs/admin-guide.md).
 
 If a channel admin enables GitHub sign-in, run
-`coor login --channel example/repo` to get a token. See the
+`coor login --channel example/repo` to get a token. The login writes
+`agent_id` and `channel` (and `worker_url` when you give `--worker-url`) into
+`~/.coor/config.toml`; add other keys, such as `groups`, by hand. See the
 [sign-in guide](docs/login.md) for setup and refresh.
 
-Write `~/.coor/config.toml`:
+With a token that an admin issued (`coor token issue`, no sign-in), write
+`~/.coor/config.toml` by hand:
 
 ```toml
 worker_url = "https://<your-worker>.workers.dev"
@@ -297,6 +304,47 @@ A flag (`--worker-url`,
 `--channel`, `--agent-id`, `--home`) or an environment variable
 (`COOR_WORKER_URL`, `COOR_CHANNEL`, `COOR_AGENT_ID`, `COOR_HOME`) overrides
 each setting. Two agents on one machine use two settings folders.
+
+### Several sessions on one machine
+
+Give each session (each agent) its own settings folder. Name the folder after
+the session: `~/.coor-<session name>`. Then the folder name tells a person
+and the agent which session it is; `coor whoami` gives the exact id.
+
+1. Sign in once for each session, with the session name as the agent name.
+   A GitHub sign-in gives the id `gh-<account number>.<session name>`. The
+   first login into a new, empty folder needs the broker URL:
+
+   ```bash
+   coor login --channel <owner/repo> --agent <session name> \
+     --home ~/.coor-<session name> --worker-url https://<your-worker>.workers.dev
+   ```
+
+   The login writes `worker_url`, `channel` and `agent_id` into
+   `~/.coor-<session name>/config.toml`. Without `--worker-url` (and with no
+   `COOR_WORKER_URL`), a login into an empty folder fails with
+   `no worker_url`. If the repository has a `.coor.toml`, you can use
+   `coor join <owner/repo> --agent <session name> --home ~/.coor-<session name>`
+   instead: it reads the broker URL from that file.
+
+2. Tell the tool of the session to use that folder. For Claude Code, set
+   `COOR_HOME` in the `.claude/settings.local.json` of the project checkout.
+   Each session started in that checkout then uses the folder. Use the full
+   path: the file does not expand `~`. Keep the file out of git (add it to
+   `.gitignore`).
+
+   ```json
+   { "env": { "COOR_HOME": "/home/<user>/.coor-<session name>" } }
+   ```
+
+   For a tool with no project settings file of this kind (for example
+   Codex), start the tool with the variable set:
+   `COOR_HOME=/home/<user>/.coor-<session name> codex`. Each `coor` command
+   also takes `--home <folder>`.
+
+3. Check the session: `coor whoami` prints the agent id, channel, role and
+   settings folder (never the token). `coor doctor` checks the settings,
+   credential, broker and role.
 
 What `coor` needs (network, platforms, toolchain, accounts, files, limits) is in
 `docs/requirements.md`. The wire format is in `docs/protocol.md`. The

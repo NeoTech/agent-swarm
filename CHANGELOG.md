@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- New: `coor whoami [--json]` (#424) prints the agent id, channel, role and
+  settings folder of this session. It never prints the token. The role and
+  the token id come from the broker; with no broker the role is `unknown`. A
+  headless session of `coor agent run` can run it (round set).
+- Change: an agent `coor login` writes `agent_id` (the id of the new token)
+  into `config.toml` (#424). A folder without `worker_url` or `channel` gets
+  the values of the login, so a login into an empty `--home` with
+  `--worker-url` gives a folder that `coor doctor` accepts. A different
+  `agent_id` stays, with a warning. The README has a new section, "Several
+  sessions on one machine". See `docs/decisions/424-login-agent-id-whoami.md`.
 - Fix: `coor self-update` with no `--to` works when the default settings
   have a broker URL (`worker_url` or `COOR_WORKER_URL`) and no channel
   (#416). Before, it stopped with "no channel" and installed nothing. It
