@@ -1,6 +1,7 @@
 //! The text of the agent detail and of the message detail (NeoTech/agent-swarm#312): fields of the /console snapshot and of schema/message.schema.json; GitHub web URLs of issues and pull requests.
 use super::{
-    detail::Row, doing::issue_number, extras, feed, fleet, model::Model, version_view, view::safe,
+    detail::Row, doing::issue_number, extras, feed, fleet, model::Model, pr_lease::file_pr,
+    version_view, view::safe,
 };
 use ratatui::{
     style::{Color, Style},
@@ -28,12 +29,16 @@ fn leases_and_messages(model: &Model, id: &str, rows: &mut Vec<Row>) {
         // Issue #388: the review heads and the check names of a PR lease.
         rows.extend(model.pr_detail(lease).into_iter().map(Row::text));
         // A linked pull request that the agent holds shows its URL at its own lease.
+        // Issue #425: so does the one that a file lease names, when this lease is on an issue.
+        let number = issue_number(lease["key"].as_str().unwrap_or(""));
         let own = |url: &String| {
+            let is = |n: u64| url.ends_with(&format!("/pull/{n}"));
             held.iter()
                 .filter(|other| !std::ptr::eq(**other, lease))
                 .any(|other| {
                     let key = other["key"].as_str().unwrap_or("");
-                    issue_number(key).is_some_and(|n| url.ends_with(&format!("/pull/{n}")))
+                    issue_number(key).is_some_and(is)
+                        || file_pr(other).is_some_and(|n| number.is_some_and(|k| k != n) && is(n))
                 })
         };
         let urls = model.lease_urls(lease).into_iter().filter(|url| !own(url));

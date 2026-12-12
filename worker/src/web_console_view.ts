@@ -34,13 +34,13 @@ function leaseLink(key, repo = repository, linked = null) {
   const issue = /^issue:([1-9][0-9]*)$/.exec(key);
   // Issue #293: an issue:N lease on a pull request shows as pr:N with its /pull/ link.
   if (issue) return prNumber(key, repo) === null ? link(key, repo, issue[1]) : link('pr:' + issue[1], repo, issue[1], 'pull');
+  // Issue #425: a file: lease that names a pull request links to it. The key stays as the text.
+  if (filePr({key, pr: linked})) return link(key, repo, linked, 'pull');
   const pr = /^file:(.+)\/pr-([1-9][0-9]*)$/.exec(key);
   if (pr) {
     const target = pr[1].includes('/') ? pr[1] : repo.split('/')[0] + '/' + pr[1];
     return link(key, target, pr[2], 'pull');
   }
-  // Issue #425: a file: lease that names a pull request links to it. The key stays as the text.
-  if (filePr({key, pr: linked})) return link(key, repo, linked, 'pull');
   return text('span', key);
 }
 function leaseAge(taken, now, kind) {

@@ -1022,8 +1022,10 @@ drives PR N holds `file:pr/<N>` with `--pr <N>`. The web console keeps the
 key as the text, links it to `.../pull/<pr>` in the Fleet table, the Leases
 list and the lease messages, and adds the PR title and labels when the GitHub
 reader has them. `coor console` shows `file:pr/<N> → pr:<N> <title>` and the
-PR link. A key of the form `file:<repo>/pr-<N>` keeps its own link. The lease
-keeps its held age, and it does not change the Doing column.
+PR link. The `pr` field is a PR of the channel repository, so it wins over a
+key of the form `file:<repo>/pr-<N>`. Without a `pr`, such a key keeps its own
+link in the web console. The lease keeps its held age, and it does not change
+the Doing column.
 
 The web page reads the title, state and labels from the broker, not from
 GitHub (#394). The route is `GET /console/github/<owner>/<repo>/issues/<N>`.

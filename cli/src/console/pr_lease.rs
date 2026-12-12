@@ -67,8 +67,8 @@ fn holder(lease: &Value) -> Option<&str> {
 }
 
 /// The pull request that a `file:` lease names (issue #425), for example the lease `file:pr/<N>` of
-/// the agent that drives PR N.
-fn file_pr(lease: &Value) -> Option<u64> {
+/// the agent that drives PR N. It is a pull request of the channel repository, whatever the path says.
+pub(super) fn file_pr(lease: &Value) -> Option<u64> {
     lease["key"].as_str()?.strip_prefix("file:")?;
     lease["pr"].as_u64().filter(|number| *number > 0)
 }

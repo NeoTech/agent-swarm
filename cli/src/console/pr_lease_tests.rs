@@ -142,6 +142,21 @@ fn a_file_lease_shows_its_linked_pull_request() {
     );
 }
 
+/// Issue #425: the URL of one PR shows once, also when an issue lease or an `issue:<PR>` lease names it.
+#[test]
+fn the_url_of_a_driven_pull_request_shows_once() {
+    let mut driver = lease("file:pr/5380", "uma");
+    driver["pr"] = json!(5380);
+    let mut issue = lease("issue:9", "uma");
+    issue["pr"] = json!(5380);
+    for other in [issue, lease("issue:5380", "uma")] {
+        let mut model = model(json!([driver.clone(), other]));
+        load(&mut model);
+        let text = agent_detail(&mut model);
+        assert_eq!(text.matches("/pull/5380").count(), 1, "{text}");
+    }
+}
+
 #[test]
 fn a_pr_line_follows_the_issue_line_of_the_same_holder() {
     let mut model = model(json!([

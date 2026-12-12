@@ -12,15 +12,17 @@ function githubWrite(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Memory cache still works. */ }
 }
 // Issue #425: the pull request that a file: lease names, for example file:pr/<N> of the agent that drives PR N.
+// It is a pull request of the channel repository, so it wins over a repository in the key.
 function filePr(lease) {
   return lease.key.startsWith('file:') && Number.isSafeInteger(lease.pr) && lease.pr > 0 ? lease.pr : null;
 }
 function leaseTarget(lease, repo = repository) {
   const key = lease.key;
   if (key === 'review') return repoParts(repo) && Number.isSafeInteger(lease.pr) && lease.pr > 0 ? repo.toLowerCase() + '/issues/' + lease.pr : null;
+  if (filePr(lease)) return repoParts(repo) ? repo.toLowerCase() + '/issues/' + lease.pr : null;
   const issue = /^issue:([1-9][0-9]*)$/.exec(key);
   const pr = /^file:(.+)\/pr-([1-9][0-9]*)$/.exec(key);
-  if (!issue && !pr) return filePr(lease) && repoParts(repo) ? repo.toLowerCase() + '/issues/' + filePr(lease) : null;
+  if (!issue && !pr) return null;
   const target = issue ? repo : pr[1].includes('/') ? pr[1] : repo.split('/')[0] + '/' + pr[1];
   if (!repoParts(target)) return null;
   return target.toLowerCase() + '/issues/' + (issue ? issue[1] : pr[2]);

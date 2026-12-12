@@ -167,7 +167,7 @@ test("a file lease with a pr field links its key to the PR, with and without Git
     leases: [
       lease,
       { key: "file:CHANGELOG.md", holder: "worker", kind: "file" },
-      { key: "file:other/project/pr-7", holder: "worker", kind: "file", pr: 400 },
+      { key: "file:other/project/pr-7", holder: "worker", kind: "file", pr: 401 },
     ],
     messages: [{ seq: 1, body: "worker took file:pr/400", kind: "lease", lease: { ...lease, op: "take" } }],
   };
@@ -183,19 +183,22 @@ test("a file lease with a pr field links its key to the PR, with and without Git
       },
     });
     await view.settle();
-    assert.deepEqual(calls, ["/console/github/example/repo/issues/400", "/console/github/other/project/issues/7"]);
+    assert.deepEqual(calls, ["/console/github/example/repo/issues/400", "/console/github/example/repo/issues/401"]);
     for (const id of ["fleet", "leases"]) {
       const links = descendants(view.el(id), "a").filter((a) => a.className === "lease-key");
       assert.deepEqual(
         links.map((a) => [a.textContent, a.href]),
         [
           ["file:pr/400", url],
-          // A key that names its own repository keeps that target.
-          ["file:other/project/pr-7", "https://github.com/other/project/pull/7"],
+          // The pr field is a pull request of the channel: it wins over a repository in the key.
+          ["file:other/project/pr-7", "https://github.com/example/repo/pull/401"],
         ],
         id,
       );
-      assert.equal(links[0].title, "file:pr/400 · pull request 400");
+      assert.deepEqual(
+        links.map((a) => a.title),
+        ["file:pr/400 · pull request 400", "file:other/project/pr-7 · pull request 401"],
+      );
       assert.match(view.el(id).textContent, /file:CHANGELOG\.md/);
     }
     assert.ok(descendants(view.el("messages"), "a").some((a) => a.textContent === "file:pr/400" && a.href === url));
