@@ -155,7 +155,11 @@ pub fn run(
         options.private_repo,
         output,
     )?;
-    let saved = save(&settings, console, &identity)?;
+    let worker = options
+        .settings
+        .worker_url
+        .or_else(|| env(settings::ENV_WORKER_URL));
+    let saved = finish(&settings, worker.as_deref(), console, &identity, output)?;
     // The channel notes (#338) follow the saved line. A console session is not an agent.
     let notes = if console {
         String::new()
@@ -163,6 +167,35 @@ pub fn run(
         crate::notes::after_sign_in(&settings, &identity.token, output)
     };
     Ok(saved + &notes)
+}
+
+/// Store the credential, then (not for a console session) write the agent id
+/// of the token into config.toml (#424). `worker` is the broker address of
+/// the option or the environment: a folder without one gets it.
+pub(crate) fn finish(
+    settings: &settings::Settings,
+    worker: Option<&str>,
+    console: bool,
+    identity: &Identity,
+    output: &mut dyn Write,
+) -> Result<String, CoorError> {
+    let mut saved = save(settings, console, identity)?;
+    if console {
+        return Ok(saved);
+    }
+    let result = crate::login_config::record(
+        &settings.home,
+        worker,
+        settings.channel.as_str(),
+        &identity.agent,
+    );
+    let (line, warning) = crate::login_config::report(&settings.home, &identity.agent, result);
+    saved.push_str(&line);
+    if let Some(warning) = warning {
+        // A failed write to stderr must not stop the login after the files are written.
+        let _ = writeln!(output, "{warning}");
+    }
+    Ok(saved)
 }
 
 /// Store the new credential of `coor login` and `coor login --refresh`. On an

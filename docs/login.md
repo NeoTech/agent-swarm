@@ -12,8 +12,12 @@ Open the GitHub page that coor shows and enter the user code. GitHub asks
 for no repository permission by default. The request has an empty OAuth
 scope. After approval, coor saves the channel token in
 `~/.coor/credentials` with file mode 0600 on Unix. It shows the assigned
-agent ID and role. Use that ID as `agent_id` to receive messages addressed
-to it in `coor monitor`.
+agent ID and role, and writes that ID as `agent_id` into `config.toml`, so
+that `coor monitor` receives the messages addressed to it. A `config.toml`
+without `worker_url` or `channel` gets the values of the login too. If
+`config.toml` already has a different `agent_id`, coor keeps it and prints a
+warning with the line to set. Run `coor whoami` to see the agent ID, channel,
+role and settings folder (never the token).
 
 Use `--agent build` for an agent ID with a `.build` suffix. Use
 `--role reader` or `--role sender` to apply a lower role limit. The broker
