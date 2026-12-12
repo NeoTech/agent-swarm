@@ -199,7 +199,8 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         ..Timings::default()
     };
     let mut deliverer = Deliverer::new(timings, config.nudge.then(|| nudge_text(&log_text)))
-        .type_when_busy(config.type_when_busy(profile.as_ref()));
+        .type_when_busy(config.type_when_busy(profile.as_ref()))
+        .paste_mark(profile.as_ref().and_then(|p| p.paste_mark.clone()));
     let me = Receiver {
         agent_id,
         now: 0,
@@ -323,6 +324,10 @@ mod pty_input_tests;
 #[cfg(all(test, unix))]
 #[path = "pty_busy_tests.rs"]
 mod pty_busy_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_shown_tests.rs"]
+mod pty_shown_tests;
 
 #[cfg(all(test, unix))]
 #[path = "pty_enter_tests.rs"]

@@ -1,4 +1,4 @@
-//! The state and the text of the input field of a wrapped tool, read from a screen model (NeoTech/agent-swarm#446, #451); the claude profile is from screens of Claude Code 2.1.346, recorded on 2026-12-12.
+//! The state and the text of the input field of a wrapped tool, read from a screen model (NeoTech/agent-swarm#446, #451, #453, #476); the claude profile is from screens of Claude Code 2.1.346, recorded on 2026-12-12.
 
 /// How the input field of one tool looks on the screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +20,10 @@ pub struct Profile {
     /// text of the field, except when it matches one of these. `*` matches
     /// any text.
     pub hint: Vec<String>,
+    /// The start of the mark that the tool shows in the field in place of a
+    /// long typed text, as of a paste (Claude Code: `[Pasted text #1 +3
+    /// lines]`, #476). `None`: the tool shows the text itself.
+    pub paste_mark: Option<String>,
 }
 
 impl Profile {
@@ -40,6 +44,7 @@ impl Profile {
                 "Try \"*\"".into(),
                 "Press up to edit queued messages".into(),
             ],
+            paste_mark: Some(CLAUDE_PASTE_MARK.into()),
         })
     }
 }
@@ -54,6 +59,10 @@ const CLAUDE_DIALOG: [&str; 4] = [
     "Enter to confirm",
     "enter to confirm",
 ];
+
+/// The start of the field text of Claude Code 2.1.346 for a long typed line,
+/// seen with a direct line of 1241 characters (#476).
+const CLAUDE_PASTE_MARK: &str = "[Pasted text #";
 
 /// True when the row is the selected option of a numbered menu: the prompt
 /// glyph, then `1.` or a different number with a dot (#449). Spaces before
@@ -78,6 +87,57 @@ pub enum Field {
     Text,
     /// No input field shows: a dialog, a menu or a different screen.
     Absent,
+}
+
+impl Field {
+    /// The name of the state for the log.
+    pub fn name(self) -> &'static str {
+        match self {
+            Field::Empty => "empty",
+            Field::Text => "text",
+            Field::Absent => "absent",
+        }
+    }
+}
+
+/// The number of lower rows in the trace of the screen.
+const SHAPE_ROWS: u16 = 12;
+
+/// The form of the lower rows of the screen for the trace (#476), with no
+/// text of a row: for each row `.` (blank), `frame`, or the counts of text
+/// cells (`t`) and dim cells (`d`), with `prompt` before a row that starts
+/// with the prompt of the profile.
+pub fn shape(screen: &vt100::Screen, profile: &Profile) -> String {
+    let (rows, cols) = screen.size();
+    let (cursor_row, cursor_col) = screen.cursor_position();
+    let first = rows.saturating_sub(SHAPE_ROWS);
+    let lines: Vec<String> = screen.rows(0, cols).collect();
+    let mut parts = Vec::new();
+    for row in first..rows {
+        let line = lines.get(usize::from(row)).map_or("", String::as_str);
+        let frame = line.chars().take_while(|c| *c == '─').count() >= FRAME_MIN;
+        let cells = (0..cols).filter_map(|col| screen.cell(row, col));
+        let shown: Vec<&vt100::Cell> = cells
+            .filter(|cell| cell.contents().chars().any(|c| !c.is_whitespace()))
+            .collect();
+        let text = shown.iter().filter(|cell| !cell.dim()).count();
+        let dim = shown.len() - text;
+        let form = if frame {
+            "frame".to_string()
+        } else if shown.is_empty() {
+            ".".to_string()
+        } else if !profile.prompt.is_empty() && line.starts_with(profile.prompt.as_str()) {
+            format!("prompt t{text}/d{dim}")
+        } else {
+            format!("t{text}/d{dim}")
+        };
+        parts.push(format!("{row}:{form}"));
+    }
+    format!(
+        "screen {cols}x{rows}, cursor {cursor_row},{cursor_col}, alternate {}, rows {}",
+        screen.alternate_screen(),
+        parts.join(" | ")
+    )
 }
 
 /// The least number of `─` characters of a frame line.
@@ -224,6 +284,43 @@ pub fn read(screen: &vt100::Screen, profile: &Profile) -> (Field, String) {
         String::new()
     };
     (state, text)
+}
+
+/// How the field text compares with the typed line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Typed {
+    /// The field shows the typed line: the whole line, or the paste mark of
+    /// the tool in place of it.
+    Line,
+    /// The field shows a start of the typed line, or nothing: not yet a
+    /// proof, and not other text.
+    Start,
+    /// The field shows other text, for example of the user or of the tool.
+    Other,
+}
+
+/// Compare the field text with the typed line, both as `visible` gives
+/// them. The one compare for the Enter and for a late Enter (#453, #476).
+/// A field text that is one paste mark of the profile (it starts with the
+/// mark and its first `]` is its last character) is the typed line: a typed
+/// line starts with `[coor`, never with the mark, and a paste of the user is
+/// a key, so it stops the Enter before this compare. Other text after the
+/// mark, also dim text (#451), makes it other text.
+pub fn compare(shown: &str, line: &str, paste_mark: Option<&str>) -> Typed {
+    let mark = paste_mark.map(visible).filter(|mark| !mark.is_empty());
+    let one_mark = |mark: &String| {
+        shown
+            .strip_prefix(mark.as_str())
+            .is_some_and(|rest| rest.find(']').is_some_and(|end| end + 1 == rest.len()))
+    };
+    let pasted = mark.is_some_and(|mark| one_mark(&mark) && !line.starts_with(&mark));
+    if shown == line || pasted {
+        Typed::Line
+    } else if line.starts_with(shown) {
+        Typed::Start
+    } else {
+        Typed::Other
+    }
 }
 
 #[cfg(test)]

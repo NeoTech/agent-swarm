@@ -87,6 +87,14 @@ impl Model {
             })
     }
 
+    /// The form of the lower rows for the trace, with no text (#476).
+    pub fn shape(&self, profile: &Profile) -> String {
+        self.parser.as_ref().map_or_else(
+            || "no screen model".to_string(),
+            |parser| screen::shape(parser.screen(), profile),
+        )
+    }
+
     /// True one time after each failure, for the log.
     pub fn take_failure(&mut self) -> bool {
         std::mem::take(&mut self.failed)

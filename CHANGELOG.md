@@ -26,7 +26,36 @@
   the field shows the typed text and no other text (dim text in the form
   of a hint counts as other text here); else it sends no Enter
   and writes `the input field showed a text that is not the typed line` to
-  the log (the same check and log line as #453). A profile in a file with no `hint` now reads each dim text as text.
+  the log (the same check and log line as #453). A profile in a file with
+  no `hint` now reads each dim text as text.
+- Fix: `coor wrap` sends a late Enter for a typed line that the tool shows
+  after the 5 s give-up time (#476). Cause: a stall of the host longer than
+  5 s (the kernel log had a page allocation stall of 13 s while swap was
+  full, and the two wrap logs had the typed line in that minute). The tool
+  showed the text late, coor stopped, and the text stayed in the field with
+  no Enter. Now, when the field did not show the line in 5 s, the Enter is
+  owed. coor sends it when the field shows the typed line by the compare of
+  #453 and the user pressed no key, and logs
+  `late Enter for the typed line after <n> s`. Other text or a key of the
+  user sends no Enter. While the Enter is owed, coor types no other line.
+  60 s after the typed text, the line counts as lost only when the field
+  reads empty and the tool wrote output after the text; a tool that wrote
+  nothing since keeps the Enter owed with no limit and gets one log line.
+  See `docs/decisions/476-wrap-late-enter.md`.
+- Fix: `coor wrap` sends Enter for a long direct line that Claude Code shows
+  as a paste mark (`[Pasted text #1 +N lines]`, #476). With the compare of
+  #453 alone, such a line got no Enter. The new profile key `paste_mark` of
+  `[wrap.tool.<name>]` gives the start of the mark; the built-in `claude`
+  profile has `[Pasted text #`. The mark counts for the Enter and for a late
+  Enter only when the field shows no other text after it (also no dim
+  text, #451); a key of the user still stops both.
+- Change: the log line `no Enter for the typed line: the input field did
+  not show the typed text` of `coor wrap` now tells what the screen check
+  saw: the field state and the screen size, for example
+  `(field: empty, screen: 125x30)` (#476). With `COOR_WRAP_TRACE=1`, coor
+  also logs the form of the lower 12 rows of the screen model before each
+  typed line and at that stop: the frame lines, the prompt row and the
+  counts of text and dim cells, never the text.
 - New: `agent.env` of `coor agent run` takes `TOOL_ENV_FILE` and `FOCUS_FILE`
   (#468). `TOOL_ENV_FILE` names a file of `KEY=value` lines (mode 600) for
   the environment of the tool only, for example `ANTHROPIC_BASE_URL` and
