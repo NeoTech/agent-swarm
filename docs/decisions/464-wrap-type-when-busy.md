@@ -42,7 +42,7 @@ in Bash calls. Lines were typed with `tmux send-keys -l` and then Enter.
 5. **When the model gets the lines.** At the next step of the turn: after
    the next tool result, both queued lines go to the model in the same
    request, each as "The user sent a new message while you were working:
-   <line>". The turn continues. The `Queued` marks go away.
+   `<line>`". The turn continues. The `Queued` marks go away.
 
 `screen::field` reads each of these screens correctly with no change. The
 test `the_field_during_a_turn_is_read_as_when_idle` in `screen_tests.rs` is
@@ -84,12 +84,19 @@ made from the recorded screens 1, 2 and 3.
 
 ## Risk
 
-A dialog that opens between the check of the screen and the typed text gets
-the characters. A character can select an answer of the dialog. The time
-between the check and the text is the same as before (one loop step of 50
-ms or less), but a permission dialog opens more frequently during a turn
-than in an idle session. coor sends no Enter, because the field does not
-show the text, and it writes a `no Enter` line to the log. A session with
+A dialog can open between the check of the screen and the typed text. The
+time between the check and the text is the same as before (one loop step
+of 50 ms or less), but a permission dialog opens more frequently during a
+turn than in an idle session. The reviewer got this case one time in two
+tests with Claude Code 2.1.346: the dialog opened 0.2 s after the text.
+Claude Code kept the input field below the dialog with the text in it, so
+coor sent Enter. Claude Code kept the line until the dialog had its
+answer. No answer of the dialog was selected. Text that a person types
+into an open dialog goes to the field in the same way. This is the
+behaviour of one version of one tool: a different tool can give the
+characters to the dialog, and a character can then select an answer. The
+screen model has no support for synchronized output, so it can read a
+screen that is not complete: the result is the same case. A session with
 `--dangerously-skip-permissions` has no permission dialog. A user that does
 not accept the risk sets `when_busy = "hold"`.
 

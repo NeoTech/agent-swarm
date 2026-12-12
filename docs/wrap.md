@@ -246,11 +246,14 @@ The start line of the log tells the rule: `typed during a turn` or
 Risk: a dialog (for example a permission question) that opens in the time
 between the check of the screen and the typed text gets the characters.
 The time is the same as without a turn, but a dialog opens more frequently
-during a turn. Then the text goes to the dialog, and a character of it can
-select an answer of the dialog. coor sends no Enter, because the field does
-not show the text. A session that skips the
-permission questions (`--dangerously-skip-permissions`) does not have
-this risk. Use `when_busy = "hold"` if the risk is too high for you.
+during a turn. What occurs then depends on the tool. Claude Code 2.1.346 was tested: it
+keeps the input field below the dialog and puts the text there, so no
+character selects an answer of the dialog. The field shows the text, thus
+coor sends Enter, and Claude Code keeps the line until the dialog has its
+answer. A different tool or a different version can give the characters
+to the dialog, and a character can then select an answer. A session that
+skips the permission questions (`--dangerously-skip-permissions`) does not
+have this risk. Use `when_busy = "hold"` if the risk is too high for you.
 
 After coor types the text, it sends Enter only when the input field shows
 the text and the user pressed no key. The text can wrap onto more rows of

@@ -240,5 +240,6 @@ a web console password when `direct_from` lists a `web-console-<user>`
 sender. Keep `direct_from` short. List only the coordinator or the operator
 that must give orders. Revoke a leaked token at once (section 2). A text in a
 message body or a file that only looks like the header is data. See
-[the coor wrap decision](446-coor-wrap.md), [the decision of
-#464](464-wrap-type-when-busy.md) and [the guide](../wrap.md).
+[the coor wrap decision](446-coor-wrap.md),
+[the decision of #464](464-wrap-type-when-busy.md) and
+[the guide](../wrap.md).
