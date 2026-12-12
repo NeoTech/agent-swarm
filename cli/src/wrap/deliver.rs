@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use super::classify::Action;
+use super::classify::{self, Action};
 use super::screen::Field;
 
 /// The times of the delivery rules. Tests use short values.
@@ -44,6 +44,9 @@ pub struct View {
     pub quiet: Duration,
     /// The time since the last key of the user.
     pub keys_idle: Duration,
+    /// The time now, in seconds of the Unix epoch, for the age of a message.
+    /// An `Instant` can stop while the host sleeps, so it is not used here.
+    pub clock: i64,
 }
 
 /// What the wrapper does now.
@@ -71,7 +74,8 @@ pub struct Deliverer {
     nudge_text: Option<String>,
     /// A line of coor itself. It goes before each other waiting line.
     notice: Option<String>,
-    direct: VecDeque<String>,
+    /// The direct lines, each with the broker time of its message.
+    direct: VecDeque<(String, i64)>,
     nudge: bool,
     typed_at: Option<Instant>,
     last_enter: Option<Instant>,
@@ -96,8 +100,8 @@ impl Deliverer {
     /// Take the action of one monitor line.
     pub fn push(&mut self, action: Action) {
         match action {
-            Action::Direct(text) => {
-                self.direct.push_back(text);
+            Action::Direct { line, sent } => {
+                self.direct.push_back((line, sent));
                 if self.direct.len() > MAX_WAITING {
                     self.direct.pop_front();
                     self.nudge = true;
@@ -118,6 +122,18 @@ impl Deliverer {
         self.direct.len()
             + usize::from(self.notice.is_some())
             + usize::from(self.nudge && self.nudge_text.is_some())
+    }
+
+    /// Take the next direct line that is still recent. A line that became
+    /// too old while it waited is not typed: it gives a nudge.
+    fn next_direct(&mut self, clock: i64) -> Option<String> {
+        while let Some((line, sent)) = self.direct.pop_front() {
+            if classify::recent(sent, clock) {
+                return Some(line);
+            }
+            self.nudge = true;
+        }
+        None
     }
 
     /// Decide the next step. Call it again after each step.
@@ -148,11 +164,14 @@ impl Deliverer {
         {
             return Step::Wait;
         }
-        if let Some(text) = self.notice.take().or_else(|| self.direct.pop_front()) {
+        let nudge_gap = t.nudge_gap;
+        let last_nudge = since(self.last_nudge);
+        let notice = self.notice.take();
+        if let Some(text) = notice.or_else(|| self.next_direct(view.clock)) {
             self.typed_at = Some(now);
             return Step::Type(text);
         }
-        if self.nudge && since(self.last_nudge).is_none_or(|d| d >= t.nudge_gap) {
+        if self.nudge && last_nudge.is_none_or(|d| d >= nudge_gap) {
             self.nudge = false;
             if let Some(text) = self.nudge_text.clone() {
                 self.typed_at = Some(now);

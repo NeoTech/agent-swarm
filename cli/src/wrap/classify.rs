@@ -11,6 +11,13 @@ pub const MAX_DIRECT_CHARS: usize = 2000;
 /// `coor wrap`, an old order must not start a turn. It gets the nudge.
 pub const MAX_DIRECT_AGE_S: i64 = 900;
 
+/// True when a direct message of the time `sent` can be typed at the time
+/// `now`. Check it on arrival and again before the line is typed: a message
+/// can wait for a long time behind a dialog or a turn.
+pub fn recent(sent: i64, now: i64) -> bool {
+    now.abs_diff(sent) <= MAX_DIRECT_AGE_S.unsigned_abs()
+}
+
 /// The fixed line of a nudge. It has no text from a message.
 pub fn nudge_text(log: &str) -> String {
     format!("[coor nudge] You have new coor messages. Read the new lines of {log}")
@@ -19,8 +26,13 @@ pub fn nudge_text(log: &str) -> String {
 /// What one monitor line asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    /// Type this line (header and cleaned body) into the input field.
-    Direct(String),
+    /// Type this line (header and cleaned body) into the input field, if the
+    /// message is still [`recent`] then.
+    Direct {
+        line: String,
+        /// The broker time of the message, in seconds of the Unix epoch.
+        sent: i64,
+    },
     /// Type the fixed nudge line.
     Nudge,
     /// A line that needs no keystroke.
@@ -90,7 +102,7 @@ pub fn classify(line: &str, me: &Receiver) -> Action {
     }
     if to == me.agent_id {
         if let Some(direct) = direct_line(&value, from, body, me) {
-            return Action::Direct(direct);
+            return direct;
         }
         return Action::Nudge;
     }
@@ -102,7 +114,7 @@ pub fn classify(line: &str, me: &Receiver) -> Action {
 
 /// The line to type for a direct message of a trusted sender. The header
 /// comes from the envelope of the broker, not from the body.
-fn direct_line(value: &Value, from: &str, body: &str, me: &Receiver) -> Option<String> {
+fn direct_line(value: &Value, from: &str, body: &str, me: &Receiver) -> Option<Action> {
     if value["kind"] != "msg" || !me.direct_from.iter().any(|id| id == from) {
         return None;
     }
@@ -110,7 +122,7 @@ fn direct_line(value: &Value, from: &str, body: &str, me: &Receiver) -> Option<S
     let seq = value["seq"].as_u64()?;
     let ts = value["ts"].as_str()?;
     let sent = ts.parse::<jiff::Timestamp>().ok()?.as_second();
-    if (me.now - sent).abs() > MAX_DIRECT_AGE_S {
+    if !recent(sent, me.now) {
         return None;
     }
     let body = clean(rest, MAX_DIRECT_CHARS);
@@ -121,7 +133,8 @@ fn direct_line(value: &Value, from: &str, body: &str, me: &Receiver) -> Option<S
         &format!("coor direct · from {from} · seq {seq} · {ts}"),
         200,
     );
-    Some(format!("[{}] {body}", header.replace(['[', ']'], "")))
+    let line = format!("[{}] {body}", header.replace(['[', ']'], ""));
+    Some(Action::Direct { line, sent })
 }
 
 #[cfg(test)]

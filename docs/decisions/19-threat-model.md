@@ -220,7 +220,8 @@ invisible format character, one logical line of at most 2000 characters
 (it can wrap on the screen). coor types
 only into an empty input field of a known tool profile, after 1.5 seconds
 with no output and 3 seconds with no key. It never types into a dialog and
-never interrupts a turn. A message older than 15 minutes is not typed. The
+never interrupts a turn. A message older than 15 minutes is not typed:
+`coor wrap` checks the age on arrival and again before it types. The
 log of `coor wrap` keeps each message and each typed line. A different
 message for the agent (to its id, to its group, a broadcast `COUNCIL` line,
 the expiry of its lease) gets only a fixed nudge line with no message text,

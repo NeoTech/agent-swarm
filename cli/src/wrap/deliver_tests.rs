@@ -2,12 +2,22 @@
 use super::*;
 
 const LONG: Duration = Duration::from_secs(600);
+/// The broker time of each direct message.
+const SENT: i64 = 1_797_084_300;
 
 fn view(field: Field) -> View {
     View {
         field,
         quiet: LONG,
         keys_idle: LONG,
+        clock: SENT,
+    }
+}
+
+fn direct(line: &str) -> Action {
+    Action::Direct {
+        line: line.into(),
+        sent: SENT,
     }
 }
 
@@ -35,7 +45,7 @@ fn a_nudge_is_typed_into_an_idle_field_and_enter_follows_when_the_text_shows() {
 #[test]
 fn nothing_is_typed_while_a_dialog_shows_or_the_user_has_text() {
     let (mut d, t0) = (deliverer(), Instant::now());
-    d.push(Action::Direct("D1".into()));
+    d.push(direct("D1"));
     for field in [Field::Absent, Field::Text] {
         assert_eq!(d.step(t0, view(field)), Step::Wait);
     }
@@ -62,7 +72,7 @@ fn nothing_is_typed_while_the_tool_writes_or_the_user_types() {
 #[test]
 fn no_enter_when_a_dialog_replaces_the_field_after_the_text() {
     let (mut d, t0) = (deliverer(), Instant::now());
-    d.push(Action::Direct("D1".into()));
+    d.push(direct("D1"));
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
     assert_eq!(d.step(ms(t0, 1000), view(Field::Absent)), Step::Wait);
     assert!(matches!(
@@ -74,7 +84,7 @@ fn no_enter_when_a_dialog_replaces_the_field_after_the_text() {
 #[test]
 fn no_enter_when_the_user_presses_a_key_after_the_text() {
     let (mut d, t0) = (deliverer(), Instant::now());
-    d.push(Action::Direct("D1".into()));
+    d.push(direct("D1"));
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
     let key = View {
         keys_idle: Duration::from_millis(100),
@@ -87,8 +97,8 @@ fn no_enter_when_the_user_presses_a_key_after_the_text() {
 fn direct_messages_go_in_order_one_for_each_turn_and_before_the_nudge() {
     let (mut d, t0) = (deliverer(), Instant::now());
     d.push(Action::Nudge);
-    d.push(Action::Direct("D1".into()));
-    d.push(Action::Direct("D2".into()));
+    d.push(direct("D1"));
+    d.push(direct("D2"));
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
     assert_eq!(d.step(ms(t0, 400), view(Field::Text)), Step::Enter);
     // The gap after Enter: the next line waits.
@@ -126,7 +136,7 @@ fn nudges_off_types_only_direct_messages() {
     d.push(Action::Nudge);
     assert_eq!(d.waiting(), 0);
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Wait);
-    d.push(Action::Direct("D1".into()));
+    d.push(direct("D1"));
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
 }
 
@@ -134,7 +144,7 @@ fn nudges_off_types_only_direct_messages() {
 fn too_many_waiting_direct_messages_become_a_nudge() {
     let mut d = deliverer();
     for n in 0..=MAX_WAITING {
-        d.push(Action::Direct(format!("D{n}")));
+        d.push(direct(&format!("D{n}")));
     }
     assert_eq!(d.waiting(), MAX_WAITING + 1);
     assert_eq!(
@@ -144,10 +154,33 @@ fn too_many_waiting_direct_messages_become_a_nudge() {
 }
 
 #[test]
+fn a_direct_message_that_became_old_while_it_waited_gives_the_nudge_only() {
+    let (mut d, t0) = (deliverer(), Instant::now());
+    let at = |field, age| View {
+        clock: SENT + age,
+        ..view(field)
+    };
+    let limit = classify::MAX_DIRECT_AGE_S;
+    d.push(direct("D1"));
+    d.push(direct("D2"));
+    d.push(direct("D3"));
+    // A dialog holds the lines. At the age limit the first one is typed.
+    assert_eq!(d.step(t0, at(Field::Absent, 5)), Step::Wait);
+    assert_eq!(d.step(t0, at(Field::Empty, limit)), Step::Type("D1".into()));
+    assert_eq!(d.step(ms(t0, 400), at(Field::Text, limit)), Step::Enter);
+    // One second later the other lines are too old: one nudge for both.
+    assert_eq!(
+        d.step(ms(t0, 4000), at(Field::Empty, limit + 1)),
+        Step::Type("NUDGE".into())
+    );
+    assert_eq!(d.waiting(), 0);
+}
+
+#[test]
 fn a_notice_goes_before_the_waiting_lines_by_the_same_rules() {
     let (mut d, t0) = (deliverer(), Instant::now());
     d.push(Action::Nudge);
-    d.push(Action::Direct("D1".into()));
+    d.push(direct("D1"));
     d.notice("NOTICE".into());
     assert_eq!(d.waiting(), 3);
     assert_eq!(d.step(t0, view(Field::Text)), Step::Wait);

@@ -108,3 +108,7 @@ pub fn start(settings: Settings, token: Token, me: Receiver, log: Log) -> mpsc::
     });
     rx
 }
+
+#[cfg(test)]
+#[path = "feed_tests.rs"]
+mod tests;

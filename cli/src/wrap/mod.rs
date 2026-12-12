@@ -4,6 +4,7 @@ pub mod classify;
 pub mod config;
 pub mod deliver;
 pub mod feed;
+pub mod model;
 pub mod pty;
 pub mod screen;
 

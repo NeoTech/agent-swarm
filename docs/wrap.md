@@ -155,7 +155,10 @@ coor types the message only when each of these is true:
   group or to `all` is not typed.
 - The sender is in `direct_from` of the `[wrap]` table in the `config.toml`
   of the **receiver**. The default list is empty: no direct message is typed.
-- The message is at most 15 minutes old by its broker time (`ts`).
+- The message is at most 15 minutes old by its broker time (`ts`). coor
+  checks this when the message arrives and again when it types the line. A
+  message that becomes too old while it waits (for example behind a dialog
+  or a long turn) gets the nudge only.
 - The message is a text message (`"kind":"msg"`) and has text after the word
   `DIRECT`.
 
@@ -301,6 +304,9 @@ look for the `coor wrap: typed:` line in the log.
 - coor puts the terminal in raw mode. If `coor wrap` is killed (for example
   with `kill -9`), the terminal can stay in raw mode. Type `reset` and Enter
   to repair it.
+- A window with fewer than 10 columns or 2 rows gets nothing typed. When the screen model of coor fails, the keys and the
+  screen still pass through, the log gets the line `coor wrap: the screen
+  model failed: ...`, and coor types nothing until the window size changes.
 - A direct message that arrives while coor does not run is not typed after
   15 minutes. It gets the nudge only.
 - No broker change and no deploy are necessary.

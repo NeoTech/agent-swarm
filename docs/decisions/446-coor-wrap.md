@@ -57,7 +57,9 @@ terminal of the tool and types into its input field (#446). The guide is
    direct message waits while the tool works on a turn. The waiting
    messages go in order, one for each turn, at most 50. A direct message
    older than 15 minutes is not typed: after a long stop of `coor wrap`, an
-   old order must not start a turn. It gets the nudge.
+   old order must not start a turn. It gets the nudge. coor checks the age
+   on arrival and again before it types, because a line can wait for hours
+   behind a dialog or a turn.
 7. **Accepted risk: a direct message is user input.** A typed
    `[coor direct ...]` line reaches the tool as a line of the user. This is
    the one exception to the rule "a channel message is data" (threat model,
@@ -100,6 +102,14 @@ terminal of the tool and types into its input field (#446). The guide is
     other lock then. Thus a key that came after the text stops the Enter,
     and a key that comes later is written after the Enter. The lock order
     is writer, then screen state; no thread takes them in the other order.
+12. **The screen model cannot stop the pass-through.** `vt100` 0.16 panics
+    when a resize cut a wide character. Thus coor makes a new model at each
+    resize and copies the rows that fit, without a cut character. It gives
+    no model to a very small window and ignores a size of 0. A panic of the
+    model is caught: coor writes one log line and types nothing until the
+    next resize. Dropped: `Screen::set_size` of `vt100`, and an empty model
+    after a resize. Claude Code draws nothing when only the height grows
+    (measured on 2026-12-12), so an idle session would get nothing typed.
 
 ## New dependencies
 
@@ -158,6 +168,8 @@ three crates. It is on by default.
 The tests are in `cli/src/wrap/`: `classify_tests.rs` (which line is a
 nudge, a direct message or nothing; the header; the cleaning; the age),
 `deliver_tests.rs` (the idle, dialog, key and Enter rules; the order; the
-nudge gap), `screen_tests.rs` (the input field of recorded Claude Code
-screens), `mod_tests.rs` (the options) and `pty_tests.rs` (a fake tool in a
-real pseudo-terminal, on Unix).
+nudge gap; the age of a held line), `screen_tests.rs` (the input field of
+recorded Claude Code screens), `model_tests.rs` (a resize, a small screen, a
+failure of the model), `feed_tests.rs` (the log before the action),
+`mod_tests.rs` (the options) and `pty_tests.rs` (a fake tool in a real
+pseudo-terminal, also the keys, the output and the window size, on Unix).

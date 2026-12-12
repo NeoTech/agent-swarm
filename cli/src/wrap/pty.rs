@@ -1,4 +1,4 @@
-//! The pseudo-terminal of `coor wrap` (NeoTech/agent-swarm#446): the tool runs in it, the keys and the screen of the user pass through, and the wrapper writes its own lines to it; uses the portable-pty and vt100 crates (pty(7), ECMA-48).
+//! The pseudo-terminal of `coor wrap` (NeoTech/agent-swarm#446): the tool runs in it, the keys and the screen of the user pass through, and the wrapper writes its own lines to it; uses the portable-pty crate (pty(7)).
 
 use std::io::{Read, Write};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -11,7 +11,8 @@ use crate::error::CoorError;
 
 use super::deliver::{Deliverer, Step, View, KEY_AFTER_TEXT};
 use super::feed::Feed;
-use super::screen::{self, Profile};
+use super::model::{self, Model};
+use super::screen::Profile;
 
 /// The terminal of the user. A test gives its own parts.
 pub struct Terminal {
@@ -52,6 +53,10 @@ pub struct Outcome {
 pub const MONITOR_ENDED: &str = "[coor wrap] The coor monitor of this session ended. \
 New messages do not arrive and leases are not renewed. Tell your user.";
 
+/// The log line after a failure of the screen model.
+const MODEL_FAILED: &str = "coor wrap: the screen model failed: nothing is typed \
+until the window size changes. The keys and the screen still pass through";
+
 /// The time between two checks of the wrapper loop.
 const TICK: Duration = Duration::from_millis(50);
 /// The wait for the last output after the end of the program.
@@ -59,7 +64,7 @@ const DRAIN: Duration = Duration::from_millis(500);
 const DEFAULT_SIZE: (u16, u16) = (80, 24);
 
 struct Shared {
-    parser: vt100::Parser,
+    model: Model,
     last_output: Instant,
     last_key: Instant,
 }
@@ -94,7 +99,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         mut output,
         size,
     } = terminal;
-    let mut now_size = size().unwrap_or(DEFAULT_SIZE);
+    let mut now_size = model::usable(size()).unwrap_or(DEFAULT_SIZE);
     let pair = native_pty_system()
         .openpty(pty_size(now_size))
         .map_err(|err| pty_error("open a pseudo-terminal", err))?;
@@ -126,7 +131,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
     let writer = Arc::new(Mutex::new(writer));
     let start = Instant::now();
     let shared = Arc::new(Mutex::new(Shared {
-        parser: vt100::Parser::new(now_size.1, now_size.0, 0),
+        model: Model::new(now_size),
         last_output: start,
         last_key: start,
     }));
@@ -141,7 +146,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
                 break;
             }
             let mut shared = lock(&seen);
-            shared.parser.process(&buf[..n]);
+            shared.model.process(&buf[..n]);
             shared.last_output = Instant::now();
         }
         let _ = done_tx.send(());
@@ -173,10 +178,17 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
             Ok(None) => {}
             Err(err) => return Err(pty_error("wait for the program", err)),
         }
-        if let Some(new) = size().filter(|new| *new != now_size) {
+        if let Some(new) = model::usable(size()).filter(|new| *new != now_size) {
             now_size = new;
+            // Under one lock: the new drawing of the tool must go to the new
+            // model, not to the old one.
+            let mut shared = lock(&shared);
+            shared.model.resize(new);
             let _ = pair.master.resize(pty_size(new));
-            lock(&shared).parser.screen_mut().set_size(new.1, new.0);
+        }
+        let failed = lock(&shared).model.take_failure();
+        if failed {
+            (run.note)(MODEL_FAILED);
         }
         while feed_open {
             match run.feed.try_recv() {
@@ -200,9 +212,10 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
             let view = {
                 let shared = lock(&shared);
                 View {
-                    field: screen::field(shared.parser.screen(), profile),
+                    field: shared.model.field(profile),
                     quiet: now.saturating_duration_since(shared.last_output),
                     keys_idle: now.saturating_duration_since(shared.last_key),
+                    clock: jiff::Timestamp::now().as_second(),
                 }
             };
             let mut why_no_enter: Option<String> = None;
