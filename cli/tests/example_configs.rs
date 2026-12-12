@@ -313,6 +313,7 @@ fn a_broken_example_fails_the_check() {
     for wrap in [
         "[wrap]\nnuge = false\n",
         "[wrap]\ndirect_from = [\"all\"]\n",
+        "[wrap]\nnudge_when_busy = \"later\"\n",
         "[wrap.tool.x]\nprompt = \"a\"\nkeys = 1\n",
     ] {
         let err = check_file("a.toml", &format!("{good}{wrap}")).unwrap_err();

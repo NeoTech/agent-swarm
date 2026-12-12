@@ -37,9 +37,9 @@ agent arrives, coor types a fixed nudge line and Enter into the input field
 of the tool. A message of 'coor send --direct' from a sender in 'direct_from'
 of [wrap] in config.toml is typed as it is (no control characters, at most
 2000 characters, at most 15 minutes old). coor types only when the input
-field shows and is empty and the user pressed no key. A nudge also waits
-until the tool is quiet. A direct message is typed also while the tool
-works on a turn, unless 'when_busy = \"hold\"' in [wrap].
+field shows and is empty and the user pressed no key. A direct message is
+typed also while the tool works on a turn, unless 'when_busy = \"hold\"'
+in [wrap]. A nudge too, unless 'nudge_when_busy = \"hold\"'.
 
   --tool <name>   the profile of the input field (default: the file name of
                   <program>). Built in: claude. Other profiles come from
@@ -120,6 +120,23 @@ pub fn client_kind(config: &config::WrapConfig, profile: Option<&screen::Profile
     )
 }
 
+/// The rules during a turn, for the start line of the log (#464, #477).
+pub fn turn_rules(config: &config::WrapConfig, profile: Option<&screen::Profile>) -> String {
+    let rule = |on: bool| if on { "typed" } else { "held" };
+    let nudge = if config.nudge {
+        format!(
+            "nudge {} during a turn",
+            rule(config.nudge_when_busy(profile))
+        )
+    } else {
+        "nudge off".to_string()
+    };
+    format!(
+        "{} during a turn · {nudge}",
+        rule(config.type_when_busy(profile))
+    )
+}
+
 /// The environment of the program: the settings folder and the log, and
 /// the settings that were given as flags.
 pub fn child_env(home: &Path, log: &Path, flags: &Overrides) -> Vec<(String, String)> {
@@ -190,6 +207,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         config.nudge.then(|| nudge_text(&log_text)),
     )
     .type_when_busy(config.type_when_busy(profile.as_ref()))
+    .nudge_when_busy(config.nudge_when_busy(profile.as_ref()))
     .paste_mark(profile.as_ref().and_then(|p| p.paste_mark.clone()));
     let me = Receiver {
         agent_id,
@@ -221,14 +239,10 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         Some(profile) => format!("tool profile {}", profile.name),
         None => format!("no profile for '{tool}': nothing is typed"),
     };
-    let busy = if config.type_when_busy(profile.as_ref()) {
-        "typed during a turn"
-    } else {
-        "held during a turn"
-    };
     let start = format!(
-        "coor wrap: log {log_text} · {typing} · {} direct sender(s), {busy}",
-        config.direct_from.len()
+        "coor wrap: log {log_text} · {typing} · {} direct sender(s), {}",
+        config.direct_from.len(),
+        turn_rules(&config, profile.as_ref())
     );
     let _ = log.line(&start);
     eprintln!("{start}");
@@ -324,3 +338,7 @@ mod pty_field_tests;
 #[cfg(all(test, unix))]
 #[path = "pty_other_text_tests.rs"]
 mod pty_other_text_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_timer_tests.rs"]
+mod pty_timer_tests;

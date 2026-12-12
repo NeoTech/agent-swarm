@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Fix: `coor wrap` types a nudge also while the tool writes to the screen
+  (#477). Before, a nudge waited for 1.5 s with no output. Claude Code
+  redraws the time of a running background agent each second, so a nudge
+  waited 26 to 37 minutes in an idle session. Now a nudge follows the rule
+  of a direct message: the input field shows and is empty, no dialog, no
+  key of the user for 3 s. During a turn Claude Code queues the nudge and
+  gives it to the model at the next tool result. The line of an ended
+  monitor follows the same rule. The 60 s gap between two nudges and the
+  order (notice, direct messages, nudge) stay. The new key
+  `nudge_when_busy = "hold"` in `[wrap]` gives the old rule (default
+  `"type"`; another value is an error). `input_when_busy = false` of a
+  profile also gives it. The start line of the log now ends with
+  `nudge typed during a turn`, `nudge held during a turn` or `nudge off`.
+  See `docs/decisions/477-wrap-nudge-when-busy.md`.
 - Fix (security): `coor wrap` no longer reads dim text in the input field as
   empty (#451). Before, a tool or theme that drew text of the user dim made
   the field look empty, and coor typed its line and sent Enter, so the text

@@ -51,6 +51,38 @@ fn the_client_kind_names_the_profile_and_the_nudges() {
     );
 }
 
+// Issue #477: the start line of the log names both rules during a turn.
+#[test]
+fn the_start_line_names_the_rules_during_a_turn() {
+    use config::{WhenBusy, WrapConfig};
+    let claude = screen::Profile::built_in("claude");
+    let on = WrapConfig::default();
+    assert_eq!(
+        turn_rules(&on, claude.as_ref()),
+        "typed during a turn · nudge typed during a turn"
+    );
+    let hold = WrapConfig {
+        nudge_when_busy: WhenBusy::Hold,
+        ..WrapConfig::default()
+    };
+    assert_eq!(
+        turn_rules(&hold, claude.as_ref()),
+        "typed during a turn · nudge held during a turn"
+    );
+    assert_eq!(
+        turn_rules(&on, None),
+        "held during a turn · nudge held during a turn"
+    );
+    let off = WrapConfig {
+        nudge: false,
+        ..WrapConfig::default()
+    };
+    assert_eq!(
+        turn_rules(&off, claude.as_ref()),
+        "typed during a turn · nudge off"
+    );
+}
+
 #[test]
 fn help_and_bad_lines() {
     assert_eq!(parse(&words(&["--help"])).unwrap(), None);

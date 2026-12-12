@@ -1,4 +1,4 @@
-//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #451, #453, #476): only into an empty field; a direct line also during a turn; Enter only when the field holds the typed text alone; a late Enter after a stall; the rules are in docs/decisions/446-coor-wrap.md, 464-wrap-type-when-busy.md, 451-wrap-dim-field-text.md, 453-wrap-enter-check.md and 476-wrap-late-enter.md.
+//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #451, #453, #476, #477): only into an empty field; a direct line, a nudge and the notice also during a turn; Enter only when the field holds the typed text alone; a late Enter after a stall; the rules are in docs/decisions/446-coor-wrap.md, 464-wrap-type-when-busy.md, 451-wrap-dim-field-text.md, 453-wrap-enter-check.md, 476-wrap-late-enter.md and 477-wrap-nudge-when-busy.md.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -112,6 +112,9 @@ pub struct Deliverer {
     nudge: bool,
     /// True: a direct line is typed also while the tool works on a turn.
     when_busy: bool,
+    /// True: the nudge and the notice are typed also while the tool works
+    /// on a turn (#477).
+    nudge_when_busy: bool,
     /// The time of the typed line, and the line as the field shows it.
     typed: Option<(Instant, String)>,
     /// True after the give-up time: the Enter is owed.
@@ -134,6 +137,7 @@ impl Deliverer {
             direct: VecDeque::new(),
             nudge: false,
             when_busy: false,
+            nudge_when_busy: false,
             typed: None,
             owed: false,
             silent_noted: false,
@@ -148,6 +152,14 @@ impl Deliverer {
     /// and the nudge. False (the default): each line waits for a quiet tool.
     pub fn type_when_busy(mut self, on: bool) -> Deliverer {
         self.when_busy = on;
+        self
+    }
+
+    /// True: type the nudge and the notice also while the tool works on a
+    /// turn (#477). Then they need no quiet tool, as a direct line. False
+    /// (the default): they wait for a quiet tool.
+    pub fn nudge_when_busy(mut self, on: bool) -> Deliverer {
+        self.nudge_when_busy = on;
         self
     }
 
@@ -299,18 +311,28 @@ impl Deliverer {
         let idle = view.quiet >= t.quiet;
         let nudge_gap = t.nudge_gap;
         let last_nudge = since(self.last_nudge);
-        // The notice goes first and waits for a quiet tool. A direct line
-        // never goes before it. A direct line goes during a turn only with
-        // `when_busy` (docs/decisions/464-wrap-type-when-busy.md).
-        if !idle && (self.notice.is_some() || !self.when_busy) {
+        // The notice goes first. It follows the rule of the nudge (#477): a
+        // quiet tool, or `nudge_when_busy`. A direct line never goes before
+        // it (docs/decisions/464-wrap-type-when-busy.md).
+        if self.notice.is_some() {
+            if !idle && !self.nudge_when_busy {
+                return Step::Wait;
+            }
+            if let Some(text) = self.notice.take() {
+                return self.type_line(now, text);
+            }
+        }
+        // A direct line goes during a turn only with `when_busy`. A held
+        // direct line also holds the nudge: the nudge goes last.
+        if idle || self.when_busy {
+            if let Some(text) = self.next_direct(view.clock) {
+                return self.type_line(now, text);
+            }
+        } else if !self.direct.is_empty() {
             return Step::Wait;
         }
-        let notice = self.notice.take();
-        if let Some(text) = notice.or_else(|| self.next_direct(view.clock)) {
-            return self.type_line(now, text);
-        }
-        // The nudge waits for a quiet tool.
-        if !idle {
+        // The nudge waits for a quiet tool, unless `nudge_when_busy`.
+        if !idle && !self.nudge_when_busy {
             return Step::Wait;
         }
         if self.nudge && last_nudge.is_none_or(|d| d >= nudge_gap) {
@@ -331,3 +353,7 @@ mod tests;
 #[cfg(test)]
 #[path = "deliver_late_tests.rs"]
 mod late_tests;
+
+#[cfg(test)]
+#[path = "deliver_busy_tests.rs"]
+mod busy_tests;

@@ -62,6 +62,9 @@ made from the recorded screens 1, 2 and 3.
    nudge only says "read the log". A session that works reads it at the
    end of its turn. The fixed line of an ended monitor keeps its rule of
    #446.
+   Replaced by #477: a nudge and the line of an ended monitor now follow
+   the rule of a direct message (`nudge_when_busy`, see
+   477-wrap-nudge-when-busy.md).
 3. **The order.** The line of an ended monitor goes first. Then the direct
    messages, in the order of the log. Then the nudge. A direct message
    never goes before the line of an ended monitor: while that line waits

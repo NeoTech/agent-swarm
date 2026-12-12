@@ -32,3 +32,9 @@ direct_from = []
 # true: type the nudge line when a message for the agent arrives. Nudges
 # join, and two nudges are at least 60 seconds apart. Default: true.
 nudge = true
+
+# "type": type the nudge also while the tool writes to the screen (a turn,
+# or the timer of a background agent). Claude Code queues it for the next
+# step of the model. "hold": wait until the tool wrote nothing for 1.5
+# seconds. The same rule is for the line of an ended monitor. Default: "type".
+nudge_when_busy = "type"

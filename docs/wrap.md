@@ -64,7 +64,7 @@ alias claude='coor wrap -- claude'
 On start, coor writes one line to stderr and to the log, for example:
 
 ```text
-coor wrap: log /home/me/.coor/wrap/monitor.log · tool profile claude · 1 direct sender(s), typed during a turn
+coor wrap: log /home/me/.coor/wrap/monitor.log · tool profile claude · 1 direct sender(s), typed during a turn · nudge typed during a turn
 ```
 
 ## The monitor and the log
@@ -142,11 +142,13 @@ no nudge. They stay in the log.
 Nudges join: ten lines that arrive together give one nudge. Two nudges are at
 least 60 seconds apart. Set `nudge = false` in `[wrap]` to type no nudge.
 
-A nudge waits until the tool writes nothing for 1.5 seconds. Claude Code
+A nudge goes by the rules of a direct message: also while the tool writes
+to the screen (#477). See [During a turn](#during-a-turn). Before #477, a
+nudge waited until the tool wrote nothing for 1.5 seconds. Claude Code
 2.1.346 updates the time of a running background agent each second (the
-list below the input field). Thus a nudge waits until each background agent
-ends, also when the session is idle (#476). The nudge then comes for the
-earlier line, not for the line that arrived last.
+list below the input field), so a nudge waited until each background agent
+ended, also in an idle session (26 to 37 minutes in the field case).
+`nudge_when_busy = "hold"` in `[wrap]` gives that old rule.
 
 ## Direct messages
 
@@ -202,7 +204,8 @@ log.
 [wrap]
 direct_from = ["gh-12.coordinator"]
 nudge = true
-when_busy = "type"   # or "hold": a direct message waits for the end of a turn
+when_busy = "type"        # or "hold": a direct message waits for the end of a turn
+nudge_when_busy = "type"  # or "hold": a nudge waits for the end of a turn
 ```
 
 `direct_from` takes agent ids and web console senders
@@ -247,21 +250,44 @@ coor types a line only when each of these is true:
 - No dialog shows (for example a permission question), and no menu.
 - The user pressed no key for 3 seconds.
 - The last Enter of coor was at least 3 seconds ago.
-- For a nudge and for the line of an ended monitor: the tool wrote nothing
-  to the screen for 1.5 seconds. Thus a nudge waits for the end of a turn.
+- Only with `when_busy = "hold"` (direct messages) or
+  `nudge_when_busy = "hold"` (the nudge and the line of an ended monitor),
+  or with a profile that has `input_when_busy = false`: the tool wrote
+  nothing to the screen for 1.5 seconds. Then the line waits for the end
+  of a turn.
 
 Else the line waits. The order is: the line of an ended monitor first, then
 the direct messages in the order of the log, then the nudge. A direct
 message never goes before the line of an ended monitor: while that line
-waits for the end of a turn, the direct messages wait too.
+waits for the end of a turn, the direct messages wait too. A nudge never
+goes before a direct message that waits: with `when_busy = "hold"`, the
+nudge also waits for the end of the turn while a direct message waits.
 
 ### During a turn
 
 While the tool works on a turn, it writes to the screen (for example a
-spinner). A direct message does not wait for the end of the turn: coor
-types it when the rules above are true, without the 1.5 seconds with no
-output (#464). The tool gets the line at its next step, as a message from
-a second session does. The line does not interrupt the turn.
+spinner). An idle tool can also write to the screen: Claude Code 2.1.346
+updates the time of a running background agent each second. A direct
+message (#464), a nudge and the line of an ended monitor (#477) do not wait
+for the end of the turn: coor types them when the rules above are true,
+without the 1.5 seconds with no output. The tool gets the line at its next
+step, as a message from a second session does. The line does not
+interrupt the turn.
+
+A nudge during a turn reaches the model at the next tool result, so the
+model reads the log in the middle of its task. The lines of the log are
+data: the model does not have to act on them before its task ends. The
+nudge rules do not change:
+
+- One nudge is for all the lines that arrived before it. The same lines
+  never give a second nudge.
+- Two nudges are at least 60 seconds apart. The lines that arrive in the
+  60 seconds give one nudge after the 60 seconds.
+- coor cannot see if the tool still holds a typed nudge in its queue. When
+  a tool call of the model takes more than 60 seconds and new lines
+  arrive, the tool can hold more than one nudge, at most one for each 60
+  seconds. The model gets them all at the next tool result. Use
+  `nudge_when_busy = "hold"` if this is a problem.
 
 Claude Code 2.1.346 (recorded on 2026-12-12) shows its input field during
 a turn. After Enter it keeps the line, shows it above the spinner with
@@ -273,11 +299,17 @@ lines to the model after the next tool result.
 - `when_busy = "hold"` in `[wrap]`: a direct message waits for 1.5 seconds
   with no output, as a nudge. Use it for a tool that loses input during a
   turn. The default is `"type"`. Each other value is an error (exit 2).
-- `input_when_busy = false` in `[wrap.tool.<name>]`: the same for one tool.
-  The built-in `claude` profile takes input during a turn.
+- `nudge_when_busy = "hold"` in `[wrap]`: the nudge and the line of an
+  ended monitor wait for 1.5 seconds with no output. A running background
+  agent of Claude Code then holds them until it ends. The default is
+  `"type"`. Each other value is an error (exit 2).
+- `input_when_busy = false` in `[wrap.tool.<name>]`: both `"hold"` rules
+  for one tool. The built-in `claude` profile takes input during a turn.
 
-The start line of the log tells the rule: `typed during a turn` or
-`held during a turn`.
+The start line of the log tells the rules. The direct messages:
+`typed during a turn` or `held during a turn`. Then the nudge and the line
+of an ended monitor: `nudge typed during a turn`,
+`nudge held during a turn`, or `nudge off` with `nudge = false`.
 
 Risk: a dialog (for example a permission question) that opens in the time
 between the check of the screen and the typed text gets the characters.
@@ -295,6 +327,10 @@ different tool or a different version can give the characters
 to the dialog, and a character can then select an answer. A session that
 skips the permission questions (`--dangerously-skip-permissions`) does not
 have this risk. Use `when_busy = "hold"` if the risk is too high for you.
+A nudge and the line of an ended monitor have no text of a message: a
+dialog that gets their characters gets only the fixed text of coor. Its
+characters can still select an answer of such a dialog in a different
+tool. Use `nudge_when_busy = "hold"` to stop this.
 
 After coor types the text, it sends Enter only when the input field shows
 the typed line and no other text, and the user pressed no key (#451, #453).
@@ -478,7 +514,7 @@ the same name:
 prompt = "›"                  # the text at the start of the input line
 framed = false                # true: a line of ─ is above the input line and closes the field
 dialog = ["Allow command?"]   # texts of a dialog; while one shows, nothing is typed
-input_when_busy = true        # false: a direct message waits for the end of a turn
+input_when_busy = true        # false: each typed line waits for the end of a turn
 hint = ["Ask anything*"]      # dim hint texts of an empty field; * matches any text
 paste_mark = "[Pasted "       # the start of the field text that the tool shows for a long line
 ```
@@ -500,7 +536,8 @@ paste_mark = "[Pasted "       # the start of the field text that the tool shows 
   that starts with a number and a dot has the same form and also holds the
   lines until it scrolls off the screen.
 - `input_when_busy`: `false` when the tool loses typed input while it
-  works on a turn. Then a direct message waits for the end of the turn.
+  works on a turn. Then a direct message, a nudge and the line of an ended
+  monitor wait for the end of the turn.
   Default `true`. Test a new tool: type a line and Enter during a turn, and
   check that the tool keeps the line and gives it to the model.
 - `hint`: the dim texts that an empty field shows (#451). Dim text in the
