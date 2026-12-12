@@ -44,7 +44,10 @@ focus and no mouse reports, so the earlier live tests passed.
    stops at a control byte or after 4096 bytes. Text that comes in the same
    read directly after a string start (`ESC P`, `ESC ]`) is part of the
    string and does not count: this is a known limit (see `docs/wrap.md`).
-   Claude Code drops that text too, so it does not get an Enter.
+   Claude Code drops that text too, so it does not get an Enter. (Changed
+   by #453: text after a string start counts when no answer starts with
+   its first byte, and a read that ends after `ESC [` or `ESC O` counts at
+   once. See [453-wrap-enter-check.md](453-wrap-enter-check.md).)
 4. **Mouse reports never count.** A click, a move or the wheel does not
    change the text of the input field of the supported tool. A mouse paste
    arrives as text or as a bracketed paste, and that counts.

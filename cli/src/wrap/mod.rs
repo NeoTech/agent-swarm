@@ -6,9 +6,11 @@ pub mod deliver;
 pub mod feed;
 pub mod input;
 pub mod invisible;
+pub mod log_file;
 pub mod model;
 pub mod pty;
 pub mod screen;
+pub mod write;
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -177,7 +179,8 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         Timings::default(),
         config.nudge.then(|| nudge_text(&log_text)),
     )
-    .type_when_busy(config.type_when_busy(profile.as_ref()));
+    .type_when_busy(config.type_when_busy(profile.as_ref()))
+    .paste_mark(profile.as_ref().and_then(|p| p.paste_mark.clone()));
     let me = Receiver {
         agent_id,
         now: 0,
@@ -230,6 +233,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         feed: rx,
         note: &mut note,
         trace: env(TRACE_ENV).as_deref() == Some("1"),
+        before_enter: None,
     };
     let raw = if std::io::stdin().is_terminal() {
         Some(RawMode::on()?)
@@ -283,6 +287,10 @@ pub(crate) mod tests;
 mod pty_tests;
 
 #[cfg(all(test, unix))]
+#[path = "pty_resize_tests.rs"]
+mod pty_resize_tests;
+
+#[cfg(all(test, unix))]
 #[path = "pty_input_tests.rs"]
 mod pty_input_tests;
 
@@ -293,3 +301,11 @@ mod pty_busy_tests;
 #[cfg(all(test, unix))]
 #[path = "pty_shown_tests.rs"]
 mod pty_shown_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_enter_tests.rs"]
+mod pty_enter_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_other_text_tests.rs"]
+mod pty_other_text_tests;

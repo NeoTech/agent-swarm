@@ -1,4 +1,4 @@
-//! Tests of the input field state in `coor wrap` (screen.rs, NeoTech/agent-swarm#446, #464); screens of Claude Code 2.1.346, ECMA-48.
+//! Tests of the input field state in `coor wrap` (screen.rs, NeoTech/agent-swarm#446, #464, #453); screens of Claude Code 2.1.346, ECMA-48.
 use super::*;
 
 fn claude() -> Profile {
@@ -193,6 +193,38 @@ fn a_profile_without_a_frame_and_with_a_dialog_text() {
     assert_eq!(look("Allow command?\r\n› ", &profile), Field::Absent);
 }
 
+fn text_of(bytes: &str, cols: u16) -> String {
+    let mut parser = vt100::Parser::new(12, cols, 0);
+    parser.process(bytes.as_bytes());
+    field_text(parser.screen(), &claude())
+}
+
+#[test]
+fn the_field_text_is_the_typed_line_without_white_space() {
+    // #453: the text of the field, not the prompt, the frame or the hint.
+    let typed = "❯\u{a0}Say the word WALRUS.";
+    assert_eq!(text_of(&turn(typed), 60), compact("Say the word WALRUS."));
+    assert_eq!(text_of(&idle(), 60), "", "a dim hint is not text");
+    // A long line that wraps, with the next rows indented.
+    let screen = format!("{RULE}\r\n❯\u{a0}run the tests and\r\n  then stop\r\n{RULE}\r\n");
+    assert_eq!(text_of(&screen, 60), compact("run the tests and then stop"));
+    let long = "[coor direct · from boss · seq 9] run the tests ".repeat(3);
+    let screen = format!("banner\r\n{RULE}\r\n❯\u{a0}{long}\r\n{RULE}\r\n");
+    assert_eq!(text_of(&screen, 60), compact(&long));
+}
+
+#[test]
+fn a_different_text_in_the_field_is_not_the_typed_line() {
+    // Text that the tool put into the field, or a menu at the left edge
+    // between two frame lines.
+    let menu = format!("{RULE}\r\n❯\u{a0}1. Yes\r\n{RULE}\r\n");
+    assert_eq!(look(&menu, &claude()), Field::Text);
+    assert_ne!(text_of(&menu, 60), compact("[coor nudge] read the log"));
+    let more = format!("{RULE}\r\n❯\u{a0}D1 and more\r\n{RULE}\r\n");
+    assert_ne!(text_of(&more, 60), compact("D1"));
+    assert_eq!(text_of("", 60), "", "no field");
+}
+
 #[test]
 fn only_claude_has_a_built_in_profile() {
     for tool in ["codex", "agy", "pi", "opencode", "run.sh", ""] {
@@ -230,50 +262,45 @@ fn the_shape_of_the_screen_has_counts_and_no_text() {
     assert!(shape.ends_with("39:."), "{shape}");
 }
 
-/// The first field row compared with a typed line (#476).
+/// The one compare of the field text with the typed line (#453, #476).
 #[test]
-fn the_first_field_row_is_compared_with_the_typed_line() {
-    let line = "[coor nudge] You have new coor messages. Read the new lines of /x/monitor.log";
+fn the_field_text_is_compared_with_the_typed_line() {
+    let line = compact("[coor nudge] You have new coor messages. Read /x/monitor.log");
     let read = |row: &str| {
-        let mut parser = vt100::Parser::new(8, 30, 0);
-        parser.process(format!("{RULE}\r\n❯\u{a0}{row}\r\n{RULE}").as_bytes());
-        typed(parser.screen(), &claude(), line)
+        let shown = text_of(&format!("{RULE}\r\n❯\u{a0}{row}\r\n{RULE}"), 30);
+        compare(&shown, &line, None)
     };
-    // The narrow row shows only the start; the rest is on the next rows.
-    assert_eq!(read("[coor nudge] You have new"), Typed::Line);
-    assert_eq!(read("[coo"), Typed::Start);
+    // The whole line, also when it wraps onto more rows.
+    let whole = "[coor nudge] You have new coor messages. Read /x/monitor.log";
+    assert_eq!(read(whole), Typed::Line);
+    // A start of the line, or nothing: not yet a proof.
+    assert_eq!(read("[coor nudge] You"), Typed::Start);
     assert_eq!(read(""), Typed::Start);
+    // Other text.
     assert_eq!(read("hello"), Typed::Other);
-    assert_eq!(read("x[coor nudge]"), Typed::Other);
-    // A short line proves itself when it shows whole.
-    let mut parser = vt100::Parser::new(8, 30, 0);
-    parser.process(format!("{RULE}\r\n❯\u{a0}D1\r\n{RULE}").as_bytes());
-    assert_eq!(typed(parser.screen(), &claude(), "D1"), Typed::Line);
-    assert_eq!(typed(parser.screen(), &claude(), "other"), Typed::Other);
-    // No field: no proof.
-    let empty = vt100::Parser::new(8, 30, 0);
-    assert_eq!(typed(empty.screen(), &claude(), line), Typed::Start);
+    assert_eq!(read(&format!("{whole} and more")), Typed::Other);
 }
 
 /// Claude Code 2.1.346 shows a long typed line (1241 characters, #476) as a
-/// paste mark in the field. For a long line it proves the typed line.
+/// paste mark in the field. With the mark of the profile it is the line.
 #[test]
 fn the_paste_mark_of_claude_is_the_long_typed_line() {
-    let long = format!("[coor direct · from boss] {}", "word ".repeat(240));
-    let read = |row: &str, line: &str, profile: &Profile| {
-        let mut parser = vt100::Parser::new(8, 60, 0);
-        parser.process(format!("{RULE}\r\n❯\u{a0}{row}\r\n{RULE}").as_bytes());
-        typed(parser.screen(), profile, line)
-    };
+    let long = compact(&format!(
+        "[coor direct · from boss] {}",
+        "word ".repeat(240)
+    ));
+    let mark = claude().paste_mark;
+    let mark = mark.as_deref();
     for row in ["[Pasted text #1]", "[Pasted text #2 +3 lines]"] {
-        assert_eq!(read(row, &long, &claude()), Typed::Line, "{row}");
+        let shown = text_of(&format!("{RULE}\r\n❯\u{a0}{row}\r\n{RULE}"), 60);
+        assert_eq!(compare(&shown, &long, mark), Typed::Line, "{row}");
+        // A profile with no paste mark reads the mark as other text.
+        assert_eq!(compare(&shown, &long, None), Typed::Other, "{row}");
     }
-    // A short line never becomes the mark: the mark is other text.
-    assert_eq!(read("[Pasted text #1]", "D1", &claude()), Typed::Other);
-    // A profile with no paste mark reads the mark as other text.
-    let other = Profile {
-        paste_mark: None,
-        ..claude()
-    };
-    assert_eq!(read("[Pasted text #1]", &long, &other), Typed::Other);
+    // A typed line that itself starts with the mark is compared as text.
+    let odd = compact("[Pasted text #1] by hand");
+    assert_eq!(
+        compare(&compact("[Pasted text #1]"), &odd, mark),
+        Typed::Start
+    );
 }

@@ -1,10 +1,10 @@
-//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #476): only into an empty field; a direct line also during a turn; a late Enter after a stall; the rules are in docs/decisions/446-coor-wrap.md, docs/decisions/464-wrap-type-when-busy.md and docs/decisions/476-wrap-late-enter.md.
+//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #453, #476): only into an empty field; a direct line also during a turn; Enter only when the field shows the line; a late Enter after a stall; the rules are in docs/decisions/446-coor-wrap.md, 464-wrap-type-when-busy.md, 453-wrap-enter-check.md and 476-wrap-late-enter.md.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use super::classify::{self, Action};
-use super::screen::{Field, Typed};
+use super::screen::{self, Field, Typed};
 
 /// The times of the delivery rules. Tests use short values.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,12 +43,12 @@ impl Default for Timings {
 }
 
 /// What the wrapper sees at one moment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
     pub field: Field,
-    /// How the field text compares with the typed line. Only read while an
-    /// Enter is owed.
-    pub typed: Typed,
+    /// The text in the input field without white space
+    /// (`screen::field_text`). Enter goes only when it is the typed line.
+    pub text: String,
     /// The time since the last output of the tool.
     pub quiet: Duration,
     /// The time since the last key of the user.
@@ -82,12 +82,14 @@ pub enum Step {
 /// The reason of a delivery with no Enter after a key of the user.
 pub const KEY_AFTER_TEXT: &str = "the user pressed a key after the text was typed";
 
-/// The reason of a delivery with no Enter when the field did not show the
-/// typed text in the time `give_up`.
+/// The reason of no Enter when the field shows no text.
 pub const NOT_SHOWN: &str = "the input field did not show the typed text";
 
-/// The reasons of an owed Enter that is not sent.
-pub const OTHER_TEXT: &str = "the input field shows other text";
+/// The reason of no Enter when the field shows a text that is not the typed
+/// line (#453): text of the tool, or a menu that looks like the field.
+pub const OTHER_TEXT: &str = "the input field showed a text that is not the typed line";
+
+/// The reason of an owed Enter that ends with no text in the field.
 pub const STILL_EMPTY: &str = "the input field showed no text";
 
 /// The log line when the bound of an owed Enter passed and the tool wrote
@@ -110,13 +112,14 @@ pub struct Deliverer {
     nudge: bool,
     /// True: a direct line is typed also while the tool works on a turn.
     when_busy: bool,
-    typed_at: Option<Instant>,
-    /// The typed line while its Enter is due or owed.
-    typed: Option<String>,
+    /// The time of the typed line, and the line as the field shows it.
+    typed: Option<(Instant, String)>,
     /// True after the give-up time: the Enter is owed.
     owed: bool,
     /// True when [`SILENT_TOOL`] was logged for the owed Enter.
     silent_noted: bool,
+    /// The paste mark of the profile (`Profile::paste_mark`).
+    paste_mark: Option<String>,
     last_enter: Option<Instant>,
     last_nudge: Option<Instant>,
 }
@@ -131,10 +134,10 @@ impl Deliverer {
             direct: VecDeque::new(),
             nudge: false,
             when_busy: false,
-            typed_at: None,
             typed: None,
             owed: false,
             silent_noted: false,
+            paste_mark: None,
             last_enter: None,
             last_nudge: None,
         }
@@ -145,6 +148,13 @@ impl Deliverer {
     /// and the nudge. False (the default): each line waits for a quiet tool.
     pub fn type_when_busy(mut self, on: bool) -> Deliverer {
         self.when_busy = on;
+        self
+    }
+
+    /// The paste mark of the tool: a field text that starts with it is a
+    /// long typed line (#476).
+    pub fn paste_mark(mut self, mark: Option<String>) -> Deliverer {
+        self.paste_mark = mark;
         self
     }
 
@@ -187,16 +197,15 @@ impl Deliverer {
         None
     }
 
-    /// The typed line while its Enter is due or owed: the caller compares
-    /// it with the field text for [`View::typed`].
-    pub fn typed_line(&self) -> Option<&str> {
-        self.typed.as_deref()
+    /// The write of the typed line failed (#453): no Enter for it. The line
+    /// is not typed again; it stays in the monitor log.
+    pub fn write_failed(&mut self) {
+        self.done();
     }
 
     /// Type this line now.
     fn type_line(&mut self, now: Instant, text: String) -> Step {
-        self.typed_at = Some(now);
-        self.typed = Some(text.clone());
+        self.typed = Some((now, screen::compact(&text)));
         self.owed = false;
         self.silent_noted = false;
         Step::Type(text)
@@ -204,7 +213,6 @@ impl Deliverer {
 
     /// The line is done: entered, given to the user or lost.
     fn done(&mut self) {
-        self.typed_at = None;
         self.typed = None;
         self.owed = false;
         self.silent_noted = false;
@@ -212,8 +220,8 @@ impl Deliverer {
 
     /// The step while an Enter is owed (#476). Nothing new is typed: the
     /// line can still show after a stall of the host.
-    fn owed_step(&mut self, now: Instant, since: Duration, view: View) -> Step {
-        match (view.field, view.typed) {
+    fn owed_step(&mut self, now: Instant, since: Duration, view: &View, typed: Typed) -> Step {
+        match (view.field, typed) {
             (Field::Text, Typed::Line) => {
                 self.done();
                 self.last_enter = Some(now);
@@ -246,8 +254,11 @@ impl Deliverer {
     /// Decide the next step. Call it again after each step.
     pub fn step(&mut self, now: Instant, view: View) -> Step {
         let t = &self.timings;
-        if let Some(at) = self.typed_at {
-            let since = now.saturating_duration_since(at);
+        if let Some((at, line)) = &self.typed {
+            let since = now.saturating_duration_since(*at);
+            // The one compare of the field text with the typed line, for the
+            // Enter and for a late Enter (#453, #476).
+            let typed = screen::compare(&view.text, line, self.paste_mark.as_deref());
             if view.keys_idle < since {
                 let owed = self.owed;
                 self.done();
@@ -257,14 +268,21 @@ impl Deliverer {
                 return Step::GiveUp(KEY_AFTER_TEXT.into());
             }
             if self.owed {
-                return self.owed_step(now, since, view);
+                return self.owed_step(now, since, &view, typed);
             }
-            if view.field == Field::Text && since >= t.settle {
+            // The field must show the typed line, not only some text (#453).
+            if view.field == Field::Text && typed == Typed::Line && since >= t.settle {
                 self.done();
                 self.last_enter = Some(now);
                 return Step::Enter;
             }
             if since > t.give_up {
+                // Other text: the line stays with the user. Else the text can
+                // still show late, after a stall: the Enter is owed (#476).
+                if view.field == Field::Text && typed == Typed::Other {
+                    self.done();
+                    return Step::GiveUp(OTHER_TEXT.into());
+                }
                 self.owed = true;
                 return Step::GiveUp(NOT_SHOWN.into());
             }

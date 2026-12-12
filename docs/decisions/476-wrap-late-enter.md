@@ -29,25 +29,32 @@ Claude Code updates the time of a running background agent each second.
 1. **The Enter is owed after the give-up time.** The line
    `no Enter ... (field: <state>, screen: <cols>x<rows>)` stays at 5 seconds,
    so that each slow tool stays visible in the log. Then the Enter is owed.
-2. **Proof before a late Enter.** coor reads the first row of the field after
-   the prompt (`screen::typed`). The row must be the start of the typed line,
-   with at least 5 characters (`[coor`) or the whole line when it is
-   shorter. A shorter start waits. The user must have pressed no key after
-   the text was typed. The key check is made again under the writer lock,
-   as for the normal Enter. Log:
-   `coor wrap: late Enter for the typed line after <n> s`.
-   A line longer than the first row can show as the paste mark of the tool
-   (Claude Code 2.1.346 showed a direct line of 1241 characters as
-   `[Pasted text #1]`, and `[Pasted text #1 +N lines]` for more lines). The profile key
-   `paste_mark` gives the start of the mark (built in for `claude`:
-   `[Pasted text #`; none for a profile of the file unless it sets it). A
-   first row that starts with the mark is the typed line. The key check
-   stays, so a paste of the user after the typed text gets no Enter. One
-   case stays open: the user pastes text during a stall, 3 seconds or more
-   before coor types, while the screen model still reads an empty field.
-   The field then starts with the mark of the paste of the user, and a
-   late Enter submits the paste of the user together with the line of
-   coor. The reviewer found this case in the code and did not run it.
+2. **Proof before a late Enter: the compare of #453.** After the merge with
+   #453 there is one reader of the field text (`screen::field_text`: the
+   text of all field rows without the prompt, a dim hint and white space)
+   and one compare (`screen::compare`), for the Enter and for the late
+   Enter. The field must show the whole typed line; a start of it waits.
+   The user must have pressed no key after the text was typed. The key
+   check is made again under the writer lock (`write::enter`), for both
+   Enters. Log: `coor wrap: late Enter for the typed line after <n> s`.
+   The first form of this rule (a start of at least 5 characters on the
+   first row) is replaced by the whole-line compare of #453.
+   A long line can show as the paste mark of the tool (Claude Code 2.1.346
+   showed a direct line of 1241 characters as `[Pasted text #1]`, and
+   `[Pasted text #1 +N lines]` for more lines). With the compare of #453
+   alone, such a line got no Enter at all; this was a regression of #453 for
+   long direct lines. The profile key `paste_mark` gives the start of the
+   mark (built in for `claude`: `[Pasted text #`; none for a profile of the
+   file unless it sets it). A field text that starts with the mark is the
+   typed line, for the Enter and for the late Enter, unless the typed line
+   itself starts with the mark (a line of coor starts with `[coor`). The key
+   check stays, so a paste of the user after the typed text gets no Enter.
+   One case stays open, now for both Enters: the user pastes text during a
+   stall, 3 seconds or more before coor types, while the screen model still
+   reads an empty field. The field then starts with the mark of the paste
+   of the user, and the Enter submits the paste of the user together with
+   the line of coor. The reviewer found this case in the code and did not
+   run it.
 3. **No Enter on doubt.** A key of the user or other text in the field ends
    the owed Enter with no Enter: `coor wrap: no late Enter for the typed
    line: <reason>`. The line stays with the user, as before.
@@ -72,16 +79,14 @@ Claude Code updates the time of a running background agent each second.
 
 - **A longer give-up time only.** A stall has no upper limit, and a long
   give-up time also delays the log line of a real problem.
-- **The text check on the normal Enter path.** A wrong compare (for example
-  a tool that draws the prompt row in a different form) would turn each good
-  Enter into a line with no Enter. Before 5 seconds the key check is
-  enough. This stays for #453.
+- **A second compare for the late Enter.** #453 brought a compare for the
+  normal Enter; two compares could give two answers for one screen.
 - **Move the 5-second line to the 60-second bound.** The event then shows
   only after a minute, and a late Enter would hide that the tool was slow.
 - **A fixed bound with no output check.** See item 4.
-- **The text check on the paste mark for each line length.** A line that
-  fits on the first row never becomes a mark, so the mark is other text
-  then.
+- **A length limit for the paste mark.** The length at which Claude Code
+  shows the mark is not known. A typed line never starts with the mark, so
+  the mark needs no limit.
 - **An Enter with no text proof.** After a stall the user can have typed or
   changed the field; an Enter could send text of the user.
 

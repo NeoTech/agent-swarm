@@ -14,6 +14,7 @@ use crate::tool_session::{self, Input};
 
 use super::beat::{self, Beat};
 use super::env_file as keys;
+use super::extras::{self, Extras};
 use super::listen::NEW_INBOX;
 use super::prompt;
 use super::record::{self, now, stamp};
@@ -202,7 +203,7 @@ impl Loop<'_> {
     }
 
     /// One session. The answer is the sleep before the next round.
-    pub fn round(&mut self, level: &str) -> Result<Duration, CoorError> {
+    pub fn round(&mut self, level: &str, extras: &Extras) -> Result<Duration, CoorError> {
         let start = now();
         let ts = stamp(start);
         self.release_left("before the session");
@@ -222,6 +223,10 @@ impl Loop<'_> {
                 host_label: &host,
             },
         );
+        let text = match &extras.focus {
+            Some(focus) => extras::add_focus(&text, focus),
+            None => text,
+        };
         let runs = self.layout.runs();
         let files = Files {
             result: runs.join(format!("{ts}.result.md")),
@@ -231,7 +236,7 @@ impl Loop<'_> {
         let config_dir = self.value(keys::TOOL_CONFIG_DIR).unwrap_or_default();
         let timeout = self.limit(keys::SESSION_TIMEOUT_S);
         let root = self.layout.root.clone();
-        let plan = tool_session::plan(&Input {
+        let mut plan = tool_session::plan(&Input {
             tool: self.tool,
             prompt: &text,
             clone: &clone,
@@ -243,12 +248,17 @@ impl Loop<'_> {
             timeout_s: timeout,
             env: self.env,
         })?;
+        // TOOL_ENV_FILE goes to the tool only, after the variables of coor (#468).
+        plan.set_env.extend(extras.tool_env.iter().cloned());
         for note in &plan.notes {
             self.log.line(note);
         }
+        let model = plan.model.clone();
         self.log.line(&format!(
-            "session start {ts}: {} level {level}, inbox {inbox}, prompt from {source}",
-            self.tool.name()
+            "session start {ts}: {} model {} level {level}, inbox {inbox}, prompt from {source}{}",
+            self.tool.name(),
+            model.as_deref().unwrap_or("(tool default)"),
+            extras.describe()
         ));
         let body =
             json!({"state": "session", "text": format!("session {ts} ({})", self.tool.name())});

@@ -7,17 +7,21 @@
   5 s (the kernel log had a page allocation stall of 13 s while swap was
   full, and the two wrap logs had the typed line in that minute). The tool
   showed the text late, coor stopped, and the text stayed in the field with
-  no Enter. Now the Enter is owed: when the first field row is the
-  start of the typed line and the user pressed no key, coor sends Enter and
-  logs `late Enter for the typed line after <n> s`. A long line that the
-  tool shows as its paste mark (Claude Code: `[Pasted text #1 +3 lines]`)
-  also counts; the new profile key `paste_mark` of `[wrap.tool.<name>]`
-  sets the mark, and the built-in `claude` profile has `[Pasted text #`.
-  Other text or a key of the user sends no Enter. While the Enter is owed,
-  coor types no other line. 60 s after the typed text, the line counts as
-  lost only when the field reads empty and the tool wrote output after the
-  text; a tool that wrote nothing since keeps the Enter owed with no limit
-  and gets one log line. See `docs/decisions/476-wrap-late-enter.md`.
+  no Enter. Now, when the field did not show the line in 5 s, the Enter is
+  owed. coor sends it when the field shows the typed line by the compare of
+  #453 and the user pressed no key, and logs
+  `late Enter for the typed line after <n> s`. Other text or a key of the
+  user sends no Enter. While the Enter is owed, coor types no other line.
+  60 s after the typed text, the line counts as lost only when the field
+  reads empty and the tool wrote output after the text; a tool that wrote
+  nothing since keeps the Enter owed with no limit and gets one log line.
+  See `docs/decisions/476-wrap-late-enter.md`.
+- Fix: `coor wrap` sends Enter for a long direct line that Claude Code shows
+  as a paste mark (`[Pasted text #1 +N lines]`, #476). With the compare of
+  #453 alone, such a line got no Enter. The new profile key `paste_mark` of
+  `[wrap.tool.<name>]` gives the start of the mark; the built-in `claude`
+  profile has `[Pasted text #`. The mark counts for the Enter and for a late
+  Enter; a key of the user still stops both.
 - Change: the log line `no Enter for the typed line: the input field did
   not show the typed text` of `coor wrap` now tells what the screen check
   saw: the field state and the screen size, for example
@@ -25,6 +29,23 @@
   also logs the form of the lower 12 rows of the screen model before each
   typed line and at that stop: the frame lines, the prompt row and the
   counts of text and dim cells, never the text.
+- New: `agent.env` of `coor agent run` takes `TOOL_ENV_FILE` and `FOCUS_FILE`
+  (#468). `TOOL_ENV_FILE` names a file of `KEY=value` lines (mode 600) for
+  the environment of the tool only, for example `ANTHROPIC_BASE_URL` and
+  `ANTHROPIC_AUTH_TOKEN` of a local model server. The log shows the keys,
+  never the values. `FOCUS_FILE` names a file with the standing instructions
+  of the owner. Its text goes after the coor startup prompt of each round,
+  under its own heading. A missing or bad file refuses the start of the loop
+  (exit 2) and is a preflight `WAIT` before a later round; it is never
+  skipped. The `session start` line of `loop.log` shows the model.
+  `runs/sessions.tsv` records the model that ran: a `MODEL` that the tool does
+  not take is now `-`, not the dropped value. `coor agent init` reports
+  `MODEL`, `TOOL_ENV_FILE` and `FOCUS_FILE` on `setting:` lines; with
+  `--check`, a bad value is a problem (exit 1). Risk: an agent with a
+  `MODEL` that its tool does not take (for example grok with a model that
+  does not start with `grok-`) now fails `init --check`; the loop still runs
+  the tool default. `coor agent soak` shows the number of sessions of each
+  model.
 - Fix: `coor wrap` types nothing while a dialog of Claude Code shows, also
   when an empty framed input field shows on the same screen (#449). The
   built-in `claude` profile now has dialog texts (`Do you want to`,
@@ -42,6 +63,25 @@
   only, no token). Each file has a comment for each key and its default. The
   test `cli/tests/example_configs.rs` loads each file with the real readers
   of `coor`, so an example fails the tests when a key changes.
+- Fix: `coor wrap` sends Enter only when the input field shows the typed
+  line (#453). Before, any text in the field was enough: text of the tool or
+  a menu that looks like the field got the Enter. White space is not
+  compared, so a line that wraps still gets its Enter. A failed write of
+  the line now gives a `coor wrap:` log line that says so, and no `typed:`
+  line. A failed write of Enter is logged too.
+- Fix: the input classifier of `coor wrap` (#453). Text directly after a
+  string start (`ESC P`, `ESC ]`, `ESC _`, `ESC ^`, `ESC X`) counts as a key
+  when no answer of a terminal starts with its first byte. A read that ends
+  after `ESC [` or `ESC O` counts as a key at once (Alt+`[`, Alt+`O`). See
+  `docs/decisions/453-wrap-enter-check.md`.
+- Fix: `coor self-update`, `scripts/install.sh` and `scripts/install.ps1`
+  read the latest release from the redirect of the GitHub release page
+  (#454). This route is not part of the GitHub API rate limit. The API
+  route is only the second source. A `403` or `429` from the API with no
+  requests left now names the rate limit, the reset time and
+  `--to vX.Y.Z`, not `connection failed`. Each information line of
+  `coor self-update` starts with `note:`. See
+  `docs/decisions/454-latest-release-source.md`.
 
 ## 0.1.15
 

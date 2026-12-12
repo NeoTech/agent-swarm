@@ -75,6 +75,12 @@ messages and the `coor monitor:` diagnostic lines. The lines of `coor wrap`
 itself start with `coor wrap:`. The log grows without a limit. Remove or
 rotate it when no `coor wrap` runs on the folder.
 
+The log holds the text of each message, direct messages too. On Unix,
+`coor wrap` makes the `wrap` folder with mode 0700 and the log with mode
+0600. It sets these modes on an old folder or log that has a wider mode.
+It refuses to start when the folder or the log is a symbolic link, is
+owned by another user, or the log is not a regular file (#452).
+
 - **Do not start `coor monitor` in a wrapped session.** The monitor of
   `coor wrap` holds the cursor of the settings folder. A second monitor on
   the same cursor exits with code 2. Read the log file instead.
@@ -269,22 +275,41 @@ skips the permission questions (`--dangerously-skip-permissions`) does not
 have this risk. Use `when_busy = "hold"` if the risk is too high for you.
 
 After coor types the text, it sends Enter only when the input field shows
-the text and the user pressed no key. The text can wrap onto more rows of
-the field. Else it sends no Enter and writes a line to the log. The first
-line names the kind of the key, never its text:
+the typed line and the user pressed no key. coor compares the text of the
+field (without the prompt and without a dim hint) with the typed line. White
+space is not compared: the text can wrap onto more rows of the field, and
+the tool can indent the next rows (#453). When the user pressed a key, the
+field shows no text, or the field shows a different text (text of the tool,
+or a menu that looks like the field), coor sends no Enter and writes a line
+to the log. The first line names the kind of the key, never its text:
 
 ```text
 coor wrap: no Enter for the typed line: the user pressed a key after the text was typed (input: text)
 coor wrap: no Enter for the typed line: the input field did not show the typed text (field: empty, screen: 125x30)
+coor wrap: no Enter for the typed line: the input field showed a text that is not the typed line
 ```
 
-The second line comes 5 seconds after the text was typed. It tells what the
-screen check saw then: the state of the field (`empty`, `text` or `absent`)
-and the size of the screen (columns x rows).
+The second and the third line come 5 seconds after the text was typed. The
+second line tells what the screen check saw then: the state of the field
+(`empty`, `text` or `absent`) and the size of the screen (columns x rows).
+After the second line, the Enter is owed: see "A late Enter after a stall"
+below. After the third line, the line stays with the user.
 
 The text then stays in the input field. The field is not empty, so it holds
 each later line until the user sends the text or removes it. The log has
-each typed line: `coor wrap: typed: <line>`.
+each typed line: `coor wrap: typed: <line>`. When the write of the line to
+the tool fails, the log has a `coor wrap:` line that says so and no
+`typed:` line. The line is not typed again; it stays in the monitor log.
+
+A tool can show a long line in a short form, as a mark for a paste. Claude
+Code 2.1.346 shows a direct line of 1241 characters as
+`[Pasted text #1]`, or `[Pasted text #1 +N lines]` for more lines. The `paste_mark` of
+the profile gives the start of that mark (built-in `claude`:
+`[Pasted text #`). A field text that starts with the mark is the typed
+line, for the Enter and for a late Enter. A typed line of coor starts with
+`[coor`, never with the mark, and a paste of the user is a key, so it stops
+the Enter. Without a `paste_mark`, a line that shows as a mark gets no
+Enter. Check this before you write a profile for a tool.
 
 ### A late Enter after a stall
 
@@ -292,15 +317,11 @@ A stall of the host (for example a full swap) can stop the tool for more
 than 5 seconds. The tool then shows the typed text late (#476). After the
 second line above, coor keeps the Enter of the line as owed:
 
-- When the field shows text, coor reads the first row of the field. If the
-  row is the start of the typed line (at least the `[coor` header, or the
-  whole line when it is shorter) and the user pressed no key after the text
-  was typed, coor sends Enter and logs
-  `coor wrap: late Enter for the typed line after <n> s`.
-- A line that is longer than the first row can show as the paste mark of
-  the tool (`paste_mark` of the profile; Claude Code shows
-  `[Pasted text #1 +3 lines]`). When the row starts with the mark, it is the
-  typed line.
+- coor uses the same compare as for the Enter above. When the field shows
+  the typed line (or the paste mark) and the user pressed no key after the
+  text was typed, coor sends Enter and logs
+  `coor wrap: late Enter for the typed line after <n> s`. A start of the
+  line waits.
 - If the user pressed a key, or the field shows different text, coor sends
   no Enter. The line stays with the user.
 - While the Enter is owed, coor types no other line, also when the field
@@ -320,13 +341,13 @@ The lines of an owed Enter that is not sent:
 
 ```text
 coor wrap: no late Enter for the typed line: the user pressed a key after the text was typed (input: text)
-coor wrap: no late Enter for the typed line: the input field shows other text
+coor wrap: no late Enter for the typed line: the input field showed a text that is not the typed line
 coor wrap: no late Enter for the typed line: the input field showed no text in 60 s: the line counts as lost
 ```
 
 The count at the end (`typed with no Enter`) does not count a line that got
-a late Enter. The normal Enter, before the 5 seconds, does not compare the
-field text with the typed line (#453).
+a late Enter. The normal Enter and the late Enter use the same compare of
+the field text with the typed line (#453).
 
 ### What counts as a key
 
@@ -350,16 +371,18 @@ stops Enter and holds the typing for 3 seconds.
 - A sequence that is split over two reads is read as one.
 - A read that ends directly after `ESC` is the Escape key. A read that ends
   directly after the start of a string (`ESC P`, `ESC ]`, `ESC _`, `ESC ^`,
-  `ESC X`) is an Alt key. A terminal writes a report in one write, so this
-  split is rare. When it occurs, the cost is one Enter that is not sent.
+  `ESC X`), or after `ESC [` or `ESC O`, is an Alt key (#453). A terminal
+  writes a report in one write, so this split is rare. When it occurs, the
+  cost is one Enter that is not sent.
 - `ESC [ 1 ; m R` with m from 2 to 16 is a modified F3 key and counts, also
   when it is a cursor report at row 1.
-- Known limits: text that comes in the same read directly after the start
-  of a string (for example Alt+Shift+P and then text, in one read) is read
-  as part of the string, up to 4096 bytes, and does not count as a key.
-  Alt+`[` and Alt+`O` count only when the next byte comes. Claude Code
-  drops the text after a string start too. A different tool can read it as
-  text: check this before you write a profile for it (#453).
+- Text directly after the start of a string counts as a key when no answer
+  of a terminal starts with its first byte (#453). An answer starts so: OSC
+  with a digit (its number), DCS with a digit or `>`, APC with `G`. No PM or
+  SOS answer is known, so each byte after `ESC ^` or `ESC X` counts.
+- Known limit: Alt+Shift+P and then a digit or `>`, Alt+`]` and then a
+  digit, or Alt+`_` and then `G`, in one read, is read as the start of an
+  answer, up to 4096 bytes or a control byte, and does not count as a key.
 - A sequence that stops before its end (a control byte in it, or too long)
   counts as a key.
 
@@ -453,7 +476,8 @@ paste_mark = "[Pasted "       # the start of the field text that the tool shows 
   check that the tool keeps the line and gives it to the model.
 - `paste_mark`: visible text. The tool shows a field text that starts with
   it in place of a long typed line, as for a paste. coor then reads the
-  mark as the typed line for a late Enter (#476). Default: none. The
+  mark as the typed line, for the Enter and for a late Enter (#476).
+  Default: none. The
   built-in `claude` profile has `[Pasted text #`.
 - An unknown key in `[wrap.tool.<name>]` is an error.
 

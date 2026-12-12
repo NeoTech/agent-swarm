@@ -62,10 +62,18 @@ type Started = (
     std::thread::JoinHandle<Result<Outcome, crate::error::CoorError>>,
 );
 
-fn start(dir: &std::path::Path, script: &str, notes: &Arc<Mutex<Vec<String>>>) -> Started {
+/// Start the wrapper on the fake tool `script`. With `key`, the hook before
+/// an Enter presses a key of the user in the gap before the writer lock.
+fn start(
+    dir: &std::path::Path,
+    script: &str,
+    notes: &Arc<Mutex<Vec<String>>>,
+    key: bool,
+) -> Started {
     std::fs::write(dir.join("tool.sh"), script).unwrap();
     let (feed, feed_rx) = mpsc::channel();
     let (keys, keys_rx) = mpsc::channel::<Vec<u8>>();
+    let press = keys.clone();
     let program = vec![
         "sh".to_string(),
         dir.join("tool.sh").display().to_string(),
@@ -74,6 +82,13 @@ fn start(dir: &std::path::Path, script: &str, notes: &Arc<Mutex<Vec<String>>>) -
     let seen = Arc::clone(notes);
     let handle = std::thread::spawn(move || {
         let mut note = |line: &str| seen.lock().unwrap().push(line.to_string());
+        let mut before_enter = || {
+            if key {
+                press.send(b"x".to_vec()).unwrap();
+                // The key thread records the key before it takes the writer.
+                std::thread::sleep(Duration::from_millis(300));
+            }
+        };
         let run = Run {
             program: &program,
             env: &[],
@@ -82,6 +97,7 @@ fn start(dir: &std::path::Path, script: &str, notes: &Arc<Mutex<Vec<String>>>) -
             feed: feed_rx,
             note: &mut note,
             trace: true,
+            before_enter: Some(&mut before_enter),
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),
@@ -97,7 +113,7 @@ fn start(dir: &std::path::Path, script: &str, notes: &Arc<Mutex<Vec<String>>>) -
 fn a_line_that_shows_after_the_give_up_time_gets_a_late_enter() {
     let dir = dir("late");
     let notes = Arc::new(Mutex::new(Vec::<String>::new()));
-    let (feed, _keys, handle) = start(&dir.0, LATE, &notes);
+    let (feed, _keys, handle) = start(&dir.0, LATE, &notes, false);
     feed.send(direct("D1 late line")).unwrap();
     assert_eq!(
         wait_for(&dir.0, 1),
@@ -116,11 +132,32 @@ fn a_line_that_shows_after_the_give_up_time_gets_a_late_enter() {
     assert!(notes.iter().any(|line| line == late), "{notes:?}");
 }
 
+/// A key of the user after the decision of a late Enter and before the
+/// writer lock: the check under the lock stops the late Enter (#476).
+#[test]
+fn a_key_before_the_writer_lock_stops_the_late_enter() {
+    let dir = dir("late-enter-key");
+    let notes = Arc::new(Mutex::new(Vec::<String>::new()));
+    let (feed, _keys, handle) = start(&dir.0, LATE, &notes, true);
+    feed.send(direct("D1 late line")).unwrap();
+    let refused = "coor wrap: no late Enter for the typed line: the user pressed a key \
+                   after the text was typed (input: text)";
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !notes.lock().unwrap().iter().any(|line| line == refused) {
+        assert!(Instant::now() < deadline, "{:?}", notes.lock().unwrap());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::fs::write(dir.0.join("stop"), "").unwrap();
+    let outcome = handle.join().unwrap().unwrap();
+    assert_eq!(outcome.no_enter, 1);
+    assert!(wait_for(&dir.0, 0).is_empty(), "no line got Enter");
+}
+
 #[test]
 fn the_stop_line_tells_the_field_state_and_the_screen_size() {
     let dir = dir("shown");
     let notes = Arc::new(Mutex::new(Vec::<String>::new()));
-    let (feed, _keys, handle) = start(&dir.0, SILENT, &notes);
+    let (feed, _keys, handle) = start(&dir.0, SILENT, &notes, false);
     feed.send(direct("SECRET order")).unwrap();
     let stop = "coor wrap: no Enter for the typed line: the input field did not show \
                 the typed text (field: empty, screen: 40x8)";

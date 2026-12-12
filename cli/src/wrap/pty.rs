@@ -1,8 +1,8 @@
-//! The pseudo-terminal of `coor wrap` (NeoTech/agent-swarm#446): the tool runs in it, the keys and the screen of the user pass through, and the wrapper writes its own lines to it; uses the portable-pty crate (pty(7)).
+//! The pseudo-terminal of `coor wrap` (NeoTech/agent-swarm#446, #476): the tool runs in it, the keys and the screen of the user pass through, and the wrapper writes its own lines to it; uses the portable-pty crate (pty(7)).
 
 use std::io::{Read, Write};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
@@ -13,7 +13,8 @@ use super::deliver::{Deliverer, Step, View, KEY_AFTER_TEXT, NOT_SHOWN};
 use super::feed::Feed;
 use super::input::{Input, Kind, TraceGate};
 use super::model::{self, Model};
-use super::screen::{Field, Profile, Typed};
+use super::screen::{Field, Profile};
+use super::write::{self, lock, Enter, Writer};
 
 /// The terminal of the user. A test gives its own parts.
 pub struct Terminal {
@@ -37,6 +38,10 @@ pub struct Run<'a> {
     /// `COOR_WRAP_TRACE=1`: one log line for each kind of escape sequence
     /// from the terminal of the user, at most one for each kind in a second.
     pub trace: bool,
+    /// Called after the deliverer asks for Enter and before the wrapper takes
+    /// the writer lock. coor gives `None`. A test gives a hook that presses a
+    /// key in this gap, the gap that the check under the lock closes (#450).
+    pub before_enter: Option<&'a mut dyn FnMut()>,
 }
 
 /// The end of one run.
@@ -83,26 +88,6 @@ fn key_after_text(kind: Kind) -> String {
 /// The start of the log line of an owed Enter that is not sent (#476).
 const NO_LATE_ENTER: &str = "coor wrap: no late Enter for the typed line: ";
 
-/// Write Enter for the line typed at `typed_at`, unless a key of the user
-/// came after it. The writer first: a key that comes now waits for it, and a
-/// key that came before shows in `last_key`.
-fn enter(
-    writer: &Mutex<Box<dyn Write + Send>>,
-    shared: &Mutex<Shared>,
-    typed_at: Option<Instant>,
-) -> Result<(), String> {
-    let mut tool = lock(writer);
-    let (key, kind) = {
-        let shared = lock(shared);
-        (shared.last_key, shared.last_key_kind)
-    };
-    if typed_at.is_some_and(|at| key > at) {
-        return Err(key_after_text(kind));
-    }
-    let _ = tool.write_all(b"\r").and_then(|()| tool.flush());
-    Ok(())
-}
-
 /// The reason of no Enter when the field did not show the typed text, with
 /// what the screen check saw: the field state and the size (#476).
 fn not_shown(field: Field, (cols, rows): (u16, u16)) -> String {
@@ -117,10 +102,6 @@ fn not_shown(field: Field, (cols, rows): (u16, u16)) -> String {
 fn trace_screen(note: &mut dyn FnMut(&str), shared: &Mutex<Shared>, profile: &Profile, when: &str) {
     let shape = lock(shared).model.shape(profile);
     note(&format!("coor wrap: trace {when}: {shape}"));
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn pty_error(what: &str, err: impl std::fmt::Display) -> CoorError {
@@ -178,7 +159,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         .master
         .take_writer()
         .map_err(|err| pty_error("write the pseudo-terminal", err))?;
-    let writer = Arc::new(Mutex::new(writer));
+    let writer: Arc<Writer> = Arc::new(Mutex::new(writer));
     let start = Instant::now();
     let shared = Arc::new(Mutex::new(Shared {
         model: Model::new(now_size),
@@ -282,46 +263,73 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
             let now = Instant::now();
             let view = {
                 let shared = lock(&shared);
+                let field = shared.model.field(profile);
                 View {
-                    field: shared.model.field(profile),
+                    field,
+                    text: if field == Field::Text {
+                        shared.model.field_text(profile)
+                    } else {
+                        String::new()
+                    },
                     quiet: now.saturating_duration_since(shared.last_output),
                     keys_idle: now.saturating_duration_since(shared.last_key),
-                    typed: run
-                        .deliverer
-                        .typed_line()
-                        .map_or(Typed::Start, |line| shared.model.typed(profile, line)),
                     clock: jiff::Timestamp::now().as_second(),
                 }
             };
             let mut why_no_enter: Option<String> = None;
+            let field = view.field;
             match run.deliverer.step(now, view) {
                 Step::Wait => {}
                 Step::Type(text) => {
-                    typed_at = Some(now);
                     if run.trace {
                         trace_screen(&mut *run.note, &shared, profile, "before the typed line");
                     }
-                    let mut tool = lock(&writer);
-                    let _ = tool.write_all(text.as_bytes()).and_then(|()| tool.flush());
-                    drop(tool);
-                    (run.note)(&format!("coor wrap: typed: {text}"));
+                    typed_at = write::type_step(&writer, &mut run.deliverer, &text, now, run.note);
+                    no_enter += usize::from(typed_at.is_none());
                 }
                 Step::Enter => {
-                    if let Err(why) = enter(&writer, &shared, typed_at.take()) {
-                        why_no_enter = Some(why);
+                    if let Some(hook) = run.before_enter.as_mut() {
+                        hook();
+                    }
+                    // `write::enter` locks the writer first: a key that comes
+                    // now waits for it, and a key that came before shows in
+                    // `last_key`.
+                    let last_key = || {
+                        let shared = lock(&shared);
+                        (shared.last_key, shared.last_key_kind)
+                    };
+                    match write::enter(&writer, typed_at.take(), last_key) {
+                        Enter::Sent => {}
+                        Enter::KeyAfterText(kind) => why_no_enter = Some(key_after_text(kind)),
+                        Enter::Failed(line) => {
+                            no_enter += 1;
+                            (run.note)(&line);
+                        }
                     }
                 }
-                Step::LateEnter(after) => match enter(&writer, &shared, typed_at.take()) {
-                    Ok(()) => {
-                        // The 5 s line counted it as a line with no Enter.
-                        no_enter = no_enter.saturating_sub(1);
-                        let secs = after.as_secs();
-                        (run.note)(&format!(
-                            "coor wrap: late Enter for the typed line after {secs} s"
-                        ));
+                Step::LateEnter(after) => {
+                    if let Some(hook) = run.before_enter.as_mut() {
+                        hook();
                     }
-                    Err(why) => (run.note)(&format!("{NO_LATE_ENTER}{why}")),
-                },
+                    let last_key = || {
+                        let shared = lock(&shared);
+                        (shared.last_key, shared.last_key_kind)
+                    };
+                    match write::enter(&writer, typed_at.take(), last_key) {
+                        Enter::Sent => {
+                            // The 5 s line counted it as a line with no Enter.
+                            no_enter = no_enter.saturating_sub(1);
+                            let secs = after.as_secs();
+                            (run.note)(&format!(
+                                "coor wrap: late Enter for the typed line after {secs} s"
+                            ));
+                        }
+                        Enter::KeyAfterText(kind) => {
+                            (run.note)(&format!("{NO_LATE_ENTER}{}", key_after_text(kind)));
+                        }
+                        Enter::Failed(line) => (run.note)(&line),
+                    }
+                }
                 Step::Note(line) => (run.note)(&line),
                 Step::Lost(why) => {
                     typed_at = None;
@@ -343,7 +351,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
                         if run.trace {
                             trace_screen(&mut *run.note, &shared, profile, "at the stop");
                         }
-                        not_shown(view.field, now_size)
+                        not_shown(field, now_size)
                     } else {
                         why
                     });
@@ -369,7 +377,3 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         no_enter,
     })
 }
-
-#[cfg(test)]
-#[path = "pty_enter_tests.rs"]
-mod enter_tests;

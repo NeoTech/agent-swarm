@@ -1,13 +1,14 @@
-//! Tests of the owed Enter of `coor wrap` after a stall of the host (deliver.rs, NeoTech/agent-swarm#476); rules from docs/decisions/476-wrap-late-enter.md.
-use super::tests::{deliverer, direct, ms, view};
+//! Tests of the owed Enter of `coor wrap` after a stall of the host and of the paste mark (deliver.rs, NeoTech/agent-swarm#476); rules from docs/decisions/476-wrap-late-enter.md.
+use super::tests::{deliverer, direct, ms, shows, view};
 use super::*;
 
-/// The field shows text, compared with the typed line as `typed`.
+/// The field shows the typed line `D1`, a start of it, or other text.
 fn text(typed: Typed) -> View {
-    View {
-        typed,
-        ..view(Field::Text)
-    }
+    shows(match typed {
+        Typed::Line => "D1",
+        Typed::Start => "D",
+        Typed::Other => "hello",
+    })
 }
 
 /// Type D1 and pass the give-up time with an empty field: the Enter is owed.
@@ -16,7 +17,6 @@ fn owed() -> (Deliverer, Instant) {
     d.push(direct("D1"));
     d.push(direct("D2"));
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
-    assert_eq!(d.typed_line(), Some("D1"));
     assert_eq!(d.step(ms(t0, 3000), view(Field::Empty)), Step::Wait);
     let stop = d.step(ms(t0, 5100), view(Field::Empty));
     assert_eq!(stop, Step::GiveUp(NOT_SHOWN.into()));
@@ -32,7 +32,6 @@ fn the_typed_line_that_shows_after_8_s_gets_a_late_enter() {
     assert_eq!(d.step(ms(t0, 7000), text(Typed::Start)), Step::Wait);
     let late = d.step(ms(t0, 8000), text(Typed::Line));
     assert_eq!(late, Step::LateEnter(Duration::from_secs(8)));
-    assert_eq!(d.typed_line(), None);
     // The next line waits for the gap and an empty field, as after Enter.
     assert_eq!(d.step(ms(t0, 9000), view(Field::Empty)), Step::Wait);
     assert_eq!(
@@ -50,7 +49,6 @@ fn a_key_of_the_user_after_the_text_stops_the_late_enter() {
     };
     let lost = d.step(ms(t0, 8000), key);
     assert_eq!(lost, Step::Lost(KEY_AFTER_TEXT.into()));
-    assert_eq!(d.typed_line(), None);
 }
 
 #[test]
@@ -113,4 +111,34 @@ fn a_tool_that_wrote_nothing_since_the_text_keeps_the_enter_owed() {
     // (The user pressed no key: the last key is older than the text.)
     let late = d.step(ms(t0, 450_100), text(Typed::Line));
     assert_eq!(late, Step::LateEnter(Duration::from_millis(450_100)));
+}
+
+/// Claude Code 2.1.346 shows a long typed line as its paste mark (#476).
+/// With the paste mark of the profile, the mark is the typed line for the
+/// Enter and for a late Enter; without it, the mark is other text.
+#[test]
+fn the_paste_mark_is_the_long_typed_line_for_both_enters() {
+    let long = format!("[coor direct · from boss] {}", "word ".repeat(240));
+    let mark = || deliverer().paste_mark(Some("[Pasted text #".into()));
+    let pasted = shows("[Pasted text #1 +3 lines]");
+    let t0 = Instant::now();
+    let mut d = mark();
+    d.push(direct(&long));
+    assert_eq!(d.step(t0, view(Field::Empty)), Step::Type(long.clone()));
+    assert_eq!(d.step(ms(t0, 400), pasted.clone()), Step::Enter);
+    // The late Enter after a stall.
+    let mut d = mark();
+    d.push(direct(&long));
+    assert_eq!(d.step(t0, view(Field::Empty)), Step::Type(long.clone()));
+    let stop = d.step(ms(t0, 5100), view(Field::Empty));
+    assert_eq!(stop, Step::GiveUp(NOT_SHOWN.into()));
+    let late = d.step(ms(t0, 9000), pasted.clone());
+    assert_eq!(late, Step::LateEnter(Duration::from_secs(9)));
+    // No paste mark in the profile: other text, no Enter.
+    let mut d = deliverer();
+    d.push(direct(&long));
+    assert_eq!(d.step(t0, view(Field::Empty)), Step::Type(long));
+    assert_eq!(d.step(ms(t0, 400), pasted.clone()), Step::Wait);
+    let stop = d.step(ms(t0, 5100), pasted);
+    assert_eq!(stop, Step::GiveUp(OTHER_TEXT.into()));
 }
