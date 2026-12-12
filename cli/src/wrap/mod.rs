@@ -230,6 +230,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         feed: rx,
         note: &mut note,
         trace: env(TRACE_ENV).as_deref() == Some("1"),
+        before_enter: None,
     };
     let raw = if std::io::stdin().is_terminal() {
         Some(RawMode::on()?)
@@ -289,3 +290,6 @@ mod pty_input_tests;
 #[cfg(all(test, unix))]
 #[path = "pty_busy_tests.rs"]
 mod pty_busy_tests;
+
+#[cfg(all(test, unix))]
+mod pty_enter_tests;
