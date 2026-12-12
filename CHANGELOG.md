@@ -2,8 +2,12 @@
 
 ## Unreleased
 
+## 0.1.15
+
+Read the [upgrade notes](#upgrade-notes-0115) before you upgrade.
+
 - Change: `coor wrap` types a direct message also while the tool works on
-  a turn (#464). The input field must show and be empty, and the user must
+  a turn (#464, #465). The input field must show and be empty, and the user must
   have pressed no key for 3 seconds. Claude Code keeps the line and gives
   it to the model at its next step. A nudge and the line of an ended
   monitor still wait for the end of the turn. `when_busy = "hold"` in
@@ -12,9 +16,35 @@
   is an error. Risk: a dialog that opens between the screen check and the
   typed text gets the characters; see docs/wrap.md.
 - Change: the tag workflow publishes the GitHub release with all assets
-  and does not leave a draft (#456). The installers and `coor self-update`
-  get the new release without a manual step. A `workflow_dispatch` dry run
-  still makes no release.
+  and does not leave a draft (#456, #457). The installers and
+  `coor self-update` get the new release without a manual step. A
+  `workflow_dispatch` dry run still makes no release.
+- Fix: `coor wrap` types each invisible character of a direct message as a
+  space (#448, #461). The old list had only the zero-width and direction
+  characters. The new list adds the tag characters U+E0000-U+E007F, each
+  other format character, each variation selector, the blank Hangul
+  fillers, U+FFF0-U+FFF8, the private-use characters and the planes 4
+  to 14. Thus the operator sees in the terminal and in the log each
+  character that the tool gets. No new dependency. See
+  `docs/decisions/448-wrap-invisible.md`.
+
+### Upgrade notes (0.1.15)
+
+- **No broker change.** The protocol stays 1. A client of 0.1.14 works with
+  a broker of 0.1.15, and a client of 0.1.15 works with a broker of 0.1.14.
+- **Self-update.** `coor self-update` with no `--to` installs the version
+  that the broker reports on `/health`. Until the broker runs 0.1.15, use
+  `coor self-update --to v0.1.15`.
+- **Start a wrapped session again.** A running `coor wrap` keeps the old
+  binary. Stop the session and start it again after the update.
+- **Direct messages go in during a turn.** `coor wrap` now types an
+  allowed direct message while the tool works on a turn. Set
+  `when_busy = "hold"` in `[wrap]` of `config.toml` to keep the old rule
+  (#464).
+- **A script needs `--tool`.** Without `--tool`, `coor wrap` takes the
+  profile from the file name of the program. A script has no built-in
+  profile, so coor types nothing. Use
+  `coor wrap --tool claude -- ./run.sh`.
 
 ## 0.1.14
 
