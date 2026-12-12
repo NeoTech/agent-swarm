@@ -229,7 +229,7 @@ function render() {
   renderOwners();
   recipients();
   count('fleet-heading', 'Fleet', filtered.length, fleet.length);
-  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, shortTime(agent.last_seen), stateOf(agent), statusKey(agent), agent.streams, agent.client_version, preflightText(agent), held(agent).map(leaseShown), doingOf(agent)])];
+  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, shortTime(agent.last_seen), stateOf(agent), statusKey(agent), agent.streams, agent.client_version, clientsText(agent), preflightText(agent), held(agent).map(leaseShown), doingOf(agent)])];
   const drawFleet = sectionChanged('fleet', fleetKey);
   if (drawFleet) el('fleet').replaceChildren();
   for (const agent of drawFleet ? filtered : []) {
@@ -247,6 +247,8 @@ function render() {
     row.append(name);
     if (fullDetails) row.append(text('td', agent.owner || 'Unknown'));
     const roleCell = text('td', agent.role); roleTip(roleCell, agent.role); row.append(roleCell);
+    // Issue #463: the client kind of each live stream, under the role.
+    const client = clientTag(agent); if (client) roleCell.append(client);
     const seen = document.createElement('td'); seen.append(time(agent.last_seen, true)); row.append(seen);
     if (stateOf(agent)) { const state = text('span', stateOf(agent)); state.className = 'live-state live-' + stateOf(agent); seen.append(state); }
     // Issue #265: the last preflight result of the agent and its age.

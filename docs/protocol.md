@@ -784,6 +784,7 @@ lists the optional features of the broker in `features`:
 | `bridge` | `POST .../bridge/leases` | 24 |
 | `build-slots` | `POST .../build` and `GET .../build` | 30 |
 | `churn` | `GET .../churn` and `POST .../churn/clear` | 7 |
+| `client-kind` | the `X-Coor-Client-Kind` header of the stream and the `client_kind` and `wrap` fields of presence | 16 |
 | `host-metrics` | `POST .../host` and `GET .../host` | 29 |
 | `inbox` | the console inbox | 21 |
 | `login` | the GitHub device login | 17 |
@@ -1260,6 +1261,60 @@ Each stream includes `client_version`, a SemVer string or null. It is the
 last version reported by an authenticated request for that agent.
 The broker reads an exact `User-Agent: coor/<semver>` header. A missing
 or invalid header reports null. The console fleet includes the same field.
+
+**Client kind (#463).** The stream request (section 5) can have the
+header `X-Coor-Client-Kind`. It names the kind of client that opens the
+stream. The value has exactly one of these forms:
+
+| Value | Client |
+| --- | --- |
+| `monitor` | `coor monitor`. The lines go to stdout or a log only |
+| `agent-run` | the monitor of `coor agent run`. The lines go to the loop only |
+| `wrap; tool=<name>; nudges=<on\|off>` | `coor wrap` (docs/wrap.md). `<name>` is the tool profile, or `none` when the wrap has no profile |
+
+A tool profile name has 1 to 32 characters: `a` to `z` or `0` to `9`
+first, then `a` to `z`, `0` to `9`, `.`, `_` or `-`. `coor wrap` sends
+`other` for a profile name that does not have this form, and
+`nudges=off` when it has no profile (it types nothing then).
+
+- The Worker checks the header at the edge. A missing value, a value
+  longer than 64 characters, a value that holds a token, or a value
+  with a different form gives null (not known). The stream still opens:
+  the value is display only. The channel object keeps the value with
+  the stream, as it keeps the connection time, and checks it again.
+- The value grants no authority. A client can send a false value, so no
+  rule of the broker depends on it.
+- The `direct_from` list of `coor wrap` is a setting of the receiver. It
+  stays in its settings folder and is not in the header.
+
+Each presence stream includes `client_kind` and `wrap`:
+
+| Field | Value |
+| --- | --- |
+| `client_kind` | `monitor`, `wrap`, `agent-run`, or null for an older client or a bad value |
+| `wrap` | for a `wrap` stream, `{"tool": <name or null>, "nudges": <bool>}`; else null |
+
+Each agent of the console snapshot (section 21) has `clients`: one
+`{"kind", "tool", "nudges"}` object for each live stream, in a fixed
+order, or an empty list. `kind` is null for a stream of an older client.
+
+`coor who` shows the kind in the `CLIENT` column: `monitor`,
+`agent-run`, `wrap (<tool or "no tool">, nudges on|off)`, or `unknown`
+for an older client or broker. A kind that this CLI does not know also
+shows as `unknown`, and a tool name that does not have the profile
+name form shows as `other`. `coor who` labels each open stream, also a
+stale one. The console lists only the live streams.
+
+`coor send --direct --to <agent>` reads presence after the send. A
+`wrap` stream types the line only when it has a tool profile. When the
+receiver has no `wrap` stream with a tool profile that is not stale, the
+CLI prints one note on stderr: the receiver gets the line only in its
+log. The send
+does not stop, and the exit code does not change.
+
+The broker feature name is `client-kind` (section 12). Deploy the broker
+before the clients. An older broker ignores the header, and an older
+client sends none: both show as not known.
 
 ## 17. GitHub device login
 

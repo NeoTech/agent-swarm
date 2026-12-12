@@ -18,6 +18,7 @@ import { webConsoleMobile } from "./web_console_mobile.js";
 import { webConsoleProfiles } from "./web_console_profiles.js";
 import { webConsoleSend, webConsoleSendPanel, webConsoleSendStyle } from "./web_console_send.js";
 import { webConsoleVersions } from "./web_console_versions.js";
+import { webConsoleClients, webConsoleClientsStyle } from "./web_console_clients.js";
 import { webConsolePreflight, webConsolePreflightStyle } from "./web_console_preflight.js";
 import { webConsoleView } from "./web_console_view.js";
 import { webConsoleScroll } from "./web_console_scroll.js";
@@ -47,6 +48,7 @@ ${webConsoleBarStyle}
 ${webConsoleDoingStyle}
 ${webConsoleChurnStyle}
 ${webConsoleHostsStyle}
+${webConsoleClientsStyle}
 ${writable ? webConsoleSendStyle : ""}
 .version-amber{color:var(--lease-amber);border:1px solid currentColor;padding:2px 6px}.version-red{color:var(--lease-red);border:1px solid currentColor;padding:2px 6px}
 </style>
@@ -97,6 +99,7 @@ ${webConsoleGithub}
 const inboxWritable = ${writable};
 ${webConsoleInbox}
 ${webConsoleVersions}
+${webConsoleClients}
 ${webConsolePreflight}
 ${webConsoleDoing}
 ${webConsoleChurn}

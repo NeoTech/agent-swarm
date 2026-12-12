@@ -170,6 +170,24 @@ pub fn run(
     Ok(())
 }
 
+/// After `coor send --direct` (#463): a note on `diag` when the receiver has no `coor wrap`
+/// stream, so it gets the line only in its log. The message is already sent; a failure here
+/// is also only a note.
+pub fn direct_note(settings: &Settings, token: &Token, to: &str, diag: &mut dyn Write) {
+    let client = Client::new(&settings.endpoint, &settings.channel, token);
+    let note = match client.get_json("presence") {
+        Ok(presence) => crate::client_kind::direct_note(&presence, to),
+        Err(err) => Some(format!(
+            "cannot check for a coor wrap stream of {to}: {}",
+            token.scrub(&err.to_string())
+        )),
+    };
+    if let Some(note) = note {
+        // A failed write to stderr does not change the result of the send.
+        let _ = writeln!(diag, "coor send: note: {note}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

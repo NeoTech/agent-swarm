@@ -27,6 +27,30 @@ fn options_before_the_split_and_the_program_after_it() {
     assert_eq!(args.program, ["./run.sh", "--tool", "x"]);
 }
 
+// Issue #463: the stream of the wrap names its tool profile and if it types nudges.
+#[test]
+fn the_client_kind_names_the_profile_and_the_nudges() {
+    let on = config::WrapConfig::default();
+    let claude = on.profile("claude");
+    assert_eq!(
+        client_kind(&on, claude.as_ref()).header(),
+        "wrap; tool=claude; nudges=on"
+    );
+    // No profile: nothing is typed, so the nudges are off.
+    assert_eq!(
+        client_kind(&on, None).header(),
+        "wrap; tool=none; nudges=off"
+    );
+    let off = config::WrapConfig {
+        nudge: false,
+        ..config::WrapConfig::default()
+    };
+    assert_eq!(
+        client_kind(&off, claude.as_ref()).header(),
+        "wrap; tool=claude; nudges=off"
+    );
+}
+
 #[test]
 fn help_and_bad_lines() {
     assert_eq!(parse(&words(&["--help"])).unwrap(), None);
