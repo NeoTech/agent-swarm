@@ -44,7 +44,7 @@ const COUNTED = "(state != 'ended' OR clean = 0)";
 
 export function ensureRunners(sql: Sql): void {
   sql.exec(
-    "CREATE TABLE IF NOT EXISTS runners (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, host TEXT NOT NULL, labels TEXT NOT NULL, state TEXT NOT NULL, outcome TEXT, code TEXT, clean INTEGER NOT NULL DEFAULT 0, runner_id INTEGER, created_ms INTEGER NOT NULL, changed_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, secret TEXT, refused TEXT NOT NULL DEFAULT '[]')",
+    "CREATE TABLE IF NOT EXISTS runners (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, host TEXT NOT NULL, labels TEXT NOT NULL, state TEXT NOT NULL, outcome TEXT, code TEXT, clean INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, runner_id INTEGER, created_ms INTEGER NOT NULL, changed_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, secret TEXT, refused TEXT NOT NULL DEFAULT '[]')",
   );
 }
 
@@ -107,10 +107,14 @@ export function listRunners(sql: Sql): object[] {
   return select(sql, "1 = 1 ORDER BY (state = 'ended'), created_ms DESC LIMIT ?", MAX_LISTED).map(view);
 }
 
-/** End a runner: the cipher text goes at once. GitHub can still have the runner until `clean`. */
+/**
+ * End a runner: the cipher text goes at once. GitHub can still have the runner
+ * until `clean`. A request that the creating agent never saw is clean at once:
+ * nobody made a runner for it.
+ */
 function end(ctx: RunnerContext, runner: Runner, outcome: string, code: string | null = null, clean = false): void {
   ctx.sql.exec(
-    "UPDATE runners SET state = 'ended', outcome = ?, code = ?, clean = ?, changed_ms = ?, secret = NULL WHERE id = ?",
+    "UPDATE runners SET state = 'ended', outcome = ?, code = ?, clean = (? OR (state = 'requested' AND seen = 0)), changed_ms = ?, secret = NULL WHERE id = ?",
     outcome,
     code,
     clean ? 1 : 0,
@@ -264,14 +268,19 @@ export function finish(ctx: RunnerContext, agent: string, op: Op<"finish">): Res
   return answer({ name: runner.name, state: "ended" });
 }
 
+/** End a runner before its job. A secret that waits for the pick-up gets its audit line. */
+function cancel(ctx: RunnerContext, runner: Runner, outcome: string): void {
+  end(ctx, runner, outcome);
+  if (runner.state === "stored") ctx.record("runner_secret_cancel", `${short(runner)} by ${ctx.who}`, runner.name);
+}
+
 /** Remove a runner: its host, or an admin of the channel. The creating agent then deletes it on GitHub. */
 export function remove(ctx: RunnerContext, agent: string, admin: boolean, op: Op<"remove">): Response {
   const runner = select(ctx.sql, "name = ?", op.name)[0];
   if (runner === undefined) return errorResponse(404, "not_found", "this service made no runner of this name");
   if (runner.host !== agent && !admin) return errorResponse(403, "not_owner", "a host can remove its own runners only");
   if (runner.state !== "ended") {
-    end(ctx, runner, "removed");
-    if (runner.state === "stored") ctx.record("runner_secret_cancel", `${short(runner)} by ${ctx.who}`, runner.name);
+    cancel(ctx, runner, "removed");
     ctx.record("runner_remove", `runner ${runner.name} of host ${runner.host}`);
   }
   return answer(view(select(ctx.sql, "name = ?", op.name)[0] ?? runner));
@@ -280,13 +289,13 @@ export function remove(ctx: RunnerContext, agent: string, admin: boolean, op: Op
 /** End each runner of a host (revoke). Returns the count. */
 export function endAll(ctx: RunnerContext, host: string): number {
   const live = select(ctx.sql, "host = ? AND state != 'ended'", host);
-  for (const runner of live) end(ctx, runner, "revoked");
+  for (const runner of live) cancel(ctx, runner, "revoked");
   return live.length;
 }
 
 /** End each runner of the channel: the service was turned off. */
 export function endChannel(ctx: RunnerContext): void {
-  for (const runner of select(ctx.sql, "state != 'ended'")) end(ctx, runner, "turned_off");
+  for (const runner of select(ctx.sql, "state != 'ended'")) cancel(ctx, runner, "turned_off");
 }
 
 /** True while GitHub can have a runner of this service. */
@@ -302,6 +311,8 @@ export function runnerWork(ctx: RunnerContext): object {
     runner_id: runner.runner_id,
     changed_ms: runner.changed_ms,
   });
+  // From now on the creating agent can make the runner on GitHub.
+  ctx.sql.exec("UPDATE runners SET seen = 1 WHERE state = 'requested' AND seen = 0");
   return {
     requests: select(ctx.sql, "state = 'requested' ORDER BY created_ms").map((runner) => ({
       ...brief(runner),

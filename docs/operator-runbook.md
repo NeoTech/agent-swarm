@@ -245,6 +245,7 @@ Runner enrolment (`coor runner`, [setup](admin-guide.md#turn-on-runner-enrolment
 | `github_unauthorized`, `github_forbidden` | The GitHub token ended or has a wrong permission. Make a new one and run `coor runner token`. |
 | `not_picked_up` | The host stopped before the pick-up. Run `coor runner add` again. |
 | `runner_limit` with no live runner | The creating agent did not delete the old runners on GitHub yet. Look at the output of `coor runner serve`. |
+| `runner_state` on `coor runner config` | `--wide-permission` and `--runner-group` cannot change while GitHub can have a runner. Run `coor runner remove` for each one, and let `coor runner serve` delete them on GitHub. |
 | A backup was restored | The backup has no hosts, settings or runners of this service. Do steps 3 and 5 of the setup again. Delete old `coor-` runners on GitHub by hand. |
 
 For an admin release on a running broker:

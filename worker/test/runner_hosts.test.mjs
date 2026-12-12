@@ -211,6 +211,39 @@ test("turned off: each runner ends, and the last creating agent can still clean 
   assert.equal((await config(mf, { runner_group_id: 9 })).status, 200);
 });
 
+test("a request that the creating agent never saw does not hold the settings or a limit", async (t) => {
+  const mf = await broker(t);
+  await turnOn(mf, { max_per_host: 1 });
+  await approvedHost(mf);
+  const ask = () => call(mf, HOST, { op: "request", labels: ["pr-test"] });
+  const remove = async (asked) => assert.equal((await call(mf, HOST, { op: "remove", name: asked.body.name })).status, 200);
+  await remove(await ask());
+  assert.equal((await config(mf, { runner_group_id: 9 })).status, 200, "GitHub cannot have the runner");
+  const second = await ask();
+  assert.equal(second.status, 201);
+  // After "work" the creating agent can have made the runner.
+  await call(mf, CREATOR, { op: "work" });
+  await remove(second);
+  assert.deepEqual(result(await config(mf, { runner_group_id: 10 })), [409, "runner_state"]);
+  assert.deepEqual(result(await ask()), [429, "runner_limit"]);
+});
+
+test("each way to end a stored secret has its audit line", async (t) => {
+  for (const end of [
+    (mf) => config(mf, { creator: null }),
+    (mf) => call(mf, ADMIN, { op: "revoke", host: "host-one", reason: "x" }),
+    (mf) => call(mf, HOST, { op: "enrol", public_key: hex(32) }),
+  ]) {
+    const mf = await broker(t);
+    await turnOn(mf);
+    await approvedHost(mf);
+    const runner = await stored(mf);
+    assert.ok((await end(mf)).status < 300);
+    const lines = (await audit(mf)).filter((entry) => entry.what === "runner_secret_cancel");
+    assert.deepEqual(lines.map((line) => line.why), [runner.name]);
+  }
+});
+
 test("a host publishes at most 10 new keys in one hour", async (t) => {
   const mf = await broker(t);
   const enrol = () => call(mf, HOST, { op: "enrol", public_key: hex(32) });

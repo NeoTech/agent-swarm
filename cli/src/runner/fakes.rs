@@ -257,6 +257,16 @@ pub(super) fn pass(
     broker: &FakeBroker,
     github: &FakeGitHub,
 ) -> (Result<(), CoorError>, String) {
+    pass_again(home, broker, github, &mut Memory::default())
+}
+
+/// One more pass of a creating agent that remembers the last one.
+pub(super) fn pass_again(
+    home: &Home,
+    broker: &FakeBroker,
+    github: &FakeGitHub,
+    memory: &mut Memory,
+) -> (Result<(), CoorError>, String) {
     let (channel, store) = (channel(), home.store());
     let maker = Maker {
         broker,
@@ -266,7 +276,7 @@ pub(super) fn pass(
         key: store.key_or_new().unwrap(),
     };
     let mut diag = Vec::new();
-    let result = maker.pass(&mut Memory::default(), &mut diag);
+    let result = maker.pass(memory, &mut diag);
     let text = String::from_utf8(diag).unwrap();
     assert!(!text.contains(FAKE_CONFIG), "{text}");
     (result, text)

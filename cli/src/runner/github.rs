@@ -195,8 +195,10 @@ impl Https {
     }
 }
 
-fn is_rate_limit(headers: &ureq::http::HeaderMap) -> bool {
-    headers.contains_key("retry-after")
+/// GitHub also uses 403 for a rate limit (REST API docs, "Rate limits"). That is not a bad token.
+pub(super) fn is_rate_limit(headers: &ureq::http::HeaderMap, text: &str) -> bool {
+    text.to_lowercase().contains("rate limit")
+        || headers.contains_key("retry-after")
         || headers
             .get("x-ratelimit-remaining")
             .is_some_and(|left| left.as_bytes() == b"0")
@@ -230,16 +232,15 @@ impl Wire for Https {
         };
         let mut answer = answer?;
         let mut status = answer.status().as_u16();
-        // GitHub also uses 403 for a rate limit (REST API docs, "Rate limits"). That is not a bad token.
-        if status == 403 && is_rate_limit(answer.headers()) {
-            status = 429;
-        }
         let text = answer
             .body_mut()
             .with_config()
             .limit(MAX_ANSWER_BYTES)
             .read_to_string()
             .map_err(|_| ())?;
+        if status == 403 && is_rate_limit(answer.headers(), &text) {
+            status = 429;
+        }
         Ok((status, text))
     }
 }

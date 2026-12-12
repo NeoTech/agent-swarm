@@ -101,22 +101,32 @@ fn names(text: &str, word: &str) -> bool {
     })
 }
 
-/// The value of a key in a one-line mapping: `{os: [a, b], arch: c}`.
-fn flow_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-    let (_, inner) = text.split_once('{')?;
-    inner.match_indices(key).find_map(|(at, _)| {
-        let start = inner[..at].trim_end_matches(['"', '\'']).trim_end();
-        if !(start.is_empty() || start.ends_with(['{', ','])) {
+/// The text of a list item, also of a list in a list.
+fn undash(mut text: &str) -> &str {
+    while let Some(rest) = text
+        .strip_prefix('-')
+        .filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+    {
+        text = rest.trim_start();
+    }
+    text
+}
+
+/// Each value of a key in a line, also in a one-line mapping: `{os: [a, b], arch: c}`.
+fn flow_values<'a>(text: &'a str, key: &str) -> Vec<&'a str> {
+    let value = |(at, _): (usize, &str)| {
+        let start = text[..at].trim_end_matches(['"', '\'']).trim_end();
+        if !(start.is_empty() || start.ends_with(['{', '[', ','])) {
             return None;
         }
-        let rest = inner[at + key.len()..].trim_start_matches(['"', '\'']);
+        let rest = text[at + key.len()..].trim_start_matches(['"', '\'']);
         let value = rest.trim_start().strip_prefix(':')?.trim_start();
-        // An expression has braces of its own, so the whole rest is the value.
-        if value.starts_with('[') || value.starts_with("${{") {
+        if value.starts_with('[') {
             return Some(value.find(']').map_or(value, |end| &value[..=end]));
         }
         Some(value.split([',', '}']).next().unwrap_or(value).trim())
-    })
+    };
+    text.match_indices(key).filter_map(value).collect()
 }
 
 struct File<'a> {
@@ -154,32 +164,55 @@ impl File<'_> {
         })
     }
 
-    /// True when a value of the matrix key can be a label of ours. An
-    /// expression in the matrix and a key that is not found count as ours.
+    /// True when a value of the key in a matrix of the file can be a label of
+    /// ours. A form that this reader does not know and a key that is not found
+    /// count as ours.
     fn matrix_is_ours(&self, key: &str) -> bool {
-        let value_is_ours = |value: &str| value.contains("${{") || self.value_is_ours(value);
         let lines = lines(self.text);
         let mut found = false;
         for (at, line) in lines.iter().enumerate() {
-            let text = line.text.trim_start_matches("- ");
-            let ours = match value_of(text, key) {
-                Some("") => block(&lines, at).iter().any(|line| {
-                    line.text
-                        .strip_prefix('-')
-                        .is_none_or(|item| value_is_ours(item.trim()))
-                }),
-                Some(value) => value_is_ours(value),
-                None => match flow_value(text, key) {
-                    Some(value) => value_is_ours(value),
-                    None => continue,
-                },
-            };
-            if ours {
+            let heads = flow_values(undash(line.text), "matrix");
+            if heads.is_empty() {
+                continue;
+            }
+            // An expression or an alias in place of the matrix.
+            if heads.iter().any(|v| !v.is_empty() && !v.starts_with('{')) {
                 return true;
             }
-            found = true;
+            for at in at..=at + block(&lines, at).len() {
+                match self.matrix_line(&lines, at, key) {
+                    Some(true) => return true,
+                    Some(false) => found = true,
+                    None => {}
+                }
+            }
         }
         !found
+    }
+
+    /// `None`: the line of the matrix does not have the key.
+    fn matrix_line(&self, lines: &[Line], at: usize, key: &str) -> Option<bool> {
+        let ours = |value: &str| {
+            value.is_empty()
+                || value.contains("${{")
+                || items(value).is_none_or(|items| {
+                    items.iter().any(|item| {
+                        self.is_ours(item) || item.contains(['[', ']', '{', '}', '*', '&'])
+                    })
+                })
+        };
+        let text = undash(lines[at].text);
+        let hidden = |v: &&str| !v.is_empty() && (!v.starts_with('[') || v.contains('*'));
+        if text.starts_with(['*', '&']) || flow_values(text, "include").iter().any(hidden) {
+            return Some(true);
+        }
+        if value_of(text, key) == Some("") {
+            let block = block(lines, at);
+            let item = |line: &Line| !line.text.starts_with('-') || ours(undash(line.text));
+            return Some(block.is_empty() || block.iter().any(item));
+        }
+        let values = flow_values(text, key);
+        (!values.is_empty()).then(|| values.iter().any(|value| ours(value)))
     }
 
     fn value_is_ours(&self, value: &str) -> bool {
@@ -275,113 +308,5 @@ pub(super) fn check(text: &str, labels: &[String], allowed: &[String]) -> Result
             "the event {event} is not in label_events, and a job can run on a runner of this channel"
         )),
         None => Ok(()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn run(text: &str) -> Result<(), String> {
-        check(
-            text,
-            &["pr-test".into(), "cut".into()],
-            &["workflow_dispatch".into(), "push".into()],
-        )
-    }
-
-    fn file(on: &str, runs_on: &str) -> String {
-        format!("name: x\n{on}\njobs:\n  a:\n    {runs_on}\n    steps:\n      - run: echo hi\n")
-    }
-
-    #[test]
-    fn a_hosted_job_can_have_each_event() {
-        for runs_on in [
-            "runs-on: ubuntu-latest",
-            "runs-on: ubuntu-latest # not self-hosted",
-            "runs-on: [ubuntu-latest]",
-            "runs-on:\n      - macos-15",
-            "strategy:\n      matrix:\n        os: [ubuntu-latest, macos-15]\n        arch: [x64, arm64]\n    runs-on: ${{ matrix.os }}",
-            "strategy:\n      matrix:\n        os:\n          - ubuntu-latest\n    runs-on: ${{ matrix.os }}",
-            "strategy:\n      matrix:\n        include:\n          - {os: ubuntu-latest, arch: x64}\n          - os: windows-2025\n    runs-on: ${{ matrix.os }}",
-            "strategy: {matrix: {os: [ubuntu-latest], arch: [x64]}}\n    runs-on: ${{ matrix.os }}",
-            "uses: ./.github/workflows/b.yml",
-        ] {
-            assert_eq!(run(&file("on: pull_request", runs_on)), Ok(()), "{runs_on}");
-        }
-    }
-
-    #[test]
-    fn a_job_for_our_labels_has_only_the_permitted_events() {
-        for runs_on in [
-            "runs-on: pr-test",
-            "runs-on: 'PR-Test'",
-            "\"runs-on\": pr-test",
-            "runs-on: [self-hosted, big]",
-            "runs-on: [self-hosted,\n      pr-test]",
-            "runs-on: [linux, x64]",
-            "runs-on:\n      - self-hosted\n      - other",
-            "runs-on:\n    - cut",
-            "runs-on:\n      group: big",
-            "runs-on:\n      labels: [cut]",
-            "runs-on:\n      labels:\n        - cut",
-            "runs-on: ${{ inputs.runner }}",
-            "runs-on: ${{ github.repository == 'a/b' && 'pr-test' || 'ubuntu-latest' }}",
-            "runs-on: ${{ matrix.os }}\n    strategy: {matrix: {os: [cut]}}",
-            "runs-on: ${{ matrix.os }}\n    strategy: {matrix: ${{ fromJSON(x) }}}",
-            // The values of the matrix: an expression, a default label, a key that is not there.
-            "runs-on: ${{ matrix.os }}",
-            "runs-on: ${{ matrix.os }}\n    strategy:\n      matrix:\n        os: ['${{ vars.RUNNER }}']",
-            "runs-on: ${{ matrix.os }}\n    strategy:\n      matrix:\n        os:\n          - ${{ vars.RUNNER }}",
-            "runs-on: ${{ matrix.os }}\n    strategy:\n      matrix:\n        os: [linux]",
-            "runs-on: ${{ matrix.os }}\n    strategy:\n      matrix:\n        include:\n          - os: linux",
-            "runs-on: ${{ matrix.os }}\n    strategy: {matrix: {os: [ubuntu-latest, linux]}}",
-            "runs-on: ${{ matrix.os }}\n    strategy: {matrix: {os: ${{ vars.RUNNERS }}}}",
-            "runs-on: ${{ matrix.cfg.os }}\n    strategy: {matrix: {cfg: [{\"os\": linux}]}}",
-            "runs-on: *runner",
-            "runs-on: >-\n      pr-test",
-            "uses: example/other/.github/workflows/b.yml@v1",
-        ] {
-            assert!(
-                run(&file("on: pull_request", runs_on)).is_err(),
-                "{runs_on}"
-            );
-            assert_eq!(
-                run(&file("on: workflow_dispatch", runs_on)),
-                Ok(()),
-                "{runs_on}"
-            );
-        }
-        assert!(run("on: pull_request\njobs: {a: {runs-on: cut}}\n").is_err());
-    }
-
-    #[test]
-    fn each_form_of_on_is_read_or_refused() {
-        for good in [
-            "on: push",
-            "on: [push, workflow_dispatch]",
-            "\"on\": push",
-            "on:\n  push:\n    branches: [main]\n  workflow_dispatch:",
-            "on:\n  - push\n  - workflow_dispatch",
-            "on:\n- push",
-            "on: # events\n  push: {}",
-        ] {
-            assert_eq!(run(&file(good, "runs-on: cut")), Ok(()), "{good}");
-        }
-        for bad in [
-            "on: pull_request_target",
-            "on: [push, pull_request]",
-            "on:\n  push:\n  issue_comment:",
-            "on:\n  push:\n    branches: [main]\n  pull_request:\n    branches: [main]",
-            "on:\n  - push\n  - workflow_run",
-            "on: {push: , pull_request: }",
-            "on: *events",
-            "on: [push,\n  pull_request]",
-            "on: push\non: pull_request",
-            "on:",
-            "name: y",
-        ] {
-            assert!(run(&file(bad, "runs-on: cut")).is_err(), "{bad}");
-        }
     }
 }

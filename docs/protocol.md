@@ -2998,7 +2998,8 @@ approval and the runners of the host.
    and one of another agent get the same `404 not_found`.
 5. The host runs the runner and sends `finish`. The creating agent deletes the
    runner on GitHub and sends `settle` with `clean: true`. A runner counts
-   against the limits until then.
+   against the limits until then. A request that ends before the creating
+   agent read it in `work` is clean at once.
 
 A request that nobody serves and a secret that nobody picks up end at
 `expires_ms`, by the broker clock.

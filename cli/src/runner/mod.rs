@@ -29,6 +29,8 @@ mod store;
 #[cfg(test)]
 pub(crate) mod tests;
 mod workflows;
+#[cfg(test)]
+mod workflows_tests;
 
 use broker::Broker;
 use parse::Args;

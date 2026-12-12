@@ -7,12 +7,13 @@ use serde_json::{json, Value};
 
 use super::broker::Asked;
 use super::fakes::{
-    asks, channel, custom, orders, pass, pin, unlock, work, FakeBroker, FakeGitHub, Home,
-    FAKE_CONFIG, ID,
+    asks, channel, custom, orders, pass, pass_again, pin, unlock, work, FakeBroker, FakeGitHub,
+    Home, FAKE_CONFIG, ID,
 };
 use super::github::Call;
 use super::receive::HostSide;
 use super::seal::SecretKey;
+use super::serve::Memory;
 use super::store::Creator;
 use crate::error::CoorError;
 
@@ -230,12 +231,19 @@ fn a_refused_delete_does_not_stop_the_other_work() {
         .with_runner("nm-01", &[]);
     github.runners.borrow_mut()[1]["id"] = 10.into();
     github.delete.set(403);
-    let (result, text) = pass(&home, &broker, &github);
+    let mut memory = Memory::default();
+    let (result, text) = pass_again(&home, &broker, &github, &mut memory);
     result.unwrap();
     assert!(text.contains("HTTP 403"), "{text}");
     assert!(broker.of("settle").is_empty(), "it is not clean");
     assert_eq!(broker.of("label_done")[0]["ok"], true);
     assert_eq!(broker.of("inventory").len(), 1);
+    // The next pass does not say it again. A new problem is said.
+    let (_, text) = pass_again(&home, &broker, &github, &mut memory);
+    assert!(!text.contains("HTTP 403"), "{text}");
+    github.delete.set(401);
+    let (_, text) = pass_again(&home, &broker, &github, &mut memory);
+    assert!(text.contains("HTTP 401"), "{text}");
 }
 
 #[test]
@@ -329,4 +337,24 @@ fn each_route_is_of_the_channel_repository_or_its_owner() {
             .1
             .starts_with("/orgs/example/actions/runner"));
     }
+}
+
+#[test]
+fn a_rate_limit_is_known_by_its_headers_or_its_text() {
+    use super::github::is_rate_limit;
+    use ureq::http::{HeaderMap, HeaderValue};
+    let with = |name: &'static str, value: &'static str| {
+        let mut headers = HeaderMap::new();
+        headers.insert(name, HeaderValue::from_static(value));
+        headers
+    };
+    let refused = "Resource not accessible by personal access token";
+    assert!(is_rate_limit(&with("retry-after", "60"), ""));
+    assert!(is_rate_limit(&with("x-ratelimit-remaining", "0"), refused));
+    assert!(!is_rate_limit(
+        &with("x-ratelimit-remaining", "10"),
+        refused
+    ));
+    let second = "You have exceeded a secondary Rate Limit.";
+    assert!(is_rate_limit(&HeaderMap::new(), second));
 }

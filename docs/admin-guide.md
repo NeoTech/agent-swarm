@@ -776,6 +776,10 @@ account, or for an organization that has no runner groups. `coor runner config`
 with no option shows the settings. `--max-per-host`, `--max-per-channel` and
 `--creates-per-hour` change the limits.
 
+`--wide-permission` and `--runner-group` cannot change while GitHub can have a
+runner of this service (`409 runner_state`). Remove the runners first and let
+`coor runner serve` delete them on GitHub.
+
 ### 4. Start the creating agent
 
 ```sh

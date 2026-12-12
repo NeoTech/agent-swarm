@@ -1,5 +1,6 @@
 //! The work of the creating agent: make a JIT config for each request, seal it for the host, delete old runners on GitHub and publish the inventory (docs/decisions/304-runner-enrolment.md, sections 13.2 and 13.12; NeoTech/agent-swarm#304).
 
+use std::collections::BTreeSet;
 use std::io::Write;
 
 use serde_json::{json, Value};
@@ -39,21 +40,26 @@ pub(super) struct Maker<'a> {
 pub(super) struct Memory {
     /// The broker time of the last inventory.
     published_ms: Option<u64>,
-    /// The last problem of the settings on GitHub: it is printed one time.
-    problem: Option<String>,
+    /// The problems of the last pass with work: each one is printed one time, until it goes.
+    told: BTreeSet<String>,
+    /// The problems of this pass.
+    now: BTreeSet<String>,
 }
 
 impl Memory {
     fn tell(&mut self, diag: &mut dyn Write, text: String) {
-        if self.problem.as_ref() != Some(&text) {
+        if self.now.insert(text.clone()) && !self.told.contains(&text) {
             say(diag, &text);
-            self.problem = Some(text);
         }
     }
 }
 
 /// A refusal of GitHub, or of one list by the broker, is a line for the operator. Another error ends the pass.
-fn go_on(result: Result<(), CoorError>, diag: &mut dyn Write) -> Result<(), CoorError> {
+fn go_on(
+    result: Result<(), CoorError>,
+    memory: &mut Memory,
+    diag: &mut dyn Write,
+) -> Result<(), CoorError> {
     match result {
         Err(
             err @ (CoorError::Config(_)
@@ -61,7 +67,7 @@ fn go_on(result: Result<(), CoorError>, diag: &mut dyn Write) -> Result<(), Coor
                 status: 400 | 413, ..
             }),
         ) => {
-            say(diag, &err.to_string());
+            memory.tell(diag, err.to_string());
             Ok(())
         }
         other => other,
@@ -97,6 +103,23 @@ impl Maker<'_> {
         if idle && !due {
             return Ok(());
         }
+        let result = self.work(&work, due, memory, diag);
+        let now = std::mem::take(&mut memory.now);
+        match &result {
+            Ok(()) => memory.told = now,
+            // A pass that stopped early did not see each problem again.
+            Err(_) => memory.told.extend(now),
+        }
+        result
+    }
+
+    fn work(
+        &self,
+        work: &Work,
+        due: bool,
+        memory: &mut Memory,
+        diag: &mut dyn Write,
+    ) -> Result<(), CoorError> {
         let site = match checks::site(&self.github, self.channel, &work.settings) {
             Ok(site) => site,
             Err(Problem::Later(failure)) => return Err(failure.into()),
@@ -112,7 +135,7 @@ impl Maker<'_> {
             }
         };
         if !work.requests.is_empty() {
-            self.requests(&work, &site, diag)?;
+            self.requests(work, &site, diag)?;
         }
         let runners = match self.github.runners(&site.scope) {
             Ok(runners) => runners,
@@ -124,10 +147,18 @@ impl Maker<'_> {
         };
         // One runner that GitHub does not delete must not stop the work for the others.
         for entry in &work.ended {
-            go_on(self.clean_up(entry, &site.scope, &runners, diag), diag)?;
+            go_on(
+                self.clean_up(entry, &site.scope, &runners, diag),
+                memory,
+                diag,
+            )?;
         }
         for entry in &work.started {
-            go_on(self.watch(entry, &site.scope, &runners, work.now_ms), diag)?;
+            go_on(
+                self.watch(entry, &site.scope, &runners, work.now_ms),
+                memory,
+                diag,
+            )?;
         }
         for order in &work.label_changes {
             label_work::change(
@@ -140,10 +171,9 @@ impl Maker<'_> {
             )?;
         }
         if due || !work.label_changes.is_empty() || !work.requests.is_empty() {
-            go_on(self.publish(&site.scope), diag)?;
+            go_on(self.publish(&site.scope), memory, diag)?;
             memory.published_ms = Some(work.now_ms);
         }
-        memory.problem = None;
         Ok(())
     }
 
