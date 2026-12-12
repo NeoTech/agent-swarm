@@ -200,3 +200,40 @@ and HTTPS. Remove a secret to end access. The page uses text DOM nodes for
 channel data, has no external assets, and refuses framing. Audit each new
 message as `web-console:<user>`. This mark grants no action authority.
 See [the web console decision](105-web-console.md).
+
+## 13. Direct messages typed by coor wrap
+
+This is the one deliberate exception to section 1. `coor wrap` (#446) types
+a `[coor direct · from <sender> · seq <n> · <time>]` line into the input
+field of the tool. The tool reads it as user input, so the line can direct
+the tools of the session. The maintainer accepted this risk on 2026-12-12,
+so that an operator can give an order promptly.
+
+The controls: the receiver keeps the allow-list (`direct_from` in the
+`config.toml` of the receiver). The list is empty by default, and a sender
+cannot add itself. The broker sets `from` from the token of the sender and
+refuses a request that supplies it, so the header names the real sender
+(section 3). `coor wrap` makes the header from the envelope, never from the
+body. Only a message to the agent id of the receiver is typed, not one to a
+group or to `all`. The text is cleaned: no control character, line end or
+invisible format character, one logical line of at most 2000 characters
+(it can wrap on the screen). coor types
+only into an empty input field of a known tool profile, after 1.5 seconds
+with no output and 3 seconds with no key. It never types into a dialog and
+never interrupts a turn. A message older than 15 minutes is not typed:
+`coor wrap` checks the age on arrival and again before it types. The
+log of `coor wrap` keeps each message and each typed line. A different
+message for the agent (to its id, to its group, a broadcast `COUNCIL` line,
+the expiry of its lease) gets only a fixed nudge line with no message text,
+and stays data. A broadcast to `all` that is not a `COUNCIL` line gets no
+nudge: it is only in the log. When the monitor ends, coor types one fixed
+line with no reason and no message text, and tells the user on stderr after
+the end of the program.
+
+Residual risk: a stolen token of an allowed sender can drive the session of
+each receiver that lists it, until the token is revoked. The same applies to
+a web console password when `direct_from` lists a `web-console:<user>`
+sender. Keep `direct_from` short. List only the coordinator or the operator
+that must give orders. Revoke a leaked token at once (section 2). A text in a
+message body or a file that only looks like the header is data. See
+[the coor wrap decision](446-coor-wrap.md) and [the guide](../wrap.md).

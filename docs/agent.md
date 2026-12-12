@@ -18,6 +18,11 @@ coor agent init <name> --tool codex
 coor agent service install <name>
 ```
 
+For an interactive session in the folder of an agent, use `coor wrap --home
+~/agents/<name>/coor -- claude`. coor then types nudges and direct messages
+into the session. Stop the loop of the agent first: the two use one
+monitor cursor. See [coor wrap](wrap.md).
+
 ## Quick start on a host with several logins
 
 Example: one host has two logins of claude. The login of the shell is
@@ -429,6 +434,7 @@ Bash(coor metrics:*)
 Bash(coor model:*)
 Bash(coor job:*)
 Bash(coor runner:*)
+Bash(coor wrap:*)
 ```
 
 ### codex

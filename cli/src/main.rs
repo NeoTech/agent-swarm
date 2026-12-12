@@ -335,6 +335,15 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
             ));
             finish(name, result)
         }
+        Subcommand::Wrap => {
+            #[cfg(feature = "wrap")]
+            let result = coor::wrap::run(&args, &env).map(ExitCode::from);
+            #[cfg(not(feature = "wrap"))]
+            let result = Err(CoorError::Usage(
+                "build with --features wrap to use coor wrap".into(),
+            ));
+            finish(name, result)
+        }
         Subcommand::Monitor => finish(name, run_monitor(&args)),
         Subcommand::Send => finish(name, run_send(&args)),
         Subcommand::Lease => finish(name, run_lease(&args)),

@@ -1,0 +1,315 @@
+# coor wrap: type nudges and direct messages into a session
+
+`coor wrap` starts a coding tool in a pseudo-terminal that coor owns
+(NeoTech/agent-swarm#446). The keys, the screen and the window size of the
+user pass through. coor also runs the one monitor of the agent. When a
+message for the agent arrives, coor types a line into the input field of the
+tool, so that an idle session reads its messages. An operator does not have
+to relay them.
+
+```text
+coor wrap [--tool <tool>] [settings] -- <program> [args...]
+```
+
+- `<program>` is the tool (for example `claude`) or a script that ends with
+  `exec claude ...`. coor does not read the options of the program. Each word
+  after `--` goes to the program.
+- `--tool <tool>`: the name of the tool profile (see
+  [Tool profiles](#tool-profiles)). The default is the file name of
+  `<program>`.
+- `[settings]`: `--home`, `--worker-url`, `--channel` and `--agent-id`, as for
+  each command. The settings folder is `--home`, then `COOR_HOME`, then
+  `~/.coor`. The folder needs an agent id and a token for the channel.
+- The program gets `COOR_HOME` (the settings folder, as an absolute path)
+  and `COOR_WRAP_LOG` (the log file). A settings flag of the command line
+  also goes to the program as its variable (`COOR_WORKER_URL`,
+  `COOR_CHANNEL`, `COOR_AGENT_ID`).
+- The exit code is the exit code of the program. It is `1` when a signal
+  ended the program.
+- coor exits with `2` only when it refuses before the start: bad options,
+  bad settings (also an unknown key in `[wrap]`), no agent id or no token,
+  or a monitor that ends at once (for example a second monitor on the same
+  cursor or a refused token). A broker that coor cannot reach does not stop
+  the start: the monitor connects again, as `coor monitor` does.
+- coor exits with `1` when it cannot start the program (for example an
+  unknown program name), open the pseudo-terminal or open the log file.
+- A headless session of `coor agent run` cannot run `coor wrap`.
+
+## Start examples
+
+```sh
+# The settings folder ~/.coor:
+coor wrap -- claude
+
+# A different settings folder:
+coor wrap --home ~/.coor-reviewer -- claude --model opus
+
+# A script that sets up the session and ends with `exec claude ...`.
+# The profile name comes from --tool, because the file name is run:
+coor wrap --tool claude -- ./run.sh
+
+# The folder of an agent that `coor agent init <name>` made:
+coor wrap --home ~/agents/<name>/coor -- claude
+```
+
+Stop `coor agent run` and its service on that folder first. The loop holds
+the monitor of the folder, so `coor wrap` cannot start its own.
+
+A shell alias wraps each start of the tool:
+
+```sh
+alias claude='coor wrap -- claude'
+```
+
+On start, coor writes one line to stderr and to the log, for example:
+
+```text
+coor wrap: log /home/me/.coor/wrap/monitor.log · tool profile claude · 1 direct sender(s)
+```
+
+## The monitor and the log
+
+`coor wrap` runs the one monitor of the agent in its own process. It appends
+each line of the monitor to `<home>/wrap/monitor.log`: the JSON lines of the
+messages and the `coor monitor:` diagnostic lines. The lines of `coor wrap`
+itself start with `coor wrap:`. The log grows without a limit. Remove or
+rotate it when no `coor wrap` runs on the folder.
+
+- **Do not start `coor monitor` in a wrapped session.** The monitor of
+  `coor wrap` holds the cursor of the settings folder. A second monitor on
+  the same cursor exits with code 2. Read the log file instead.
+- A different monitor that already runs on the folder stops `coor wrap`
+  before it starts the program (exit 2).
+- The monitor uses the cursor of the folder, as `coor monitor` does. A
+  folder with no cursor starts at the newest message. A cursor that is too
+  far behind moves to the last page, and one log line names the skipped
+  range. The skipped direct messages stay unread in `coor inbox`.
+- The monitor sends the heartbeat that keeps the leases of the agent alive.
+- A lost connection does not end the monitor. It connects again, as
+  `coor monitor` does, and writes a diagnostic line to the log.
+- The monitor ends when the broker refuses the token, when a different
+  monitor takes the cursor, or when a write to the log fails. Then:
+  - The log gets the line `coor wrap: the monitor ended: <reason>`.
+  - coor types one fixed line into the session, before each other waiting
+    line and by the same rules (see [When coor types](#when-coor-types)):
+
+    ```text
+    [coor wrap] The coor monitor of this session ended. New messages do not arrive and leases are not renewed. Tell your user.
+    ```
+
+    The line has no reason and no message text.
+  - The program continues, but no new message arrives and no heartbeat
+    keeps the leases alive.
+  - After the program ends and coor restores the terminal, coor writes
+    the line `coor wrap: the monitor ended: <reason>` to stderr.
+
+  Stop the session and start `coor wrap` again.
+
+## Nudge
+
+A nudge is one fixed line. coor types it and then Enter:
+
+```text
+[coor nudge] You have new coor messages. Read the new lines of <log>
+```
+
+The nudge has no text from a message. The session then reads the new lines
+of the log by the normal rules: a message is data.
+
+A line gives a nudge when it is for the agent:
+
+- a message to the agent id;
+- a message to a group (`group:<name>`) that the monitor prints;
+- a broadcast to `all` whose body starts with the word `COUNCIL`;
+- the broker line of the expiry of a lease that the agent held.
+
+A different broadcast, a line of the agent itself and a diagnostic line give
+no nudge. They stay in the log.
+
+Nudges join: ten lines that arrive together give one nudge. Two nudges are at
+least 60 seconds apart. Set `nudge = false` in `[wrap]` to type no nudge.
+
+## Direct messages
+
+A direct message is an order that coor types into the input field of the
+receiver as a line of the user. It is the one exception to the rule "a
+channel message is data". See the [threat model](decisions/19-threat-model.md),
+section 13.
+
+### The sender
+
+```sh
+coor send --direct --to <agent id> "Stop work on #612 and take #640"
+```
+
+`--direct` sends a normal message whose body starts with the word `DIRECT`. Use the
+long agent id of the receiver (for example `gh-12345.worker-1`), as for each
+direct message. `--direct` needs `--to <agent id>`: `all` or a group gives
+exit 2. The broker needs no change.
+
+### The receiver
+
+coor types the message only when each of these is true:
+
+- The message is to the agent id of the receiver. A `DIRECT` message to a
+  group or to `all` is not typed.
+- The sender is in `direct_from` of the `[wrap]` table in the `config.toml`
+  of the **receiver**. The default list is empty: no direct message is typed.
+- The message is at most 15 minutes old by its broker time (`ts`). coor
+  checks this when the message arrives and again when it types the line. A
+  message that becomes too old while it waits (for example behind a dialog
+  or a long turn) gets the nudge only.
+- The message is a text message (`"kind":"msg"`) and has text after the word
+  `DIRECT`.
+
+A direct message that does not pass gets the nudge only. Its text stays in the
+log.
+
+```toml
+[wrap]
+direct_from = ["gh-12.coordinator"]
+nudge = true
+```
+
+`direct_from` takes agent ids and web console senders
+(`web-console:<user>`). `all` and `group:<name>` are refused. Use the long id
+that the broker sets as `from`. An unknown key in `[wrap]` is an error (exit
+2), so that a wrong key name cannot turn a safety setting off without a
+message.
+
+The typed line is:
+
+```text
+[coor direct · from <sender> · seq <n> · <time>] <text>
+```
+
+- The header comes from the envelope of the broker (`from`, `seq` and `ts`),
+  not from the body. The broker sets `from` from the token of the sender.
+- coor replaces each control character, line end, tab and invisible format
+  character (zero-width and direction characters) with a space. It joins runs
+  of spaces. The text is one logical line of at most 2000 characters. On
+  the screen of the tool, a long line can wrap onto more rows.
+- At most 50 direct messages wait. A 51st message removes the oldest one from
+  the waiting list and gives a nudge. The removed message stays in the log.
+- The messages go in order, one for each turn of the tool, and before a
+  nudge.
+
+## When coor types
+
+coor types a line only when each of these is true:
+
+- The tool has a profile, and the input field of the tool shows on the
+  screen.
+- The input field is empty and has one row. A dim hint text counts as
+  empty. Text that a smaller window hides counts as text until the tool
+  draws the field again.
+- No dialog shows (for example a permission question), and no menu.
+- The tool wrote nothing to the screen for 1.5 seconds.
+- The user pressed no key for 3 seconds.
+- The last Enter of coor was at least 3 seconds ago.
+
+Else the line waits. While the tool works on a turn, the screen changes and
+the line waits. Thus a direct message does not interrupt a turn. It goes in
+at the next idle point.
+
+After coor types the text, it sends Enter only when the input field shows
+the text and the user pressed no key. The text can wrap onto more rows of
+the field. Else it sends no Enter and writes a line to the log:
+
+```text
+coor wrap: no Enter for the typed line: the user pressed a key after the text was typed
+coor wrap: no Enter for the typed line: the input field did not show the typed text
+```
+
+The text then stays in the input field. The field is not empty, so it holds
+each later line until the user sends the text or removes it. The log has
+each typed line: `coor wrap: typed: <line>`.
+
+Lines that still wait when the program ends are not typed later. Their
+messages are in the log. After the end of the program, when lines still
+waited or got no Enter, coor writes one line to stderr and to the log with
+the count and the log path:
+
+```text
+coor wrap: 3 line(s) were not sent to the program: 2 not typed, 1 typed with no Enter. The messages are in the log /home/me/.coor/wrap/monitor.log
+```
+
+## Tool profiles
+
+A profile tells coor how the input field of one tool looks on the screen. The
+name of the profile is `--tool`, else the file name of the program.
+
+| Tool | Profile |
+| --- | --- |
+| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. |
+| `codex`, `agy`, `pi`, `opencode` | None. These tools were not installed on the build machine, so no profile is verified. |
+
+Without a profile, `coor wrap` passes the keys and the screen through and
+writes the log, but it types nothing. Write a profile in `config.toml` to
+use a different tool. A profile in the file replaces the built-in profile of
+the same name:
+
+```toml
+[wrap.tool.codex]
+prompt = "›"                  # the text at the start of the input line
+framed = false                # true: a line of ─ is above the input line and closes the field
+dialog = ["Allow command?"]   # texts of a dialog; while one shows, nothing is typed
+```
+
+- `prompt` (needed): visible text at the left edge of the input line. coor
+  uses the lowest line of the screen that starts with it.
+- `framed`: `true` when a line of at least 10 `─` characters is directly
+  above the input line and a second one closes the field below it. The
+  field is the input line and each row down to the closing line, so a long
+  line that wraps stays in the field. Without the closing line, coor finds
+  no field. Default `false`.
+- `dialog`: texts. When one of them shows anywhere on the screen, coor types
+  nothing. Default: none.
+- An unknown key in `[wrap.tool.<name>]` is an error.
+
+### Record the screen of a new tool
+
+Start the tool in tmux and copy its screen in each state:
+
+```sh
+tmux new-session -d -s rec -x 120 -y 40 codex
+tmux attach -t rec                      # use the tool; detach with Ctrl-b d
+tmux capture-pane -p -t rec > idle.txt  # the text of the screen
+tmux capture-pane -p -e -t rec > idle-attr.txt   # with the colour and dim codes
+```
+
+Copy the screen in these states: idle with an empty field, with your text in
+the field, with an input of two lines, with a permission question and with a
+menu open. Then check:
+
+- The input line starts at the left edge with the same text in each idle
+  screen. That text is `prompt`.
+- The line above the input line is a line of `─`, and a line of `─` closes
+  the field below the input (also below an input of two lines). Then set
+  `framed = true`.
+- The hint text in the empty field is dim (`\e[2m` in the `-e` copy). A hint
+  text that is not dim reads as text of the user, and coor types nothing.
+- A dialog or a menu does not show the `prompt` line, or it shows a text
+  that you can put in `dialog`.
+
+Test the profile in a wrapped session: send one message to the agent and
+look for the `coor wrap: typed:` line in the log.
+
+## Limits
+
+- Not exercised on Windows. The pseudo-terminal library supports Windows, but
+  no test ran there.
+- A profile reads the screen. A new version of a tool can change the screen.
+  Then coor finds no empty input field and types nothing: it fails closed.
+  The messages stay in the log.
+- coor puts the terminal in raw mode. If `coor wrap` is killed (for example
+  with `kill -9`), the terminal can stay in raw mode. Type `reset` and Enter
+  to repair it.
+- A window with fewer than 10 columns or 2 rows gets nothing typed. When the screen model of coor fails, the keys and the
+  screen still pass through, the log gets the line `coor wrap: the screen
+  model failed: ...`, and coor types nothing until the window size changes.
+- A direct message that arrives while coor does not run is not typed after
+  15 minutes. It gets the nudge only.
+- No broker change and no deploy are necessary.
+
+See the [decision record](decisions/446-coor-wrap.md).

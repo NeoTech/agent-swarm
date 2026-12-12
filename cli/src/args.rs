@@ -19,7 +19,7 @@ to monitor multiple channels. Each channel keeps its own position.
 
 /// The usage text of `coor send`.
 pub const SEND_USAGE: &str = "\
-Usage: coor send [--to <address>] [--nonce <key>] [--notify] [settings] [--] <message>
+Usage: coor send [--to <address>] [--nonce <key>] [--notify] [--direct] [settings] [--] <message>
 
 Post one message. Exit code 0 means that the broker stored it.
 
@@ -29,6 +29,9 @@ Post one message. Exit code 0 means that the broker stored it.
   --notify        ring the console bell of each person that the message is
                   for (to all or to web-console-<user>). Needs the role
                   worker or higher
+  --direct        send 'DIRECT <message>' to one agent (--to <agent id>):
+                  its coor wrap types it into the tool when you are in its
+                  [wrap] direct_from list
 
 --flush retries pending sends from the local outbox. Exit code 6 means the
 broker is unreachable. Pending sends keep their retry key. The stderr line shows
@@ -68,6 +71,8 @@ pub struct SendArgs {
     pub nonce: Option<String>,
     /// `--notify`: the console bell counts the message (NeoTech/agent-swarm#228).
     pub notify: bool,
+    /// `--direct` (#446): the message is `DIRECT <message>` to one agent.
+    pub direct: bool,
     pub message: String,
     pub flush: bool,
     pub help: bool,
@@ -243,6 +248,10 @@ pub fn parse_send(args: &[String]) -> Result<SendArgs, CoorError> {
                 no_value(&name, &inline)?;
                 parsed.notify = true;
             }
+            "direct" => {
+                no_value(&name, &inline)?;
+                parsed.direct = true;
+            }
             _ => {
                 if !settings_option(&mut parsed.overrides, &mut words, &name, inline)? {
                     return Err(unknown("send", &name));
@@ -255,10 +264,11 @@ pub fn parse_send(args: &[String]) -> Result<SendArgs, CoorError> {
         && (!parsed.message.is_empty()
             || parsed.to.is_some()
             || parsed.nonce.is_some()
-            || parsed.notify)
+            || parsed.notify
+            || parsed.direct)
     {
         return Err(CoorError::Usage(
-            "--flush takes no message, --to, --nonce or --notify".into(),
+            "--flush takes no message, --to, --nonce, --notify or --direct".into(),
         ));
     }
     if parsed.message.is_empty() && !parsed.help && !parsed.flush {
@@ -266,7 +276,22 @@ pub fn parse_send(args: &[String]) -> Result<SendArgs, CoorError> {
             "coor send needs a message; run 'coor send --help'".into(),
         ));
     }
+    if parsed.direct && !parsed.help {
+        direct(&mut parsed)?;
+    }
     Ok(parsed)
+}
+
+/// `--direct`: one agent id in `--to`, and the body word before the message.
+fn direct(parsed: &mut SendArgs) -> Result<(), CoorError> {
+    let to = parsed.to.as_deref().unwrap_or_default();
+    if to == "all" || to.starts_with("group:") || !crate::message::is_agent_id(to) {
+        return Err(CoorError::Usage(
+            "--direct needs --to <agent id> (not all and not a group)".into(),
+        ));
+    }
+    parsed.message = format!("{}{}", crate::send::DIRECT_WORD, parsed.message);
+    Ok(())
 }
 
 /// The most characters of a `--reason` (docs/protocol.md, sections 7 and 13).
@@ -285,109 +310,5 @@ pub fn reason(text: String) -> Result<String, CoorError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn words(list: &[&str]) -> Vec<String> {
-        list.iter().map(|w| w.to_string()).collect()
-    }
-
-    #[test]
-    fn monitor_options() {
-        let args = parse_monitor(&words(&[
-            "--once",
-            "--all",
-            "--from",
-            "12",
-            "--channel=a/b",
-        ]))
-        .unwrap();
-        assert!(args.once && args.all);
-        assert_eq!(args.from, Some(12));
-        assert_eq!(args.channels, ["a/b"]);
-        assert_eq!(parse_monitor(&[]).unwrap(), MonitorArgs::default());
-        assert!(parse_monitor(&words(&["--help"])).unwrap().help);
-    }
-
-    #[test]
-    fn monitor_refuses_bad_words() {
-        for bad in [
-            vec!["--frm", "1"],
-            vec!["--from"],
-            vec!["--from", "x"],
-            vec!["--from", "-1"],
-            vec!["--once=yes"],
-            vec!["extra"],
-        ] {
-            let err = parse_monitor(&words(&bad)).unwrap_err();
-            assert_eq!(err.exit_code(), 2, "{bad:?}");
-        }
-    }
-
-    #[test]
-    fn send_options_and_message() {
-        let args = parse_send(&words(&["--to", "group:worker", "main", "is", "green"])).unwrap();
-        assert_eq!(args.to.as_deref(), Some("group:worker"));
-        assert_eq!(args.message, "main is green");
-        assert_eq!(args.nonce, None);
-        let args = parse_send(&words(&["--nonce=retry-key_0001", "again"])).unwrap();
-        assert_eq!(args.nonce.as_deref(), Some("retry-key_0001"));
-        assert_eq!(
-            parse_send(&words(&["x", "--nonce"]))
-                .unwrap_err()
-                .exit_code(),
-            2
-        );
-        let args = parse_send(&words(&[
-            "--home",
-            "/x",
-            "--worker-url",
-            "https://a.dev",
-            "--agent-id",
-            "me",
-            "--",
-            "--not-an-option",
-        ]))
-        .unwrap();
-        assert_eq!(args.message, "--not-an-option");
-        assert_eq!(args.overrides.home.as_deref(), Some("/x"));
-        assert_eq!(args.overrides.worker_url.as_deref(), Some("https://a.dev"));
-        assert_eq!(args.overrides.agent_id.as_deref(), Some("me"));
-    }
-
-    #[test]
-    fn send_needs_a_message() {
-        assert_eq!(parse_send(&[]).unwrap_err().exit_code(), 2);
-        assert_eq!(parse_send(&words(&["--to"])).unwrap_err().exit_code(), 2);
-        assert_eq!(
-            parse_send(&words(&["--bogus", "x"]))
-                .unwrap_err()
-                .exit_code(),
-            2
-        );
-        assert!(parse_send(&words(&["--help"])).unwrap().help);
-    }
-
-    #[test]
-    fn send_notify_is_a_flag_without_a_value_and_not_for_flush() {
-        assert!(!parse_send(&words(&["hello"])).unwrap().notify);
-        let args = parse_send(&words(&["--notify", "--to", "all", "release", "out"])).unwrap();
-        assert!(args.notify);
-        assert_eq!(args.message, "release out");
-        for bad in [
-            vec!["--notify=yes", "hello"],
-            vec!["--flush", "--notify"],
-            vec!["--notify"],
-        ] {
-            let err = parse_send(&words(&bad)).unwrap_err();
-            assert_eq!(err.exit_code(), 2, "{bad:?}");
-        }
-        assert_eq!(
-            parse_send(&words(&["--", "--notify"])).unwrap(),
-            SendArgs {
-                message: "--notify".into(),
-                ..SendArgs::default()
-            }
-        );
-    }
-}
+#[path = "args_tests.rs"]
+mod tests;

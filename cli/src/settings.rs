@@ -21,8 +21,7 @@ pub const ENV_CHANNEL: &str = "COOR_CHANNEL";
 /// Environment variable for the agent id.
 pub const ENV_AGENT_ID: &str = "COOR_AGENT_ID";
 
-/// Values from the command line. Each one overrides the environment, and the
-/// environment overrides the file.
+/// Values from the command line. Each one overrides the environment, and the environment overrides the file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Overrides {
     pub home: Option<String>,
@@ -50,6 +49,9 @@ pub(crate) struct ConfigFile {
     pub(crate) worker_url: Option<String>,
     pub(crate) channel: Option<String>,
     channels: Option<Vec<String>>,
+    /// `[wrap]` (#446): read by `coor wrap`, a build feature.
+    #[cfg_attr(not(feature = "wrap"), allow(dead_code))]
+    pub(crate) wrap: Option<toml::Table>,
     agent_id: Option<String>,
     #[serde(default)]
     groups: Vec<String>,
@@ -66,8 +68,7 @@ pub(crate) struct ConfigFile {
     remote_update: Option<bool>,
 }
 
-/// Find the settings folder: `--home`, then `COOR_HOME`, then `~/.coor`
-/// (`%USERPROFILE%\.coor` on Windows).
+/// Find the settings folder: `--home`, then `COOR_HOME`, then `~/.coor` (`%USERPROFILE%\.coor` on Windows).
 pub fn home_dir(
     flags: &Overrides,
     env: &dyn Fn(&str) -> Option<String>,
@@ -107,8 +108,7 @@ pub(crate) fn read_config(path: &Path) -> Result<ConfigFile, CoorError> {
     })
 }
 
-/// Load the settings. `env` reads one environment variable, so that a test
-/// can give its own values.
+/// Load the settings. `env` reads one environment variable, so that a test can give its own values.
 pub fn load(
     flags: &Overrides,
     env: &dyn Fn(&str) -> Option<String>,

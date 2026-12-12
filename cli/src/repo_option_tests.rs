@@ -320,6 +320,8 @@ fn cases() -> Vec<Case> {
         agent_case("--channel"),
         crate::notes::tests::repo_option_case(),
         crate::runner::tests::repo_option_case(),
+        #[cfg(feature = "wrap")]
+        crate::wrap::tests::repo_option_case(),
     ]
 }
 

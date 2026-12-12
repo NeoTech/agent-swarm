@@ -135,6 +135,8 @@ pub mod version_mark;
 pub mod watch;
 pub mod who;
 pub mod whoami;
+#[cfg(feature = "wrap")]
+pub mod wrap;
 
 /// The wire protocol version that this CLI speaks (docs/protocol.md).
 pub const PROTOCOL_VERSION: u32 = 1;
