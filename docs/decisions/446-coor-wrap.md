@@ -102,6 +102,8 @@ terminal of the tool and types into its input field (#446). The guide is
     other lock then. Thus a key that came after the text stops the Enter,
     and a key that comes later is written after the Enter. The lock order
     is writer, then screen state; no thread takes them in the other order.
+    Only a key of the user counts, not a report of the terminal (#459,
+    [459-wrap-input-keys.md](459-wrap-input-keys.md)).
 12. **The screen model cannot stop the pass-through.** `vt100` 0.16 panics
     when a resize cut a wide character. Thus coor makes a new model at each
     resize and copies the rows that fit, without a cut character. It gives

@@ -67,10 +67,11 @@ pub fn parse(table: &toml::Table) -> Result<WrapConfig, String> {
     for (key, value) in table {
         match key.as_str() {
             "direct_from" => {
-                config.direct_from = strings(value, key)?;
-                if let Some(bad) = config.direct_from.iter().find(|id| !sender(id)) {
+                let ids = strings(value, key)?;
+                if let Some(bad) = ids.iter().find(|id| !sender(id)) {
                     return Err(format!("'{bad}' in direct_from is not an agent id"));
                 }
+                config.direct_from = ids.iter().map(|id| console_sender(id)).collect();
             }
             "nudge" => {
                 config.nudge = value.as_bool().ok_or("'nudge' must be true or false")?;
@@ -87,9 +88,21 @@ pub fn parse(table: &toml::Table) -> Result<WrapConfig, String> {
     Ok(config)
 }
 
-/// An agent id or a console sender (`web-console:<user>`).
+/// An agent id or a console sender (`web-console-<user>`, or the old
+/// spelling `web-console:<user>`).
 fn sender(id: &str) -> bool {
-    message::is_agent_id(id.strip_prefix("web-console:").unwrap_or(id))
+    message::is_agent_id(&console_sender(id))
+}
+
+/// The broker sets `from` of a web console message to `web-console-<user>`
+/// (worker/src/gate.ts); `web-console:<user>` is only its audit name. The
+/// old spelling of a config file becomes the sender form, so that it still
+/// matches (#459).
+fn console_sender(id: &str) -> String {
+    match id.strip_prefix("web-console:") {
+        Some(user) => format!("web-console-{user}"),
+        None => id.to_string(),
+    }
 }
 
 fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
@@ -147,11 +160,18 @@ mod tests {
             "direct_from = [\"boss\", \"web-console:ann\"]\nnudge = false\n[tool.codex]\nprompt = \"›\"\ndialog = [\"Allow\"]\n[tool.claude]\nprompt = \">\"\nframed = true\n",
         )
         .unwrap();
-        assert_eq!(config.direct_from, ["boss", "web-console:ann"]);
+        assert_eq!(config.direct_from, ["boss", "web-console-ann"]);
         assert!(!config.nudge);
         assert_eq!(config.profile("codex").unwrap().dialog, ["Allow"]);
         // A profile of the file replaces the built-in one.
         assert_eq!(config.profile("claude").unwrap().prompt, ">");
+    }
+
+    #[test]
+    fn both_console_spellings_give_the_sender_of_the_broker() {
+        let config = read("direct_from = [\"web-console-ann\", \"web-console:bob\"]").unwrap();
+        assert_eq!(config.direct_from, ["web-console-ann", "web-console-bob"]);
+        assert!(read("direct_from = [\"web-console:Bad\"]").is_err());
     }
 
     #[test]
