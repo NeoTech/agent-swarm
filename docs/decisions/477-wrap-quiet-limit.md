@@ -22,25 +22,37 @@ subagent in less than 2 minutes.
 Option 3 of the issue: a limit.
 
 1. **`quiet_limit` in `[wrap]`.** Seconds from 1 to 86400, or `false` for
-   no limit. The default is 60. A line that waits for a quiet tool waits at
-   most this time. After it, the line needs only the other rules (the field
-   shows and is empty, no dialog, no key for 3 seconds, 3 seconds after the
-   last Enter, 60 seconds between two nudges).
-2. **The rule is for each line that waits for a quiet tool**: the nudge,
-   the line of an ended monitor and a held direct message (`when_busy =
-   "hold"` or `input_when_busy = false`). The line of an ended monitor
-   blocks the direct messages behind it (#464, item 3). Without the limit,
-   a background subagent held it and each direct message for the whole
-   time of the subagent, too.
-3. **One clock for the waiting lines.** The clock starts when a line begins
-   to wait, and stops only when no line waits. Thus the lines behind a line
-   that went after the limit do not wait for the limit again.
-4. **The default of 60 seconds.** The gap between two nudges is 60 seconds,
+   no limit. The default is 60. The nudge and the line of an ended monitor
+   wait for a quiet tool at most this time. After it, the line needs only
+   the other rules (the field shows and is empty, no dialog, no key for 3
+   seconds, 3 seconds after the last Enter, 60 seconds between two nudges).
+2. **The rule is for the nudge and the line of an ended monitor.** The line
+   of an ended monitor blocks the direct messages behind it (#464, item 3).
+   Without the limit, a background subagent held it and each direct
+   message for the whole time of the subagent, too.
+3. **A held direct message keeps the old rule** (`when_busy = "hold"` or
+   `input_when_busy = false`). These settings are for a tool that loses
+   input during a turn. A held line that went into a turn after the limit
+   would get no Enter and would not be typed again: it would be lost from
+   the session (it stays in the log). The nudge stays behind a held direct
+   message, by the order of the log. A held line that becomes older than
+   15 minutes gives a nudge, and that nudge has the limit. Thus a held
+   direct message under a background subagent reaches the session as a
+   nudge after at most about 16 minutes.
+4. **One clock for the waiting lines.** The clock starts when a line begins
+   to wait for any rule (also behind a dialog or text of the user), and
+   runs while lines wait. Thus the lines behind a line that went after the
+   limit do not wait for the limit again. When coor types the last waiting
+   line, the clock stops, so a line that arrives before its Enter gets a
+   new clock. The clock counts all waiting, so a nudge that waited behind a
+   long text of the user can go 3 seconds after the user sends the text,
+   also into the turn that the text starts. This is the same cost as below.
+5. **The default of 60 seconds.** The gap between two nudges is 60 seconds,
    and the clock of a nudge starts when it arrives. Thus a nudge goes at
    most about 60 seconds after its message, well below the goal of 2
    minutes. A shorter default puts more nudges into real turns; a longer
    one misses the goal with less margin.
-5. **The start line tells the limit**: `waits at most 60 s for a quiet
+6. **The start line tells the limit**: `waits at most 60 s for a quiet
    tool` or `waits for a quiet tool with no limit`.
 
 ## Cost
@@ -61,6 +73,9 @@ The same mitigations apply: no Enter while a dialog shows, and no Enter
 when the field does not show the typed line.
 
 ## Dropped
+
+- **The limit also for a held direct message.** It loses the line in a
+  tool that loses input during a turn (see item 3 above).
 
 - **Option 1: the quiet rule ignores changes outside the input field and
   the rows above it that the profile names.** It needs the rows of the
@@ -83,8 +98,11 @@ when the field does not show the typed line.
   gets the nudge at once; no limit keeps the old rule; after the limit the
   field, dialog and key rules hold; the gap between nudges holds and a new
   nudge gets a new clock; the line of an ended monitor and the direct
-  lines behind it go after the limit; a held direct line waits at most the
-  limit.
+  lines behind it go after the limit; a held direct line keeps the quiet
+  rule with no limit and the nudge stays behind it; the notice goes after
+  the limit and a held line behind it still waits; a held line that became
+  old gives a nudge with the limit; a line that arrives before the Enter of
+  the last line gets a new clock.
 - `config.rs`: `quiet_limit` takes seconds or `false`; bad values.
 - `mod_tests.rs`: the text of the start line.
 - `pty_busy_tests.rs`: a fake tool in a real pseudo-terminal writes every

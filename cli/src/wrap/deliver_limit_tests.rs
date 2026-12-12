@@ -131,15 +131,70 @@ fn the_notice_of_an_ended_monitor_and_the_direct_lines_after_it_go_after_the_lim
     assert_eq!(d.step(secs(t0, 64), busy()), Step::Type("D1".into()));
 }
 
+/// `when_busy = "hold"`, or a profile with `input_when_busy = false`: the
+/// tool can lose input during a turn.
+fn holding() -> Deliverer {
+    Deliverer::new(Timings::default(), Some("NUDGE".into())).type_when_busy(false)
+}
+
 #[test]
-fn a_held_direct_line_also_waits_at_most_the_limit() {
-    // `when_busy = "hold"`, or a profile with `input_when_busy = false`.
-    let mut d = Deliverer::new(Timings::default(), None).type_when_busy(false);
-    let t0 = Instant::now();
+fn a_held_direct_line_keeps_the_quiet_rule_with_no_limit() {
+    let (mut d, t0) = (holding(), Instant::now());
     d.push(direct("D1"));
+    d.push(Action::Nudge);
     assert_eq!(d.step(t0, busy()), Step::Wait);
-    assert_eq!(d.step(secs(t0, 59), busy()), Step::Wait);
-    assert_eq!(d.step(secs(t0, 60), busy()), Step::Type("D1".into()));
+    // The nudge stays behind the held line: the order of the log.
+    assert_eq!(d.step(secs(t0, 600), busy()), Step::Wait);
+    assert_eq!(d.waiting(), 2);
+    let quiet = View {
+        quiet: Duration::from_secs(2),
+        ..busy()
+    };
+    assert_eq!(d.step(secs(t0, 601), quiet), Step::Type("D1".into()));
+}
+
+#[test]
+fn the_notice_goes_after_the_limit_and_a_held_line_after_it_still_waits() {
+    let (mut d, t0) = (holding(), Instant::now());
+    d.push(direct("D1"));
+    d.notice("NOTICE".into());
+    assert_eq!(d.step(t0, busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 60), busy()), Step::Type("NOTICE".into()));
+    assert_eq!(d.step(secs(t0, 61), busy_shows("NOTICE")), Step::Enter);
+    assert_eq!(d.step(secs(t0, 300), busy()), Step::Wait);
+    assert_eq!(d.waiting(), 1);
+}
+
+#[test]
+fn a_held_line_that_became_old_gives_a_nudge_with_the_limit() {
+    let (mut d, t0) = (holding(), Instant::now());
+    d.push(direct("D1"));
+    let old = View {
+        clock: SENT + classify::MAX_DIRECT_AGE_S + 1,
+        ..busy()
+    };
+    assert_eq!(d.step(t0, busy()), Step::Wait);
+    // The line is too old: it gives a nudge, and the clock ran since t0.
+    assert_eq!(d.step(secs(t0, 59), old.clone()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 60), old), Step::Type("NUDGE".into()));
+}
+
+#[test]
+fn a_line_that_arrives_before_the_enter_of_the_last_line_gets_a_new_clock() {
+    let (mut d, t0) = (holding(), Instant::now());
+    d.notice("NOTICE".into());
+    assert_eq!(d.step(t0, busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 60), busy()), Step::Type("NOTICE".into()));
+    // A nudge arrives while the notice waits for its Enter.
+    d.push(Action::Nudge);
+    let enter = t0 + Duration::from_millis(60_400);
+    assert_eq!(d.step(enter, busy_shows("NOTICE")), Step::Enter);
+    // Its clock starts at the next step, not at t0.
+    let start = t0 + Duration::from_millis(60_450);
+    assert_eq!(d.step(start, busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 120), busy()), Step::Wait);
+    let limit = t0 + Duration::from_millis(120_450);
+    assert_eq!(d.step(limit, busy()), Step::Type("NUDGE".into()));
 }
 
 fn direct(line: &str) -> Action {

@@ -179,7 +179,8 @@ log.
 [wrap]
 direct_from = ["gh-12.coordinator"]
 nudge = true
-when_busy = "type"   # or "hold": a direct message waits for the end of a turn
+when_busy = "type"   # or "hold": a direct message waits for a quiet tool (no limit)
+quiet_limit = 60     # the longest wait of a nudge for a quiet tool, or false
 ```
 
 `direct_from` takes agent ids and web console senders
@@ -224,14 +225,18 @@ coor types a line only when each of these is true:
 - The user pressed no key for 3 seconds.
 - The last Enter of coor was at least 3 seconds ago.
 - For a nudge and for the line of an ended monitor: the tool wrote nothing
-  to the screen for 1.5 seconds, or the line waited for `quiet_limit`
-  seconds (default 60, see [The quiet limit](#the-quiet-limit)). Thus a
-  nudge waits for the end of a turn, but not for more than `quiet_limit`.
+  to the screen for 1.5 seconds, or lines waited for `quiet_limit` seconds
+  (default 60, see [The quiet limit](#the-quiet-limit)). Thus a nudge
+  usually waits for the end of a turn, but not for more than
+  `quiet_limit`.
+- For a held direct message (`when_busy = "hold"` or
+  `input_when_busy = false`): the tool wrote nothing to the screen for 1.5
+  seconds. `quiet_limit` does not apply.
 
 Else the line waits. The order is: the line of an ended monitor first, then
 the direct messages in the order of the log, then the nudge. A direct
 message never goes before the line of an ended monitor: while that line
-waits for the end of a turn, the direct messages wait too.
+waits for a quiet tool, the direct messages wait too.
 
 ### During a turn
 
@@ -249,9 +254,9 @@ the same turn after the 3 seconds of the gap. Claude Code gives the queued
 lines to the model after the next tool result.
 
 - `when_busy = "hold"` in `[wrap]`: a direct message waits for 1.5 seconds
-  with no output, as a nudge, and also at most `quiet_limit` seconds (see
-  [The quiet limit](#the-quiet-limit)). Use it for a tool that loses input during a
-  turn. The default is `"type"`. Each other value is an error (exit 2).
+  with no output, with no limit (`quiet_limit` does not apply to it). Use
+  it for a tool that loses input during a turn. The default is `"type"`.
+  Each other value is an error (exit 2).
 - `input_when_busy = false` in `[wrap.tool.<name>]`: the same for one tool.
   The built-in `claude` profile takes input during a turn.
 
@@ -267,19 +272,29 @@ waits for the user. Then the screen is never quiet for 1.5 seconds. On
 2026-12-12 two nudges waited 26 and 37 minutes, until the subagent ended
 (#477).
 
-Thus a line waits for a quiet tool only up to `quiet_limit` seconds:
+Thus the nudge and the line of an ended monitor wait for a quiet tool only
+up to `quiet_limit` seconds:
 
 ```toml
 [wrap]
 quiet_limit = 60     # seconds from 1 to 86400, or false for no limit
 ```
 
-- The rule is for each line that waits for a quiet tool: the nudge, the
-  line of an ended monitor, and a direct message with `when_busy = "hold"`
-  or `input_when_busy = false`.
-- The time starts when a line begins to wait. While lines wait, it does not
-  start again: when the line of an ended monitor goes after the limit, the
-  direct messages and the nudge after it do not wait again.
+- The rule is for the nudge and the line of an ended monitor. It is not
+  for a held direct message (`when_busy = "hold"` or
+  `input_when_busy = false`): such a tool can lose input during a turn, so
+  the direct message keeps the old rule. The nudge stays behind a held
+  direct message (the order of the log). A held direct message that
+  becomes older than 15 minutes gives a nudge, and that nudge has the
+  limit.
+- The time starts when a line begins to wait for any rule, not only for a
+  quiet tool: time behind a dialog, behind text in the field or while the
+  user types also counts. Thus a nudge that waited for a long text of the
+  user can go 3 seconds after the user sends it, also when a turn starts.
+- While lines wait, the time does not start again: when the line of an
+  ended monitor goes after the limit, the direct messages and the nudge
+  after it do not wait again. When coor types the last waiting line, the
+  time stops. A line that arrives after that starts a new time.
 - After the limit, the line needs only the other rules of
   [When coor types](#when-coor-types): the field shows and is empty, no
   dialog, no key for 3 seconds, 3 seconds after the last Enter, and 60
@@ -431,7 +446,7 @@ the same name:
 prompt = "›"                  # the text at the start of the input line
 framed = false                # true: a line of ─ is above the input line and closes the field
 dialog = ["Allow command?"]   # texts of a dialog; while one shows, nothing is typed
-input_when_busy = true        # false: a direct message waits for the end of a turn
+input_when_busy = true        # false: a direct message waits for a quiet tool (no limit)
 ```
 
 - `prompt` (needed): visible text at the left edge of the input line. coor

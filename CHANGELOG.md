@@ -6,10 +6,10 @@
   subagent in about one minute (#477). Claude Code draws the timer of a
   background subagent each second, so the screen was never quiet for 1.5
   seconds and the nudge waited until the subagent ended (26 to 37 minutes on
-  2026-12-12). Now a line that waits for a quiet tool (a nudge, the line of
-  an ended monitor, a direct message with `when_busy = "hold"`) waits at most
-  `quiet_limit` seconds of `[wrap]` (default 60). After that it goes into the
-  empty input field also while the tool writes. The other rules stay: an
+  2026-12-12). Now the nudge and the line of an ended monitor wait for a
+  quiet tool at most `quiet_limit` seconds of `[wrap]` (default 60). After
+  that they go into the empty input field also while the tool writes. A
+  held direct message (`when_busy = "hold"`) keeps the old rule. The other rules stay: an
   empty field, no dialog, no key for 3 seconds, Enter only when the field
   shows the typed line, and 60 seconds between two nudges. `quiet_limit =
   false` keeps the old rule. The start line of the log tells the limit.
