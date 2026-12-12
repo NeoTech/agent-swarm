@@ -13,6 +13,14 @@
    prompt glyph and a numbered option (`❯ 1. Yes`, spaces allowed) gives
    `Field::Absent`. This check uses the layout of a menu, not its words, so
    it holds when the tool changes the text of a dialog.
+3. The dialog texts are not searched in the rows of the input field. Else a
+   direct message such as `Do you want to rebase?` would get no Enter after
+   coor typed it, and the text in the field would hold each later line.
+4. The two checks also apply before Enter. A dialog that opens after coor
+   typed a line stops the Enter. This changes the case in "Risk" of
+   [464](464-wrap-type-when-busy.md), where coor sent Enter. If the dialog
+   stays for more than 5 seconds, the text stays in the field until the
+   user sends or removes it.
 
 **Why**: the audit of #447 found that the profile had no dialog text, so a
 dialog with an empty framed field on the same screen gave `Field::Empty`.

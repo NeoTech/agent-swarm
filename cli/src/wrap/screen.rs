@@ -82,13 +82,6 @@ pub fn is_text(cell: &vt100::Cell) -> bool {
 pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
     let (rows, cols) = screen.size();
     let lines: Vec<String> = screen.rows(0, cols).collect();
-    if profile
-        .dialog
-        .iter()
-        .any(|text| !text.is_empty() && lines.iter().any(|line| line.contains(text.as_str())))
-    {
-        return Field::Absent;
-    }
     let frame = |row: usize| {
         lines
             .get(row)
@@ -112,6 +105,19 @@ pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
     let Some((first, end)) = found else {
         return Field::Absent;
     };
+    // The text in the field is not a dialog: a typed line that contains a
+    // dialog text must get its Enter, else it holds each later line (#449).
+    let dialog = |line: &str| {
+        let mut texts = profile.dialog.iter().filter(|text| !text.is_empty());
+        texts.any(|text| line.contains(text.as_str()))
+    };
+    if lines
+        .iter()
+        .enumerate()
+        .any(|(row, line)| !(first..end).contains(&row) && dialog(line))
+    {
+        return Field::Absent;
+    }
     // A menu with a selected option shows on a different row: the menu, not
     // the field, has the focus, also when an empty framed row shows (#449).
     if lines

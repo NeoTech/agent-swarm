@@ -120,6 +120,20 @@ fn text_of_the_user_that_starts_with_a_number_is_text() {
 }
 
 #[test]
+fn a_dialog_text_in_the_field_is_text_and_outside_it_is_a_dialog() {
+    for text in CLAUDE_DIALOG {
+        let typed = format!("❯\u{a0}[coor direct] {text} rebase?");
+        assert_eq!(look(&turn(&typed), &claude()), Field::Text, "{text}");
+        // The text on a second row of a line that wraps.
+        let wrapped = format!("❯\u{a0}[coor direct] first\r\n  {text} rebase?");
+        assert_eq!(look(&turn(&wrapped), &claude()), Field::Text, "{text}");
+        // A dialog that opens after the line was typed: no Enter.
+        let opened = format!("{text}\r\n{RULE}\r\n{typed}\r\n{RULE}\r\n");
+        assert_eq!(look(&opened, &claude()), Field::Absent, "{text}");
+    }
+}
+
+#[test]
 fn an_input_of_two_lines_is_not_typed_into() {
     // Text, not Empty: coor types nothing into it, and the text of a
     // delivery that shows on two rows gets its Enter.
