@@ -10,6 +10,17 @@
   only, no token). Each file has a comment for each key and its default. The
   test `cli/tests/example_configs.rs` loads each file with the real readers
   of `coor`, so an example fails the tests when a key changes.
+- Fix: `coor wrap` sends Enter only when the input field shows the typed
+  line (#453). Before, any text in the field was enough: text of the tool or
+  a menu that looks like the field got the Enter. White space is not
+  compared, so a line that wraps still gets its Enter. A failed write of
+  the line now gives a `coor wrap:` log line that says so, and no `typed:`
+  line. A failed write of Enter is logged too.
+- Fix: the input classifier of `coor wrap` (#453). Text directly after a
+  string start (`ESC P`, `ESC ]`, `ESC _`, `ESC ^`, `ESC X`) counts as a key
+  when no answer of a terminal starts with its first byte. A read that ends
+  after `ESC [` or `ESC O` counts as a key at once (Alt+`[`, Alt+`O`). See
+  `docs/decisions/453-wrap-enter-check.md`.
 
 ## 0.1.15
 

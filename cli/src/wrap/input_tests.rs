@@ -113,10 +113,11 @@ fn each_key_whole_is_a_key() {
     }
 }
 
-/// A read that ends right after ESC, or after the introducer of a string,
-/// counts as a key (the safe side). Each later split keeps the report.
+/// A read that ends right after ESC, after the introducer of a string, or
+/// after `ESC [` or `ESC O`, counts as a key (the safe side). Each later
+/// split keeps the report.
 fn safe_split(bytes: &[u8], at: usize) -> bool {
-    at == 1 || (at == 2 && matches!(bytes[1], b'P' | b']' | b'_' | b'^' | b'X'))
+    at == 1 || (at == 2 && matches!(bytes[1], b'P' | b']' | b'_' | b'^' | b'X' | b'[' | b'O'))
 }
 
 #[test]
@@ -166,14 +167,72 @@ fn utf8_split_over_two_reads_is_text_in_each() {
 }
 
 #[test]
-fn escape_then_nothing_is_the_escape_key_but_escape_bracket_waits() {
+fn escape_then_nothing_is_the_escape_key() {
     let mut input = Input::default();
     assert_eq!(input.feed(b"\x1b").key, Some(Kind::Escape));
     // The next read starts from the ground: `[I` is text.
     assert_eq!(input.feed(b"[I").key, Some(Kind::Text));
-    let mut input = Input::default();
-    assert_eq!(input.feed(b"\x1b[").key, None);
-    assert_eq!(input.feed(b"I").key, None);
+}
+
+#[test]
+fn a_read_that_ends_after_escape_bracket_or_escape_o_is_an_alt_key_now() {
+    // #453: Alt+`[` and Alt+`O` count in their own read, not at the next byte.
+    for intro in [b"\x1b[", b"\x1bO"] {
+        let mut input = Input::default();
+        assert_eq!(input.feed(intro).key, Some(Kind::Alt), "{intro:?}");
+        // The next read starts from the ground: digits are text, not the
+        // hidden parameters of a CSI sequence.
+        assert_eq!(input.feed(b"12").key, Some(Kind::Text), "{intro:?}");
+        assert_eq!(input.feed(b"\x1b[I").key, None, "{intro:?}");
+    }
+    // Inside one read the sequence is still one key sequence or report.
+    assert_eq!(
+        Input::default().feed(b"\x1b[A").key,
+        Some(Kind::KeySequence)
+    );
+    assert_eq!(Input::default().feed(b"\x1b[I").key, None);
+}
+
+#[test]
+fn text_directly_after_a_string_start_is_a_key() {
+    // #453: Alt+Shift+P, Alt+`]`, Alt+`_`, Alt+`^` or Alt+Shift+X and then
+    // text in the same read. No answer of a terminal starts so.
+    for bytes in [
+        b"\x1bPhello".as_slice(),
+        b"\x1b]hello",
+        b"\x1b_hello",
+        b"\x1b^Gi=1",
+        b"\x1bX1",
+        b"\x1bP;x",
+        b"\x1b] 11",
+        // No empty answer: Alt+Shift+P and Escape, Alt+`]` and Ctrl-G,
+        // Alt+Shift+P and Alt+`\`.
+        b"\x1bP\x1b",
+        b"\x1b]\x07",
+        b"\x1bP\x1b\\",
+    ] {
+        let mut input = Input::default();
+        let seen = input.feed(bytes);
+        assert!(seen.key.is_some_and(Kind::is_key), "{bytes:?} {seen:?}");
+        assert!(seen.sequences.is_empty(), "{bytes:?} {seen:?}");
+        // The rest of the read was not a string: a report is no key again.
+        assert_eq!(input.feed(b"\x1b[I").key, None, "{bytes:?}");
+    }
+    // The text after the introducer is a key of its own: the last key.
+    let seen = Input::default().feed(b"\x1b]x");
+    assert_eq!(seen.key, Some(Kind::Text));
+}
+
+#[test]
+fn answers_with_a_known_first_byte_are_still_no_key() {
+    for bytes in [
+        b"\x1b]11;rgb:0/0/0\x07".as_slice(),
+        b"\x1bP>|tmux 3.4\x1b\\",
+        b"\x1bP0$r\x1b\\",
+        b"\x1b_Gi=1;OK\x1b\\",
+    ] {
+        assert_eq!(Input::default().feed(bytes).key, None, "{bytes:?}");
+    }
 }
 
 #[test]

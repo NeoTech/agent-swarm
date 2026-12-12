@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use super::classify::{self, Action};
-use super::screen::Field;
+use super::screen::{self, Field};
 
 /// The times of the delivery rules. Tests use short values.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,9 +37,12 @@ impl Default for Timings {
 }
 
 /// What the wrapper sees at one moment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
     pub field: Field,
+    /// The text in the input field without white space
+    /// (`screen::field_text`). Enter goes only when it is the typed line.
+    pub text: String,
     /// The time since the last output of the tool.
     pub quiet: Duration,
     /// The time since the last key of the user.
@@ -64,6 +67,13 @@ pub enum Step {
 /// The reason of a delivery with no Enter after a key of the user.
 pub const KEY_AFTER_TEXT: &str = "the user pressed a key after the text was typed";
 
+/// The reason of no Enter when the field shows no text.
+pub const NOT_SHOWN: &str = "the input field did not show the typed text";
+
+/// The reason of no Enter when the field shows a text that is not the typed
+/// line (#453): text of the tool, or a menu that looks like the field.
+pub const OTHER_TEXT: &str = "the input field showed a text that is not the typed line";
+
 /// The most direct messages that wait. An older one becomes a nudge.
 pub const MAX_WAITING: usize = 50;
 
@@ -79,7 +89,8 @@ pub struct Deliverer {
     nudge: bool,
     /// True: a direct line is typed also while the tool works on a turn.
     when_busy: bool,
-    typed_at: Option<Instant>,
+    /// The time of the typed line, and the line as the field shows it.
+    typed: Option<(Instant, String)>,
     last_enter: Option<Instant>,
     last_nudge: Option<Instant>,
 }
@@ -94,7 +105,7 @@ impl Deliverer {
             direct: VecDeque::new(),
             nudge: false,
             when_busy: false,
-            typed_at: None,
+            typed: None,
             last_enter: None,
             last_nudge: None,
         }
@@ -147,23 +158,35 @@ impl Deliverer {
         None
     }
 
+    /// The write of the typed line failed (#453): no Enter for it. The line
+    /// is not typed again; it stays in the monitor log.
+    pub fn write_failed(&mut self) {
+        self.typed = None;
+    }
+
     /// Decide the next step. Call it again after each step.
     pub fn step(&mut self, now: Instant, view: View) -> Step {
         let t = &self.timings;
-        if let Some(at) = self.typed_at {
-            let since = now.saturating_duration_since(at);
+        if let Some((at, line)) = &self.typed {
+            let since = now.saturating_duration_since(*at);
             if view.keys_idle < since {
-                self.typed_at = None;
+                self.typed = None;
                 return Step::GiveUp(KEY_AFTER_TEXT.into());
             }
-            if view.field == Field::Text && since >= t.settle {
-                self.typed_at = None;
+            // The field must show the typed line, not only some text (#453).
+            if view.field == Field::Text && view.text == *line && since >= t.settle {
+                self.typed = None;
                 self.last_enter = Some(now);
                 return Step::Enter;
             }
             if since > t.give_up {
-                self.typed_at = None;
-                return Step::GiveUp("the input field did not show the typed text".into());
+                self.typed = None;
+                let why = if view.field == Field::Text {
+                    OTHER_TEXT
+                } else {
+                    NOT_SHOWN
+                };
+                return Step::GiveUp(why.into());
             }
             return Step::Wait;
         }
@@ -185,7 +208,7 @@ impl Deliverer {
         }
         let notice = self.notice.take();
         if let Some(text) = notice.or_else(|| self.next_direct(view.clock)) {
-            self.typed_at = Some(now);
+            self.typed = Some((now, screen::compact(&text)));
             return Step::Type(text);
         }
         // The nudge waits for a quiet tool.
@@ -195,7 +218,7 @@ impl Deliverer {
         if self.nudge && last_nudge.is_none_or(|d| d >= nudge_gap) {
             self.nudge = false;
             if let Some(text) = self.nudge_text.clone() {
-                self.typed_at = Some(now);
+                self.typed = Some((now, screen::compact(&text)));
                 self.last_nudge = Some(now);
                 return Step::Type(text);
             }

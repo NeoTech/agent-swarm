@@ -2,7 +2,7 @@
 
 use std::io::{Read, Write};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
@@ -13,7 +13,8 @@ use super::deliver::{Deliverer, Step, View, KEY_AFTER_TEXT};
 use super::feed::Feed;
 use super::input::{Input, Kind, TraceGate};
 use super::model::{self, Model};
-use super::screen::Profile;
+use super::screen::{Field, Profile};
+use super::write::{self, lock, Enter, Writer};
 
 /// The terminal of the user. A test gives its own parts.
 pub struct Terminal {
@@ -80,10 +81,6 @@ fn key_after_text(kind: Kind) -> String {
     format!("{KEY_AFTER_TEXT} (input: {})", kind.name())
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 fn pty_error(what: &str, err: impl std::fmt::Display) -> CoorError {
     CoorError::Io(format!("cannot {what}: {err}"))
 }
@@ -139,7 +136,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         .master
         .take_writer()
         .map_err(|err| pty_error("write the pseudo-terminal", err))?;
-    let writer = Arc::new(Mutex::new(writer));
+    let writer: Arc<Writer> = Arc::new(Mutex::new(writer));
     let start = Instant::now();
     let shared = Arc::new(Mutex::new(Shared {
         model: Model::new(now_size),
@@ -243,8 +240,14 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
             let now = Instant::now();
             let view = {
                 let shared = lock(&shared);
+                let field = shared.model.field(profile);
                 View {
-                    field: shared.model.field(profile),
+                    field,
+                    text: if field == Field::Text {
+                        shared.model.field_text(profile)
+                    } else {
+                        String::new()
+                    },
                     quiet: now.saturating_duration_since(shared.last_output),
                     keys_idle: now.saturating_duration_since(shared.last_key),
                     clock: jiff::Timestamp::now().as_second(),
@@ -254,24 +257,21 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
             match run.deliverer.step(now, view) {
                 Step::Wait => {}
                 Step::Type(text) => {
-                    typed_at = Some(now);
-                    let mut tool = lock(&writer);
-                    let _ = tool.write_all(text.as_bytes()).and_then(|()| tool.flush());
-                    drop(tool);
-                    (run.note)(&format!("coor wrap: typed: {text}"));
+                    typed_at = write::type_step(&writer, &mut run.deliverer, &text, now, run.note);
+                    no_enter += usize::from(typed_at.is_none());
                 }
                 Step::Enter => {
-                    // The writer first: a key that comes now waits for it,
-                    // and a key that came before shows in `last_key`.
-                    let mut tool = lock(&writer);
-                    let (key, kind) = {
+                    let last_key = || {
                         let shared = lock(&shared);
                         (shared.last_key, shared.last_key_kind)
                     };
-                    if typed_at.take().is_some_and(|at| key > at) {
-                        why_no_enter = Some(key_after_text(kind));
-                    } else {
-                        let _ = tool.write_all(b"\r").and_then(|()| tool.flush());
+                    match write::enter(&writer, typed_at.take(), last_key) {
+                        Enter::Sent => {}
+                        Enter::KeyAfterText(kind) => why_no_enter = Some(key_after_text(kind)),
+                        Enter::Failed(line) => {
+                            no_enter += 1;
+                            (run.note)(&line);
+                        }
                     }
                 }
                 Step::GiveUp(why) => {

@@ -1,4 +1,4 @@
-//! Tests of the input field state in `coor wrap` (screen.rs, NeoTech/agent-swarm#446, #464); screens of Claude Code 2.1.346, ECMA-48.
+//! Tests of the input field state in `coor wrap` (screen.rs, NeoTech/agent-swarm#446, #464, #453); screens of Claude Code 2.1.346, ECMA-48.
 use super::*;
 
 fn claude() -> Profile {
@@ -122,6 +122,38 @@ fn a_profile_without_a_frame_and_with_a_dialog_text() {
     assert_eq!(look("log line\r\n› ", &profile), Field::Empty);
     assert_eq!(look("log line\r\n› ls", &profile), Field::Text);
     assert_eq!(look("Allow command?\r\n› ", &profile), Field::Absent);
+}
+
+fn text_of(bytes: &str, cols: u16) -> String {
+    let mut parser = vt100::Parser::new(12, cols, 0);
+    parser.process(bytes.as_bytes());
+    field_text(parser.screen(), &claude())
+}
+
+#[test]
+fn the_field_text_is_the_typed_line_without_white_space() {
+    // #453: the text of the field, not the prompt, the frame or the hint.
+    let typed = "❯\u{a0}Say the word WALRUS.";
+    assert_eq!(text_of(&turn(typed), 60), compact("Say the word WALRUS."));
+    assert_eq!(text_of(&idle(), 60), "", "a dim hint is not text");
+    // A long line that wraps, with the next rows indented.
+    let screen = format!("{RULE}\r\n❯\u{a0}run the tests and\r\n  then stop\r\n{RULE}\r\n");
+    assert_eq!(text_of(&screen, 60), compact("run the tests and then stop"));
+    let long = "[coor direct · from boss · seq 9] run the tests ".repeat(3);
+    let screen = format!("banner\r\n{RULE}\r\n❯\u{a0}{long}\r\n{RULE}\r\n");
+    assert_eq!(text_of(&screen, 60), compact(&long));
+}
+
+#[test]
+fn a_different_text_in_the_field_is_not_the_typed_line() {
+    // Text that the tool put into the field, or a menu at the left edge
+    // between two frame lines.
+    let menu = format!("{RULE}\r\n❯\u{a0}1. Yes\r\n{RULE}\r\n");
+    assert_eq!(look(&menu, &claude()), Field::Text);
+    assert_ne!(text_of(&menu, 60), compact("[coor nudge] read the log"));
+    let more = format!("{RULE}\r\n❯\u{a0}D1 and more\r\n{RULE}\r\n");
+    assert_ne!(text_of(&more, 60), compact("D1"));
+    assert_eq!(text_of("", 60), "", "no field");
 }
 
 #[test]
