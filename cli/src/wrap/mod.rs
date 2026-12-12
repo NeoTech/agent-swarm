@@ -9,6 +9,7 @@ pub mod invisible;
 pub mod model;
 pub mod pty;
 pub mod screen;
+pub mod write;
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -289,3 +290,7 @@ mod pty_input_tests;
 #[cfg(all(test, unix))]
 #[path = "pty_busy_tests.rs"]
 mod pty_busy_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_enter_tests.rs"]
+mod pty_enter_tests;

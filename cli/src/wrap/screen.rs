@@ -52,8 +52,8 @@ pub fn is_text(cell: &vt100::Cell) -> bool {
     !cell.dim() && cell.contents().chars().any(|c| !c.is_whitespace())
 }
 
-/// Read the input field from the screen.
-pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
+/// The rows of the input field, as (first, end). `None`: no field shows.
+fn rows(screen: &vt100::Screen, profile: &Profile) -> Option<(usize, usize)> {
     let (rows, cols) = screen.size();
     let lines: Vec<String> = screen.rows(0, cols).collect();
     if profile
@@ -61,7 +61,7 @@ pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
         .iter()
         .any(|text| !text.is_empty() && lines.iter().any(|line| line.contains(text.as_str())))
     {
-        return Field::Absent;
+        return None;
     }
     let frame = |row: usize| {
         lines
@@ -71,7 +71,7 @@ pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
     // A framed field is the prompt row and each row down to the closing
     // frame line: a long line wraps onto more rows inside the frame.
     let closing = |row: usize| ((row + 1)..lines.len()).find(|&below| frame(below));
-    let found = (0..usize::from(rows)).rev().find_map(|row| {
+    (0..usize::from(rows)).rev().find_map(|row| {
         if !lines[row].starts_with(profile.prompt.as_str()) {
             return None;
         }
@@ -82,19 +82,50 @@ pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
             return None;
         }
         closing(row).map(|end| (row, end))
-    });
-    let Some((first, end)) = found else {
+    })
+}
+
+/// The cells with visible text in the field, in order: the rows of the
+/// field, without the prompt.
+fn text_cells<'a>(
+    screen: &'a vt100::Screen,
+    profile: &Profile,
+    (first, end): (usize, usize),
+) -> impl Iterator<Item = &'a vt100::Cell> {
+    let cols = screen.size().1;
+    let skip = u16::try_from(profile.prompt.chars().count()).unwrap_or(u16::MAX);
+    (first..end).flat_map(move |row| {
+        let from = if row == first { skip } else { 0 };
+        let row = u16::try_from(row).unwrap_or(u16::MAX);
+        (from..cols).filter_map(move |col| screen.cell(row, col).filter(|c| is_text(c)))
+    })
+}
+
+/// The text in the input field, without the prompt and without white space
+/// (a long line wraps, and a tool can indent the next rows). Empty when no
+/// field shows. A dim hint text is not text (#453).
+pub fn field_text(screen: &vt100::Screen, profile: &Profile) -> String {
+    rows(screen, profile)
+        .map(|found| {
+            text_cells(screen, profile, found)
+                .flat_map(|cell| cell.contents().chars().collect::<Vec<_>>())
+                .filter(|c| !c.is_whitespace())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The typed line as `field_text` reads it when the field shows it.
+pub fn compact(line: &str) -> String {
+    line.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// Read the input field from the screen.
+pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
+    let Some((first, end)) = rows(screen, profile) else {
         return Field::Absent;
     };
-    let skip = u16::try_from(profile.prompt.chars().count()).unwrap_or(u16::MAX);
-    let visible = |row: usize, col: u16| {
-        let row = u16::try_from(row).unwrap_or(u16::MAX);
-        screen.cell(row, col).is_some_and(is_text)
-    };
-    let typed = (first..end).any(|row| {
-        let from = if row == first { skip } else { 0 };
-        (from..cols).any(|col| visible(row, col))
-    });
+    let typed = text_cells(screen, profile, (first, end)).next().is_some();
     if typed {
         Field::Text
     } else if end - first == 1 {

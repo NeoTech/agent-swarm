@@ -8,9 +8,18 @@ const SENT: i64 = 1_797_084_300;
 fn view(field: Field) -> View {
     View {
         field,
+        text: String::new(),
         quiet: LONG,
         keys_idle: LONG,
         clock: SENT,
+    }
+}
+
+/// The field shows this text.
+fn shows(text: &str) -> View {
+    View {
+        text: screen::compact(text),
+        ..view(Field::Text)
     }
 }
 
@@ -36,8 +45,8 @@ fn a_nudge_is_typed_into_an_idle_field_and_enter_follows_when_the_text_shows() {
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("NUDGE".into()));
     // The text does not show yet, then shows before the settle time.
     assert_eq!(d.step(ms(t0, 50), view(Field::Empty)), Step::Wait);
-    assert_eq!(d.step(ms(t0, 100), view(Field::Text)), Step::Wait);
-    assert_eq!(d.step(ms(t0, 400), view(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 100), shows("NUDGE")), Step::Wait);
+    assert_eq!(d.step(ms(t0, 400), shows("NUDGE")), Step::Enter);
     assert_eq!(d.waiting(), 0);
     assert_eq!(d.step(ms(t0, 9000), view(Field::Empty)), Step::Wait);
 }
@@ -88,9 +97,64 @@ fn no_enter_when_the_user_presses_a_key_after_the_text() {
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
     let key = View {
         keys_idle: Duration::from_millis(100),
-        ..view(Field::Text)
+        ..shows("D1")
     };
     assert!(matches!(d.step(ms(t0, 400), key), Step::GiveUp(_)));
+}
+
+#[test]
+fn no_enter_when_the_field_shows_a_different_text() {
+    // #453: text of the tool, or a menu that looks like the field.
+    let (mut d, t0) = (deliverer(), Instant::now());
+    d.push(direct("D1"));
+    assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
+    for other in ["1. Yes", "D1 and more", "D", ""] {
+        assert_eq!(d.step(ms(t0, 400), shows(other)), Step::Wait, "{other}");
+    }
+    assert_eq!(
+        d.step(ms(t0, 6000), shows("1. Yes")),
+        Step::GiveUp(OTHER_TEXT.into())
+    );
+    // The field still has text: nothing more is typed into it.
+    d.push(direct("D2"));
+    assert_eq!(d.step(ms(t0, 9000), shows("1. Yes")), Step::Wait);
+}
+
+#[test]
+fn the_typed_line_gets_enter_also_when_it_wraps() {
+    let (mut d, t0) = (deliverer(), Instant::now());
+    d.push(direct("run the tests and then stop"));
+    let _ = d.step(t0, view(Field::Empty));
+    // The rows of the field, the next one indented.
+    let wrapped = shows("run the tests and\n  then stop");
+    assert_eq!(d.step(ms(t0, 400), wrapped), Step::Enter);
+}
+
+#[test]
+fn a_field_with_no_text_at_the_end_gives_the_old_reason() {
+    let (mut d, t0) = (deliverer(), Instant::now());
+    d.push(direct("D1"));
+    let _ = d.step(t0, view(Field::Empty));
+    assert_eq!(
+        d.step(ms(t0, 6000), view(Field::Empty)),
+        Step::GiveUp(NOT_SHOWN.into())
+    );
+}
+
+#[test]
+fn a_failed_write_gives_no_enter_and_the_line_is_not_typed_again() {
+    let (mut d, t0) = (deliverer(), Instant::now());
+    d.push(direct("D1"));
+    assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
+    d.write_failed();
+    // A part of the line can show: it gets no Enter, and the field has text.
+    assert_eq!(d.step(ms(t0, 400), shows("D1")), Step::Wait);
+    assert_eq!(d.waiting(), 0);
+    d.push(direct("D2"));
+    assert_eq!(
+        d.step(ms(t0, 500), view(Field::Empty)),
+        Step::Type("D2".into())
+    );
 }
 
 #[test]
@@ -100,14 +164,14 @@ fn direct_messages_go_in_order_one_for_each_turn_and_before_the_nudge() {
     d.push(direct("D1"));
     d.push(direct("D2"));
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
-    assert_eq!(d.step(ms(t0, 400), view(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 400), shows("D1")), Step::Enter);
     // The gap after Enter: the next line waits.
     assert_eq!(d.step(ms(t0, 1000), view(Field::Empty)), Step::Wait);
     assert_eq!(
         d.step(ms(t0, 4000), view(Field::Empty)),
         Step::Type("D2".into())
     );
-    assert_eq!(d.step(ms(t0, 4400), view(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 4400), shows("D2")), Step::Enter);
     assert_eq!(
         d.step(ms(t0, 8000), view(Field::Empty)),
         Step::Type("NUDGE".into())
@@ -121,7 +185,7 @@ fn nudges_join_and_keep_a_gap() {
     d.push(Action::Nudge);
     assert_eq!(d.waiting(), 1);
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("NUDGE".into()));
-    assert_eq!(d.step(ms(t0, 400), view(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 400), shows("NUDGE")), Step::Enter);
     d.push(Action::Nudge);
     assert_eq!(d.step(ms(t0, 30_000), view(Field::Empty)), Step::Wait);
     assert_eq!(
@@ -167,7 +231,11 @@ fn a_direct_message_that_became_old_while_it_waited_gives_the_nudge_only() {
     // A dialog holds the lines. At the age limit the first one is typed.
     assert_eq!(d.step(t0, at(Field::Absent, 5)), Step::Wait);
     assert_eq!(d.step(t0, at(Field::Empty, limit)), Step::Type("D1".into()));
-    assert_eq!(d.step(ms(t0, 400), at(Field::Text, limit)), Step::Enter);
+    let typed = View {
+        clock: SENT + limit,
+        ..shows("D1")
+    };
+    assert_eq!(d.step(ms(t0, 400), typed), Step::Enter);
     // One second later the other lines are too old: one nudge for both.
     assert_eq!(
         d.step(ms(t0, 4000), at(Field::Empty, limit + 1)),
@@ -185,7 +253,7 @@ fn a_notice_goes_before_the_waiting_lines_by_the_same_rules() {
     assert_eq!(d.waiting(), 3);
     assert_eq!(d.step(t0, view(Field::Text)), Step::Wait);
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("NOTICE".into()));
-    assert_eq!(d.step(ms(t0, 400), view(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 400), shows("NOTICE")), Step::Enter);
     assert_eq!(
         d.step(ms(t0, 4000), view(Field::Empty)),
         Step::Type("D1".into())
@@ -200,6 +268,14 @@ fn busy(field: Field) -> View {
     }
 }
 
+/// The tool writes now, and the field shows this text.
+fn busy_shows(text: &str) -> View {
+    View {
+        quiet: Duration::ZERO,
+        ..shows(text)
+    }
+}
+
 fn typing_when_busy() -> Deliverer {
     deliverer().type_when_busy(true)
 }
@@ -210,7 +286,7 @@ fn a_direct_line_is_typed_while_the_tool_writes_and_a_nudge_is_not() {
     d.push(Action::Nudge);
     d.push(direct("D1"));
     assert_eq!(d.step(t0, busy(Field::Empty)), Step::Type("D1".into()));
-    assert_eq!(d.step(ms(t0, 400), busy(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 400), busy_shows("D1")), Step::Enter);
     // The nudge waits for a quiet tool, also after the gap.
     assert_eq!(d.step(ms(t0, 9000), busy(Field::Empty)), Step::Wait);
     assert_eq!(d.waiting(), 1);
@@ -255,15 +331,15 @@ fn two_direct_lines_in_one_busy_turn_both_get_enter_in_order() {
     d.push(direct("D1"));
     d.push(direct("D2"));
     assert_eq!(d.step(t0, busy(Field::Empty)), Step::Type("D1".into()));
-    assert_eq!(d.step(ms(t0, 100), busy(Field::Text)), Step::Wait);
-    assert_eq!(d.step(ms(t0, 400), busy(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 100), busy_shows("D1")), Step::Wait);
+    assert_eq!(d.step(ms(t0, 400), busy_shows("D1")), Step::Enter);
     // Claude Code queues the line and shows an empty field with a dim hint.
     assert_eq!(d.step(ms(t0, 1000), busy(Field::Empty)), Step::Wait);
     assert_eq!(
         d.step(ms(t0, 3400), busy(Field::Empty)),
         Step::Type("D2".into())
     );
-    assert_eq!(d.step(ms(t0, 3800), busy(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 3800), busy_shows("D2")), Step::Enter);
     assert_eq!(d.waiting(), 0);
 }
 
@@ -274,7 +350,7 @@ fn a_key_of_the_user_stops_enter_also_during_a_turn() {
     assert_eq!(d.step(t0, busy(Field::Empty)), Step::Type("D1".into()));
     let key = View {
         keys_idle: Duration::from_millis(100),
-        ..busy(Field::Text)
+        ..busy_shows("D1")
     };
     assert_eq!(
         d.step(ms(t0, 400), key),
@@ -290,7 +366,7 @@ fn a_direct_line_never_goes_before_the_notice_of_an_ended_monitor() {
     // During the turn both wait: the notice waits for a quiet tool.
     assert_eq!(d.step(t0, busy(Field::Empty)), Step::Wait);
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("NOTICE".into()));
-    assert_eq!(d.step(ms(t0, 400), view(Field::Text)), Step::Enter);
+    assert_eq!(d.step(ms(t0, 400), shows("NOTICE")), Step::Enter);
     assert_eq!(
         d.step(ms(t0, 4000), busy(Field::Empty)),
         Step::Type("D1".into())

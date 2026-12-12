@@ -20,7 +20,10 @@ type Started = (
 );
 
 /// The wrapper on the fake tool, with the trace on and a long wait before
-/// Enter, so that the input of the test comes before Enter.
+/// Enter, so that the input of the test comes before Enter. The mode
+/// `wrapped` draws the field itself, as Claude Code does: a report does not
+/// show as text in the field (the tty echo of the mode `field` shows it as
+/// `^[[I`, and then the field does not show the typed line, #453).
 fn start(path: &std::path::Path, notes: Notes) -> Started {
     let (feed_tx, feed_rx) = mpsc::channel();
     let (keys_tx, keys_rx) = mpsc::channel();
@@ -28,7 +31,7 @@ fn start(path: &std::path::Path, notes: Notes) -> Started {
         "sh",
         &format!("{}/tool.sh", path.display()),
         &path.display().to_string(),
-        "field",
+        "wrapped",
     ]
     .map(String::from);
     let handle = std::thread::spawn(move || {
@@ -74,7 +77,7 @@ fn focus_and_cursor_reports_after_the_text_do_not_stop_enter() {
     feed.send(Feed::Action(Action::Nudge)).unwrap();
     assert!(noted(&notes, "typed: NUDGE"), "{:?}", notes.lock());
     // The reports of a terminal with a client, well inside the wait before
-    // Enter. The tool echoes them, so they stay few: the field keeps one row.
+    // Enter. The tool keeps them in its line, but they draw no text.
     keys.send(b"\x1b[I\x1b[12;3R".to_vec()).unwrap();
     std::thread::sleep(Duration::from_millis(100));
     keys.send(b"\x1b[<35;10;4M\x1b[O".to_vec()).unwrap();
