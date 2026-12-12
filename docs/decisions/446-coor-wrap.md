@@ -110,6 +110,13 @@ terminal of the tool and types into its input field (#446). The guide is
     next resize. Dropped: `Screen::set_size` of `vt100`, and an empty model
     after a resize. Claude Code draws nothing when only the height grows
     (measured on 2026-12-12), so an idle session would get nothing typed.
+13. **A resize never makes a field empty.** A smaller window can cut the text
+    of the user or a dialog out of the model, and the tool can draw nothing
+    after the resize. Thus a row that loses text at the new edge gets a mark
+    in its last column of the model, and the mark counts as text. When a
+    field that was not empty still looks empty after the copy (for example
+    the dialog is cut), coor clears the model. In the two cases coor types
+    nothing until the tool draws the field again.
 
 ## New dependencies
 

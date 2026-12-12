@@ -13,6 +13,9 @@ pub fn usable(size: Option<(u16, u16)>) -> Option<(u16, u16)> {
     size.filter(|(cols, rows)| *cols > 0 && *rows > 0)
 }
 
+/// The mark for text behind the edge. A new drawing of the row removes it.
+const CUT: char = '>';
+
 /// What the screen shows. With no parser (a screen that is too small, or a
 /// failure) no input field shows, so nothing is typed.
 pub struct Model {
@@ -34,11 +37,22 @@ impl Model {
     /// after a resize (Claude Code, measured on 2026-12-12, when only the
     /// height grows). `Screen::set_size` is not used: it can cut a wide character
     /// at the new edge, and a later output then panics.
-    pub fn resize(&mut self, size: (u16, u16)) {
+    ///
+    /// A resize never makes a field empty: text or a dialog behind the new
+    /// edge is still there. The field stays blocked until the tool draws it.
+    pub fn resize(&mut self, size: (u16, u16), profile: Option<&Profile>) {
         let old = self.parser.take();
         self.parser = Model::new(size).parser;
-        if let Some(old) = old {
-            self.guard(|parser| copy(old.screen(), parser));
+        let Some(old) = old else {
+            return;
+        };
+        self.guard(|parser| copy(old.screen(), parser));
+        if let Some(profile) = profile {
+            let before = screen::field(old.screen(), profile);
+            if before != Field::Empty && self.field(profile) == Field::Empty {
+                // For example a cut dialog: only a new drawing is a proof.
+                self.process(b"\x1b[2J");
+            }
         }
     }
 
@@ -73,7 +87,8 @@ impl Model {
 }
 
 /// Draw the rows of the old screen on the empty new one, from the top left.
-/// A wide character that the new edge cuts is left out.
+/// A wide character that the new edge cuts is left out. A row that loses text
+/// at the edge gets `CUT` in its last column, so it does not look empty.
 fn copy(old: &vt100::Screen, new: &mut vt100::Parser) {
     let (rows, cols) = new.screen().size();
     if old.alternate_screen() {
@@ -85,6 +100,10 @@ fn copy(old: &vt100::Screen, new: &mut vt100::Parser) {
         if let Some(text) = old.rows_formatted(0, width).nth(usize::from(row)) {
             new.process(format!("\x1b[m\x1b[{};1H", row + 1).as_bytes());
             new.process(&text);
+        }
+        let text_at = |col| old.cell(row, col).is_some_and(screen::is_text);
+        if (width..old.size().1).any(text_at) && (cut || !text_at(cols - 1)) {
+            new.process(format!("\x1b[m\x1b[{};{cols}H{CUT}", row + 1).as_bytes());
         }
     }
     let (row, col) = old.cursor_position();

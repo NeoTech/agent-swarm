@@ -201,7 +201,8 @@ coor types a line only when each of these is true:
 - The tool has a profile, and the input field of the tool shows on the
   screen.
 - The input field is empty and has one row. A dim hint text counts as
-  empty.
+  empty. Text that a smaller window hides counts as text until the tool
+  draws the field again.
 - No dialog shows (for example a permission question), and no menu.
 - The tool wrote nothing to the screen for 1.5 seconds.
 - The user pressed no key for 3 seconds.

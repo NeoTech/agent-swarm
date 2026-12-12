@@ -19,7 +19,7 @@ fn idle_screen() -> String {
 fn a_resize_that_cuts_a_wide_character_does_not_end_the_model() {
     let mut model = Model::new((80, 24));
     model.process(wide_row().as_bytes());
-    model.resize((61, 24));
+    model.resize((61, 24), Some(&claude()));
     model.process(b"\x1b[1;1H\x1b[K");
     assert!(!model.take_failure());
     // The tool draws again: the field is found at the new size.
@@ -40,13 +40,60 @@ fn a_resize_with_no_new_drawing_keeps_the_field_and_the_cursor() {
         for size in [(80, 40), (120, 24), (61, 24), (40, 10)] {
             let mut model = Model::new((80, 24));
             model.process(draw(text).as_bytes());
-            model.resize(size);
+            model.resize(size, Some(&claude()));
             assert!(!model.take_failure());
             assert_eq!(model.field(&claude()), field, "{text:?} {size:?}");
             // The next output goes to the place of the cursor: the field.
             model.process(b"x");
             assert_eq!(model.field(&claude()), Field::Text, "{text:?} {size:?}");
         }
+    }
+}
+
+#[test]
+fn text_that_a_smaller_window_cuts_keeps_the_field_blocked() {
+    let frame = "─".repeat(30);
+    for text in ["draft", "漢"] {
+        // The text starts at column 40 (from 0): 40 columns cut all of it,
+        // 41 columns cut the wide character in two.
+        let draw = format!("{frame}\r\n❯\u{a0}{}{text}\r\n{frame}", " ".repeat(38));
+        for sizes in [
+            &[(40, 24)][..],
+            &[(41, 24)],
+            &[(40, 24), (20, 24)],
+            &[(40, 24), (80, 24)],
+        ] {
+            let mut model = Model::new((80, 24));
+            model.process(draw.as_bytes());
+            for size in sizes {
+                model.resize(*size, Some(&claude()));
+                assert_eq!(model.field(&claude()), Field::Text, "{text} {sizes:?}");
+            }
+            // Output in a different place is no proof.
+            model.process(b"\x1b[10;1Hworking");
+            assert_eq!(model.field(&claude()), Field::Text, "{text} {sizes:?}");
+            // A new drawing of the input row is.
+            model.process("\x1b[2;1H\x1b[K❯\u{a0}".as_bytes());
+            assert_eq!(model.field(&claude()), Field::Empty, "{text} {sizes:?}");
+        }
+    }
+}
+
+#[test]
+fn a_dialog_that_a_smaller_window_cuts_keeps_the_field_blocked() {
+    let profile = Profile {
+        dialog: vec!["Allow this edit?".into()],
+        ..claude()
+    };
+    let right = format!("{}\x1b[6;50HAllow this edit?", idle_screen());
+    let below = format!("{}\x1b[20;1HAllow this edit?", idle_screen());
+    for (draw, size) in [(right, (55, 24)), (below, (80, 10))] {
+        let mut model = Model::new((80, 24));
+        model.process(draw.as_bytes());
+        model.resize(size, Some(&profile));
+        assert_eq!(model.field(&profile), Field::Absent, "{size:?}");
+        model.process(idle_screen().as_bytes());
+        assert_eq!(model.field(&profile), Field::Empty, "{size:?}");
     }
 }
 
@@ -66,7 +113,7 @@ fn output_and_resizes_in_any_order_do_not_end_the_model() {
             let (a, b) = (next(130) + 1, next(45) + 1);
             let out = match next(12) {
                 0 => {
-                    model.resize((a, b));
+                    model.resize((a, b), Some(&claude()));
                     continue;
                 }
                 1..=4 => "漢a".repeat(usize::from(a)),
@@ -99,7 +146,7 @@ fn a_panic_of_the_parser_ends_the_model_only_until_the_next_resize() {
     assert!(!model.take_failure(), "one log line for each failure");
     model.process(idle_screen().as_bytes());
     assert_eq!(model.field(&claude()), Field::Absent);
-    model.resize((80, 24));
+    model.resize((80, 24), Some(&claude()));
     model.process(idle_screen().as_bytes());
     assert_eq!(model.field(&claude()), Field::Empty);
 }

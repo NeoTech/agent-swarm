@@ -183,7 +183,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
             // Under one lock: the new drawing of the tool must go to the new
             // model, not to the old one.
             let mut shared = lock(&shared);
-            shared.model.resize(new);
+            shared.model.resize(new, run.profile.as_ref());
             let _ = pair.master.resize(pty_size(new));
         }
         let failed = lock(&shared).model.take_failure();

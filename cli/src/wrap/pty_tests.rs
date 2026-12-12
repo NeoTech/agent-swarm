@@ -133,6 +133,18 @@ type Started = (
 
 /// Start the wrapper on the fake tool in a thread.
 fn start(dir: &Path, mode: &str, notes: Arc<Mutex<Vec<String>>>, cols: u16) -> Started {
+    let window = Arc::new(Mutex::new((cols, 24)));
+    start_in(dir, mode, notes, window, Output::default())
+}
+
+/// The same with a window that the test changes and an output that it reads.
+fn start_in(
+    dir: &Path,
+    mode: &str,
+    notes: Arc<Mutex<Vec<String>>>,
+    window: Arc<Mutex<(u16, u16)>>,
+    output: Output,
+) -> Started {
     let (feed_tx, feed_rx) = mpsc::channel();
     let (keys_tx, keys_rx) = mpsc::channel();
     let program = vec![
@@ -153,8 +165,8 @@ fn start(dir: &Path, mode: &str, notes: Arc<Mutex<Vec<String>>>, cols: u16) -> S
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),
-            output: Box::new(std::io::sink()),
-            size: Box::new(move || Some((cols, 24))),
+            output: Box::new(output),
+            size: Box::new(move || Some(*window.lock().unwrap())),
         };
         pty::run(run, terminal)
     });
@@ -245,6 +257,32 @@ fn a_line_wider_than_the_terminal_gets_its_enter() {
     feed.send(direct("quit")).unwrap();
     let outcome = handle.join().unwrap().unwrap();
     assert_eq!((outcome.code, outcome.no_enter), (7, 0));
+}
+
+#[test]
+fn nothing_is_typed_after_text_that_a_smaller_window_cuts() {
+    let dir = dir("cut");
+    let (notes, output) = (Arc::new(Mutex::new(Vec::new())), Output::default());
+    let window = Arc::new(Mutex::new((80, 24)));
+    let (to_test, size) = (output.clone(), Arc::clone(&window));
+    let (feed, keys, handle) = start_in(&dir.0, "field", Arc::clone(&notes), size, to_test);
+    assert!(output.shows("fake tool"));
+    // The text of the user starts behind column 40. The tool does not draw
+    // again after the resize.
+    let draft = format!("{}draft", " ".repeat(60));
+    keys.send(draft.clone().into_bytes()).unwrap();
+    assert!(output.shows("draft"));
+    *window.lock().unwrap() = (40, 24);
+    std::thread::sleep(Duration::from_millis(500));
+    feed.send(Feed::Action(Action::Nudge)).unwrap();
+    // Many times the delivery timings.
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(notes.lock().unwrap().is_empty(), "{:?}", notes.lock());
+    // Enter of the user: the tool draws an empty field, and the nudge goes.
+    keys.send(b"\n".to_vec()).unwrap();
+    assert_eq!(wait_for(&dir.0, 2), [draft.as_str(), "NUDGE read the log"]);
+    feed.send(direct("quit")).unwrap();
+    assert_eq!(handle.join().unwrap().unwrap().code, 7);
 }
 
 #[test]

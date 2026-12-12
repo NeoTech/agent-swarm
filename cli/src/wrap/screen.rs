@@ -42,6 +42,11 @@ pub enum Field {
 /// The least number of `─` characters of a frame line.
 const FRAME_MIN: usize = 10;
 
+/// True for a cell with visible text. A dim hint text is not text.
+pub fn is_text(cell: &vt100::Cell) -> bool {
+    !cell.dim() && cell.contents().chars().any(|c| !c.is_whitespace())
+}
+
 /// Read the input field from the screen.
 pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
     let (rows, cols) = screen.size();
@@ -79,9 +84,7 @@ pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
     let skip = u16::try_from(profile.prompt.chars().count()).unwrap_or(u16::MAX);
     let visible = |row: usize, col: u16| {
         let row = u16::try_from(row).unwrap_or(u16::MAX);
-        screen
-            .cell(row, col)
-            .is_some_and(|cell| !cell.dim() && cell.contents().chars().any(|c| !c.is_whitespace()))
+        screen.cell(row, col).is_some_and(is_text)
     };
     let typed = (first..end).any(|row| {
         let from = if row == first { skip } else { 0 };
