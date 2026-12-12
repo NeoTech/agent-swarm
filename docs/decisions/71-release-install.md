@@ -6,7 +6,8 @@ Status: proposed - waits for the maintainer.
 
 Create a draft release for each stable version tag. The maintainer checks
 and publishes the draft. This prevents an incomplete release from becoming
-`latest`. Drop automatic publication.
+`latest`. Drop automatic publication. (Changed by #456: the tag workflow
+now publishes the release. See `456-release-publish.md`.)
 
 Add a tag trigger and a manual dry run in `.github/workflows/release.yml`.
 The maintainer must approve these triggers and merge this PR. Agents must
