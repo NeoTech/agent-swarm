@@ -51,9 +51,20 @@ Example: one host has two logins of claude. The login of the shell is
 
 4. `coor agent service install bot`.
 
-`--token-file` reads the `token = "..."` line of the file. The file must be a
-regular file with mode 600. `init` checks the token with the broker before it
-writes anything. Not with `--token-stdin` (give one of them). If you prefer
+`--token-file` reads two formats:
+
+- the `token = "..."` line of the file that `coor token issue --out` wrote;
+- the `[tokens]` table of the `credentials` file that `coor login` wrote. `init`
+  takes the entry of the channel of the agent (`--channel`). If the table has
+  no entry for the channel, `init` uses the `token` line. If there is no
+  `token` line, it stops with an error.
+
+To move an agent that signed in with `coor login`, stop the old session and
+give its file: `--token-file <old settings folder>/credentials`. The new agent
+then has the agent ID of the old one. Do not run the two at the same time.
+
+The file must be a regular file with mode 600. `init` checks the token with
+the broker before it writes anything. Not with `--token-stdin` (give one of them). If you prefer
 stdin, this keeps the token off the screen and the command line:
 `sed -n 's/^token = "\(.*\)"$/\1/p' ~/bot.cred | coor agent init bot
 --token-stdin`.
@@ -97,7 +108,8 @@ The steps:
      of the channel. The replaced token stays valid until it expires: revoke
      it with `coor token revoke` if no agent uses it.
    - `--token-file <file>`: the credentials file that `coor token issue
-     --out` wrote. `init` reads its `token` line and checks it as for
+     --out` or `coor login` wrote. `init` reads the entry of the channel in
+     `[tokens]`, else the `token` line, and checks it as for
      `--token-stdin`. The file needs mode 600.
    - Without `--token-stdin` and `--token-file`: when the folder has no token for the channel,
      `init` starts the GitHub sign-in of `coor login`. The agent ID is
@@ -483,6 +495,8 @@ coor job run --token-file <file> [--home <dir>] [--revoke] -- <program> [args...
 3. `coor job run` does these steps:
    - It reads the broker and the channel from the settings of the starter
      (`--home`, then `COOR_HOME`, then `~/.coor`).
+   - It reads the token file as `coor agent init --token-file` does: the
+     entry of that channel in `[tokens]`, else the `token` line.
    - It asks the broker who the token is. These are errors (exit 2), and
      coor writes nothing: a refused token, a token of the agent of the
      starter, and a token with a role other than `reader`, `sender` or

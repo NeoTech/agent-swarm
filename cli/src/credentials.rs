@@ -281,6 +281,12 @@ pub fn load_channel(home: &Path, channel: &Channel) -> Result<Token, CoorError> 
     agent_token(&path, &parsed, channel)
 }
 
+/// [`load_channel`] for the text of a credentials file at any path (`--token-file`, #434).
+pub(crate) fn token_in(path: &Path, text: &str, channel: &Channel) -> Result<Token, CoorError> {
+    let parsed = toml::from_str(text).map_err(|_| invalid(path, "token"))?;
+    agent_token(path, &parsed, channel)
+}
+
 /// True when the credentials file has the broker admin secret and no agent token (NeoTech/agent-swarm#164).
 pub fn has_only_admin_secret(home: &Path) -> bool {
     read(home).is_ok_and(|(_, parsed)| {
