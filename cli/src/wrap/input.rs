@@ -102,13 +102,23 @@ impl Input {
         // A read that ends after ESC is the Escape key: a terminal writes a
         // report in one write, and a lone Escape must stop Enter. A string
         // introducer with nothing after it is an Alt key for the same
-        // reason: a string state would hide the next keys of the user.
+        // reason: a string state would hide the next keys of the user. A
+        // read that ends after `ESC [` or `ESC O` is Alt+`[` or Alt+`O` (#453):
+        // the CSI state would hide the digits of the next keys.
         match &self.state {
             State::Esc => {
                 seen.key(Kind::Escape);
                 self.state = State::Ground;
             }
-            State::Str(s) if s.len == 0 && !s.esc => {
+            State::Str(s) if s.len == 0 => {
+                seen.key(Kind::Alt);
+                self.state = State::Ground;
+            }
+            State::Csi(c) if c.prefix.is_none() && c.params.is_empty() && c.inter.is_empty() => {
+                seen.key(Kind::Alt);
+                self.state = State::Ground;
+            }
+            State::Ss3(0) => {
                 seen.key(Kind::Alt);
                 self.state = State::Ground;
             }
@@ -230,6 +240,13 @@ impl Input {
             self.state = State::Esc;
             return false;
         }
+        // No answer starts so (also no empty answer: `ESC` or `BEL` at
+        // once): the introducer was an Alt key, and the byte is read again
+        // from the ground as a key of its own (#453).
+        if s.len == 0 && !answer_start(s.intro, b) {
+            seen.key(Kind::Alt);
+            return false;
+        }
         match b {
             BEL => seen.sequence(s.kind, string_shape(&s)),
             ESC => {
@@ -279,6 +296,21 @@ fn escape(b: u8, seen: &mut Seen) -> State {
             seen.key(Kind::Alt);
             State::Ground
         }
+    }
+}
+
+/// True when the byte can be the first byte of a string answer of a
+/// terminal, after its introducer (#453). The forms are the answers in
+/// input_tests.rs: an OSC answer starts with its number (`OSC 11 ;`), a DCS
+/// answer with a digit (DECRQSS `DCS 1 $ r`) or `>` (XTVERSION `DCS > |`),
+/// an APC answer with `G` (a graphics answer). No PM or SOS answer is known.
+/// Each other first byte counts as a key: the safe side of the rules of #459.
+fn answer_start(intro: u8, b: u8) -> bool {
+    match intro {
+        b']' => b.is_ascii_digit(),
+        b'P' => b.is_ascii_digit() || b == b'>',
+        b'_' => b == b'G',
+        _ => false,
     }
 }
 
