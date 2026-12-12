@@ -17,6 +17,7 @@ pub mod channel;
 pub mod churn;
 pub mod claim;
 pub mod claim_signs;
+pub mod client_kind;
 pub mod command;
 #[cfg(feature = "console")]
 pub mod console;

@@ -22,6 +22,7 @@ fn who_reads_channel_presence_as_a_table_or_json() {
             "CONNECTED_AT",
             "LAST_SEEN",
             "STREAMS",
+            "CLIENT",
             "STATUS",
             "STATE",
             "VERSION"
@@ -35,6 +36,8 @@ fn who_reads_channel_presence_as_a_table_or_json() {
             "2026-11-30T00:00:00.000Z",
             "2026-11-30T00:05:00.000Z",
             "1",
+            // Issue #463: this older broker sends no client kind.
+            "unknown",
             "stale",
             "gone",
             "unknown"

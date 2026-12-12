@@ -10,6 +10,16 @@
   only, no token). Each file has a comment for each key and its default. The
   test `cli/tests/example_configs.rs` loads each file with the real readers
   of `coor`, so an example fails the tests when a key changes.
+- New: the client kind of each stream (#463). The stream of `coor monitor`,
+  `coor wrap` and `coor agent run` sends the header `X-Coor-Client-Kind`.
+  The broker checks it at the edge and gives `client_kind` and `wrap` (the
+  tool profile and the nudge switch) in presence, and `clients` in the
+  console snapshot. `coor who` has a `CLIENT` column. The Fleet of
+  `coor console` and of the web console shows the same label.
+  `coor send --direct` prints a note on stderr when the receiver has no
+  `wrap` stream; the send continues. The value is display only. Broker
+  feature `client-kind`. Deploy the broker before the clients. See
+  `docs/decisions/463-client-kind.md`.
 
 ## 0.1.15
 

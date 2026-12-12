@@ -114,3 +114,36 @@ fn t_leaves_a_thread_that_shows_no_line() {
     press(&mut model, &[KeyCode::Char('t')]);
     assert!(model.thread.is_none());
 }
+
+// Issue #463: the Fleet shows the client kinds of the shared cases, as the web Fleet does.
+#[test]
+fn the_fleet_shows_the_client_kinds_of_the_shared_cases() {
+    for case in cases()["clients"].as_array().unwrap() {
+        let label = case["label"].as_str().unwrap();
+        let mut model = viewer();
+        model
+            .snapshot(
+                json!({"broker_time":NOW,"last_seq":0,"messages":[],"leases":[],
+                "agents":[{"agent_id":"kind-agent","role":"worker","live_state":"live",
+                    "streams":1,"unread":0,"last_seen":"2027-01-01T23:55:00Z",
+                    "clients":case["clients"]}]}),
+            )
+            .unwrap();
+        let agent = model.agents()[0].clone();
+        let summary: Vec<String> = super::super::fleet::summary(&model, &agent, &[])
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let client: Vec<&String> = summary
+            .iter()
+            .filter(|line| line.starts_with("client: "))
+            .collect();
+        if label.is_empty() {
+            assert!(client.is_empty(), "{case}: {summary:?}");
+            continue;
+        }
+        assert_eq!(client, [&format!("client: {label}")], "{case}");
+        let text = screen(&model, 180, 30);
+        assert!(text.contains(label), "{case}\n{text}");
+    }
+}

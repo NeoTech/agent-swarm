@@ -85,6 +85,13 @@ rotate it when no `coor wrap` runs on the folder.
   far behind moves to the last page, and one log line names the skipped
   range. The skipped direct messages stay unread in `coor inbox`.
 - The monitor sends the heartbeat that keeps the leases of the agent alive.
+- The stream of the monitor tells the broker that it is a `wrap` stream,
+  with the tool profile (or none) and if nudges are on (#463). `coor who`
+  shows it as `wrap (claude, nudges on)` in the `CLIENT` column, and the
+  Fleet of `coor console` and of the web console shows the same text. The
+  `direct_from` list is not sent: it stays in the settings folder. The
+  value is display only and grants no authority. See
+  [protocol](protocol.md#16-channel-presence), "Client kind".
 - A lost connection does not end the monitor. It connects again, as
   `coor monitor` does, and writes a diagnostic line to the log.
 - The monitor ends when the broker refuses the token, when a different
@@ -146,6 +153,19 @@ coor send --direct --to <agent id> "Stop work on #612 and take #640"
 long agent id of the receiver (for example `gh-12345.worker-1`), as for each
 direct message. `--direct` needs `--to <agent id>`: `all` or a group gives
 exit 2. The broker needs no change.
+
+Before you send, check that the receiver runs under `coor wrap`: run
+`coor who` and look at the `CLIENT` column (#463). After the send,
+`coor send --direct` reads the presence of the channel. When the receiver
+has no `wrap` stream, it prints a note on stderr, for example:
+
+```text
+coor send: note: gh-12.worker-1 has no coor wrap stream: it gets the direct message only in its monitor log, not in the input field of its tool
+```
+
+The message is sent all the same, and the exit code is 0. A plain
+`coor monitor` and the loop of `coor agent run` get the line only in
+their log.
 
 ### The receiver
 

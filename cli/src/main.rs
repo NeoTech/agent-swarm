@@ -87,6 +87,10 @@ fn run_send(words: &[String]) -> Result<ExitCode, CoorError> {
         coor::outbox::flush(&settings, &token, &mut out)?;
     } else {
         send::run(&settings, &token, &options, &mut out)?;
+        if parsed.direct {
+            // Issue #463: the send continues; only a note says that no wrap types the line.
+            send::direct_note(&settings, &token, &options.to, &mut std::io::stderr());
+        }
     }
     Ok(ExitCode::SUCCESS)
 }

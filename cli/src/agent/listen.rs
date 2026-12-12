@@ -67,6 +67,8 @@ pub fn start(settings: Settings, token: Token) -> Receiver<Event> {
         let options = MonitorOptions {
             skip_backlog: true,
             no_status: true,
+            // Issue #463: the loop gets the lines only in its inbox, so presence says agent-run.
+            client_kind: crate::client_kind::ClientKind::AgentRun,
             ..MonitorOptions::default()
         };
         let mut out = Sink {

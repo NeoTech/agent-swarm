@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared cases of the person bell (#131, #228, #232) and of the reply threads (#227), docs/console.md. The TUI (cli/src/console/web_parity_tests.rs) and the web console (worker/test/web_console_view_cases.test.mjs) must agree on each case (#314). unread: the seqs that ring the bell of viewer. threads: the threads, the one with the newest message first; each thread has its first message and then its answers in seq order. The TUI draws the threads in the reverse order, so that the newest message is the last line.",
+  "_comment": "Shared cases of the person bell (#131, #228, #232) and of the reply threads (#227), docs/console.md. The TUI (cli/src/console/web_parity_tests.rs) and the web console (worker/test/web_console_view_cases.test.mjs) must agree on each case (#314). unread: the seqs that ring the bell of viewer. threads: the threads, the one with the newest message first; each thread has its first message and then its answers in seq order. The TUI draws the threads in the reverse order, so that the newest message is the last line. clients (#463): the client kinds of the live streams of one agent and the label that both Fleet views show; an empty label shows nothing.",
   "viewer": "web-console-operator",
   "bell": {
     "messages": [
@@ -31,5 +31,22 @@
       { "seq": 8, "reply_to": 1 }
     ],
     "threads": [[1, 3, 4, 8], [2, 7], [6], [5]]
-  }
+  },
+  "clients": [
+    { "clients": [], "label": "" },
+    { "clients": [{ "kind": "monitor", "tool": null, "nudges": null }], "label": "monitor" },
+    { "clients": [{ "kind": "agent-run", "tool": null, "nudges": null }], "label": "agent-run" },
+    { "clients": [{ "kind": "wrap", "tool": "claude", "nudges": true }], "label": "wrap (claude, nudges on)" },
+    { "clients": [{ "kind": "wrap", "tool": null, "nudges": false }], "label": "wrap (no tool, nudges off)" },
+    { "clients": [{ "kind": null, "tool": null, "nudges": null }], "label": "unknown" },
+    { "clients": [{ "kind": "future-kind", "tool": null, "nudges": null }], "label": "unknown" },
+    {
+      "clients": [
+        { "kind": "monitor", "tool": null, "nudges": null },
+        { "kind": "wrap", "tool": "claude", "nudges": true },
+        { "kind": "monitor", "tool": null, "nudges": null }
+      ],
+      "label": "monitor, wrap (claude, nudges on)"
+    }
+  ]
 }

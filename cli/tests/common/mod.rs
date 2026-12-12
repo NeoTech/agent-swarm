@@ -66,6 +66,8 @@ pub struct State {
     pub request_lines: Mutex<Vec<String>>,
     /// The `after` of each subscribe.
     pub subscribes: Mutex<Vec<u64>>,
+    /// #463: the `X-Coor-Client-Kind` header of each stream request ("" when missing).
+    pub client_kinds: Mutex<Vec<String>>,
     pub heartbeats: AtomicUsize,
     /// Store the next n POSTs but close the connection with no answer.
     pub drop_posts: AtomicUsize,
