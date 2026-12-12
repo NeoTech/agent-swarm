@@ -1,4 +1,4 @@
-//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #453, #476): only into an empty field; a direct line also during a turn; Enter only when the field shows the line; a late Enter after a stall; the rules are in docs/decisions/446-coor-wrap.md, 464-wrap-type-when-busy.md, 453-wrap-enter-check.md and 476-wrap-late-enter.md.
+//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #451, #453, #476): only into an empty field; a direct line also during a turn; Enter only when the field holds the typed text alone; a late Enter after a stall; the rules are in docs/decisions/446-coor-wrap.md, 464-wrap-type-when-busy.md, 451-wrap-dim-field-text.md, 453-wrap-enter-check.md and 476-wrap-late-enter.md.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -46,8 +46,8 @@ impl Default for Timings {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
     pub field: Field,
-    /// The text in the input field without white space
-    /// (`screen::field_text`). Enter goes only when it is the typed line.
+    /// The text of the field with no whitespace (`screen::read`). Enter
+    /// goes only when it is the typed line and nothing else (#451, #453).
     pub text: String,
     /// The time since the last output of the tool.
     pub quiet: Duration,
@@ -205,7 +205,7 @@ impl Deliverer {
 
     /// Type this line now.
     fn type_line(&mut self, now: Instant, text: String) -> Step {
-        self.typed = Some((now, screen::compact(&text)));
+        self.typed = Some((now, screen::visible(&text)));
         self.owed = false;
         self.silent_noted = false;
         Step::Type(text)
@@ -257,7 +257,7 @@ impl Deliverer {
         if let Some((at, line)) = &self.typed {
             let since = now.saturating_duration_since(*at);
             // The one compare of the field text with the typed line, for the
-            // Enter and for a late Enter (#453, #476).
+            // Enter and for a late Enter (#451, #453, #476).
             let typed = screen::compare(&view.text, line, self.paste_mark.as_deref());
             if view.keys_idle < since {
                 let owed = self.owed;
@@ -270,7 +270,8 @@ impl Deliverer {
             if self.owed {
                 return self.owed_step(now, since, &view, typed);
             }
-            // The field must show the typed line, not only some text (#453).
+            // Enter only when the field holds the typed text and nothing
+            // else (#451, #453): never submit text that coor did not write.
             if view.field == Field::Text && typed == Typed::Line && since >= t.settle {
                 self.done();
                 self.last_enter = Some(now);

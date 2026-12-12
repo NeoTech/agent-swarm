@@ -71,6 +71,7 @@ test("presence counts open streams by agent and follows heartbeats, closes and r
   for (const row of before) {
     assert.deepEqual(Object.keys(row).sort(), [
       "agent_id",
+      "client_kind",
       "client_version",
       "connected_at",
       "host",
@@ -80,6 +81,7 @@ test("presence counts open streams by agent and follows heartbeats, closes and r
       "stalled",
       "state",
       "streams",
+      "wrap",
     ]);
     assert.equal(row.connected_at, new Date(row.connected_at).toISOString());
     assert.equal(row.stale, false);

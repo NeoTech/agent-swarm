@@ -75,9 +75,16 @@ impl Model {
 
     /// The input field as the screen shows it.
     pub fn field(&self, profile: &Profile) -> Field {
-        self.parser.as_ref().map_or(Field::Absent, |parser| {
-            screen::field(parser.screen(), profile)
-        })
+        self.read(profile).0
+    }
+
+    /// The input field and its text with no whitespace (`screen::read`).
+    pub fn read(&self, profile: &Profile) -> (Field, String) {
+        self.parser
+            .as_ref()
+            .map_or((Field::Absent, String::new()), |parser| {
+                screen::read(parser.screen(), profile)
+            })
     }
 
     /// The form of the lower rows for the trace, with no text (#476).
@@ -86,14 +93,6 @@ impl Model {
             || "no screen model".to_string(),
             |parser| screen::shape(parser.screen(), profile),
         )
-    }
-
-    /// The text in the input field, without white space (#453).
-    pub fn field_text(&self, profile: &Profile) -> String {
-        self.parser
-            .as_ref()
-            .map(|parser| screen::field_text(parser.screen(), profile))
-            .unwrap_or_default()
     }
 
     /// True one time after each failure, for the log.

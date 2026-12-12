@@ -91,6 +91,13 @@ owned by another user, or the log is not a regular file (#452).
   far behind moves to the last page, and one log line names the skipped
   range. The skipped direct messages stay unread in `coor inbox`.
 - The monitor sends the heartbeat that keeps the leases of the agent alive.
+- The stream of the monitor tells the broker that it is a `wrap` stream,
+  with the tool profile (or none) and if nudges are on (#463). `coor who`
+  shows it as `wrap (claude, nudges on)` in the `CLIENT` column, and the
+  Fleet of `coor console` and of the web console shows the same text. The
+  `direct_from` list is not sent: it stays in the settings folder. The
+  value is display only and grants no authority. See
+  [protocol](protocol.md#16-channel-presence), "Client kind".
 - A lost connection does not end the monitor. It connects again, as
   `coor monitor` does, and writes a diagnostic line to the log.
 - The monitor ends when the broker refuses the token, when a different
@@ -159,6 +166,20 @@ long agent id of the receiver (for example `gh-12345.worker-1`), as for each
 direct message. `--direct` needs `--to <agent id>`: `all` or a group gives
 exit 2. The broker needs no change.
 
+Before you send, check that the receiver runs under `coor wrap`: run
+`coor who` and look at the `CLIENT` column (#463). After the send,
+`coor send --direct` reads the presence of the channel. When the receiver
+has no `wrap` stream with a tool profile that is not stale, it prints a
+note on stderr, for example:
+
+```text
+coor send: note: gh-12.worker-1 has no coor wrap stream: it gets the direct message only in its monitor log, not in the input field of its tool
+```
+
+The message is sent all the same, and the exit code is 0. A plain
+`coor monitor` and the loop of `coor agent run` get the line only in
+their log.
+
 ### The receiver
 
 coor types the message only when each of these is true:
@@ -219,9 +240,10 @@ coor types a line only when each of these is true:
 
 - The tool has a profile, and the input field of the tool shows on the
   screen.
-- The input field is empty and has one row. A dim hint text counts as
-  empty. Text that a smaller window hides counts as text until the tool
-  draws the field again.
+- The input field is empty and has one row. A dim text counts as empty
+  only when it matches a `hint` of the profile (#451). Each other dim text
+  is text: a tool or a theme can draw text of the user dim. Text that a
+  smaller window hides counts as text until the tool draws the field again.
 - No dialog shows (for example a permission question), and no menu.
 - The user pressed no key for 3 seconds.
 - The last Enter of coor was at least 3 seconds ago.
@@ -275,13 +297,16 @@ skips the permission questions (`--dangerously-skip-permissions`) does not
 have this risk. Use `when_busy = "hold"` if the risk is too high for you.
 
 After coor types the text, it sends Enter only when the input field shows
-the typed line and the user pressed no key. coor compares the text of the
-field (without the prompt and without a dim hint) with the typed line. White
-space is not compared: the text can wrap onto more rows of the field, and
-the tool can indent the next rows (#453). When the user pressed a key, the
-field shows no text, or the field shows a different text (text of the tool,
-or a menu that looks like the field), coor sends no Enter and writes a line
-to the log. The first line names the kind of the key, never its text:
+the typed line and no other text, and the user pressed no key (#451, #453).
+coor compares the visible characters of the field (without the prompt) with
+the characters that it typed, all of them and nothing else. White space is
+not compared: the text can wrap onto more rows of the field, and the tool
+can indent the next rows. Here a dim text that matches a hint is text too:
+it can be text of the user in the form of a hint, so coor sends no Enter
+next to it. When the user pressed a key, the field shows no text, or the
+field shows a different text (text of the user or of the tool, or a menu
+that looks like the field), coor sends no Enter and writes a line to the
+log. The first line names the kind of the key, never its text:
 
 ```text
 coor wrap: no Enter for the typed line: the user pressed a key after the text was typed (input: text)
@@ -293,7 +318,9 @@ The second and the third line come 5 seconds after the text was typed. The
 second line tells what the screen check saw then: the state of the field
 (`empty`, `text` or `absent`) and the size of the screen (columns x rows).
 After the second line, the Enter is owed: see "A late Enter after a stall"
-below. After the third line, the line stays with the user.
+below. After the third line, the line stays with the user. A tool that
+changes the typed text on the screen gets the third line, except for a
+paste mark of the profile (see below).
 
 The text then stays in the input field. The field is not empty, so it holds
 each later line until the user sends the text or removes it. The log has
@@ -306,8 +333,9 @@ Code 2.1.346 shows a direct line of 1241 characters as
 `[Pasted text #1]`, or `[Pasted text #1 +N lines]` for more lines. The `paste_mark` of
 the profile gives the start of that mark (built-in `claude`:
 `[Pasted text #`). A field text that starts with the mark is the typed
-line, for the Enter and for a late Enter. A typed line of coor starts with
-`[coor`, never with the mark, and a paste of the user is a key, so it stops
+line when it is one mark: the field shows no text after the first `]`
+(also no dim text, #451). This counts for the Enter and for a late Enter.
+A typed line of coor starts with `[coor`, never with the mark, and a paste of the user is a key, so it stops
 the Enter. Without a `paste_mark`, a line that shows as a mark gets no
 Enter. Check this before you write a profile for a tool.
 
@@ -437,7 +465,7 @@ name of the profile is `--tool`, else the file name of the program.
 
 | Tool | Profile |
 | --- | --- |
-| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. Dialog texts: `Do you want to`, `Esc to cancel`, `Enter to confirm`, `enter to confirm` (#449). Paste mark: `[Pasted text #` (#476). |
+| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. Dialog texts: `Do you want to`, `Esc to cancel`, `Enter to confirm`, `enter to confirm` (#449). The dim hints are `Try "*"` and `Press up to edit queued messages` (#451). Paste mark: `[Pasted text #` (#476). |
 | `codex`, `agy`, `pi`, `opencode` | None. These tools were not installed on the build machine, so no profile is verified. |
 
 Without a profile, `coor wrap` passes the keys and the screen through and
@@ -451,6 +479,7 @@ prompt = "›"                  # the text at the start of the input line
 framed = false                # true: a line of ─ is above the input line and closes the field
 dialog = ["Allow command?"]   # texts of a dialog; while one shows, nothing is typed
 input_when_busy = true        # false: a direct message waits for the end of a turn
+hint = ["Ask anything*"]      # dim hint texts of an empty field; * matches any text
 paste_mark = "[Pasted "       # the start of the field text that the tool shows for a long line
 ```
 
@@ -474,6 +503,12 @@ paste_mark = "[Pasted "       # the start of the field text that the tool shows 
   works on a turn. Then a direct message waits for the end of the turn.
   Default `true`. Test a new tool: type a line and Enter during a turn, and
   check that the tool keeps the line and gives it to the model.
+- `hint`: the dim texts that an empty field shows (#451). Dim text in the
+  field counts as empty only when all of it matches one of them. `*`
+  matches any text, also none. Whitespace is not compared. Each hint needs
+  text other than `*`: a hint of only `*` would make each dim text empty,
+  and the dim text of a user could be sent. Default: none, so each dim text
+  is text and coor types nothing into the field.
 - `paste_mark`: visible text. The tool shows a field text that starts with
   it in place of a long typed line, as for a paste. coor then reads the
   mark as the typed line, for the Enter and for a late Enter (#476).
@@ -501,8 +536,10 @@ menu open. Then check:
 - The line above the input line is a line of `─`, and a line of `─` closes
   the field below the input (also below an input of two lines). Then set
   `framed = true`.
-- The hint text in the empty field is dim (`\e[2m` in the `-e` copy). A hint
-  text that is not dim reads as text of the user, and coor types nothing.
+- The hint text in the empty field is dim (`\e[2m` in the `-e` copy). Put
+  each hint text in `hint`, with `*` for a part that changes. A hint text
+  that is not dim, or that is not in `hint`, reads as text of the user, and
+  coor types nothing.
 - A dialog or a menu does not show the `prompt` line, or it shows a text
   that you can put in `dialog`.
 

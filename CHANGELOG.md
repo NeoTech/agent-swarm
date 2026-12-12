@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Fix (security): `coor wrap` no longer reads dim text in the input field as
+  empty (#451). Before, a tool or theme that drew text of the user dim made
+  the field look empty, and coor typed its line and sent Enter, so the text
+  of the user was sent with it. Now dim text is text unless it matches a
+  `hint` of the tool profile (`hint = [...]` in `[wrap.tool.<name>]`, `*`
+  matches any text). The built-in `claude` profile knows `Try "*"` and
+  `Press up to edit queued messages`. Before Enter, coor also checks that
+  the field shows the typed text and no other text (dim text in the form
+  of a hint counts as other text here); else it sends no Enter
+  and writes `the input field showed a text that is not the typed line` to
+  the log (the same check and log line as #453). A profile in a file with
+  no `hint` now reads each dim text as text.
 - Fix: `coor wrap` sends a late Enter for a typed line that the tool shows
   after the 5 s give-up time (#476). Cause: a stall of the host longer than
   5 s (the kernel log had a page allocation stall of 13 s while swap was
@@ -21,7 +33,8 @@
   #453 alone, such a line got no Enter. The new profile key `paste_mark` of
   `[wrap.tool.<name>]` gives the start of the mark; the built-in `claude`
   profile has `[Pasted text #`. The mark counts for the Enter and for a late
-  Enter; a key of the user still stops both.
+  Enter only when the field shows no other text after it (also no dim
+  text, #451); a key of the user still stops both.
 - Change: the log line `no Enter for the typed line: the input field did
   not show the typed text` of `coor wrap` now tells what the screen check
   saw: the field state and the screen size, for example
@@ -63,6 +76,16 @@
   only, no token). Each file has a comment for each key and its default. The
   test `cli/tests/example_configs.rs` loads each file with the real readers
   of `coor`, so an example fails the tests when a key changes.
+- New: the client kind of each stream (#463). The stream of `coor monitor`,
+  `coor wrap` and `coor agent run` sends the header `X-Coor-Client-Kind`.
+  The broker checks it at the edge and gives `client_kind` and `wrap` (the
+  tool profile and the nudge switch) in presence, and `clients` in the
+  console snapshot. `coor who` has a `CLIENT` column. The Fleet of
+  `coor console` and of the web console shows the same label.
+  `coor send --direct` prints a note on stderr when the receiver has no
+  `wrap` stream; the send continues. The value is display only. Broker
+  feature `client-kind`. Deploy the broker before the clients. See
+  `docs/decisions/463-client-kind.md`.
 - Fix: `coor wrap` sends Enter only when the input field shows the typed
   line (#453). Before, any text in the field was enough: text of the tool or
   a menu that looks like the field got the Enter. White space is not

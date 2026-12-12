@@ -1,6 +1,5 @@
 //! The fixture of the `coor agent init` tests (NeoTech/agent-swarm#329): a HOME behind a symbolic link, the settings of the user, and local bare git repositories.
 
-use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -75,7 +74,7 @@ impl Fixture {
         }
         let mut child = command.spawn().unwrap();
         if let Some(text) = stdin {
-            child.stdin.take().unwrap().write_all(text).unwrap();
+            run::feed_stdin(&mut child, text);
         }
         run::finish(child)
     }

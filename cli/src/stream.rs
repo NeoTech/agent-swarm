@@ -14,6 +14,7 @@ use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{HandshakeError, Message, WebSocket};
 
 use crate::channel::Channel;
+use crate::client_kind::{self, ClientKind};
 use crate::credentials::Token;
 use crate::endpoint::Endpoint;
 use crate::error::CoorError;
@@ -108,12 +109,14 @@ fn open_tcp(endpoint: &Endpoint, limit: Duration) -> Result<TcpStream, CoorError
 
 impl Stream {
     /// Open the stream of the channel. The token goes only into the
-    /// `Authorization` header of the upgrade request.
+    /// `Authorization` header of the upgrade request. `client` names the
+    /// kind of client (#463); it is display only.
     pub fn connect(
         endpoint: &Endpoint,
         channel: &Channel,
         token: &Token,
         limit: Duration,
+        client: &ClientKind,
     ) -> Result<Stream, CoorError> {
         // The checked URL first: a token in it is refused before any connection (#244).
         let url = endpoint.stream_url(channel)?;
@@ -146,6 +149,9 @@ impl Stream {
             .insert(http::PROTOCOL_HEADER, protocol);
         if let Ok(agent) = HeaderValue::from_str(&http::user_agent()) {
             request.headers_mut().insert(USER_AGENT, agent);
+        }
+        if let Ok(kind) = HeaderValue::from_str(&client.header()) {
+            request.headers_mut().insert(client_kind::HEADER, kind);
         }
         let config = WebSocketConfig::default()
             .max_message_size(Some(MAX_FRAME_BYTES))

@@ -45,9 +45,11 @@ Claude Code updates the time of a running background agent each second.
    alone, such a line got no Enter at all; this was a regression of #453 for
    long direct lines. The profile key `paste_mark` gives the start of the
    mark (built in for `claude`: `[Pasted text #`; none for a profile of the
-   file unless it sets it). A field text that starts with the mark is the
-   typed line, for the Enter and for the late Enter, unless the typed line
-   itself starts with the mark (a line of coor starts with `[coor`). The key
+   file unless it sets it). A field text that is one mark (it starts with
+   the mark and shows no text after the first `]`, also no dim text of
+   #451) is the typed line, for the Enter and for the late Enter, unless
+   the typed line itself starts with the mark (a line of coor starts with
+   `[coor`). The key
    check stays, so a paste of the user after the typed text gets no Enter.
    One case stays open, now for both Enters: the user pastes text during a
    stall, 3 seconds or more before coor types, while the screen model still
