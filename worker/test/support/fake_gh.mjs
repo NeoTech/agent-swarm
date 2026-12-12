@@ -52,7 +52,15 @@ const pick = (object, json) => Object.fromEntries(json.split(",").map((k) => [k,
 const mergeTree = (a, b) => tryGit(["merge-tree", "--write-tree", a, b]);
 const main = () => git(["rev-parse", "refs/heads/main"]);
 
+/**
+ * FAKE_GH_RATE_LIMIT: the GraphQL rate limit of the account. `merge`: each merge fails and the reads work (seen on
+ * GitHub, #349); `merge+view`: each read after the first merge fails too; `view`: each read fails from the start.
+ */
+const LIMIT = process.env.FAKE_GH_RATE_LIMIT;
+const LIMITED = "GraphQL: API rate limit already exceeded for user ID 1.";
+
 function prView(s, number, json) {
+  if (LIMIT === "view" || (LIMIT === "merge+view" && s.limited)) fail(LIMITED);
   const pr = s.prs.find((p) => p.number === number);
   if (!pr) fail(`no PR #${number}`);
   const open = pr.state === "OPEN";
@@ -76,8 +84,11 @@ function prView(s, number, json) {
 function prMerge(s, number, opts) {
   const pr = s.prs.find((p) => p.number === number);
   if (!pr || pr.state !== "OPEN") fail(`PR #${number} is not open`);
-  // FAKE_GH_RATE_LIMIT=1: each merge fails with the GraphQL rate limit; the reads work (seen on GitHub, #349).
-  if (process.env.FAKE_GH_RATE_LIMIT === "1") fail("GraphQL: API rate limit already exceeded for user ID 1.");
+  if (LIMIT !== undefined) {
+    s.limited = true;
+    save(s);
+    fail(LIMITED);
+  }
   // FAKE_GH_REFUSE_FIRST_MERGE=1: the first merge of each PR fails, as GitHub's 405 "Base branch was modified".
   if (process.env.FAKE_GH_REFUSE_FIRST_MERGE === "1" && !pr.refused) {
     pr.refused = true;
