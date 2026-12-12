@@ -86,6 +86,15 @@ test("CLI and Worker: take --branch, renew --pr, queue --branch, and the chain i
   assert.ok(Array.isArray(list.queue.entries));
   const example = /coor lease list --jq '(.*)'/.exec(help)[1];
   assert.deepEqual(ok(await coor(worker, ["lease", "list", "--jq", example])), ["issue:188"]);
+  // NeoTech/agent-swarm#425: the job that drives PR 202 holds file:pr/202, linked at the take.
+  const finisher = await home("m5-worker-2", channel);
+  const driver = ok(await coor(finisher, ["lease", "take", "file:pr/202", "--pr", "202"]));
+  assert.deepEqual([driver.key, driver.kind, driver.pr], ["file:pr/202", "file", 202]);
+  assert.equal((await coor(worker, ["lease", "take", "file:pr/202", "--pr", "202"])).code, 4, "one driver for one PR");
+  const held = ok(await coor(finisher, ["lease", "list"])).leases.find((item) => item.key === "file:pr/202");
+  assert.deepEqual([held.pr, held.merge_entry.pr], [202, 202]);
+  ok(await coor(finisher, ["lease", "take", "file:pr/203"]));
+  assert.equal(ok(await coor(finisher, ["lease", "renew", "file:pr/203", "--pr", "203"])).pr, 203);
   // Bad links are usage errors before any request.
   assert.equal((await coor(worker, ["lease", "renew", "--pr", "3"])).code, 2);
   assert.equal((await coor(worker, ["lease", "take", "7", "--branch", "a..b"])).code, 2);

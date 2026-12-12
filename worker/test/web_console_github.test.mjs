@@ -159,3 +159,48 @@ test("an issue lease with a pr field shows pr:N linked to the PR when GitHub giv
     }
   }
 });
+
+test("a file lease with a pr field links its key to the PR, with and without GitHub data (issue #425)", async () => {
+  const lease = { key: "file:pr/400", holder: "worker", kind: "file", pr: 400 };
+  const withPr = {
+    ...data,
+    leases: [
+      lease,
+      { key: "file:CHANGELOG.md", holder: "worker", kind: "file" },
+      { key: "file:other/project/pr-7", holder: "worker", kind: "file", pr: 401 },
+    ],
+    messages: [{ seq: 1, body: "worker took file:pr/400", kind: "lease", lease: { ...lease, op: "take" } }],
+  };
+  const url = "https://github.com/example/repo/pull/400";
+  for (const github of [() => response(), () => response(500, {})]) {
+    const calls = [];
+    const view = await browser({
+      channels: ["example/repo"],
+      snapshot: async (path) => {
+        if (!path.startsWith("/console/github/")) return response(200, withPr);
+        calls.push(path);
+        return github();
+      },
+    });
+    await view.settle();
+    assert.deepEqual(calls, ["/console/github/example/repo/issues/400", "/console/github/example/repo/issues/401"]);
+    for (const id of ["fleet", "leases"]) {
+      const links = descendants(view.el(id), "a").filter((a) => a.className === "lease-key");
+      assert.deepEqual(
+        links.map((a) => [a.textContent, a.href]),
+        [
+          ["file:pr/400", url],
+          // The pr field is a pull request of the channel: it wins over a repository in the key.
+          ["file:other/project/pr-7", "https://github.com/example/repo/pull/401"],
+        ],
+        id,
+      );
+      assert.deepEqual(
+        links.map((a) => a.title),
+        ["file:pr/400 · pull request 400", "file:other/project/pr-7 · pull request 401"],
+      );
+      assert.match(view.el(id).textContent, /file:CHANGELOG\.md/);
+    }
+    assert.ok(descendants(view.el("messages"), "a").some((a) => a.textContent === "file:pr/400" && a.href === url));
+  }
+});

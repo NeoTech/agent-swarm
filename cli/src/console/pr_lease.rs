@@ -1,4 +1,4 @@
-//! PR leases of the terminal console (issue #293): an `issue:N` lease on a pull request shows as `pr:N` with its title and link; GitHub REST "Get an issue" (`pull_request` field), the rules of worker/src/web_console_github.ts.
+//! PR leases of the terminal console (issue #293): an `issue:N` lease on a pull request shows as `pr:N` with its title and link, and a `file:` lease shows its linked pull request (issue #425); GitHub REST "Get an issue" (`pull_request` field), the rules of worker/src/web_console_github.ts.
 use super::{doing::issue_number, extras, model::Model};
 use ratatui::text::Line;
 use serde_json::Value;
@@ -66,6 +66,13 @@ fn holder(lease: &Value) -> Option<&str> {
     lease["holder"].as_str().or_else(|| lease["agent"].as_str())
 }
 
+/// The pull request that a `file:` lease names (issue #425), for example the lease `file:pr/<N>` of
+/// the agent that drives PR N. It is a pull request of the channel repository, whatever the path says.
+pub(super) fn file_pr(lease: &Value) -> Option<u64> {
+    lease["key"].as_str()?.strip_prefix("file:")?;
+    lease["pr"].as_u64().filter(|number| *number > 0)
+}
+
 /// True for an `owner/repo` channel that can be part of a GitHub URL.
 fn repo_path(channel: &str) -> bool {
     let mut parts = channel.split('/');
@@ -91,17 +98,29 @@ impl Model {
             .filter(|issue| issue.pr)
             .map(|_| number)
     }
+    /// The PR that a lease is on: an `issue:N` lease on a pull request, or the link of a `file:` lease.
+    pub(super) fn lease_pr(&self, lease: &Value) -> Option<u64> {
+        self.pr_number(lease["key"].as_str().unwrap_or(""))
+            .or_else(|| file_pr(lease))
+    }
     /// The key as the console shows it: `pr:N` for a lease on a pull request.
     pub(super) fn shown_key(&self, key: &str) -> String {
         self.pr_number(key)
             .map_or_else(|| key.to_owned(), |number| format!("pr:{number}"))
     }
-    /// The lease line text: `pr:N <title> | 3 min` for a PR, else the plain key line.
+    /// The lease line text: `pr:N <title> | 3 min` for a PR, `file:<path> → pr:N <title> | 3 min` for
+    /// a file lease with a linked PR, else the plain key line.
     pub(super) fn lease_text(&self, lease: &Value, now: i64) -> String {
         let text = extras::lease_text(lease, now);
         let key = lease["key"].as_str().unwrap_or("");
-        let Some(number) = self.pr_number(key) else {
+        let Some(number) = self.lease_pr(lease) else {
             return text;
+        };
+        // Issue #425: the path of a file lease is its identity, so it stays before the PR.
+        let path = if file_pr(lease).is_some() {
+            format!("{key} → ")
+        } else {
+            String::new()
         };
         let title = self
             .doing
@@ -118,12 +137,11 @@ impl Model {
         let state = self
             .pr_blocker(number)
             .map_or_else(String::new, |state| format!(" [{state}]"));
-        format!("pr:{number}{state}{title}{rest}")
+        format!("{path}pr:{number}{state}{title}{rest}")
     }
     /// The GitHub link of a PR lease: `https://github.com/<channel>/pull/<N>`.
     pub(super) fn pr_url(&self, lease: &Value) -> Option<String> {
-        let number = self.pr_number(lease["key"].as_str().unwrap_or(""))?;
-        self.github_url("pull", number)
+        self.github_url("pull", self.lease_pr(lease)?)
     }
     /// `https://github.com/<channel>/<kind>/<number>`, when the channel is a repository.
     pub(super) fn github_url(&self, kind: &str, number: u64) -> Option<String> {

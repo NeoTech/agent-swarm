@@ -25,7 +25,7 @@ by the clock of the broker. 'coor monitor' sends the heartbeats.
   renew             one heartbeat: renew each lease that you hold;
                     with <key>, fail if you do not hold that lease; with
                     <key> and --branch or --pr, also set the link of that
-                    issue lease
+                    issue lease; a file lease takes only --pr
   release           release a lease that you hold. An admin (or a token with
                     the old role coordinator) can also release the lease of
                     a different agent; the coordinator lease does not give this
@@ -44,6 +44,7 @@ by the clock of the broker. 'coor monitor' sends the heartbeats.
                     with the lease of a different agent gives a warning
   --pr <n>          the pull request under review (necessary for the review
                     lock), or the pull request of the work of an issue lease
+                    or a file lease (file:pr/<n> says: this agent drives PR n)
   --branch <name>   the branch of the work of an issue lease. 'coor lease
                     list' shows the chain: lease, branch, pull request,
                     review slot and merge entry. A take or renew without
@@ -108,7 +109,7 @@ pub enum LeaseAction {
     },
     Renew {
         key: Option<LeaseKey>,
-        /// A new link of the issue lease `key`: nothing for a plain heartbeat.
+        /// A new link of the issue or file lease `key`: nothing for a plain heartbeat.
         link: Link,
     },
     Release {
@@ -124,7 +125,8 @@ pub enum LeaseAction {
     Help,
 }
 
-/// The branch and pull request of the work of an issue lease (NeoTech/agent-swarm#188).
+/// The branch and pull request of the work of an issue lease (NeoTech/agent-swarm#188). A file lease has
+/// only the pull request (NeoTech/agent-swarm#425).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Link {
     pub branch: Option<String>,
@@ -259,8 +261,10 @@ pub fn parse_lease(words: &[String]) -> Result<LeaseArgs, CoorError> {
             let kind = key.kind(kind.as_deref()).map_err(CoorError::Usage)?;
             let modules = parse_modules(&modules).map_err(CoorError::Usage)?;
             match key.family() {
-                KeyFamily::File | KeyFamily::Coordinator if link.pr.is_some() => {
-                    return Err(usage("only the review lock and an issue lease have --pr"))
+                KeyFamily::Coordinator if link.pr.is_some() => {
+                    return Err(usage(
+                        "only the review lock, an issue lease and a file lease have --pr",
+                    ))
                 }
                 KeyFamily::Review | KeyFamily::File | KeyFamily::Coordinator
                     if link.branch.is_some() =>
@@ -286,16 +290,22 @@ pub fn parse_lease(words: &[String]) -> Result<LeaseArgs, CoorError> {
             }
         }
         "renew" => {
-            // A new link is for one issue lease: the key names it.
+            // A new link is for one issue or file lease: the key names it.
             match &key {
                 None if !link.is_empty() => {
                     return Err(usage(
-                        "coor lease renew --branch or --pr needs the key of an issue lease",
+                        "coor lease renew --branch or --pr needs the key of the lease",
                     ))
                 }
-                Some(key) if !link.is_empty() && key.family() != KeyFamily::Issue => {
+                Some(key) if link.branch.is_some() && key.family() != KeyFamily::Issue => {
+                    return Err(usage("only an issue lease has --branch"))
+                }
+                Some(key)
+                    if link.pr.is_some()
+                        && !matches!(key.family(), KeyFamily::Issue | KeyFamily::File) =>
+                {
                     return Err(usage(
-                        "only an issue lease has --branch, and --pr on a renew",
+                        "only an issue lease and a file lease have --pr on a renew",
                     ))
                 }
                 _ => {}

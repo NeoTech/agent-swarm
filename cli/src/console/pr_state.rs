@@ -184,8 +184,7 @@ impl super::model::Model {
     /// The detail lines of the PR that a lease is about (head, reviews, check names); empty
     /// when the lease is not on a PR or the state is not loaded.
     pub(super) fn pr_detail(&self, lease: &Value) -> Vec<String> {
-        let key = lease["key"].as_str().unwrap_or("");
-        self.pr_number(key)
+        self.lease_pr(lease)
             .and_then(|number| self.doing.states.get(number, std::time::Instant::now()))
             .map_or_else(Vec::new, PrState::detail)
     }

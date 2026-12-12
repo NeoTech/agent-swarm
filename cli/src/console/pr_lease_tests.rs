@@ -108,6 +108,58 @@ fn a_lease_on_a_pull_request_shows_pr_n_with_its_title_and_link() {
     );
 }
 
+/// Issue #425: the job that drives PR 5380 holds `file:pr/5380` with `--pr 5380`.
+#[test]
+fn a_file_lease_shows_its_linked_pull_request() {
+    let mut driver = lease("file:pr/5380", "uma");
+    driver["pr"] = json!(5380);
+    let mut model = model(json!([driver.clone(), lease("file:CHANGELOG.md", "uma")]));
+    let url = "https://github.com/example/repo/pull/5380";
+    // The link shows also before GitHub answers.
+    assert_eq!(
+        model.lease_text(&driver, NOW),
+        "file:pr/5380 → pr:5380 | 1 min"
+    );
+    assert_eq!(model.pr_url(&driver).as_deref(), Some(url));
+    assert_eq!(load(&mut model), [5380], "only the linked PR is read");
+    let fleet = agent_detail(&mut model);
+    assert!(
+        fleet.contains("file:pr/5380 → pr:5380 Rework the cutter | 1 min"),
+        "{fleet}"
+    );
+    assert_eq!(fleet.matches(url).count(), 1, "{fleet}");
+    model.panel = 1;
+    let leases = screen(&model);
+    assert!(
+        leases.contains(&format!(
+            "file:pr/5380 → pr:5380 Rework the cutter | 1 min | uma | {url}"
+        )),
+        "{leases}"
+    );
+    assert!(
+        leases.contains("file:CHANGELOG.md | 1 min | uma"),
+        "a file lease with no PR is unchanged: {leases}"
+    );
+}
+
+/// Issue #425: the URL of one PR shows once, also when an issue lease or an `issue:<PR>` lease names it.
+#[test]
+fn the_url_of_a_driven_pull_request_shows_once() {
+    let mut driver = lease("file:pr/5380", "uma");
+    driver["pr"] = json!(5380);
+    let mut issue = lease("issue:9", "uma");
+    issue["pr"] = json!(5380);
+    for other in [issue, lease("issue:5380", "uma")] {
+        let mut model = model(json!([driver.clone(), other]));
+        // Before GitHub answers, `issue:5380` shows its issue URL, so the file lease keeps the PR URL.
+        let text = agent_detail(&mut model);
+        assert_eq!(text.matches("/pull/5380").count(), 1, "{text}");
+        load(&mut model);
+        let text = agent_detail(&mut model);
+        assert_eq!(text.matches("/pull/5380").count(), 1, "{text}");
+    }
+}
+
 #[test]
 fn a_pr_line_follows_the_issue_line_of_the_same_holder() {
     let mut model = model(json!([

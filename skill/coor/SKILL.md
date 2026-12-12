@@ -246,6 +246,7 @@ implemented"). Then install a current `coor`, and use only the GitHub rules
 coor lease take 1422 --modules crates/post,crates/app/src/post   # issue work
 coor lease take 1422 --kind research                              # research only
 coor lease take review --pr 4410                                  # legacy channel lock only
+coor lease take file:pr/4410 --pr 4410                            # you drive PR 4410: review and fix rounds, merge
 coor lease renew                                                  # one heartbeat for all your leases
 coor lease release 1422
 coor lease list                                                   # one object: the leases are in .leases

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- New: a `file:` lease can name its pull request (#425): `coor lease take
+  file:pr/<N> --pr <N>` for the agent that drives PR N, and `coor lease renew
+  file:pr/<N> --pr <N>` for a lease that it holds. `coor lease list` then
+  shows the review slot and the merge entry of that PR, and the two consoles
+  link the lease to the PR. Before, `--pr` was refused on a `file:` lease.
+  Update the broker first: an older broker refuses the field (`400`). See
+  `docs/decisions/425-file-lease-pr.md`.
 - Docs: `coor lease --help` shows a sample of the `coor lease list` JSON and
   three `--jq` examples (#427). The output is an object with the leases in
   `leases`, so a filter starts with `.leases[]`, not with `.[]`. The output

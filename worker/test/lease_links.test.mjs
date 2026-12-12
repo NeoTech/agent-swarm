@@ -19,7 +19,7 @@ const table = (db = storage()) => {
 };
 const work = (extra = {}) => ({ key: "issue:188", kind: "work", holder: "agent-a", modules: [], pr: null, ...extra });
 
-test("the take parser accepts a branch and a pull request on an issue lease only", () => {
+test("the take parser accepts a branch on an issue lease only, and a pull request also on a file lease", () => {
   assert.deepEqual(take({ key: "issue:188", kind: "work", branch: "issue/188-link-records", pr: 202 }).value, {
     key: "issue:188",
     kind: "work",
@@ -31,6 +31,15 @@ test("the take parser accepts a branch and a pull request on an issue lease only
   const old = take({ key: "issue:188", kind: "work" }).value;
   assert.equal(old.pr, null);
   assert.equal(old.branch, null);
+  // NeoTech/agent-swarm#425: the agent that drives a pull request holds file:pr/<N> with its link.
+  assert.deepEqual(take({ key: "file:pr/123", kind: "file", pr: 123 }).value, {
+    key: "file:pr/123",
+    kind: "file",
+    modules: [],
+    pr: 123,
+    branch: null,
+  });
+  assert.equal(take({ key: "file:CHANGELOG.md", kind: "file" }).value.pr, null);
   for (const bad of [
     { key: "issue:188", kind: "work", branch: "" },
     { key: "issue:188", kind: "work", branch: "-x" },
@@ -47,7 +56,10 @@ test("the take parser accepts a branch and a pull request on an issue lease only
     { key: "issue:188", kind: "work", pr: 10_000_000_000 },
     { key: "review", kind: "review", pr: 1, branch: "main" },
     { key: "file:a", kind: "file", branch: "main" },
-    { key: "file:a", kind: "file", pr: 1 },
+    { key: "file:a", kind: "file", pr: 0 },
+    { key: "file:a", kind: "file", pr: "1" },
+    { key: "file:a", kind: "file", pr: null },
+    { key: "file:a", kind: "file", pr: 1, branch: "main" },
     { key: "coordinator:main", kind: "coordinator", branch: "main" },
     { key: "coordinator:main", kind: "coordinator", pr: 1 },
   ]) {
@@ -94,6 +106,28 @@ test("the table stores the link, keeps it on a renew, and changes it on a linked
   assert.equal(leases.list(T0 + 150_000).leases[0].pr, 202);
   // The heartbeat keeps the link.
   assert.equal(leases.heartbeat("agent-a", T0 + 160_000).leases[0].branch, "issue/188-a");
+});
+
+test("a file lease keeps, changes and backs up its pull request link (issue #425)", () => {
+  const db = storage();
+  const log = new MessageLog(db);
+  const leases = table(db);
+  const file = { key: "file:pr/123", kind: "file", holder: "agent-a", modules: [], pr: null };
+  const first = leases.take(file, T0);
+  assert.deepEqual([first.status, first.lease.pr], ["taken", null]);
+  const linked = leases.take({ ...file, pr: 123 }, T0 + 1);
+  assert.deepEqual([linked.status, linked.lease.pr, linked.lease.lease_id], ["linked", 123, first.lease.lease_id]);
+  const renewed = leases.take(file, T0 + 2);
+  assert.deepEqual([renewed.status, renewed.lease.pr], ["renewed", 123], "a take with no pr keeps the link");
+  assert.equal(leases.take({ ...file, holder: "agent-b", pr: 123 }, T0 + 3).status, "held", "one driver for one PR");
+  const snapshot = new ChannelBackup(db, log).export("example/links", T0 + 4);
+  const target = storage();
+  const restored = table(target);
+  new ChannelBackup(target, new MessageLog(target)).restore(snapshot, "example/links", T0 + 5);
+  assert.deepEqual(
+    restored.list(T0 + 5).leases.map((l) => [l.key, l.pr]),
+    [["file:pr/123", 123]],
+  );
 });
 
 test("the pull request of the review lock stays its identity", () => {
@@ -162,12 +196,13 @@ test("the chain joins a linked lease to its review slot and merge entry", () => 
       { kind: "merge", key: "bad" },
     ],
   };
-  const [byPr, byBranch, none, plain] = withLinks(
+  const [byPr, byBranch, none, plain, driver] = withLinks(
     [
       { key: "issue:1", pr: 202, branch: "b/1" },
       { key: "issue:3", branch: "b/3" },
       { key: "issue:4", pr: 999 },
       { key: "issue:5" },
+      { key: "file:pr/202", pr: 202 },
     ],
     queue,
   );
@@ -178,6 +213,7 @@ test("the chain joins a linked lease to its review slot and merge entry", () => 
   assert.equal(byBranch.merge_entry.pr, 300);
   assert.deepEqual([none.review_slot, none.merge_entry], [null, null]);
   assert.deepEqual(plain, { key: "issue:5" }, "a lease with no link gets no new field");
+  assert.deepEqual([driver.review_slot.key, driver.merge_entry.pr], ["review:202", 202], "a file lease (#425)");
   // A bad queue snapshot gives no chain and no error.
   assert.deepEqual(withLinks([{ key: "issue:1", pr: 1 }], null), [
     { key: "issue:1", pr: 1, review_slot: null, merge_entry: null },
