@@ -49,6 +49,18 @@ repository. Then run coor preflight --tool <tool> and print its result.
                       The broker of a new agent. Default: the settings of
                       your own coor folder (coor join).
 
+init keeps these optional keys of agent.env and reports each of them on a
+`setting:` line. With --check, a bad value is a problem (exit 1):
+  MODEL=<name>        The model of each session (--model, or -m for codex
+                      and grok). Empty: the default model of the tool.
+  TOOL_ENV_FILE=<file> KEY=value lines for the environment of the tool only
+                      (for example ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN
+                      of a local model server). Mode 600. Its values are
+                      never shown or logged.
+  FOCUS_FILE=<file>   The standing instructions of the owner: added to the
+                      startup prompt of each round, after the coor text.
+A file path is a full path or a path in the agent folder.
+
 A second run changes nothing. Each written path is a real path (no symbolic
 link). coor agent is not supported on Windows.
 ";

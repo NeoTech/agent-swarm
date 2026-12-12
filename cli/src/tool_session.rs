@@ -114,6 +114,38 @@ pub struct Plan {
     pub capture: Capture,
     /// Lines for the loop log (a model that is not used, and why).
     pub notes: Vec<String>,
+    /// The model that the session gets (`--model`/`-m`); `None`: the tool default (#468).
+    pub model: Option<String>,
+}
+
+/// The MODEL of agent.env for `tool`: `Ok(Some(name))` is given to the
+/// tool, `Ok(None)` means the tool default, `Err(why)` means the tool
+/// default runs because the value is not usable for this tool. One rule for
+/// the session and for `coor agent init --check` (#468).
+pub fn checked_model(
+    tool: Tool,
+    model: Option<&str>,
+    allow_claude_gpt: bool,
+) -> Result<Option<&str>, String> {
+    match model.filter(|m| !m.is_empty()) {
+        None => Ok(None),
+        Some(m) if !valid_model(m) => Err(format!(
+            "MODEL {m:?} is not a model name: the tool default runs"
+        )),
+        Some(m) if tool == Tool::Grok && !m.starts_with("grok-") => Err(format!(
+            "MODEL {m} is not a Grok model: the grok default runs"
+        )),
+        Some(m)
+            if tool == Tool::Agy
+                && !allow_claude_gpt
+                && ["claude", "gpt"].iter().any(|p| m.starts_with(p)) =>
+        {
+            Err(format!(
+                "MODEL {m} needs AGY_ALLOW_CLAUDE_GPT=1 in agent.env: the agy default runs"
+            ))
+        }
+        Some(m) => Ok(Some(m)),
+    }
 }
 
 /// True for a model name that cannot be a flag or hold a separator.
@@ -162,31 +194,11 @@ pub fn codex_roots(input: &Input) -> Result<Vec<PathBuf>, CoorError> {
 /// The session command of a tool.
 pub fn plan(input: &Input) -> Result<Plan, CoorError> {
     let mut notes = Vec::new();
-    let model = match input.model.filter(|m| !m.is_empty()) {
-        Some(m) if !valid_model(m) => {
-            notes.push(format!(
-                "MODEL {m:?} is not a model name: the tool default runs"
-            ));
+    let model =
+        checked_model(input.tool, input.model, input.allow_claude_gpt).unwrap_or_else(|note| {
+            notes.push(note);
             None
-        }
-        Some(m) if input.tool == Tool::Grok && !m.starts_with("grok-") => {
-            notes.push(format!(
-                "MODEL {m} is not a Grok model: the grok default runs"
-            ));
-            None
-        }
-        Some(m)
-            if input.tool == Tool::Agy
-                && !input.allow_claude_gpt
-                && ["claude", "gpt"].iter().any(|p| m.starts_with(p)) =>
-        {
-            notes.push(format!(
-                "MODEL {m} needs AGY_ALLOW_CLAUDE_GPT=1 in agent.env: the agy default runs"
-            ));
-            None
-        }
-        other => other,
-    };
+        });
     let prompt = input.prompt.to_string();
     let mut set_env = Vec::new();
     let mut remove_env: Vec<String> = Vec::new();
@@ -265,6 +277,7 @@ pub fn plan(input: &Input) -> Result<Plan, CoorError> {
         remove_env,
         capture,
         notes,
+        model: model.map(str::to_string),
     })
 }
 

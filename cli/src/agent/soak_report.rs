@@ -54,6 +54,22 @@ pub fn report(name: &str, hours: u64, soak: &Soak) -> String {
         "sessions in the window: {} (tool {tools}), {} with RESULT: DONE\n",
         soak.sessions, soak.done
     ));
+    if !soak.models.is_empty() {
+        // `-` in sessions.tsv is the default model of the tool (#468).
+        let models: Vec<String> = soak
+            .models
+            .iter()
+            .map(|(model, n)| {
+                let name = if model == "-" {
+                    "(tool default)"
+                } else {
+                    model
+                };
+                format!("{name} {}", count(*n, "session"))
+            })
+            .collect();
+        text.push_str(&format!("models in the window: {}\n", models.join(", ")));
+    }
     for problem in &soak.problems {
         text.push_str(&format!("problem: {problem}\n"));
     }
@@ -80,6 +96,31 @@ mod tests {
         assert_eq!(count(0, "problem"), "0 problems");
         assert_eq!(count(1, "problem"), "1 problem");
         assert_eq!(count(2, "agent"), "2 agents");
+    }
+
+    /// #468: the report shows the model of each session of the window.
+    #[test]
+    fn the_report_counts_the_sessions_of_each_model() {
+        use super::super::soak::{judge, parse_sessions};
+        let text = "20270115T080000Z\tclaude\tqwen4\t0\t60\tRESULT: DONE a\n\
+                    20270115T080100Z\tclaude\tqwen4\t0\t60\tRESULT: IDLE\n\
+                    20270115T080200Z\tclaude\t-\t0\t60\tRESULT: IDLE\n\
+                    20270115T080300Z\tclaude\n";
+        let sessions = parse_sessions(text);
+        assert_eq!(sessions[0].model, "qwen4");
+        assert_eq!(sessions[2].model, "-");
+        // An older line with no model field counts as the tool default.
+        assert_eq!(sessions[3].model, "-");
+        let from = sessions[0].at - 60;
+        let soak = judge(&[], &sessions, false, from, sessions[3].at + 60);
+        assert_eq!(soak.sessions, 4);
+        let text = report("bot", 24, &soak);
+        assert!(
+            text.contains("models in the window: (tool default) 2 sessions, qwen4 2 sessions\n"),
+            "{text}"
+        );
+        let none = report("bot", 24, &Soak::default());
+        assert!(!none.contains("models in the window"), "{none}");
     }
 
     #[test]

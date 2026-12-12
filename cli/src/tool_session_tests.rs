@@ -113,6 +113,35 @@ fn a_model_outside_the_rules_of_the_tool_is_dropped_with_a_note() {
         .any(|a| a == "claude-opus"));
     let flag = plan(&input(Tool::Claude, Some("--dangerously"), &home)).unwrap();
     assert!(!flag.args.iter().any(|a| a == "--dangerously"));
+    // #468: the plan records the model that runs, not the dropped value.
+    assert_eq!(grok.model, None);
+    assert_eq!(flag.model, None);
+}
+
+/// #468: MODEL reaches each of the four tools with its own flag, and the
+/// plan records it for the log and runs/sessions.tsv.
+#[cfg(unix)]
+#[test]
+fn the_model_reaches_each_tool_and_the_plan_records_it() {
+    for (tool, model, flag) in [
+        (Tool::Claude, "qwen4", "--model"),
+        (Tool::Codex, "gpt-5.5", "-m"),
+        (Tool::Grok, "grok-4.7", "-m"),
+        (Tool::Agy, "gemini-3-pro", "--model"),
+    ] {
+        let made = plan(&input(tool, Some(model), &home)).unwrap();
+        assert!(
+            made.args.windows(2).any(|w| w == [flag, model]),
+            "{tool:?}: {:?}",
+            made.args
+        );
+        assert_eq!(made.model.as_deref(), Some(model));
+        assert!(made.notes.is_empty());
+        let default = plan(&input(tool, None, &home)).unwrap();
+        assert_eq!(default.model, None);
+    }
+    assert_eq!(checked_model(Tool::Claude, Some(""), false), Ok(None));
+    assert!(checked_model(Tool::Grok, Some("qwen4"), false).is_err());
 }
 
 #[test]
