@@ -12,7 +12,15 @@
   the field shows the typed text and no other text; else it sends no Enter
   and writes `the input field did not show the typed text alone` to the
   log. A profile in a file with no `hint` now reads each dim text as text.
-
+- Fix: `coor wrap` types nothing while a dialog of Claude Code shows, also
+  when an empty framed input field shows on the same screen (#449). The
+  built-in `claude` profile now has dialog texts (`Do you want to`,
+  `Esc to cancel`, `Enter to confirm`), and a row with the prompt glyph and
+  a numbered option (`❯ 1. Yes`) blocks the field for each profile. Before,
+  coor could type a line and press Enter into a permission question. The
+  text in the input field itself is not a dialog: a direct message that
+  contains a dialog text still gets its Enter. A dialog that opens after
+  coor typed a line now stops the Enter.
 - New: the folder `examples/config/` (#458) has example settings files to
   copy: a basic agent, an agent with groups and several channels, `coor wrap`
   (nudge only, direct senders, nudges off, a profile for a different tool),

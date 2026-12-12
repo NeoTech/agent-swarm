@@ -45,7 +45,15 @@ the tool draws again. That fails closed.
   coor types nothing into it.
 - Part 2 is a second check for each case that part 1 misses (a tool that
   keeps old text out of view, a hint list that is too wide, a dim prefix
-  next to the hint). coor never sends Enter on text that it did not write.
+  next to the hint). coor sends no Enter on other text that it can see.
+  One case is not seen: dim text of the user that matches a hint in full
+  (for example `Try "rm -rf build"`). The check drops a hint before it
+  compares, so dim text of that form next to the typed line does not stop
+  Enter. The risk is small: it needs dim text of the user that has the
+  exact form of a hint. Comparing the dim text too would close it, but then
+  a hint that stays next to typed text would stop each Enter, and no live
+  Claude Code screen shows if that happens. Left open for a live check
+  (review of PR #471).
 
 ## Cost
 

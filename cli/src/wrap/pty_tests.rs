@@ -13,63 +13,13 @@ use super::feed::Feed;
 use super::pty::{self, Outcome, Run, Terminal, MONITOR_ENDED};
 use super::screen::Profile;
 
-/// A fake tool. It draws the screen, reads one line, appends it to the file
+/// A fake tool (`pty_tool.sh`). It draws the screen, reads one line, appends it to the file
 /// `got` and draws again. It ends on the line `quit` (exit 7), or with a
 /// signal when the file `stop` shows (the end of the test). In the mode
 /// `wrapped` it echoes the input itself, as a full-screen tool does: the
 /// text wraps at the terminal width and the closing frame is below it, and a
 /// report (`ESC` to the end of the read) is no text. `dim`: dim text (#451).
-const TOOL: &str = r#"#!/bin/sh
-dir="$1"; mode="$2"
-( while [ ! -e "$dir/stop" ]; do sleep 0.05; done; kill $$ ) &
-watch=$!
-frame='──────────────────────────────'
-if [ "$mode" = wrapped ]; then
-  stty -icanon -echo min 1 time 0
-  nl=$(printf '\n.'); nl=${nl%.}; cr=$(printf '\r'); esc=$(printf '\033')
-  buf=''
-  redraw() {
-    printf '\033[2J\033[H%s\r\n%s\r\n' 'fake tool' "$frame"
-    printf '❯ %s\r\n%s' "$buf" "$frame"
-  }
-  redraw
-  while :; do
-    c=$(dd bs=4096 count=1 2>/dev/null; echo .); c=${c%.}
-    [ -z "$c" ] && break
-    c=${c%%"$esc"*}
-    case "$c" in
-      *"$nl"|*"$cr")
-        buf="$buf${c%?}"
-        printf '%s\n' "$buf" >> "$dir/got"
-        if [ "$buf" = quit ]; then kill $watch; exit 7; fi
-        buf='' ;;
-      *) buf="$buf$c" ;;
-    esac
-    redraw
-  done
-  kill $watch
-  exit 9
-fi
-draw() {
-  printf '\033[2J\033[H'
-  if [ "$mode" = dialog ]; then
-    printf '%s\r\n' 'Do you want to allow this edit?' ' 1. Yes' ' 2. No'
-  elif [ "$mode" = dim ]; then
-    printf '%s\r\n%s\r\n❯ \033[2m%s\033[0m\r\n%s\033[3;26H' 'fake tool' "$frame" 'some text already typed' "$frame"
-  else
-    printf '%s\r\n' 'fake tool' "$frame" "❯ " "$frame"
-    printf '\033[3;3H'
-  fi
-}
-draw
-while IFS= read -r line; do
-  printf '%s\n' "$line" >> "$dir/got"
-  if [ "$line" = quit ]; then kill $watch; exit 7; fi
-  draw
-done
-kill $watch
-exit 9
-"#;
+const TOOL: &str = include_str!("pty_tool.sh");
 
 /// A key reader that blocks until the test ends.
 pub(super) struct NoKeys(pub(super) mpsc::Receiver<Vec<u8>>);
@@ -168,6 +118,7 @@ fn start_in(
             feed: feed_rx,
             note: &mut note,
             trace: false,
+            before_enter: None,
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),
@@ -224,23 +175,26 @@ fn a_nudge_and_a_direct_line_are_typed_in_order() {
 
 #[test]
 fn nothing_is_typed_while_a_dialog_shows() {
-    let dir = dir("dialog");
-    let notes = Arc::new(Mutex::new(Vec::new()));
-    let (feed, _keys, handle) = start(&dir.0, "dialog", Arc::clone(&notes), 120);
-    feed.send(Feed::Action(Action::Nudge)).unwrap();
-    feed.send(direct("quit")).unwrap();
-    // Many times the delivery timings: a typed line would be in the file.
-    let deadline = Instant::now() + Duration::from_millis(1500);
-    while Instant::now() < deadline && lines(&dir.0).is_empty() {
-        std::thread::sleep(Duration::from_millis(20));
+    // `dialog_field`: an empty framed field shows below the dialog (#449).
+    for mode in ["dialog", "dialog_field"] {
+        let dir = dir(mode);
+        let notes = Arc::new(Mutex::new(Vec::new()));
+        let (feed, _keys, handle) = start(&dir.0, mode, Arc::clone(&notes), 120);
+        feed.send(Feed::Action(Action::Nudge)).unwrap();
+        feed.send(direct("quit")).unwrap();
+        // Many times the delivery timings: a typed line would be in the file.
+        let deadline = Instant::now() + Duration::from_millis(1500);
+        while Instant::now() < deadline && lines(&dir.0).is_empty() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(lines(&dir.0).is_empty(), "{mode}");
+        assert!(notes.lock().unwrap().is_empty(), "{mode}");
+        // The end of the test ends the tool with a signal: exit code 1.
+        std::fs::write(dir.0.join("stop"), "").unwrap();
+        let outcome = handle.join().unwrap().unwrap();
+        assert_eq!(outcome.code, 1);
+        assert_eq!(outcome.waiting, 2, "the nudge and the direct line wait");
     }
-    assert!(lines(&dir.0).is_empty());
-    assert!(notes.lock().unwrap().is_empty());
-    // The end of the test ends the tool with a signal: exit code 1.
-    std::fs::write(dir.0.join("stop"), "").unwrap();
-    let outcome = handle.join().unwrap().unwrap();
-    assert_eq!(outcome.code, 1);
-    assert_eq!(outcome.waiting, 2, "the nudge and the direct line wait");
 }
 
 #[test]
@@ -372,6 +326,7 @@ fn keys_output_and_size_pass_through_when_a_resize_cuts_a_wide_character() {
             feed: feed_rx,
             note: &mut |_| {},
             trace: false,
+            before_enter: None,
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),
