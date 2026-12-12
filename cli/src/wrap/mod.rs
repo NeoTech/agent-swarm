@@ -289,3 +289,7 @@ mod pty_input_tests;
 #[cfg(all(test, unix))]
 #[path = "pty_busy_tests.rs"]
 mod pty_busy_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_field_tests.rs"]
+mod pty_field_tests;

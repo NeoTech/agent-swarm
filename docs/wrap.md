@@ -207,9 +207,10 @@ coor types a line only when each of these is true:
 
 - The tool has a profile, and the input field of the tool shows on the
   screen.
-- The input field is empty and has one row. A dim hint text counts as
-  empty. Text that a smaller window hides counts as text until the tool
-  draws the field again.
+- The input field is empty and has one row. A dim text counts as empty
+  only when it matches a `hint` of the profile (#451). Each other dim text
+  is text: a tool or a theme can draw text of the user dim. Text that a
+  smaller window hides counts as text until the tool draws the field again.
 - No dialog shows (for example a permission question), and no menu.
 - The user pressed no key for 3 seconds.
 - The last Enter of coor was at least 3 seconds ago.
@@ -258,14 +259,22 @@ skips the permission questions (`--dangerously-skip-permissions`) does not
 have this risk. Use `when_busy = "hold"` if the risk is too high for you.
 
 After coor types the text, it sends Enter only when the input field shows
-the text and the user pressed no key. The text can wrap onto more rows of
-the field. Else it sends no Enter and writes a line to the log. The first
-line names the kind of the key, never its text:
+the typed text and no other text, and the user pressed no key (#451). coor
+compares the visible characters of the field with the characters that it
+typed, all of them and nothing else; it does not compare whitespace,
+because the text can wrap onto more rows of the field. A dim hint of the
+profile is not text of the field. Else it sends no Enter and writes a line
+to the log. The first line names the kind of the key, never its text:
 
 ```text
 coor wrap: no Enter for the typed line: the user pressed a key after the text was typed (input: text)
 coor wrap: no Enter for the typed line: the input field did not show the typed text
+coor wrap: no Enter for the typed line: the input field did not show the typed text alone (other text was in the field)
 ```
+
+A tool that changes the typed text on the screen (for example a tool that
+shows a long input as a short label) gets no Enter. The line stays in the
+field and in the log.
 
 The text then stays in the input field. The field is not empty, so it holds
 each later line until the user sends the text or removes it. The log has
@@ -345,7 +354,7 @@ name of the profile is `--tool`, else the file name of the program.
 
 | Tool | Profile |
 | --- | --- |
-| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. |
+| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. The dim hints are `Try "*"` and `Press up to edit queued messages`. |
 | `codex`, `agy`, `pi`, `opencode` | None. These tools were not installed on the build machine, so no profile is verified. |
 
 Without a profile, `coor wrap` passes the keys and the screen through and
@@ -359,6 +368,7 @@ prompt = "›"                  # the text at the start of the input line
 framed = false                # true: a line of ─ is above the input line and closes the field
 dialog = ["Allow command?"]   # texts of a dialog; while one shows, nothing is typed
 input_when_busy = true        # false: a direct message waits for the end of a turn
+hint = ["Ask anything*"]      # dim hint texts of an empty field; * matches any text
 ```
 
 - `prompt` (needed): visible text at the left edge of the input line. coor
@@ -374,6 +384,12 @@ input_when_busy = true        # false: a direct message waits for the end of a t
   works on a turn. Then a direct message waits for the end of the turn.
   Default `true`. Test a new tool: type a line and Enter during a turn, and
   check that the tool keeps the line and gives it to the model.
+- `hint`: the dim texts that an empty field shows (#451). Dim text in the
+  field counts as empty only when all of it matches one of them. `*`
+  matches any text, also none. Whitespace is not compared. Each hint needs
+  text other than `*`: a hint of only `*` would make each dim text empty,
+  and the dim text of a user could be sent. Default: none, so each dim text
+  is text and coor types nothing into the field.
 - An unknown key in `[wrap.tool.<name>]` is an error.
 
 ### Record the screen of a new tool
@@ -396,8 +412,10 @@ menu open. Then check:
 - The line above the input line is a line of `─`, and a line of `─` closes
   the field below the input (also below an input of two lines). Then set
   `framed = true`.
-- The hint text in the empty field is dim (`\e[2m` in the `-e` copy). A hint
-  text that is not dim reads as text of the user, and coor types nothing.
+- The hint text in the empty field is dim (`\e[2m` in the `-e` copy). Put
+  each hint text in `hint`, with `*` for a part that changes. A hint text
+  that is not dim, or that is not in `hint`, reads as text of the user, and
+  coor types nothing.
 - A dialog or a menu does not show the `prompt` line, or it shows a text
   that you can put in `dialog`.
 

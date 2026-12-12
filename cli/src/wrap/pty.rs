@@ -241,14 +241,22 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         }
         if let Some(profile) = &run.profile {
             let now = Instant::now();
-            let view = {
+            let (field, text, quiet, keys_idle) = {
                 let shared = lock(&shared);
-                View {
-                    field: shared.model.field(profile),
-                    quiet: now.saturating_duration_since(shared.last_output),
-                    keys_idle: now.saturating_duration_since(shared.last_key),
-                    clock: jiff::Timestamp::now().as_second(),
-                }
+                let (field, text) = shared.model.read(profile);
+                (
+                    field,
+                    text,
+                    now.saturating_duration_since(shared.last_output),
+                    now.saturating_duration_since(shared.last_key),
+                )
+            };
+            let view = View {
+                field,
+                text: &text,
+                quiet,
+                keys_idle,
+                clock: jiff::Timestamp::now().as_second(),
             };
             let mut why_no_enter: Option<String> = None;
             match run.deliverer.step(now, view) {

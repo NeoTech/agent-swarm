@@ -75,9 +75,16 @@ impl Model {
 
     /// The input field as the screen shows it.
     pub fn field(&self, profile: &Profile) -> Field {
-        self.parser.as_ref().map_or(Field::Absent, |parser| {
-            screen::field(parser.screen(), profile)
-        })
+        self.read(profile).0
+    }
+
+    /// The input field and its text with no whitespace (`screen::read`).
+    pub fn read(&self, profile: &Profile) -> (Field, String) {
+        self.parser
+            .as_ref()
+            .map_or((Field::Absent, String::new()), |parser| {
+                screen::read(parser.screen(), profile)
+            })
     }
 
     /// True one time after each failure, for the log.
