@@ -25,8 +25,9 @@ repository. Then run coor preflight --tool <tool> and print its result.
                       of the input (Ctrl-D on a terminal). Without it, init
                       uses the stored token or runs the GitHub sign-in of
                       coor login. The token is never printed.
-  --token-file <file> Read the agent token from a credentials file, such as
-                      the file of coor token issue --out. Not with
+  --token-file <file> Read the agent token from a credentials file: the file
+                      of coor token issue --out, or the credentials file of
+                      coor login (its entry for the channel). Not with
                       --token-stdin. The token is never printed.
   --tool-config-dir <dir>
                       The login folder of the tool (agent.env TOOL_CONFIG_DIR).
