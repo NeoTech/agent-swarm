@@ -17,6 +17,15 @@
   that reads these lines must take both forms.
 - Change: `coor agent service` with no agent name says `1 of 1 agent
   failed` when its one agent fails, not `1 of 1 agents failed` (#328).
+- New: the file-length check of `scripts/lint.sh` is now
+  `scripts/file-length.sh`, with settings (#423). `LINT_MAX_LINES` sets the
+  line limit (default 400, `0` is off). `LINT_MAX_GROWTH` (default `0`,
+  off) fails a source file that grew by more lines against `LINT_BASE`
+  (default: the merge base with `origin/main`). A bad value is an error
+  with exit code 2.
+- Docs: [brief a worker agent](docs/briefing-workers.md), a recipe for the
+  first prompt of a worker: role, scope, lease, `ACK` lines and report, with
+  a worked example (#423).
 
 ## 0.1.12
 

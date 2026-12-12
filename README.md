@@ -144,6 +144,10 @@ copy of the skill (`.claude/skills/coor/SKILL.md`) can become old. Run
 `coor skill install --force` in the project folder to refresh it. `coor skill
 show` prints the skill of the installed CLI, so you can compare it first.
 
+To start a worker agent with one task, write its brief as
+[brief a worker agent](docs/briefing-workers.md) says: role, scope, the lease
+to take, the `ACK` lines and where to report, with one worked example.
+
 ## Check the versions
 
 Run `coor version` for the CLI version. Run `coor doctor` for the broker: it
@@ -171,6 +175,14 @@ cargo-deny` and `cargo install --locked cargo-audit`. The dependency
 [update policy](docs/dependencies.md) gives the audit steps. See
 [broker performance](docs/performance.md) to run the full local load test. The lint
 decisions are in `docs/decisions/32-linters.md`.
+
+The file-length check (`scripts/file-length.sh`) has three settings in the
+environment. `LINT_MAX_LINES` is the line limit of a source file (default
+`400`, `0` is off). `LINT_MAX_GROWTH` fails a source file that grew by more
+lines than this against `LINT_BASE` (default `0`, off). `LINT_BASE` is the
+revision to compare with (default: the merge base with `origin/main`). For
+example, `LINT_MAX_GROWTH=150 scripts/lint.sh`. See
+`docs/decisions/423-file-growth.md`.
 
 Build a release CLI with `cargo build --release --locked -p coor`. See the
 [release guide](docs/release.md) for release steps and upgrades.
