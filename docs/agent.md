@@ -514,6 +514,9 @@ settings folder of its starter. Its starter relays for it: the job writes
 its `ASK:` as a comment on the issue or the PR and puts the same line in its
 final report, and the starter sends that line with its own `coor send`.
 
+[Brief a worker agent](briefing-workers.md) shows how to write the prompt of
+a job: role, scope, lease, `ACK` lines and report, with a worked example.
+
 ## coor agent service
 
 ```bash

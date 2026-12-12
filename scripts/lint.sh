@@ -10,8 +10,10 @@ set -u
 # one-time reformat (branch issue/32-cargo-fmt) set this from 0 to 1.
 FORMAT_STRICT=1
 
-# No source file grows past about 400 lines (AGENTS.md, "Layout").
-MAX_LINES=400
+# No source file grows past about 400 lines (AGENTS.md, "Layout"). The limit
+# and an optional growth limit for each PR are settings of
+# scripts/file-length.sh: LINT_MAX_LINES (default 400), LINT_MAX_GROWTH
+# (default 0, off) and LINT_BASE (#423).
 # The provenance comment must be in the first lines of each source file.
 PROVENANCE_LINES=3
 
@@ -58,18 +60,6 @@ source_files() {
     '*.rs' '*.ts' '*.mjs' '*.js' '*.sh' | sort -u | while read -r f; do
     [ -f "$f" ] && echo "$f"
   done
-}
-
-check_file_length() {
-  local bad=0 f n
-  while read -r f; do
-    n=$(wc -l <"$f" | tr -d ' ')
-    if [ "$n" -gt "$MAX_LINES" ]; then
-      echo "$f: $n lines (the limit is $MAX_LINES; split it along the domain seam)"
-      bad=1
-    fi
-  done < <(source_files)
-  return "$bad"
 }
 
 has_provenance() {
@@ -145,8 +135,8 @@ if run "worker modules" need_worker_modules; then
 fi
 
 run "CLI for release installer tests" cargo build -p coor --locked
-run "repository and installer checks" node --test scripts/repository-protection.test.mjs scripts/install.test.mjs scripts/release.test.mjs
-run "file length" check_file_length
+run "repository and installer checks" node --test scripts/repository-protection.test.mjs scripts/install.test.mjs scripts/release.test.mjs scripts/file-length.test.mjs
+run "file length" bash scripts/file-length.sh
 run "provenance comment" check_provenance
 
 echo
