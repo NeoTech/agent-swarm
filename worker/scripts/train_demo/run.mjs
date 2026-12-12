@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { startBroker } from "../../test/support/broker.mjs";
 import { BIN, skip } from "../../test/support/cli_bin.mjs";
+import { checkReport } from "./check.mjs";
 import { checkRepo, runDemo } from "./demo.mjs";
 
 const { values } = parseArgs({
@@ -36,6 +37,8 @@ try {
   const text = `${JSON.stringify(report, null, 2)}\n`;
   if (values.out) await writeFile(values.out, text);
   process.stdout.write(text);
+  checkReport(report);
+  process.stderr.write("merge train demo: each check of the report passed\n");
 } catch (error) {
   process.stderr.write(`merge train demo failed: ${error.message}\n`);
   process.exitCode = 1;

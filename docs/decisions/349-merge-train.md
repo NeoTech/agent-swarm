@@ -846,8 +846,9 @@ Decisions taken in stage 3 (Autonomous Work Law):
    the longest green prefix `g` and the shortest red prefix `r` of the
    train base give `g + ceil((r - g) / 2)` members.
 5. **A guard on the repository.** The demo pushes only to a repository
-   whose name starts with `coor-train-demo`, so it cannot push to
-   NeoTech/Camcraft or to this repository by mistake.
+   whose name starts with `coor-train-demo` or `coor-bisect-demo` (the
+   repository of #367, section 18), so it cannot push to NeoTech/Camcraft
+   or to this repository by mistake.
 6. **Commits of the demo** have the generic author `coor train demo`
    (AGENTS.md, Privacy).
 7. **The read of a run** (section 8, step 4) checks the run name, the
@@ -865,6 +866,25 @@ Decisions taken in stage 3 (Autonomous Work Law):
    refuse a merge just after the merge before it). Then the merger sends
    `train_stop` with `not mergeable: #N`; it does not wait for the lease
    to expire. The candidate branches are deleted also after an error.
+10. **A GitHub rate limit is not a fault of a PR.** The limit belongs to
+   the GitHub account, which other work can use at the same time.
+   `gh pr merge` uses the GraphQL API and stays the first try. After each
+   failed try the merger reads the PR with the REST API, which has a limit
+   of its own: the call can have merged the PR. When a rate limit refused
+   only `gh pr merge`, the merger sends the same merge to the REST API: a
+   merge commit, with `sha` as the guard of the head. The report names
+   these PRs in `rest_merges`. When the REST merge or a different read
+   (`gh pr view`, `gh run view`) meets a limit, the merger sends
+   `train_stop` with the reason `GitHub rate limit`. The reason names no
+   member, so each member goes back to the queue. Then the run ends with
+   an error: a new train would meet the same limit. The merger sends no
+   such stop while a PR can be merged and the broker does not know it:
+   the train stays live until its lease expires. The stop of `train land`
+   with `merge commit unknown: #N` (section 9, case 13) does not change.
+   Dropped: a wait for the reset. The limit refused the merges for more
+   than one hour (section 18).
+11. **The command checks its report** (`worker/scripts/train_demo/check.mjs`).
+   Before, the command ended with exit 0 also when no PR landed.
 
 Tests: `worker/test/train_demo.test.mjs` runs the full scenario offline
 (the real CLI and Worker, a local bare git repository as origin and a
@@ -874,6 +894,41 @@ the tested candidate and the read of a run. `worker/test/train_demo_live.test.mj
 is the `integration` test on a real throwaway repository; it runs only
 with `COOR_TRAIN_DEMO_REPO` set.
 
-The run on GitHub needs a throwaway public repository. To make one is an
-outward action on an owner account, so the maintainer makes it (see
-`docs/merge-train-demo.md`).
+## 18. The run on GitHub
+
+The [comment of 2026-12-12 on #349](https://github.com/NeoTech/agent-swarm/issues/349#issuecomment-7644566743)
+permits the live run on `mkinney/coor-bisect-demo`, the throwaway public
+repository of #367. The PR numbers below are numbers of that repository.
+The run was on 2026-12-12, from 06:52 to 06:55 UTC. Each check of the
+report passed.
+
+| Train | Members | Gate runs | Landed | `tree_match` |
+| --- | --- | --- | --- | --- |
+| 1 | 34, 35, 36 | [48943925334](https://github.com/mkinney/coor-bisect-demo/actions/runs/48943925334) green | 34, 35, 36 | true |
+| 2 | 37, 38 (red), 39 | 37 + 38 + 39 [48943995840](https://github.com/mkinney/coor-bisect-demo/actions/runs/48943995840) red; 37 + 38 [48944022254](https://github.com/mkinney/coor-bisect-demo/actions/runs/48944022254) red; 37 [48944048204](https://github.com/mkinney/coor-bisect-demo/actions/runs/48944048204) green | 37 | true |
+| 3 | 39 | [48944086915](https://github.com/mkinney/coor-bisect-demo/actions/runs/48944086915) green | 39 | true |
+
+Read at GitHub after the run, without the report: the candidate
+`8e598f7` of train 1 and the merge commit `92cd472` of PR 36 have the same
+tree, `1ff0cff`. PR 38 is closed and not merged.
+
+What the runs also showed:
+
+- **The rate limit.** Five runs from 05:36 to 06:44 UTC landed no PR.
+  GitHub refused each `gh pr merge` with the GraphQL rate limit of the
+  account, while the reads still worked and `gh api rate_limit` showed
+  calls that were left. The first of these runs reported good PRs as
+  `not mergeable` and ended with exit 0. Decisions 10 and 11 of section 17
+  come from it. With them, a run at 06:45 UTC passed (PRs 28 to 33), and
+  then the run above (code of commit `d87e831`). After it, the merger got
+  one more read of the PR after a third failed try; no live run used that
+  path. The limit was still there:
+  each of the five landings used the REST merge (`rest_merges`). So the
+  landing with `gh pr merge` itself is shown only offline.
+- **The post-merge gate.** The repository also has the post-merge workflow
+  of #367, which runs on each push to `main`. It ran five times, one time
+  for each landing. The train does not remove these runs. That is the
+  skip of section 14, Q5, which the repository must add to its own
+  workflow.
+- **Not shown:** the report steps of `gate.yml` with a broker that GitHub
+  can reach. The demo broker is local (section 17, decision 2).
