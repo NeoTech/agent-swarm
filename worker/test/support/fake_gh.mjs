@@ -53,8 +53,9 @@ const mergeTree = (a, b) => tryGit(["merge-tree", "--write-tree", a, b]);
 const main = () => git(["rev-parse", "refs/heads/main"]);
 
 /**
- * FAKE_GH_RATE_LIMIT: the GraphQL rate limit of the account. `merge`: each merge fails and the reads work (seen on
- * GitHub, #349); `merge+view`: each read after the first merge fails too; `view`: each read fails from the start.
+ * FAKE_GH_RATE_LIMIT: the rate limit of the account. `merge`: each `gh pr merge` fails, the reads and the REST merge
+ * work (seen on GitHub, #349); `merge+rest`: the REST merge fails too; `merge+view`: each read after the first merge
+ * fails too; `view`: each read fails from the start.
  */
 const LIMIT = process.env.FAKE_GH_RATE_LIMIT;
 const LIMITED = "GraphQL: API rate limit already exceeded for user ID 1.";
@@ -68,6 +69,7 @@ function prView(s, number, json) {
     number,
     state: pr.state,
     headRefOid: pr.head,
+    headRefName: pr.branch,
     isDraft: false,
     mergeable: open ? (mergeTree(main(), pr.head).status === 0 ? "MERGEABLE" : "CONFLICTING") : "UNKNOWN",
     mergeCommit: pr.mergeCommit ? { oid: pr.mergeCommit } : null,
@@ -81,10 +83,10 @@ function prView(s, number, json) {
   return pick(view, json);
 }
 
-function prMerge(s, number, opts) {
+function prMerge(s, number, opts, rest = false) {
   const pr = s.prs.find((p) => p.number === number);
   if (!pr || pr.state !== "OPEN") fail(`PR #${number} is not open`);
-  if (LIMIT !== undefined) {
+  if (LIMIT !== undefined && !(rest && LIMIT === "merge")) {
     s.limited = true;
     save(s);
     fail(LIMITED);
@@ -152,6 +154,12 @@ if (group === "pr" && verb === "create") {
 } else if (group === "pr" && verb === "merge") {
   prMerge(s, Number(arg), opts);
   save(s);
+} else if (group === "api" && opts.method === "PUT" && /^repos\/[^/]+\/[^/]+\/pulls\/[0-9]+\/merge$/.test(verb)) {
+  // REST "Merge a pull request": the head guard is `sha`; the head branch stays.
+  if (fields.merge_method !== "merge") fail("the merge method is not merge");
+  prMerge(s, Number(verb.split("/")[4]), { "match-head-commit": fields.sha }, true);
+  save(s);
+  out({ merged: true });
 } else if (group === "pr" && verb === "close") {
   const pr = s.prs.find((p) => p.number === Number(arg));
   if (!pr) fail(`no PR #${arg}`);

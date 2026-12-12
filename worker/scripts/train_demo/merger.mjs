@@ -92,7 +92,7 @@ export function merger({ coor, ci, git, gh, base = "main", gate = {}, soloPaths 
     const live = await coor(["queue", "merge", "train", "show", "--base", base]);
     return live.find((x) => x.id === t.id) ?? { ...t, state: "void", reason: "the train is not live" };
   };
-  const view = (pr) => gh.json(["pr", "view", String(pr), "--json", "state,headRefOid,isDraft,mergeable,files"]);
+  const view = (pr) => gh.json(["pr", "view", String(pr), "--json", "state,headRefOid,headRefName,isDraft,mergeable,files"]);
 
   /** Section 8, steps 1 and 2: check each member, merge each head on the train base, push, send train_built. */
   async function build(t, row) {
@@ -146,9 +146,10 @@ export function merger({ coor, ci, git, gh, base = "main", gate = {}, soloPaths 
 
   /**
    * `gh pr merge` with a short retry (GitHub can refuse a merge right after the one before). True when merged, false
-   * when the PR cannot merge. A rate limit is not a fault of the PR: it throws, and `drive` stops the train.
+   * when the PR cannot merge. `gh pr merge` uses the GraphQL API; when that limit is used up, the REST API (a limit
+   * of its own) does the same merge. A rate limit of both is not a fault of the PR: it throws, and `drive` stops.
    */
-  async function merge(m) {
+  async function merge(m, row) {
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const out = await gh.try(["pr", "merge", String(m.pr), "--merge", "--match-head-commit", m.head, "--delete-branch"]);
       if (out.code === 0) return true;
@@ -156,10 +157,29 @@ export function merger({ coor, ci, git, gh, base = "main", gate = {}, soloPaths 
       if (now.state === "MERGED") return true;
       log(`#${m.pr}: gh pr merge failed (try ${attempt}): ${out.stderr.trim()}`);
       if (now.state !== "OPEN" || now.headRefOid !== m.head) return false;
-      if (rateLimited(out.stderr)) throw new Error(`gh pr merge ${m.pr} failed: ${out.stderr.trim()}`);
+      if (rateLimited(out.stderr)) {
+        const rest = await restMerge(m, now.headRefName);
+        if (rest.code === 0) {
+          row.rest_merges.push(m.pr);
+          return true;
+        }
+        log(`#${m.pr}: the REST merge failed (try ${attempt}): ${rest.stderr.trim()}`);
+        if (rateLimited(rest.stderr)) throw new Error(`the merge of #${m.pr} failed: ${rest.stderr.trim()}`);
+      }
       await sleep(poll * 2);
     }
     return false;
+  }
+
+  /**
+   * The merge of `gh pr merge --merge --match-head-commit` through the REST API ("Merge a pull request"): a merge
+   * commit, refused with 409 when the PR head is not `sha`. Then delete the head branch, as `--delete-branch` does.
+   */
+  async function restMerge(m, branch) {
+    const fields = ["-f", "merge_method=merge", "-f", `sha=${m.head}`];
+    const out = await gh.api(["--method", "PUT", `repos/${gh.repo}/pulls/${m.pr}/merge`, ...fields]);
+    if (out.code === 0 && branch) await git.try(["push", "--quiet", "origin", "--delete", branch]);
+    return out;
   }
 
   /** Section 8, steps 4 to 6: land each member of the landing set in order, then the tree check. */
@@ -176,7 +196,7 @@ export function merger({ coor, ci, git, gh, base = "main", gate = {}, soloPaths 
       const member = ["--pr", String(m.pr), "--head", m.head];
       await coor(["queue", "merge", "check", ...member, ...lease(train)]);
       // A failure before the merge stops the landing (section 8, step 5): the train does not wait for its lease.
-      if (!(await merge(m))) return stop(train, `not mergeable: #${m.pr}`);
+      if (!(await merge(m, row))) return stop(train, `not mergeable: #${m.pr}`);
       row.merging = m.pr;
       train = (await coor(["queue", "merge", "train", "land", ...lease(train), ...member, "--repo", gh.repo])).train;
       delete row.merging;
@@ -196,7 +216,7 @@ export function merger({ coor, ci, git, gh, base = "main", gate = {}, soloPaths 
   /** Drive one train from `next` to its end; answers its report row. */
   async function drive(first) {
     const members = first.members.map((m) => m.pr);
-    const row = { id: first.id, members, gate_runs: [], landed: [], tree_match: [], branches: [] };
+    const row = { id: first.id, members, gate_runs: [], landed: [], rest_merges: [], tree_match: [], branches: [] };
     report.trains.push(row);
     let t = first;
     try {

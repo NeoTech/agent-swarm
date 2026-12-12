@@ -126,22 +126,40 @@ test(
   },
 );
 
-// The limit at the merge only (seen on GitHub), at the merge and each later read, and at the first read.
-for (const [limit, gateRuns] of [["merge", 1], ["merge+view", 1], ["view", 0]])
+/** A demo run with the GitHub rate limit `limit`, in a channel of its own: the queues of the other tests stay empty. */
+async function limitedRun(limit) {
+  const name = `limited-${limit.replace("+", "-")}`;
+  const origin = join(dir, `${name}.git`);
+  git(["init", "--quiet", "--bare", "--initial-branch", "main", origin]);
+  const gh = join(dir, `gh-${name}`);
+  await writeFile(gh, `#!/bin/sh\nexec "${process.execPath}" "${FAKE_GH}" "$@"\n`);
+  await chmod(gh, 0o755);
+  const state = join(dir, `gh-${name}.json`);
+  const env = { ...process.env, FAKE_GH_ORIGIN: origin, FAKE_GH_STATE: state, FAKE_GH_RATE_LIMIT: limit };
+  const lines = [];
+  const work = join(dir, name);
+  const log = (line) => lines.push(line);
+  const run = runDemo({ repo: `${REPO}-${name}`, origin, bin: BIN, brokerUrl: url, dir: work, gh, env, gate: { poll: 10 }, log });
+  return { run, lines, work, origin, env };
+}
+
+test("demo: when only the GraphQL limit is used up, each member lands with the REST merge", { skip, timeout: 120_000 }, async () => {
+  const { run, origin } = await limitedRun("merge");
+  const report = await run;
+  assert.deepEqual(reportProblems(report), []);
+  const trains = report.phases.flatMap((p) => p.trains);
+  assert.deepEqual(trains.map((t) => t.rest_merges), trains.map((t) => t.landed), "the report names each REST merge");
+  // Each landing is a merge commit of the PR head, and the head branches are deleted.
+  const merges = git(["--git-dir", origin, "rev-list", "--merges", "--first-parent", "--reverse", "main"]).split("\n");
+  const heads = report.phases.flatMap((p) => p.prs).filter((p) => p.name !== "red").map((p) => p.head);
+  assert.deepEqual(merges.map((m) => git(["--git-dir", origin, "rev-parse", `${m}^2`])), heads);
+  assert.equal(git(["--git-dir", origin, "for-each-ref", "--format=%(refname)", "refs/heads/"]), "refs/heads/main");
+});
+
+// The limit of both merge APIs, of the merge and each later read, and of the first read.
+for (const [limit, gateRuns] of [["merge+rest", 1], ["merge+view", 1], ["view", 0]])
   test(`demo: the GitHub rate limit (${limit}) stops the run and blames no PR`, { skip, timeout: 120_000 }, async () => {
-    const name = `limited-${limit.replace("+", "-")}`;
-    const origin = join(dir, `${name}.git`);
-    git(["init", "--quiet", "--bare", "--initial-branch", "main", origin]);
-    const gh = join(dir, `gh-${name}`);
-    await writeFile(gh, `#!/bin/sh\nexec "${process.execPath}" "${FAKE_GH}" "$@"\n`);
-    await chmod(gh, 0o755);
-    const state = join(dir, `gh-${name}.json`);
-    const env = { ...process.env, FAKE_GH_ORIGIN: origin, FAKE_GH_STATE: state, FAKE_GH_RATE_LIMIT: limit };
-    const lines = [];
-    const work = join(dir, name);
-    const log = (line) => lines.push(line);
-    // A channel of its own: the queues of the other tests stay empty.
-    const run = runDemo({ repo: `${REPO}-${name}`, origin, bin: BIN, brokerUrl: url, dir: work, gh, env, gate: { poll: 10 }, log });
+    const { run, lines, work, origin, env } = await limitedRun(limit);
     await assert.rejects(run, /the GitHub rate limit stopped the run; run again after the reset/);
     const text = lines.join("\n");
     assert.match(text, /stop \(GitHub rate limit\)/);

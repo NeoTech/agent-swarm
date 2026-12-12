@@ -52,6 +52,8 @@ export function ghFor(repo, program = process.env.COOR_GH || "gh", env = process
   const gh = (args, options = {}) => must(program, [...args, "--repo", repo], { env, timeoutMs: 60_000, ...options });
   gh.json = async (args) => JSON.parse(await gh(args));
   gh.try = (args) => runProgram(program, [...args, "--repo", repo], { env, timeoutMs: 60_000 });
+  // `gh api` takes the repository in the path, not with --repo.
+  gh.api = (args) => runProgram(program, ["api", ...args], { env, timeoutMs: 60_000 });
   gh.program = program;
   gh.repo = repo;
   return gh;
