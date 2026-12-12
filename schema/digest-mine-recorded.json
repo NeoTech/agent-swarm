@@ -1,0 +1,125 @@
+{
+ "about": "Recorded answers of the GitHub CLI for coor digest --mine (NeoTech/agent-swarm#421): the stdout of the calls that the command makes (gh pr list --json, gh api --paginate repos/<repo>/issues/<n>/timeline --jq TIMELINE_JQ). Each agent id of an Agent: line is replaced with agent-<n>, and one login in a commit subject with 'a contributor'. Nothing else is changed.",
+ "camcraft": {
+  "repo": "NeoTech/Camcraft",
+  "author": "NeoTech",
+  "recorded_at": "2026-12-12T01:22:31Z",
+  "pr_list": [
+   {"baseRefName":"main","createdAt":"2026-12-12T00:32:30Z","headRefOid":"01a598cae79b4aa81fadab04f4d8c5b861e0a04f","isDraft":true,"mergeable":"MERGEABLE","number":6660,"statusCheckRollup":[],"title":"feat(sim): carry machined stock into a setup turned by any angle (#5435)","updatedAt":"2026-12-12T00:32:30Z"},
+   {"baseRefName":"main","createdAt":"2026-12-11T20:43:56Z","headRefOid":"56d02931cc71bc1d61aeb40c1cb675ee736a63a2","isDraft":true,"mergeable":"MERGEABLE","number":6640,"statusCheckRollup":[],"title":"docs(roadmap): place #6638 in release-process-m4","updatedAt":"2026-12-11T20:43:56Z"},
+   {"baseRefName":"main","createdAt":"2026-12-11T18:35:13Z","headRefOid":"61efc4f6ad65d221081b3b4c099c51be1061a267","isDraft":false,"mergeable":"MERGEABLE","number":6620,"statusCheckRollup":[],"title":"feat(post): Klartext accepts thread mill; probe refusal names the missing cycles (#6567)","updatedAt":"2026-12-11T22:13:29Z"},
+   {"baseRefName":"main","createdAt":"2026-12-08T10:28:51Z","headRefOid":"3b15cd32f41cbe4d739c7c550fafbd118083d8c0","isDraft":true,"mergeable":"MERGEABLE","number":6186,"statusCheckRollup":[],"title":"fix(sim): centre parallels in a built-in vise under the stock","updatedAt":"2026-12-10T14:15:30Z"},
+   {"baseRefName":"main","createdAt":"2026-12-08T09:12:41Z","headRefOid":"34f179aa7d2e8025a780fa9f36ea4c81ae357de2","isDraft":true,"mergeable":"MERGEABLE","number":6171,"statusCheckRollup":[],"title":"ci(post-merge): keep each waiting report job in the queue","updatedAt":"2026-12-10T14:06:54Z"},
+   {"baseRefName":"main","createdAt":"2026-12-07T18:14:53Z","headRefOid":"37573b112cfef38dcf2c7ed82c8de717b4030834","isDraft":true,"mergeable":"MERGEABLE","number":6095,"statusCheckRollup":[],"title":"feat(ui): rest machining group on the 2D Adaptive page","updatedAt":"2026-12-11T19:06:42Z"},
+   {"baseRefName":"main","createdAt":"2026-12-07T11:09:59Z","headRefOid":"b7bfc1f3fc9ed09a4ca8fe87b4bec4c87ac5df7b","isDraft":true,"mergeable":"MERGEABLE","number":6047,"statusCheckRollup":[],"title":"perf(pocket): grid broad phase for the ring chain and the arc crossing law","updatedAt":"2026-12-10T14:02:25Z"},
+   {"baseRefName":"main","createdAt":"2026-12-07T09:14:38Z","headRefOid":"4b4e42a5a0b39871c0a40de3ef2a5894a0723e5e","isDraft":true,"mergeable":"MERGEABLE","number":6039,"statusCheckRollup":[],"title":"docs(motion): document the scallop stepover small-cusp cusp error","updatedAt":"2026-12-10T13:53:46Z"},
+   {"baseRefName":"main","createdAt":"2026-12-06T16:50:33Z","headRefOid":"63a2fdef965837798c7cd0dea18ce77dbd6f4420","isDraft":true,"mergeable":"MERGEABLE","number":5901,"statusCheckRollup":[],"title":"fix(verify): stand down the crossing law for a 2D Contour on open centre-line chains","updatedAt":"2026-12-11T23:25:03Z"},
+   {"baseRefName":"main","createdAt":"2026-12-06T12:07:04Z","headRefOid":"64de025c9fef26fcbd405426d939a1572cdef13c","isDraft":true,"mergeable":"MERGEABLE","number":5850,"statusCheckRollup":[],"title":"fix(app): judge fixtures against the smoothing deviation of the path","updatedAt":"2026-12-11T14:50:58Z"},
+   {"baseRefName":"main","createdAt":"2026-12-02T15:51:45Z","headRefOid":"1ebe0e9931a1548f5ae88f13c867364485cec18a","isDraft":true,"mergeable":"MERGEABLE","number":5235,"statusCheckRollup":[],"title":"test(post): take the one-walk letters of #5014 into two stale pins","updatedAt":"2026-12-04T10:21:16Z"},
+   {"baseRefName":"main","createdAt":"2026-12-02T08:35:04Z","headRefOid":"8bbe664b4a5026a5d1692dbe3a45b5d60230d464","isDraft":true,"mergeable":"MERGEABLE","number":5205,"statusCheckRollup":[],"title":"docs(process): give each second session its own coor agent name","updatedAt":"2026-12-03T02:20:45Z"}
+  ],
+  "timelines": {
+   "6609": [
+    {"a":"","c":"8a20d854591391a36f9e023c64af4f47113e5512","e":"committed","g":"","l":"","m":"feat(tools): add metric jobber drills and M3-M12 taps to catalog (#6130)","s":"","t":"2026-12-09T20:18:43Z","u":"https://github.com/NeoTech/Camcraft/commit/8a20d854591391a36f9e023c64af4f47113e5512"},
+    {"a":"","c":"841466e479062d545110d4677662c32ba0d0a6bf","e":"committed","g":"","l":"","m":"feat(waterjet): fill the Waterjet Profile cut data from the nozzle's recipe (#3047)","s":"","t":"2026-12-10T05:27:25Z","u":"https://github.com/NeoTech/Camcraft/commit/841466e479062d545110d4677662c32ba0d0a6bf"},
+    {"a":"","c":"46ed7df9a70d483a0521b7a6e099fec66ba5bb9a","e":"committed","g":"","l":"","m":"test(waterjet): move the recipe pins into the cut_recipe suite (#3047)","s":"","t":"2026-12-11T02:14:38Z","u":"https://github.com/NeoTech/Camcraft/commit/46ed7df9a70d483a0521b7a6e099fec66ba5bb9a"},
+    {"a":"","c":"143045a05f4b84f07fa9e016270796ba484bcf28","e":"committed","g":"","l":"","m":"docs(decisions): link the waterjet recipe feed follow-up #6520 (#3047)","s":"","t":"2026-12-11T04:02:28Z","u":"https://github.com/NeoTech/Camcraft/commit/143045a05f4b84f07fa9e016270796ba484bcf28"},
+    {"a":"","c":"a192fd994dc07f29d0428a08f2f2523874bb202b","e":"committed","g":"","l":"","m":"feat(ui): hole-pattern form on the Stock page over the shared add_hole_pattern door (#4476)","s":"","t":"2026-12-11T09:30:31Z","u":"https://github.com/NeoTech/Camcraft/commit/a192fd994dc07f29d0428a08f2f2523874bb202b"},
+    {"a":"","c":"39accd97ec011dc2fdae0ec5810f80c756e0a77e","e":"committed","g":"","l":"","m":"Merge PR #6313 into train/15","s":"","t":"2026-12-11T17:00:22Z","u":"https://github.com/NeoTech/Camcraft/commit/39accd97ec011dc2fdae0ec5810f80c756e0a77e"},
+    {"a":"","c":"515fa0f474832b0d75c04291ab07e6a1676525b5","e":"committed","g":"","l":"","m":"Merge PR #6533 into train/15","s":"","t":"2026-12-11T17:00:22Z","u":"https://github.com/NeoTech/Camcraft/commit/515fa0f474832b0d75c04291ab07e6a1676525b5"},
+    {"a":"","c":"03a5cf720f5915b59d2ff08c8748a4546b2345c3","e":"committed","g":"","l":"","m":"Merge PR #6432 into train/15","s":"","t":"2026-12-11T17:00:22Z","u":"https://github.com/NeoTech/Camcraft/commit/03a5cf720f5915b59d2ff08c8748a4546b2345c3"},
+    {"a":"mkinney","c":"03a5cf720f5915b59d2ff08c8748a4546b2345c3","e":"reviewed","g":"Agent: agent-1 · mkinney","l":"","m":"","s":"commented","t":"2026-12-11T17:08:19Z","u":"https://github.com/NeoTech/Camcraft/pull/6609#pullrequestreview-6302989285"},
+    {"a":"mkinney","c":"","e":"labeled","g":"","l":"clean-head","m":"","s":"","t":"2026-12-11T17:08:20Z","u":""},
+    {"a":"mkinney","c":"","e":"commented","g":"Agent: agent-2 · mkinney","l":"","m":"","s":"","t":"2026-12-11T17:17:27Z","u":"https://github.com/NeoTech/Camcraft/pull/6609#issuecomment-7628585430"},
+    {"a":"mkinney","c":"03a5cf720f5915b59d2ff08c8748a4546b2345c3","e":"reviewed","g":"Agent: agent-2 · mkinney","l":"","m":"","s":"commented","t":"2026-12-11T17:20:05Z","u":"https://github.com/NeoTech/Camcraft/pull/6609#pullrequestreview-6303176058"},
+    {"a":"mkinney","c":"","e":"unlabeled","g":"","l":"clean-head","m":"","s":"","t":"2026-12-11T17:20:20Z","u":""},
+    {"a":"mkinney","c":"","e":"labeled","g":"","l":"needs-rework","m":"","s":"","t":"2026-12-11T17:20:20Z","u":""},
+    {"a":"mkinney","c":"","e":"commented","g":"Agent: agent-2 · mkinney","l":"","m":"","s":"","t":"2026-12-11T17:20:21Z","u":"https://github.com/NeoTech/Camcraft/pull/6609#issuecomment-7628672473"},
+    {"a":"NeoTech","c":"","e":"commented","g":"Agent: agent-3 · NeoTech","l":"","m":"","s":"","t":"2026-12-11T18:00:17Z","u":"https://github.com/NeoTech/Camcraft/pull/6609#issuecomment-7629809687"},
+    {"a":"NeoTech","c":"","e":"closed","g":"","l":"","m":"","s":"","t":"2026-12-11T18:00:18Z","u":""}
+   ],
+   "6660": [
+    {"a":"","c":"404aab11e08d01e4f9849c47abbfd74224fdaf50","e":"committed","g":"","l":"","m":"refactor(sim): a retained cut's reach moves to its own module","s":"","t":"2026-12-05T00:47:25Z","u":"https://github.com/NeoTech/Camcraft/commit/404aab11e08d01e4f9849c47abbfd74224fdaf50"},
+    {"a":"","c":"01f94b274754c87a6aa999e00e67a34ae421eabc","e":"committed","g":"","l":"","m":"Merge origin/main into issue/5321-carry-hull-budget","s":"","t":"2026-12-05T00:47:51Z","u":"https://github.com/NeoTech/Camcraft/commit/01f94b274754c87a6aa999e00e67a34ae421eabc"},
+    {"a":"","c":"2a21c754287b12b59f1a86556c4cfcf7959ae12c","e":"committed","g":"","l":"","m":"feat(sim): carry the machined body through any turn (exact read)","s":"","t":"2026-12-05T01:01:51Z","u":"https://github.com/NeoTech/Camcraft/commit/2a21c754287b12b59f1a86556c4cfcf7959ae12c"},
+    {"a":"","c":"72ac3ecc1bc3e50c04fc24f5783c1ce446893f82","e":"committed","g":"","l":"","m":"feat(sim): the column hull through any turn","s":"","t":"2026-12-05T01:01:51Z","u":"https://github.com/NeoTech/Camcraft/commit/72ac3ecc1bc3e50c04fc24f5783c1ce446893f82"},
+    {"a":"","c":"851a27be6a4728f064d6690fdf6929b10fabf879","e":"committed","g":"","l":"","m":"feat(app): a setup turned by any angle starts from what the last setup left","s":"","t":"2026-12-05T01:06:19Z","u":"https://github.com/NeoTech/Camcraft/commit/851a27be6a4728f064d6690fdf6929b10fabf879"},
+    {"a":"","c":"f82b0bcd9d355983b4422ae71303b9102969738d","e":"committed","g":"","l":"","m":"fix(sim): the turned hull holds every point the exact read holds","s":"","t":"2026-12-05T01:06:19Z","u":"https://github.com/NeoTech/Camcraft/commit/f82b0bcd9d355983b4422ae71303b9102969738d"},
+    {"a":"","c":"6a9bfe20b5a5eace26d64b938618aa4e6db75d2a","e":"committed","g":"","l":"","m":"fix(sim): material never comes back - a column read after a turn is clipped under the body kept before it","s":"","t":"2026-12-05T01:06:19Z","u":"https://github.com/NeoTech/Camcraft/commit/6a9bfe20b5a5eace26d64b938618aa4e6db75d2a"},
+    {"a":"","c":"b4c8176b830d0a9c933f3ca67a6d37bbb8d564cc","e":"committed","g":"","l":"","m":"fix(sim): a read turned back is laid on the kept body's cells, so a hole stays open to its rim","s":"","t":"2026-12-05T01:06:19Z","u":"https://github.com/NeoTech/Camcraft/commit/b4c8176b830d0a9c933f3ca67a6d37bbb8d564cc"},
+    {"a":"","c":"c2808602d2682b5b7c2137d6a04f1628bf9ce914","e":"committed","g":"","l":"","m":"fix(sim): a kept column takes the read's column under its centre","s":"","t":"2026-12-05T01:06:19Z","u":"https://github.com/NeoTech/Camcraft/commit/c2808602d2682b5b7c2137d6a04f1628bf9ce914"},
+    {"a":"","c":"217b926b63f7416e6a2ce4d4bdf6f012d22807fa","e":"committed","g":"","l":"","m":"fix(sim): a kept column that holds no material stands no higher than the read","s":"","t":"2026-12-05T01:06:19Z","u":"https://github.com/NeoTech/Camcraft/commit/217b926b63f7416e6a2ce4d4bdf6f012d22807fa"},
+    {"a":"","c":"44fdcdf91f84b78c2f7e71d7926ffedec5806edc","e":"committed","g":"","l":"","m":"fix(sim): a column the memory clears is air at both ends","s":"","t":"2026-12-05T01:06:20Z","u":"https://github.com/NeoTech/Camcraft/commit/44fdcdf91f84b78c2f7e71d7926ffedec5806edc"},
+    {"a":"","c":"d17716eb0d04b4bb21f375bbebfb11fee801202f","e":"committed","g":"","l":"","m":"refactor(sim): the carry's long files split along their seams","s":"","t":"2026-12-05T01:06:20Z","u":"https://github.com/NeoTech/Camcraft/commit/d17716eb0d04b4bb21f375bbebfb11fee801202f"},
+    {"a":"","c":"c2907662a4e71b9d0c80987507a597724936f679","e":"committed","g":"","l":"","m":"fix(app): a from-model stock's carried block is its own points turned, not its box's corners","s":"","t":"2026-12-05T09:36:18Z","u":"https://github.com/NeoTech/Camcraft/commit/c2907662a4e71b9d0c80987507a597724936f679"},
+    {"a":"","c":"3ac0a642f102eef58994c0aee3b5d53b8eaa193c","e":"committed","g":"","l":"","m":"merge the released fork branches of #5435 (a contributor, 11 commits) onto main","s":"","t":"2026-12-11T22:11:20Z","u":"https://github.com/NeoTech/Camcraft/commit/3ac0a642f102eef58994c0aee3b5d53b8eaa193c"},
+    {"a":"","c":"01a598cae79b4aa81fadab04f4d8c5b861e0a04f","e":"committed","g":"","l":"","m":"docs(decisions): 5435 carry any turn","s":"","t":"2026-12-12T00:32:17Z","u":"https://github.com/NeoTech/Camcraft/commit/01a598cae79b4aa81fadab04f4d8c5b861e0a04f"}
+   ],
+   "6640": [
+    {"a":"","c":"56d02931cc71bc1d61aeb40c1cb675ee736a63a2","e":"committed","g":"","l":"","m":"docs(roadmap): place #6638 in release-process-m4","s":"","t":"2026-12-11T20:43:42Z","u":"https://github.com/NeoTech/Camcraft/commit/56d02931cc71bc1d61aeb40c1cb675ee736a63a2"}
+   ],
+   "6620": [
+    {"a":"","c":"a862171f201ae84496a95bc1ce78b4dae1da8ae4","e":"committed","g":"","l":"","m":"feat(post): Klartext post accepts the thread mill kind, probe refusal names the missing cycles","s":"","t":"2026-12-11T18:35:09Z","u":"https://github.com/NeoTech/Camcraft/commit/a862171f201ae84496a95bc1ce78b4dae1da8ae4"},
+    {"a":"","c":"e829e74130b6168361869836532ed62a6ba8bc5f","e":"committed","g":"","l":"","m":"Merge main into issue/6567-klartext-thread-probe","s":"","t":"2026-12-11T18:46:27Z","u":"https://github.com/NeoTech/Camcraft/commit/e829e74130b6168361869836532ed62a6ba8bc5f"},
+    {"a":"","c":"61efc4f6ad65d221081b3b4c099c51be1061a267","e":"committed","g":"","l":"","m":"test(app): 2d/hole-work posts on the Picomax Klartext post, drop its REFUSED row (#6567)","s":"","t":"2026-12-11T19:20:54Z","u":"https://github.com/NeoTech/Camcraft/commit/61efc4f6ad65d221081b3b4c099c51be1061a267"},
+    {"a":"NeoTech","c":"","e":"commented","g":"Agent: agent-4","l":"","m":"","s":"","t":"2026-12-11T19:26:34Z","u":"https://github.com/NeoTech/Camcraft/pull/6620#issuecomment-7632096564"},
+    {"a":"NeoTech","c":"","e":"ready_for_review","g":"","l":"","m":"","s":"","t":"2026-12-11T19:26:35Z","u":""},
+    {"a":"mkinney","c":"","e":"commented","g":"","l":"","m":"","s":"","t":"2026-12-11T19:33:53Z","u":"https://github.com/NeoTech/Camcraft/pull/6620#issuecomment-7632269157"},
+    {"a":"mkinney","c":"61efc4f6ad65d221081b3b4c099c51be1061a267","e":"reviewed","g":"Agent: agent-5 · mkinney","l":"","m":"","s":"commented","t":"2026-12-11T19:42:33Z","u":"https://github.com/NeoTech/Camcraft/pull/6620#pullrequestreview-6305302206"},
+    {"a":"mkinney","c":"","e":"labeled","g":"","l":"clean-head","m":"","s":"","t":"2026-12-11T19:42:44Z","u":""},
+    {"a":"mkinney","c":"","e":"commented","g":"Agent: agent-5 · mkinney","l":"","m":"","s":"","t":"2026-12-11T19:42:45Z","u":"https://github.com/NeoTech/Camcraft/pull/6620#issuecomment-7632478365"},
+    {"a":"mkinney","c":"","e":"commented","g":"","l":"","m":"","s":"","t":"2026-12-11T19:42:46Z","u":"https://github.com/NeoTech/Camcraft/pull/6620#issuecomment-7632478828"},
+    {"a":"NeoTech","c":"","e":"labeled","g":"","l":"P4","m":"","s":"","t":"2026-12-11T19:46:36Z","u":""},
+    {"a":"mkinney","c":"","e":"commented","g":"Agent: agent-6 · mkinney","l":"","m":"","s":"","t":"2026-12-11T21:58:21Z","u":"https://github.com/NeoTech/Camcraft/pull/6620#issuecomment-7636190882"},
+    {"a":"mkinney","c":"61efc4f6ad65d221081b3b4c099c51be1061a267","e":"reviewed","g":"Agent: agent-6 · mkinney","l":"","m":"","s":"commented","t":"2026-12-11T22:13:20Z","u":"https://github.com/NeoTech/Camcraft/pull/6620#pullrequestreview-6307457664"},
+    {"a":"mkinney","c":"","e":"commented","g":"Agent: agent-6 · mkinney","l":"","m":"","s":"","t":"2026-12-11T22:13:29Z","u":"https://github.com/NeoTech/Camcraft/pull/6620#issuecomment-7636600442"}
+   ],
+   "6095": [
+    {"a":"","c":"6a4a531c997736afc1a52560faeab2775980b6dc","e":"committed","g":"","l":"","m":"feat(ui): rest machining group on the 2D Adaptive page","s":"","t":"2026-12-07T18:13:38Z","u":"https://github.com/NeoTech/Camcraft/commit/6a4a531c997736afc1a52560faeab2775980b6dc"},
+    {"a":"NeoTech","c":"","e":"labeled","g":"","l":"P7","m":"","s":"","t":"2026-12-07T21:24:16Z","u":""},
+    {"a":"mkinney","c":"","e":"commented","g":"Agent: agent-7 · mkinney","l":"","m":"","s":"","t":"2026-12-10T13:57:55Z","u":"https://github.com/NeoTech/Camcraft/pull/6095#issuecomment-7588382034"},
+    {"a":"mkinney","c":"","e":"commented","g":"Agent: agent-7 · mkinney","l":"","m":"","s":"","t":"2026-12-10T13:58:20Z","u":"https://github.com/NeoTech/Camcraft/pull/6095#issuecomment-7588393159"},
+    {"a":"mkinney","c":"","e":"labeled","g":"","l":"conflicts","m":"","s":"","t":"2026-12-10T13:58:21Z","u":""},
+    {"a":"mkinney","c":"","e":"commented","g":"Agent: agent-7 · mkinney","l":"","m":"","s":"","t":"2026-12-10T13:58:33Z","u":"https://github.com/NeoTech/Camcraft/pull/6095#issuecomment-7588399108"},
+    {"a":"NeoTech","c":"","e":"commented","g":"Agent: agent-8 (account NeoTech)","l":"","m":"","s":"","t":"2026-12-11T18:39:23Z","u":"https://github.com/NeoTech/Camcraft/pull/6095#issuecomment-7630911923"},
+    {"a":"","c":"37573b112cfef38dcf2c7ed82c8de717b4030834","e":"committed","g":"","l":"","m":"Merge main into issue/2884-rest-adaptive-ui (crates/ui/src/egui_app/tests.rs: keep both sides)","s":"","t":"2026-12-11T19:00:22Z","u":"https://github.com/NeoTech/Camcraft/commit/37573b112cfef38dcf2c7ed82c8de717b4030834"},
+    {"a":"NeoTech","c":"","e":"unlabeled","g":"","l":"conflicts","m":"","s":"","t":"2026-12-11T19:06:40Z","u":""},
+    {"a":"NeoTech","c":"","e":"commented","g":"Agent: agent-8 (account NeoTech)","l":"","m":"","s":"","t":"2026-12-11T19:06:42Z","u":"https://github.com/NeoTech/Camcraft/pull/6095#issuecomment-7631617484"}
+   ],
+   "5901": [
+    {"a":"","c":"bd447c30d6d499f4a93221be101ccac7326eeb57","e":"committed","g":"","l":"","m":"fix(verify): stand down the crossing law for a 2D Contour on open centre-line chains","s":"","t":"2026-12-06T16:47:41Z","u":"https://github.com/NeoTech/Camcraft/commit/bd447c30d6d499f4a93221be101ccac7326eeb57"},
+    {"a":"mkinney","c":"","e":"commented","g":"Agent: agent-9 · mkinney","l":"","m":"","s":"","t":"2026-12-06T17:03:57Z","u":"https://github.com/NeoTech/Camcraft/pull/5901#issuecomment-7461275182"},
+    {"a":"NeoTech","c":"","e":"labeled","g":"","l":"P3","m":"","s":"","t":"2026-12-07T21:25:34Z","u":""},
+    {"a":"mkinney","c":"","e":"labeled","g":"","l":"conflicts","m":"","s":"","t":"2026-12-11T06:13:09Z","u":""},
+    {"a":"mkinney","c":"","e":"commented","g":"Agent: agent-10 · mkinney","l":"","m":"","s":"","t":"2026-12-11T06:16:17Z","u":"https://github.com/NeoTech/Camcraft/pull/5901#issuecomment-7611942098"},
+    {"a":"","c":"63a2fdef965837798c7cd0dea18ce77dbd6f4420","e":"committed","g":"","l":"","m":"Merge main into issue/5811-crossing-slots-post (generate.rs, posted_gates/mod.rs, verify/types.rs, boundary_arc_planes.rs: keep both sides)","s":"","t":"2026-12-11T22:05:20Z","u":"https://github.com/NeoTech/Camcraft/commit/63a2fdef965837798c7cd0dea18ce77dbd6f4420"},
+    {"a":"NeoTech","c":"","e":"unlabeled","g":"","l":"conflicts","m":"","s":"","t":"2026-12-11T22:08:19Z","u":""},
+    {"a":"NeoTech","c":"","e":"commented","g":"Agent: agent-11 · NeoTech","l":"","m":"","s":"","t":"2026-12-11T22:08:20Z","u":"https://github.com/NeoTech/Camcraft/pull/5901#issuecomment-7636457284"},
+    {"a":"mkinney","c":"","e":"commented","g":"Agent: agent-12 · mkinney","l":"","m":"","s":"","t":"2026-12-11T22:13:33Z","u":"https://github.com/NeoTech/Camcraft/pull/5901#issuecomment-7636602202"},
+    {"a":"mkinney","c":"63a2fdef965837798c7cd0dea18ce77dbd6f4420","e":"reviewed","g":"Agent: agent-12 · mkinney","l":"","m":"","s":"commented","t":"2026-12-11T23:24:45Z","u":"https://github.com/NeoTech/Camcraft/pull/5901#pullrequestreview-6308271736"},
+    {"a":"mkinney","c":"","e":"labeled","g":"","l":"clean-head","m":"","s":"","t":"2026-12-11T23:24:57Z","u":""},
+    {"a":"mkinney","c":"","e":"commented","g":"","l":"","m":"","s":"","t":"2026-12-11T23:25:01Z","u":"https://github.com/NeoTech/Camcraft/pull/5901#issuecomment-7638614004"},
+    {"a":"mkinney","c":"","e":"commented","g":"Agent: agent-12 · mkinney","l":"","m":"","s":"","t":"2026-12-11T23:25:03Z","u":"https://github.com/NeoTech/Camcraft/pull/5901#issuecomment-7638614654"}
+   ]
+  }
+ },
+ "ci": {
+  "repo": "NeoTech/agent-swarm",
+  "author": "mkinney",
+  "recorded_at": "2026-12-12T01:30:00Z",
+  "about": "gh pr view 419 --json <PR_FIELDS> after the merge, as the one item of a PR list",
+  "pr_list": [
+   {"baseRefName":"main","createdAt":"2026-12-11T12:01:34Z","headRefOid":"eefa8258dfa1ee1703044de49d26dbac88544322","isDraft":false,"mergeable":"UNKNOWN","number":419,"statusCheckRollup":[{"__typename":"CheckRun","completedAt":"2026-12-11T12:03:49Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/NeoTech/agent-swarm/actions/runs/48778498663/job/149960451578","name":"Rust (ubuntu-latest)","startedAt":"2026-12-11T12:01:40Z","status":"COMPLETED","workflowName":"CI"},{"__typename":"CheckRun","completedAt":"2026-12-11T12:05:59Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/NeoTech/agent-swarm/actions/runs/48778498663/job/149960451996","name":"Rust (windows-latest)","startedAt":"2026-12-11T12:01:40Z","status":"COMPLETED","workflowName":"CI"},{"__typename":"CheckRun","completedAt":"2026-12-11T12:05:13Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/NeoTech/agent-swarm/actions/runs/48778498663/job/149960451954","name":"Rust (macos-latest)","startedAt":"2026-12-11T12:01:41Z","status":"COMPLETED","workflowName":"CI"},{"__typename":"CheckRun","completedAt":"2026-12-11T12:03:35Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/NeoTech/agent-swarm/actions/runs/48778498663/job/149960452130","name":"Worker and lint (ubuntu-latest)","startedAt":"2026-12-11T12:01:40Z","status":"COMPLETED","workflowName":"CI"}],"title":"fix(agent): coor agent service says 1 of 1 agent failed (#328)","updatedAt":"2026-12-11T12:20:27Z"}
+  ],
+  "timelines": {
+   "419": [
+    {"a":"","c":"eefa8258dfa1ee1703044de49d26dbac88544322","e":"committed","g":"","l":"","m":"fix(agent): coor agent service says 1 of 1 agent failed (#328)","s":"","t":"2026-12-11T12:00:28Z","u":"https://github.com/NeoTech/agent-swarm/commit/eefa8258dfa1ee1703044de49d26dbac88544322"},
+    {"a":"mkinney","c":"","e":"commented","g":"Agent: agent-13 · mkinney","l":"","m":"","s":"","t":"2026-12-11T12:12:41Z","u":"https://github.com/NeoTech/agent-swarm/pull/419#issuecomment-7620044864"},
+    {"a":"mkinney","c":"","e":"commented","g":"Agent: agent-14 · mkinney","l":"","m":"","s":"","t":"2026-12-11T12:20:12Z","u":"https://github.com/NeoTech/agent-swarm/pull/419#issuecomment-7620226672"},
+    {"a":"mkinney","c":"","e":"ready_for_review","g":"","l":"","m":"","s":"","t":"2026-12-11T12:20:21Z","u":""},
+    {"a":"mkinney","c":"1f3fcc4df0a25577d491c68ad47a4037d63534cc","e":"merged","g":"","l":"","m":"","s":"","t":"2026-12-11T12:20:24Z","u":""},
+    {"a":"mkinney","c":"","e":"closed","g":"","l":"","m":"","s":"","t":"2026-12-11T12:20:25Z","u":""}
+   ]
+  }
+ }
+}
