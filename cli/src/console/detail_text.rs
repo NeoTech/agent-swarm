@@ -37,7 +37,7 @@ fn leases_and_messages(model: &Model, id: &str, rows: &mut Vec<Row>) {
                 .filter(|other| !std::ptr::eq(**other, lease))
                 .any(|other| {
                     let key = other["key"].as_str().unwrap_or("");
-                    issue_number(key).is_some_and(is)
+                    model.pr_number(key).is_some_and(is)
                         || file_pr(other).is_some_and(|n| number.is_some_and(|k| k != n) && is(n))
                 })
         };

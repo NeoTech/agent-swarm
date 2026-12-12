@@ -22,6 +22,10 @@ not link the lease to its PR.
 - **The path is a convention.** The broker does not compare `file:pr/<N>`
   with `pr`. A hot file such as `file:CHANGELOG.md` can also name the PR that
   changes it.
+- **`pr` is a PR of the channel repository.** It wins over a repository in a
+  key such as `file:<repo>/pr-<N>`, in the two consoles. The queue chain also
+  reads `pr` as a PR of the channel. Without `pr`, such a key keeps its own
+  link in the web console.
 - **Console.** The key stays visible, because it is the identity of the
   lease. The web console links it to the PR. `coor console` shows
   `file:pr/<N> → pr:<N>` and the URL. The lease keeps its age colour: the

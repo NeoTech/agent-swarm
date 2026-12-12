@@ -151,6 +151,9 @@ fn the_url_of_a_driven_pull_request_shows_once() {
     issue["pr"] = json!(5380);
     for other in [issue, lease("issue:5380", "uma")] {
         let mut model = model(json!([driver.clone(), other]));
+        // Before GitHub answers, `issue:5380` shows its issue URL, so the file lease keeps the PR URL.
+        let text = agent_detail(&mut model);
+        assert_eq!(text.matches("/pull/5380").count(), 1, "{text}");
         load(&mut model);
         let text = agent_detail(&mut model);
         assert_eq!(text.matches("/pull/5380").count(), 1, "{text}");
