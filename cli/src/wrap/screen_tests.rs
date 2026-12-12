@@ -186,6 +186,7 @@ fn a_profile_without_a_frame_and_with_a_dialog_text() {
         framed: false,
         dialog: vec!["Allow command?".into()],
         input_when_busy: false,
+        paste_mark: None,
     };
     assert_eq!(look("log line\r\n› ", &profile), Field::Empty);
     assert_eq!(look("log line\r\n› ls", &profile), Field::Text);
@@ -197,4 +198,82 @@ fn only_claude_has_a_built_in_profile() {
     for tool in ["codex", "agy", "pi", "opencode", "run.sh", ""] {
         assert!(Profile::built_in(tool).is_none(), "{tool}");
     }
+}
+
+#[test]
+fn the_field_state_has_a_name_for_the_log() {
+    let names = [Field::Empty, Field::Text, Field::Absent].map(Field::name);
+    assert_eq!(names, ["empty", "text", "absent"]);
+}
+
+/// The trace of the lower rows (#476) tells the frame, the prompt row and
+/// the counts of text and dim cells, and never the text of a row.
+#[test]
+fn the_shape_of_the_screen_has_counts_and_no_text() {
+    let mut parser = vt100::Parser::new(6, 30, 0);
+    let rule = "──────────────────────────────";
+    parser.process(
+        format!("SECRET above\r\n{rule}\r\n❯\u{a0}SECRET typed\r\n{rule}\r\n\x1b[2mhint\x1b[0m")
+            .as_bytes(),
+    );
+    let shape = shape(parser.screen(), &claude());
+    assert_eq!(
+        shape,
+        "screen 30x6, cursor 4,4, alternate false, rows \
+         0:t11/d0 | 1:frame | 2:prompt t12/d0 | 3:frame | 4:t0/d4 | 5:."
+    );
+    assert!(!shape.contains("SECRET"));
+    // A screen with more rows: only the lower 12 rows.
+    let tall = vt100::Parser::new(40, 30, 0);
+    let shape = super::shape(tall.screen(), &claude());
+    assert!(shape.contains("rows 28:. |"), "{shape}");
+    assert!(shape.ends_with("39:."), "{shape}");
+}
+
+/// The first field row compared with a typed line (#476).
+#[test]
+fn the_first_field_row_is_compared_with_the_typed_line() {
+    let line = "[coor nudge] You have new coor messages. Read the new lines of /x/monitor.log";
+    let read = |row: &str| {
+        let mut parser = vt100::Parser::new(8, 30, 0);
+        parser.process(format!("{RULE}\r\n❯\u{a0}{row}\r\n{RULE}").as_bytes());
+        typed(parser.screen(), &claude(), line)
+    };
+    // The narrow row shows only the start; the rest is on the next rows.
+    assert_eq!(read("[coor nudge] You have new"), Typed::Line);
+    assert_eq!(read("[coo"), Typed::Start);
+    assert_eq!(read(""), Typed::Start);
+    assert_eq!(read("hello"), Typed::Other);
+    assert_eq!(read("x[coor nudge]"), Typed::Other);
+    // A short line proves itself when it shows whole.
+    let mut parser = vt100::Parser::new(8, 30, 0);
+    parser.process(format!("{RULE}\r\n❯\u{a0}D1\r\n{RULE}").as_bytes());
+    assert_eq!(typed(parser.screen(), &claude(), "D1"), Typed::Line);
+    assert_eq!(typed(parser.screen(), &claude(), "other"), Typed::Other);
+    // No field: no proof.
+    let empty = vt100::Parser::new(8, 30, 0);
+    assert_eq!(typed(empty.screen(), &claude(), line), Typed::Start);
+}
+
+/// Claude Code 2.1.346 shows a long typed line (1241 characters, #476) as a
+/// paste mark in the field. For a long line it proves the typed line.
+#[test]
+fn the_paste_mark_of_claude_is_the_long_typed_line() {
+    let long = format!("[coor direct · from boss] {}", "word ".repeat(240));
+    let read = |row: &str, line: &str, profile: &Profile| {
+        let mut parser = vt100::Parser::new(8, 60, 0);
+        parser.process(format!("{RULE}\r\n❯\u{a0}{row}\r\n{RULE}").as_bytes());
+        typed(parser.screen(), profile, line)
+    };
+    for row in ["[Pasted text #1]", "[Pasted text #2 +3 lines]"] {
+        assert_eq!(read(row, &long, &claude()), Typed::Line, "{row}");
+    }
+    // A short line never becomes the mark: the mark is other text.
+    assert_eq!(read("[Pasted text #1]", "D1", &claude()), Typed::Other);
+    // A profile with no paste mark reads the mark as other text.
+    let other = Profile {
+        paste_mark: None,
+        ..claude()
+    };
+    assert_eq!(read("[Pasted text #1]", &long, &other), Typed::Other);
 }

@@ -129,6 +129,12 @@ no nudge. They stay in the log.
 Nudges join: ten lines that arrive together give one nudge. Two nudges are at
 least 60 seconds apart. Set `nudge = false` in `[wrap]` to type no nudge.
 
+A nudge waits until the tool writes nothing for 1.5 seconds. Claude Code
+2.1.346 updates the time of a running background agent each second (the
+list below the input field). Thus a nudge waits until each background agent
+ends, also when the session is idle (#476). The nudge then comes for the
+earlier line, not for the line that arrived last.
+
 ## Direct messages
 
 A direct message is an order that coor types into the input field of the
@@ -252,7 +258,11 @@ during a turn. What occurs then depends on the tool. Claude Code 2.1.346 was tes
 keeps the input field below the dialog and puts the text there, so no
 character selects an answer of the dialog. While coor sees the dialog, it
 sends no Enter (#449). If the dialog stays for more than 5 seconds, coor
-stops: the text stays in the field with no Enter, as described below. A
+logs the line with no Enter and keeps the Enter owed (see "A late Enter
+after a stall" below). When the dialog closes by itself and the field
+shows the typed line, coor sends a late Enter. If the user answers the
+dialog with a key, coor sends no Enter and the text stays in the field,
+as for other text in the field. A
 different tool or a different version can give the characters
 to the dialog, and a character can then select an answer. A session that
 skips the permission questions (`--dangerously-skip-permissions`) does not
@@ -265,12 +275,58 @@ line names the kind of the key, never its text:
 
 ```text
 coor wrap: no Enter for the typed line: the user pressed a key after the text was typed (input: text)
-coor wrap: no Enter for the typed line: the input field did not show the typed text
+coor wrap: no Enter for the typed line: the input field did not show the typed text (field: empty, screen: 125x30)
 ```
+
+The second line comes 5 seconds after the text was typed. It tells what the
+screen check saw then: the state of the field (`empty`, `text` or `absent`)
+and the size of the screen (columns x rows).
 
 The text then stays in the input field. The field is not empty, so it holds
 each later line until the user sends the text or removes it. The log has
 each typed line: `coor wrap: typed: <line>`.
+
+### A late Enter after a stall
+
+A stall of the host (for example a full swap) can stop the tool for more
+than 5 seconds. The tool then shows the typed text late (#476). After the
+second line above, coor keeps the Enter of the line as owed:
+
+- When the field shows text, coor reads the first row of the field. If the
+  row is the start of the typed line (at least the `[coor` header, or the
+  whole line when it is shorter) and the user pressed no key after the text
+  was typed, coor sends Enter and logs
+  `coor wrap: late Enter for the typed line after <n> s`.
+- A line that is longer than the first row can show as the paste mark of
+  the tool (`paste_mark` of the profile; Claude Code shows
+  `[Pasted text #1 +3 lines]`). When the row starts with the mark, it is the
+  typed line.
+- If the user pressed a key, or the field shows different text, coor sends
+  no Enter. The line stays with the user.
+- While the Enter is owed, coor types no other line, also when the field
+  reads empty or a dialog shows.
+- 60 seconds after the typed text, the line counts as lost, and the next
+  line can be typed, only when the field reads empty and the tool wrote
+  output after the typed text. Only then the screen model is newer than the
+  text. A tool that wrote nothing since the text does not answer: the Enter
+  stays owed with no time limit, and nothing is typed. The log then gets
+  one line:
+
+```text
+coor wrap: the Enter of the typed line stays owed: the tool wrote nothing since the text was typed, so nothing is typed until it writes
+```
+
+The lines of an owed Enter that is not sent:
+
+```text
+coor wrap: no late Enter for the typed line: the user pressed a key after the text was typed (input: text)
+coor wrap: no late Enter for the typed line: the input field shows other text
+coor wrap: no late Enter for the typed line: the input field showed no text in 60 s: the line counts as lost
+```
+
+The count at the end (`typed with no Enter`) does not count a line that got
+a late Enter. The normal Enter, before the 5 seconds, does not compare the
+field text with the typed line (#453).
 
 ### What counts as a key
 
@@ -328,6 +384,18 @@ has text, a control key or a paste of the user. At most one line for each
 kind goes to the log in one second. Use the trace when a line gets no Enter
 and the user pressed no key.
 
+The trace also gives the form of the lower 12 rows of the screen model
+before each typed line and when coor stops with no Enter because the field
+did not show the text (#476):
+
+```text
+coor wrap: trace at the stop: screen 125x30, cursor 21,2, alternate true, rows 18:t40/d0 | 19:. | 20:frame | 21:prompt t1/d22 | 22:frame | ...
+```
+
+Each row is `.` (blank), `frame` (a line of `─`), or the number of text
+cells (`t`) and dim cells (`d`). `prompt` marks a row that starts with the
+prompt of the profile. The trace never has the text of a row.
+
 ### At the end
 
 Lines that still wait when the program ends are not typed later. Their
@@ -346,7 +414,7 @@ name of the profile is `--tool`, else the file name of the program.
 
 | Tool | Profile |
 | --- | --- |
-| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. Dialog texts: `Do you want to`, `Esc to cancel`, `Enter to confirm`, `enter to confirm` (#449). |
+| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. Dialog texts: `Do you want to`, `Esc to cancel`, `Enter to confirm`, `enter to confirm` (#449). Paste mark: `[Pasted text #` (#476). |
 | `codex`, `agy`, `pi`, `opencode` | None. These tools were not installed on the build machine, so no profile is verified. |
 
 Without a profile, `coor wrap` passes the keys and the screen through and
@@ -360,6 +428,7 @@ prompt = "›"                  # the text at the start of the input line
 framed = false                # true: a line of ─ is above the input line and closes the field
 dialog = ["Allow command?"]   # texts of a dialog; while one shows, nothing is typed
 input_when_busy = true        # false: a direct message waits for the end of a turn
+paste_mark = "[Pasted "       # the start of the field text that the tool shows for a long line
 ```
 
 - `prompt` (needed): visible text at the left edge of the input line. coor
@@ -382,6 +451,10 @@ input_when_busy = true        # false: a direct message waits for the end of a t
   works on a turn. Then a direct message waits for the end of the turn.
   Default `true`. Test a new tool: type a line and Enter during a turn, and
   check that the tool keeps the line and gives it to the model.
+- `paste_mark`: visible text. The tool shows a field text that starts with
+  it in place of a long typed line, as for a paste. coor then reads the
+  mark as the typed line for a late Enter (#476). Default: none. The
+  built-in `claude` profile has `[Pasted text #`.
 - An unknown key in `[wrap.tool.<name>]` is an error.
 
 ### Record the screen of a new tool

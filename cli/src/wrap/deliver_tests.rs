@@ -1,31 +1,32 @@
 //! Tests of the delivery rules of `coor wrap` (deliver.rs, NeoTech/agent-swarm#446); rules from docs/decisions/446-coor-wrap.md.
 use super::*;
 
-const LONG: Duration = Duration::from_secs(600);
+pub(super) const LONG: Duration = Duration::from_secs(600);
 /// The broker time of each direct message.
-const SENT: i64 = 1_797_084_300;
+pub(super) const SENT: i64 = 1_797_084_300;
 
-fn view(field: Field) -> View {
+pub(super) fn view(field: Field) -> View {
     View {
         field,
+        typed: Typed::Start,
         quiet: LONG,
         keys_idle: LONG,
         clock: SENT,
     }
 }
 
-fn direct(line: &str) -> Action {
+pub(super) fn direct(line: &str) -> Action {
     Action::Direct {
         line: line.into(),
         sent: SENT,
     }
 }
 
-fn deliverer() -> Deliverer {
+pub(super) fn deliverer() -> Deliverer {
     Deliverer::new(Timings::default(), Some("NUDGE".into()))
 }
 
-fn ms(start: Instant, n: u64) -> Instant {
+pub(super) fn ms(start: Instant, n: u64) -> Instant {
     start + Duration::from_millis(n)
 }
 
@@ -75,10 +76,10 @@ fn no_enter_when_a_dialog_replaces_the_field_after_the_text() {
     d.push(direct("D1"));
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
     assert_eq!(d.step(ms(t0, 1000), view(Field::Absent)), Step::Wait);
-    assert!(matches!(
+    assert_eq!(
         d.step(ms(t0, 6000), view(Field::Absent)),
-        Step::GiveUp(_)
-    ));
+        Step::GiveUp(NOT_SHOWN.into())
+    );
 }
 
 #[test]

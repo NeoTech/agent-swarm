@@ -1,10 +1,10 @@
-//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464): only into an empty field; a direct line also during a turn; the rules are in docs/decisions/446-coor-wrap.md and docs/decisions/464-wrap-type-when-busy.md.
+//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #476): only into an empty field; a direct line also during a turn; a late Enter after a stall; the rules are in docs/decisions/446-coor-wrap.md, docs/decisions/464-wrap-type-when-busy.md and docs/decisions/476-wrap-late-enter.md.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use super::classify::{self, Action};
-use super::screen::Field;
+use super::screen::{Field, Typed};
 
 /// The times of the delivery rules. Tests use short values.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,8 +15,13 @@ pub struct Timings {
     pub keys_idle: Duration,
     /// The wait between the typed text and Enter.
     pub settle: Duration,
-    /// The typed text did not show after this time: no Enter.
+    /// The typed text did not show after this time: no Enter now, and the
+    /// Enter is owed (a late Enter can follow).
     pub give_up: Duration,
+    /// The time from the typed text after which an owed Enter ends when the
+    /// field reads empty and the tool wrote output after the text. A tool
+    /// that wrote nothing since keeps the Enter owed with no limit.
+    pub owed: Duration,
     /// The least time between two deliveries.
     pub gap: Duration,
     /// The least time between two nudges.
@@ -30,6 +35,7 @@ impl Default for Timings {
             keys_idle: Duration::from_secs(3),
             settle: Duration::from_millis(300),
             give_up: Duration::from_secs(5),
+            owed: Duration::from_secs(60),
             gap: Duration::from_secs(3),
             nudge_gap: Duration::from_secs(60),
         }
@@ -40,6 +46,9 @@ impl Default for Timings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct View {
     pub field: Field,
+    /// How the field text compares with the typed line. Only read while an
+    /// Enter is owed.
+    pub typed: Typed,
     /// The time since the last output of the tool.
     pub quiet: Duration,
     /// The time since the last key of the user.
@@ -57,12 +66,34 @@ pub enum Step {
     Type(String),
     /// Write Enter: the text that was typed shows in the field.
     Enter,
-    /// The delivery stopped with no Enter. The text is the reason.
+    /// The delivery stopped with no Enter. The text is the reason. When the
+    /// reason is [`NOT_SHOWN`], the Enter is owed.
     GiveUp(String),
+    /// Write Enter for a line that showed after the give-up time. The time
+    /// is the time since the line was typed.
+    LateEnter(Duration),
+    /// An owed Enter is not sent. The text is the reason. The line stays in
+    /// the field, or it is lost.
+    Lost(String),
+    /// Write this line to the log. Nothing goes to the tool.
+    Note(String),
 }
 
 /// The reason of a delivery with no Enter after a key of the user.
 pub const KEY_AFTER_TEXT: &str = "the user pressed a key after the text was typed";
+
+/// The reason of a delivery with no Enter when the field did not show the
+/// typed text in the time `give_up`.
+pub const NOT_SHOWN: &str = "the input field did not show the typed text";
+
+/// The reasons of an owed Enter that is not sent.
+pub const OTHER_TEXT: &str = "the input field shows other text";
+pub const STILL_EMPTY: &str = "the input field showed no text";
+
+/// The log line when the bound of an owed Enter passed and the tool wrote
+/// nothing since the typed text: the screen model can be old (#476).
+pub const SILENT_TOOL: &str = "coor wrap: the Enter of the typed line stays owed: the tool \
+wrote nothing since the text was typed, so nothing is typed until it writes";
 
 /// The most direct messages that wait. An older one becomes a nudge.
 pub const MAX_WAITING: usize = 50;
@@ -80,6 +111,12 @@ pub struct Deliverer {
     /// True: a direct line is typed also while the tool works on a turn.
     when_busy: bool,
     typed_at: Option<Instant>,
+    /// The typed line while its Enter is due or owed.
+    typed: Option<String>,
+    /// True after the give-up time: the Enter is owed.
+    owed: bool,
+    /// True when [`SILENT_TOOL`] was logged for the owed Enter.
+    silent_noted: bool,
     last_enter: Option<Instant>,
     last_nudge: Option<Instant>,
 }
@@ -95,6 +132,9 @@ impl Deliverer {
             nudge: false,
             when_busy: false,
             typed_at: None,
+            typed: None,
+            owed: false,
+            silent_noted: false,
             last_enter: None,
             last_nudge: None,
         }
@@ -147,23 +187,86 @@ impl Deliverer {
         None
     }
 
+    /// The typed line while its Enter is due or owed: the caller compares
+    /// it with the field text for [`View::typed`].
+    pub fn typed_line(&self) -> Option<&str> {
+        self.typed.as_deref()
+    }
+
+    /// Type this line now.
+    fn type_line(&mut self, now: Instant, text: String) -> Step {
+        self.typed_at = Some(now);
+        self.typed = Some(text.clone());
+        self.owed = false;
+        self.silent_noted = false;
+        Step::Type(text)
+    }
+
+    /// The line is done: entered, given to the user or lost.
+    fn done(&mut self) {
+        self.typed_at = None;
+        self.typed = None;
+        self.owed = false;
+        self.silent_noted = false;
+    }
+
+    /// The step while an Enter is owed (#476). Nothing new is typed: the
+    /// line can still show after a stall of the host.
+    fn owed_step(&mut self, now: Instant, since: Duration, view: View) -> Step {
+        match (view.field, view.typed) {
+            (Field::Text, Typed::Line) => {
+                self.done();
+                self.last_enter = Some(now);
+                Step::LateEnter(since)
+            }
+            (Field::Text, Typed::Other) => {
+                self.done();
+                Step::Lost(OTHER_TEXT.into())
+            }
+            _ if since <= self.timings.owed => Step::Wait,
+            // The tool wrote after the text: the screen model is newer than
+            // the text, and the field is empty. The line is lost.
+            (Field::Empty, _) if view.quiet < since => {
+                self.done();
+                let secs = self.timings.owed.as_secs();
+                Step::Lost(format!(
+                    "{STILL_EMPTY} in {secs} s: the line counts as lost"
+                ))
+            }
+            // A tool that wrote nothing since the text does not answer:
+            // nothing is typed on top of the line.
+            _ if view.quiet >= since && !self.silent_noted => {
+                self.silent_noted = true;
+                Step::Note(SILENT_TOOL.into())
+            }
+            _ => Step::Wait,
+        }
+    }
+
     /// Decide the next step. Call it again after each step.
     pub fn step(&mut self, now: Instant, view: View) -> Step {
         let t = &self.timings;
         if let Some(at) = self.typed_at {
             let since = now.saturating_duration_since(at);
             if view.keys_idle < since {
-                self.typed_at = None;
+                let owed = self.owed;
+                self.done();
+                if owed {
+                    return Step::Lost(KEY_AFTER_TEXT.into());
+                }
                 return Step::GiveUp(KEY_AFTER_TEXT.into());
             }
+            if self.owed {
+                return self.owed_step(now, since, view);
+            }
             if view.field == Field::Text && since >= t.settle {
-                self.typed_at = None;
+                self.done();
                 self.last_enter = Some(now);
                 return Step::Enter;
             }
             if since > t.give_up {
-                self.typed_at = None;
-                return Step::GiveUp("the input field did not show the typed text".into());
+                self.owed = true;
+                return Step::GiveUp(NOT_SHOWN.into());
             }
             return Step::Wait;
         }
@@ -185,8 +288,7 @@ impl Deliverer {
         }
         let notice = self.notice.take();
         if let Some(text) = notice.or_else(|| self.next_direct(view.clock)) {
-            self.typed_at = Some(now);
-            return Step::Type(text);
+            return self.type_line(now, text);
         }
         // The nudge waits for a quiet tool.
         if !idle {
@@ -195,9 +297,8 @@ impl Deliverer {
         if self.nudge && last_nudge.is_none_or(|d| d >= nudge_gap) {
             self.nudge = false;
             if let Some(text) = self.nudge_text.clone() {
-                self.typed_at = Some(now);
                 self.last_nudge = Some(now);
-                return Step::Type(text);
+                return self.type_line(now, text);
             }
         }
         Step::Wait
@@ -207,3 +308,7 @@ impl Deliverer {
 #[cfg(test)]
 #[path = "deliver_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "deliver_late_tests.rs"]
+mod late_tests;

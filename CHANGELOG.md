@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Fix: `coor wrap` sends a late Enter for a typed line that the tool shows
+  after the 5 s give-up time (#476). Cause: a stall of the host longer than
+  5 s (the kernel log had a page allocation stall of 13 s while swap was
+  full, and the two wrap logs had the typed line in that minute). The tool
+  showed the text late, coor stopped, and the text stayed in the field with
+  no Enter. Now the Enter is owed: when the first field row is the
+  start of the typed line and the user pressed no key, coor sends Enter and
+  logs `late Enter for the typed line after <n> s`. A long line that the
+  tool shows as its paste mark (Claude Code: `[Pasted text #1 +3 lines]`)
+  also counts; the new profile key `paste_mark` of `[wrap.tool.<name>]`
+  sets the mark, and the built-in `claude` profile has `[Pasted text #`.
+  Other text or a key of the user sends no Enter. While the Enter is owed,
+  coor types no other line. 60 s after the typed text, the line counts as
+  lost only when the field reads empty and the tool wrote output after the
+  text; a tool that wrote nothing since keeps the Enter owed with no limit
+  and gets one log line. See `docs/decisions/476-wrap-late-enter.md`.
+- Change: the log line `no Enter for the typed line: the input field did
+  not show the typed text` of `coor wrap` now tells what the screen check
+  saw: the field state and the screen size, for example
+  `(field: empty, screen: 125x30)` (#476). With `COOR_WRAP_TRACE=1`, coor
+  also logs the form of the lower 12 rows of the screen model before each
+  typed line and at that stop: the frame lines, the prompt row and the
+  counts of text and dim cells, never the text.
 - Fix: `coor wrap` types nothing while a dialog of Claude Code shows, also
   when an empty framed input field shows on the same screen (#449). The
   built-in `claude` profile now has dialog texts (`Do you want to`,

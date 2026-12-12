@@ -2,7 +2,7 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use super::screen::{self, Field, Profile};
+use super::screen::{self, Field, Profile, Typed};
 
 /// The smallest screen that gets a model, as (columns, rows). `vt100` panics
 /// on a wide character at 1 column, and no input field fits in less.
@@ -78,6 +78,21 @@ impl Model {
         self.parser.as_ref().map_or(Field::Absent, |parser| {
             screen::field(parser.screen(), profile)
         })
+    }
+
+    /// How the field text compares with the typed line (#476).
+    pub fn typed(&self, profile: &Profile, line: &str) -> Typed {
+        self.parser.as_ref().map_or(Typed::Start, |parser| {
+            screen::typed(parser.screen(), profile, line)
+        })
+    }
+
+    /// The form of the lower rows for the trace, with no text (#476).
+    pub fn shape(&self, profile: &Profile) -> String {
+        self.parser.as_ref().map_or_else(
+            || "no screen model".to_string(),
+            |parser| screen::shape(parser.screen(), profile),
+        )
     }
 
     /// True one time after each failure, for the log.
