@@ -22,6 +22,8 @@ mod label_work;
 mod launch;
 mod parse;
 mod receive;
+#[cfg(test)]
+mod remove_tests;
 mod seal;
 mod serve;
 mod show;
@@ -266,17 +268,19 @@ fn labels(context: &Context, diag: &mut dyn Write) -> Result<String, CoorError> 
 
 fn remove(context: &Context, diag: &mut dyn Write) -> Result<String, CoorError> {
     let client = context.any()?;
-    let name = &context.args.name;
-    client.call(json!({"op": "remove", "name": name}))?;
-    work_here(context, diag);
-    let clean = wait_for(|| {
-        let list = broker::list(&client)?;
-        let gone = list
-            .runners
-            .iter()
-            .all(|row| row.name != *name || row.clean);
-        Ok(gone.then_some(()))
-    })?;
+    remove_with(&client, &context.args.name, || work_here(context, diag))
+}
+
+/// End the runner, do the waiting `work`, and wait until GitHub has no such runner.
+/// A repeated `remove` changes nothing and gives the row of this one runner. The
+/// list has the newest rows only, so a missing row there proves nothing.
+fn remove_with(broker: &dyn Broker, name: &str, work: impl FnOnce()) -> Result<String, CoorError> {
+    let ask = || -> Result<broker::Row, CoorError> {
+        broker::read(broker.call(json!({"op": "remove", "name": name}))?)
+    };
+    ask()?;
+    work();
+    let clean = wait_for(|| Ok(ask()?.clean.then_some(())))?;
     Ok(match clean {
         Some(()) => format!("{name} is removed, also on GitHub.\n"),
         None => format!("{name} ended. The creating agent did not delete it on GitHub yet.\n"),

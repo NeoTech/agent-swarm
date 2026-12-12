@@ -221,6 +221,31 @@ test("a host removes its own runner only; an admin removes each one; a runner th
   assert.equal((await call(mf, HOST, { op: "status", id: second.body.id })).body.outcome, "removed");
 });
 
+test("a repeated remove tells if GitHub can have the runner, also when 200 newer rows hide it from the list", async () => {
+  const desk = local();
+  await localHost(desk);
+  const { id, name } = await desk.as(HOST, { op: "request", labels: ["pr-test"] }, T0).json();
+  assert.equal(desk.as(CREATOR, { op: "put", id, runner_id: 9, secret: sealed() }, T0).status, 201);
+  const remove = async () => (await desk.as(HOST, { op: "remove", name }, T0 + 1000).json()).clean;
+  assert.equal(await remove(), false);
+  for (let n = 0; n < 200; n++)
+    desk.storage.sql.exec(
+      "INSERT INTO runners (id, name, host, labels, state, clean, created_ms, changed_ms, expires_ms) VALUES (?, ?, 'host-one', '[]', 'ended', 1, ?, ?, ?)",
+      hex(16),
+      `newer-${n}`,
+      T0 + 500,
+      T0 + 500,
+      T0 + 500,
+    );
+  const { runners } = await desk.as("r:reader", { op: "list" }, T0 + 1000).json();
+  assert.equal(runners.length, 200);
+  assert.ok(!runners.some((row) => row.name === name), "the list does not have it");
+  assert.equal(await remove(), false, "GitHub can still have it");
+  const settled = { op: "settle", id, outcome: "finished", clean: true, code: "gone" };
+  assert.equal(desk.as(CREATOR, settled, T0 + 1000).status, 200);
+  assert.equal(await remove(), true);
+});
+
 test("C7: a clear key, a bad form and a clear secret are refused before the store", async (t) => {
   const mf = await ready(t);
   const asked = await call(mf, HOST, { op: "request", labels: ["pr-test"] });

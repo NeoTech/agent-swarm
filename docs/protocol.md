@@ -3037,7 +3037,10 @@ send the same plan again. An order ends after 15 minutes with the code
 
 **List.** `list` gives `settings`, `hosts`, `runners` (made by this service)
 and `github`: the runners of the repository with their custom labels, as the
-creating agent last read them, and the time `at`.
+creating agent last read them, and the time `at`. `runners` has at most 200
+rows, so a runner that is not there can still be on GitHub. `remove` gives the
+row of its one runner. A second `remove` changes nothing: send it again until
+`clean` is `true`.
 
 **Errors** of this route, with the codes of section 11:
 
