@@ -49,6 +49,6 @@ prompt = "›"
 # true: a line of at least 10 ─ characters is directly above the input line,
 # and a second one closes the field below it. Default: false.
 framed = false
-# Texts of a dialog or a menu. While one of them shows anywhere on the screen,
-# coor types nothing. Default: [] (none).
+# Texts of a dialog or a menu. While one of them shows on the screen outside
+# the input field, coor types nothing. Default: [] (none).
 dialog = ["Allow command?"]

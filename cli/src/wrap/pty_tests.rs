@@ -52,6 +52,8 @@ draw() {
   printf '\033[2J\033[H'
   if [ "$mode" = dialog ]; then
     printf '%s\r\n' 'Do you want to allow this edit?' ' 1. Yes' ' 2. No'
+  elif [ "$mode" = dialog_field ]; then
+    printf '%s\r\n' 'Do you want to proceed?' '❯ 1. Yes' '  2. No' "$frame" "❯ " "$frame"
   else
     printf '%s\r\n' 'fake tool' "$frame" "❯ " "$frame"
     printf '\033[3;3H'
@@ -219,23 +221,26 @@ fn a_nudge_and_a_direct_line_are_typed_in_order() {
 
 #[test]
 fn nothing_is_typed_while_a_dialog_shows() {
-    let dir = dir("dialog");
-    let notes = Arc::new(Mutex::new(Vec::new()));
-    let (feed, _keys, handle) = start(&dir.0, "dialog", Arc::clone(&notes), 120);
-    feed.send(Feed::Action(Action::Nudge)).unwrap();
-    feed.send(direct("quit")).unwrap();
-    // Many times the delivery timings: a typed line would be in the file.
-    let deadline = Instant::now() + Duration::from_millis(1500);
-    while Instant::now() < deadline && lines(&dir.0).is_empty() {
-        std::thread::sleep(Duration::from_millis(20));
+    // `dialog_field`: an empty framed field shows below the dialog (#449).
+    for mode in ["dialog", "dialog_field"] {
+        let dir = dir(mode);
+        let notes = Arc::new(Mutex::new(Vec::new()));
+        let (feed, _keys, handle) = start(&dir.0, mode, Arc::clone(&notes), 120);
+        feed.send(Feed::Action(Action::Nudge)).unwrap();
+        feed.send(direct("quit")).unwrap();
+        // Many times the delivery timings: a typed line would be in the file.
+        let deadline = Instant::now() + Duration::from_millis(1500);
+        while Instant::now() < deadline && lines(&dir.0).is_empty() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(lines(&dir.0).is_empty(), "{mode}");
+        assert!(notes.lock().unwrap().is_empty(), "{mode}");
+        // The end of the test ends the tool with a signal: exit code 1.
+        std::fs::write(dir.0.join("stop"), "").unwrap();
+        let outcome = handle.join().unwrap().unwrap();
+        assert_eq!(outcome.code, 1);
+        assert_eq!(outcome.waiting, 2, "the nudge and the direct line wait");
     }
-    assert!(lines(&dir.0).is_empty());
-    assert!(notes.lock().unwrap().is_empty());
-    // The end of the test ends the tool with a signal: exit code 1.
-    std::fs::write(dir.0.join("stop"), "").unwrap();
-    let outcome = handle.join().unwrap().unwrap();
-    assert_eq!(outcome.code, 1);
-    assert_eq!(outcome.waiting, 2, "the nudge and the direct line wait");
 }
 
 #[test]

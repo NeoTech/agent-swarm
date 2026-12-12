@@ -250,9 +250,10 @@ between the check of the screen and the typed text gets the characters.
 The time is the same as without a turn, but a dialog opens more frequently
 during a turn. What occurs then depends on the tool. Claude Code 2.1.346 was tested: it
 keeps the input field below the dialog and puts the text there, so no
-character selects an answer of the dialog. The field shows the text, thus
-coor sends Enter, and Claude Code keeps the line until the dialog has its
-answer. A different tool or a different version can give the characters
+character selects an answer of the dialog. While coor sees the dialog, it
+sends no Enter (#449). If the dialog stays for more than 5 seconds, coor
+stops: the text stays in the field with no Enter, as described below. A
+different tool or a different version can give the characters
 to the dialog, and a character can then select an answer. A session that
 skips the permission questions (`--dangerously-skip-permissions`) does not
 have this risk. Use `when_busy = "hold"` if the risk is too high for you.
@@ -345,7 +346,7 @@ name of the profile is `--tool`, else the file name of the program.
 
 | Tool | Profile |
 | --- | --- |
-| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. |
+| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. Dialog texts: `Do you want to`, `Esc to cancel`, `Enter to confirm`, `enter to confirm` (#449). |
 | `codex`, `agy`, `pi`, `opencode` | None. These tools were not installed on the build machine, so no profile is verified. |
 
 Without a profile, `coor wrap` passes the keys and the screen through and
@@ -369,7 +370,14 @@ input_when_busy = true        # false: a direct message waits for the end of a t
   line that wraps stays in the field. Without the closing line, coor finds
   no field. Default `false`.
 - `dialog`: texts. When one of them shows anywhere on the screen, coor types
-  nothing. Default: none.
+  nothing. Default: none. A text that shows only in the transcript also
+  holds the lines until it scrolls off the screen. The text in the input
+  field itself does not count.
+- For each profile: when a row other than the input line starts with
+  `prompt` and a numbered option (for example `❯ 1. Yes`), a menu has the
+  focus and coor types nothing (#449). A line of the user in the transcript
+  that starts with a number and a dot has the same form and also holds the
+  lines until it scrolls off the screen.
 - `input_when_busy`: `false` when the tool loses typed input while it
   works on a turn. Then a direct message waits for the end of the turn.
   Default `true`. Test a new tool: type a line and Enter during a turn, and

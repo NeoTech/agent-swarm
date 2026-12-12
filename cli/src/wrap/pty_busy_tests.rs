@@ -76,14 +76,11 @@ fn a_direct_line_arrives_during_the_turn_and_the_nudge_waits_for_its_end() {
         pty::run(run, terminal)
     });
     feed.send(Feed::Action(Action::Nudge)).unwrap();
-    feed.send(direct("D1")).unwrap();
+    // D1 contains a dialog text: in the field it is text, not a dialog (#449).
+    feed.send(direct("D1 Do you want to rebase?")).unwrap();
     feed.send(direct("D2")).unwrap();
-    assert_eq!(
-        wait_for(&dir.0, 2),
-        ["busy:D1", "busy:D2"],
-        "{:?}",
-        notes.lock().unwrap()
-    );
+    let (d1, d2) = ("busy:D1 Do you want to rebase?", "busy:D2");
+    assert_eq!(wait_for(&dir.0, 2), [d1, d2], "{:?}", notes.lock().unwrap());
     // The nudge waits while the tool writes: many times the timings.
     let deadline = Instant::now() + Duration::from_millis(1500);
     while Instant::now() < deadline {
@@ -92,7 +89,7 @@ fn a_direct_line_arrives_during_the_turn_and_the_nudge_waits_for_its_end() {
     }
     // The end of the turn: the nudge goes.
     std::fs::write(dir.0.join("idle"), "").unwrap();
-    assert_eq!(wait_for(&dir.0, 3), ["busy:D1", "busy:D2", "idle:NUDGE"]);
+    assert_eq!(wait_for(&dir.0, 3), [d1, d2, "idle:NUDGE"]);
     std::fs::write(dir.0.join("stop"), "").unwrap();
     let outcome = handle.join().unwrap().unwrap();
     assert_eq!((outcome.waiting, outcome.no_enter), (0, 0));
