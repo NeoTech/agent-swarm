@@ -110,7 +110,7 @@ impl Input {
                 seen.key(Kind::Escape);
                 self.state = State::Ground;
             }
-            State::Str(s) if s.len == 0 && !s.esc => {
+            State::Str(s) if s.len == 0 => {
                 seen.key(Kind::Alt);
                 self.state = State::Ground;
             }
@@ -240,6 +240,13 @@ impl Input {
             self.state = State::Esc;
             return false;
         }
+        // No answer starts so (also no empty answer: `ESC` or `BEL` at
+        // once): the introducer was an Alt key, and the byte is read again
+        // from the ground as a key of its own (#453).
+        if s.len == 0 && !answer_start(s.intro, b) {
+            seen.key(Kind::Alt);
+            return false;
+        }
         match b {
             BEL => seen.sequence(s.kind, string_shape(&s)),
             ESC => {
@@ -252,12 +259,6 @@ impl Input {
                 return false;
             }
             _ if s.len >= MAX_STRING => seen.key(Kind::Broken),
-            // No answer starts so: it was an Alt key, and the byte is a key
-            // of its own (#453).
-            _ if s.len == 0 && !answer_start(s.intro, b) => {
-                seen.key(Kind::Alt);
-                return false;
-            }
             _ => {
                 if s.kind == Kind::OscAnswer && s.len == s.head.len() && b.is_ascii_digit() {
                     s.head.push(b as char);

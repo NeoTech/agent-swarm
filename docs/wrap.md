@@ -261,10 +261,10 @@ After coor types the text, it sends Enter only when the input field shows
 the typed line and the user pressed no key. coor compares the text of the
 field (without the prompt and without a dim hint) with the typed line. White
 space is not compared: the text can wrap onto more rows of the field, and
-the tool can indent the next rows. Other text in the field (text of the
-tool, or a menu that looks like the field) gets no Enter (#453). Else it
-sends no Enter and writes a line to the log. The first line names the kind
-of the key, never its text:
+the tool can indent the next rows (#453). When the user pressed a key, the
+field shows no text, or the field shows a different text (text of the tool,
+or a menu that looks like the field), coor sends no Enter and writes a line
+to the log. The first line names the kind of the key, never its text:
 
 ```text
 coor wrap: no Enter for the typed line: the user pressed a key after the text was typed (input: text)

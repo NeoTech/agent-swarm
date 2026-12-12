@@ -4,6 +4,7 @@ use std::io::Write;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
+use super::deliver::Deliverer;
 use super::input::Kind;
 
 /// The writer to the tool. The key thread and the wrapper loop share it.
@@ -13,10 +14,29 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The Type step of the wrapper loop: write the line that the deliverer
+/// gave at `now`. The result is the time of the typed line for the Enter
+/// step. `None`: the write failed, the deliverer forgets the line, and it
+/// gets no Enter.
+pub fn type_step(
+    writer: &Writer,
+    deliverer: &mut Deliverer,
+    line: &str,
+    now: Instant,
+    note: &mut dyn FnMut(&str),
+) -> Option<Instant> {
+    if type_line(writer, line, note) {
+        Some(now)
+    } else {
+        deliverer.write_failed();
+        None
+    }
+}
+
 /// Write the line without Enter and log it. A failed write logs a
 /// `coor wrap:` line that says so, and no `typed:` line. `false`: the write
 /// failed.
-pub fn type_line(writer: &Writer, line: &str, note: &mut dyn FnMut(&str)) -> bool {
+fn type_line(writer: &Writer, line: &str, note: &mut dyn FnMut(&str)) -> bool {
     let written = {
         let mut tool = lock(writer);
         tool.write_all(line.as_bytes()).and_then(|()| tool.flush())

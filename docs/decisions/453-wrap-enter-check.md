@@ -35,7 +35,7 @@ From the review of PR #447 (#446) and of the fix of #459:
    `write::enter` locks the writer, then reads the last key, and writes
    Enter only when no key came after the typed text. Its tests pin the rule,
    the lock order, and that a key that waits for the writer goes after Enter.
-3. **A failed write is logged.** `write::type_line` logs
+3. **A failed write is logged.** `write::type_step` logs
    `coor wrap: typed: <line>` only after a good write. A failed write logs a
    `coor wrap:` line that says so, and the deliverer drops the typed state
    (`Deliverer::write_failed`): no Enter. The line is not typed again,
@@ -46,8 +46,9 @@ From the review of PR #447 (#446) and of the fix of #459:
    The first bytes of the answer forms in `cli/src/wrap/input_tests.rs`
    are: OSC a digit (its number, for example `OSC 11 ;`), DCS a digit
    (DECRQSS `DCS 1 $ r`) or `>` (XTVERSION `DCS > |`), APC `G`. No PM or SOS
-   answer is known. Each other first byte makes the introducer an Alt key,
-   and the byte is read again from the ground (it is a key of its own).
+   answer is known, and no answer is empty (`ESC` or `BEL` at once). Each
+   other first byte makes the introducer an Alt key, and the byte is read
+   again from the ground (it is a key of its own).
 5. **`ESC [` or `ESC O` at the end of a read is an Alt key**, and the next
    read starts from the ground, as for `ESC` alone and a string introducer.
    A CSI state that waits would hide the digits of the next keys.
@@ -79,7 +80,8 @@ a wrapped line gets its Enter; a failed write gives no Enter),
 `cli/src/wrap/screen_tests.rs` (the field text of Claude Code screens, a
 menu in the field), `cli/src/wrap/write_tests.rs` (a key after the text: no
 Enter at the write step; the lock order; a failed write of the line and of
-Enter), `cli/src/wrap/pty_enter_tests.rs` (end to end: a fake tool that
+Enter; the Type step of the loop forgets a line that failed),
+`cli/src/wrap/pty_enter_tests.rs` (end to end: a fake tool that
 shows a different text gets no Enter), `cli/src/wrap/input_tests.rs` (text
 after each string start is a key; known answers are no key; `ESC [` and
 `ESC O` at the end of a read are an Alt key).

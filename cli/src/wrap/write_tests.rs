@@ -125,6 +125,43 @@ fn a_failed_write_of_the_line_says_so_and_has_no_typed_line() {
 }
 
 #[test]
+fn a_failed_type_step_gives_no_enter_for_a_line_that_shows() {
+    use super::super::classify::Action;
+    use super::super::deliver::{Step, Timings, View};
+    use super::super::screen::{compact, Field};
+    let (t0, sent) = (Instant::now(), 1_797_084_300);
+    let view = |field, text: &str| View {
+        field,
+        text: compact(text),
+        quiet: Duration::from_secs(600),
+        keys_idle: Duration::from_secs(600),
+        clock: sent,
+    };
+    let mut d = Deliverer::new(Timings::default(), None);
+    d.push(Action::Direct {
+        line: "D1".into(),
+        sent,
+    });
+    assert_eq!(d.step(t0, view(Field::Empty, "")), Step::Type("D1".into()));
+    let mut notes = Vec::new();
+    let mut note = |n: &str| notes.push(n.to_string());
+    assert_eq!(type_step(&writer(Gone), &mut d, "D1", t0, &mut note), None);
+    // A part of the line in the field (or all of it) gets no Enter.
+    let later = t0 + Duration::from_millis(400);
+    assert_eq!(d.step(later, view(Field::Text, "D1")), Step::Wait);
+    // A good write gives the time for the Enter step.
+    let tool = Tool::default();
+    assert_eq!(
+        type_step(&writer(tool), &mut d, "D2", later, &mut note),
+        Some(later)
+    );
+    assert!(
+        notes.iter().all(|n| n != "coor wrap: typed: D1"),
+        "{notes:?}"
+    );
+}
+
+#[test]
 fn a_failed_write_of_enter_says_so() {
     let now = Instant::now();
     match enter(&writer(Gone), Some(now), || (now, Kind::Text)) {

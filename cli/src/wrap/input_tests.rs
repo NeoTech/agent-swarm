@@ -205,6 +205,11 @@ fn text_directly_after_a_string_start_is_a_key() {
         b"\x1bX1",
         b"\x1bP;x",
         b"\x1b] 11",
+        // No empty answer: Alt+Shift+P and Escape, Alt+`]` and Ctrl-G,
+        // Alt+Shift+P and Alt+`\`.
+        b"\x1bP\x1b",
+        b"\x1b]\x07",
+        b"\x1bP\x1b\\",
     ] {
         let mut input = Input::default();
         let seen = input.feed(bytes);
@@ -213,7 +218,7 @@ fn text_directly_after_a_string_start_is_a_key() {
         // The rest of the read was not a string: a report is no key again.
         assert_eq!(input.feed(b"\x1b[I").key, None, "{bytes:?}");
     }
-    // The text is a key of its own, also when the string start has no key.
+    // The text after the introducer is a key of its own: the last key.
     let seen = Input::default().feed(b"\x1b]x");
     assert_eq!(seen.key, Some(Kind::Text));
 }

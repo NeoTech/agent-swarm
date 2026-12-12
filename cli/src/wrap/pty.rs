@@ -257,12 +257,8 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
             match run.deliverer.step(now, view) {
                 Step::Wait => {}
                 Step::Type(text) => {
-                    if write::type_line(&writer, &text, run.note) {
-                        typed_at = Some(now);
-                    } else {
-                        run.deliverer.write_failed();
-                        no_enter += 1;
-                    }
+                    typed_at = write::type_step(&writer, &mut run.deliverer, &text, now, run.note);
+                    no_enter += usize::from(typed_at.is_none());
                 }
                 Step::Enter => {
                     let last_key = || {
