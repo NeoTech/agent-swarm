@@ -1,4 +1,4 @@
-//! The latest release tag (issue #454): the redirect of github.com/<repo>/releases/latest first, the GitHub REST API "Get the latest release" second, with its rate limit headers (docs.github.com, "Rate limits for the REST API"); RFC 9110 sections 10.2.2 (Location) and 15.4 (3xx).
+//! The latest release tag (issue #454): the redirect (HTTP 3xx with Location, RFC 9110) of github.com/<repo>/releases/latest first, the GitHub REST API route second, with the rate limit headers that console/github.rs and runner/github.rs also read.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

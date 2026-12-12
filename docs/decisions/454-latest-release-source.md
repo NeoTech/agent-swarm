@@ -31,7 +31,8 @@ like an error, but the command continued.
   `the GitHub API rate limit is reached (HTTP 403, ...); it resets at
   <UTC time> (in N min). Use --to vX.Y.Z to select a release now`.
   The reset time is `x-ratelimit-reset`, else now plus `retry-after`, else
-  "unknown". The installers give the same text and name both
+  "unknown". These are the headers that `cli/src/console/github.rs` and
+  `cli/src/runner/github.rs` already read. The installers give the same text and name both
   `install.sh vX.Y.Z` (or `install.ps1 -Tag vX.Y.Z`) and
   `coor self-update --to vX.Y.Z`.
 - **A new error kind, `Service`.** An error answer of GitHub is not a
