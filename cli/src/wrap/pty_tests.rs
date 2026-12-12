@@ -52,6 +52,9 @@ draw() {
   printf '\033[2J\033[H'
   if [ "$mode" = dialog ]; then
     printf '%s\r\n' 'Do you want to allow this edit?' ' 1. Yes' ' 2. No'
+  elif [ "$mode" = dialog_field ]; then
+    # A dialog above an empty framed field that was not cleared (#449).
+    printf '%s\r\n' 'Do you want to proceed?' '❯ 1. Yes' '  2. No' "$frame" "❯ " "$frame"
   else
     printf '%s\r\n' 'fake tool' "$frame" "❯ " "$frame"
     printf '\033[3;3H'
@@ -219,9 +222,16 @@ fn a_nudge_and_a_direct_line_are_typed_in_order() {
 
 #[test]
 fn nothing_is_typed_while_a_dialog_shows() {
-    let dir = dir("dialog");
+    // `dialog_field`: an empty framed field shows below the dialog (#449).
+    for mode in ["dialog", "dialog_field"] {
+        nothing_is_typed_in(mode);
+    }
+}
+
+fn nothing_is_typed_in(mode: &str) {
+    let dir = dir(mode);
     let notes = Arc::new(Mutex::new(Vec::new()));
-    let (feed, _keys, handle) = start(&dir.0, "dialog", Arc::clone(&notes), 120);
+    let (feed, _keys, handle) = start(&dir.0, mode, Arc::clone(&notes), 120);
     feed.send(Feed::Action(Action::Nudge)).unwrap();
     feed.send(direct("quit")).unwrap();
     // Many times the delivery timings: a typed line would be in the file.

@@ -6,6 +6,12 @@
   and does not leave a draft (#456). The installers and `coor self-update`
   get the new release without a manual step. A `workflow_dispatch` dry run
   still makes no release.
+- Fix: `coor wrap` types nothing while a dialog of Claude Code shows, also
+  when an empty framed input field shows on the same screen (#449). The
+  built-in `claude` profile now has dialog texts (`Do you want to`,
+  `Esc to cancel`, `Enter to confirm`), and a row with the prompt glyph and
+  a numbered option (`❯ 1. Yes`) blocks the field for each profile. Before,
+  coor could type a line and press Enter into a permission question.
 
 ## 0.1.14
 

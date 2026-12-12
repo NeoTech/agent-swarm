@@ -22,9 +22,35 @@ impl Profile {
             name: "claude".into(),
             prompt: "❯".into(),
             framed: true,
-            dialog: Vec::new(),
+            dialog: CLAUDE_DIALOG
+                .iter()
+                .map(|text| (*text).to_string())
+                .collect(),
         })
     }
+}
+
+/// Texts that a dialog of Claude Code shows: the permission question, its
+/// footer and the footer of a selection such as the folder trust question
+/// (#449). A text that shows in the transcript only holds the lines; it never
+/// lets coor type.
+const CLAUDE_DIALOG: [&str; 4] = [
+    "Do you want to",
+    "Esc to cancel",
+    "Enter to confirm",
+    "enter to confirm",
+];
+
+/// True when the row is the selected option of a numbered menu: the prompt
+/// glyph, then `1.` or a different number with a dot (#449). Spaces before
+/// the glyph and between the glyph and the number are allowed.
+fn menu_cursor(line: &str, prompt: &str) -> bool {
+    let Some(rest) = line.trim_start().strip_prefix(prompt) else {
+        return false;
+    };
+    let rest = rest.trim_start_matches(|c: char| c.is_whitespace());
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    digits > 0 && rest[digits..].starts_with('.')
 }
 
 /// The input field as the screen shows it.
@@ -81,6 +107,15 @@ pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
     let Some((first, end)) = found else {
         return Field::Absent;
     };
+    // A menu with a selected option shows on a different row: the menu, not
+    // the field, has the focus, also when an empty framed row shows (#449).
+    if lines
+        .iter()
+        .enumerate()
+        .any(|(row, line)| row != first && menu_cursor(line, profile.prompt.as_str()))
+    {
+        return Field::Absent;
+    }
     let skip = u16::try_from(profile.prompt.chars().count()).unwrap_or(u16::MAX);
     let visible = |row: usize, col: u16| {
         let row = u16::try_from(row).unwrap_or(u16::MAX);

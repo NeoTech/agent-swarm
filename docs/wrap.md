@@ -305,7 +305,7 @@ name of the profile is `--tool`, else the file name of the program.
 
 | Tool | Profile |
 | --- | --- |
-| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. |
+| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. Dialog texts: `Do you want to`, `Esc to cancel`, `Enter to confirm`, `enter to confirm` (#449). |
 | `codex`, `agy`, `pi`, `opencode` | None. These tools were not installed on the build machine, so no profile is verified. |
 
 Without a profile, `coor wrap` passes the keys and the screen through and
@@ -328,7 +328,11 @@ dialog = ["Allow command?"]   # texts of a dialog; while one shows, nothing is t
   line that wraps stays in the field. Without the closing line, coor finds
   no field. Default `false`.
 - `dialog`: texts. When one of them shows anywhere on the screen, coor types
-  nothing. Default: none.
+  nothing. Default: none. A text that shows only in the transcript also
+  holds the lines until it scrolls off the screen.
+- For each profile: when a row other than the input line starts with
+  `prompt` and a numbered option (for example `❯ 1. Yes`), a menu has the
+  focus and coor types nothing (#449).
 - An unknown key in `[wrap.tool.<name>]` is an error.
 
 ### Record the screen of a new tool
