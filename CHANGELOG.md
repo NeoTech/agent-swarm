@@ -38,9 +38,27 @@ Read the [upgrade notes](#upgrade-notes-0114) before you upgrade.
   its broker time: coor checks the age again before it types the message,
   and an older message gets the nudge. A message of a different sender gets
   only the nudge.
+- Fixed: `coor wrap` sent no Enter after a typed nudge or direct message in
+  a terminal with a client (#459). A focus report, a mouse report or an
+  answer of the terminal counted as a key of the user. Now only a key
+  counts: text, a control key, Escape, an Alt key, an arrow or function key
+  or a paste. The no-Enter log line names the kind of the key, never its
+  text. `COOR_WRAP_TRACE=1` logs the kind of each escape sequence from the
+  terminal, at most one line for each kind in a second. See
+  [docs/wrap.md](docs/wrap.md#what-counts-as-a-key) and
+  `docs/decisions/459-wrap-input-keys.md`.
+- Fixed: the guide and the threat model gave the web console sender in
+  `direct_from` as `web-console:<user>`. The broker sets `from` to
+  `web-console-<user>`, so that form never matched (#459). coor now reads
+  `web-console:<user>` in `direct_from` as `web-console-<user>`, so an
+  existing `config.toml` still matches.
 
 ### Upgrade notes (0.1.14)
 
+- **The first build of 0.1.14 (published 2026-12-12 16:47 UTC) had the bug
+  of #459**: `coor wrap` typed a line and sent no Enter. The release was
+  made again from the corrected source with the same version. Install it
+  again: `coor self-update --to v0.1.14`.
 - **No broker change.** The protocol stays 1. A client of 0.1.13 works with
   a broker of 0.1.14, and a client of 0.1.14 works with a broker of 0.1.13.
 - **Self-update.** `coor self-update` with no `--to` installs the version

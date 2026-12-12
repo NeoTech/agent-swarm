@@ -172,8 +172,11 @@ nudge = true
 ```
 
 `direct_from` takes agent ids and web console senders
-(`web-console:<user>`). `all` and `group:<name>` are refused. Use the long id
-that the broker sets as `from`. An unknown key in `[wrap]` is an error (exit
+(`web-console-<user>`). `all` and `group:<name>` are refused. Use the long id
+that the broker sets as `from`. The broker sets `from` of a web console
+message to `web-console-<user>`; `web-console:<user>` is only the audit name.
+coor reads the old spelling `web-console:<user>` in `direct_from` as
+`web-console-<user>`. An unknown key in `[wrap]` is an error (exit
 2), so that a wrong key name cannot turn a safety setting off without a
 message.
 
@@ -214,16 +217,75 @@ at the next idle point.
 
 After coor types the text, it sends Enter only when the input field shows
 the text and the user pressed no key. The text can wrap onto more rows of
-the field. Else it sends no Enter and writes a line to the log:
+the field. Else it sends no Enter and writes a line to the log. The first
+line names the kind of the key, never its text:
 
 ```text
-coor wrap: no Enter for the typed line: the user pressed a key after the text was typed
+coor wrap: no Enter for the typed line: the user pressed a key after the text was typed (input: text)
 coor wrap: no Enter for the typed line: the input field did not show the typed text
 ```
 
 The text then stays in the input field. The field is not empty, so it holds
 each later line until the user sends the text or removes it. The log has
 each typed line: `coor wrap: typed: <line>`.
+
+### What counts as a key
+
+The terminal of the user sends keys, and it also sends reports and answers
+that are not keys (#459). Each byte goes to the tool unchanged. Only a key
+stops Enter and holds the typing for 3 seconds.
+
+| Counts as a key | Does not count |
+| --- | --- |
+| Text, also UTF-8 | Focus reports (`ESC [ I`, `ESC [ O`) |
+| Control keys: Enter, Tab, Backspace, Ctrl-x | Mouse reports: SGR (`ESC [ < ... M` or `m`), X10 (`ESC [ M` and 3 bytes), urxvt (`ESC [ b ; x ; y M`) |
+| A lone Escape, and Alt with a key (`ESC` and a character) | Cursor position reports (`ESC [ row ; col R`, `ESC [ ? ... R`) |
+| Arrows, Home, End, function keys, `ESC [ ... ~`, modified keys (`ESC [ 1 ; 5 C`), SS3 keys (`ESC O x`) | Device attributes (`ESC [ ? ... c`, `ESC [ > ... c`, `ESC [ = ... c`) |
+| CSI-u key events (`ESC [ code ; mods u`, with no `?`) | Mode reports (`ESC [ ... $ y`), keyboard flags (`ESC [ ? flags u`) |
+| A bracketed paste (`ESC [ 200 ~` to `ESC [ 201 ~`) | Window reports (`ESC [ ... t`, also the in-band resize `ESC [ 48 ; ... t`), status reports (`ESC [ ... n`) |
+| Each CSI sequence with an unknown final byte | Each other CSI answer with `?`, `>` or `=`; DCS, OSC, APC, PM and SOS strings (for example XTVERSION and the OSC 10 and 11 colour answers) |
+
+- A mouse report never counts. A click, a move or the wheel does not
+  change the text of the input field. A paste with the mouse arrives as
+  text or as a bracketed paste, and that counts.
+- A sequence that is split over two reads is read as one.
+- A read that ends directly after `ESC` is the Escape key. A read that ends
+  directly after the start of a string (`ESC P`, `ESC ]`, `ESC _`, `ESC ^`,
+  `ESC X`) is an Alt key. A terminal writes a report in one write, so this
+  split is rare. When it occurs, the cost is one Enter that is not sent.
+- `ESC [ 1 ; m R` with m from 2 to 16 is a modified F3 key and counts, also
+  when it is a cursor report at row 1.
+- Known limits: text that comes in the same read directly after the start
+  of a string (for example Alt+Shift+P and then text, in one read) is read
+  as part of the string, up to 4096 bytes, and does not count as a key.
+  Alt+`[` and Alt+`O` count only when the next byte comes. Claude Code
+  drops the text after a string start too. A different tool can read it as
+  text: check this before you write a profile for it (#453).
+- A sequence that stops before its end (a control byte in it, or too long)
+  counts as a key.
+
+### Trace the input kinds
+
+Set `COOR_WRAP_TRACE=1` in the environment of `coor wrap` to log the kind of
+each escape sequence that the terminal sends:
+
+```sh
+COOR_WRAP_TRACE=1 coor wrap -- claude
+```
+
+```text
+coor wrap: input: focus report (ESC [ I)
+coor wrap: input: cursor position report (ESC [ 12 … R)
+coor wrap: input: a key sequence (ESC [ … A)
+```
+
+The line has the kind and the shape of the sequence: the introducer, the
+private marker, the first number of a report and the final byte. It never
+has text, a control key or a paste of the user. At most one line for each
+kind goes to the log in one second. Use the trace when a line gets no Enter
+and the user pressed no key.
+
+### At the end
 
 Lines that still wait when the program ends are not typed later. Their
 messages are in the log. After the end of the program, when lines still
