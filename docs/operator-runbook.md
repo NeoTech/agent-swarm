@@ -91,8 +91,8 @@ live GitHub access. Deploy also needs a live Cloudflare account.
 3. Get an independent review and merge the PR.
 4. Tag the release commit as `vX.Y.Z` and push the tag. Follow the
    [release procedure](release.md#prepare-a-release).
-5. Wait for the release workflow. Check the draft assets, checksums and
-   attestations. Publish the draft.
+5. Wait for the release workflow. It publishes the release. Check the
+   assets, checksums and attestations of the published release.
 6. Deploy with `coor install --release vX.Y.Z`. Check health and the probe.
 7. Ask users to run `coor self-update`, then `coor doctor`. It installs
    the version that `/health` reports. Find stragglers with `coor who`.

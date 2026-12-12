@@ -17,7 +17,8 @@
   four targets.
 - Attach SHA-256 checksums and use GitHub build provenance attestations.
   Defer code signing. Create a draft so the maintainer can check the
-  files before publication.
+  files before publication. (Changed by #456: the tag workflow publishes
+  the release.)
 - Check public health before a send or monitor connection. Use the
   protocol header to protect requests if a deployment changes after
   that check. Accept requests from v1 clients that omit the header

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Change: the tag workflow publishes the GitHub release with all assets
+  and does not leave a draft (#456). The installers and `coor self-update`
+  get the new release without a manual step. A `workflow_dispatch` dry run
+  still makes no release.
+
 ## 0.1.14
 
 Read the [upgrade notes](#upgrade-notes-0114) before you upgrade.

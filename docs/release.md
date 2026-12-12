@@ -1,8 +1,8 @@
 # Release coor
 
 The maintainer approves and merges the release workflow. The maintainer
-pushes release tags and publishes draft releases. Before the first published
-release, build from source.
+pushes release tags. The tag workflow publishes the release (#456). Before
+the first published release, build from source.
 
 ```bash
 cargo build --release --locked -p coor
@@ -23,8 +23,9 @@ cargo build --release --locked -p coor
    changes that users need to know about.
 5. Get a review. The maintainer merges the PR and pushes `vX.Y.Z` from
    the release commit.
-6. After approval of the tag workflow, check the draft GitHub release.
-   Check the files and publish the draft when they are correct.
+6. Wait for the tag workflow. It publishes the GitHub release with all
+   assets only after the build, package and attestation jobs pass. Check
+   the files of the published release.
 
 A breaking protocol change increments the minor version before `1.0.0`
 and the major version after `1.0.0`. Development builds use
@@ -46,8 +47,14 @@ git tag v0.1.0 <release-commit>
 git push origin v0.1.0
 ```
 
-Wait for the workflow to finish. Inspect the draft assets and publish the
-draft. An unpublished draft is not available to the public installers.
+Wait for the workflow to finish. The last job publishes the release with
+its assets. `gh release create` makes a draft, uploads each asset and then
+publishes the release, so a public release never shows without its assets.
+If a job fails, no release is published. A re-run of the publish job after
+a published release fails and changes nothing. If a failed run left a
+draft, delete that draft before the re-run. GitHub marks the new release
+as `latest` by default. Do not push an older tag after a newer release; if
+it is necessary, set `latest` back with `gh release edit <tag> --latest`.
 
 ## Install and upgrade
 
