@@ -33,10 +33,10 @@ direct_from = []
 # join, and two nudges are at least 60 seconds apart. Default: true.
 nudge = true
 
-# The longest wait of the nudge for a quiet tool, in seconds (1 to 86400).
-# A nudge waits until the tool wrote nothing for 1.5 seconds. A background
-# subagent of Claude Code draws its timer each second, also while the session
-# waits for the user. After this time, the nudge goes into the empty input
-# field also while the tool writes. false: no limit (the old rule).
-# Default: 60.
-quiet_limit = 60
+# The longest wait of the nudge for a quiet tool, in seconds (0 to 86400).
+# 0: no wait. The nudge goes like a direct message: into the empty input
+# field, also while the tool writes (a background subagent of Claude Code
+# draws its timer each second, also while the session waits for the user).
+# A number: the nudge waits until the tool wrote nothing for 1.5 seconds,
+# but at most this time. false: no limit (the old rule). Default: 0.
+quiet_limit = 0

@@ -21,7 +21,8 @@ pub struct WrapConfig {
     pub tools: Vec<Profile>,
     /// What a direct line does while the tool works on a turn (#464).
     pub when_busy: WhenBusy,
-    /// The longest wait of a line for a quiet tool (#477). `None`: no limit.
+    /// The longest wait of a line for a quiet tool (#477). Zero (the
+    /// default): no wait. `None`: no limit (the old rule).
     pub quiet_limit: Option<Duration>,
 }
 
@@ -124,12 +125,14 @@ pub fn parse(table: &toml::Table) -> Result<WrapConfig, String> {
     Ok(config)
 }
 
-/// `quiet_limit`: seconds from 1 to one day, or `false` for no limit (#477).
+/// `quiet_limit`: seconds from 0 to one day, or `false` for no limit (#477).
+/// 0 (the default) types the nudge like a direct line; `false` keeps the old
+/// rule: the nudge waits for a quiet tool.
 fn quiet_limit(value: &toml::Value) -> Result<Option<Duration>, String> {
-    let bad = || format!("'quiet_limit' must be seconds from 1 to {MAX_QUIET_LIMIT_S}, or false");
+    let bad = || format!("'quiet_limit' must be seconds from 0 to {MAX_QUIET_LIMIT_S}, or false");
     match value {
         toml::Value::Boolean(false) => Ok(None),
-        toml::Value::Integer(s) if (1..=MAX_QUIET_LIMIT_S).contains(s) => {
+        toml::Value::Integer(s) if (0..=MAX_QUIET_LIMIT_S).contains(s) => {
             Ok(Some(Duration::from_secs(s.unsigned_abs())))
         }
         _ => Err(bad()),
@@ -267,14 +270,18 @@ mod tests {
 
     #[test]
     fn quiet_limit_takes_seconds_or_false() {
-        assert_eq!(read("").unwrap().quiet_limit, Some(Duration::from_secs(60)));
+        // The default types the nudge like a direct line (#477, option 2).
+        assert_eq!(read("").unwrap().quiet_limit, Some(Duration::ZERO));
+        assert_eq!(
+            read("quiet_limit = 0").unwrap().quiet_limit,
+            Some(Duration::ZERO)
+        );
         let five = read("quiet_limit = 5").unwrap();
         assert_eq!(five.quiet_limit, Some(Duration::from_secs(5)));
         assert_eq!(read("quiet_limit = false").unwrap().quiet_limit, None);
         let day = read(&format!("quiet_limit = {MAX_QUIET_LIMIT_S}")).unwrap();
         assert_eq!(day.quiet_limit, Some(Duration::from_secs(86_400)));
         for bad in [
-            "quiet_limit = 0",
             "quiet_limit = -1",
             "quiet_limit = 86401",
             "quiet_limit = true",

@@ -111,6 +111,10 @@ fn the_start_line_tells_the_quiet_limit() {
         "waits at most 60 s for a quiet tool"
     );
     assert_eq!(quiet_rule(None), "waits for a quiet tool with no limit");
+    assert_eq!(
+        quiet_rule(Some(Duration::ZERO)),
+        "types a nudge like a direct message"
+    );
 }
 
 #[test]

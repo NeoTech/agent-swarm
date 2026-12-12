@@ -37,10 +37,11 @@ agent arrives, coor types a fixed nudge line and Enter into the input field
 of the tool. A message of 'coor send --direct' from a sender in 'direct_from'
 of [wrap] in config.toml is typed as it is (no control characters, at most
 2000 characters, at most 15 minutes old). coor types only when the input
-field shows and is empty and the user pressed no key. A nudge also waits
-until the tool is quiet, but at most 'quiet_limit' seconds of [wrap]
-(default 60; no limit with 'when_busy = \"hold\"'). A direct message is typed also while the tool works on a
-turn, unless 'when_busy = \"hold\"' in [wrap].
+field shows and is empty and the user pressed no key. A direct message and
+a nudge are typed also while the tool works on a turn, unless
+'when_busy = \"hold\"' in [wrap]. 'quiet_limit' of [wrap] makes a nudge wait
+for a quiet tool: seconds, or false for no limit (the old rule). The default
+is 0: no wait.
 
   --tool <name>   the profile of the input field (default: the file name of
                   <program>). Built in: claude. Other profiles come from
@@ -115,6 +116,7 @@ pub fn tool_name(args: &WrapArgs) -> String {
 /// The part of the start line that tells the quiet limit (#477).
 pub fn quiet_rule(limit: Option<Duration>) -> String {
     match limit {
+        Some(limit) if limit.is_zero() => "types a nudge like a direct message".into(),
         Some(limit) => format!("waits at most {} s for a quiet tool", limit.as_secs()),
         None => "waits for a quiet tool with no limit".into(),
     }

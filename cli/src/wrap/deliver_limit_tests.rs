@@ -1,4 +1,4 @@
-//! Tests of the quiet limit of `coor wrap` (deliver.rs, NeoTech/agent-swarm#477): a line waits for a quiet tool only up to `quiet_limit`; rules from docs/decisions/477-wrap-quiet-limit.md.
+//! Tests of the quiet limit of `coor wrap` (deliver.rs, NeoTech/agent-swarm#477): by default a nudge goes like a direct line; with `quiet_limit` it waits for a quiet tool only up to the limit; rules from docs/decisions/477-wrap-quiet-limit.md.
 use super::*;
 
 /// The broker time of each direct message.
@@ -29,16 +29,82 @@ fn secs(start: Instant, n: u64) -> Instant {
     start + Duration::from_secs(n)
 }
 
+/// `quiet_limit = 60`: the nudge waits for a quiet tool at most 60 s.
 fn nudging() -> Deliverer {
+    let timings = Timings {
+        quiet_limit: Some(Duration::from_secs(60)),
+        ..Timings::default()
+    };
+    Deliverer::new(timings, Some("NUDGE".into())).type_when_busy(true)
+}
+
+/// The default of `[wrap]` with a tool that takes input during a turn.
+fn by_default() -> Deliverer {
     Deliverer::new(Timings::default(), Some("NUDGE".into())).type_when_busy(true)
 }
 
 #[test]
-fn the_default_limit_is_one_minute() {
-    assert_eq!(
-        Timings::default().quiet_limit,
-        Some(Duration::from_secs(60))
+fn the_default_types_a_nudge_like_a_direct_message() {
+    // The decision of #477: option 2, no wait for a quiet tool.
+    assert_eq!(Timings::default().quiet_limit, Some(Duration::ZERO));
+}
+
+#[test]
+fn by_default_a_nudge_goes_at_once_into_a_tool_that_never_stops_writing() {
+    let (mut d, t0) = (by_default(), Instant::now());
+    d.push(Action::Nudge);
+    assert_eq!(d.step(t0, busy()), Step::Type("NUDGE".into()));
+    let enter = t0 + Duration::from_millis(400);
+    assert_eq!(d.step(enter, busy_shows("NUDGE")), Step::Enter);
+    assert_eq!(d.waiting(), 0);
+}
+
+#[test]
+fn by_default_a_nudge_keeps_the_rules_of_a_direct_message() {
+    let (mut d, t0) = (by_default(), Instant::now());
+    d.push(Action::Nudge);
+    // A dialog, text of the user, or a key in the last 3 seconds.
+    for field in [Field::Absent, Field::Text] {
+        let view = View { field, ..busy() };
+        assert_eq!(d.step(t0, view), Step::Wait);
+    }
+    let typing = View {
+        keys_idle: Duration::from_secs(1),
+        ..busy()
+    };
+    assert_eq!(d.step(t0, typing), Step::Wait);
+    assert_eq!(d.step(t0, busy()), Step::Type("NUDGE".into()));
+    assert_eq!(d.step(secs(t0, 1), busy_shows("NUDGE")), Step::Enter);
+    // 60 s between two nudges, also while the tool writes.
+    d.push(Action::Nudge);
+    assert_eq!(d.step(secs(t0, 59), busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 60), busy()), Step::Type("NUDGE".into()));
+}
+
+#[test]
+fn by_default_the_notice_of_an_ended_monitor_goes_at_once() {
+    let (mut d, t0) = (by_default(), Instant::now());
+    d.push(direct("D1"));
+    d.notice("NOTICE".into());
+    assert_eq!(d.step(t0, busy()), Step::Type("NOTICE".into()));
+    assert_eq!(d.step(secs(t0, 1), busy_shows("NOTICE")), Step::Enter);
+    assert_eq!(d.step(secs(t0, 4), busy()), Step::Type("D1".into()));
+}
+
+#[test]
+fn by_default_a_tool_that_loses_input_during_a_turn_keeps_the_old_rule() {
+    let (mut d, t0) = (
+        Deliverer::new(Timings::default(), Some("NUDGE".into())).type_when_busy(false),
+        Instant::now(),
     );
+    d.push(Action::Nudge);
+    assert_eq!(d.step(t0, busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 600), busy()), Step::Wait);
+    let quiet = View {
+        quiet: Duration::from_millis(1500),
+        ..busy()
+    };
+    assert_eq!(d.step(secs(t0, 601), quiet), Step::Type("NUDGE".into()));
 }
 
 #[test]

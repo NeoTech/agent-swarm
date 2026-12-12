@@ -1,4 +1,4 @@
-//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #451, #453, #476, #477): only into an empty field; a direct line also during a turn; Enter only when the field holds the typed text alone; a late Enter after a stall; a wait for a quiet tool has a limit; the rules are in docs/decisions/446-coor-wrap.md, 464-wrap-type-when-busy.md, 451-wrap-dim-field-text.md, 453-wrap-enter-check.md, 476-wrap-late-enter.md and 477-wrap-quiet-limit.md.
+//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #451, #453, #476, #477): only into an empty field; a direct line also during a turn; Enter only when the field holds the typed text alone; a late Enter after a stall; a nudge goes like a direct line (a key keeps the wait for a quiet tool); the rules are in docs/decisions/446-coor-wrap.md, 464-wrap-type-when-busy.md, 451-wrap-dim-field-text.md, 453-wrap-enter-check.md, 476-wrap-late-enter.md and 477-wrap-quiet-limit.md.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -28,13 +28,15 @@ pub struct Timings {
     pub nudge_gap: Duration,
     /// The longest wait of the notice and the nudge for a quiet tool (#477),
     /// from the time a line began to wait. After it, they need only the
-    /// other rules. A held direct line has no limit, and a tool that loses
-    /// input during a turn (no `type_when_busy`) has none. `None`: no limit.
+    /// other rules. Zero (the default): they are typed like a direct line.
+    /// A held direct line has no limit, and a tool that loses input during a
+    /// turn (no `type_when_busy`) has none. `None`: no limit (the old rule).
     pub quiet_limit: Option<Duration>,
 }
 
-/// The default of `quiet_limit` in `[wrap]` (#477).
-pub const QUIET_LIMIT: Duration = Duration::from_secs(60);
+/// The default of `quiet_limit` in `[wrap]` (#477): no wait for a quiet
+/// tool. The nudge is typed like a direct line (option 2 of the issue).
+pub const QUIET_LIMIT: Duration = Duration::ZERO;
 
 impl Default for Timings {
     fn default() -> Timings {
@@ -323,7 +325,8 @@ impl Deliverer {
         // A tool can write to the screen while it waits for the user: a
         // background subagent draws its timer each second (#477). Thus the
         // notice and the nudge wait for a quiet tool only up to
-        // `quiet_limit` (docs/decisions/477-wrap-quiet-limit.md). A tool that
+        // `quiet_limit`, by default not at all: they go like a direct line
+        // (docs/decisions/477-wrap-quiet-limit.md). A tool that
         // loses input during a turn (no `when_busy`) has no limit: a line
         // that goes into a turn there is lost.
         let released = quiet

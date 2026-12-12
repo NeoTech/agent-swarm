@@ -114,6 +114,24 @@ fn a_direct_line_arrives_during_the_turn_and_the_nudge_waits_for_its_end() {
 }
 
 #[test]
+fn by_default_a_nudge_reaches_a_tool_that_never_stops_writing_like_a_direct_message() {
+    // #477, option 2: the default `quiet_limit` (0) types the nudge when
+    // the field shows and is empty, also while the screen changes.
+    let dir = dir("busy-default");
+    let (feed, _keys, notes, handle) = start(&dir.0, Timings::default().quiet_limit);
+    feed.send(Feed::Action(Action::Nudge)).unwrap();
+    assert_eq!(
+        wait_for(&dir.0, 1),
+        ["busy:NUDGE"],
+        "{:?}",
+        notes.lock().unwrap()
+    );
+    std::fs::write(dir.0.join("stop"), "").unwrap();
+    let outcome = handle.join().unwrap().unwrap();
+    assert_eq!((outcome.waiting, outcome.no_enter), (0, 0));
+}
+
+#[test]
 fn a_nudge_reaches_a_tool_that_never_stops_writing_after_the_quiet_limit() {
     // #477: a background subagent draws its timer each second while the
     // session waits for the user, so the screen is never quiet. The fake
