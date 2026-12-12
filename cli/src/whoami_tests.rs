@@ -90,16 +90,39 @@ fn an_unset_agent_id_comes_from_the_token_with_the_fix() {
 #[test]
 fn a_different_agent_id_prints_the_token_id_and_warns() {
     let token = new_token();
-    let (base, server) = broker(vec![identity("gh-7.tank", "sender")]);
+    let (base, server) = broker(vec![
+        identity("gh-7.tank", "sender"),
+        identity("gh-7.tank", "sender"),
+        identity("gh-7.tank", "sender"),
+    ]);
     let home = folder(&config(&base, Some("other")), Some(&token));
     let (result, diag) = whoami(&home, &[]);
     let text = result.unwrap();
     assert!(text.starts_with("agent_id=gh-7.tank\n"), "{text}");
     assert!(text.contains("role=sender\n"));
     assert!(diag.contains("agent_id in the settings is other"), "{diag}");
+    let file = home.join(settings::CONFIG_FILE);
     assert!(
-        diag.contains("set agent_id = \"gh-7.tank\"")
-            || diag.contains("Set agent_id = \"gh-7.tank\"")
+        diag.contains(&format!(
+            "Change agent_id in {} to gh-7.tank",
+            file.display()
+        )),
+        "{diag}"
+    );
+    // The fix names the place that set the id: the option, then the environment.
+    let (_, diag) = whoami(&home, &["--agent-id", "flag-id"]);
+    assert!(
+        diag.contains("Change the --agent-id option to gh-7.tank"),
+        "{diag}"
+    );
+    let args = ["--home".to_string(), home.to_string_lossy().into_owned()];
+    let env = |key: &str| (key == settings::ENV_AGENT_ID).then(|| "env-id".to_string());
+    let mut diag = Vec::new();
+    run(&args, &env, &mut diag).unwrap();
+    let diag = String::from_utf8(diag).unwrap();
+    assert!(
+        diag.contains("Change COOR_AGENT_ID in the environment to gh-7.tank"),
+        "{diag}"
     );
     server.join().unwrap();
     std::fs::remove_dir_all(home).unwrap();

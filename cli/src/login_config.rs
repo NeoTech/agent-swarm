@@ -32,6 +32,8 @@ pub(crate) fn record(
 ) -> Result<Recorded, CoorError> {
     let previous = crate::join::config::read(home)?;
     let text = previous.as_deref().unwrap_or_default();
+    // A byte order mark (an editor on Windows) must stay first: drop it, as the new keys go first.
+    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let table: toml::Table = toml::from_str(text)
         .map_err(|_| CoorError::Config("config.toml is not valid TOML".into()))?;
     match table.get("agent_id") {
@@ -111,6 +113,21 @@ pub(crate) fn report(
             )),
         ),
     }
+}
+
+/// The stderr line when config.toml has a different `worker_url` than the
+/// broker of this login: the file keeps it (another broker can own the
+/// folder), but each command without `--worker-url` uses the file value.
+pub(crate) fn other_worker(home: &Path, worker: Option<&str>) -> Option<String> {
+    let worker = worker?;
+    let text = crate::join::config::read(home).ok()??;
+    let text = text.strip_prefix('\u{FEFF}').unwrap_or(&text);
+    let table: toml::Table = toml::from_str(text).ok()?;
+    let file = table.get("worker_url")?.as_str()?;
+    (file != worker).then(|| format!(
+        "coor login: config.toml has worker_url {file}, but this login used {worker}; commands without --worker-url use {file}. Set worker_url = \"{worker}\" in {} if this folder is for that broker",
+        home.join(CONFIG_FILE).display()
+    ))
 }
 
 #[cfg(test)]

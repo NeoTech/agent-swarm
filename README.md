@@ -185,10 +185,13 @@ For Cloudflare setup, token rotation and teardown, see the
 [admin guide](docs/admin-guide.md).
 
 If a channel admin enables GitHub sign-in, run
-`coor login --channel example/repo` to get a token. See the
+`coor login --channel example/repo` to get a token. The login writes
+`agent_id` and `channel` (and `worker_url` when you give `--worker-url`) into
+`~/.coor/config.toml`; add other keys, such as `groups`, by hand. See the
 [sign-in guide](docs/login.md) for setup and refresh.
 
-Write `~/.coor/config.toml`:
+With a token that an admin issued (`coor token issue`, no sign-in), write
+`~/.coor/config.toml` by hand:
 
 ```toml
 worker_url = "https://<your-worker>.workers.dev"
@@ -293,11 +296,12 @@ each setting. Two agents on one machine use two settings folders.
 ### Several sessions on one machine
 
 Give each session (each agent) its own settings folder. Name the folder after
-the session: `~/.coor-<session name>`. Then the folder name tells the agent
-who it is.
+the session: `~/.coor-<session name>`. Then the folder name tells a person
+and the agent which session it is; `coor whoami` gives the exact id.
 
 1. Sign in once for each session, with the session name as the agent name.
-   The first login into a new, empty folder needs the broker URL:
+   A GitHub sign-in gives the id `gh-<account number>.<session name>`. The
+   first login into a new, empty folder needs the broker URL:
 
    ```bash
    coor login --channel <owner/repo> --agent <session name> \

@@ -125,8 +125,9 @@ fn a_bad_or_linked_file_is_not_changed_and_gives_the_line_to_set() {
 
 /// The done-means test of #424: a login into an empty `--home` with
 /// `--worker-url` gives a folder that `coor doctor` accepts with the id set.
-/// The sign-in itself (GitHub device flow) is not run: `finish` gets the
-/// identity that the broker exchange returns.
+/// The sign-in itself (GitHub device flow) and the HTTPS check of `run` are
+/// not run: `finish` gets the identity that the broker exchange returns, over
+/// a plain-HTTP loopback broker.
 #[test]
 fn a_login_into_an_empty_home_gives_a_folder_that_doctor_accepts() {
     let token = new_token();
@@ -158,7 +159,10 @@ fn a_login_into_an_empty_home_gives_a_folder_that_doctor_accepts() {
         token: token.clone(),
     };
     let mut diag = Vec::new();
-    let saved = crate::login::finish(&settings, Some(&base), false, &identity, &mut diag).unwrap();
+    // The same lookup of the broker address as `login::run`.
+    let worker = crate::login::login_worker(flags.worker_url.clone(), &no_env);
+    let saved =
+        crate::login::finish(&settings, worker.as_deref(), false, &identity, &mut diag).unwrap();
     drop(identity);
     assert!(saved.starts_with(&format!(
         "Saved the channel credential for {agent} (worker).\n"
@@ -217,4 +221,62 @@ fn a_console_login_does_not_write_config() {
     assert_eq!(saved, "Saved the channel credential for gh-9 (console).\n");
     assert!(!settings.home.join(CONFIG_FILE).exists());
     std::fs::remove_dir_all(&settings.home).unwrap();
+}
+
+/// A file that an editor saved with a byte order mark still gets agent_id:
+/// the mark is dropped, as the new keys go first.
+#[test]
+fn a_file_with_a_byte_order_mark_gets_agent_id() {
+    let home = temp();
+    std::fs::create_dir_all(&home).unwrap();
+    let body = "worker_url = \"https://a.example\"\nchannel = \"a/b\"\n";
+    std::fs::write(home.join(CONFIG_FILE), format!("\u{FEFF}{body}")).unwrap();
+    let done = record(&home, None, "a/b", "gh-3").unwrap();
+    assert_eq!(done, Recorded::Written(vec!["agent_id"]));
+    assert_eq!(config(&home), format!("agent_id = \"gh-3\"\n{body}"));
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// A file with a different `worker_url` keeps it, and the login warns: each
+/// command without `--worker-url` uses the file value.
+#[test]
+fn a_different_worker_url_stays_and_gives_a_warning() {
+    let home = temp();
+    std::fs::create_dir_all(&home).unwrap();
+    let before = "worker_url = \"https://file.example\"\nchannel = \"a/b\"\n";
+    std::fs::write(home.join(CONFIG_FILE), before).unwrap();
+    record(&home, Some("https://login.example"), "a/b", "gh-3").unwrap();
+    assert!(config(&home).ends_with(before));
+    let warning = other_worker(&home, Some("https://login.example")).unwrap();
+    assert!(
+        warning.contains("has worker_url https://file.example"),
+        "{warning}"
+    );
+    assert!(
+        warning.contains("this login used https://login.example"),
+        "{warning}"
+    );
+    assert_eq!(other_worker(&home, Some("https://file.example")), None);
+    assert_eq!(other_worker(&home, None), None);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// The broker address that `coor login` passes to `finish`: the option, then
+/// `COOR_WORKER_URL`; an empty value is none.
+#[test]
+fn the_login_worker_is_the_option_then_the_environment() {
+    use crate::login::login_worker;
+    let env = |key: &str| (key == "COOR_WORKER_URL").then(|| "https://env.example".to_string());
+    let none = |_: &str| None;
+    let flag = Some("https://flag.example".to_string());
+    assert_eq!(
+        login_worker(flag.clone(), &env).as_deref(),
+        Some("https://flag.example")
+    );
+    assert_eq!(
+        login_worker(None, &env).as_deref(),
+        Some("https://env.example")
+    );
+    assert_eq!(login_worker(None, &none), None);
+    assert_eq!(login_worker(Some(" ".into()), &none), None);
 }

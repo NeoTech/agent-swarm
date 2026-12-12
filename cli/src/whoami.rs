@@ -94,9 +94,16 @@ pub fn run(
     };
     let agent = match (settings.agent_id.as_deref(), token_agent.as_deref()) {
         (Some(set), Some(token)) if set != token => {
+            // The fix names the place that set the id: the option, the variable or the file.
+            let place = if flags.agent_id.is_some() {
+                "the --agent-id option".to_owned()
+            } else if env(settings::ENV_AGENT_ID).is_some_and(|id| !id.trim().is_empty()) {
+                format!("{} in the environment", settings::ENV_AGENT_ID)
+            } else {
+                format!("agent_id in {}", config.display())
+            };
             say(diag, &format!(
-                "the agent_id in the settings is {set}, but the token belongs to agent {token}; the broker uses {token}. Set agent_id = \"{token}\" in {}",
-                config.display()
+                "the agent_id in the settings is {set}, but the token belongs to agent {token}; the broker uses {token}. Change {place} to {token}"
             ))?;
             token
         }
@@ -110,7 +117,7 @@ pub fn run(
         }
         (None, None) => {
             return Err(CoorError::Config(format!(
-                "no agent id: agent_id is not set in {}, COOR_AGENT_ID or --agent-id, and the broker gave no identity; run coor login --channel {} --home {}",
+                "no agent id: agent_id is not set in {}, COOR_AGENT_ID or --agent-id, and the broker gave no identity; run coor login --channel {} --home \"{}\"",
                 config.display(),
                 settings.channel.as_str(),
                 settings.home.display()

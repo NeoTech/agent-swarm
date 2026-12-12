@@ -155,10 +155,7 @@ pub fn run(
         options.private_repo,
         output,
     )?;
-    let worker = options
-        .settings
-        .worker_url
-        .or_else(|| env(settings::ENV_WORKER_URL));
+    let worker = login_worker(options.settings.worker_url, env);
     let saved = finish(&settings, worker.as_deref(), console, &identity, output)?;
     // The channel notes (#338) follow the saved line. A console session is not an agent.
     let notes = if console {
@@ -191,11 +188,23 @@ pub(crate) fn finish(
     );
     let (line, warning) = crate::login_config::report(&settings.home, &identity.agent, result);
     saved.push_str(&line);
-    if let Some(warning) = warning {
+    let other = crate::login_config::other_worker(&settings.home, worker);
+    for warning in [warning, other].into_iter().flatten() {
         // A failed write to stderr must not stop the login after the files are written.
         let _ = writeln!(output, "{warning}");
     }
     Ok(saved)
+}
+
+/// The broker address that the login writes into a folder without one: the
+/// `--worker-url` option, else `COOR_WORKER_URL`. A value of the file is not
+/// written again. An empty value is no value.
+pub(crate) fn login_worker(
+    flag: Option<String>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    flag.or_else(|| env(settings::ENV_WORKER_URL))
+        .filter(|url| !url.trim().is_empty())
 }
 
 /// Store the new credential of `coor login` and `coor login --refresh`. On an
