@@ -17,7 +17,9 @@ Database 16.0:
   inherent vowels (U+17B4, U+17B5);
 - General Category Co (private use) and each noncharacter;
 - plane 14 in full and the planes 4 to 13, which have no assigned visible
-  character in Unicode 16.0.
+  character in Unicode 16.0;
+- U+FFF0-U+FFF8: not assigned, but with the property
+  Default_Ignorable_Code_Point. A screen can show nothing for them.
 
 Each such character becomes a space, as `docs/wrap.md` and item 7 of
 `docs/decisions/446-coor-wrap.md` say.
@@ -35,7 +37,8 @@ Each such character becomes a space, as `docs/wrap.md` and item 7 of
   property crate), and an allow list of visible categories (L, M, N, P,
   S, Zs). Both need the full table. The issue does not need a new
   dependency for the known attack.
-- Characters of Category Cn (not assigned) in the planes 0 to 3 stay. A test of each needs the full table. A terminal shows them
-  as a box or a question mark, so they do not hide text.
+- The other characters of Category Cn (not assigned) in the planes 0 to 3
+  stay. A test of each needs the full table. They are not default
+  ignorable: a terminal usually shows a box or a question mark for them.
 - The notes rule (`cli/src/notes.rs`, `worker/src/channel_notes.ts`) has a
   similar short list. It is not in the scope of this issue.

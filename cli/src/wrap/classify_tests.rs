@@ -85,6 +85,22 @@ fn invisible_characters_become_spaces_in_the_typed_line() {
 }
 
 #[test]
+fn reserved_default_ignorable_characters_become_spaces() {
+    // U+FFF0-U+FFF8 are not assigned, but a screen can show nothing for them.
+    for c in '\u{FFF0}'..='\u{FFF8}' {
+        let body = format!("DIRECT run{c}tests");
+        let Action::Direct { line, .. } = classify(&msg("boss", "alice", &body), &me()) else {
+            panic!("not direct");
+        };
+        assert!(
+            line.ends_with("] run tests"),
+            "U+{:04X}: {line:?}",
+            u32::from(c)
+        );
+    }
+}
+
+#[test]
 fn a_body_of_invisible_characters_only_is_a_nudge() {
     let body = "DIRECT \u{E0041}\u{E0042}\u{FE0F}\u{00AD}";
     assert_eq!(classify(&msg("boss", "alice", body), &me()), Action::Nudge);

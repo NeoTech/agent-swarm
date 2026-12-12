@@ -13,10 +13,12 @@
 /// - the blank Hangul fillers and the Khmer inherent vowels;
 /// - General Category Co (private use) and the noncharacters;
 /// - plane 14 in full and the planes 4 to 13: in Unicode 16.0 they have no
-///   visible character.
+///   visible character;
+/// - U+FFF0-U+FFF8: not assigned, but the standard gives them the property
+///   Default_Ignorable_Code_Point, so a screen can show nothing for them.
 ///
-/// Characters of category Cn (not assigned) in the other planes stay: a
-/// test of each needs the full table of the standard.
+/// The other characters of category Cn (not assigned) in the planes 0 to 3
+/// stay: a test of each needs the full table of the standard.
 pub fn is_invisible(c: char) -> bool {
     let u = u32::from(c);
     matches!(
@@ -53,6 +55,8 @@ pub fn is_invisible(c: char) -> bool {
             | 0x17B5
             | 0x3164
             | 0xFFA0
+            // Not assigned, but Default_Ignorable_Code_Point.
+            | 0xFFF0..=0xFFF8
             // Private use (Co).
             | 0xE000..=0xF8FF
             | 0xF0000..=0x10FFFF
