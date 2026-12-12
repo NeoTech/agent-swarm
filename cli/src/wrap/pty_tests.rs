@@ -163,6 +163,7 @@ fn start_in(
             feed: feed_rx,
             note: &mut note,
             trace: false,
+            before_enter: None,
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),
@@ -367,6 +368,7 @@ fn keys_output_and_size_pass_through_when_a_resize_cuts_a_wide_character() {
             feed: feed_rx,
             note: &mut |_| {},
             trace: false,
+            before_enter: None,
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),
