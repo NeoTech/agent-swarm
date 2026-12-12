@@ -2,7 +2,7 @@
 
 use std::io::{Read, Write};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
@@ -14,6 +14,7 @@ use super::feed::Feed;
 use super::input::{Input, Kind, TraceGate};
 use super::model::{self, Model};
 use super::screen::Profile;
+use super::write::{self, lock, Enter, Writer};
 
 /// The terminal of the user. A test gives its own parts.
 pub struct Terminal {
@@ -84,10 +85,6 @@ fn key_after_text(kind: Kind) -> String {
     format!("{KEY_AFTER_TEXT} (input: {})", kind.name())
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 fn pty_error(what: &str, err: impl std::fmt::Display) -> CoorError {
     CoorError::Io(format!("cannot {what}: {err}"))
 }
@@ -143,7 +140,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         .master
         .take_writer()
         .map_err(|err| pty_error("write the pseudo-terminal", err))?;
-    let writer = Arc::new(Mutex::new(writer));
+    let writer: Arc<Writer> = Arc::new(Mutex::new(writer));
     let start = Instant::now();
     let shared = Arc::new(Mutex::new(Shared {
         model: Model::new(now_size),
@@ -257,7 +254,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
             };
             let view = View {
                 field,
-                text: &text,
+                text,
                 quiet,
                 keys_idle,
                 clock: jiff::Timestamp::now().as_second(),
@@ -266,27 +263,27 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
             match run.deliverer.step(now, view) {
                 Step::Wait => {}
                 Step::Type(text) => {
-                    typed_at = Some(now);
-                    let mut tool = lock(&writer);
-                    let _ = tool.write_all(text.as_bytes()).and_then(|()| tool.flush());
-                    drop(tool);
-                    (run.note)(&format!("coor wrap: typed: {text}"));
+                    typed_at = write::type_step(&writer, &mut run.deliverer, &text, now, run.note);
+                    no_enter += usize::from(typed_at.is_none());
                 }
                 Step::Enter => {
                     if let Some(hook) = run.before_enter.as_mut() {
                         hook();
                     }
-                    // The writer first: a key that comes now waits for it,
-                    // and a key that came before shows in `last_key`.
-                    let mut tool = lock(&writer);
-                    let (key, kind) = {
+                    // `write::enter` locks the writer first: a key that comes
+                    // now waits for it, and a key that came before shows in
+                    // `last_key`.
+                    let last_key = || {
                         let shared = lock(&shared);
                         (shared.last_key, shared.last_key_kind)
                     };
-                    if typed_at.take().is_some_and(|at| key > at) {
-                        why_no_enter = Some(key_after_text(kind));
-                    } else {
-                        let _ = tool.write_all(b"\r").and_then(|()| tool.flush());
+                    match write::enter(&writer, typed_at.take(), last_key) {
+                        Enter::Sent => {}
+                        Enter::KeyAfterText(kind) => why_no_enter = Some(key_after_text(kind)),
+                        Enter::Failed(line) => {
+                            no_enter += 1;
+                            (run.note)(&line);
+                        }
                     }
                 }
                 Step::GiveUp(why) => {

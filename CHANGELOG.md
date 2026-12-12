@@ -11,8 +11,8 @@
   `Press up to edit queued messages`. Before Enter, coor also checks that
   the field shows the typed text and no other text (dim text in the form
   of a hint counts as other text here); else it sends no Enter
-  and writes `the input field did not show the typed text alone` to the
-  log. A profile in a file with no `hint` now reads each dim text as text.
+  and writes `the input field showed a text that is not the typed line` to
+  the log (the same check and log line as #453). A profile in a file with no `hint` now reads each dim text as text.
 - New: `agent.env` of `coor agent run` takes `TOOL_ENV_FILE` and `FOCUS_FILE`
   (#468). `TOOL_ENV_FILE` names a file of `KEY=value` lines (mode 600) for
   the environment of the tool only, for example `ANTHROPIC_BASE_URL` and
@@ -47,6 +47,17 @@
   only, no token). Each file has a comment for each key and its default. The
   test `cli/tests/example_configs.rs` loads each file with the real readers
   of `coor`, so an example fails the tests when a key changes.
+- Fix: `coor wrap` sends Enter only when the input field shows the typed
+  line (#453). Before, any text in the field was enough: text of the tool or
+  a menu that looks like the field got the Enter. White space is not
+  compared, so a line that wraps still gets its Enter. A failed write of
+  the line now gives a `coor wrap:` log line that says so, and no `typed:`
+  line. A failed write of Enter is logged too.
+- Fix: the input classifier of `coor wrap` (#453). Text directly after a
+  string start (`ESC P`, `ESC ]`, `ESC _`, `ESC ^`, `ESC X`) counts as a key
+  when no answer of a terminal starts with its first byte. A read that ends
+  after `ESC [` or `ESC O` counts as a key at once (Alt+`[`, Alt+`O`). See
+  `docs/decisions/453-wrap-enter-check.md`.
 - Fix: `coor self-update`, `scripts/install.sh` and `scripts/install.ps1`
   read the latest release from the redirect of the GitHub release page
   (#454). This route is not part of the GitHub API rate limit. The API

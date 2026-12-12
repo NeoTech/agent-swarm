@@ -119,17 +119,8 @@ pub fn matches(pattern: &str, text: &str) -> bool {
     rest.ends_with(last)
 }
 
-/// Read the input field from the screen.
-pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
-    read(screen, profile).0
-}
-
-/// Read the input field and its text with no whitespace (`visible`) from the
-/// screen. The text is empty for an empty field and when no field shows. Dim
-/// text is text, except when all dim text of the field matches a hint of the
-/// profile (#451): a tool or theme can draw text of the user dim. A field
-/// with text gives all its text, also a dim text that matches a hint.
-pub fn read(screen: &vt100::Screen, profile: &Profile) -> (Field, String) {
+/// The rows of the input field, as (first, end). `None`: no field shows.
+fn rows(screen: &vt100::Screen, profile: &Profile) -> Option<(usize, usize)> {
     let (rows, cols) = screen.size();
     let lines: Vec<String> = screen.rows(0, cols).collect();
     let frame = |row: usize| {
@@ -140,7 +131,7 @@ pub fn read(screen: &vt100::Screen, profile: &Profile) -> (Field, String) {
     // A framed field is the prompt row and each row down to the closing
     // frame line: a long line wraps onto more rows inside the frame.
     let closing = |row: usize| ((row + 1)..lines.len()).find(|&below| frame(below));
-    let found = (0..usize::from(rows)).rev().find_map(|row| {
+    (0..usize::from(rows)).rev().find_map(|row| {
         if !lines[row].starts_with(profile.prompt.as_str()) {
             return None;
         }
@@ -151,10 +142,15 @@ pub fn read(screen: &vt100::Screen, profile: &Profile) -> (Field, String) {
             return None;
         }
         closing(row).map(|end| (row, end))
-    });
-    let Some((first, end)) = found else {
-        return (Field::Absent, String::new());
-    };
+    })
+}
+
+/// The rows of the input field when it has the focus, as (first, end).
+/// `None`: no field shows, a dialog shows outside the field, or a menu has
+/// the focus (#449).
+fn focused(screen: &vt100::Screen, profile: &Profile) -> Option<(usize, usize)> {
+    let (first, end) = rows(screen, profile)?;
+    let lines: Vec<String> = screen.rows(0, screen.size().1).collect();
     // The text in the field is not a dialog: a typed line that contains a
     // dialog text must get its Enter, else it holds each later line (#449).
     let dialog = |line: &str| {
@@ -166,7 +162,7 @@ pub fn read(screen: &vt100::Screen, profile: &Profile) -> (Field, String) {
         .enumerate()
         .any(|(row, line)| !(first..end).contains(&row) && dialog(line))
     {
-        return (Field::Absent, String::new());
+        return None;
     }
     // A menu with a selected option shows on a different row: the menu, not
     // the field, has the focus, also when an empty framed row shows (#449).
@@ -175,8 +171,26 @@ pub fn read(screen: &vt100::Screen, profile: &Profile) -> (Field, String) {
         .enumerate()
         .any(|(row, line)| row != first && menu_cursor(line, profile.prompt.as_str()))
     {
-        return (Field::Absent, String::new());
+        return None;
     }
+    Some((first, end))
+}
+
+/// Read the input field from the screen.
+pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
+    read(screen, profile).0
+}
+
+/// Read the input field and its text with no whitespace (`visible`) from the
+/// screen. The text is empty for an empty field and when no field shows. Dim
+/// text is text, except when all dim text of the field matches a hint of the
+/// profile (#451): a tool or theme can draw text of the user dim. A field
+/// with text gives all its text, also a dim text that matches a hint.
+pub fn read(screen: &vt100::Screen, profile: &Profile) -> (Field, String) {
+    let Some((first, end)) = focused(screen, profile) else {
+        return (Field::Absent, String::new());
+    };
+    let cols = screen.size().1;
     let skip = u16::try_from(profile.prompt.chars().count()).unwrap_or(u16::MAX);
     // The text of the field in order: all of it, and the parts that are
     // dim and not dim.

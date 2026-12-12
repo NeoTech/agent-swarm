@@ -5,20 +5,20 @@ const LONG: Duration = Duration::from_secs(600);
 /// The broker time of each direct message.
 const SENT: i64 = 1_797_084_300;
 
-fn view(field: Field) -> View<'static> {
+fn view(field: Field) -> View {
     View {
         field,
-        text: "",
+        text: String::new(),
         quiet: LONG,
         keys_idle: LONG,
         clock: SENT,
     }
 }
 
-/// The field shows this text (in the form of `screen::read`).
-fn shows(text: &str) -> View<'_> {
+/// The field shows this text.
+fn shows(text: &str) -> View {
     View {
-        text,
+        text: screen::visible(text),
         ..view(Field::Text)
     }
 }
@@ -97,9 +97,64 @@ fn no_enter_when_the_user_presses_a_key_after_the_text() {
     assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
     let key = View {
         keys_idle: Duration::from_millis(100),
-        ..view(Field::Text)
+        ..shows("D1")
     };
     assert!(matches!(d.step(ms(t0, 400), key), Step::GiveUp(_)));
+}
+
+#[test]
+fn no_enter_when_the_field_shows_a_different_text() {
+    // #453: text of the tool, or a menu that looks like the field.
+    let (mut d, t0) = (deliverer(), Instant::now());
+    d.push(direct("D1"));
+    assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
+    for other in ["1. Yes", "D1 and more", "D", ""] {
+        assert_eq!(d.step(ms(t0, 400), shows(other)), Step::Wait, "{other}");
+    }
+    assert_eq!(
+        d.step(ms(t0, 6000), shows("1. Yes")),
+        Step::GiveUp(OTHER_TEXT.into())
+    );
+    // The field still has text: nothing more is typed into it.
+    d.push(direct("D2"));
+    assert_eq!(d.step(ms(t0, 9000), shows("1. Yes")), Step::Wait);
+}
+
+#[test]
+fn the_typed_line_gets_enter_also_when_it_wraps() {
+    let (mut d, t0) = (deliverer(), Instant::now());
+    d.push(direct("run the tests and then stop"));
+    let _ = d.step(t0, view(Field::Empty));
+    // The rows of the field, the next one indented.
+    let wrapped = shows("run the tests and\n  then stop");
+    assert_eq!(d.step(ms(t0, 400), wrapped), Step::Enter);
+}
+
+#[test]
+fn a_field_with_no_text_at_the_end_gives_the_old_reason() {
+    let (mut d, t0) = (deliverer(), Instant::now());
+    d.push(direct("D1"));
+    let _ = d.step(t0, view(Field::Empty));
+    assert_eq!(
+        d.step(ms(t0, 6000), view(Field::Empty)),
+        Step::GiveUp(NOT_SHOWN.into())
+    );
+}
+
+#[test]
+fn a_failed_write_gives_no_enter_and_the_line_is_not_typed_again() {
+    let (mut d, t0) = (deliverer(), Instant::now());
+    d.push(direct("D1"));
+    assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
+    d.write_failed();
+    // A part of the line can show: it gets no Enter, and the field has text.
+    assert_eq!(d.step(ms(t0, 400), shows("D1")), Step::Wait);
+    assert_eq!(d.waiting(), 0);
+    d.push(direct("D2"));
+    assert_eq!(
+        d.step(ms(t0, 500), view(Field::Empty)),
+        Step::Type("D2".into())
+    );
 }
 
 #[test]
@@ -167,7 +222,7 @@ fn a_direct_message_that_became_old_while_it_waited_gives_the_nudge_only() {
     let (mut d, t0) = (deliverer(), Instant::now());
     let at = |field, age| View {
         clock: SENT + age,
-        text: if field == Field::Text { "D1" } else { "" },
+        text: if field == Field::Text { "D1" } else { "" }.into(),
         ..view(field)
     };
     let limit = classify::MAX_DIRECT_AGE_S;
@@ -177,7 +232,11 @@ fn a_direct_message_that_became_old_while_it_waited_gives_the_nudge_only() {
     // A dialog holds the lines. At the age limit the first one is typed.
     assert_eq!(d.step(t0, at(Field::Absent, 5)), Step::Wait);
     assert_eq!(d.step(t0, at(Field::Empty, limit)), Step::Type("D1".into()));
-    assert_eq!(d.step(ms(t0, 400), at(Field::Text, limit)), Step::Enter);
+    let typed = View {
+        clock: SENT + limit,
+        ..shows("D1")
+    };
+    assert_eq!(d.step(ms(t0, 400), typed), Step::Enter);
     // One second later the other lines are too old: one nudge for both.
     assert_eq!(
         d.step(ms(t0, 4000), at(Field::Empty, limit + 1)),
@@ -203,7 +262,7 @@ fn a_notice_goes_before_the_waiting_lines_by_the_same_rules() {
 }
 
 /// The tool writes now: it works on a turn.
-fn busy(field: Field) -> View<'static> {
+fn busy(field: Field) -> View {
     View {
         quiet: Duration::ZERO,
         ..view(field)
@@ -211,7 +270,7 @@ fn busy(field: Field) -> View<'static> {
 }
 
 /// The tool writes now, and the field shows this text.
-fn busy_shows(text: &str) -> View<'_> {
+fn busy_shows(text: &str) -> View {
     View {
         quiet: Duration::ZERO,
         ..shows(text)
@@ -292,7 +351,7 @@ fn a_key_of_the_user_stops_enter_also_during_a_turn() {
     assert_eq!(d.step(t0, busy(Field::Empty)), Step::Type("D1".into()));
     let key = View {
         keys_idle: Duration::from_millis(100),
-        ..busy(Field::Text)
+        ..busy_shows("D1")
     };
     assert_eq!(
         d.step(ms(t0, 400), key),
@@ -328,69 +387,5 @@ fn an_old_direct_line_in_a_busy_turn_gives_a_nudge_that_waits() {
     assert_eq!(d.step(t0, old(LONG)), Step::Type("NUDGE".into()));
 }
 
-#[test]
-fn no_enter_when_the_field_holds_more_than_the_typed_text() {
-    // #451: text that was already in the field (for example dim text that
-    // read as empty) shows with the typed line. Enter would submit both.
-    let (mut d, t0) = (deliverer(), Instant::now());
-    d.push(direct("D1"));
-    assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
-    let other = "sometextalreadytypedD1";
-    assert_eq!(d.step(ms(t0, 400), shows(other)), Step::Wait);
-    assert_eq!(d.step(ms(t0, 4000), shows(other)), Step::Wait);
-    assert_eq!(
-        d.step(ms(t0, 6000), shows(other)),
-        Step::GiveUp(NOT_ONLY_TYPED.into())
-    );
-    // The same during a turn, and for a part of the typed text.
-    let (mut d, t0) = (typing_when_busy(), Instant::now());
-    d.push(direct("D1 and more"));
-    assert_eq!(
-        d.step(t0, busy(Field::Empty)),
-        Step::Type("D1 and more".into())
-    );
-    assert_eq!(d.step(ms(t0, 400), busy_shows("D1and")), Step::Wait);
-    assert_eq!(d.step(ms(t0, 500), busy_shows("D1andmore")), Step::Enter);
-}
-
-#[test]
-fn the_typed_text_is_compared_with_no_whitespace() {
-    // The tool can wrap a long line at a space and indent the next row.
-    let (mut d, t0) = (deliverer(), Instant::now());
-    d.push(direct("[coor direct · from boss] fix it"));
-    assert!(matches!(d.step(t0, view(Field::Empty)), Step::Type(_)));
-    let shown = screen::visible("[coor direct ·\n  from boss] fix   it");
-    assert_eq!(d.step(ms(t0, 400), shows(&shown)), Step::Enter);
-}
-
-#[test]
-fn no_enter_for_a_dim_draft_of_the_hint_form_next_to_the_typed_text() {
-    // Review of PR #471: a dim draft of the user that matches the `Try "*"`
-    // hint reads as an empty field, so coor types. The screen then shows the
-    // draft and the typed line. The whole path (screen, read, step) must not
-    // send Enter.
-    let rule = "─".repeat(40);
-    let read = |field: &str| {
-        let mut parser = vt100::Parser::new(12, 60, 0);
-        let bytes = format!("{rule}\r\n❯\u{a0}{field}\r\n{rule}\r\n");
-        parser.process(bytes.as_bytes());
-        let profile = screen::Profile::built_in("claude").unwrap();
-        screen::read(parser.screen(), &profile)
-    };
-    fn at((field, text): &(Field, String)) -> View<'_> {
-        View {
-            text,
-            ..view(*field)
-        }
-    }
-    let draft = "\x1b[2mTry \"user draft\"\x1b[0m";
-    let (mut d, t0) = (deliverer(), Instant::now());
-    d.push(direct("D1"));
-    let empty = read(draft);
-    assert_eq!(d.step(t0, at(&empty)), Step::Type("D1".into()));
-    let both = read(&format!("{draft} D1"));
-    assert_eq!(both.0, Field::Text);
-    assert_eq!(d.step(ms(t0, 400), at(&both)), Step::Wait);
-    let gave_up = Step::GiveUp(NOT_ONLY_TYPED.into());
-    assert_eq!(d.step(ms(t0, 6000), at(&both)), gave_up);
-}
+#[path = "deliver_text_tests.rs"]
+mod text;

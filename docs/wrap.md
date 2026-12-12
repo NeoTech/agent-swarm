@@ -266,18 +266,21 @@ skips the permission questions (`--dangerously-skip-permissions`) does not
 have this risk. Use `when_busy = "hold"` if the risk is too high for you.
 
 After coor types the text, it sends Enter only when the input field shows
-the typed text and no other text, and the user pressed no key (#451). coor
-compares the visible characters of the field with the characters that it
-typed, all of them and nothing else; it does not compare whitespace,
-because the text can wrap onto more rows of the field. Here a dim text
-that matches a hint is text too: it can be text of the user in the form of
-a hint, so coor sends no Enter next to it. Else it sends no Enter and
-writes a line to the log. The first line names the kind of the key, never its text:
+the typed line and no other text, and the user pressed no key (#451, #453).
+coor compares the visible characters of the field (without the prompt) with
+the characters that it typed, all of them and nothing else. White space is
+not compared: the text can wrap onto more rows of the field, and the tool
+can indent the next rows. Here a dim text that matches a hint is text too:
+it can be text of the user in the form of a hint, so coor sends no Enter
+next to it. When the user pressed a key, the field shows no text, or the
+field shows a different text (text of the user or of the tool, or a menu
+that looks like the field), coor sends no Enter and writes a line to the
+log. The first line names the kind of the key, never its text:
 
 ```text
 coor wrap: no Enter for the typed line: the user pressed a key after the text was typed (input: text)
 coor wrap: no Enter for the typed line: the input field did not show the typed text
-coor wrap: no Enter for the typed line: the input field did not show the typed text alone (other text was in the field)
+coor wrap: no Enter for the typed line: the input field showed a text that is not the typed line
 ```
 
 A tool that changes the typed text on the screen (for example a tool that
@@ -286,7 +289,13 @@ field and in the log.
 
 The text then stays in the input field. The field is not empty, so it holds
 each later line until the user sends the text or removes it. The log has
-each typed line: `coor wrap: typed: <line>`.
+each typed line: `coor wrap: typed: <line>`. When the write of the line to
+the tool fails, the log has a `coor wrap:` line that says so and no
+`typed:` line. The line is not typed again; it stays in the monitor log.
+
+A tool that shows a long line in a short form (for example as a mark for a
+paste) does not show the typed line: the line gets no Enter. Check this
+before you write a profile for a tool.
 
 ### What counts as a key
 
@@ -310,16 +319,18 @@ stops Enter and holds the typing for 3 seconds.
 - A sequence that is split over two reads is read as one.
 - A read that ends directly after `ESC` is the Escape key. A read that ends
   directly after the start of a string (`ESC P`, `ESC ]`, `ESC _`, `ESC ^`,
-  `ESC X`) is an Alt key. A terminal writes a report in one write, so this
-  split is rare. When it occurs, the cost is one Enter that is not sent.
+  `ESC X`), or after `ESC [` or `ESC O`, is an Alt key (#453). A terminal
+  writes a report in one write, so this split is rare. When it occurs, the
+  cost is one Enter that is not sent.
 - `ESC [ 1 ; m R` with m from 2 to 16 is a modified F3 key and counts, also
   when it is a cursor report at row 1.
-- Known limits: text that comes in the same read directly after the start
-  of a string (for example Alt+Shift+P and then text, in one read) is read
-  as part of the string, up to 4096 bytes, and does not count as a key.
-  Alt+`[` and Alt+`O` count only when the next byte comes. Claude Code
-  drops the text after a string start too. A different tool can read it as
-  text: check this before you write a profile for it (#453).
+- Text directly after the start of a string counts as a key when no answer
+  of a terminal starts with its first byte (#453). An answer starts so: OSC
+  with a digit (its number), DCS with a digit or `>`, APC with `G`. No PM or
+  SOS answer is known, so each byte after `ESC ^` or `ESC X` counts.
+- Known limit: Alt+Shift+P and then a digit or `>`, Alt+`]` and then a
+  digit, or Alt+`_` and then `G`, in one read, is read as the start of an
+  answer, up to 4096 bytes or a control byte, and does not count as a key.
 - A sequence that stops before its end (a control byte in it, or too long)
   counts as a key.
 

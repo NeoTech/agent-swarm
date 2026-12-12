@@ -25,8 +25,11 @@ The two parts of the fix suggestion of the issue, both:
 2. **Before Enter, the field holds the typed text alone.** `screen::read`
    gives the text of the field. `Deliverer` keeps the text that it typed.
    Enter goes only when the two are the same. Else, after the give-up time,
-   no Enter, and the log line `the input field did not show the typed text
-   alone (other text was in the field)`.
+   no Enter, and the log line `the input field showed a text that is not
+   the typed line`. #453 added the same check on `main` with a different
+   text reader (`screen::field_text`, dim text not read). The merge keeps
+   one check: the `Deliverer` and log lines of #453, and the text of
+   `screen::read`, which also has dim text.
 
 Whitespace is not compared, in the hints and in the typed text. A tool can
 wrap a long line at a space and indent the next row, and Claude Code puts a
