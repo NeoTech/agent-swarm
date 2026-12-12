@@ -1017,6 +1017,14 @@ error or a rate limit), a lease that has a `pr` field shows `pr:<pr>` with
 the `/pull/` link (#394). A lease without a `pr` keeps `issue:<N>`. There
 is no new lease kind: the broker key stays `issue:<N>`.
 
+A `file:` lease with a `pr` field links to that PR (#425). The agent that
+drives PR N holds `file:pr/<N>` with `--pr <N>`. The web console keeps the
+key as the text, links it to `.../pull/<pr>` in the Fleet table, the Leases
+list and the lease messages, and adds the PR title and labels when the GitHub
+reader has them. `coor console` shows `file:pr/<N> → pr:<N> <title>` and the
+PR link. A key of the form `file:<repo>/pr-<N>` keeps its own link. The lease
+keeps its held age, and it does not change the Doing column.
+
 The web page reads the title, state and labels from the broker, not from
 GitHub (#394). The route is `GET /console/github/<owner>/<repo>/issues/<N>`.
 It needs the same web login as `/console/channels`. The broker asks GitHub

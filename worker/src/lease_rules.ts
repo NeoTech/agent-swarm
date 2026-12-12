@@ -33,7 +33,7 @@ export interface TakeInput {
   kind: LeaseKind;
   /** Sorted, with no repeat. Only an `issue:` lease has modules. */
   modules: string[];
-  /** The review lock: its pull request (necessary). An issue lease: the linked pull request, or null. */
+  /** The review lock: its pull request (necessary). An issue or file lease: the linked pull request, or null. */
   pr: number | null;
   /** Only an issue lease has a linked branch (NeoTech/agent-swarm#188), or null. */
   branch: string | null;
@@ -163,12 +163,13 @@ export function parseTakeBody(text: string): Result<TakeInput> {
     }
     return { ok: true, value: { key, kind, modules: [], pr, branch: null } };
   }
-  // An issue lease can name its pull request (NeoTech/agent-swarm#188). It is a link, not the identity of the lease.
-  if (family === "issue" && pr !== undefined && !isPrNumber(pr)) {
-    return refuse(400, "bad_request", 'the field "pr" must be the number of a pull request');
+  // An issue lease (NeoTech/agent-swarm#188) and a file lease (NeoTech/agent-swarm#425: `file:pr/<N>` of the
+  // agent that drives PR N) can name a pull request. It is a link, not the identity of the lease.
+  if (family === "coordinator" && pr !== undefined) {
+    return refuse(400, "bad_request", 'only the review lock, an issue lease and a file lease have "pr"');
   }
-  if (family !== "issue" && pr !== undefined) {
-    return refuse(400, "bad_request", 'only the review lock and an issue lease have "pr"');
+  if (pr !== undefined && !isPrNumber(pr)) {
+    return refuse(400, "bad_request", 'the field "pr" must be the number of a pull request');
   }
   return {
     ok: true,

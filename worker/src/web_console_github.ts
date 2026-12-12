@@ -11,12 +11,16 @@ function githubRead(key) {
 function githubWrite(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Memory cache still works. */ }
 }
+// Issue #425: the pull request that a file: lease names, for example file:pr/<N> of the agent that drives PR N.
+function filePr(lease) {
+  return lease.key.startsWith('file:') && Number.isSafeInteger(lease.pr) && lease.pr > 0 ? lease.pr : null;
+}
 function leaseTarget(lease, repo = repository) {
   const key = lease.key;
   if (key === 'review') return repoParts(repo) && Number.isSafeInteger(lease.pr) && lease.pr > 0 ? repo.toLowerCase() + '/issues/' + lease.pr : null;
   const issue = /^issue:([1-9][0-9]*)$/.exec(key);
   const pr = /^file:(.+)\/pr-([1-9][0-9]*)$/.exec(key);
-  if (!issue && !pr) return null;
+  if (!issue && !pr) return filePr(lease) && repoParts(repo) ? repo.toLowerCase() + '/issues/' + filePr(lease) : null;
   const target = issue ? repo : pr[1].includes('/') ? pr[1] : repo.split('/')[0] + '/' + pr[1];
   if (!repoParts(target)) return null;
   return target.toLowerCase() + '/issues/' + (issue ? issue[1] : pr[2]);
@@ -81,10 +85,10 @@ function liveLeaseLink(lease) {
   const key = lease.key;
   const node = document.createElement('span'); node.className = 'lease-line';
   const target = leaseTarget(lease), data = target && githubCached(target)?.data;
-  let keyNode = key === 'review' && leaseTarget(lease) ? link(key, repository, lease.pr, 'pull') : leaseLink(key);
+  let keyNode = key === 'review' && leaseTarget(lease) ? link(key, repository, lease.pr, 'pull') : leaseLink(key, repository, lease.pr);
   // Issue #394: an issue lease that names a PR shows pr:<N> with its link also when GitHub data is missing.
   if (!data && linkedPrTarget(lease)) keyNode = link('pr:' + lease.pr, repository, lease.pr, 'pull');
-  keyNode.className = 'lease-key'; keyNode.title = key; node.append(keyNode);
+  keyNode.className = 'lease-key'; keyNode.title = filePr(lease) ? key + ' · pull request ' + lease.pr : key; node.append(keyNode);
   const title = text('span', data?.title || ''); title.className = 'github-title'; title.title = data?.title || '';
   const chips = document.createElement('span'); chips.className = 'lease-chips';
   node.append(title, chips);

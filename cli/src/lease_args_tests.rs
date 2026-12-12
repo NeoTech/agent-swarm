@@ -173,7 +173,11 @@ fn bad_words_are_usage_errors() {
         vec!["take", "review"],
         vec!["take", "review", "--pr", "0"],
         vec!["take", "review", "--pr", "4410", "--modules", "docs"],
-        vec!["take", "file:a", "--pr", "1"],
+        vec!["take", "file:a", "--pr", "0"],
+        vec!["renew", "file:a", "--branch", "x"],
+        vec!["renew", "file:a", "--pr", "1", "--branch", "x"],
+        vec!["renew", "coordinator:main", "--pr", "1"],
+        vec!["release", "file:a", "--pr", "1"],
         vec!["take", "file:a", "--modules", "docs"],
         vec!["release"],
         vec!["release", "7", "--kind", "work"],
@@ -217,6 +221,37 @@ fn the_link_options_of_take_and_renew() {
             link: Link {
                 branch: None,
                 pr: Some(202)
+            }
+        }
+    );
+}
+
+/// NeoTech/agent-swarm#425: the job that drives a pull request holds `file:pr/<N>` with its link.
+#[test]
+fn a_file_lease_names_its_pull_request() {
+    let take = parse(&["take", "file:pr/123", "--pr", "123"])
+        .unwrap()
+        .action;
+    assert_eq!(
+        take,
+        LeaseAction::Take {
+            key: LeaseKey::parse("file:pr/123").unwrap(),
+            kind: "file",
+            modules: Vec::new(),
+            pr: Some(123),
+            branch: None,
+        }
+    );
+    let renew = parse(&["renew", "file:pr/123", "--pr", "123"])
+        .unwrap()
+        .action;
+    assert_eq!(
+        renew,
+        LeaseAction::Renew {
+            key: Some(LeaseKey::parse("file:pr/123").unwrap()),
+            link: Link {
+                branch: None,
+                pr: Some(123)
             }
         }
     );

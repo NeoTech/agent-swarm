@@ -419,7 +419,7 @@ does not change GitHub claims.
 | --- | --- | --- |
 | `issue:<N>` | `work`, `research`, `review` or `fixup` | an agent works issue N |
 | `review` | `review` | the review lock, section 9 |
-| `file:<path>` | `file` | a hot file, for example `file:CHANGELOG.md` |
+| `file:<path>` | `file` | a hot file, for example `file:CHANGELOG.md`, or `file:pr/<N>`: this agent drives PR N (see **Links**) |
 | `coordinator:main` | `coordinator` | the coordinator of the channel |
 
 - `<N>` is 1 to 10 digits without a leading zero.
@@ -459,8 +459,8 @@ does not change GitHub claims.
   must be that of the lease, and the `pr` of the review lock must be that
   of the lock. `modules` must be empty or the list of the lease. If not,
   the broker answers `409`, code `lease_differs`: the caller releases the
-  lease first. A new `branch` or `pr` of an issue lease is not a
-  difference: it changes the link (see **Links**).
+  lease first. A new `branch` or `pr` of an issue lease, or a new `pr` of
+  a `file:` lease, is not a difference: it changes the link (see **Links**).
 - If a different agent holds the key, the broker answers `409`, code
   `lease_held`. The text names the holder and the expiry time. The answer
   also has the lease object of the holder in the field `lease`, next to
@@ -494,20 +494,24 @@ normal form of `<path>` above. Only an `issue:` lease has modules.
 **Links** (NeoTech/agent-swarm#188). An `issue:` lease can name the
 branch and the pull request of its work. Then the link stays in the broker
 when the agent stops: the next agent finds the branch, the pull request,
-the review slot and the merge entry of the issue.
+the review slot and the merge entry of the issue. A `file:` lease can name a
+pull request only (NeoTech/agent-swarm#425). The agent that drives PR N
+(review and fix rounds, merge) takes `file:pr/<N>` with `pr` N, so that no
+second agent drives the same PR. The path is a convention: the broker does
+not compare it with `pr`.
 
 - `branch` is optional, and only an `issue:` lease has it. It is 1 to 200
   characters of `A-Z a-z 0-9 . _ / -`, the first one a letter or a digit,
   with no `..` and no `//` (the rule of a queue `base`). Else `400`,
   `bad_request`.
-- `pr` is optional on an `issue:` lease: a whole number from 1 to 10
+- `pr` is optional on an `issue:` or `file:` lease: a whole number from 1 to 10
   digits. Else `400`, `bad_request`. On the review lock `pr` stays
-  necessary, and it is the identity of the lock (section 9). A `file:` or
+  necessary, and it is the identity of the lock (section 9). A
   `coordinator:main` lease has no `branch` and no `pr`.
 - A take of a free key stores the link. A take by the holder with a new
   `branch` or `pr` changes that field, renews the lease and answers `200`
   with the same `lease_id`. The broker then writes one `lease` message with
-  `op: "take"`. Its body is `<holder> linked issue:<N> to branch <name> and
+  `op: "take"`. Its body is `<holder> linked <key> to branch <name> and
   pull request <n>`. A take with no `branch` and no `pr` keeps the link, as
   an empty `modules` keeps the modules. A client take does not clear a link.
   Only a bridge take (section 24) and the release of the lease clear it.
@@ -516,8 +520,10 @@ the review slot and the merge entry of the issue.
 - `coor lease take <N> --branch <name> --pr <n>` sets the link at the take.
   `coor lease renew <N> --branch <name>` or `--pr <n>` sets it later: the
   CLI sends one heartbeat, then a take of the held key with its kind.
+- `coor lease take file:pr/<N> --pr <N>` and `coor lease renew file:pr/<N>
+  --pr <N>` do the same for a `file:` lease.
 - A broker of an older version refuses the field `branch` and the `pr` of
-  an issue lease (`400`). A client of an older version sends neither, and
+  an issue or `file:` lease (`400`). A client of an older version sends neither, and
   the broker answers as before.
 
 **Release.** `DELETE .../leases/<key>`. The key is one URL-encoded path part
@@ -604,8 +610,8 @@ write `expire` messages into the log.
 
 `op` is `take`, `release` or `expire`. `lease_id` is random, 8 to 64
 characters of `A-Z a-z 0-9 _ -`. A new take of a key gets a new `lease_id`.
-`pr` is present on the review lock and on an issue lease with a linked
-pull request. `branch` is present only on an issue lease with a linked
+`pr` is present on the review lock and on an issue or `file:` lease with a
+linked pull request. `branch` is present only on an issue lease with a linked
 branch. `lane` is present only on a lease that the dispatcher gave
 (section 13).
 

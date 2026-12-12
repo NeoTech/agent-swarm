@@ -106,6 +106,9 @@ heartbeats.
 - `--kind`: `work` (default), `research`, `review` or `fixup`.
 - `--modules`: paths that the work changes, divided by `,`. An overlap with the
   lease of another agent gives a warning.
+- `--pr`: the pull request under review (needed for `review`), or the linked
+  pull request of an issue or file lease. The agent that drives PR N takes
+  `file:pr/<N> --pr <N>`. `--branch`: the linked branch, for an issue lease only.
 - `--reason`: at most 200 characters; needed when a coordinator releases the
   lease of another agent.
 - Exit `0` done. `4` you do not hold the lease (a `release` of a key that has

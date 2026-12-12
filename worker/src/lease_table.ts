@@ -23,7 +23,7 @@ export interface TakeRequest {
   kind: LeaseKind;
   holder: string;
   modules: string[];
-  /** The review lock: its pull request. An issue lease: the linked pull request, or null for "no change". */
+  /** The review lock: its pull request. An issue or file lease: the linked pull request, or null for "no change". */
   pr: number | null;
   /** An issue lease: the linked branch, or null for "no change" (NeoTech/agent-swarm#188). Absent from an older caller. */
   branch?: string | null;
@@ -35,7 +35,7 @@ export interface TakeRequest {
 export type TakeOutcome = { expired: LeaseRow[] } & (
   | { status: "taken"; lease: LeaseRow; overlap: LeaseRow[] }
   | { status: "renewed"; lease: LeaseRow }
-  /** The holder renewed its issue lease and set a new branch or pull request link. */
+  /** The holder renewed its issue or file lease and set a new branch or pull request link. */
   | { status: "linked"; lease: LeaseRow }
   /** A different agent holds the key. */
   | { status: "held"; lease: LeaseRow }
@@ -157,7 +157,7 @@ export class LeaseTable {
         }
         // An empty module list on a second take means "no change".
         const sameModules = request.modules.length === 0 || sameList(request.modules, held.modules);
-        // The pull request of the review lock is its identity. That of an issue lease is a link that the holder can change.
+        // The pull request of the review lock is its identity. That of an issue or file lease is a link that the holder can change.
         const samePr = held.key !== "review" || held.pr === request.pr;
         if (held.kind !== request.kind || !samePr || !sameModules) {
           return { expired, status: "differs", lease: held };

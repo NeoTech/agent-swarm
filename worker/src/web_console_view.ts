@@ -30,7 +30,7 @@ function link(label, repo, number, kind = 'issues') {
   node.target = '_blank'; node.rel = 'noopener';
   return node;
 }
-function leaseLink(key, repo = repository) {
+function leaseLink(key, repo = repository, linked = null) {
   const issue = /^issue:([1-9][0-9]*)$/.exec(key);
   // Issue #293: an issue:N lease on a pull request shows as pr:N with its /pull/ link.
   if (issue) return prNumber(key, repo) === null ? link(key, repo, issue[1]) : link('pr:' + issue[1], repo, issue[1], 'pull');
@@ -39,6 +39,8 @@ function leaseLink(key, repo = repository) {
     const target = pr[1].includes('/') ? pr[1] : repo.split('/')[0] + '/' + pr[1];
     return link(key, target, pr[2], 'pull');
   }
+  // Issue #425: a file: lease that names a pull request links to it. The key stays as the text.
+  if (filePr({key, pr: linked})) return link(key, repo, linked, 'pull');
   return text('span', key);
 }
 function leaseAge(taken, now, kind) {
@@ -294,7 +296,7 @@ function render() {
     const body = document.createElement('span'); body.className = 'message-body';
     if (message.kind === 'lease' && message.lease && typeof message.lease.key === 'string') {
       const verbs = {take: 'took', release: 'released', expire: 'expired', renew: 'renewed'};
-      body.append(text('span', (verbs[message.lease.op] || String(message.lease.op)) + ' '), leaseLink(message.lease.key, typeof message.channel === 'string' ? message.channel : repository));
+      body.append(text('span', (verbs[message.lease.op] || String(message.lease.op)) + ' '), leaseLink(message.lease.key, typeof message.channel === 'string' ? message.channel : repository, message.lease.pr));
       if (typeof message.lease.reason === 'string') body.append(text('span', ' - ' + message.lease.reason));
     } else body.append(messageBody(String(message.body ?? '')));
     if (typeof message.from !== 'string' || message.from === 'all' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(message.from)) {

@@ -231,6 +231,7 @@ Leases (one holder for each key; the broker clock sets the expiry):
 coor lease take 1422 --modules crates/post,docs   # exit 0 = you hold issue:1422; exit 4 = a different agent holds it
 coor lease take review --pr 4410                  # the review lock: one review at a time
 coor lease take file:CHANGELOG.md                 # a hot file
+coor lease take file:pr/4410 --pr 4410            # this agent drives PR 4410
 coor lease renew                                  # one heartbeat for each lease that you hold
 coor lease release 1422
 coor lease list

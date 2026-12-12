@@ -15,7 +15,9 @@ agent stopped, the next agent did not find these from the broker.
 - **Two optional fields on an issue lease.** `branch` and `pr` are fields of
   the take (`POST .../leases`). Only an `issue:` lease has `branch`. `pr`
   stays necessary on the review lock and is its identity. On an issue lease
-  `pr` is a link. A `file:` or `coordinator:main` lease has neither.
+  `pr` is a link. A `file:` or `coordinator:main` lease has neither. (Since
+  NeoTech/agent-swarm#425 a `file:` lease can have `pr`; see
+  `425-file-lease-pr.md`.)
 - **Validation at the edge.** `branch` uses the existing branch rule of a
   queue `base` (`isBranch`: 1 to 200 characters of `A-Z a-z 0-9 . _ / -`,
   first a letter or a digit, no `..`, no `//`). `pr` is a whole number from

@@ -255,9 +255,11 @@ test("fuzz: the lease parsers never throw, and each accepted value obeys the sch
     assert.ok(value.modules.length <= 32 && value.modules.every((path) => isRepoPath(path)), text);
     assert.deepEqual(value.modules, [...new Set(value.modules)].sort(), text);
     const family = keyFamily(value.key);
-    // The review lock needs its pull request. An issue lease can name one as a link (NeoTech/agent-swarm#188).
+    // The review lock needs its pull request. An issue lease (NeoTech/agent-swarm#188) and a file lease
+    // (NeoTech/agent-swarm#425) can name one as a link.
     if (family === "review") assert.notEqual(value.pr, null, text);
-    else if (family !== "issue") assert.equal(value.pr, null, text);
+    else if (family === "coordinator") assert.equal(value.pr, null, text);
+    if (value.pr !== null) assert.ok(Number.isSafeInteger(value.pr) && value.pr >= 1, text);
     assert.equal(value.modules.length > 0 && family !== "issue", false, text);
     if (family === "review") assert.equal(value.kind, "review", text);
     assert.equal(value.kind === "file", family === "file", text);

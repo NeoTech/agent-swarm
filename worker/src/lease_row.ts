@@ -10,7 +10,7 @@ export interface LeaseRow {
   holder: string;
   lease_id: string;
   modules: string[];
-  /** The pull request of the review lock, or the linked pull request of an issue lease (NeoTech/agent-swarm#188), or null. */
+  /** The pull request of the review lock, or the linked pull request of an issue lease (NeoTech/agent-swarm#188) or a file lease (NeoTech/agent-swarm#425), or null. */
   pr: number | null;
   /** The linked branch of an issue lease (NeoTech/agent-swarm#188), or null. */
   branch: string | null;
