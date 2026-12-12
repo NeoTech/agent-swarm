@@ -108,6 +108,7 @@ mod queue_train;
 mod queue_train_land;
 pub mod recovery;
 pub mod release;
+pub mod release_latest;
 pub mod release_target;
 #[cfg(test)]
 mod repo_option_tests;
