@@ -107,6 +107,7 @@ pub mod release;
 pub mod release_target;
 #[cfg(test)]
 mod repo_option_tests;
+pub mod runner;
 pub mod secret_forms;
 mod secret_permissions;
 pub mod send;

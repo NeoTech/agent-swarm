@@ -42,6 +42,7 @@ version 1.
 | `POST /v1/channels/<owner>/<repo>/next` | the dispatcher: take the lease of the next free issue | 14 |
 | `GET /v1/channels/<owner>/<repo>/model` | the model of each agent and the per-model, per-role tally | 28 |
 | `POST /v1/channels/<owner>/<repo>/model` | add one tally event for the model of the caller | 28 |
+| `POST /v1/channels/<owner>/<repo>/runners` | hosts, runners and runner labels | 31 |
 
 - Channel requests must have the header `Authorization: Bearer <token>`.
   Keep the token out of URLs, query strings and messages (Research 5/7).
@@ -790,6 +791,7 @@ lists the optional features of the broker in `features`:
 | `profiles` | the agent profile routes | 22 |
 | `recovery` | the `backup` and `recovery` routes | Recovery and backup operations |
 | `remote-update` | the `update` order with the broker `authority` stamp | 4 |
+| `runners` | `POST .../runners` | 31 |
 | `workflow` | `POST .../queue` | 20 |
 
 ## 13. Tokens, roles and limits
@@ -2907,3 +2909,151 @@ command fails with an I/O error.
 A client that takes `file:build/<host>/<n>` with `POST .../leases` still
 works, but the limit does not apply to it: use `POST .../build`. That lease
 counts as used, so later takes see the slot as held.
+
+## 31. Runner enrolment
+
+Issue #304. The broker feature is `runners`. The command is `coor runner`.
+The service adds and removes ephemeral GitHub Actions runners for the
+repository of the channel, and changes the labels of its runners. The design
+and the conditions C1 to C7 are in
+[decision record 304](decisions/304-runner-enrolment.md). The setup is in the
+[admin guide](admin-guide.md#turn-on-runner-enrolment-for-a-repository).
+
+Three parties use one route:
+
+- The **host** runs the runner. Its agent has the role `worker` or higher.
+- The **creating agent** holds the GitHub token. Its agent id is the setting
+  `creator`, and its role is `admin` or `channel-admin`. No other agent can
+  do its operations.
+- An **admin** or **channel-admin** approves hosts and changes settings.
+
+The broker has no GitHub credential and cannot read a runner secret.
+
+**Route.** `POST .../runners` with one JSON object, at most 48 KiB. `op`
+names the operation. An unknown field or a bad value: `400 bad_request`.
+Each answer has `Cache-Control: no-store`.
+
+| `op` | Fields | Caller |
+| --- | --- | --- |
+| `list` | none | reader |
+| `enrol` | `public_key` (X25519, 64 hex characters) | host |
+| `unenrol` | none | host |
+| `request` | `labels`, optional `ttl_seconds` (60 to 3600, default 900) | approved host |
+| `status` | `id` | the host of the runner, or the creating agent |
+| `pickup` | `id` | the host of the runner |
+| `finish` | `id`, `outcome` (`finished` or `failed`) | the host of the runner |
+| `remove` | `name` | the host of the runner, or an admin or channel-admin |
+| `work` | none | creating agent |
+| `put` | `id`, `runner_id`, `secret` | creating agent; role `admin` for a protected label |
+| `settle` | `id`, `outcome` (`finished`, `failed` or `lost`), `clean`, `code` | creating agent |
+| `inventory` | `runners`: at most 200 of `{id, name, status, busy, labels}` | creating agent |
+| `label_plan` | `id`, `old`, `new` | creating agent |
+| `label_done` | `id`, `ok`, `code` | creating agent |
+| `config` | `set`: one setting or more | admin or channel-admin; some settings admin only |
+| `approve` | `host`, `fingerprint`, optional `labels`, `max` (1 to 16), `days` (1 to 365, default 90) | admin or channel-admin |
+| `grant` | `host`, `label` | admin |
+| `revoke` | `host`, `reason` | admin or channel-admin |
+| `labels` | `runner`, `change` (`add`, `remove` or `set`), `labels` | admin or channel-admin; admin for a protected label |
+| `label_status` | `id` | admin or channel-admin |
+
+The admin secret can do `list`, `remove` and the operations from `config` to
+the end of the table, with the rights of an admin.
+
+**Settings.** Each channel has its own. With no `creator` the service is off.
+
+| Setting | Default | Values |
+| --- | --- | --- |
+| `creator` | `null` | the agent id of the creating agent |
+| `labels` | `[]` | at most 32 labels of `a-z 0-9 . _ -`. `self-hosted` is not one of them: the creating agent adds it to each runner |
+| `protected_labels` | `[]` | labels of `labels` that need a second approval. Admin only |
+| `label_events` | `["workflow_dispatch"]` | also `push`, `schedule`, `repository_dispatch` and `release` |
+| `max_per_host` | 2 | 1 to 16 runners at one time |
+| `max_per_channel` | 8 | 1 to 64 runners at one time |
+| `creates_per_hour` | 30 | 1 to 600 requests of one host |
+| `wide_permission` | `false` | `true`: the repository runner endpoints, which need the GitHub permission Administration (write). Admin only |
+| `runner_group_id` | 1 | the runner group of an organization |
+
+**Hosts.** `enrol` publishes the key of the caller. The host is `pending`
+until `approve`, for at most 7 days, with at most 16 pending hosts. The
+`fingerprint` of an approval is the SHA-256 of the key in hex. The admin reads
+it on the host, not in the channel. Another value: `409 fingerprint`. A new
+key needs a new approval and ends the runners of the old key. `grant` adds one
+protected label to a host that has no other label (`409 label_mix`). An
+approval is for one channel. A host can publish 10 new keys in one hour
+(`429 runner_rate`). `revoke` and the kill switch (section 13) end the
+approval and the runners of the host.
+
+**One runner.**
+
+1. The host sends `request`. The broker checks the approval, each label and
+   each limit. The answer is `201` with `id`, `name`, `labels`, `expires_ms`
+   and `creator`. `list` shows the first 8 characters of `id` only. The unlock
+   event has all of it, and that is safe: only the host can pick up.
+2. The creating agent reads `work`, makes a just-in-time config on GitHub and
+   sends `put` with the sealed secret.
+3. In the same transaction the broker stores the cipher text and sends one
+   `event` message with the event `runner_secret`, from the creating agent to
+   the host. The body is `v1 <id> <ephemeral_key> <wrap_nonce> <wrapped_key>`.
+   No client can send this event.
+4. The host sends `pickup` and gets `sender_key`, `nonce` and `ciphertext`.
+   The broker deletes them in that transaction. A second pick-up, a late one
+   and one of another agent get the same `404 not_found`.
+5. The host runs the runner and sends `finish`. The creating agent deletes the
+   runner on GitHub and sends `settle` with `clean: true`. A runner counts
+   against the limits until then. A request that ends before the creating
+   agent read it in `work` is clean at once.
+
+A request that nobody serves and a secret that nobody picks up end at
+`expires_ms`, by the broker clock.
+
+**Sealed secret.** `secret` has six fields in lower-case hex: `sender_key`,
+`ephemeral_key` (32 bytes each), `wrap_nonce`, `nonce` (12 bytes each),
+`wrapped_key` (48 bytes) and `ciphertext` (17 to 16400 bytes). The broker
+checks the form only: a clear 32-byte key has a wrong length and is refused.
+
+- The clear text is `{"jit_config": "...", "label_events": [...]}`. A random
+  256-bit key encrypts it with AES-256-GCM and `nonce`. The associated data is
+  `coor-runner-secret-v1|<channel>|<id>|<host>|<expires_ms>|<labels>`, with the
+  channel in lower case and a comma between the labels.
+- The wrap key is HKDF-SHA256 with the salt `coor-runner-wrap-v1`, the input
+  X25519(ephemeral, host) and X25519(sender, host) in this order, and the info
+  ephemeral key, sender key and host key. AES-256-GCM with `wrap_nonce` wraps
+  the random key.
+- The host compares the fingerprint of `sender_key` and the `from` of the
+  event with its pins. The creating agent compares the host key with its pin.
+
+**Turn it off.** `config` with `creator: null` ends each runner. The last
+creating agent can then do `work`, `settle` and `inventory` only, to delete the
+runners on GitHub. `wide_permission` and `runner_group_id` cannot change while
+a runner can be on GitHub (`409 runner_state`).
+
+**Labels of a runner.** `labels` gives `201` with the `id` of an order. The
+creating agent reads the labels on GitHub and sends `label_plan` with the old
+and the new labels. The broker compares the plan with the order, checks each
+changed label, writes the audit entry and then permits the change. Thus a
+refused change does not reach GitHub. A runner that has a protected label
+needs an admin for each change. After a lost answer the creating agent can
+send the same plan again. An order ends after 15 minutes with the code
+`no_creator`, or `unknown` when it was planned and nobody reported its end. `label_status` gives `state` (`queued`, `planned`, `done` or
+`failed`), `old`, `new` and `code`.
+
+**List.** `list` gives `settings`, `hosts`, `runners` (made by this service)
+and `github`: the runners of the repository with their custom labels, as the
+creating agent last read them, and the time `at`. `runners` has at most 200
+rows, so a runner that is not there can still be on GitHub. `remove` gives the
+row of its one runner. A second `remove` changes nothing: send it again until
+`clean` is `true`.
+
+**Errors** of this route, with the codes of section 11:
+
+| HTTP | Code | Cause |
+| --- | --- | --- |
+| 403 | `host_not_approved` | no valid approval of this host in this channel |
+| 403 | `label_not_granted` | the host has no approval for a label |
+| 403 | `label_not_allowed` | the label is not a label of the channel |
+| 403 | `label_protected` | the label needs an admin or `grant` |
+| 403 | `not_owner` | `remove` of a runner of another host |
+| 409 | `runners_off` | the channel has no `creator` |
+| 409 | `fingerprint`, `label_mix`, `host_limit` | see **Hosts** |
+| 409 | `runner_state`, `runner_plan` | the runner or the order does not wait for this operation |
+| 429 | `runner_limit`, `runner_rate` | a limit of the settings |

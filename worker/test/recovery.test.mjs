@@ -95,6 +95,7 @@ test("an outage schedules lease expiry without external work", async () => {
     desk: { nextExpiry: () => T0 + CAP },
     workflow: { nextExpiry: () => null },
     console: { nextExpiry: () => null },
+    runners: { nextExpiry: () => null },
     state: { storage: { getAlarm: async () => null, setAlarm: async (time) => scheduled.push(time) } },
   });
   await channel.scheduleAlarm(0, true);

@@ -134,7 +134,7 @@ pub fn write_new_private(path: &Path, text: &str) -> Result<(), CoorError> {
 pub(crate) fn replace_private(path: &Path, text: &str) -> Result<(), CoorError> {
     if text.len() as u64 > MAX_FILE_BYTES {
         return Err(CoorError::Config(
-            "updated credentials file is too large".into(),
+            "the updated private file is too large".into(),
         ));
     }
     let mut random = [0u8; 8];
@@ -142,10 +142,8 @@ pub(crate) fn replace_private(path: &Path, text: &str) -> Result<(), CoorError> 
         .map_err(|_| CoorError::Io("cannot generate a temporary file name".into()))?;
     let temp = path.with_extension(format!("tmp-{:016x}", u64::from_ne_bytes(random)));
     let failed = |err: std::io::Error| {
-        CoorError::Io(format!(
-            "cannot replace the credentials file: {}",
-            err.kind()
-        ))
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        CoorError::Io(format!("cannot replace the file {name}: {}", err.kind()))
     };
     let mut file = open_new_private(&temp).map_err(failed)?;
     let written = file

@@ -122,7 +122,7 @@ fn status(
     let boot_line = boot
         .map(|index| {
             let (_, expiry) = api::verify(&connect(base, &store.entries[index])?)?;
-            Ok(format!(
+            Ok::<_, CoorError>(format!(
                 "bootstrap credential: {} ({}, expires {})",
                 entry.name,
                 api::BOOTSTRAP_SCOPE,

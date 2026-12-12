@@ -14,6 +14,9 @@ use crate::error::CoorError;
 #[path = "credentials_admin.rs"]
 mod admin;
 pub use admin::load_admin;
+#[path = "credentials_other.rs"]
+mod other;
+pub use other::{load_model_key, load_runner, store_runner};
 
 /// The file with the token. It is never printed.
 pub const CREDENTIALS_FILE: &str = "credentials";
@@ -75,6 +78,16 @@ struct CredentialsFile {
     tokens: BTreeMap<String, String>,
     #[serde(default)]
     console_tokens: BTreeMap<String, String>,
+    /// The GitHub token of each runner repository (#304). Sent only to GitHub, never to the broker.
+    #[serde(default)]
+    runner_tokens: BTreeMap<String, String>,
+}
+
+/// The table of the credentials file that a store changes.
+enum Table {
+    Agent,
+    Console,
+    Runner,
 }
 
 /// Read `<home>/credentials`. No error text holds a part of the file content.
@@ -121,7 +134,7 @@ pub(crate) fn store_channel(
     channel: &Channel,
     token: &Token,
 ) -> Result<(), CoorError> {
-    store_scoped(home, channel, token, false)
+    store_scoped(home, channel, token, Table::Agent)
 }
 
 /// Save the console session separately from agent credentials.
@@ -130,7 +143,7 @@ pub(crate) fn store_console(
     channel: &Channel,
     token: &Token,
 ) -> Result<(), CoorError> {
-    store_scoped(home, channel, token, true)
+    store_scoped(home, channel, token, Table::Console)
 }
 
 /// Load only an OAuth console session. Never fall back to an agent token.
@@ -145,7 +158,7 @@ fn store_scoped(
     home: &Path,
     channel: &Channel,
     token: &Token,
-    console: bool,
+    table: Table,
 ) -> Result<(), CoorError> {
     use crate::cursor::create_private_dir;
     use crate::install::secret_file::replace_private;
@@ -182,10 +195,10 @@ fn store_scoped(
             )))
         }
     };
-    let selected = if console {
-        &mut file.console_tokens
-    } else {
-        &mut file.tokens
+    let selected = match table {
+        Table::Console => &mut file.console_tokens,
+        Table::Runner => &mut file.runner_tokens,
+        Table::Agent => &mut file.tokens,
     };
     let mut keys = HashSet::new();
     for (name, value) in selected.iter() {
@@ -221,6 +234,7 @@ fn store_scoped(
     for (name, tokens) in [
         ("tokens", file.tokens),
         ("console_tokens", file.console_tokens),
+        ("runner_tokens", file.runner_tokens),
     ] {
         writeln!(text, "[{name}]")
             .map_err(|_| CoorError::Io("cannot format credentials".into()))?;
@@ -261,22 +275,16 @@ pub fn load(home: &Path) -> Result<Token, CoorError> {
         .ok_or_else(|| invalid(&path, "token"))
 }
 
-/// Read the optional API key of a local model server (`model_key`, #355). No credentials file gives `None`.
-pub fn load_model_key(home: &Path) -> Result<Option<Token>, CoorError> {
-    if !home.join(CREDENTIALS_FILE).exists() {
-        return Ok(None);
-    }
-    let (path, parsed) = read(home)?;
-    parsed
-        .model_key
-        .map(|key| Token::new(&key).ok_or_else(|| invalid(&path, "model_key")))
-        .transpose()
-}
-
 /// Read the token for a channel, with the legacy token as a fallback.
 pub fn load_channel(home: &Path, channel: &Channel) -> Result<Token, CoorError> {
     let (path, parsed) = read(home)?;
     agent_token(&path, &parsed, channel)
+}
+
+/// [`load_channel`] for the text of a credentials file at any path (`--token-file`, #434).
+pub(crate) fn token_in(path: &Path, text: &str, channel: &Channel) -> Result<Token, CoorError> {
+    let parsed = toml::from_str(text).map_err(|_| invalid(path, "token"))?;
+    agent_token(path, &parsed, channel)
 }
 
 /// True when the credentials file has the broker admin secret and no agent token (NeoTech/agent-swarm#164).

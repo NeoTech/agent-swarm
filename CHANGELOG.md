@@ -8,6 +8,24 @@
   that is sent one time, and a red result that blames no PR. `npm test` runs
   the same scenario offline. See `docs/red-main-bisect-demo.md` and
   `docs/decisions/367-bisect-demo.md`.
+- New: `coor runner` (#304) adds and removes ephemeral GitHub Actions runners
+  for the repository of a channel. An approved host uses one command each:
+  `coor runner add --labels a,b --runner-dir <dir>` and
+  `coor runner remove <runner name>`. One creating agent holds the GitHub
+  token. It seals each runner config for the host, so the broker cannot read
+  it. `coor runner labels <runner name> --add|--remove|--set a,b` changes the
+  labels of an existing runner, and `coor runner list` and the web console
+  show the labels. Each channel has its own labels, limits, hosts and audit
+  entries. The service is off until an admin sets it up: see "Turn on runner
+  enrolment for a repository" in `docs/admin-guide.md`. Update the broker
+  first (feature `runners`). New dependency: `x25519-dalek` (BSD-3-Clause).
+  See `docs/decisions/304-runner-enrolment.md`.
+- Fix: `coor agent init --token-file` and `coor job run --token-file` also
+  read the credentials file that `coor login` writes (#434). They take the
+  entry of the channel in its `[tokens]` table, else the `token` line.
+  Before, only the one-line file of `coor token issue --out` worked. A file
+  with no token for the channel gives an error that names the two formats.
+  See `docs/decisions/434-token-file-formats.md`.
 - New: a `file:` lease can name its pull request (#425): `coor lease take
   file:pr/<N> --pr <N>` for the agent that drives PR N, and `coor lease renew
   file:pr/<N> --pr <N>` for a lease that it holds. `coor lease list` then

@@ -319,6 +319,7 @@ fn cases() -> Vec<Case> {
         agent_case("--fork"),
         agent_case("--channel"),
         crate::notes::tests::repo_option_case(),
+        crate::runner::tests::repo_option_case(),
     ]
 }
 

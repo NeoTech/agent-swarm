@@ -32,6 +32,8 @@ const ROUTES = [
   // Issue #332: the Churning box. A clear of a key that does not churn changes nothing and answers 200.
   { path: "churn", internal: "/churn/list" },
   { path: "churn/clear", body: { key: "issue:1" }, internal: "/churn/clear" },
+  // Issue #304: the runner list, read with the presence rule. The service refuses each other operation to a console.
+  { path: "runners", body: { op: "list" }, internal: "/runners" },
   // These two routes return before the action table of the channel object (the blocker of the second review).
   { path: "health", internal: "/health" },
   { path: "queue", body: { op: "list", kind: "merge" }, internal: "/workflow" },
