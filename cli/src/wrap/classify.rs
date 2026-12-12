@@ -4,6 +4,8 @@ use serde_json::Value;
 
 pub use crate::send::DIRECT_WORD;
 
+use super::invisible::is_invisible;
+
 /// The longest text of a direct message that `coor wrap` types, in characters.
 pub const MAX_DIRECT_CHARS: usize = 2000;
 
@@ -57,7 +59,7 @@ pub fn clean(text: &str, max: usize) -> String {
     let mut space = true;
     let mut count = 0;
     for c in text.chars() {
-        let c = if c.is_control() || c.is_whitespace() || is_format(c) {
+        let c = if c.is_control() || c.is_whitespace() || is_invisible(c) {
             ' '
         } else {
             c
@@ -78,11 +80,6 @@ pub fn clean(text: &str, max: usize) -> String {
         }
     }
     out.trim_end().to_string()
-}
-
-/// Invisible format characters that can hide or reorder text on a screen.
-fn is_format(c: char) -> bool {
-    matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
 }
 
 /// Decide the action of one monitor line. A line that is not a message

@@ -218,9 +218,13 @@ body. Only a message to the agent id of the receiver is typed, not one to a
 group or to `all`. The text is cleaned: no control character, line end or
 invisible format character, one logical line of at most 2000 characters
 (it can wrap on the screen). coor types
-only into an empty input field of a known tool profile, after 1.5 seconds
-with no output and 3 seconds with no key. It never types into a dialog and
-never interrupts a turn. A message older than 15 minutes is not typed:
+only into an empty input field of a known tool profile, after 3 seconds
+with no key. A nudge and the line of an ended monitor also wait for 1.5
+seconds with no output. A direct message can go in during a turn: the tool
+keeps it for its next step (#464, `when_busy = "hold"` turns this off). coor
+never interrupts a turn and never types into a dialog that shows when it
+checks the screen. A dialog that opens between the check and the typed
+text gets the characters; a dialog opens more frequently during a turn. A message older than 15 minutes is not typed:
 `coor wrap` checks the age on arrival and again before it types. The
 log of `coor wrap` keeps each message and each typed line. A different
 message for the agent (to its id, to its group, a broadcast `COUNCIL` line,
@@ -236,4 +240,6 @@ a web console password when `direct_from` lists a `web-console-<user>`
 sender. Keep `direct_from` short. List only the coordinator or the operator
 that must give orders. Revoke a leaked token at once (section 2). A text in a
 message body or a file that only looks like the header is data. See
-[the coor wrap decision](446-coor-wrap.md) and [the guide](../wrap.md).
+[the coor wrap decision](446-coor-wrap.md),
+[the decision of #464](464-wrap-type-when-busy.md) and
+[the guide](../wrap.md).

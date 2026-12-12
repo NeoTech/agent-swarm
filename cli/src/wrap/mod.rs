@@ -5,6 +5,7 @@ pub mod config;
 pub mod deliver;
 pub mod feed;
 pub mod input;
+pub mod invisible;
 pub mod model;
 pub mod pty;
 pub mod screen;
@@ -33,7 +34,9 @@ agent arrives, coor types a fixed nudge line and Enter into the input field
 of the tool. A message of 'coor send --direct' from a sender in 'direct_from'
 of [wrap] in config.toml is typed as it is (no control characters, at most
 2000 characters, at most 15 minutes old). coor types only when the input
-field shows and is empty, the tool is quiet and the user pressed no key.
+field shows and is empty and the user pressed no key. A nudge also waits
+until the tool is quiet. A direct message is typed also while the tool
+works on a turn, unless 'when_busy = \"hold\"' in [wrap].
 
   --tool <name>   the profile of the input field (default: the file name of
                   <program>). Built in: claude. Other profiles come from
@@ -173,7 +176,8 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     let mut deliverer = Deliverer::new(
         Timings::default(),
         config.nudge.then(|| nudge_text(&log_text)),
-    );
+    )
+    .type_when_busy(config.type_when_busy(profile.as_ref()));
     let me = Receiver {
         agent_id,
         now: 0,
@@ -203,8 +207,13 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         Some(profile) => format!("tool profile {}", profile.name),
         None => format!("no profile for '{tool}': nothing is typed"),
     };
+    let busy = if config.type_when_busy(profile.as_ref()) {
+        "typed during a turn"
+    } else {
+        "held during a turn"
+    };
     let start = format!(
-        "coor wrap: log {log_text} · {typing} · {} direct sender(s)",
+        "coor wrap: log {log_text} · {typing} · {} direct sender(s), {busy}",
         config.direct_from.len()
     );
     let _ = log.line(&start);
@@ -276,3 +285,7 @@ mod pty_tests;
 #[cfg(all(test, unix))]
 #[path = "pty_input_tests.rs"]
 mod pty_input_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_busy_tests.rs"]
+mod pty_busy_tests;

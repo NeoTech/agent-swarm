@@ -64,7 +64,7 @@ alias claude='coor wrap -- claude'
 On start, coor writes one line to stderr and to the log, for example:
 
 ```text
-coor wrap: log /home/me/.coor/wrap/monitor.log · tool profile claude · 1 direct sender(s)
+coor wrap: log /home/me/.coor/wrap/monitor.log · tool profile claude · 1 direct sender(s), typed during a turn
 ```
 
 ## The monitor and the log
@@ -169,6 +169,7 @@ log.
 [wrap]
 direct_from = ["gh-12.coordinator"]
 nudge = true
+when_busy = "type"   # or "hold": a direct message waits for the end of a turn
 ```
 
 `direct_from` takes agent ids and web console senders
@@ -189,13 +190,16 @@ The typed line is:
 - The header comes from the envelope of the broker (`from`, `seq` and `ts`),
   not from the body. The broker sets `from` from the token of the sender.
 - coor replaces each control character, line end, tab and invisible format
-  character (zero-width and direction characters) with a space. It joins runs
-  of spaces. The text is one logical line of at most 2000 characters. On
+  character with a space. Invisible characters are each format character
+  (zero-width, direction and tag characters), each variation selector, the
+  blank Hangul fillers, U+FFF0-U+FFF8, the private-use characters and the
+  planes 4 to 14 (`cli/src/wrap/invisible.rs`). It joins runs of spaces. The text is one logical line of at most 2000 characters. On
   the screen of the tool, a long line can wrap onto more rows.
 - At most 50 direct messages wait. A 51st message removes the oldest one from
   the waiting list and gives a nudge. The removed message stays in the log.
-- The messages go in order, one for each turn of the tool, and before a
-  nudge.
+- The messages go in order and before a nudge. During a turn of the tool,
+  each message goes into the input field when it arrives (see
+  [During a turn](#during-a-turn)).
 
 ## When coor types
 
@@ -207,13 +211,51 @@ coor types a line only when each of these is true:
   empty. Text that a smaller window hides counts as text until the tool
   draws the field again.
 - No dialog shows (for example a permission question), and no menu.
-- The tool wrote nothing to the screen for 1.5 seconds.
 - The user pressed no key for 3 seconds.
 - The last Enter of coor was at least 3 seconds ago.
+- For a nudge and for the line of an ended monitor: the tool wrote nothing
+  to the screen for 1.5 seconds. Thus a nudge waits for the end of a turn.
 
-Else the line waits. While the tool works on a turn, the screen changes and
-the line waits. Thus a direct message does not interrupt a turn. It goes in
-at the next idle point.
+Else the line waits. The order is: the line of an ended monitor first, then
+the direct messages in the order of the log, then the nudge. A direct
+message never goes before the line of an ended monitor: while that line
+waits for the end of a turn, the direct messages wait too.
+
+### During a turn
+
+While the tool works on a turn, it writes to the screen (for example a
+spinner). A direct message does not wait for the end of the turn: coor
+types it when the rules above are true, without the 1.5 seconds with no
+output (#464). The tool gets the line at its next step, as a message from
+a second session does. The line does not interrupt the turn.
+
+Claude Code 2.1.346 (recorded on 2026-12-12) shows its input field during
+a turn. After Enter it keeps the line, shows it above the spinner with
+`Queued`, and shows an empty field with the dim hint
+`Press up to edit queued messages`. Thus a second direct message goes into
+the same turn after the 3 seconds of the gap. Claude Code gives the queued
+lines to the model after the next tool result.
+
+- `when_busy = "hold"` in `[wrap]`: a direct message waits for 1.5 seconds
+  with no output, as a nudge. Use it for a tool that loses input during a
+  turn. The default is `"type"`. Each other value is an error (exit 2).
+- `input_when_busy = false` in `[wrap.tool.<name>]`: the same for one tool.
+  The built-in `claude` profile takes input during a turn.
+
+The start line of the log tells the rule: `typed during a turn` or
+`held during a turn`.
+
+Risk: a dialog (for example a permission question) that opens in the time
+between the check of the screen and the typed text gets the characters.
+The time is the same as without a turn, but a dialog opens more frequently
+during a turn. What occurs then depends on the tool. Claude Code 2.1.346 was tested: it
+keeps the input field below the dialog and puts the text there, so no
+character selects an answer of the dialog. The field shows the text, thus
+coor sends Enter, and Claude Code keeps the line until the dialog has its
+answer. A different tool or a different version can give the characters
+to the dialog, and a character can then select an answer. A session that
+skips the permission questions (`--dangerously-skip-permissions`) does not
+have this risk. Use `when_busy = "hold"` if the risk is too high for you.
 
 After coor types the text, it sends Enter only when the input field shows
 the text and the user pressed no key. The text can wrap onto more rows of
@@ -316,6 +358,7 @@ the same name:
 prompt = "›"                  # the text at the start of the input line
 framed = false                # true: a line of ─ is above the input line and closes the field
 dialog = ["Allow command?"]   # texts of a dialog; while one shows, nothing is typed
+input_when_busy = true        # false: a direct message waits for the end of a turn
 ```
 
 - `prompt` (needed): visible text at the left edge of the input line. coor
@@ -327,6 +370,10 @@ dialog = ["Allow command?"]   # texts of a dialog; while one shows, nothing is t
   no field. Default `false`.
 - `dialog`: texts. When one of them shows anywhere on the screen, coor types
   nothing. Default: none.
+- `input_when_busy`: `false` when the tool loses typed input while it
+  works on a turn. Then a direct message waits for the end of the turn.
+  Default `true`. Test a new tool: type a line and Enter during a turn, and
+  check that the tool keeps the line and gives it to the model.
 - An unknown key in `[wrap.tool.<name>]` is an error.
 
 ### Record the screen of a new tool
