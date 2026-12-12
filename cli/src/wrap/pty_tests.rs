@@ -75,6 +75,7 @@ pub(super) fn timings() -> Timings {
         give_up: ms(3000),
         gap: ms(100),
         nudge_gap: ms(0),
+        owed: ms(10_000),
     }
 }
 

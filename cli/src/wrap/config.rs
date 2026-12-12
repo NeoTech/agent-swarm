@@ -143,6 +143,7 @@ fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
         dialog: Vec::new(),
         input_when_busy: true,
         hint: Vec::new(),
+        paste_mark: None,
     };
     for (key, value) in table {
         match key.as_str() {
@@ -176,6 +177,13 @@ fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
                 profile.input_when_busy = value.as_bool().ok_or_else(|| {
                     format!("'tool.{name}.input_when_busy' must be true or false")
                 })?;
+            }
+            "paste_mark" => {
+                let mark = value
+                    .as_str()
+                    .filter(|mark| !mark.trim().is_empty() && !mark.chars().any(char::is_control))
+                    .ok_or_else(|| format!("'tool.{name}.paste_mark' must be visible text"))?;
+                profile.paste_mark = Some(mark.to_string());
             }
             _ => return Err(format!("unknown key 'tool.{name}.{key}'")),
         }
@@ -217,6 +225,10 @@ mod tests {
         assert_eq!(config.profile("codex").unwrap().dialog, ["Allow"]);
         // A profile of the file replaces the built-in one.
         assert_eq!(config.profile("claude").unwrap().prompt, ">");
+        assert_eq!(config.profile("claude").unwrap().paste_mark, None);
+        let mark = read("[tool.codex]\nprompt = \"›\"\npaste_mark = \"[Pasted \"\n").unwrap();
+        let mark = mark.profile("codex").unwrap().paste_mark;
+        assert_eq!(mark.as_deref(), Some("[Pasted "));
     }
 
     #[test]
@@ -267,6 +279,8 @@ mod tests {
             "when_busy = \"wait\"",
             "when_busy = true",
             "[tool.x]\nprompt = \"a\"\ninput_when_busy = \"no\"",
+            "[tool.x]\nprompt = \"a\"\npaste_mark = \" \"",
+            "[tool.x]\nprompt = \"a\"\npaste_mark = 1",
             "[tool.x]\nframed = true",
             "[tool.x]\nprompt = \" \"",
             "[tool.x]\nprompt = \"a\"\nkeys = 1",

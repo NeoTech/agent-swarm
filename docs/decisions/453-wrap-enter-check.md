@@ -71,6 +71,10 @@ From the review of PR #447 (#446) and of the fix of #459:
 - A tool that shows a long typed line in a short form (for example a mark
   for a paste) gets no Enter. The line stays in the field and the log says
   so. Claude Code with a line of 2000 characters was not checked live.
+  Changed by #476: Claude Code shows a line of 1240 characters as
+  `[Pasted text #1]`, and such a line got no Enter. The profile key
+  `paste_mark` now makes the mark count as the typed line
+  ([decision 476](476-wrap-late-enter.md)).
 - Alt+Shift+P and then a digit or `>`, Alt+`]` and then a digit, or
   Alt+`_` and then `G`, in one read, is still read as an answer.
 
