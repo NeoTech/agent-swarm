@@ -2,8 +2,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { checkReport, reportProblems } from "../scripts/train_demo/check.mjs";
 import { checkRun, resultOf, runTitle } from "../scripts/train_demo/gate.mjs";
-import { memberProblem, nextSize, queued, relay, testedCandidate } from "../scripts/train_demo/merger.mjs";
+import { memberProblem, nextSize, queued, rateLimited, relay, testedCandidate } from "../scripts/train_demo/merger.mjs";
 
 const BASE = "b".repeat(40);
 const member = (pr) => ({ pr, head: String(pr).padStart(40, "a") });
@@ -72,6 +73,51 @@ test("queued: the merge entries of a base are in entries, not in main", () => {
   const list = { entries: [{ kind: "merge", base: "main", pr: 1 }, { kind: "review", base: "main" }, { kind: "merge", base: "dev" }], main: [{ run: 3 }] };
   assert.deepEqual(queued(list, "main"), [{ kind: "merge", base: "main", pr: 1 }]);
   assert.deepEqual(queued({ main: [] }, "main"), []);
+});
+
+test("rateLimited: the limits of the account, not the refusal of one PR", () => {
+  for (const text of ["GraphQL: API rate limit already exceeded for user ID 1.", "You have exceeded a secondary rate limit", "HTTP 429", "was submitted too quickly"])
+    assert.equal(rateLimited(text), true, text);
+  for (const text of ["GraphQL: Base branch was modified. (mergePullRequest)", "Pull request is not mergeable", "HTTP 405"])
+    assert.equal(rateLimited(text), false, text);
+});
+
+/** A report with the result of stage 3: PRs 1 to 3 in phase 1; PRs 4, 5 (red) and 6 in phase 2. */
+function goodReport() {
+  const prs = (...numbers) => numbers.map((pr) => ({ pr, file: `src/${pr}.txt` }));
+  const row = (members, runs, landed) => ({ members, gate_runs: runs.map(([p, result]) => ({ prs: p, result })), landed, tree_match: [true], end: "landed" });
+  const split = row([4, 5, 6], [[[4, 5, 6], "red"], [[4, 5], "red"], [[4], "green"]], [4]);
+  return {
+    main_files: ["src/base.txt", "src/1.txt", "src/2.txt", "src/3.txt", "src/4.txt", "src/6.txt"],
+    phases: [
+      { name: "green", prs: prs(1, 2, 3), trains: [row([1, 2, 3], [[[1, 2, 3], "green"]], [1, 2, 3])], queue: { entries: [] } },
+      { name: "red", prs: prs(4, 5, 6), trains: [split, row([6], [[[6], "green"]], [6])], queue: { entries: [] } },
+    ],
+  };
+}
+
+test("checkReport: the result of stage 3 passes; each different result fails", () => {
+  assert.deepEqual(reportProblems(goodReport()), []);
+  checkReport(goodReport());
+  const left = { kind: "merge", base: "main", pr: 6 };
+  const bad = [
+    [/green: the trains/, (r) => Object.assign(r.phases[0].trains[0], { landed: [], tree_match: [], end: "void" })],
+    [/green: the trains/, (r) => r.phases[0].trains[0].gate_runs.push({ prs: [1], result: "green" })],
+    [/green: the trains/, (r) => (r.phases[0].trains[0].tree_match = [false])],
+    [/green: the trains/, (r) => (r.phases[0].trains = [])],
+    [/red: the trains/, (r) => r.phases[1].trains[0].landed.push(5)],
+    [/red: the trains/, (r) => (r.phases[1].trains[1].members = [99])],
+    [/red: the trains/, (r) => r.phases[1].trains[0].gate_runs.push(r.phases[1].trains[1].gate_runs.pop())],
+    [/red: the merge queue at the end/, (r) => r.phases[1].queue.entries.push(left)],
+    [/green: the report has no merge queue list/, (r) => (r.phases[0].queue = {})],
+    [/src\/5\.txt is on main: true, not false/, (r) => r.main_files.push("src/5.txt")],
+    [/src\/2\.txt is on main: false, not true/, (r) => r.main_files.splice(2, 1)],
+  ];
+  for (const [message, change] of bad) {
+    const report = goodReport();
+    change(report);
+    assert.throws(() => checkReport(report), message);
+  }
 });
 
 test("the run name and the result of a conclusion", () => {

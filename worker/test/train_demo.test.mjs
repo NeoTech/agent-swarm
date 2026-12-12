@@ -3,14 +3,16 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startBroker } from "./support/broker.mjs";
 import { BIN, skip as noBinary } from "./support/cli_bin.mjs";
+import { reportProblems } from "../scripts/train_demo/check.mjs";
 import { checkRepo, runDemo } from "../scripts/train_demo/demo.mjs";
 import { queued } from "../scripts/train_demo/merger.mjs";
+import { coorAs } from "../scripts/train_demo/tools.mjs";
 
 const FAKE_GH = fileURLToPath(new URL("./support/fake_gh.mjs", import.meta.url));
 const REPO = "example/coor-train-demo-local";
@@ -36,7 +38,8 @@ const git = (args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 test("the demo refuses a repository that is not a throwaway demo repository", () => {
   assert.equal(checkRepo("someone/coor-train-demo"), "someone/coor-train-demo");
   assert.equal(checkRepo("someone/coor-train-demo-2"), "someone/coor-train-demo-2");
-  for (const bad of ["NeoTech/Camcraft", "NeoTech/agent-swarm", "coor-train-demo", "a/b/coor-train-demo", "", undefined])
+  assert.equal(checkRepo("someone/coor-bisect-demo"), "someone/coor-bisect-demo");
+  for (const bad of ["NeoTech/Camcraft", "NeoTech/agent-swarm", "coor-train-demo", "a/b/coor-train-demo", "coor-bisect-demo", "", undefined])
     assert.throws(() => checkRepo(bad), /demo repository/);
 });
 
@@ -116,5 +119,81 @@ test(
     assert.equal(again.phases[0].trains[0].gate_runs.length, 1);
     assert.deepEqual(again.phases[0].trains[0].tree_match, [true]);
     assert.equal(again.main_files.length, report.main_files.length + 5);
+
+    // The check of the command passes for both reports; train_demo_unit.test.mjs has the reports that fail.
+    assert.deepEqual(reportProblems(report), []);
+    assert.deepEqual(reportProblems(again), []);
   },
 );
+
+/** A demo run with the GitHub rate limit `limit`, in a channel of its own: the queues of the other tests stay empty. */
+async function limitedRun(limit) {
+  const name = `limited-${limit.replace("+", "-")}`;
+  const origin = join(dir, `${name}.git`);
+  git(["init", "--quiet", "--bare", "--initial-branch", "main", origin]);
+  const gh = join(dir, `gh-${name}`);
+  await writeFile(gh, `#!/bin/sh\nexec "${process.execPath}" "${FAKE_GH}" "$@"\n`);
+  await chmod(gh, 0o755);
+  const state = join(dir, `gh-${name}.json`);
+  const env = { ...process.env, FAKE_GH_ORIGIN: origin, FAKE_GH_STATE: state, FAKE_GH_RATE_LIMIT: limit };
+  const lines = [];
+  const work = join(dir, name);
+  const log = (line) => lines.push(line);
+  const run = runDemo({ repo: `${REPO}-${name}`, origin, bin: BIN, brokerUrl: url, dir: work, gh, env, gate: { poll: 10 }, log });
+  return { run, lines, work, origin, env };
+}
+
+/** The CLI of the demo merger, to read the broker after a run that failed. */
+async function mergerOf(work, env) {
+  const folder = (await readdir(join(work, "settings"))).find((name) => name.startsWith("demo-merger-"));
+  return coorAs(BIN, join(work, "settings", folder), { env });
+}
+
+test("demo: when the rate limit refuses only gh pr merge, each member lands with the REST merge", { skip, timeout: 120_000 }, async () => {
+  const { run, origin } = await limitedRun("merge");
+  const report = await run;
+  assert.deepEqual(reportProblems(report), []);
+  const trains = report.phases.flatMap((p) => p.trains);
+  assert.deepEqual(trains.map((t) => t.rest_merges), trains.map((t) => t.landed), "the report names each REST merge");
+  // Each landing is a merge commit of the PR head, and the head branches are deleted.
+  const merges = git(["--git-dir", origin, "rev-list", "--merges", "--first-parent", "--reverse", "main"]).split("\n");
+  const heads = report.phases.flatMap((p) => p.prs).filter((p) => p.name !== "red").map((p) => p.head);
+  assert.deepEqual(merges.map((m) => git(["--git-dir", origin, "rev-parse", `${m}^2`])), heads);
+  assert.equal(git(["--git-dir", origin, "for-each-ref", "--format=%(refname)", "refs/heads/"]), "refs/heads/main");
+});
+
+test("demo: a gh pr merge that merged and then failed is a landing, with no second merge", { skip, timeout: 120_000 }, async () => {
+  const report = await (await limitedRun("after")).run;
+  assert.deepEqual(reportProblems(report), []);
+  assert.deepEqual(report.phases.flatMap((p) => p.trains).flatMap((t) => t.rest_merges), []);
+});
+
+// A REST merge, a gh pr merge that failed after the merge, and a gh pr merge that worked: then the limit hides the merge.
+for (const limit of ["merge+view", "after+read", "land"])
+  test(`demo: no stop when the rate limit (${limit}) hides a merge from the broker`, { skip, timeout: 120_000 }, async () => {
+    const { run, lines, work, origin, env } = await limitedRun(limit);
+    await assert.rejects(run, /the GitHub rate limit stopped the run/);
+    const text = lines.join("\n");
+    assert.match(text, /no stop, #1 can be merged already/);
+    assert.doesNotMatch(text, /: stop \(/);
+    assert.equal(git(["--git-dir", origin, "rev-list", "--count", "--merges", "--first-parent", "main"]), "1");
+    // The train stays live, so the broker does not give a merged PR back to the queue.
+    const live = await (await mergerOf(work, env))(["queue", "merge", "train", "show", "--base", "main"]);
+    assert.deepEqual(live.map((t) => t.members.map((m) => m.pr)), [[1, 2, 3]]);
+  });
+
+// The limit of both merge APIs, of the first read, and of the read of the second member after the first one landed.
+for (const [limit, gateRuns, left] of [["merge+rest", 1, [1, 2, 3]], ["view", 0, [1, 2, 3]], ["second", 1, [2, 3]]])
+  test(`demo: the GitHub rate limit (${limit}) stops the run and blames no PR`, { skip, timeout: 120_000 }, async () => {
+    const { run, lines, work, origin, env } = await limitedRun(limit);
+    await assert.rejects(run, /the GitHub rate limit stopped the run; run again after the reset/);
+    const text = lines.join("\n");
+    assert.match(text, /stop \(GitHub rate limit\)/);
+    assert.doesNotMatch(text, /not mergeable/, "a rate limit is not a fault of the PR");
+    assert.equal((text.match(/gate run [0-9]+ is/g) ?? []).length, gateRuns, "no new train, no second gate run");
+    // The broker keeps each PR that did not land in the queue, no train is live, and no candidate branch is left.
+    const coor = await mergerOf(work, env);
+    assert.deepEqual(queued(await coor(["queue", "merge", "list"]), "main").map((e) => e.pr), left);
+    assert.deepEqual(await coor(["queue", "merge", "train", "show", "--base", "main"]), []);
+    assert.equal(git(["--git-dir", origin, "for-each-ref", "refs/heads/coor-train/"]), "");
+  });

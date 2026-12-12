@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startBroker } from "./support/broker.mjs";
 import { BIN, skip as noBinary } from "./support/cli_bin.mjs";
+import { reportProblems } from "../scripts/train_demo/check.mjs";
 import { runDemo } from "../scripts/train_demo/demo.mjs";
 
 const REPO = process.env.COOR_TRAIN_DEMO_REPO;
@@ -30,12 +31,5 @@ test("integration: on GitHub, three PRs land on one gate run; a red PR leaves th
   const log = (line) => process.stderr.write(`${line}\n`);
   const report = await runDemo({ repo: REPO, origin: `https://github.com/${REPO}.git`, bin: BIN, brokerUrl: url, dir, log });
   if (process.env.COOR_TRAIN_DEMO_OUT) await writeFile(process.env.COOR_TRAIN_DEMO_OUT, JSON.stringify(report, null, 2));
-  const [green, red] = report.phases;
-  assert.equal(green.trains.length, 1);
-  assert.equal(green.trains[0].gate_runs.length, 1, "one gate run for the train of three");
-  assert.deepEqual(green.trains[0].landed, green.prs.map((p) => p.pr));
-  assert.deepEqual(green.trains[0].tree_match, [true]);
-  const failing = red.prs.find((p) => p.name === "red").pr;
-  assert.equal(red.trains.flatMap((t) => t.landed).includes(failing), false);
-  assert.deepEqual(red.trains.flatMap((t) => t.landed), red.prs.filter((p) => p.pr !== failing).map((p) => p.pr));
+  assert.deepEqual(reportProblems(report), []);
 });

@@ -54,6 +54,12 @@ export function memberProblem(m, view, alone, soloPaths) {
   return undefined;
 }
 
+/**
+ * True when a GitHub CLI error is a rate limit of the account (GitHub REST and GraphQL docs, "Rate limits"): it is
+ * not a fault of a PR. A 429 and "submitted too quickly" are the secondary limits.
+ */
+export const rateLimited = (text) => /rate limit|HTTP 429|submitted too quickly/i.test(text);
+
 /** The merge entries of `base` in a `queue merge list` answer (`entries`; `main` is the post-merge results). */
 export const queued = (list, base) => (list.entries ?? []).filter((e) => e.kind === "merge" && e.base === base);
 
@@ -138,18 +144,62 @@ export function merger({ coor, ci, git, gh, base = "main", gate = {}, soloPaths 
     return train;
   }
 
-  /** `gh pr merge` with a short retry (GitHub can refuse a merge right after the one before). True when merged. */
-  async function merge(m) {
+  /**
+   * `gh pr merge` with a short retry (GitHub can refuse a merge right after the one before). True when merged, false
+   * when the PR cannot merge. `gh pr merge` uses the GraphQL API; when GitHub refuses it with a rate limit, the REST
+   * API (a limit of its own) does the same merge. A limit of both is not a fault of the PR: it throws, and `drive`
+   * stops the train. `row.merging` is set while the PR can be on the base without the knowledge of the broker.
+   */
+  async function merge(m, row) {
     for (let attempt = 1; attempt <= 3; attempt += 1) {
+      row.merging = m.pr;
       const out = await gh.try(["pr", "merge", String(m.pr), "--merge", "--match-head-commit", m.head, "--delete-branch"]);
       if (out.code === 0) return true;
-      const now = await view(m.pr);
-      if (now.state === "MERGED") return true;
       log(`#${m.pr}: gh pr merge failed (try ${attempt}): ${out.stderr.trim()}`);
-      if (now.state !== "OPEN" || now.headRefOid !== m.head) return false;
+      // A failed call can have merged the PR (for example, only the delete of the branch failed): read it.
+      let now = await restRead(m, row);
+      if (now.merged === true) return true;
+      if (now.state !== "open" || now.head.sha !== m.head) return false;
+      if (rateLimited(out.stderr)) {
+        row.merging = m.pr;
+        const rest = await restMerge(m, now.head.ref);
+        if (rest.code !== 0) {
+          log(`#${m.pr}: the REST merge failed (try ${attempt}): ${rest.stderr.trim()}`);
+          if (rateLimited(rest.stderr)) {
+            delete row.merging; // GitHub refused the call before it did the merge.
+            throw new Error(`the merge of #${m.pr} failed: ${rest.stderr.trim()}`);
+          }
+          now = await restRead(m, row);
+        }
+        if (rest.code === 0 || now.merged === true) {
+          row.rest_merges.push(m.pr);
+          return true;
+        }
+      }
       await sleep(poll * 2);
     }
-    return false;
+    // GitHub can end the merge of the last try after its read: read once more before the PR gets the blame.
+    return (await restRead(m, row)).merged === true;
+  }
+
+  /** Read a PR with the REST API ("Get a pull request"). A PR that is not merged clears `row.merging`. */
+  async function restRead(m, row) {
+    const out = await gh.api([`repos/${gh.repo}/pulls/${m.pr}`]);
+    if (out.code !== 0) throw new Error(`the read of #${m.pr} failed, it can be merged: ${out.stderr.trim()}`);
+    const pr = JSON.parse(out.stdout);
+    if (pr.merged === false) delete row.merging;
+    return pr;
+  }
+
+  /**
+   * The merge of `gh pr merge --merge --match-head-commit` through the REST API ("Merge a pull request"): a merge
+   * commit, refused with 409 when the PR head is not `sha`. Then delete the head branch, as `--delete-branch` does.
+   */
+  async function restMerge(m, branch) {
+    const fields = ["-f", "merge_method=merge", "-f", `sha=${m.head}`];
+    const out = await gh.api(["--method", "PUT", `repos/${gh.repo}/pulls/${m.pr}/merge`, ...fields]);
+    if (out.code === 0) await git.try(["push", "--quiet", "origin", "--delete", branch]);
+    return out;
   }
 
   /** Section 8, steps 4 to 6: land each member of the landing set in order, then the tree check. */
@@ -166,8 +216,9 @@ export function merger({ coor, ci, git, gh, base = "main", gate = {}, soloPaths 
       const member = ["--pr", String(m.pr), "--head", m.head];
       await coor(["queue", "merge", "check", ...member, ...lease(train)]);
       // A failure before the merge stops the landing (section 8, step 5): the train does not wait for its lease.
-      if (!(await merge(m))) return stop(train, `not mergeable: #${m.pr}`);
+      if (!(await merge(m, row))) return stop(train, `not mergeable: #${m.pr}`);
       train = (await coor(["queue", "merge", "train", "land", ...lease(train), ...member, "--repo", gh.repo])).train;
+      delete row.merging;
       row.landed.push(m.pr);
       log(`train ${t.id}: #${m.pr} landed as ${train.base_head ?? "?"}`);
       if (!LIVE.has(train.state)) return train;
@@ -184,7 +235,7 @@ export function merger({ coor, ci, git, gh, base = "main", gate = {}, soloPaths 
   /** Drive one train from `next` to its end; answers its report row. */
   async function drive(first) {
     const members = first.members.map((m) => m.pr);
-    const row = { id: first.id, members, gate_runs: [], landed: [], tree_match: [], branches: [] };
+    const row = { id: first.id, members, gate_runs: [], landed: [], rest_merges: [], tree_match: [], branches: [] };
     report.trains.push(row);
     let t = first;
     try {
@@ -195,6 +246,13 @@ export function merger({ coor, ci, git, gh, base = "main", gate = {}, soloPaths 
         else if (t.state === "green" || t.state === "landing") t = await land(t, row);
         else throw new Error(`train ${t.id}: the result of a candidate is missing (state testing)`);
       }
+    } catch (error) {
+      if (!rateLimited(error.message)) throw error;
+      // A reason that names no member: each member goes back to the queue. A new train would meet the same limit, so
+      // the run ends. No stop after a merge that the broker does not know yet (`merging`): the PR is on the base.
+      if (row.merging !== undefined) log(`train ${t.id}: no stop, #${row.merging} can be merged already`);
+      else await stop(t, "GitHub rate limit").catch((e) => log(`train ${t.id}: the stop failed: ${e.message}`));
+      throw new Error(`train ${t.id}: the GitHub rate limit stopped the run; run again after the reset: ${error.message}`);
     } finally {
       // Section 8, step 7: delete the candidate branches of the train, also after an error.
       for (const b of row.branches) await git.try(["push", "--quiet", "origin", "--delete", b]);

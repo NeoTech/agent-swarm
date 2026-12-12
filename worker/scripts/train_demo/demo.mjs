@@ -10,13 +10,17 @@ import { coorAs, ghFor, gitIn } from "./tools.mjs";
 const DEMO_DIR = fileURLToPath(new URL("../../../demo/merge-train/", import.meta.url));
 /** The name of a demo repository starts with this: the demo never pushes to a different repository. */
 export const REPO_PREFIX = "coor-train-demo";
+/** The throwaway repository of the red main bisect demo (#367); the owner allowed the train run on it too (#349). */
+export const SHARED_PREFIX = "coor-bisect-demo";
 
 /** Refuse each repository that is not a throwaway demo repository (section 13: "not Camcraft"). */
 export function checkRepo(repo) {
   const match = /^([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/.exec(repo ?? "");
   if (match === null) throw new Error(`the demo repository must be <owner>/<name>, not "${repo}"`);
-  if (!match[2].startsWith(REPO_PREFIX))
-    throw new Error(`the demo repository name must start with "${REPO_PREFIX}" (a throwaway repository): ${repo}`);
+  if (!match[2].startsWith(REPO_PREFIX) && !match[2].startsWith(SHARED_PREFIX))
+    throw new Error(
+      `the demo repository name must start with "${REPO_PREFIX}" or "${SHARED_PREFIX}" (a throwaway repository): ${repo}`,
+    );
   return repo;
 }
 
