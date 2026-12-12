@@ -5,8 +5,9 @@ import { webConsoleFeedback, webConsoleFeedbackStyle } from "./web_console_feedb
 import { churnBox, webConsoleChurn, webConsoleChurnStyle } from "./web_console_churn.js";
 import { hostsBox, webConsoleHosts, webConsoleHostsStyle } from "./web_console_hosts.js";
 import { runnersBox, webConsoleRunners } from "./web_console_runners.js";
-import { doingChips, webConsoleDoing, webConsoleDoingSetup, webConsoleDoingStyle } from "./web_console_doing.js";
-import { roleHelpButton, roleHelpPanel, webConsoleFilters, webConsoleFiltersStyle } from "./web_console_filters.js";
+import { themeBoot, topBar, webConsoleBar, webConsoleBarStyle } from "./web_console_bar.js";
+import { webConsoleDoing, webConsoleDoingStyle } from "./web_console_doing.js";
+import { filterBar, roleHelpPanel, webConsoleFilters, webConsoleFiltersStyle } from "./web_console_filters.js";
 import { webConsoleCommands } from "./web_console_commands.js";
 import { webConsoleInbox, webConsoleInboxPanel } from "./web_console_inbox.js";
 import { webConsoleGithub } from "./web_console_github.js";
@@ -20,12 +21,12 @@ import { webConsoleVersions } from "./web_console_versions.js";
 import { webConsolePreflight, webConsolePreflightStyle } from "./web_console_preflight.js";
 import { webConsoleView } from "./web_console_view.js";
 import { webConsoleScroll } from "./web_console_scroll.js";
-import { FLEET_ROLES } from "./web_console_roles.js";
 
 export function webConsolePage(writable: boolean): string {
   return `<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<html lang="en" data-theme="auto"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>coor console</title>
+${themeBoot}
 <style>
 :root{color-scheme:light;--bg:#f6f7f9;--card:#fff;--fg:#1d2228;--mut:#667;--line:#e2e5ea}
 :root[data-theme="dark"]{color-scheme:dark;--bg:#111418;--card:#1b2026;--fg:#e6e9ee;--mut:#9aa3ad;--line:#2a3038}
@@ -42,41 +43,22 @@ ${webConsoleMobile}
 ${webConsoleFeedbackStyle}
 ${webConsolePreflightStyle}
 ${webConsoleFiltersStyle}
+${webConsoleBarStyle}
 ${webConsoleDoingStyle}
 ${webConsoleChurnStyle}
 ${webConsoleHostsStyle}
 ${writable ? webConsoleSendStyle : ""}
 .version-amber{color:var(--lease-amber);border:1px solid currentColor;padding:2px 6px}.version-red{color:var(--lease-red);border:1px solid currentColor;padding:2px 6px}
 </style>
-<h1>coor console</h1>
+${topBar(writable)}
 ${webConsoleInboxPanel}
-
-<header class="console-header">
-<label>Theme <select id="theme"><option value="light">Light</option><option value="auto" selected>Auto</option><option value="dark">Dark</option></select></label>
-<label>Channel <select id="channel"><option value="">Other</option></select></label>
-<label id="other-label">Other channel <input id="other" placeholder="owner/repo" required></label><button id="load">Open channel</button>
-<time id="updated"></time>
-</header>
 <p id="status" role="status"></p>
 <p id="github-status" role="status" class="muted" hidden></p>
-<nav class="console-nav" aria-label="Page sections"><a id="jump-fleet" href="#section-fleet">Fleet (0)</a><a id="jump-leases" href="#section-leases">Leases (0)</a><a id="jump-messages" href="#section-messages">Messages</a>${writable ? '<a id="jump-send" href="#section-send">Send</a><a id="jump-admin" href="#section-admin">Admin help</a>' : ""}</nav>
 <p id="new-version" hidden><a href="">New version deployed - reload</a></p>
-<details id="filter-disclosure" class="filter-disclosure" open><summary id="filter-toggle">Filters<span id="filter-summary" class="muted"></span></summary>
-<div class="filters" aria-label="Page filters">
-<label>Search <span class="clear-field"><input id="search" type="search" placeholder="Search the whole page"><button id="clear-search" aria-label="Clear search">×</button></span></label>
-<label>Agent <span class="clear-field"><input id="agent-filter" type="search" placeholder="Filter fleet agents"><button id="clear-agent" aria-label="Clear agent">×</button></span></label>
-<span>Fleet role ${roleHelpButton}</span><div class="role-chips" role="group" aria-label="Fleet role">${FLEET_ROLES.map((role) => `<button class="chip" id="role-${role}" aria-pressed="${role === "all"}">${role}</button>`).join("")}
-</div>${doingChips}<button class="chip" id="clear-filters">Clear filters</button>
-<button class="chip" id="outdated" aria-pressed="false">Outdated</button>
-<button class="chip" id="retired" aria-pressed="false" title="Show agents whose tokens are all revoked or expired">Retired</button>
-<button class="chip" id="gone" aria-pressed="false" title="Show agents with no live stream; the broker keeps them 14 days">Gone</button>
-<label><input type="checkbox" id="services"> Show services</label>
-</div>${writable ? '<div id="owner-filters" class="filters" aria-label="Filter by owner"></div>' : ""}</details>
+${filterBar(writable)}
 <p id="role-tip" role="status" title="Tap to close"></p>${roleHelpPanel}
-${churnBox}
-${hostsBox}
-${runnersBox}
 <details id="section-fleet" class="console-section" open><summary><h2 id="fleet-heading">Fleet (0)</h2></summary>
+${churnBox}
 <section id="agent-help-panel" class="card" hidden aria-label="Agent help">
 <p>${writable ? "Use the CLI for these steps." : "An admin does these steps with the CLI."} Web logins cannot change tokens or names.</p>
 <p>Change a display name with alias set. Use alias remove to remove the name. Hover over a name to see the agent ID.</p>
@@ -101,7 +83,7 @@ ${writable ? '<section id="agent-card" class="card" aria-label="Agent profile" h
     .join(
       "",
     )}</select></label><div class="table-wrap"><table><thead><tr><th class="col-agent"><button id="sort-agent">Agent</button> <button id="agent-help" aria-label="Agent help" aria-controls="agent-help-panel" aria-expanded="false">ⓘ</button></th>${writable ? '<th class="col-owner">Owner <button id="owner-help" aria-label="Owner help" aria-controls="owner-help-panel" aria-expanded="false">ⓘ</button></th>' : ""}<th class="col-role"><button id="sort-role">Role</button></th><th class="col-seen"><button id="sort-last_seen">Last seen</button></th><th class="col-status">Status</th><th class="col-doing">Doing</th><th class="col-leases"><button id="sort-leases">Live leases</button></th><th class="col-version">Version</th></tr></thead><tbody id="fleet"></tbody></table></div>
-</details><details id="section-leases" class="console-section" open><summary><h2 id="leases-heading">Leases (0)</h2></summary><div id="leases"></div></details>
+</details>${hostsBox}${runnersBox}<details id="section-leases" class="console-section" open><summary><h2 id="leases-heading">Leases (0)</h2></summary><div id="leases"></div></details>
 <details id="section-messages" class="console-section"><summary><h2 id="messages-heading">Recent messages (0)</h2></summary><div id="messages"></div></details>
 ${writable ? webConsoleSendPanel + webConsoleHelp : "<p>Read-only access.</p>"}
 <footer><p id="broker-version" class="muted"></p><p id="health-status" role="status"></p><a id="reset-view" href="#" title="Reset filters, sort, open sections, theme and saved channel">Reset view</a><p id="keys-help" class="muted">Keys: / Search · g f Fleet · g l Leases · g m Messages · g s Send</p></footer>
@@ -120,6 +102,7 @@ ${webConsoleDoing}
 ${webConsoleChurn}
 ${webConsoleHosts}
 ${webConsoleRunners}
+${webConsoleBar}
 ${webConsoleView}
 ${webConsoleScroll}
 ${webConsoleStatus}
@@ -127,7 +110,6 @@ ${webConsoleProfiles}
 ${webConsoleCommands}
 ${webConsoleFeedback}
 ${webConsoleFilters}
-${webConsoleDoingSetup}
 setupInbox();
 ${writable ? webConsoleHelpScript : ""}
 let base = '', after = 0, pending = null, busy = false;
@@ -161,14 +143,15 @@ function openChannel() {
     setStatus('Use owner/repo for the channel.'); return;
   }
   repository = channel.join('/'); agents = []; agentsLoaded = false; leases = []; queueEntries = []; churn = []; hostGroups = []; hostHistory = {}; runnerState = null; clearedHere.clear(); aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
-  hideProfile();
+  hideProfile(); updateOpenButton();
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
   render(); updatedAt = null; updateClock();
   try { localStorage.setItem('coor.console.channel', name); } catch { /* Storage can be disabled. */ }
   void refresh();
 }
 el('load').onclick = openChannel;
-el('channel').onchange = () => { el('other-label').hidden = el('channel').value !== ''; };
+el('channel').onchange = updateOpenButton;
+el('other').oninput = updateOpenButton;
 async function loadChannels() {
   let saved = '';
   try { saved = localStorage.getItem('coor.console.channel') || ''; } catch { /* Manual choice still works. */ }
@@ -187,7 +170,7 @@ async function loadChannels() {
     el('channel').onchange();
     if (selected) openChannel();
   } catch (error) {
-    el('channel').value = ''; el('other-label').hidden = false; el('other').value = saved;
+    el('channel').value = ''; el('other').value = saved; updateOpenButton();
     el('status').textContent = 'Channel list is unavailable. Enter a channel. ' + error.message;
     if (saved) openChannel();
   } finally { el('load').disabled = false; }

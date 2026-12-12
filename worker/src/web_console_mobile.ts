@@ -1,13 +1,6 @@
 // Responsive console layout using CSS media queries and HTML details from W3C CSS and WHATWG HTML.
 export const webConsoleMobile = String.raw`
 [hidden]{display:none!important}
-.console-header{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
-.console-header label{display:flex;flex-direction:column;min-width:0;max-width:100%}
-.console-header input,.console-header select{max-width:100%}
-.console-header p{margin:0;overflow-wrap:anywhere}
-.filter-disclosure>summary{display:none}
-.role-chips{display:flex;flex-wrap:wrap;gap:8px;max-width:100%;overflow-x:auto;padding:3px;align-items:center}
-.role-chips .chip{flex:none}
 .mobile-sort{display:none}
 #send label{display:block;max-width:100%}
 #send select{max-width:100%}
@@ -23,14 +16,9 @@ time:focus-visible,summary:focus-visible{outline:2px solid var(--fg)}
 @media(max-width:700px){
  body{padding:12px}
  input,textarea,select{font-size:16px}
- .console-header>label{flex:1 1 140px}
- .console-header>button{flex:1 1 100%}
- .filter-disclosure>summary{display:list-item;padding:12px}
- .filter-disclosure:not([open])>.filters{display:none}
  .filters{padding:8px 0;gap:8px}
  .filters>label{flex:1 1 100%}
  .filters label input:not([type="checkbox"]){flex:1;width:100%}
- .role-chips{width:100%;flex-wrap:nowrap}
  .mobile-sort{display:flex;gap:8px;align-items:center}
  .mobile-sort select{flex:1;min-width:0}
  .table-wrap{overflow:visible}

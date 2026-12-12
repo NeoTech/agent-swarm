@@ -6,7 +6,7 @@ import { browser } from "./helpers/web_console_browser.mjs";
 test("both logins load the same selector and open a single known channel", async () => {
   for (const writable of [false, true]) {
     const ui = await browser({ channels: ["example/only"], writable });
-    assert.match(ui.html, /<select id="channel">/);
+    assert.match(ui.html, /<select id="channel" aria-label="Channel">/);
     assert.deepEqual(
       ui.el("channel").children.map((option) => option.textContent),
       ["example/only", "Other"],

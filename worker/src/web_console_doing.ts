@@ -3,14 +3,6 @@
 /** The values of the Doing column, in display order. `issue?` is `issue` without GitHub data. */
 export const DOING_VALUES = ["review", "fixup", "issue", "merge", "idle"] as const;
 
-/** The Doing filter chips of the filter area: `all` and each value. */
-export const doingChips = `<span>Doing</span><div class="role-chips" role="group" aria-label="Doing">${[
-  "all",
-  ...DOING_VALUES,
-]
-  .map((value) => `<button class="chip" id="doing-${value}" aria-pressed="${value === "all"}">${value}</button>`)
-  .join("")}</div>`;
-
 /** Definitions only: the page puts this script before the view script, so the first render has them. */
 export const webConsoleDoing = String.raw`
 const DOING_VALUES = ${JSON.stringify(DOING_VALUES)};
@@ -59,14 +51,6 @@ function doingCell(agent) {
   });
   return cell;
 }
-function renderDoingChips() {
-  for (const value of ['all', ...DOING_VALUES]) el('doing-' + value).setAttribute('aria-pressed', String(doing === value));
-}
-`;
-
-/** The chip handlers: the page puts this script after the view script, which defines `update`. */
-export const webConsoleDoingSetup = String.raw`
-for (const value of ['all', ...DOING_VALUES]) el('doing-' + value).onclick = () => { doing = value; update(); };
 `;
 
 export const webConsoleDoingStyle = String.raw`

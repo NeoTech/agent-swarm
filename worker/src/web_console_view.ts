@@ -207,7 +207,7 @@ function render() {
   if (typeof renderInbox === 'function') renderInbox();
   renderChurn();
   renderHosts(); renderRunners();
-  renderFilterSummary();
+  renderFilterChips();
   void loadLeaseMetadata();
   const query = el('search').value.trim().toLowerCase(), agentQuery = el('agent-filter').value.trim().toLowerCase();
   const shown = agent => role === 'all' ? el('services').checked || !services.includes(agent.role) : agent.role === role;
@@ -321,8 +321,7 @@ function render() {
   el('gone').setAttribute('aria-pressed', String(gone));
   const goneCount = agents.filter(goneHidden).length;
   el('gone').textContent = goneCount ? 'Gone (' + goneCount + ')' : 'Gone';
-  for (const value of roles) el('role-' + value).setAttribute('aria-pressed', String(role === value));
-  renderDoingChips();
+  el('role-filter').value = role; el('doing-filter').value = doing;
 }
 const update = () => { saveView(); render(); };
 el('mobile-sort').onchange = () => {
@@ -333,7 +332,8 @@ el('mobile-sort').onchange = () => {
 for (const key of sorts) el('sort-' + key).onclick = () => {
   direction = sort === key ? -direction : 1; sort = key; update();
 };
-for (const value of roles) el('role-' + value).onclick = () => { role = value; update(); };
+el('role-filter').onchange = () => { role = roles.includes(el('role-filter').value) ? el('role-filter').value : 'all'; update(); };
+el('doing-filter').onchange = () => { doing = DOING_VALUES.includes(el('doing-filter').value) ? el('doing-filter').value : 'all'; update(); };
 el('outdated').onclick = () => { outdated = !outdated; update(); };
 el('retired').onclick = () => { retired = !retired; update(); };
 el('gone').onclick = () => { gone = !gone; update(); };
@@ -341,16 +341,7 @@ el('search').oninput = update; el('agent-filter').oninput = update; el('services
 el('clear-search').onclick = () => { el('search').value = ''; update(); el('search').focus(); };
 el('clear-agent').onclick = () => { el('agent-filter').value = ''; update(); el('agent-filter').focus(); };
 el('clear-filters').onclick = () => { el('search').value = ''; el('agent-filter').value = ''; role = 'all'; doing = 'all'; outdated = false; retired = false; gone = false; selectedOwner = ''; el('services').checked = false; update(); };
-function applyTheme(value) {
-  const theme = ['light', 'dark'].includes(value) ? value : 'auto';
-  el('theme').value = theme;
-  document.documentElement.setAttribute('data-theme', theme);
-}
-try { applyTheme(localStorage.getItem('theme')); } catch { applyTheme('auto'); }
-el('theme').onchange = () => {
-  applyTheme(el('theme').value);
-  try { localStorage.setItem('theme', el('theme').value); } catch { /* Theme still applies when storage is disabled. */ }
-};
+setupTheme();
 el('reset-view').onclick = event => {
   event.preventDefault();
   if (busy || pending) { setStatus('Wait for the request or retry the pending message before reset.'); return; }
@@ -359,7 +350,7 @@ el('reset-view').onclick = event => {
   role = 'all'; doing = 'all'; outdated = false; retired = false; gone = false; latestRelease = null; sort = 'leases'; direction = -1; selectedOwner = '';
   hideProfile();
   base = ''; after = 0; repository = ''; agents = []; agentsLoaded = false; leases = []; queueEntries = []; churn = []; hostGroups = []; hostHistory = {}; runnerState = null; aliases = []; messages = []; brokerTime = null;
-  el('channel').value = ''; el('other').value = ''; el('other-label').hidden = false; updatedAt = null; updateClock();
+  el('channel').value = ''; el('other').value = ''; updateOpenButton(); updatedAt = null; updateClock();
   el('status').textContent = 'Select a channel.'; render();
 };
 loadView();

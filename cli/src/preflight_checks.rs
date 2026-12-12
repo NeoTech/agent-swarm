@@ -116,7 +116,8 @@ fn kill_tree(child: &mut Child) {
     let _ = child.wait();
 }
 
-fn output(program: &str, args: &[&str]) -> Option<String> {
+/// The output of a command that ends with success within the time limit.
+pub(crate) fn output(program: &str, args: &[&str]) -> Option<String> {
     let mut command = Command::new(program);
     command.args(args).stderr(Stdio::null());
     let ran = run_limited(&mut command, PROBE_TIMEOUT).ok()?;

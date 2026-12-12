@@ -67,16 +67,12 @@ test(
                   await page.locator("html").evaluate((el) => getComputedStyle(el).colorScheme),
                   colorScheme,
                 );
+                assert.equal(await page.locator("#filter-disclosure .filters").isVisible(), false);
                 if (width < 700) {
-                  assert.equal(await page.locator("#filter-disclosure .filters").isVisible(), false);
                   assert.equal(await page.locator("#fleet tr").evaluate((el) => getComputedStyle(el).display), "block");
                   await page.locator(".filter-disclosure > summary").tap();
                   assert.equal(await page.locator("#filter-disclosure .filters").isVisible(), true);
                   await fit();
-                  assert.equal(
-                    await page.locator(".role-chips").evaluate((el) => el.scrollWidth > el.clientWidth),
-                    true,
-                  );
                   await page.locator("#mobile-sort").selectOption("agent:desc");
                   assert.equal(await page.locator("#mobile-sort").inputValue(), "agent:desc");
                   await page.locator("#jump-messages").tap();
@@ -87,18 +83,13 @@ test(
                     assert.notEqual(await details.getAttribute("open"), null);
                     await fit();
                   }
-                } else {
-                  assert.equal(await page.locator("#filter-disclosure .filters").isVisible(), true);
-                }
-                for (const selector of ["#load", "#theme", "#channel", "#clear-search", "#role-all", "#fleet time"]) {
-                  const target = page.locator(selector);
-                  if (await target.isVisible()) {
-                    const box = await target.boundingBox();
-                    assert.ok(
-                      box.width >= 44 && box.height >= 44,
-                      `${selector} tap target is ${box.width} x ${box.height}`,
-                    );
-                  }
+                } else await page.locator(".filter-disclosure > summary").tap();
+                for (const selector of ["#theme", "#bell", "#channel", "#clear-search", "#role-filter", "#doing-filter"]) {
+                  const box = await page.locator(selector).boundingBox();
+                  assert.ok(
+                    box.width >= 44 && box.height >= 44,
+                    `${selector} tap target is ${box.width} x ${box.height}`,
+                  );
                 }
                 if (width < 700) {
                   await page.setViewportSize({ width: 1024, height: 812 });

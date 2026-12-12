@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { browser, descendants } from "./helpers/web_console_browser.mjs";
+import { browser, choose, descendants } from "./helpers/web_console_browser.mjs";
 
 const hour = 3_600_000;
 const now = Date.parse("2026-01-01T12:00:00Z");
@@ -154,13 +154,12 @@ test("view controls filter and sort the fleet then survive a new tab", async () 
     };
     const ui = await browser(options);
     assert.equal(ui.el("fleet").children.length, 2);
-    ui.el("theme").value = "dark";
-    ui.el("theme").onchange();
+    ui.el("theme").onclick();
     ui.el("search").value = "alpha";
     ui.el("search").oninput();
     ui.el("agent-filter").value = "al";
     ui.el("agent-filter").oninput();
-    ui.el("role-worker").onclick();
+    choose(ui, "role-filter", "worker");
     ui.el("services").checked = true;
     ui.el("services").onchange();
     ui.el("sort-role").onclick();
@@ -168,11 +167,10 @@ test("view controls filter and sort the fleet then survive a new tab", async () 
     assert.equal(ui.el("fleet").children.length, 1);
     const restored = await browser({ ...options, saved: "", storage: ui.storage });
     assert.equal(restored.el("channel").value, "example/two");
-    assert.equal(restored.el("theme").value, "dark");
     assert.equal(restored.root.getAttribute("data-theme"), "dark");
     assert.equal(restored.el("search").value, "alpha");
     assert.equal(restored.el("agent-filter").value, "al");
-    assert.equal(restored.el("role-worker").getAttribute("aria-pressed"), "true");
+    assert.equal(restored.el("role-filter").value, "worker");
     assert.equal(restored.el("services").checked, true);
     const view = JSON.parse(restored.storage.get("coor.console.view"));
     assert.equal(view.sort, "role");
@@ -182,10 +180,10 @@ test("view controls filter and sort the fleet then survive a new tab", async () 
     assert.equal(restored.storage.has("coor.console.view"), false);
     assert.equal(restored.storage.has("coor.console.channel"), false);
     assert.equal(restored.storage.has("theme"), false);
-    assert.equal(restored.el("theme").value, "auto");
+    assert.equal(restored.root.getAttribute("data-theme"), "auto");
     assert.equal(restored.el("search").value, "");
     assert.equal(restored.el("agent-filter").value, "");
-    assert.equal(restored.el("role-all").getAttribute("aria-pressed"), "true");
+    assert.equal(restored.el("role-filter").value, "all");
     assert.equal(restored.el("services").checked, false);
   }
 });
@@ -229,7 +227,7 @@ test("sort controls order each fleet column and service choice changes visible r
   ui.el("services").checked = true;
   ui.el("services").onchange();
   assert.equal(names().length, 3);
-  ui.el("role-reader").onclick();
+  choose(ui, "role-filter", "reader");
   assert.deepEqual(names(), ["service"]);
 });
 
@@ -276,7 +274,7 @@ test("invalid or unavailable saved settings leave the view usable", async () => 
     { theme: "invalid", search: [], role: 5, services: "yes", sort: "invalid", direction: 3 },
   ]) {
     const ui = await browser({ channels: ["example/one"], savedView });
-    assert.equal(ui.el("theme").value, "auto");
+    assert.equal(ui.root.getAttribute("data-theme"), "auto");
     assert.equal(ui.el("search").value, "");
     assert.equal(ui.el("services").checked, false);
     assert.match(ui.requests.at(-1).path, /example\/one\/console/);

@@ -14,6 +14,15 @@
   enrolment for a repository" in `docs/admin-guide.md`. Update the broker
   first (feature `runners`). New dependency: `x25519-dalek` (BSD-3-Clause).
   See `docs/decisions/304-runner-enrolment.md`.
+- Change: the web console shows Fleet first (#438). Hosts and the filters are
+  closed until you open them. Hosts has a summary line and one card for each
+  machine, with sizes in GB or TB and no empty fields. Each active filter is a
+  chip that you can remove. The top bar is one line, with links and one button
+  for the light or dark theme. See `docs/decisions/438-calm-console.md`.
+- Change: `coor` makes the opaque host label from the machine ID (#438), so
+  all agents of one machine have the same label. Before, each settings folder
+  had its own random label. `[host] label` still wins. Run `coor self-update`
+  and start the monitors again to get one card for each machine.
 - Fix: `coor agent init --token-file` and `coor job run --token-file` also
   read the credentials file that `coor login` writes (#434). They take the
   entry of the channel in its `[tokens]` table, else the `token` line.

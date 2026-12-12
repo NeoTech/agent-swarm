@@ -1,6 +1,8 @@
 // Person-message alerts and explicit receipts using WHATWG DOM, Web Storage and Notifications APIs; issues #131 and #228.
+/** The bell in the top bar (web_console_bar.ts). */
+export const bellButton = `<button id="bell" title="Person messages" aria-expanded="false" aria-controls="inbox">🔔 0</button>`;
+
 export const webConsoleInboxPanel = `
-<div style="position:absolute;right:16px;top:20px"><button id="bell" aria-expanded="false" aria-controls="inbox">🔔 0</button></div>
 <section id="inbox" hidden aria-label="Person messages"><h2>Person messages</h2>
 <p>Seen ✓ confirms that you saw a message. Opening a message does not send a confirmation.</p>
 <button id="notifications">Enable browser notifications</button>
@@ -156,7 +158,11 @@ function renderInbox() {
   }
 }
 function setupInbox() {
-  el('bell').onclick = () => { el('inbox').hidden = !el('inbox').hidden; el('bell').setAttribute('aria-expanded', String(!el('inbox').hidden)); };
+  el('bell').onclick = () => {
+    const panel = el('inbox'); panel.hidden = !panel.hidden; el('bell').setAttribute('aria-expanded', String(!panel.hidden));
+    // Issue #438: the bell is in the sticky bar, so a person can press it while the panel is above the screen.
+    if (!panel.hidden) panel.scrollIntoView?.({block: 'nearest'});
+  };
   try { stalledBell = localStorage.getItem(stallSwitchKey()) !== 'off'; } catch { /* The default is on. */ }
   el('stalled-bell').checked = stalledBell;
   el('stalled-bell').onchange = () => {

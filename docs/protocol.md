@@ -2681,8 +2681,14 @@ name, process list or secret leaves the host. The schema is fixed: the
 broker refuses (`400 bad_request`) an unknown field, a free-text value and a
 value out of range. The host label is 1 to 32 of `a-z`, `0-9` and `-` (first
 not `-`), so a dotted host name, an address, a path and a token form cannot
-fit. The label is `[host] label` in `config.toml`, else a random `h-<8 hex>`
-that coor writes once to `<home>/host-label`. Do not set `[host] label` to a host
+fit. The label is `[host] label` in `config.toml`, else `h-<8 hex>` from the
+machine ID (#438): the first 4 bytes of its HMAC-SHA256 with a fixed key. Thus
+each agent of one machine sends the same label, also when each agent has its
+own settings folder. The machine ID does not leave the host. Coor keeps the
+label in `<home>/host-label`. On a system that gives no machine ID, the label
+is a random `h-<8 hex>` in that file. Machines that are copies with the same
+machine ID send the same label: set `[host] label` on them. Do not set
+`[host] label` to a host
 name or a user name: the pattern cannot stop a name without dots.
 
 **Report.** `POST /v1/channels/<owner>/<repo>/host` with an agent token
@@ -2758,7 +2764,9 @@ any window is at 85 % or more. A row that was stored before #374 has no
 The consoles show the highest window and its name in the host line, for
 example `usage wk 99%` (`5h`, `wk`, `wk <model>`); the agent detail lists all
 windows, for example `usage windows: 5h na, wk 99%, wk fable 34%`. Without
-`windows` (an older broker) they show the single `usage` value.
+`windows` (an older broker) they show the single `usage` value. The web
+console (#438) lists only the windows that have a reading, the highest first,
+for example `usage wk 99%, 5h 43%`. It shows no `na` and no `-`.
 
 **Read.** `GET .../host` (each reader of presence) gives
 `{"broker_time", "hosts": [{"host", "agents": [<view>...]}]}`, grouped by
