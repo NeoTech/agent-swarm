@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Fix: `coor preflight --tool claude` (also in `coor agent init`) no longer
+  waits for ever when the `/usage` output has no `Current week (all models)`
+  line, for example on a Team seat (#435). It reads week lines for each
+  model and short labels such as `Weekly limit`. When it cannot read the
+  layout, it says `usage unknown: <why>` on stderr and continues. The new key
+  `unknown_action` in `[preflight.usage.claude]` can be `"full"` (default),
+  `"review-only"` or `"wait"` (the result before this change). Each limit
+  that it can read still counts, and a failed usage command is still a WAIT.
+  See `docs/decisions/435-usage-unknown.md`.
 - New: a `file:` lease can name its pull request (#425): `coor lease take
   file:pr/<N> --pr <N>` for the agent that drives PR N, and `coor lease renew
   file:pr/<N> --pr <N>` for a lease that it holds. `coor lease list` then

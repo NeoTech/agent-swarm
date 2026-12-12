@@ -2289,24 +2289,37 @@ than one tool without `--tool` give `WAIT tool unclear: ...`.
 
 | Tool | Usage command | Result |
 | --- | --- | --- |
-| `claude` | `claude -p /usage` | The used percent and the reset time of each line whose label starts with `Current session` or `Current week`: `Current session`, `Current week (all models)` and model lines such as `Current week (Fable)`. The `Current session` line is optional: a login with no active 5-hour window prints none. The `Current week (all models)` line is required: output without it gives `WAIT usage: no match for 'Current week (all models)'`. The worst percent of all read lines decides. Reset forms: `resets Dec 3, 3:10pm (<zone>)`, `resets Dec 6 at 10am (<zone>)` and a time only. |
+| `claude` | `claude -p /usage` | The used percent and the reset time of each line whose label starts with `Current session`, `Current week`, `Session` or `Week` (any case): `Current session`, `Current week (all models)`, `Weekly limit` and model lines such as `Current week (Fable)`. No line is required, because the layout differs between logins (#435): a login with no active 5-hour window prints no session line, and a Team seat prints no `Current week (all models)` line. See "Usage unknown" below. The worst percent of all read lines decides. Reset forms: `resets Dec 3, 3:10pm (<zone>)`, `resets Dec 6 at 10am (<zone>)` and a time only. |
 | `agy` | `agy usage` | Tab-separated lines `<pool>\t<limit>\t<n>%\t<RFC 3339 reset>`. The percent is the remaining part (used = 100 - n). `disabled` means that the limit does not apply; a pool with each limit disabled gives a WAIT. `--model <name>` selects the pool of the model (`gemini` -> `Gemini Models`; `claude`, `gpt`, `opus`, `sonnet`, `haiku` -> `Claude and GPT models`). Without `--model`, only `Gemini Models` counts, because agy runs a Gemini model by default; the stderr line of the check says `default pool Gemini Models`. |
 | `codex` | none | Not checked: `preflight: usage: not checked (codex has no usage command)` on stderr. Codex prints no usage outside a session, and its session files hold only the last session. |
 | `grok` | none | Not checked: `preflight: usage: not checked (grok usage is not headless yet)`. `grok usage` refuses outside its TUI, `grok -p /usage` calls the model, and coor does not read the grok credential. |
 
 The command runs as an argument list, with no shell, in a process group
-of its own. For `claude` and `agy` the check fails closed. Each of these
+of its own. For `claude` and `agy` a failed check is a WAIT. Each of these
 gives a WAIT with a `usage:` reason and the profile `retry` (default 600 s):
 a timeout (30 s), an
 exit code that is not 0, a command that cannot start, output without a
-`required` line or with no used-percent line (claude), a matched line with no used percent, and a
-missing limit row of a chosen pool (agy). The highest used percent decides: from 85 % it gives
+`required` line (`used-lines`), and a limit row of a chosen pool that is
+missing or has no percent (agy). The highest used percent decides: from 85 % it gives
 `READY review-only`, from 95 % `WAIT usage: <tool> via <program>: <limit> <n>% used`. `<program>` is the
 file name of the first word of the usage command; the reason holds no
 argument and no folder of the command (#358). The retry
 of that WAIT is the time to the reset (at most 86400), or 600 s when the
 output gives no reset time in the future. With more than one full limit,
 the latest reset gives the retry.
+
+**Usage unknown (#435).** A `used-lines` command can end with success and
+print a layout that coor cannot read. The stderr line of the check then says
+`usage unknown: <why>`, and the profile key `unknown_action` gives the
+result: `full` (the default: continue), `review-only`, or `wait`
+(`WAIT usage unknown: <why> retry=<retry>`). `<why>` is one of these:
+
+- `no used percent line`: no line matches `limits`.
+- `no used percent for '<label>'`: a matched line has no used percent.
+- `no week line`: `limits` names a week, and no week line can be read.
+
+Each line that coor can read still counts: a session limit at 99 % gives a
+WAIT when the week is unknown. A used percent over 100 counts as 100.
 
 Each field of a profile can change in `[preflight.usage.<tool>]` of
 `config.toml`:
@@ -2320,8 +2333,9 @@ Each field of a profile can change in `[preflight.usage.<tool>]` of
 | `retry` | `600` | Retry when no reset time is known. |
 | `markers` | `["CLAUDECODE"]` | Environment variables that show the tool. |
 | `format` | `"used-lines"` | `used-lines` (claude) or `remaining-tabs` (agy). |
-| `limits` | `["Current session", "Current week"]` | `used-lines`: label starts; at least one line must match. `remaining-tabs`: limit names; each one must be in the output for each chosen pool. |
-| `required` | `["Current week (all models)"]` | `used-lines` only: exact labels that must be in the output. |
+| `limits` | `["Current session", "Current week", "Session", "Week"]` | `used-lines`: label starts, in any case. `remaining-tabs`: limit names; each one must be in the output for each chosen pool. |
+| `required` | `[]` | `used-lines` only: exact labels that must be in the output. A missing one gives a WAIT, also with `unknown_action = "full"`. |
+| `unknown_action` | `"full"` | `used-lines` only (#435): the result of a layout that coor cannot read: `"full"`, `"review-only"` or `"wait"`. |
 | `pools` | agy only | Pool name -> words of its model names. |
 | `default_pool` | agy: `"Gemini Models"` | The pool without `--model`. `""`: each pool counts. |
 | `skip` | codex, grok: the reason | A text skips the check. `""` runs it (set `command` too). |
@@ -2359,7 +2373,7 @@ pace_action = "review-only"
 
 A percent that is not a number from 0 to 100 (also `pace_margin`), a
 `review_percent` above `wait_percent`, a `pace_action` without
-`pace_margin`, or a `timeout` outside 1 to 3600 is a preflight error. On
+`pace_margin`, an `unknown_action` with the format `remaining-tabs`, or a `timeout` outside 1 to 3600 is a preflight error. On
 Windows a program that npm installs is a `.cmd` file, and the command does
 not go through a shell: give `command = ["claude.cmd", "-p", "/usage"]`.
 Else the result is `WAIT usage: cannot start claude: <reason>`. `<reason>`

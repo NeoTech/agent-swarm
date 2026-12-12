@@ -79,22 +79,66 @@ mod unix {
         assert_eq!(both.code, Some(2), "{}", both.stderr);
     }
 
-    /// A fake `claude` that records the login folder it was started with.
-    fn fake_claude(dir: &Path) -> std::path::PathBuf {
+    /// A fake `claude` with this shell text.
+    fn fake_program(dir: &Path, body: &str) -> std::path::PathBuf {
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         let script = bin.join("claude");
-        let record = dir.join("seen-config-dir");
-        std::fs::write(
-            &script,
-            format!(
-                "#!/bin/sh\nprintf '%s' \"$CLAUDE_CONFIG_DIR\" > '{}'\nexit 1\n",
-                record.display()
-            ),
-        )
-        .unwrap();
+        std::fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         bin
+    }
+
+    /// A fake `claude` that records the login folder it was started with.
+    fn fake_claude(dir: &Path) -> std::path::PathBuf {
+        let record = dir.join("seen-config-dir");
+        let body = format!(
+            "printf '%s' \"$CLAUDE_CONFIG_DIR\" > '{}'\nexit 1",
+            record.display()
+        );
+        fake_program(dir, &body)
+    }
+
+    /// #435: a login whose `/usage` has no line that coor knows. The preflight
+    /// that init prints says *usage unknown* and READY, not WAIT with a retry.
+    #[test]
+    fn an_unknown_usage_layout_does_not_make_the_init_preflight_wait() {
+        let f = Fixture::new();
+        let bin = fake_program(&f.tmp, "echo 'Plan: Team'");
+        let path = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let token = format!("{}\n", f.broker.token());
+        let args = [
+            "bot",
+            "--tool",
+            "claude",
+            "--token-stdin",
+            "--git-base",
+            &f.git_base,
+        ];
+        let env = [("PATH", path.as_ref())];
+        let first = f.init_env(&args, Some(token.as_bytes()), &env);
+        assert_eq!(first.code, Some(0), "{}\n{}", first.stdout, first.stderr);
+        // Loose host limits: a busy runner must not skip the usage command.
+        let config = f.root().join("coor/config.toml");
+        let mut text = std::fs::read_to_string(&config).unwrap();
+        text.push_str(
+            "\n[preflight]\nmin_disk_gb = 0.0\nmin_memory_mb = 0\nmax_swap_percent = 100.0\nmax_load = 1000000.0\n",
+        );
+        std::fs::write(&config, text).unwrap();
+        let second = f.init_env(&["bot"], None, &env);
+        assert_eq!(second.code, Some(0), "{}\n{}", second.stdout, second.stderr);
+        assert!(
+            second
+                .stderr
+                .contains("usage unknown: no used percent line"),
+            "{}",
+            second.stderr
+        );
+        assert!(!second.stdout.contains("WAIT usage"), "{}", second.stdout);
     }
 
     #[test]

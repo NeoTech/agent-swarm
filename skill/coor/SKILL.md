@@ -420,8 +420,10 @@ coor send --to <long agent id> "ASK: #N <question> | recommend: <option> | why"
    - `claude` (`claude -p /usage`) and `agy` (`agy usage`) are checked:
      both are headless and make no model call. 85 % used gives
      `READY review-only`, 95 % gives `WAIT` until the reset. A usage command
-     that hangs (30 s), fails or prints no known line gives `WAIT`. claude
-     must print `Current week (all models)`; `Current session` is optional.
+     that hangs (30 s) or fails gives `WAIT`. A claude output that coor
+     cannot read (the layout differs between logins) gives *usage unknown*
+     on stderr and no `WAIT`; `unknown_action` changes that. An agy output
+     without a known line gives `WAIT`.
    - `codex` is not checked: Codex prints no usage outside a session, and
      its session files hold only the last session.
    - `grok` is not checked: `grok usage` refuses outside its TUI,
