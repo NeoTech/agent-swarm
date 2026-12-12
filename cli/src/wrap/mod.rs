@@ -4,6 +4,7 @@ pub mod classify;
 pub mod config;
 pub mod deliver;
 pub mod feed;
+pub mod input;
 pub mod model;
 pub mod pty;
 pub mod screen;
@@ -42,6 +43,9 @@ The program gets COOR_HOME (the settings folder) and COOR_WRAP_LOG (the log
 file). The exit code is the exit code of <program> (1 after a signal). A
 headless session of coor agent run cannot run coor wrap.
 ";
+
+/// The environment variable that turns on the trace of the input kinds.
+pub const TRACE_ENV: &str = "COOR_WRAP_TRACE";
 
 /// The wait for a monitor that ends at once (an other monitor holds the cursor).
 const START_WAIT: Duration = Duration::from_millis(1500);
@@ -216,6 +220,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         deliverer,
         feed: rx,
         note: &mut note,
+        trace: env(TRACE_ENV).as_deref() == Some("1"),
     };
     let raw = if std::io::stdin().is_terminal() {
         Some(RawMode::on()?)
@@ -267,3 +272,7 @@ pub(crate) mod tests;
 #[cfg(all(test, unix))]
 #[path = "pty_tests.rs"]
 mod pty_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_input_tests.rs"]
+mod pty_input_tests;
