@@ -1,0 +1,21 @@
+# The post-merge workflow that `coor queue merge bisect --post-merge` reads (docs/protocol.md section 20.2, NeoTech/agent-swarm#367).
+# The demo copies this file to .github/workflows/coor-bisect-post-merge.yml of a throwaway repository.
+# It is NOT a workflow of NeoTech/agent-swarm: it has no trigger here.
+name: coor bisect post-merge
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  post-merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sh post-merge.sh

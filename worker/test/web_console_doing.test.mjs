@@ -1,7 +1,7 @@
 // The Doing column of the web console Fleet table (issue #263): broker leases, queue entries and mocked GitHub REST answers only; WHATWG DOM.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { browser, descendants } from "./helpers/web_console_browser.mjs";
+import { browser, choose, descendants } from "./helpers/web_console_browser.mjs";
 
 const now = Date.parse("2026-12-03T12:00:00Z");
 const minute = 60_000;
@@ -155,11 +155,11 @@ test("a rate limit shows issue? only for a lease without a PR; a lease with pr s
   assert.equal(doing(ui, "rev"), "review");
 });
 
-test("the Doing chips filter the fleet, show in the filter summary and stay in the saved view", async () => {
+test("the Doing choice filters the fleet, shows as an active filter and stays in the saved view", async () => {
   const ui = await open();
-  assert.equal(ui.el("doing-all").getAttribute("aria-pressed"), "true");
-  ui.el("doing-fixup").onclick();
-  assert.equal(ui.el("doing-fixup").getAttribute("aria-pressed"), "true");
+  assert.equal(ui.el("doing-filter").value, "all");
+  choose(ui, "doing-filter", "fixup");
+  assert.equal(ui.el("doing-filter").value, "fixup");
   assert.deepEqual(
     ui
       .el("fleet")
@@ -167,8 +167,8 @@ test("the Doing chips filter the fleet, show in the filter summary and stay in t
       .sort(),
     ["both", "fix-issue", "fix-kind", "fix-pr"],
   );
-  assert.match(ui.el("filter-summary").textContent, /^role: all · doing: fixup · /);
-  ui.el("doing-issue").onclick();
+  assert.equal(ui.el("filter-chips").textContent, "doing: fixup ×");
+  choose(ui, "doing-filter", "issue");
   assert.deepEqual(
     ui
       .el("fleet")
@@ -177,7 +177,7 @@ test("the Doing chips filter the fleet, show in the filter summary and stay in t
     ["iss-closed", "iss-issue", "iss-pr", "unknown"],
     "issue includes issue?",
   );
-  ui.el("doing-idle").onclick();
+  choose(ui, "doing-filter", "idle");
   assert.deepEqual(
     ui
       .el("fleet")
@@ -186,10 +186,10 @@ test("the Doing chips filter the fleet, show in the filter summary and stay in t
     ["idle-file", "idle-wait"],
   );
   const restored = await open({ storage: ui.storage });
-  assert.equal(restored.el("doing-idle").getAttribute("aria-pressed"), "true");
+  assert.equal(restored.el("doing-filter").value, "idle");
   assert.equal(restored.el("fleet").children.length, 2);
   restored.el("clear-filters").onclick();
-  assert.equal(restored.el("doing-all").getAttribute("aria-pressed"), "true");
+  assert.equal(restored.el("doing-filter").value, "all");
   assert.equal(restored.el("fleet").children.length, ids.length);
 });
 

@@ -18,7 +18,15 @@ export async function browser({
   location,
   now,
   phone = false,
+  // Issue #438: the system theme. A test can change `system.matches` and call `system.change()`.
+  dark = false,
 } = {}) {
+  const system = {
+    matches: dark,
+    addEventListener(_name, callback) {
+      this.change = callback;
+    },
+  };
   if (saved) storage.set("coor.console.channel", saved);
   if (savedView !== undefined)
     storage.set("coor.console.view", typeof savedView === "string" ? savedView : JSON.stringify(savedView));
@@ -109,7 +117,10 @@ export async function browser({
     },
     crypto: { randomUUID: () => "test-browser-nonce" },
     confirm: () => true,
-    matchMedia: () => ({ matches: phone, addEventListener() {} }),
+    matchMedia: (query) => {
+      if (!query.includes("prefers-color-scheme")) return { matches: phone, addEventListener() {} };
+      return system;
+    },
     ...(location ? { location } : {}),
     // Issue #219: a test clock. With `now` (a time, or a function of the test), the page reads the test time, so its relative times do not depend on the runner speed.
     ...(now === undefined ? {} : { Date: fixedDate(now) }),
@@ -118,7 +129,13 @@ export async function browser({
   runInNewContext(html.match(/<script>([\s\S]*)<\/script>/)[1], context);
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   await settle();
-  return { el, root, requests, intervals, timeouts, stored, storage, settle, html, context };
+  return { el, root, requests, intervals, timeouts, stored, storage, settle, html, context, system };
+}
+
+/** Select an option of a filter select, as a person does. */
+export function choose(ui, id, value) {
+  ui.el(id).value = value;
+  ui.el(id).onchange();
 }
 
 /**

@@ -1,4 +1,4 @@
-// The Hosts box of the web console (NeoTech/agent-swarm#364): fake snapshots only; WHATWG DOM.
+// The Hosts section of the web console (NeoTech/agent-swarm#364, #438): fake snapshots only; WHATWG DOM.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { browser, descendants } from "./helpers/web_console_browser.mjs";
@@ -6,10 +6,11 @@ import { descendants as every } from "./support/fake_dom.mjs";
 
 const now = Date.parse("2026-12-06T20:00:00Z");
 const MIN = 60_000;
+const at = new Date(now).toISOString();
 const view = (agent, host, extra = {}) => ({
   agent_id: agent,
   host,
-  measured_at: new Date(now).toISOString(),
+  measured_at: at,
   load_1m: 1.5,
   cores: 8,
   memory_free_mb: 4096,
@@ -17,11 +18,11 @@ const view = (agent, host, extra = {}) => ({
   builds: 1,
   build_limit: 2,
   runner: "idle",
-  usage: { tool: "claude", percent: 40, resets_at: null, measured_at: new Date(now).toISOString() },
+  usage: { tool: "claude", percent: 40, resets_at: null, measured_at: at },
   capacity: "full",
   endpoint: null,
   reply_to: null,
-  at: new Date(now).toISOString(),
+  at,
   age_ms: MIN,
   stale: false,
   flags: [],
@@ -31,72 +32,205 @@ const base = {
   viewer: "operator",
   broker_time: now,
   agents: [
-    { agent_id: "worker-one", role: "worker", last_seen: new Date(now).toISOString() },
-    { agent_id: "worker-two", role: "worker", last_seen: new Date(now).toISOString() },
+    { agent_id: "worker-one", role: "worker", last_seen: at },
+    { agent_id: "worker-two", role: "worker", last_seen: at },
   ],
   leases: [],
   messages: [],
   last_seq: 0,
 };
-const open = (snapshot) =>
-  browser({ channels: ["neotech/camcraft"], saved: "neotech/camcraft", now, snapshot: async () => ({ ok: true, json: async () => snapshot }) });
+const open = (snapshot, extra = {}) =>
+  browser({
+    channels: ["neotech/camcraft"],
+    saved: "neotech/camcraft",
+    now,
+    snapshot: async () => ({ ok: true, json: async () => (typeof snapshot === "function" ? snapshot() : snapshot) }),
+    ...extra,
+  });
+const cards = (ui) => ui.el("hosts-list").children;
+const part = (card, name) => descendants(card.children[0], "span").find((node) => node.className === name)?.textContent;
+const flags = (node) =>
+  descendants(node, "span")
+    .filter((span) => span.className.startsWith("host-flag"))
+    .map((flag) => flag.textContent);
+const rows = (card) => card.children.filter((node) => node.className.startsWith("host-agent"));
+const svgs = (node) => every(node).filter((item) => item.tagName === "SVG");
 
-test("the Hosts box is hidden without snapshots (an older broker sends none)", async () => {
+test("the Hosts section is hidden without snapshots (an older broker sends none)", async () => {
   const ui = await open(base);
   assert.equal(ui.el("section-hosts").hidden, true);
-  assert.equal(ui.el("hosts-list").children.length, 0);
+  assert.equal(cards(ui).length, 0);
 });
 
-test("agents are grouped by host label with flags, a stale mark and small charts", async () => {
+test("a machine has one card: its agents on one line, its values one time, its charts only in the open card", async () => {
   const hosts = [
-    { host: "lab-1", agents: [view("worker-one", "lab-1", { flags: ["overloaded", "usage-near-limit"], load_1m: 20 })] },
     {
-      host: "lab-2",
-      agents: [view("worker-two", "lab-2", { stale: true, age_ms: 40 * MIN, flags: ["stale"] })],
+      host: "lab-1",
+      agents: [
+        view("worker-one", "lab-1", { age_ms: 4 * MIN, load_1m: 9, memory_free_mb: 1000, usage: null }),
+        view("worker-two", "lab-1", { flags: ["overloaded", "usage-near-limit"], load_1m: 20, disk_free_mb: 3308870 }),
+        view("worker-old", "lab-1", { age_ms: 40 * MIN, stale: true, flags: ["stale", "low-disk"] }),
+      ],
     },
   ];
   const host_history = {
-    "worker-one": [
+    "worker-one": [{ at, load_1m: 7, memory_free_mb: 1000, usage_percent: null }],
+    "worker-two": [
       { at: new Date(now - 10 * MIN).toISOString(), load_1m: 4, memory_free_mb: 5000, usage_percent: 30 },
-      { at: new Date(now).toISOString(), load_1m: 20, memory_free_mb: 3000, usage_percent: 90 },
+      { at, load_1m: 20, memory_free_mb: 3000, usage_percent: 90 },
     ],
   };
   const ui = await open({ ...base, hosts, host_history });
   assert.equal(ui.el("section-hosts").hidden, false);
-  assert.equal(ui.el("hosts-heading").textContent, "Hosts (2)");
-  const groups = ui.el("hosts-list").children;
-  assert.deepEqual(groups.map((group) => group.dataset.host), ["lab-1", "lab-2"]);
-  assert.equal(groups[0].children[0].textContent, "Host lab-1 (overloaded)");
-  assert.equal(groups[1].children[0].textContent, "Host lab-2 (stale)");
-  const one = groups[0].children[1];
-  assert.match(one.textContent, /load 20\/8 · mem 4096 MB · disk 90000 MB · builds 1\/2 · runner idle · usage claude 40% · capacity full · 1 min ago/);
-  const flags = descendants(one, "span").filter((span) => span.className.startsWith("host-flag"));
-  assert.deepEqual(flags.map((flag) => flag.textContent), ["overloaded", "usage-near-limit"]);
-  // The stale agent says so in text, not by color alone.
-  const two = groups[1].children[1];
-  assert.equal(two.className, "host-agent host-stale");
-  assert.ok(descendants(two, "span").some((span) => span.textContent === "stale"));
-  assert.match(two.textContent, /40 min ago/);
-  // Three charts for the agent with history; each names its values for hover and screen readers.
-  const svgs = every(one).filter((node) => node.tagName === "SVG");
-  assert.equal(svgs.length, 3);
-  assert.equal(svgs[0].getAttribute("aria-label"), "load: now 20, low 4, high 20 (2 snapshots)");
-  assert.equal(svgs[2].getAttribute("aria-label"), "usage: now 90%, low 30%, high 90% (2 snapshots)");
-  const line = every(svgs[2]).find((node) => node.tagName === "POLYLINE");
+  assert.equal(cards(ui).length, 1);
+  const [card] = cards(ui);
+  assert.equal(card.dataset.host, "lab-1");
+  assert.equal(card.tagName, "DETAILS");
+  assert.equal(card.open, false, "a card starts closed");
+  assert.equal(part(card, "host-names"), "worker-one, worker-two, worker-old (stale)");
+  // The values of the newest snapshot, one time; an old snapshot of another agent does not change them or the flags.
+  assert.equal(part(card, "host-facts"), "load 20/8 · 4.1 GB memory free · 3.3 TB disk free · builds 1/2 · runner idle");
+  assert.deepEqual(flags(card.children[0]), ["overloaded", "usage-near-limit"]);
+  assert.equal(svgs(card.children[0]).length, 0, "the closed card has no chart");
+  // Load and memory of the machine, then the usage of each agent with a reading.
+  assert.deepEqual(
+    svgs(card).map((svg) => svg.getAttribute("aria-label")),
+    [
+      "load: now 20, low 4, high 20 (2 snapshots)",
+      "free memory: now 3 GB, low 3 GB, high 5 GB (2 snapshots)",
+      "usage: now 90%, low 30%, high 90% (2 snapshots)",
+    ],
+  );
+  const line = every(svgs(card)[2]).find((node) => node.tagName === "POLYLINE");
   assert.equal(line.getAttribute("points"), "0.0,16.0 96.0,4.0");
-  // No history: no chart, a dash.
-  assert.equal(every(two).filter((node) => node.tagName === "SVG").length, 0);
+  assert.deepEqual(
+    rows(card).map((row) => row.children.slice(0, 2).map((node) => node.textContent).join("")),
+    [
+      "worker-one · capacity full · 4 min ago",
+      "worker-two · usage claude 40% · capacity full · 1 min ago",
+      "worker-old · usage claude 40% · capacity full · 40 min ago",
+    ],
+  );
+  // The stale agent says so in text, not by color alone.
+  assert.equal(rows(card)[2].className, "host-agent host-stale");
+  assert.deepEqual(flags(rows(card)[2]), ["stale"]);
 });
 
-// Issue #374: the highest window and its name in the row; each window, with na and -, in the detail line.
-test("the row shows the highest window; the detail line keeps na apart from - and local from -", async () => {
-  const at = new Date(now).toISOString();
+test("a field without a value does not show", async () => {
+  const empty = {
+    load_1m: null,
+    memory_free_mb: null,
+    disk_free_mb: null,
+    builds: 0,
+    build_limit: null,
+    runner: "none",
+    usage: null,
+    windows: null,
+    capacity: null,
+  };
+  const hosts = [
+    { host: "lab-1", agents: [view("worker-one", "lab-1", empty)] },
+    { host: "lab-2", agents: [view("worker-two", "lab-2", { ...empty, builds: 3 })] },
+    { host: "lab-3", agents: [view("worker-three", "lab-3", { ...empty, builds: 0, build_limit: 2 })] },
+  ];
+  const ui = await open({ ...base, hosts, host_history: null });
+  assert.equal(part(cards(ui)[0], "host-facts"), "");
+  assert.equal(rows(cards(ui)[0])[0].textContent, "worker-one · 1 min ago");
+  assert.equal(part(cards(ui)[1], "host-facts"), "builds 3");
+  assert.equal(part(cards(ui)[2], "host-facts"), "builds 0/2");
+  for (const card of cards(ui)) {
+    assert.doesNotMatch(card.textContent, /-(?:\s|$)|none|null|undefined|NaN/);
+    assert.equal(svgs(card).length, 0);
+  }
+});
+
+test("a size is in GB or TB", async () => {
+  for (const [mb, text] of [
+    [0, "0 GB"],
+    [52, "0.052 GB"],
+    [512, "0.51 GB"],
+    [4096, "4.1 GB"],
+    [42_300, "42 GB"],
+    [999_499, "999 GB"],
+    [999_500, "1 TB"],
+    [3_308_870, "3.3 TB"],
+    [12_000_000, "12 TB"],
+  ]) {
+    const hosts = [{ host: "lab-1", agents: [view("worker-one", "lab-1", { disk_free_mb: mb })] }];
+    const ui = await open({ ...base, hosts });
+    assert.ok(part(cards(ui)[0], "host-facts").includes(`${text} disk free`), `${mb}: ${cards(ui)[0].textContent}`);
+  }
+});
+
+test("the folded section says how many machines there are and what is not normal", async () => {
+  const one = (host, extra) => ({ host, agents: [view("agent-" + host, host, { builds: 0, ...extra })] });
+  const heading = async (...hosts) => (await open({ ...base, hosts })).el("hosts-heading").textContent;
+  assert.equal(await heading(one("a")), "Hosts: 1 machine");
+  assert.equal(
+    await heading(
+      one("a", { builds: 2 }),
+      one("b", { runner: "busy", flags: ["overloaded"] }),
+      one("c", { flags: ["low-memory"] }),
+      one("d", { flags: ["low-disk"] }),
+      // An old snapshot does not say that the machine is busy now.
+      one("e", { builds: 5, stale: true, flags: ["stale", "overloaded"] }),
+      one("f"),
+    ),
+    "Hosts: 6 machines · 2 busy · 1 high load · 1 low memory · 1 low disk · 1 stale",
+  );
+});
+
+test("Hosts is closed by default, below Fleet, and the browser remembers the choice", async () => {
+  const snapshot = { ...base, hosts: [{ host: "lab-1", agents: [view("worker-one", "lab-1")] }] };
+  const ui = await open(snapshot);
+  assert.equal(ui.el("section-hosts").open, false);
+  assert.equal(ui.el("section-fleet").open, true);
+  ui.el("section-hosts").open = true;
+  ui.el("section-hosts").ontoggle();
+  assert.equal(JSON.parse(ui.storage.get("coor.console.sections")).hosts, true);
+  assert.equal((await open(snapshot, { storage: ui.storage })).el("section-hosts").open, true);
+  // A choice that an older page saved has no hosts key: the default stays.
+  const older = new Map([["coor.console.sections", JSON.stringify({ fleet: true, leases: false })]]);
+  assert.equal((await open(snapshot, { storage: older })).el("section-hosts").open, false);
+  const order = [...ui.html.matchAll(/<details id="(section-[a-z]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(order.slice(0, 4), ["section-fleet", "section-hosts", "section-runners", "section-leases"]);
+});
+
+test("an open card stays open after a poll, and the same text is not drawn again", async () => {
+  let age = MIN;
+  const ui = await open(() => ({
+    ...base,
+    hosts: [
+      { host: "lab-1", agents: [view("worker-one", "lab-1", { age_ms: age })] },
+      { host: "lab-2", agents: [view("worker-two", "lab-2", { age_ms: age })] },
+    ],
+  }));
+  const poll = async () => {
+    ui.intervals.find((timer) => timer.ms === 5000).fn();
+    await ui.settle();
+  };
+  const [, second] = cards(ui);
+  second.open = true;
+  age += 5000;
+  await poll();
+  assert.equal(cards(ui)[1], second, "the age text is the same, so the card is the same");
+  age += MIN;
+  await poll();
+  assert.notEqual(cards(ui)[1], second);
+  assert.match(cards(ui)[1].textContent, /2 min ago/);
+  assert.deepEqual(cards(ui).map((card) => card.open), [false, true]);
+});
+
+// Issue #374: each usage window with a reading, the highest first; local is not a missing reading.
+test("an agent line shows the usage windows that have a reading", async () => {
   const win = (window, percent, model = null) => ({ window, model, percent, resets_at: null, measured_at: at });
   const hosts = [
     {
       host: "lab-1",
       agents: [
-        view("worker-one", "lab-1", { windows: [win("session_5h", 43), win("week", 99), win("week_model", 34, "fable")] }),
+        view("worker-one", "lab-1", {
+          windows: [win("session_5h", 43), win("week", 99), win("week_model", 34, "fable"), { window: "month" }],
+        }),
         view("worker-two", "lab-1", { usage: null, windows: [win("week", null)] }),
         view("worker-three", "lab-1", { usage: null, windows: [] }),
         view("worker-four", "lab-1", { usage: null, windows: null }),
@@ -104,25 +238,27 @@ test("the row shows the highest window; the detail line keeps na apart from - an
     },
   ];
   const ui = await open({ ...base, hosts, host_history: null });
-  const rows = ui.el("hosts-list").children[0].children.slice(1);
-  assert.match(rows[0].textContent, /usage wk 99% · capacity/);
-  assert.match(rows[0].textContent, /usage windows: 5h 43%, wk 99%, wk fable 34%/);
-  assert.match(rows[1].textContent, /usage - · capacity/);
-  assert.match(rows[1].textContent, /usage windows: 5h na, wk -, wk model na/);
-  assert.match(rows[2].textContent, /usage local · capacity/);
-  assert.doesNotMatch(rows[2].textContent, /usage windows/);
-  assert.match(rows[3].textContent, /usage - · capacity/);
-  assert.doesNotMatch(rows[3].textContent, /usage windows/);
+  assert.deepEqual(
+    rows(cards(ui)[0]).map((row) => row.textContent),
+    [
+      "worker-one · usage wk 99%, 5h 43%, wk fable 34% · capacity full · 1 min ago",
+      "worker-two · capacity full · 1 min ago",
+      "worker-three · usage local · capacity full · 1 min ago",
+      "worker-four · capacity full · 1 min ago",
+    ],
+  );
   // An older broker sends no windows: the single value shows as before.
   const old = view("worker-one", "lab-1");
   delete old.windows;
   const older = await open({ ...base, hosts: [{ host: "lab-1", agents: [old] }], host_history: null });
-  assert.match(older.el("hosts-list").children[0].children[1].textContent, /usage claude 40% · capacity/);
+  assert.match(rows(cards(older)[0])[0].textContent, /usage claude 40% · capacity/);
 });
 
 test("a bad view from the broker is dropped, not drawn", async () => {
   const hosts = [{ host: "lab-1", agents: [{ agent_id: "worker-one", host: "lab-1" }, view("worker-two", "lab-1")] }];
   const ui = await open({ ...base, hosts, host_history: null });
-  const rows = ui.el("hosts-list").children[0].children.slice(1);
-  assert.deepEqual(rows.map((row) => row.dataset.agent), ["worker-two"]);
+  assert.deepEqual(
+    rows(cards(ui)[0]).map((row) => row.dataset.agent),
+    ["worker-two"],
+  );
 });

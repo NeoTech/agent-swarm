@@ -54,10 +54,11 @@ test("console summaries stay inline and keyboard navigation opens sections", { s
             ["inline", "inline", "inline"],
           );
           assert.match(await summary.textContent(), /#1.*one → all.*Hello/);
-          assert.equal(
-            await page.locator(".console-nav").evaluate((node) => getComputedStyle(node).position),
-            "sticky",
-          );
+          // Issue #438: the section links are in the sticky top bar; on a phone only the links stay on the screen.
+          await page.evaluate(() => window.scrollTo(0, 300));
+          const links = await page.locator("#jump-fleet").boundingBox();
+          assert.ok(links.y >= 0 && links.y < 20, `the section links stay at the top: ${links.y} px`);
+          await page.evaluate(() => window.scrollTo(0, 0));
           await page.locator("#section-fleet > summary").click();
           assert.equal(await page.locator("#section-fleet").getAttribute("open"), null);
           await page.locator("#jump-fleet").click();

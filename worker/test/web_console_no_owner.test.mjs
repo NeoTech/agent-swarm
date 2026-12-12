@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import { test } from "node:test";
-import { browser } from "./helpers/web_console_browser.mjs";
+import { browser, choose } from "./helpers/web_console_browser.mjs";
 
 const now = Date.parse("2026-12-03T12:00:00Z");
 const agent = (agent_id, extra = {}) => ({
@@ -30,13 +30,15 @@ const setup = async (agents) => {
   const refresh = () => runInNewContext("refresh()", ui.context);
   return { ui, data, refresh };
 };
-const chips = (ui) => ui.el("owner-filters").children.map((chip) => chip.textContent);
-const chip = (ui, label) => ui.el("owner-filters").children.find((item) => item.textContent === label);
+const chips = (ui) => ui.el("owner-filter").children.map((option) => option.textContent);
+/** Select the owner option at an index, as a person does. */
+const pick = (ui, index) => choose(ui, "owner-filter", ui.el("owner-filter").children[index].value);
+const pickLabel = (ui, label) => pick(ui, chips(ui).indexOf(label));
 const pressed = (ui) =>
   ui
-    .el("owner-filters")
-    .children.filter((item) => item.getAttribute("aria-pressed") === "true")
-    .map((item) => item.textContent);
+    .el("owner-filter")
+    .children.filter((option) => option.value === ui.el("owner-filter").value)
+    .map((option) => option.textContent);
 const names = (ui) =>
   ui
     .el("fleet")
@@ -48,21 +50,21 @@ test("the No owner chip comes last and selects only the agents without an owner"
   assert.deepEqual(chips(ui), ["All owners", "amy", "zed", "No owner"]);
   assert.deepEqual(pressed(ui), ["All owners"]);
 
-  chip(ui, "No owner").onclick();
+  pickLabel(ui, "No owner");
   assert.deepEqual(names(ui), ["second-session", "worker-2"]);
   assert.deepEqual(pressed(ui), ["No owner"]);
   assert.equal(ui.el("fleet-heading").textContent, "Fleet (2 of 4)");
-  assert.match(ui.el("filter-summary").textContent, /owner: No owner/);
+  assert.equal(ui.el("filter-chips").textContent, "owner: No owner ×");
 
-  chip(ui, "amy").onclick();
+  pickLabel(ui, "amy");
   assert.deepEqual(names(ui), ["amy-1"]);
   assert.deepEqual(pressed(ui), ["amy"]);
 
-  chip(ui, "No owner").onclick();
+  pickLabel(ui, "No owner");
   ui.el("clear-filters").onclick();
   assert.deepEqual(names(ui), ["amy-1", "second-session", "worker-2", "zed-1"]);
   assert.deepEqual(pressed(ui), ["All owners"]);
-  assert.match(ui.el("filter-summary").textContent, /owner: all/);
+  assert.equal(ui.el("filter-chips").children.length, 0);
 });
 
 test("a fleet where each agent has an owner has no No owner chip", async () => {
@@ -72,12 +74,12 @@ test("a fleet where each agent has an owner has no No owner chip", async () => {
 
 test("a selected No owner chip stays after the last agent without an owner leaves", async () => {
   const { ui, data, refresh } = await setup(fleet());
-  chip(ui, "No owner").onclick();
+  pickLabel(ui, "No owner");
   data.agents = [agent("amy-1", { owner: "amy" })];
   await refresh();
   assert.deepEqual(chips(ui), ["All owners", "amy", "No owner"]);
   assert.deepEqual(names(ui), []);
-  chip(ui, "All owners").onclick();
+  pickLabel(ui, "All owners");
   assert.deepEqual(chips(ui), ["All owners", "amy"]);
 });
 
@@ -99,8 +101,8 @@ test("retired and gone agents without an owner give no chip until they are shown
 test("an owner with the name of the chip does not mix with the agents without an owner", async () => {
   const { ui } = await setup([agent("named", { owner: "No owner" }), agent("bare")]);
   assert.deepEqual(chips(ui), ["All owners", "No owner", "No owner"]);
-  ui.el("owner-filters").children[1].onclick();
+  pick(ui, 1);
   assert.deepEqual(names(ui), ["named"]);
-  ui.el("owner-filters").children[2].onclick();
+  pick(ui, 2);
   assert.deepEqual(names(ui), ["bare"]);
 });

@@ -12,6 +12,12 @@
 - New: `coor agent init --from-cursor <old coor folder>` (#436) continues at
   the position of the old folder of an agent that moves. See
   `docs/decisions/436-agent-start-position.md`.
+- New: a demo of `coor queue merge bisect` (#367). `npm run demo:bisect` in
+  `worker/` runs the command on a throwaway GitHub repository with a local
+  broker, and checks the result: the first red merge of seven, the report
+  that is sent one time, and a red result that blames no PR. `npm test` runs
+  the same scenario offline. See `docs/red-main-bisect-demo.md` and
+  `docs/decisions/367-bisect-demo.md`.
 - Fix: `coor preflight --tool claude` (also in `coor agent init`) no longer
   waits for ever when the `/usage` output has no `Current week (all models)`
   line, for example on a Team seat (#435). It reads week lines for each
@@ -33,6 +39,15 @@
   enrolment for a repository" in `docs/admin-guide.md`. Update the broker
   first (feature `runners`). New dependency: `x25519-dalek` (BSD-3-Clause).
   See `docs/decisions/304-runner-enrolment.md`.
+- Change: the web console shows Fleet first (#438). Hosts and the filters are
+  closed until you open them. Hosts has a summary line and one card for each
+  machine, with sizes in GB or TB and no empty fields. Each active filter is a
+  chip that you can remove. The top bar is one line, with links and one button
+  for the light or dark theme. See `docs/decisions/438-calm-console.md`.
+- Change: `coor` makes the opaque host label from the machine ID (#438), so
+  all agents of one machine have the same label. Before, each settings folder
+  had its own random label. `[host] label` still wins. Run `coor self-update`
+  and start the monitors again to get one card for each machine.
 - Fix: `coor agent init --token-file` and `coor job run --token-file` also
   read the credentials file that `coor login` writes (#434). They take the
   entry of the channel in its `[tokens]` table, else the `token` line.

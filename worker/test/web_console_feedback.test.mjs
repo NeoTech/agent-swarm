@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { readFileSync } from "node:fs";
-import { browser, descendants } from "./helpers/web_console_browser.mjs";
+import { browser, choose, descendants } from "./helpers/web_console_browser.mjs";
 
 const data = {
   viewer: "operator",
@@ -60,13 +60,13 @@ test("filters clear independently and reset includes sections", async () => {
   assert.match(ui.html, /title="Reset[^" ]*|title="Reset filters/);
 });
 
-test("role help matches permissions and works on cells and chips", async () => {
+test("role help matches permissions and works on cells and role choices", async () => {
   const ui = await setup();
   const help = runInNewContext("ROLE_HELP", ui.context);
   const docs = readFileSync(new URL("../../docs/permissions.md", import.meta.url), "utf8");
   for (const [role, description] of Object.entries(help)) {
     assert.ok(docs.includes(description));
-    assert.equal(ui.el("role-" + role).title, description);
+    assert.ok(ui.html.includes(`<option value="${role}" title="${description}">`), role);
   }
   const cell = ui.el("fleet").children[0].children[2];
   assert.equal(cell.title, help.worker);
@@ -74,29 +74,24 @@ test("role help matches permissions and works on cells and chips", async () => {
   assert.equal(ui.el("role-tip").textContent, help.worker);
   ui.el("role-tip").onclick();
   assert.equal(ui.el("role-tip").textContent, "");
-  ui.el("role-reader").onclick();
-  assert.equal(ui.el("role-tip").textContent, help.reader);
 });
 
-test("each role has a working chip from one list, also ci-reporter, and a saved ci-reporter view stays (#190)", async () => {
+test("each role has a working choice from one list, also ci-reporter, and a saved ci-reporter view stays (#190)", async () => {
   const { ROLES } = await import("../dist/token_rules.js");
   const fleet = { ...data, agents: [...data.agents, { agent_id: "ci-main", role: "ci-reporter" }] };
   const snapshot = async () => ({ ok: true, json: async () => fleet });
   const ui = await setup({ snapshot });
   const roles = runInNewContext("roles", ui.context);
   const help = runInNewContext("ROLE_HELP", ui.context);
-  assert.deepEqual(new Set(roles), new Set(["all", ...ROLES, "github-only"]), "one chip for each token role");
-  for (const role of Object.keys(help)) assert.ok(roles.includes(role), `the role tip of ${role} has a chip`);
-  for (const role of roles) assert.match(ui.html, new RegExp(`id="role-${role}"`), `the page has the chip ${role}`);
-  // Before the fix the chip had a tip but no filter click: TypeError "choose is not a function".
-  ui.el("role-ci-reporter").onclick();
-  assert.equal(ui.el("role-tip").textContent, help["ci-reporter"]);
-  assert.equal(ui.el("role-ci-reporter").getAttribute("aria-pressed"), "true");
-  assert.equal(ui.el("role-all").getAttribute("aria-pressed"), "false");
+  assert.deepEqual(new Set(roles), new Set(["all", ...ROLES, "github-only"]), "one choice for each token role");
+  for (const role of Object.keys(help)) assert.ok(roles.includes(role), `the role tip of ${role} has a choice`);
+  for (const role of roles)
+    assert.match(ui.html, new RegExp(`<option value="${role}"`), `the page has the choice ${role}`);
+  choose(ui, "role-filter", "ci-reporter");
   assert.equal(ui.el("fleet").children.length, 1);
   assert.match(ui.el("fleet").textContent, /ci-main/);
   const restored = await setup({ storage: ui.storage, snapshot });
-  assert.equal(restored.el("role-ci-reporter").getAttribute("aria-pressed"), "true", "the saved view keeps the role");
+  assert.equal(restored.el("role-filter").value, "ci-reporter", "the saved view keeps the role");
   assert.equal(restored.el("fleet").children.length, 1);
 });
 
