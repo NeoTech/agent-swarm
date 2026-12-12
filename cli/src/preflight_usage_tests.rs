@@ -9,6 +9,7 @@ use crate::preflight::*;
 use crate::preflight_tests::{temp, wait_reason};
 use crate::preflight_tool::*;
 use crate::preflight_usage::*;
+use crate::preflight_used_lines::read_used_lines;
 
 /// `claude -p /usage` output with a session line and a model week line (constructed, not recorded).
 const CLAUDE_SAMPLE: &str = "\
@@ -35,7 +36,7 @@ pub(crate) fn canned(
 #[test]
 fn the_claude_sample_parses_with_the_reset_times() {
     let p = builtin(Tool::Claude);
-    let readings = parse_used_lines(CLAUDE_SAMPLE, &p.limits, &p.required, now()).unwrap();
+    let readings = read_used_lines(CLAUDE_SAMPLE, &p.limits, now()).readings;
     assert_eq!(
         readings,
         [
@@ -184,34 +185,7 @@ fn each_failure_of_the_usage_command_is_a_wait() {
             line
         );
     }
-    for (output, line) in [
-        (
-            "",
-            "WAIT usage: no match for 'Current week (all models)' retry=600",
-        ),
-        // The session line is optional, the week of all models is not.
-        (
-            "Current session: 13% used\n",
-            "WAIT usage: no match for 'Current week (all models)' retry=600",
-        ),
-        (
-            "Current session: 13% used\nCurrent week (Fable): 3% used\n",
-            "WAIT usage: no match for 'Current week (all models)' retry=600",
-        ),
-        (
-            "Current session: lots\nCurrent week (all models): 3% used\n",
-            "WAIT usage: no used percent for 'Current session' retry=600",
-        ),
-        (
-            "Current session: 130% used\nCurrent week (all models): 3% used\n",
-            "WAIT usage: no used percent for 'Current session' retry=600",
-        ),
-    ] {
-        let check = usage_check(&profile, None, now(), &move |_: &[String], _: Duration| {
-            Ok(output.to_string())
-        });
-        assert_eq!(check.outcome.line(), line, "{output:?}");
-    }
+    // An output that coor cannot read is not a failure: preflight_used_lines_tests.rs (#435).
     // The command gets the argv and the time limit of the profile.
     let seen = std::cell::RefCell::new(None);
     let record = |argv: &[String], limit: Duration| {

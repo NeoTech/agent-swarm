@@ -10,6 +10,7 @@ use crate::preflight::{Level, Outcome, MAX_RETRY};
 use crate::preflight_checks::{run_limited, Check};
 use crate::preflight_pace::pace_check;
 use crate::preflight_tool::{Format, Given, Profile, UsageTable};
+use crate::preflight_used_lines::check_used_lines;
 
 /// Runs the usage command: argv and time limit to the output, or a short reason.
 pub type Runner<'a> = dyn Fn(&[String], Duration) -> Result<String, String> + 'a;
@@ -72,68 +73,6 @@ pub fn run_command_env(
         }),
         Some(_) => Ok(ran.stdout),
     }
-}
-
-/// The number before `%` at the end of `text` (`13` in `[███ ] 13`).
-fn trailing_number(text: &str) -> Option<f64> {
-    let start = text
-        .char_indices()
-        .rev()
-        .take_while(|(_, c)| c.is_ascii_digit() || *c == '.')
-        .last()?
-        .0;
-    text[start..]
-        .parse()
-        .ok()
-        .filter(|n: &f64| (0.0..=100.0).contains(n))
-}
-
-/// Read `used-lines`: each line `<label>: <n>% used · resets <time>` whose
-/// label starts with one of `limits`. A limit is optional (claude prints no
-/// `Current session` line without an active 5-hour window), but each label
-/// in `required` must be in the output, a matched line without a used
-/// percent is an error, and so is no matched line at all (fail closed).
-/// Model lines such as `Current week (Fable)` count too.
-pub fn parse_used_lines(
-    text: &str,
-    limits: &[String],
-    required: &[String],
-    now: Timestamp,
-) -> Result<Vec<Reading>, String> {
-    let mut readings = Vec::new();
-    for line in text.lines() {
-        let Some((label, rest)) = line.trim().split_once(':') else {
-            continue;
-        };
-        let label = label.trim();
-        if !limits.iter().any(|limit| label.starts_with(limit.as_str())) {
-            continue;
-        }
-        let (used, after) = rest
-            .split_once("% used")
-            .and_then(|(number, after)| Some((trailing_number(number.trim_end())?, after)))
-            .ok_or_else(|| format!("no used percent for '{label}'"))?;
-        let reset = after
-            .to_ascii_lowercase()
-            .find("resets")
-            .and_then(|at| parse_claude_reset(&after[at + "resets".len()..], now));
-        readings.push(Reading {
-            label: label.to_string(),
-            used,
-            reset,
-        });
-    }
-    if let Some(missing) = required
-        .iter()
-        .find(|r| !readings.iter().any(|x| x.label == **r))
-    {
-        return Err(format!("no match for '{missing}'"));
-    }
-    if readings.is_empty() {
-        let names: Vec<String> = limits.iter().map(|l| format!("'{l}'")).collect();
-        return Err(format!("no used percent line for {}", names.join(" or ")));
-    }
-    Ok(readings)
 }
 
 const MONTHS: [&str; 12] = [
@@ -333,7 +272,8 @@ pub fn judge(readings: &[Reading], profile: &Profile, now: Timestamp) -> Check {
     }
 }
 
-/// The usage check of a profile that is not skipped. Each failure is a WAIT (fail closed).
+/// The usage check of a profile that is not skipped. A failed command is a
+/// WAIT (fail closed); `unknown_action` decides for a layout that is not known (#435).
 pub fn usage_check(
     profile: &Profile,
     model: Option<&str>,
@@ -360,16 +300,17 @@ pub fn usage_check_readings(
         Err(why) => return (failed(why), Vec::new()),
     };
     let readings = match profile.format {
-        Format::UsedLines => parse_used_lines(&output, &profile.limits, &profile.required, now),
+        Format::UsedLines => {
+            return check_used_lines(&output, profile, now)
+                .unwrap_or_else(|why| (failed(why), Vec::new()))
+        }
         Format::RemainingTabs => pick_pools(profile, model)
             .and_then(|pools| parse_remaining_tabs(&output, &profile.limits, &pools)),
     };
     match readings {
         Ok(readings) if !readings.is_empty() => {
             let mut check = judge(&readings, profile, now);
-            if let (Format::RemainingTabs, None, Some(pool)) =
-                (profile.format, model, &profile.default_pool)
-            {
+            if let (None, Some(pool)) = (model, &profile.default_pool) {
                 check.detail = format!(
                     "{}; default pool {pool}, give --model to pick the pool",
                     check.detail
