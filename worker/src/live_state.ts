@@ -1,4 +1,5 @@
 // Agent live state (NeoTech/agent-swarm#238) from the Cloudflare Durable Objects WebSocket Hibernation API; rule in docs/protocol.md.
+import type { ClientMark } from "./client_kind.js";
 import { type SocketState, socketState } from "./commands.js";
 
 /** The heartbeat interval of `coor monitor`. */
@@ -34,6 +35,31 @@ export function liveStreams(sockets: WebSocket[], now: number): Map<string, numb
     if (state !== null && streamAlive(state, now)) counts.set(state.agent, (counts.get(state.agent) ?? 0) + 1);
   }
   return counts;
+}
+
+/** One live stream of an agent in the console fleet (#463): its client kind, or null kind for an older client. */
+export interface ClientField {
+  kind: ClientMark["kind"] | null;
+  tool: string | null;
+  nudges: boolean | null;
+}
+
+/** The client kinds of the live streams of each agent (#463), in a fixed order. Display only. */
+export function liveClients(sockets: WebSocket[], now: number): Map<string, ClientField[]> {
+  const clients = new Map<string, ClientField[]>();
+  for (const ws of sockets) {
+    const state = openSocket(ws, now);
+    if (state === null || !streamAlive(state, now)) continue;
+    const field: ClientField = {
+      kind: state.client?.kind ?? null,
+      tool: state.client?.tool ?? null,
+      nudges: state.client?.nudges ?? null,
+    };
+    clients.set(state.agent, [...(clients.get(state.agent) ?? []), field]);
+  }
+  const key = (field: ClientField): string => JSON.stringify([field.kind ?? "~", field.tool, field.nudges]);
+  for (const list of clients.values()) list.sort((a, b) => key(a).localeCompare(key(b)));
+  return clients;
 }
 
 /** The one live-state rule of every agent list: `gone` without a live stream, `idle` without recent activity. */

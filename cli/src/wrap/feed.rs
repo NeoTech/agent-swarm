@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::client_kind::ClientKind;
 use crate::credentials::Token;
 use crate::error::CoorError;
 use crate::monitor::{self, MonitorOptions};
@@ -85,11 +86,19 @@ impl Write for Sink {
 }
 
 /// Start the one monitor of the agent. It ends with the process.
-pub fn start(settings: Settings, token: Token, me: Receiver, log: Log) -> mpsc::Receiver<Feed> {
+/// `kind` is the client kind that the stream names (#463).
+pub fn start(
+    settings: Settings,
+    token: Token,
+    me: Receiver,
+    log: Log,
+    kind: ClientKind,
+) -> mpsc::Receiver<Feed> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let options = MonitorOptions {
             skip_backlog: true,
+            client_kind: kind,
             ..MonitorOptions::default()
         };
         let sink = |me| Sink {

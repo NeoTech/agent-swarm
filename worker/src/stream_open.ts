@@ -1,4 +1,5 @@
 // Opens one WebSocket stream of the channel object (docs/protocol.md, section 10): RFC 6455, Cloudflare WebSocket Hibernation API docs. Moved out of channel_object.ts for NeoTech/agent-swarm#304 with no change.
+import { CLIENT_KIND_HEADER, clientKind } from "./client_kind.js";
 import { type SocketState, socketState } from "./commands.js";
 import type { ConsoleDesk } from "./console_desk.js";
 import type { Gate } from "./gate.js";
@@ -30,6 +31,8 @@ export function openStream(
     expires: caller.expires,
     connectedAt: now,
     lastSeen: now,
+    // Issue #463: the Worker forwards only a valid value; the object checks it again.
+    client: clientKind(request.headers.get(CLIENT_KIND_HEADER)),
   };
   state.acceptWebSocket(pair[1]);
   pair[1].serializeAttachment(reader);

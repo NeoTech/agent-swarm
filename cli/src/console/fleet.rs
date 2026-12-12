@@ -67,6 +67,11 @@ fn shared(agent: &Value) -> Option<String> {
         .map(|n| format!("{n} sessions use this name"))
 }
 
+/// Issue #463: `client: wrap (claude, nudges on)`; none for an agent with no live stream.
+pub(super) fn client_line(agent: &Value) -> Option<Line<'static>> {
+    crate::client_kind::agent_label(agent).map(|text| Line::from(safe(&format!("client: {text}"))))
+}
+
 fn unread(agent: &Value) -> String {
     let more = if agent["unread_more"] == true {
         "+"
@@ -117,6 +122,8 @@ pub(super) fn summary(model: &Model, agent: &Value, words: &[String]) -> Vec<Lin
     let mut lines = vec![name_line(model, agent, words)];
     // Issue #275: an outdated client gets the update mark of the web Fleet.
     lines.extend(version_view::line(agent, &model.data["broker"]));
+    // Issue #463: the client kind of each live stream, as in the web Fleet.
+    lines.extend(client_line(agent).map(marked));
     // The first span of the owner line is the word `owner`.
     if let Some(line) = model.owner_line(agent, words) {
         lines.push(find::highlight(line, words, 1));
@@ -155,6 +162,8 @@ fn compact(model: &Model, agent: &Value, words: &[String], one_line: bool) -> Ve
     if let Some(line) = version_view::line(agent, &model.data["broker"]) {
         parts.push(vec![Span::styled("update", line.style)]);
     }
+    // Issue #463: the client kinds, as the web Fleet shows them under the role.
+    parts.extend(crate::client_kind::agent_label(agent).map(|text| vec![Span::raw(safe(&text))]));
     let doing = model.doing_line(id);
     parts.push(find::highlight(doing, words, 1).spans);
     // Issue #370: a host flag (`stale`, `overloaded`) shows without the detail.

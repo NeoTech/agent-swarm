@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use crate::client_kind::ClientKind;
 use crate::credentials::Token;
 use crate::cursor::{self, Cursor};
 use crate::error::{one_line, CoorError};
@@ -71,6 +72,8 @@ pub struct MonitorOptions {
     pub no_status: bool,
     /// `--jq` (#393): print the results of this expression, not the line of the message.
     pub jq: Option<String>,
+    /// The kind of client that the stream names (#463): `coor monitor` by default.
+    pub client_kind: ClientKind,
 }
 
 struct Session<'a> {
@@ -83,6 +86,7 @@ struct Session<'a> {
     timings: &'a Timings,
     skip_backlog: bool,
     no_status: bool,
+    client_kind: ClientKind,
     remaining: Option<u64>,
     /// True when the last connection gave one frame or more. Only then the
     /// reconnect wait starts again at its smallest value, so a broker that
@@ -127,6 +131,7 @@ pub fn run(
         timings: &options.timings,
         skip_backlog: options.skip_backlog,
         no_status: options.no_status,
+        client_kind: options.client_kind.clone(),
         remaining: options.limit,
         healthy: false,
         host: host_poll::MonitorHost::default(),
@@ -230,6 +235,7 @@ impl Session<'_> {
             &self.settings.channel,
             self.token,
             self.timings.connect,
+            &self.client_kind,
         )?;
         stream.send_json(&json!({"op": "subscribe", "after": self.position()}))?;
         self.flush_outbox();

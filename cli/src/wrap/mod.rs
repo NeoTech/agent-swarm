@@ -16,6 +16,7 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use crate::args::{no_value, settings_option, unknown, Word, Words};
+use crate::client_kind::ClientKind;
 use crate::error::CoorError;
 use crate::settings::{self, Overrides};
 
@@ -108,6 +109,15 @@ pub fn tool_name(args: &WrapArgs) -> String {
     })
 }
 
+/// The client kind that the stream of the wrap names (#463): the tool profile, and if nudges
+/// are typed. With no profile coor types nothing, so the nudges are off.
+pub fn client_kind(config: &config::WrapConfig, profile: Option<&screen::Profile>) -> ClientKind {
+    ClientKind::wrap(
+        profile.map(|profile| profile.name.as_str()),
+        config.nudge && profile.is_some(),
+    )
+}
+
 /// The environment of the program: the settings folder and the log, and
 /// the settings that were given as flags.
 pub fn child_env(home: &Path, log: &Path, flags: &Overrides) -> Vec<(String, String)> {
@@ -183,7 +193,8 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         now: 0,
         direct_from: config.direct_from.clone(),
     };
-    let rx = feed::start(settings, token, me, log.clone());
+    let kind = client_kind(&config, profile.as_ref());
+    let rx = feed::start(settings, token, me, log.clone(), kind);
     // A second monitor on the same cursor ends at once: refuse before the start.
     let deadline = Instant::now() + START_WAIT;
     loop {

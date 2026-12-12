@@ -40,6 +40,21 @@ struct Stream {
     /// Issue #387: a session with a watch file that did not grow within the stall limit. An older broker does not send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stalled: Option<bool>,
+    /// Issue #463: `monitor`, `wrap` or `agent-run`. An older client or broker sends none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    client_kind: Option<String>,
+    /// Issue #463: the tool profile and the nudge switch of a `wrap` stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wrap: Option<WrapMark>,
+}
+
+/// The wrap fields of a presence stream (#463). Display only.
+#[derive(Deserialize, Serialize)]
+struct WrapMark {
+    #[serde(default)]
+    tool: Option<String>,
+    #[serde(default)]
+    nudges: Option<bool>,
 }
 
 /// The host mark of a presence stream (#364): an opaque label and the age of the snapshot.
@@ -74,6 +89,24 @@ impl Stream {
             (None, Some(false)) => "live",
             (None, None) => "unknown",
         }
+    }
+    /// Issue #463: the CLIENT column; `unknown` for an older client or broker.
+    /// The value is display only: a kind of a newer broker shows as `unknown`, and a tool name
+    /// that is not a profile name of today shows as `other`, so no value stops `coor who`.
+    fn client(&self) -> String {
+        let wrap = self.wrap.as_ref();
+        let tool = wrap.and_then(|mark| mark.tool.as_deref()).map(|tool| {
+            if crate::client_kind::is_tool_name(tool) {
+                tool
+            } else {
+                "other"
+            }
+        });
+        crate::client_kind::label(
+            self.client_kind.as_deref(),
+            tool,
+            wrap.and_then(|mark| mark.nudges),
+        )
     }
     fn label(&self) -> String {
         self.display_name
@@ -212,15 +245,20 @@ fn table(streams: &[Stream], target: Option<&str>) -> Result<String, CoorError> 
         .iter()
         .map(|stream| stream.label().chars().count())
         .fold("AGENT".len(), usize::max);
+    let client_width = streams
+        .iter()
+        .map(|stream| stream.client().chars().count())
+        .fold("CLIENT".len(), usize::max);
     // Issue #364: the HOST column only when the broker sends host marks.
     let hosts = streams.iter().any(|stream| stream.host.is_some());
     let mut text = format!(
-        "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {:<7}  {:<7}  {}{}\n",
+        "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {:<client_width$}  {:<7}  {:<7}  {}{}\n",
         "AGENT",
         "ROLE",
         "CONNECTED_AT",
         "LAST_SEEN",
         "STREAMS",
+        "CLIENT",
         "STATUS",
         "STATE",
         "VERSION",
@@ -239,12 +277,13 @@ fn table(streams: &[Stream], target: Option<&str>) -> Result<String, CoorError> 
         };
         writeln!(
             text,
-            "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {status:<7}  {:<7}  {}{host}",
+            "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {:<client_width$}  {status:<7}  {:<7}  {}{host}",
             stream.label(),
             stream.role,
             stream.connected_at.as_deref().unwrap_or("-"),
             stream.last_seen.as_deref().unwrap_or("-"),
             stream.streams,
+            stream.client(),
             stream.agent_state(),
             crate::version_mark::mark(stream.client_version.as_deref(), target).label
         )
@@ -259,133 +298,5 @@ fn table(streams: &[Stream], target: Option<&str>) -> Result<String, CoorError> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn stream(state: Option<&str>, stale: Option<bool>) -> Stream {
-        Stream {
-            agent_id: "agent-one".into(),
-            display_name: None,
-            role: "worker".into(),
-            connected_at: None,
-            last_seen: None,
-            streams: 1,
-            stale,
-            state: state.map(str::to_owned),
-            client_version: None,
-            model: None,
-            host: None,
-            stalled: None,
-        }
-    }
-
-    // Issue #387: a stalled session reads `stalled` in the STATE column; an older broker sends no field.
-    #[test]
-    fn stalled_session_shows_in_the_state_column() {
-        let mut stuck = stream(Some("live"), Some(false));
-        stuck.stalled = Some(true);
-        assert_eq!(stuck.agent_state(), "stalled");
-        let mut gone = stream(Some("gone"), Some(false));
-        gone.stalled = Some(true);
-        assert_eq!(gone.agent_state(), "gone");
-        let mut fine = stream(Some("live"), Some(false));
-        fine.stalled = Some(false);
-        assert_eq!(fine.agent_state(), "live");
-        assert_eq!(stream(Some("live"), Some(false)).agent_state(), "live");
-        let text = table(&[stuck], None).unwrap();
-        assert!(text.lines().nth(1).unwrap().contains("stalled"), "{text}");
-        let parsed: Presence = serde_json::from_str(
-            r#"{"streams":[{"agent_id":"agent-one","role":"worker","connected_at":null,"last_seen":null,"streams":1,"stale":false,"state":"live","stalled":true}]}"#,
-        )
-        .unwrap();
-        assert_eq!(parsed.streams[0].agent_state(), "stalled");
-    }
-
-    // Issue #364: the HOST column marks an old snapshot as stale; without host marks there is no column.
-    #[test]
-    fn host_column_marks_a_stale_snapshot() {
-        let mut fresh = stream(Some("live"), Some(false));
-        fresh.host = Some(HostMark {
-            host: "lab-1".into(),
-            age_ms: 60_000,
-            stale: false,
-        });
-        let mut old = stream(Some("idle"), Some(false));
-        old.host = Some(HostMark {
-            host: "lab-2".into(),
-            age_ms: 42 * 60_000,
-            stale: true,
-        });
-        let none = stream(Some("live"), Some(false));
-        let text = table(&[fresh, old, none], None).unwrap();
-        let lines: Vec<&str> = text.lines().collect();
-        assert!(lines[0].ends_with("VERSION  HOST"), "{text}");
-        assert!(lines[1].ends_with("unknown  lab-1"), "{text}");
-        assert!(
-            lines[2].ends_with("unknown  lab-2 (stale, 42 min)"),
-            "{text}"
-        );
-        assert!(lines[3].ends_with("unknown  -"), "{text}");
-        let plain = table(&[stream(Some("live"), Some(false))], None).unwrap();
-        assert!(!plain.contains("HOST"), "{plain}");
-        // A host mark that is not an opaque label is refused.
-        let mut bad = stream(None, None);
-        bad.host = Some(HostMark {
-            host: "box.example.com".into(),
-            age_ms: 0,
-            stale: false,
-        });
-        assert!(!bad.valid());
-    }
-
-    // Issue #238: the state of the broker wins; an older broker gives it from the stale mark.
-    #[test]
-    fn agent_state_uses_the_broker_state_and_falls_back_to_stale() {
-        assert_eq!(stream(Some("idle"), Some(false)).agent_state(), "idle");
-        assert_eq!(stream(Some("gone"), Some(false)).agent_state(), "gone");
-        assert_eq!(stream(None, Some(true)).agent_state(), "gone");
-        assert_eq!(stream(None, Some(false)).agent_state(), "live");
-        assert_eq!(stream(None, None).agent_state(), "unknown");
-        assert!(stream(Some("live"), None).valid());
-        assert!(!stream(Some("asleep"), None).valid());
-        let text = table(&[stream(Some("idle"), Some(false))], None).unwrap();
-        assert!(
-            text.lines()
-                .next()
-                .unwrap()
-                .ends_with("STATUS   STATE    VERSION"),
-            "{text}"
-        );
-        assert!(
-            text.lines()
-                .nth(1)
-                .unwrap()
-                .ends_with("open     idle     unknown"),
-            "{text}"
-        );
-    }
-
-    // Issue #275: the VERSION column has the marks of the web console against the broker version.
-    #[test]
-    fn version_column_marks_an_outdated_client() {
-        let mut old = stream(Some("live"), Some(false));
-        old.client_version = Some("0.1.0".into());
-        let mut dev = stream(Some("live"), Some(false));
-        dev.client_version = Some("0.2.1-dev.3+abc1234".into());
-        let text = table(&[old, dev], Some("0.2.0")).unwrap();
-        assert!(
-            text.lines()
-                .nth(1)
-                .unwrap()
-                .ends_with("live     update: v0.1.0 → v0.2.0"),
-            "{text}"
-        );
-        assert!(
-            text.lines().nth(2).unwrap().ends_with("live     dev"),
-            "{text}"
-        );
-        let mut bad = stream(None, None);
-        bad.client_version = Some("1.2.3\u{1b}[2J".into());
-        assert!(!bad.valid());
-    }
-}
+#[path = "who_tests.rs"]
+mod tests;

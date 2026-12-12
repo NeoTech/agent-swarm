@@ -11,7 +11,7 @@ import type { Caller, Role } from "./token_rules.js";
 import { RETENTION_MS, errorResponse } from "./protocol.js";
 import { record } from "./github_login.js";
 import { socketState } from "./commands.js";
-import { liveState, liveStreams } from "./live_state.js";
+import { liveClients, liveState, liveStreams } from "./live_state.js";
 import { AgentStatus } from "./agent_status.js";
 import type { ChurnRules } from "./lease_churn.js";
 import { churnBox } from "./churn_clear.js";
@@ -265,6 +265,7 @@ export class ConsoleDesk {
     this.purge(now);
     // Issue #238: every agent list uses one live-state rule; a dead stream does not count.
     const alive = liveStreams(sockets, now),
+      clients = liveClients(sockets, now),
       activity = this.activityTimes(),
       statuses = this.statuses.views(now),
       hosts = this.hosts.latest(now);
@@ -323,6 +324,8 @@ export class ConsoleDesk {
           // Issue #268: the loop status and the last session result; null for an agent that never set one.
           status: statuses.get(agent) ?? null,
           streams: alive.get(agent) ?? 0,
+          // Issue #463: the client kind of each live stream (display only); empty without one.
+          clients: clients.get(agent) ?? [],
           connected: alive.has(agent),
           unread: Math.min(unread, 100),
           unread_more: unread > 100,

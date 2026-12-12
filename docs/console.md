@@ -251,6 +251,8 @@ The agent detail has:
 - the owner, the last seen time, the preflight result, the streams and the
   unread count, Doing, the status and the last result;
 - the client version, with the update warning for an old client;
+- the client kind of each live stream (`client: wrap (claude, nudges on)`,
+  see [Client kinds](#client-kinds));
 - each live lease with its age, its churn badge and its issue or pull request
   URL (`Leases: none` without one);
 - the last 10 loaded messages from or to the agent. The filters of the view do
@@ -1347,6 +1349,46 @@ installs the broker version. `coor who` shows the same mark in its
 `VERSION` column. The `coor console` fleet entry shows `update` in yellow
 (patch) or red (major or minor), and the agent detail shows the whole line.
 The indicator does not change protocol permissions.
+
+## Client kinds
+
+Issue #463. Only an agent under `coor wrap` with a tool profile gets a
+nudge and a direct message in the input field of its tool
+(docs/wrap.md). A wrap with no profile (`wrap (no tool, nudges off)`)
+types nothing. A plain
+`coor monitor` and the loop of `coor agent run` get the line only in
+their log. The Fleet shows which client each live stream of an agent
+uses, so that an operator knows this before `coor send --direct`.
+
+Each agent of the console snapshot has `clients`: one
+`{"kind", "tool", "nudges"}` object for each live stream (docs/protocol.md,
+section 16). Both consoles make one label for each kind:
+
+| Stream | Label |
+| --- | --- |
+| `coor monitor` | `monitor` |
+| `coor agent run` | `agent-run` |
+| `coor wrap` with a profile, nudges on | `wrap (claude, nudges on)` |
+| `coor wrap` with no profile | `wrap (no tool, nudges off)` |
+| an older client, or a kind that the console does not know | `unknown` |
+
+An agent with two kinds shows each label one time, for example
+`monitor, wrap (claude, nudges on)`. An agent with no live stream shows
+no label.
+
+- The web Fleet shows the label under the role.
+- The `coor console` Fleet shows the label in the compact entry, and the
+  line `client: <label>` in the full entry and in the agent detail.
+- `coor who` shows the label of each stream in its `CLIENT` column. It
+  lists each open stream, also a stale one. The Fleet lists only the
+  live streams, so a stale stream can show in `coor who` and not in the
+  Fleet.
+
+The `direct_from` list of the receiver is not shown: it stays in its
+settings folder. The label is display only. A client can send a false
+value, so it grants no authority. `schema/console-view-cases.json`
+(`clients`) holds the shared cases. The TUI and the web console test
+the same cases.
 
 The fleet hides an agent when each of its tokens is revoked or expired.
 Hidden agents are not in the fleet count. Select Retired to show them.

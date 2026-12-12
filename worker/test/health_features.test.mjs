@@ -38,6 +38,8 @@ const PROBES = {
   bridge: ["POST", "bridge/leases"],
   "build-slots": ["GET", "build"],
   churn: ["GET", "churn"],
+  // #463: the client kind is a field of the presence route.
+  "client-kind": ["GET", "presence"],
   "host-metrics": ["GET", "host"],
   inbox: ["GET", "inbox"],
   login: ["GET", "login/config"],
