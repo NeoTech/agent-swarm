@@ -7,10 +7,68 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repository = 'NeoTech/agent-swarm'
-if ($Tag -eq 'latest') {
-    $Tag = (Invoke-RestMethod "https://api.github.com/repos/$repository/releases/latest").tag_name
+$tagPattern = '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+
+# BEGIN Get-LatestTag (issue #454; cli/src/release_latest_tests.rs runs this function)
+# The release page answers with a redirect to .../releases/tag/<tag>, and GitHub does
+# not count it in the API rate limit. The API route is only the second source.
+function Get-LatestTag {
+    param(
+        [string]$Page = "https://github.com/$repository/releases/",
+        [string]$Api = "https://api.github.com/repos/$repository/releases/latest"
+    )
+    Add-Type -AssemblyName System.Net.Http
+    $handler = New-Object System.Net.Http.HttpClientHandler
+    $handler.AllowAutoRedirect = $false
+    $client = New-Object System.Net.Http.HttpClient($handler)
+    try {
+        $client.Timeout = [TimeSpan]::FromSeconds(60)
+        $client.DefaultRequestHeaders.UserAgent.ParseAdd('coor-release-installer')
+        $why = 'no release tag'
+        try {
+            $answer = $client.GetAsync("${Page}latest").GetAwaiter().GetResult()
+            $code = [int]$answer.StatusCode
+            $why = "no release tag (HTTP $code)"
+            if ($code -ge 300 -and $code -lt 400 -and $answer.Headers.Location) {
+                $location = $answer.Headers.Location.OriginalString
+                if ($location.StartsWith("${Page}tag/", [StringComparison]::Ordinal)) {
+                    $found = $location.Substring("${Page}tag/".Length)
+                    if ($found -cmatch $tagPattern) { return $found }
+                }
+            }
+        } catch { $why = "no answer ($($_.Exception.Message))" }
+        [Console]::Error.WriteLine("Note: the release page gave $why. Asking the GitHub API.")
+        $answer = $client.GetAsync($Api).GetAwaiter().GetResult()
+        $code = [int]$answer.StatusCode
+        if ($code -eq 200) {
+            return ($answer.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json).tag_name
+        }
+        $read = {
+            param($name)
+            $values = $null
+            if ($answer.Headers.TryGetValues($name, [ref]$values)) { @($values)[0] }
+        }
+        $reset = & $read 'x-ratelimit-reset'
+        $wait = & $read 'retry-after'
+        if (($code -eq 403 -or $code -eq 429) -and ($code -eq 429 -or (& $read 'x-ratelimit-remaining') -eq '0' -or $wait)) {
+            $at = $null
+            if ($reset -match '^[0-9]+$') { $at = [DateTimeOffset]::FromUnixTimeSeconds([long]$reset) }
+            elseif ($wait -match '^[0-9]+$') { $at = [DateTimeOffset]::UtcNow.AddSeconds([long]$wait) }
+            $when = 'The reset time is unknown.'
+            if ($at) { $when = "It resets at $($at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"))." }
+            throw "The GitHub API rate limit is reached (HTTP $code, no requests remain for this IP address). $when Name the release now: ./install.ps1 -Tag vX.Y.Z, or coor self-update --to vX.Y.Z."
+        }
+        throw "Cannot find the latest release (HTTP $code). Try again later, or name the release: ./install.ps1 -Tag vX.Y.Z."
+    } finally {
+        $client.Dispose()
+    }
 }
-if ($Tag -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw 'Invalid release tag' }
+# END Get-LatestTag
+
+if ($Tag -eq 'latest') {
+    $Tag = Get-LatestTag
+}
+if ($Tag -cnotmatch $tagPattern) { throw 'Invalid release tag' }
 if ($Kind -eq 'worker') {
     $asset = "coor-worker-$Tag.tar.gz"
 } else {
