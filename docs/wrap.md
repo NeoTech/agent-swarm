@@ -75,6 +75,12 @@ messages and the `coor monitor:` diagnostic lines. The lines of `coor wrap`
 itself start with `coor wrap:`. The log grows without a limit. Remove or
 rotate it when no `coor wrap` runs on the folder.
 
+The log holds the text of each message, direct messages too. On Unix,
+`coor wrap` makes the `wrap` folder with mode 0700 and the log with mode
+0600. It sets these modes on an old folder or log that has a wider mode.
+It refuses to start when the folder or the log is a symbolic link, is
+owned by another user, or the log is not a regular file (#452).
+
 - **Do not start `coor monitor` in a wrapped session.** The monitor of
   `coor wrap` holds the cursor of the settings folder. A second monitor on
   the same cursor exits with code 2. Read the log file instead.
