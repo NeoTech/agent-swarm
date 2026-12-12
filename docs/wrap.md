@@ -229,9 +229,9 @@ coor types a line only when each of these is true:
   (default 60, see [The quiet limit](#the-quiet-limit)). Thus a nudge
   usually waits for the end of a turn, but not for more than
   `quiet_limit`.
-- For a held direct message (`when_busy = "hold"` or
-  `input_when_busy = false`): the tool wrote nothing to the screen for 1.5
-  seconds. `quiet_limit` does not apply.
+- With `when_busy = "hold"` or `input_when_busy = false`: each line waits
+  until the tool wrote nothing to the screen for 1.5 seconds.
+  `quiet_limit` does not apply.
 
 Else the line waits. The order is: the line of an ended monitor first, then
 the direct messages in the order of the log, then the nudge. A direct
@@ -254,8 +254,8 @@ the same turn after the 3 seconds of the gap. Claude Code gives the queued
 lines to the model after the next tool result.
 
 - `when_busy = "hold"` in `[wrap]`: a direct message waits for 1.5 seconds
-  with no output, with no limit (`quiet_limit` does not apply to it). Use
-  it for a tool that loses input during a turn. The default is `"type"`.
+  with no output, as a nudge. `quiet_limit` does not apply then, also not
+  to the nudge. Use it for a tool that loses input during a turn. The default is `"type"`.
   Each other value is an error (exit 2).
 - `input_when_busy = false` in `[wrap.tool.<name>]`: the same for one tool.
   The built-in `claude` profile takes input during a turn.
@@ -280,13 +280,12 @@ up to `quiet_limit` seconds:
 quiet_limit = 60     # seconds from 1 to 86400, or false for no limit
 ```
 
-- The rule is for the nudge and the line of an ended monitor. It is not
-  for a held direct message (`when_busy = "hold"` or
-  `input_when_busy = false`): such a tool can lose input during a turn, so
-  the direct message keeps the old rule. The nudge stays behind a held
-  direct message (the order of the log). A held direct message that
-  becomes older than 15 minutes gives a nudge, and that nudge has the
-  limit.
+- The rule is for the nudge and the line of an ended monitor, and only
+  when direct messages are typed during a turn (`typed during a turn` in
+  the start line). With `when_busy = "hold"` or `input_when_busy = false`
+  there is no limit for any line: such a tool can lose input during a
+  turn, and a line that goes into a turn is lost. The start line then says
+  `waits for a quiet tool with no limit`.
 - The time starts when a line begins to wait for any rule, not only for a
   quiet tool: time behind a dialog, behind text in the field or while the
   user types also counts. Thus a nudge that waited for a long text of the

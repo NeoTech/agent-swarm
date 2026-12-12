@@ -154,34 +154,39 @@ fn a_held_direct_line_keeps_the_quiet_rule_with_no_limit() {
 }
 
 #[test]
-fn the_notice_goes_after_the_limit_and_a_held_line_after_it_still_waits() {
+fn a_tool_that_loses_input_during_a_turn_has_no_limit() {
+    // The notice, a nudge, and the nudge of a held line that became old all
+    // wait for a quiet tool: a line typed into a turn there is lost.
     let (mut d, t0) = (holding(), Instant::now());
-    d.push(direct("D1"));
     d.notice("NOTICE".into());
-    assert_eq!(d.step(t0, busy()), Step::Wait);
-    assert_eq!(d.step(secs(t0, 60), busy()), Step::Type("NOTICE".into()));
-    assert_eq!(d.step(secs(t0, 61), busy_shows("NOTICE")), Step::Enter);
-    assert_eq!(d.step(secs(t0, 300), busy()), Step::Wait);
-    assert_eq!(d.waiting(), 1);
-}
-
-#[test]
-fn a_held_line_that_became_old_gives_a_nudge_with_the_limit() {
-    let (mut d, t0) = (holding(), Instant::now());
     d.push(direct("D1"));
+    assert_eq!(d.step(t0, busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 600), busy()), Step::Wait);
+    let quiet = View {
+        quiet: Duration::from_secs(2),
+        ..busy()
+    };
+    assert_eq!(
+        d.step(secs(t0, 601), quiet.clone()),
+        Step::Type("NOTICE".into())
+    );
+    assert_eq!(d.step(secs(t0, 602), busy_shows("NOTICE")), Step::Enter);
     let old = View {
         clock: SENT + classify::MAX_DIRECT_AGE_S + 1,
         ..busy()
     };
-    assert_eq!(d.step(t0, busy()), Step::Wait);
-    // The line is too old: it gives a nudge, and the clock ran since t0.
-    assert_eq!(d.step(secs(t0, 59), old.clone()), Step::Wait);
-    assert_eq!(d.step(secs(t0, 60), old), Step::Type("NUDGE".into()));
+    assert_eq!(d.step(secs(t0, 700), old.clone()), Step::Wait);
+    assert_eq!(d.waiting(), 1);
+    let old_quiet = View {
+        quiet: Duration::from_secs(2),
+        ..old
+    };
+    assert_eq!(d.step(secs(t0, 701), old_quiet), Step::Type("NUDGE".into()));
 }
 
 #[test]
 fn a_line_that_arrives_before_the_enter_of_the_last_line_gets_a_new_clock() {
-    let (mut d, t0) = (holding(), Instant::now());
+    let (mut d, t0) = (nudging(), Instant::now());
     d.notice("NOTICE".into());
     assert_eq!(d.step(t0, busy()), Step::Wait);
     assert_eq!(d.step(secs(t0, 60), busy()), Step::Type("NOTICE".into()));

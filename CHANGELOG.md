@@ -8,8 +8,9 @@
   seconds and the nudge waited until the subagent ended (26 to 37 minutes on
   2026-12-12). Now the nudge and the line of an ended monitor wait for a
   quiet tool at most `quiet_limit` seconds of `[wrap]` (default 60). After
-  that they go into the empty input field also while the tool writes. A
-  held direct message (`when_busy = "hold"`) keeps the old rule. The other rules stay: an
+  that they go into the empty input field also while the tool writes. With
+  `when_busy = "hold"` or `input_when_busy = false` (a tool that loses
+  input during a turn) each line keeps the old rule, with no limit. The other rules stay: an
   empty field, no dialog, no key for 3 seconds, Enter only when the field
   shows the typed line, and 60 seconds between two nudges. `quiet_limit =
   false` keeps the old rule. The start line of the log tells the limit.

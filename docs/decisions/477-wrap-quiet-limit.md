@@ -30,15 +30,14 @@ Option 3 of the issue: a limit.
    of an ended monitor blocks the direct messages behind it (#464, item 3).
    Without the limit, a background subagent held it and each direct
    message for the whole time of the subagent, too.
-3. **A held direct message keeps the old rule** (`when_busy = "hold"` or
-   `input_when_busy = false`). These settings are for a tool that loses
-   input during a turn. A held line that went into a turn after the limit
-   would get no Enter and would not be typed again: it would be lost from
-   the session (it stays in the log). The nudge stays behind a held direct
-   message, by the order of the log. A held line that becomes older than
-   15 minutes gives a nudge, and that nudge has the limit. Thus a held
-   direct message under a background subagent reaches the session as a
-   nudge after at most about 16 minutes.
+3. **No limit for a tool that loses input during a turn** (`when_busy =
+   "hold"` or `input_when_busy = false`). A line that went into a turn
+   there after the limit would get no Enter and would not be typed again:
+   it would be lost from the session (it stays in the log). This is true
+   for a held direct message, the nudge and the line of an ended monitor.
+   Thus with these settings each line keeps the old rule, and the start
+   line says `waits for a quiet tool with no limit`. The built-in `claude`
+   profile takes input during a turn, so the default setup has the limit.
 4. **One clock for the waiting lines.** The clock starts when a line begins
    to wait for any rule (also behind a dialog or text of the user), and
    runs while lines wait. Thus the lines behind a line that went after the
@@ -74,7 +73,7 @@ when the field does not show the typed line.
 
 ## Dropped
 
-- **The limit also for a held direct message.** It loses the line in a
+- **The limit also with `when_busy = "hold"`.** It loses the line in a
   tool that loses input during a turn (see item 3 above).
 
 - **Option 1: the quiet rule ignores changes outside the input field and
@@ -99,10 +98,9 @@ when the field does not show the typed line.
   field, dialog and key rules hold; the gap between nudges holds and a new
   nudge gets a new clock; the line of an ended monitor and the direct
   lines behind it go after the limit; a held direct line keeps the quiet
-  rule with no limit and the nudge stays behind it; the notice goes after
-  the limit and a held line behind it still waits; a held line that became
-  old gives a nudge with the limit; a line that arrives before the Enter of
-  the last line gets a new clock.
+  rule with no limit and the nudge stays behind it; a tool that loses
+  input during a turn has no limit for the notice and the nudge; a line
+  that arrives before the Enter of the last line gets a new clock.
 - `config.rs`: `quiet_limit` takes seconds or `false`; bad values.
 - `mod_tests.rs`: the text of the start line.
 - `pty_busy_tests.rs`: a fake tool in a real pseudo-terminal writes every

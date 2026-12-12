@@ -23,7 +23,8 @@ pub struct Timings {
     pub nudge_gap: Duration,
     /// The longest wait of the notice and the nudge for a quiet tool (#477),
     /// from the time a line began to wait. After it, they need only the
-    /// other rules. A held direct line has no limit. `None`: no limit.
+    /// other rules. A held direct line has no limit, and a tool that loses
+    /// input during a turn (no `type_when_busy`) has none. `None`: no limit.
     pub quiet_limit: Option<Duration>,
 }
 
@@ -219,11 +220,14 @@ impl Deliverer {
         // A tool can write to the screen while it waits for the user: a
         // background subagent draws its timer each second (#477). Thus the
         // notice and the nudge wait for a quiet tool only up to
-        // `quiet_limit` (docs/decisions/477-wrap-quiet-limit.md).
+        // `quiet_limit` (docs/decisions/477-wrap-quiet-limit.md). A tool that
+        // loses input during a turn (no `when_busy`) has no limit: a line
+        // that goes into a turn there is lost.
         let released = quiet
-            || t.quiet_limit
-                .zip(since(self.waits_since))
-                .is_some_and(|(limit, waited)| waited >= limit);
+            || self.when_busy
+                && t.quiet_limit
+                    .zip(since(self.waits_since))
+                    .is_some_and(|(limit, waited)| waited >= limit);
         let nudge_gap = t.nudge_gap;
         let last_nudge = since(self.last_nudge);
         // The notice goes first. A direct line never goes before it.

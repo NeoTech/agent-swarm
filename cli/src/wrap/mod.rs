@@ -38,7 +38,7 @@ of [wrap] in config.toml is typed as it is (no control characters, at most
 2000 characters, at most 15 minutes old). coor types only when the input
 field shows and is empty and the user pressed no key. A nudge also waits
 until the tool is quiet, but at most 'quiet_limit' seconds of [wrap]
-(default 60). A direct message is typed also while the tool works on a
+(default 60; no limit with 'when_busy = \"hold\"'). A direct message is typed also while the tool works on a
 turn, unless 'when_busy = \"hold\"' in [wrap].
 
   --tool <name>   the profile of the input field (default: the file name of
@@ -227,7 +227,12 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     let start = format!(
         "coor wrap: log {log_text} · {typing} · {} direct sender(s), {busy} · {}",
         config.direct_from.len(),
-        quiet_rule(config.quiet_limit)
+        // A tool that loses input during a turn has no limit (#477).
+        quiet_rule(
+            config
+                .quiet_limit
+                .filter(|_| config.type_when_busy(profile.as_ref()))
+        )
     );
     let _ = log.line(&start);
     eprintln!("{start}");
