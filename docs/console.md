@@ -976,7 +976,7 @@ the system theme. Select the button to change between light and dark. The
 browser saves that choice, and the page applies it before it shows. Reset view
 goes back to the system theme.
 
-Fleet is the first section. Hosts, Leases and Messages come after it.
+Fleet is the first section. Hosts, Runners, Leases and Messages come after it.
 
 The filters are in one area behind a "Filters" line (#262, #438). The area is
 closed until you select the line. The browser saves the open or closed choice
