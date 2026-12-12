@@ -1,4 +1,4 @@
-//! Tests of the input field state in `coor wrap` (screen.rs, NeoTech/agent-swarm#446); screens of Claude Code 2.1.346, ECMA-48.
+//! Tests of the input field state in `coor wrap` (screen.rs, NeoTech/agent-swarm#446, #464); screens of Claude Code 2.1.346, ECMA-48.
 use super::*;
 
 fn claude() -> Profile {
@@ -21,6 +21,32 @@ fn idle() -> String {
 #[test]
 fn the_idle_field_with_the_dim_hint_is_empty() {
     assert_eq!(look(&idle(), &claude()), Field::Empty);
+}
+
+/// The lower lines of Claude Code 2.1.346 during a turn, recorded on
+/// 2026-12-12 (#464): a queued line in the transcript, the spinner, the
+/// upper frame line with the session name and the field.
+fn turn(field: &str) -> String {
+    let named = "\x1b[38;5;244m──────────────────────── session ─\x1b[39m";
+    format!(
+        "\x1b[38;5;246m\x1b[48;5;237m❯ Say the word PELICAN.\x1b[39m\r\n\
+         \x1b[38;5;246m\x1b[49m  ⎿  Queued · ctrl+x ctrl+s to send now\x1b[39m\r\n\r\n\
+         \x1b[38;5;174m*\x1b[39m Honking… (17s)\r\n\r\n\
+         {named}\r\n{field}\r\n{RULE}\r\n  auto mode on · esc to interrupt"
+    )
+}
+
+#[test]
+fn the_field_during_a_turn_is_read_as_when_idle() {
+    // Empty during the turn, and empty with the dim hint after a line was
+    // queued: the queued line above is not the field.
+    let empty = "\x1b[38;5;246m❯\u{a0}\x1b[39m";
+    let hint = "\x1b[38;5;246m❯\u{a0}\x1b[2m\x1b[39mPress up to edit queued messages\x1b[0m";
+    assert_eq!(look(&turn(empty), &claude()), Field::Empty);
+    assert_eq!(look(&turn(hint), &claude()), Field::Empty);
+    // The typed line before Enter is text.
+    let typed = "❯\u{a0}Say the word WALRUS.";
+    assert_eq!(look(&turn(typed), &claude()), Field::Text);
 }
 
 #[test]
@@ -145,6 +171,7 @@ fn a_profile_without_a_frame_and_with_a_dialog_text() {
         prompt: "›".into(),
         framed: false,
         dialog: vec!["Allow command?".into()],
+        input_when_busy: false,
     };
     assert_eq!(look("log line\r\n› ", &profile), Field::Empty);
     assert_eq!(look("log line\r\n› ls", &profile), Field::Text);

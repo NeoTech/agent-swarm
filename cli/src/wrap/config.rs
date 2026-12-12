@@ -1,4 +1,4 @@
-//! The `[wrap]` table of `config.toml` (NeoTech/agent-swarm#446): the senders of direct messages, the nudge switch and the tool profiles; the TOML form is from docs/agent.md.
+//! The `[wrap]` table of `config.toml` (NeoTech/agent-swarm#446, #464): the senders of direct messages, the nudge switch, the rule during a turn and the tool profiles; the TOML form is from docs/agent.md.
 
 use std::path::Path;
 
@@ -17,6 +17,20 @@ pub struct WrapConfig {
     pub nudge: bool,
     /// The profiles of `[wrap.tool.<name>]`.
     pub tools: Vec<Profile>,
+    /// What a direct line does while the tool works on a turn (#464).
+    pub when_busy: WhenBusy,
+}
+
+/// `when_busy` of `[wrap]`: the rule for a direct line while the tool works
+/// on a turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WhenBusy {
+    /// Type it when the field shows and is empty (the default). A tool
+    /// profile with `input_when_busy = false` holds it.
+    #[default]
+    Type,
+    /// Hold it until the tool is quiet, as a nudge.
+    Hold,
 }
 
 impl Default for WrapConfig {
@@ -25,6 +39,7 @@ impl Default for WrapConfig {
             direct_from: Vec::new(),
             nudge: true,
             tools: Vec::new(),
+            when_busy: WhenBusy::Type,
         }
     }
 }
@@ -37,6 +52,11 @@ impl WrapConfig {
             .find(|profile| profile.name == tool)
             .cloned()
             .or_else(|| Profile::built_in(tool))
+    }
+
+    /// True when a direct line is typed while this tool works on a turn.
+    pub fn type_when_busy(&self, profile: Option<&Profile>) -> bool {
+        self.when_busy == WhenBusy::Type && profile.is_some_and(|p| p.input_when_busy)
     }
 }
 
@@ -76,6 +96,13 @@ pub fn parse(table: &toml::Table) -> Result<WrapConfig, String> {
             "nudge" => {
                 config.nudge = value.as_bool().ok_or("'nudge' must be true or false")?;
             }
+            "when_busy" => {
+                config.when_busy = match value.as_str() {
+                    Some("type") => WhenBusy::Type,
+                    Some("hold") => WhenBusy::Hold,
+                    _ => return Err("'when_busy' must be \"type\" or \"hold\"".into()),
+                };
+            }
             "tool" => {
                 let tools = value.as_table().ok_or("'tool' must be a table")?;
                 for (name, profile) in tools {
@@ -114,6 +141,7 @@ fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
         prompt: String::new(),
         framed: false,
         dialog: Vec::new(),
+        input_when_busy: true,
     };
     for (key, value) in table {
         match key.as_str() {
@@ -129,6 +157,11 @@ fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
                     .ok_or_else(|| format!("'tool.{name}.framed' must be true or false"))?;
             }
             "dialog" => profile.dialog = strings(value, "dialog")?,
+            "input_when_busy" => {
+                profile.input_when_busy = value.as_bool().ok_or_else(|| {
+                    format!("'tool.{name}.input_when_busy' must be true or false")
+                })?;
+            }
             _ => return Err(format!("unknown key 'tool.{name}.{key}'")),
         }
     }
@@ -150,6 +183,10 @@ mod tests {
     fn the_defaults_type_no_direct_message() {
         let config = read("").unwrap();
         assert!(config.direct_from.is_empty() && config.nudge);
+        assert_eq!(config.when_busy, WhenBusy::Type);
+        assert!(config.profile("claude").unwrap().input_when_busy);
+        assert!(config.type_when_busy(config.profile("claude").as_ref()));
+        assert!(!config.type_when_busy(None));
         assert_eq!(config.profile("claude").unwrap().prompt, "❯");
         assert!(config.profile("codex").is_none());
     }
@@ -168,6 +205,19 @@ mod tests {
     }
 
     #[test]
+    fn when_busy_and_a_profile_that_refuses_input_during_a_turn() {
+        let hold = read("when_busy = \"hold\"").unwrap();
+        assert_eq!(hold.when_busy, WhenBusy::Hold);
+        assert!(!hold.type_when_busy(hold.profile("claude").as_ref()));
+        let typed = read("when_busy = \"type\"\n[tool.codex]\nprompt = \"›\"\n").unwrap();
+        assert!(typed.type_when_busy(typed.profile("codex").as_ref()));
+        let refuses = read("[tool.codex]\nprompt = \"›\"\ninput_when_busy = false\n").unwrap();
+        let codex = refuses.profile("codex");
+        assert!(!codex.as_ref().unwrap().input_when_busy);
+        assert!(!refuses.type_when_busy(codex.as_ref()));
+    }
+
+    #[test]
     fn both_console_spellings_give_the_sender_of_the_broker() {
         let config = read("direct_from = [\"web-console-ann\", \"web-console:bob\"]").unwrap();
         assert_eq!(config.direct_from, ["web-console-ann", "web-console-bob"]);
@@ -182,6 +232,9 @@ mod tests {
             "direct_from = [\"all\"]",
             "direct_from = [\"Group:x\"]",
             "nudge = 1",
+            "when_busy = \"wait\"",
+            "when_busy = true",
+            "[tool.x]\nprompt = \"a\"\ninput_when_busy = \"no\"",
             "[tool.x]\nframed = true",
             "[tool.x]\nprompt = \" \"",
             "[tool.x]\nprompt = \"a\"\nkeys = 1",

@@ -12,6 +12,10 @@ pub struct Profile {
     pub framed: bool,
     /// Texts of a dialog. While one shows, nothing is typed.
     pub dialog: Vec<String>,
+    /// True when the tool takes typed input while it works on a turn and
+    /// keeps it for the model (Claude Code: `Queued`, #464). False: a direct
+    /// line waits for a quiet tool.
+    pub input_when_busy: bool,
 }
 
 impl Profile {
@@ -26,6 +30,7 @@ impl Profile {
                 .iter()
                 .map(|text| (*text).to_string())
                 .collect(),
+            input_when_busy: true,
         })
     }
 }
