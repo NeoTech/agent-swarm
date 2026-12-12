@@ -10,6 +10,10 @@
   only, no token). Each file has a comment for each key and its default. The
   test `cli/tests/example_configs.rs` loads each file with the real readers
   of `coor`, so an example fails the tests when a key changes.
+- Change: the tag workflow publishes the GitHub release with all assets
+  and does not leave a draft (#456). The installers and `coor self-update`
+  get the new release without a manual step. A `workflow_dispatch` dry run
+  still makes no release.
 
 ## 0.1.14
 
