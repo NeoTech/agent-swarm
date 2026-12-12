@@ -113,6 +113,14 @@ heartbeats.
   run got no answer). `6` the broker is unreachable. `1` other failure. `2`
   bad command line.
 - A lease is not the GitHub claim. Set the claim as your project rules say.
+- `list` prints one object, not an array:
+  `{"leases": [<lease>, ...], "now": "<broker time>", "queue": {...}}`. Start a
+  filter with `.leases[]`, not with `.[]`. A lease has `key`, `kind`,
+  `holder`, `lease_id`, `modules`, `expires_at`, `taken_at` and more;
+  `coor lease --help` has a full sample. Examples:
+
+      coor lease list --jq '[.leases[].key]'
+      coor lease list --jq '.leases[] | .key + " " + .holder'
 
 ## coor next
 

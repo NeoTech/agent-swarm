@@ -78,6 +78,14 @@ test("CLI and Worker: take --branch, renew --pr, queue --branch, and the chain i
   const lease = list.leases.find((item) => item.key === "issue:188");
   assert.equal(lease.review_slot, null);
   assert.deepEqual([lease.merge_entry.pr, lease.merge_entry.branch], [202, "issue/188-link"]);
+  // Issue #427: the sample in `coor lease --help` has the fields of a real answer, and its first example works.
+  const help = (await coor(worker, ["lease", "--help"])).stdout;
+  const sample = JSON.parse(/\n {2}\{\n[^]*?\n {2}\}\n/.exec(help)[0]);
+  assert.deepEqual(Object.keys(sample).sort(), Object.keys(list).sort());
+  assert.deepEqual(Object.keys(sample.leases[0]).sort(), Object.keys(lease).sort());
+  assert.ok(Array.isArray(list.queue.entries));
+  const example = /coor lease list --jq '(.*)'/.exec(help)[1];
+  assert.deepEqual(ok(await coor(worker, ["lease", "list", "--jq", example])), ["issue:188"]);
   // Bad links are usage errors before any request.
   assert.equal((await coor(worker, ["lease", "renew", "--pr", "3"])).code, 2);
   assert.equal((await coor(worker, ["lease", "take", "7", "--branch", "a..b"])).code, 2);
