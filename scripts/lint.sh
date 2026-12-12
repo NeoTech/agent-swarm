@@ -135,7 +135,7 @@ if run "worker modules" need_worker_modules; then
 fi
 
 run "CLI for release installer tests" cargo build -p coor --locked
-run "repository and installer checks" node --test scripts/repository-protection.test.mjs scripts/install.test.mjs scripts/release.test.mjs scripts/file-length.test.mjs
+run "repository and installer checks" node --test scripts/repository-protection.test.mjs scripts/install.test.mjs scripts/release.test.mjs scripts/file-length.test.mjs scripts/readme-commands.test.mjs
 run "file length" bash scripts/file-length.sh
 run "provenance comment" check_provenance
 
