@@ -21,8 +21,16 @@ function cleanEnv(settings) {
 function git(dir, ...args) {
   const out = spawnSync(
     "git",
-    ["-c", "user.name=test", "-c", "user.email=test@example.invalid", ...args],
-    { cwd: dir, encoding: "utf8" },
+    [
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=test@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
+    { cwd: dir, encoding: "utf8", env: cleanEnv({}) },
   );
   assert.equal(out.status, 0, `git ${args.join(" ")}: ${out.stderr}`);
   return out.stdout.trim();
@@ -105,6 +113,38 @@ test("a new file grows from 0 lines, and a smaller file passes", (t) => {
   assert.match(out.stdout, /^new\.js: grew by 80 lines, from 0 to 80 /m);
   assert.doesNotMatch(out.stdout, /shrink\.ts/);
   assert.equal(run(dir, { LINT_MAX_GROWTH: "80", LINT_BASE: base }).status, 0);
+});
+
+test("a renamed file keeps its line count; a split into a new file grows", (t) => {
+  const dir = repo(t, { "old.rs": 300 });
+  const base = git(dir, "rev-parse", "HEAD");
+  git(dir, "mv", "old.rs", "moved.rs");
+  git(dir, "commit", "-q", "-m", "move");
+  assert.equal(run(dir, { LINT_MAX_GROWTH: "10", LINT_BASE: base }).status, 0);
+
+  // A split moves lines into a new file: that file grows from 0 lines.
+  writeFileSync(join(dir, "moved.rs"), lines(150));
+  writeFileSync(join(dir, "part.rs"), lines(150));
+  const out = run(dir, { LINT_MAX_GROWTH: "100", LINT_BASE: base });
+  assert.equal(out.status, 1);
+  assert.match(out.stdout, /^part\.rs: grew by 150 lines, from 0 to 150 /m);
+  assert.doesNotMatch(out.stdout, /moved\.rs/);
+});
+
+test("a run from a subfolder checks the whole tree with root paths", (t) => {
+  const dir = repo(t, { "a.rs": 10 });
+  mkdirSync(join(dir, "sub"));
+  writeFileSync(join(dir, "sub", "b.rs"), lines(5));
+  git(dir, "add", "-A");
+  const base = git(dir, "rev-parse", "HEAD");
+  git(dir, "commit", "-q", "-m", "sub");
+
+  // Without the move to the root, a.rs would count as new and fail.
+  assert.equal(run(join(dir, "sub"), { LINT_MAX_GROWTH: "5", LINT_BASE: base }).status, 0);
+  writeFileSync(join(dir, "a.rs"), lines(30));
+  const out = run(join(dir, "sub"), { LINT_MAX_LINES: "20" });
+  assert.equal(out.status, 1);
+  assert.match(out.stdout, /^a\.rs: 30 lines /m);
 });
 
 test("the default base is the merge base with origin/main", (t) => {

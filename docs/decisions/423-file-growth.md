@@ -10,6 +10,9 @@
     `0` turns the check off.
   - `LINT_MAX_GROWTH` (default `0`, off): a source file that grew by more
     lines than this against the base fails. A new file grows from 0 lines.
+    A file that git sees as a rename (`git mv`) keeps the line count of its
+    old path. A split into a new file still counts as growth of the new
+    file: set a limit that is larger than the new files of a normal split.
   - `LINT_BASE` (default: the merge base of `HEAD` and `origin/main`): the
     revision to compare with.
 - A bad value (not a whole number, more than 9 digits) and a growth limit
@@ -44,5 +47,8 @@
 - A growth limit in CI now: it is a decision of the team. Set
   `LINT_MAX_GROWTH` in the `scripts/lint.sh` step of
   `.github/workflows/ci.yml` to turn it on.
+- A split that does not count as growth: git cannot tell a split from new
+  code. A growth limit that also checks the total of all files would need a
+  second setting, and the issue asks for one limit.
 - A growth check of each commit: a PR is the unit of review, so the base is
   the merge base with `main`.

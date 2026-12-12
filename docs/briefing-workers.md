@@ -50,7 +50,7 @@ line. All commands below are in the [agent reference](agent-reference.md).
 - `coor monitor` sends the heartbeat. A lease expires 15 minutes after the
   last heartbeat. `coor agent run` holds the monitor for its sessions. A
   worker without a monitor (for example a `coor job run` job) must run
-  `coor lease renew <N>` at least each 10 minutes: each renew is one
+  `coor lease renew <N>` at least every 10 minutes: each renew is one
   heartbeat.
 - After it opens a PR: `coor lease renew <N> --pr <M>`.
 - At the end, or when it stops before the end: `coor lease release <N>`.
@@ -111,7 +111,7 @@ Start:
   coor notes
   coor lease take 42 --kind work --modules cli/src/send.rs,cli/tests/send.rs --branch issue/42-empty-message
 If the lease take exits 4, send the BLOCKED line and stop.
-You have no coor monitor: run coor lease renew 42 at least each 10 minutes.
+You have no coor monitor: run coor lease renew 42 at least every 10 minutes.
 
 Send these lines to coord-1 with coor send --to coord-1:
   after the lease:   ACK #42: lease taken, branch issue/42-empty-message

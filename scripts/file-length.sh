@@ -36,10 +36,16 @@ done
 MAX_LINES=$((10#$MAX_LINES))
 MAX_GROWTH=$((10#$MAX_GROWTH))
 
+# Paths are relative to the root of the work tree, as in "$BASE:<path>".
+if ! top="$(git rev-parse --show-toplevel 2>/dev/null)" || ! cd "$top"; then
+  echo "file length: not in a git work tree" >&2
+  exit 2
+fi
+
 source_files() {
   # Tracked and new source files, not ignored ones.
   git ls-files --cached --others --exclude-standard -- \
-    '*.rs' '*.ts' '*.mjs' '*.js' '*.sh' | sort -u | while read -r f; do
+    '*.rs' '*.ts' '*.mjs' '*.js' '*.sh' | sort -u | while IFS= read -r f; do
     [ -f "$f" ] && echo "$f"
   done
 }
@@ -48,9 +54,24 @@ line_count() {
   wc -l <"$1" | tr -d ' '
 }
 
+base_path() {
+  # The path of a file at BASE: the old path of a tracked rename (git mv), else the same path.
+  local f="$1" status old new
+  while IFS='	' read -r status old new; do
+    if [ -n "$new" ] && [ "$new" = "$f" ]; then
+      echo "$old"
+      return
+    fi
+  done <<EOF
+$renames
+EOF
+  echo "$f"
+}
+
 base_line_count() {
   # The line count of a file at BASE; 0 when the file is not in BASE.
-  local f="$1"
+  local f
+  f="$(base_path "$1")"
   if git cat-file -e "$BASE:$f" 2>/dev/null; then
     git show "$BASE:$f" | wc -l | tr -d ' '
   else
@@ -72,8 +93,11 @@ resolve_base() {
   fi
 }
 
-if [ "$MAX_GROWTH" -gt 0 ] && ! resolve_base; then
-  exit 2
+renames=""
+if [ "$MAX_GROWTH" -gt 0 ]; then
+  resolve_base || exit 2
+  # Tracked renames since BASE ("R<score><TAB>old<TAB>new"): a moved file keeps its line count.
+  renames="$(git diff -M --name-status --diff-filter=R "$BASE" --)"
 fi
 
 files="$(source_files)"
