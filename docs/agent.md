@@ -313,6 +313,7 @@ Bash(coor digest:*)
 Bash(coor doctor:*)
 Bash(coor preflight:*)
 Bash(coor council:*)
+Bash(coor whoami:*)
 Bash(coor skill show:*)
 Bash(coor help:*)
 Bash(coor version)
@@ -430,7 +431,7 @@ GOOGLE_API_KEY
 
 A round needs only these coor subcommands: `send`, `who`, `lease`, `queue`,
 `next`, `status`, `inbox`, `notes`, `digest`, `doctor`, `preflight`,
-`council` and `skill show` (also `help` and `version`). The claude allow list has only
+`council`, `whoami` and `skill show` (also `help` and `version`). The claude allow list has only
 these. The deny list has each other subcommand, for example `token`,
 `admin`, `login`, `install`, `self-update`, `backup`, `recovery`,
 `update-order` (the loop runs it at an idle point), `monitor` (the loop holds
@@ -444,7 +445,7 @@ command (`--home`, then `COOR_HOME`, then `~/.coor`) is that folder. The
 refusal has exit code 2 and names the subcommands that a session can run:
 
 ```text
-coor token: a headless session of coor agent run cannot run 'coor token' with the settings folder of its agent; it can run: send, who, lease, queue, next, status, inbox, notes, digest, doctor, preflight, council, skill show (docs/agent.md, 'The tool lists of a session')
+coor token: a headless session of coor agent run cannot run 'coor token' with the settings folder of its agent; it can run: send, who, lease, queue, next, status, inbox, notes, digest, doctor, preflight, council, whoami, skill show (docs/agent.md, 'The tool lists of a session')
 ```
 
 coor does not refuse a command with a different settings folder: a test with
@@ -513,6 +514,9 @@ A session of `coor agent run` cannot run `coor job`.
 settings folder of its starter. Its starter relays for it: the job writes
 its `ASK:` as a comment on the issue or the PR and puts the same line in its
 final report, and the starter sends that line with its own `coor send`.
+
+[Brief a worker agent](briefing-workers.md) shows how to write the prompt of
+a job: role, scope, lease, `ACK` lines and report, with a worked example.
 
 ## coor agent service
 

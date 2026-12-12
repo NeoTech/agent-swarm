@@ -29,6 +29,7 @@ pub enum Subcommand {
     Skill,
     Doctor,
     Who,
+    Whoami,
     Login,
     SelfUpdate,
     Join,
@@ -54,7 +55,7 @@ pub enum Subcommand {
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 31] = [
+    pub const ALL: [Subcommand; 32] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -65,6 +66,7 @@ impl Subcommand {
         Subcommand::Skill,
         Subcommand::Doctor,
         Subcommand::Who,
+        Subcommand::Whoami,
         Subcommand::Login,
         Subcommand::SelfUpdate,
         Subcommand::Join,
@@ -101,6 +103,7 @@ impl Subcommand {
             Subcommand::Skill => "skill",
             Subcommand::Doctor => "doctor",
             Subcommand::Who => "who",
+            Subcommand::Whoami => "whoami",
             Subcommand::Login => "login",
             Subcommand::SelfUpdate => "self-update",
             Subcommand::Join => "join",
@@ -141,6 +144,7 @@ impl Subcommand {
             Subcommand::Model => "NeoTech/agent-swarm#355",
             Subcommand::Job => "NeoTech/agent-swarm#399",
             Subcommand::Council => "NeoTech/agent-swarm#413",
+            Subcommand::Whoami => "NeoTech/agent-swarm#424",
             Subcommand::Console | Subcommand::Inbox => "NeoTech/agent-swarm#101",
             Subcommand::Backup | Subcommand::Recovery => "NeoTech/agent-swarm#20",
             Subcommand::Monitor | Subcommand::Send => "NeoTech/agent-swarm#3",
@@ -193,6 +197,7 @@ impl Subcommand {
             Subcommand::Skill => "install the agent skill file",
             Subcommand::Doctor => "check settings, broker protocol and token role",
             Subcommand::Who => "list the open streams of the channel",
+            Subcommand::Whoami => "print the agent id, channel, role and folder of this session",
             Subcommand::Login => "get a channel credential through GitHub",
             Subcommand::SelfUpdate => "install a checked release of this CLI",
             Subcommand::Join => "connect to a repository broker and install the agent skill",
