@@ -1,11 +1,10 @@
-//! The token of a credentials file for `coor agent init --token-file` (NeoTech/agent-swarm#378); reads the `token = "..."` file that `coor token issue --out` writes (docs/protocol.md, section 13).
+//! The token of a credentials file for `--token-file` (NeoTech/agent-swarm#378, #434); reads the `token = "..."` file that `coor token issue --out` writes (docs/protocol.md, section 13) and the `[tokens]` table that `coor login` writes (docs/tokens.md).
 
 use std::io::Read;
 use std::path::Path;
 
-use serde::Deserialize;
-
-use crate::credentials::Token;
+use crate::channel::Channel;
+use crate::credentials::{self, Token};
 use crate::error::CoorError;
 use crate::settings::Settings;
 
@@ -14,20 +13,20 @@ use super::broker::{checked_token, NewToken};
 /// The longest permitted file, as for `credentials`.
 const MAX_BYTES: u64 = 16 * 1024;
 
-#[derive(Deserialize)]
-struct File {
-    token: Option<String>,
-}
-
-/// Read the token of a credentials file (`coor token issue --out`) and check
-/// it with the broker, as `stdin_token` does.
+/// Read the token of a credentials file for the channel of the settings and
+/// check it with the broker, as `stdin_token` does.
 pub(crate) fn file_token(settings: &Settings, path: &Path) -> Result<NewToken, CoorError> {
-    checked_token(settings, read(path)?, "in the token file")
+    checked_token(
+        settings,
+        read(path, &settings.channel)?,
+        "in the token file",
+    )
 }
 
-/// Read the `token` line of a credentials file. The file must be a regular
-/// file that other users cannot read. No error text holds a part of the file.
-pub(crate) fn read(path: &Path) -> Result<Token, CoorError> {
+/// Read the token for `channel`: its entry in `[tokens]`, else the `token`
+/// line. The file must be a regular file that other users cannot read. No
+/// error text holds a part of the file.
+pub(crate) fn read(path: &Path, channel: &Channel) -> Result<Token, CoorError> {
     let bad = |why: &str| CoorError::Usage(format!("--token-file {}: {why}", path.display()));
     let cannot = |err: std::io::Error| bad(&format!("cannot read it: {}", err.kind()));
     let file = std::fs::File::open(path).map_err(cannot)?;
@@ -43,13 +42,11 @@ pub(crate) fn read(path: &Path) -> Result<Token, CoorError> {
     if text.len() as u64 > MAX_BYTES {
         return Err(bad("it is too large"));
     }
-    // The parser error can quote the file, so it is dropped here.
-    let parsed: File = toml::from_str(&text).map_err(|_| bad("it is not a credentials file"))?;
-    parsed
-        .token
-        .as_deref()
-        .and_then(Token::new)
-        .ok_or_else(|| bad("it needs the line token = \"...\" (visible ASCII, no space)"))
+    credentials::token_in(path, &text, channel).map_err(|err| {
+        CoorError::Usage(format!(
+            "--token-file: {err}; give a file of coor token issue --out (the line token) or of coor login for this channel (an entry in [tokens])"
+        ))
+    })
 }
 
 #[cfg(all(test, unix))]
@@ -58,32 +55,109 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
-    fn write(dir: &Path, name: &str, text: &str, mode: u32) -> std::path::PathBuf {
-        let path = dir.join(name);
-        std::fs::write(&path, text).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
-        path
+    /// A new folder that its drop removes.
+    struct Dir(std::path::PathBuf);
+
+    impl Dir {
+        fn new(name: &str) -> Dir {
+            let dir =
+                std::env::temp_dir().join(format!("coor-token-file-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Dir(dir)
+        }
+
+        fn write(&self, name: &str, text: &str, mode: u32) -> std::path::PathBuf {
+            let path = self.0.join(name);
+            std::fs::write(&path, text).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+            path
+        }
+    }
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn channel() -> Channel {
+        Channel::parse("Test/Repo").unwrap()
     }
 
     #[test]
     fn the_token_line_is_read_and_bad_files_are_refused_without_the_content() {
-        let dir = std::env::temp_dir().join(format!("coor-token-file-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let ok = write(&dir, "ok", "token = \"coor1.abc.def\"\n", 0o600);
-        assert!(read(&ok).is_ok());
+        let dir = Dir::new("line");
+        let ok = dir.write("ok", "token = \"coor1.abc.def\"\n", 0o600);
+        assert_eq!(
+            read(&ok, &channel()).unwrap(),
+            Token::new("coor1.abc.def").unwrap()
+        );
         for (name, text, mode) in [
             ("open", "token = \"coor1.secretvalue\"\n", 0o644),
             ("none", "other = \"x\"\n", 0o600),
             ("space", "token = \"a b secretvalue\"\n", 0o600),
             ("junk", "not toml secretvalue [\n", 0o600),
+            ("admin", "admin_secret = \"secretvalue\"\n", 0o600),
+            ("key", "[tokens]\n\"secretvalue\" = \"x\"\n", 0o600),
+            (
+                "entry",
+                "token = \"good\"\n[tokens]\n\"test/repo\" = \"a b secretvalue\"\n",
+                0o600,
+            ),
+            (
+                "twice",
+                "[tokens]\n\"test/repo\" = \"secretvalue\"\n\"Test/Repo\" = \"b\"\n",
+                0o600,
+            ),
+            (
+                "console",
+                "[console_tokens]\n\"test/repo\" = \"secretvalue\"\n",
+                0o600,
+            ),
         ] {
-            let path = write(&dir, name, text, mode);
-            let err = read(&path).unwrap_err().to_string();
-            assert!(!err.contains("secretvalue"), "{name}: {err}");
+            let path = dir.write(name, text, mode);
+            let err = read(&path, &channel()).unwrap_err();
+            assert_eq!(err.exit_code(), 2, "{name}: {err}");
+            assert!(!err.to_string().contains("secretvalue"), "{name}: {err}");
         }
-        assert!(read(&dir.join("missing")).is_err());
-        assert!(read(&dir).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
+        assert!(read(&dir.0.join("missing"), &channel()).is_err());
+        assert!(read(&dir.0, &channel()).is_err());
+    }
+
+    /// The file that `coor login` writes (#434): the entry of the channel.
+    #[test]
+    fn the_entry_of_the_channel_is_read_from_a_login_file() {
+        let dir = Dir::new("login");
+        let home = dir.0.join("home");
+        for (name, value) in [("Test/Other", "coor1.other"), ("Test/Repo", "coor1.mine")] {
+            credentials::store_channel(
+                &home,
+                &Channel::parse(name).unwrap(),
+                &Token::new(value).unwrap(),
+            )
+            .unwrap();
+        }
+        let file = home.join(credentials::CREDENTIALS_FILE);
+        let mine = Token::new("coor1.mine").unwrap();
+        assert_eq!(read(&file, &channel()).unwrap(), mine);
+
+        // The entry of the channel wins over the token line.
+        let both = "token = \"coor1.line\"\n[tokens]\n\"TEST/repo\" = \"coor1.mine\"\n";
+        let both = dir.write("both", both, 0o600);
+        assert_eq!(read(&both, &channel()).unwrap(), mine);
+        // With no entry of the channel, the token line is the token.
+        let third = Channel::parse("test/third").unwrap();
+        let line = Token::new("coor1.line").unwrap();
+        assert_eq!(read(&both, &third).unwrap(), line);
+
+        // No token of a different channel is used: the error names the fix.
+        let err = read(&file, &third).unwrap_err().to_string();
+        assert!(
+            err.contains("no valid token for channel test/third"),
+            "{err}"
+        );
+        assert!(err.contains("coor login"), "{err}");
+        assert!(!err.contains("coor1."), "{err}");
     }
 }
