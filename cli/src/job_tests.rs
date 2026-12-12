@@ -194,6 +194,23 @@ fn a_job_runs_with_its_own_folder_and_the_folder_is_removed_at_the_end() {
     assert!(!diag.contains("coor1.jobtoken"));
 }
 
+/// A token file with a `[tokens]` table (#434): the channel of the starter.
+#[test]
+fn the_job_token_can_come_from_the_tokens_table() {
+    let setup = Setup::new();
+    std::fs::remove_file(&setup.token_file).unwrap();
+    let text = "[tokens]\n\"a/b\" = \"coor1.other\"\n\"o/r\" = \"coor1.jobtoken\"\n";
+    crate::install::secret_file::write_new_private(&setup.token_file, text).unwrap();
+    let want = Token::new("coor1.jobtoken").unwrap();
+    let identity = |_: &Settings, token: &Token| {
+        assert_eq!(*token, want);
+        as_id("job-1", "worker")
+    };
+    let ok = |_: &mut Command| Ok(Some(0));
+    let (result, diag, _) = run_fake(&setup, &identity, &ok);
+    assert_eq!(result.unwrap(), 0, "{diag}");
+}
+
 #[test]
 fn the_token_of_the_starter_is_refused() {
     let setup = Setup::new();
