@@ -6,6 +6,7 @@ use crate::error::CoorError;
 
 mod broker;
 pub mod env_file;
+pub mod extras;
 pub mod git;
 pub mod init;
 pub mod init_args;

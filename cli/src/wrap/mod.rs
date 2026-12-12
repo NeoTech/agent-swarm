@@ -305,3 +305,7 @@ mod pty_busy_tests;
 
 #[cfg(all(test, unix))]
 mod pty_enter_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_resize_tests.rs"]
+mod pty_resize_tests;
