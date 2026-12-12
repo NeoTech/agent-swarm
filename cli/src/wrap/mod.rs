@@ -298,3 +298,7 @@ mod pty_enter_tests;
 #[cfg(all(test, unix))]
 #[path = "pty_field_tests.rs"]
 mod pty_field_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_resize_tests.rs"]
+mod pty_resize_tests;
