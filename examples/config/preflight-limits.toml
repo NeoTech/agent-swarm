@@ -1,0 +1,54 @@
+# Example config.toml: the limits of coor preflight and of the usage check.
+#
+# Command: coor preflight [--tool claude|agy|codex|grok]
+#          (coor agent run runs it before each round)
+#
+# coor preflight prints READY full (exit 0), READY review-only (exit 10) or
+# WAIT <reason> (exit 20). The host checks use the [preflight] table. The
+# usage check of the AI tool uses [preflight.usage.<tool>]. Each key is
+# optional: a missing key keeps its default. A value that the host does not
+# give (for example the load average on Windows) is not checked.
+# See docs/protocol.md, section 25.
+#
+# An unknown key is an error.
+
+worker_url = "https://coor.example.workers.dev"
+channel = "example-org/example-repo"
+agent_id = "gh-12.worker-2"
+
+[preflight]
+# The least free disk space of the current folder, in GB. Default: 5.
+min_disk_gb = 10.0
+# The highest 1-minute load average. Default: 2 for each CPU.
+max_load = 12.0
+# The least available memory, in MB. Default: 512.
+min_memory_mb = 2048
+# The highest used swap, in percent. Default: 90.
+max_swap_percent = 80.0
+# Each program must run with --version. Default: [] (none).
+binaries = ["git", "cargo"]
+# true: also check `gh auth status`. Default: false.
+gh_login = true
+
+# The overrides of the built-in usage profile of one tool. The same keys are
+# permitted for agy, codex and grok. Each key is optional.
+[preflight.usage.claude]
+# At this used percent or more: READY review-only. Default: 85.
+review_percent = 80.0
+# At this used percent or more: WAIT. Default: 95. Not below review_percent.
+wait_percent = 95.0
+# Seconds for the usage command, 1 to 3600. Default: 30.
+timeout = 30
+# The retry (seconds) of a WAIT with no reset time. Default: 600.
+retry = 600
+# The result of an output that coor cannot read: "full" (continue),
+# "review-only" or "wait". Default: "full". Only for the format used-lines.
+unknown_action = "review-only"
+# Percent points over the weekly pace line. Default: absent (no pace check).
+pace_margin = 10.0
+# What a weekly limit over the pace line gives: "review-only" or "wait".
+# Default: "review-only". Needs pace_margin.
+pace_action = "review-only"
+# Other keys: command (default ["claude", "-p", "/usage"]; on Windows use
+# ["claude.cmd", "-p", "/usage"]), markers, format, limits, required, pools,
+# default_pool and skip. See docs/protocol.md, section 25, "Tool usage".

@@ -215,6 +215,10 @@ agent_id = "m5-worker-2"
 groups = ["worker"]
 ```
 
+The folder [`examples/config/`](examples/config/README.md) has complete
+example files with a comment for each key: an agent with groups and several
+channels, `coor wrap`, `coor preflight`, the host snapshot and a local model.
+
 Write the token only into `~/.coor/credentials`, as the line `token = "..."`.
 On Unix, run `chmod 600 ~/.coor/credentials`. On Windows, use
 `%USERPROFILE%\.coor\credentials` and run `coor doctor --fix-permissions`.

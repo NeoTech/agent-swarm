@@ -237,6 +237,9 @@ Write the full path.
 | `SESSION_BEAT_S` | seconds between two sends of the `session` status while a session runs (default 900, at most 3600; optional) | you |
 | `MIN_FREE_DISK_GB` | the minimum free disk (default 5) | you |
 
+An example file with a comment for each key is
+[`examples/config/headless-agent.env`](../examples/config/headless-agent.env).
+
 `init` sets the keys of the "init" rows on each run. It keeps your values of
 the other keys, but a tool change sets `TOOL_CONFIG_DIR` again. It replaces a limit that is not a whole number above 0 with
 the default. It keeps unknown keys.

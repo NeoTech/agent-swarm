@@ -1,0 +1,34 @@
+# Example config.toml: a session under coor wrap that gets nudges only.
+#
+# Command: coor wrap -- claude
+#          (or: coor wrap --home <settings folder> -- claude)
+#
+# coor wrap runs the one monitor of the agent and writes its lines to
+# <settings folder>/wrap/monitor.log. When a message for the agent arrives,
+# coor types one fixed nudge line into the idle input field of the tool:
+#   [coor nudge] You have new coor messages. Read the new lines of <log>
+# The nudge has no text from a message. No message text is ever typed with
+# this file, because `direct_from` is empty. See docs/wrap.md.
+#
+# coor wrap needs an agent id and a token for the channel (in the
+# credentials file, mode 600). An unknown key, also in [wrap], is an error
+# (exit 2).
+
+worker_url = "https://coor.example.workers.dev"
+channel = "example-org/example-repo"
+# Needed by coor wrap: the nudge is for the messages to this id.
+agent_id = "gh-12.worker-1"
+groups = ["worker"]
+
+# The [wrap] table. Put it below the keys above: in TOML, each key after a
+# [table] line belongs to that table. Without the table, coor wrap uses the
+# defaults that this example writes out.
+[wrap]
+# The senders whose DIRECT messages coor types into the session as a line of
+# the user. Default: [] (no sender: no direct message is typed; a direct
+# message gives a nudge only).
+direct_from = []
+
+# true: type the nudge line when a message for the agent arrives. Nudges
+# join, and two nudges are at least 60 seconds apart. Default: true.
+nudge = true
