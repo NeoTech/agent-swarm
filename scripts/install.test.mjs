@@ -14,22 +14,39 @@ const stub = `#!/bin/sh
 set -eu
 case "$(basename "$0")" in
   curl)
-    out=; status=no
+    out=; headers=/dev/null
     while [ "$#" -gt 0 ]; do
       case "$1" in
         --output) out=$2; shift ;;
-        --write-out) status=yes; shift ;;
+        --dump-header) headers=$2; shift ;;
+        --write-out) shift ;;
         https://*) url=$1 ;;
       esac
       shift
     done
     case "$url" in
-      */releases/latest)
+      # Issue #454: the release page (redirect) first; WEB selects its recorded answer.
+      https://github.com/*/releases/latest)
+        case "$WEB" in
+          redirect) printf '302 https://github.com/NeoTech/agent-swarm/releases/tag/v0.1.0' ;;
+          other) printf '302 https://github.com/Other/repo/releases/tag/v9.9.9' ;;
+          transport) exit 7 ;;
+          *) printf '404 ' ;;
+        esac ;;
+      https://api.github.com/*/releases/latest)
+        echo "$url" >> "$FIXTURE/api-calls"
         [ "$SCENARIO" != transport ] || exit 7
         printf '{"tag_name":"v0.1.0"}' > "$out"
-        if [ "$SCENARIO" = source ]; then printf 404
-        elif [ "$SCENARIO" = api-error ]; then printf 500
-        else printf 200; fi ;;
+        case "$SCENARIO" in
+          source) code=404; extra= ;;
+          api-error) code=500; extra= ;;
+          rate-limit) code=403; extra='x-ratelimit-limit: 60\\r\\nx-ratelimit-remaining: 0\\r\\nx-ratelimit-reset: 1797110640\\r\\n' ;;
+          too-many) code=429; extra='retry-after: 120\\r\\n' ;;
+          forbidden) code=403; extra='x-ratelimit-remaining: 41\\r\\n' ;;
+          *) code=200; extra= ;;
+        esac
+        printf "HTTP/2 $code\\r\\n\${extra}\\r\\n" > "$headers"
+        printf "$code" ;;
       */SHA256SUMS)
         if [ "$SCENARIO" = checksum ]; then printf '%064d  coor-v0.1.0-x86_64-unknown-linux-gnu\\n' 0 > "$out"
         else cp "$FIXTURE/checksum" "$out"; fi ;;
@@ -58,7 +75,7 @@ esac
 `;
 
 /** Run the installer with stub tools in a new folder; `check` gets the result, the destination and the folder. */
-function withInstaller(scenario, args, check) {
+function withInstaller(scenario, args, check, web = "none") {
   const folder = mkdtempSync(join(tmpdir(), "coor-install-"));
   try {
     const bin = join(folder, "bin");
@@ -70,7 +87,7 @@ function withInstaller(scenario, args, check) {
     writeFileSync(join(folder, "checksum"), `${checksum}  coor-v0.1.0-x86_64-unknown-linux-gnu\n`);
     const destination = join(folder, "destination", "coor");
     const result = spawnSync("sh", [installer, ...args(destination)], {
-      env: { ...process.env, HOME: folder, PATH: `${bin}:${process.env.PATH}`, FIXTURE: folder, SCENARIO: scenario },
+      env: { ...process.env, HOME: folder, PATH: `${bin}:${process.env.PATH}`, FIXTURE: folder, SCENARIO: scenario, WEB: web },
       encoding: "utf8",
     });
     check(result, destination, folder);
@@ -111,3 +128,51 @@ for (const scenario of ["source", "release", "old-gh", "checksum", "attestation"
     });
   });
 }
+
+// Issue #454: the release page redirect is the first source; the rate-limited API is the second.
+test("installer: the redirect of the release page gives the latest tag and the API is not asked", () => {
+  withInstaller("rate-limit", (destination) => ["latest", destination], (result, destination, folder) => {
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(destination, "utf8"), binary);
+    assert.equal(existsSync(join(folder, "api-calls")), false);
+    assert.doesNotMatch(result.stderr, /rate limit|Note: the release page/);
+  }, "redirect");
+});
+
+for (const web of ["other", "transport", "none"]) {
+  test(`installer: no tag from the release page (${web}) falls back to the API`, () => {
+    withInstaller("release", (destination) => ["latest", destination], (result, destination, folder) => {
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(readFileSync(destination, "utf8"), binary);
+      assert.equal(existsSync(join(folder, "api-calls")), true);
+      assert.match(result.stderr, /Note: the release page gave no release tag/);
+    }, web);
+  });
+}
+
+test("installer: a rate limit names the limit, the reset time and --to", () => {
+  withInstaller("rate-limit", (destination) => ["latest", destination], (result, destination) => {
+    assert.equal(result.status, 1);
+    assert.equal(existsSync(destination), false);
+    assert.match(result.stderr, /GitHub API rate limit is reached \(HTTP 403/);
+    assert.match(result.stderr, /It resets at 2026-12-12T21:24:00Z\./);
+    assert.match(result.stderr, /coor self-update --to vX\.Y\.Z/);
+    assert.doesNotMatch(result.stderr, /Cannot find the latest release/);
+  });
+});
+
+test("installer: a 429 with a wait time is a rate limit", () => {
+  withInstaller("too-many", (destination) => ["latest", destination], (result) => {
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /rate limit is reached \(HTTP 429/);
+    assert.match(result.stderr, /It resets at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\./);
+  });
+});
+
+test("installer: a 403 with requests left is no rate limit", () => {
+  withInstaller("forbidden", (destination) => ["latest", destination], (result) => {
+    assert.equal(result.status, 1);
+    assert.doesNotMatch(result.stderr, /rate limit/);
+    assert.match(result.stderr, /Cannot find the latest release \(HTTP 403\)/);
+  });
+});

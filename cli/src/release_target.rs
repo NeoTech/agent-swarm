@@ -75,7 +75,10 @@ fn broker_endpoint(
     let file = match settings::home_dir(&flags, env) {
         Ok(home) => settings::read_config(&home.join(settings::CONFIG_FILE))?,
         Err(error) if !is_set(env(settings::ENV_WORKER_URL)) => {
-            note(diag, &format!("no broker settings ({error})"))?;
+            note(
+                diag,
+                &format!("no settings folder ({error}); an update does not need a broker"),
+            )?;
             return Ok(None);
         }
         Err(error) => return Err(error),
@@ -88,7 +91,7 @@ fn broker_endpoint(
         note(
             diag,
             &format!(
-                "no broker settings (no worker_url in {}, and {} is not set)",
+                "no broker URL is set (worker_url in {} or {}); an update does not need a broker",
                 settings::CONFIG_FILE,
                 settings::ENV_WORKER_URL
             ),
@@ -116,8 +119,10 @@ fn settings_error(error: CoorError) -> CoorError {
     ))
 }
 
+/// One information line. The `note:` mark keeps it apart from an error line,
+/// which also starts with `coor self-update:` (issue #454).
 pub fn note(diag: &mut dyn std::io::Write, text: &str) -> Result<(), CoorError> {
-    writeln!(diag, "coor self-update: {text}")
+    writeln!(diag, "coor self-update: note: {text}")
         .map_err(|err| CoorError::Io(format!("cannot write to stderr: {err}")))
 }
 
@@ -167,9 +172,23 @@ mod tests {
             resolve(&env, &mut diag).unwrap(),
             Target::Latest(_)
         ));
-        assert!(String::from_utf8(diag)
-            .unwrap()
-            .contains("no broker settings"));
+        // Issue #454: the line reads as a note, not as an error or an order.
+        let diag = String::from_utf8(diag).unwrap();
+        assert_eq!(
+            diag,
+            "coor self-update: note: no broker URL is set (worker_url in config.toml or \
+             COOR_WORKER_URL); an update does not need a broker\n"
+        );
+    }
+
+    #[test]
+    fn each_line_is_marked_as_a_note() {
+        let mut diag = Vec::new();
+        note(&mut diag, "the broker runs v0.1.14").unwrap();
+        assert_eq!(
+            String::from_utf8(diag).unwrap(),
+            "coor self-update: note: the broker runs v0.1.14\n"
+        );
     }
 
     /// A settings folder with the given config.toml, and an environment that points to it.

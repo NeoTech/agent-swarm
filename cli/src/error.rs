@@ -50,6 +50,10 @@ pub enum CoorError {
     /// `coor send` got no answer that confirms the message. The broker can
     /// have it in the log. A send with the same `nonce` makes no duplicate.
     Unconfirmed { nonce: String, cause: String },
+    /// An outside service other than the broker and Cloudflare (the GitHub
+    /// release lookup) answered with an error. The text names the cause and
+    /// what to do. It is not a connection failure (issue #454).
+    Service(String),
     /// The Cloudflare API refused a call of `coor install`. `code` is the
     /// first error code of the answer (0 when the answer has none).
     Cloudflare {
@@ -84,7 +88,7 @@ impl CoorError {
             CoorError::Refused { status, .. } => {
                 *status == 429 || (*status >= 500 && *status != 501)
             }
-            CoorError::Unconfirmed { .. } => true,
+            CoorError::Unconfirmed { .. } | CoorError::Service(_) => true,
             CoorError::Cloudflare { status, .. } => *status == 429 || *status >= 500,
             CoorError::Usage(_)
             | CoorError::Config(_)
@@ -106,6 +110,7 @@ impl fmt::Display for CoorError {
             | CoorError::Version(m)
             | CoorError::NotHolder(m)
             | CoorError::NoWork(m)
+            | CoorError::Service(m)
             | CoorError::Unsupported(m) => m.clone(),
             // The retry key comes first: the 300-character limit of the
             // line can cut the cause, but not the key.
