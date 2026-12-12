@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- New: a demo of `coor queue merge bisect` (#367). `npm run demo:bisect` in
+  `worker/` runs the command on a throwaway GitHub repository with a local
+  broker, and checks the result: the first red merge of seven, the report
+  that is sent one time, and a red result that blames no PR. `npm test` runs
+  the same scenario offline. See `docs/red-main-bisect-demo.md` and
+  `docs/decisions/367-bisect-demo.md`.
 - New: a `file:` lease can name its pull request (#425): `coor lease take
   file:pr/<N> --pr <N>` for the agent that drives PR N, and `coor lease renew
   file:pr/<N> --pr <N>` for a lease that it holds. `coor lease list` then

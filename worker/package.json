@@ -17,7 +17,9 @@
     "test:e2e": "cargo build --manifest-path ../Cargo.toml -p coor && node -e \"process.env.COOR_E2E='required'; require('node:child_process').execSync('npm test', { stdio: 'inherit', env: process.env })\"",
     "test:load": "npm run build && node scripts/load.mjs",
     "test:train-demo": "npm run build && node --test test/train_demo_unit.test.mjs test/train_demo.test.mjs",
-    "demo:train": "npm run build && node scripts/train_demo/run.mjs"
+    "demo:train": "npm run build && node scripts/train_demo/run.mjs",
+    "test:bisect-demo": "npm run build && node --test test/bisect_demo.test.mjs",
+    "demo:bisect": "npm run build && node scripts/bisect_demo/run.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20260730.1",

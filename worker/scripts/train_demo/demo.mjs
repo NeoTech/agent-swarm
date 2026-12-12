@@ -21,7 +21,7 @@ export function checkRepo(repo) {
 }
 
 /** One settings folder of the local broker. The token `dev:<agent>[:<role>]` is the local test identity of worker/src/auth.ts; it is not a secret. */
-async function home(dir, url, channel, agent, role) {
+export async function home(dir, url, channel, agent, role) {
   const folder = await mkdtemp(join(dir, `${agent}-`));
   await writeFile(join(folder, "config.toml"), `worker_url = "${url}"\nchannel = "${channel}"\nagent_id = "${agent}"\n`);
   await writeFile(join(folder, "credentials"), `token = "dev:${agent}${role ? `:${role}` : ""}"\n`);
