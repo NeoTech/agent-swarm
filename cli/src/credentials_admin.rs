@@ -36,14 +36,15 @@ fn has_token(file: &CredentialsFile, channel: &Channel) -> bool {
 }
 
 /// The names of the folders directly below `home` that can hold an admin
-/// credential. A folder with an `admin_secret` is a sure one. The file does
-/// not show the role of a token, so a folder with only a token counts when
-/// "admin" is in its name. The sure folders come first.
+/// credential. A folder with an `admin_secret` comes first. The file does not
+/// show the role of a token, so a folder with only a token counts when "admin"
+/// is in its name. Such a folder with a file that coor refuses (for example,
+/// it is not private) comes last: `--home` then shows what is wrong with it.
 fn admin_folders(home: &Path, channel: &Channel) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(home) else {
         return Vec::new();
     };
-    let mut found: Vec<(bool, PathBuf)> = entries
+    let mut found: Vec<(u8, PathBuf)> = entries
         .flatten()
         .filter_map(|entry| {
             let dir = entry.path();
@@ -51,15 +52,18 @@ fn admin_folders(home: &Path, channel: &Channel) -> Vec<PathBuf> {
             if !dir.join(CREDENTIALS_FILE).is_file() {
                 return None;
             }
-            // A file that is not private or not valid does not work: skip it.
-            let (path, file) = read(&dir).ok()?;
-            let sure = file.admin_secret.as_deref().and_then(Token::new).is_some();
             let name = PathBuf::from(entry.file_name());
             let named = name
                 .to_string_lossy()
                 .to_ascii_lowercase()
                 .contains("admin");
-            (sure || (named && agent_token(&path, &file, channel).is_ok())).then_some((!sure, name))
+            let rank = match read(&dir) {
+                Ok((_, file)) if file.admin_secret.as_deref().and_then(Token::new).is_some() => 0,
+                Ok((path, file)) if named && agent_token(&path, &file, channel).is_ok() => 1,
+                Err(_) if named => 2,
+                _ => return None,
+            };
+            Some((rank, name))
         })
         .collect();
     found.sort();
@@ -85,7 +89,7 @@ fn no_admin(home: &Path, channel: &Channel) -> CoorError {
         "use --home <admin-folder>, or set one up (docs/admin-guide.md)".into()
     };
     CoorError::Config(format!(
-        "this command needs an admin credential; none in {}; {next}; it is the broker admin_secret, or a token of channel {} with the role admin (coor token: or channel-admin)",
+        "this command needs an admin credential; none in {}; {next}; it is the broker admin_secret, or a token of channel {} with the role admin (for coor token and some coor admin commands, also channel-admin)",
         home.display(),
         channel.as_str()
     ))
@@ -124,19 +128,40 @@ mod tests {
         put(&home.join("operator"), "admin_secret = \"FAKE-secret\"\n");
         put(&home.join("admin"), "token = \"FAKE-admin-token\"\n");
         put(&home.join("worker-1"), "token = \"FAKE-worker-token\"\n");
-        // No token for this channel, and a file that is not valid.
+        // No token for this channel.
         put(
             &home.join("other-admin"),
             "[tokens]\n\"example/other\" = \"FAKE-other\"\n",
         );
-        put(&home.join("bad-admin"), "FAKE not toml [");
+        // A bad file counts only in a folder named for an admin, and comes last.
+        put(&home.join("a-bad-admin"), "FAKE not toml [");
+        put(&home.join("a-bad-one"), "FAKE not toml [");
         let text = error(&home);
         let want = format!(
-            "none in {}; try --home {} (or there: admin); ",
+            "none in {}; try --home {} (or there: admin, a-bad-admin); ",
             home.display(),
             home.join("operator").display()
         );
         assert!(text.contains(&want), "{text}");
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    /// The folder of the hint then says: run chmod 600.
+    #[cfg(unix)]
+    #[test]
+    fn an_admin_folder_with_a_file_that_is_not_private_is_named() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = temp_home("mode");
+        let admin = home.join("admin");
+        put(&admin, "admin_secret = \"FAKE-secret\"\n");
+        std::fs::set_permissions(
+            admin.join(CREDENTIALS_FILE),
+            std::fs::Permissions::from_mode(0o644),
+        )
+        .unwrap();
+        let want = format!("try --home {}; ", admin.display());
+        assert!(error(&home).contains(&want));
+        assert!(error(&admin).contains("chmod 600"));
         std::fs::remove_dir_all(home).unwrap();
     }
 

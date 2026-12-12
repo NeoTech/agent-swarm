@@ -28,7 +28,9 @@ correct step is to select the admin folder.
   first. The credentials file does not show the role of a token, so a
   folder with only a token counts when "admin" is in its name and the token
   is for the channel. Thus the error does not send an admin to the folder
-  of a worker. A file that is not private or not valid is skipped.
+  of a worker. A folder with "admin" in its name and a file that coor
+  refuses (not private, not valid) comes last: `--home` with that folder
+  then shows the repair step.
 - **When.** There is no credentials file, or the file has no
   `admin_secret` and no token for the channel. A file with a bad value
   keeps the error that says what is bad.

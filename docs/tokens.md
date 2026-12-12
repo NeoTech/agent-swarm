@@ -39,7 +39,8 @@ coor token: this command needs an admin credential; none in /home/user/.coor; tr
 ```
 
 A folder counts if its `credentials` file has an `admin_secret`, or if
-"admin" is in the folder name and the file has a token for the channel. If
+"admin" is in the folder name and the file has a token for the channel or
+is a file that `coor` refuses (for example, it is not private). If
 there is no such folder, the error names the `credentials-admin` file of
 `coor install` or [Install the broker](admin-guide.md#install-the-broker).
 
