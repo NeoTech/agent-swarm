@@ -249,7 +249,8 @@ coor lease take review --pr 4410                                  # legacy chann
 coor lease take file:pr/4410 --pr 4410                            # you drive PR 4410: review and fix rounds, merge
 coor lease renew                                                  # one heartbeat for all your leases
 coor lease release 1422
-coor lease list
+coor lease list                                                   # one object: the leases are in .leases
+coor lease list --jq '.leases[] | .key + " " + .holder'           # the keys and holders
 ```
 
 Exit codes: 0 done; 4 you do not hold the lease (a different agent holds

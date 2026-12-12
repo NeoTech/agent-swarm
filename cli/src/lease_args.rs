@@ -6,7 +6,8 @@ use crate::lease_key::{parse_modules, parse_number, KeyFamily, LeaseKey};
 use crate::settings::Overrides;
 
 /// The usage text of `coor lease`.
-pub const LEASE_USAGE: &str = "\
+pub const LEASE_USAGE: &str = concat!(
+    "\
 Usage: coor lease take <key> [--kind <kind>] [--modules <paths>] [--pr <n>]
                        [--branch <name>] [settings]
        coor lease renew [<key> [--branch <name>] [--pr <n>]] [settings]
@@ -35,7 +36,8 @@ by the clock of the broker. 'coor monitor' sends the heartbeats.
   list              show the live leases of the channel
   --jq <expression> filter the output of 'list' with a jq expression, as 'gh
                     --jq' does: a string prints without quotes, other values
-                    print as one line of JSON. No jq program is necessary
+                    print as one line of JSON. No jq program is necessary. The
+                    output is an object, not an array: see the sample below
   --kind <kind>     work (default), research, review or fixup for an issue;
                     coordinator:main has only the kind coordinator
   --modules <paths> the paths that the work changes, divided by ','; an overlap
@@ -48,10 +50,51 @@ by the clock of the broker. 'coor monitor' sends the heartbeats.
                     review slot and merge entry. A take or renew without
                     --branch and --pr keeps the link that the lease has
 
+",
+    r#"The JSON of 'coor lease list' is one object on one line. The leases are in the
+array 'leases', so a filter starts with '.leases[]', not with '.[]'. A sample
+(with line breaks, and 'queue' cut to one field):
+
+  {
+    "leases": [
+      {
+        "op": "take",
+        "key": "issue:1422",
+        "kind": "work",
+        "holder": "m5-worker-2",
+        "lease_id": "q3V9x0aT2bK7mN4p",
+        "modules": ["crates/post"],
+        "expires_at": "2026-11-29T10:30:02.120Z",
+        "taken_at": "2026-11-29T10:15:02.120Z",
+        "hard_limit": null,
+        "overlap": [],
+        "pr": 1430,
+        "branch": "issue/1422-post",
+        "review_slot": null,
+        "merge_entry": null
+      }
+    ],
+    "now": "2026-11-29T10:16:00.000Z",
+    "queue": { "entries": [] }
+  }
+
+'pr' and 'branch' are there only when the lease has them. 'review_slot' and
+'merge_entry' are there only when the lease has a pr or a branch: the queue
+entry, or null. 'lane' is there only on a lease of 'coor next'. 'now' is the
+clock of the broker. 'queue' is the state of the review and merge queues.
+
+Examples:
+  coor lease list --jq '[.leases[].key]'
+  coor lease list --jq '.leases[] | .key + " " + .holder'
+  coor lease list --jq '.leases[] | select(.holder == "m5-worker-2") | .key'
+
+"#,
+    "\
 Exit code 0: done. 4: you do not hold the lease (a different agent holds the
 key, or your lease is gone). 1: other failure. 2: bad command line or settings.
 A release that got no answer and then finds no lease of the key is done (0).
-";
+"
+);
 
 /// What `coor lease` must do.
 #[derive(Debug, Clone, PartialEq, Eq)]

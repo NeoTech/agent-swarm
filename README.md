@@ -254,7 +254,8 @@ coor lease take file:CHANGELOG.md                 # a hot file
 coor lease take file:pr/4410 --pr 4410            # this agent drives PR 4410
 coor lease renew                                  # one heartbeat for each lease that you hold
 coor lease release 1422
-coor lease list
+coor lease list                                   # one object: {"leases": [...], "now": ..., "queue": ...}
+coor lease list --jq '[.leases[].key]'            # only the keys; 'coor lease --help' has a full sample
 ```
 
 A lease expires 15 minutes after its last heartbeat. `coor monitor` sends a

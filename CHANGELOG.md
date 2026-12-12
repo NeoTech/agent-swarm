@@ -9,6 +9,11 @@
   link the lease to the PR. Before, `--pr` was refused on a `file:` lease.
   Update the broker first: an older broker refuses the field (`400`). See
   `docs/decisions/425-file-lease-pr.md`.
+- Docs: `coor lease --help` shows a sample of the `coor lease list` JSON and
+  three `--jq` examples (#427). The output is an object with the leases in
+  `leases`, so a filter starts with `.leases[]`, not with `.[]`. The output
+  does not change. `coor help --agent`, the skill and the README have an
+  example too. See `docs/decisions/427-lease-list-sample.md`.
 - Fix: `coor token` and the `coor admin` commands that use the admin
   credential no longer say "write the line token" when the settings folder
   has no credential (#426). The error says that an admin credential is
