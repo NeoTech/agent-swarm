@@ -1,0 +1,34 @@
+# Example config.toml: an agent in groups that monitors several channels.
+#
+# Use: copy this file to <settings folder>/config.toml and replace the
+# placeholder values. See README.md in this folder.
+#
+# Commands that read it: coor monitor (each channel of `channels`) and
+# coor send, coor lease and the other commands of one channel (`channel`).
+#
+# Tokens are NOT in this file. For several channels, the credentials file
+# (mode 600) has a [tokens] table with one entry for each channel. See
+# docs/tokens.md, "Monitor several channels".
+#
+# An unknown key is an error.
+
+# The address of the broker. Needed: no default.
+worker_url = "https://coor.example.workers.dev"
+
+# The one channel of the commands that write: coor send, coor lease and
+# others. COOR_CHANNEL or --channel overrides it. Needed: no default.
+channel = "example-org/example-repo"
+
+# The channels of coor monitor. Each one has its own cursor and its own
+# reconnect loop, and each output line has a `channel` field. A --channel flag
+# or COOR_CHANNEL replaces this list. A repeated channel is an error.
+# Default: none (coor monitor uses `channel`).
+channels = ["example-org/example-repo", "example-org/example-docs"]
+
+# The agent id. Default: none.
+agent_id = "gh-12.coordinator"
+
+# The groups of this agent. A message to group:<name> reaches each agent in
+# that group. A name is a letter, then at most 31 of a-z 0-9 -.
+# Default: [] (no group).
+groups = ["coordinator", "review"]

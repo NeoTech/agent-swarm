@@ -11,6 +11,14 @@
   text in the input field itself is not a dialog: a direct message that
   contains a dialog text still gets its Enter. A dialog that opens after
   coor typed a line now stops the Enter.
+- New: the folder `examples/config/` (#458) has example settings files to
+  copy: a basic agent, an agent with groups and several channels, `coor wrap`
+  (nudge only, direct senders, nudges off, a profile for a different tool),
+  the `[preflight]`, `[host]`, `[watch]` and `[model]` tables,
+  `remote_update`, an `agent.env` and the format of `credentials` (comments
+  only, no token). Each file has a comment for each key and its default. The
+  test `cli/tests/example_configs.rs` loads each file with the real readers
+  of `coor`, so an example fails the tests when a key changes.
 
 ## 0.1.15
 

@@ -1,0 +1,27 @@
+# Example config.toml: coor wrap with nudges off.
+#
+# Command: coor wrap -- claude
+#
+# coor wrap still runs the one monitor of the agent: it keeps the leases of
+# the agent alive with its heartbeat and writes each message to
+# <settings folder>/wrap/monitor.log. With `nudge = false`, coor types no
+# nudge line. The session must read the log itself.
+#
+# coor still types two kinds of lines:
+# - a direct message of a sender in `direct_from` (none in this file);
+# - one fixed line when the monitor ends, because then no new message
+#   arrives and the leases are not renewed.
+#
+# An unknown key in [wrap] is an error (exit 2). See docs/wrap.md.
+
+worker_url = "https://coor.example.workers.dev"
+channel = "example-org/example-repo"
+# Needed by coor wrap.
+agent_id = "bob"
+
+[wrap]
+# Default: true. false: no nudge line is typed.
+nudge = false
+
+# Default: [] (no direct message is typed).
+direct_from = []

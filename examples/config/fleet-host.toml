@@ -1,0 +1,43 @@
+# Example config.toml: an agent on a shared build host, with the host
+# snapshot, the stall limit of the session watch and remote updates off.
+#
+# Commands that read it:
+# - coor monitor: sends a host snapshot ([host]) at each heartbeat;
+# - coor status set session --watch <file>: the stall limit ([watch]);
+# - coor update-order <seq>: refuses the update order of an admin when
+#   remote_update is false.
+# See docs/protocol.md (section 29 for the host snapshot, "The update order")
+# and docs/agent-reference.md.
+#
+# An unknown key is an error.
+
+worker_url = "https://coor.example.workers.dev"
+channel = "example-org/example-repo"
+agent_id = "gh-12.builder-1"
+groups = ["worker"]
+
+# false: refuse the `update` order of the web console or of an admin; this
+# agent updates coor only when you run coor self-update. Default: true.
+# Put this key above the first [table] line: below [preflight] it is part of
+# that table, and coor refuses it.
+remote_update = false
+
+[host]
+# An opaque label for this host in the Hosts view: 1 to 32 of a-z 0-9 - (not
+# first). Never a host name or a user name. Default: h-<8 hex> from the
+# machine ID, kept in <settings folder>/host-label.
+label = "rack-a-01"
+# The build slots of this host: the most cargo and rustc processes at one
+# time. 1 or more. Default: none (not sent).
+build_limit = 2
+# The declared capacity: "none", "review-only", "one-build" or "full".
+# Default: the result of the last coor preflight of this agent.
+capacity = "one-build"
+# false: coor monitor sends no host snapshot. Default: true.
+report = true
+
+[watch]
+# Minutes without growth of the watched session file after which the broker
+# marks the session as stalled. 0 turns the rule off, else 5 to 1440.
+# Default: 20.
+stall_minutes = 30

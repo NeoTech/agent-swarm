@@ -1,0 +1,54 @@
+# Example config.toml: coor wrap with a screen profile for a different tool.
+#
+# Command: coor wrap -- codex
+#          (or: coor wrap --tool codex -- ./start-codex.sh)
+#
+# WARNING: THE VALUES OF [wrap.tool.codex] BELOW ARE PLACEHOLDERS. No one
+# recorded them from the screen of that tool. They show the form of a
+# profile only. Record the real values before you use this file (see
+# "Record the values" below). With wrong values, coor finds no empty input
+# field and types nothing: it fails closed, and the messages stay in the log.
+#
+# A profile tells coor how the input field of one tool looks on the screen.
+# coor types a nudge or a direct message only into an empty, idle input field
+# that the profile finds. The profile name is --tool, else the file name of
+# the program. Only `claude` has a built-in profile; a profile in this file
+# replaces the built-in profile of the same name. A tool with no profile
+# gets nothing typed, but coor wrap still runs the monitor and writes the log.
+#
+# Record the values (docs/wrap.md, "Record the screen of a new tool"):
+#   tmux new-session -d -s rec -x 120 -y 40 codex
+#   tmux attach -t rec                               # detach with Ctrl-b d
+#   tmux capture-pane -p -t rec > idle.txt           # the text of the screen
+#   tmux capture-pane -p -e -t rec > idle-attr.txt   # with the dim codes
+# Copy the screen when it is idle with an empty field, with your text in the
+# field, with an input of two lines, with a permission question and with a
+# menu open. Then set the keys below from what you see. Test the profile:
+# send one message to the agent and look for the `coor wrap: typed:` line
+# in the log.
+#
+# An unknown key in [wrap] or [wrap.tool.<name>] is an error (exit 2).
+
+worker_url = "https://coor.example.workers.dev"
+channel = "example-org/example-repo"
+# Needed by coor wrap.
+agent_id = "gh-12.scout-1"
+
+[wrap]
+# Default: true.
+nudge = true
+# Default: [] (no direct message is typed).
+direct_from = []
+
+# The profile of the tool "codex". PLACEHOLDER VALUES: not recorded.
+[wrap.tool.codex]
+# Needed: the visible text at the left edge of the input line in each idle
+# screen. coor uses the lowest line of the screen that starts with it.
+# No default.
+prompt = "›"
+# true: a line of at least 10 ─ characters is directly above the input line,
+# and a second one closes the field below it. Default: false.
+framed = false
+# Texts of a dialog or a menu. While one of them shows on the screen outside
+# the input field, coor types nothing. Default: [] (none).
+dialog = ["Allow command?"]
