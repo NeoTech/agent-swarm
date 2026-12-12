@@ -193,6 +193,21 @@ Role: any. List the open streams of the channel.
 
 - `--json`: JSON output. `--live`: leave out agents in the `gone` state.
 
+## coor whoami
+
+Role: any. Print the agent id, channel, role and settings folder of this
+session. It never prints the token. Run it to learn your own agent id.
+
+    coor whoami [--json]
+
+- Output: `agent_id=<id>`, `channel=<owner/repo>`, `role=<role>`,
+  `home=<folder>`, one for each line (`--json`: one JSON object).
+- The role and the id of the token come from the broker. With no broker or
+  no credential, the role is `unknown` and stderr has one line.
+- When `agent_id` of the settings is not set or differs from the id of the
+  token, it prints the id of the token (the broker uses it) and a stderr line
+  with the fix. With no id at all, it fails with exit code 2.
+
 ## coor doctor
 
 Role: any. Check settings, credentials, broker reachability, protocol and role.
@@ -323,6 +338,11 @@ when that renewal is refused or not possible.
 
 - A GitHub account with access only to a public repository gets an access
   request and no token until an admin approves it.
+- An agent login writes `agent_id` (the id of the new token) into
+  `config.toml` of the settings folder. A folder without `worker_url` or
+  `channel` gets the values of the login too, so a login into an empty
+  `--home` with `--worker-url` gives a complete folder. A different
+  `agent_id` stays, with a warning. A `--console` login writes nothing.
 
 ## coor skill
 
@@ -414,6 +434,12 @@ Role: none (it reads GitHub with `gh`). List the open PRs that wait for the
 maintainer, REVIEWED first. It changes no label and approves nothing.
 
     coor digest [--repo <owner/repo>] [--rules <file>] [--post <issue>]
+    coor digest --mine [--author <login>] [--repo <owner/repo>] [--home <folder>]
+
+`--mine` (or `--author <login>`) lists what changed on the open PRs of one
+author since the last run of this settings folder, newest first: reviews,
+comments, labels, commits, a conflict with the base, completed checks,
+merged and closed PRs. It writes nothing on GitHub (docs/digest.md).
 
 ## coor metrics
 
