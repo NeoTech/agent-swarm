@@ -64,7 +64,7 @@ alias claude='coor wrap -- claude'
 On start, coor writes one line to stderr and to the log, for example:
 
 ```text
-coor wrap: log /home/me/.coor/wrap/monitor.log · tool profile claude · 1 direct sender(s), typed during a turn
+coor wrap: log /home/me/.coor/wrap/monitor.log · tool profile claude · 1 direct sender(s), typed during a turn · waits at most 60 s for a quiet tool
 ```
 
 ## The monitor and the log
@@ -134,6 +134,10 @@ no nudge. They stay in the log.
 
 Nudges join: ten lines that arrive together give one nudge. Two nudges are at
 least 60 seconds apart. Set `nudge = false` in `[wrap]` to type no nudge.
+
+A nudge waits for a quiet tool, but at most `quiet_limit` seconds (default
+60). Thus a nudge reaches an idle session with a background subagent in
+about one minute. See [The quiet limit](#the-quiet-limit).
 
 ## Direct messages
 
@@ -220,7 +224,9 @@ coor types a line only when each of these is true:
 - The user pressed no key for 3 seconds.
 - The last Enter of coor was at least 3 seconds ago.
 - For a nudge and for the line of an ended monitor: the tool wrote nothing
-  to the screen for 1.5 seconds. Thus a nudge waits for the end of a turn.
+  to the screen for 1.5 seconds, or the line waited for `quiet_limit`
+  seconds (default 60, see [The quiet limit](#the-quiet-limit)). Thus a
+  nudge waits for the end of a turn, but not for more than `quiet_limit`.
 
 Else the line waits. The order is: the line of an ended monitor first, then
 the direct messages in the order of the log, then the nudge. A direct
@@ -243,13 +249,60 @@ the same turn after the 3 seconds of the gap. Claude Code gives the queued
 lines to the model after the next tool result.
 
 - `when_busy = "hold"` in `[wrap]`: a direct message waits for 1.5 seconds
-  with no output, as a nudge. Use it for a tool that loses input during a
+  with no output, as a nudge, and also at most `quiet_limit` seconds (see
+  [The quiet limit](#the-quiet-limit)). Use it for a tool that loses input during a
   turn. The default is `"type"`. Each other value is an error (exit 2).
 - `input_when_busy = false` in `[wrap.tool.<name>]`: the same for one tool.
   The built-in `claude` profile takes input during a turn.
 
 The start line of the log tells the rule: `typed during a turn` or
 `held during a turn`.
+
+### The quiet limit
+
+A tool can write to the screen also when it does not work on a turn.
+Claude Code 2.1.346 draws the timer of a background subagent (and of a
+background shell with a status line) each second, also while the session
+waits for the user. Then the screen is never quiet for 1.5 seconds. On
+2026-12-12 two nudges waited 26 and 37 minutes, until the subagent ended
+(#477).
+
+Thus a line waits for a quiet tool only up to `quiet_limit` seconds:
+
+```toml
+[wrap]
+quiet_limit = 60     # seconds from 1 to 86400, or false for no limit
+```
+
+- The rule is for each line that waits for a quiet tool: the nudge, the
+  line of an ended monitor, and a direct message with `when_busy = "hold"`
+  or `input_when_busy = false`.
+- The time starts when a line begins to wait. While lines wait, it does not
+  start again: when the line of an ended monitor goes after the limit, the
+  direct messages and the nudge after it do not wait again.
+- After the limit, the line needs only the other rules of
+  [When coor types](#when-coor-types): the field shows and is empty, no
+  dialog, no key for 3 seconds, 3 seconds after the last Enter, and 60
+  seconds between two nudges. Enter has the same rules as for a direct
+  message during a turn.
+- The default is 60 seconds. With the gap of 60 seconds between two
+  nudges, a nudge reaches an idle session with a background subagent in
+  less than 2 minutes.
+- `quiet_limit = false`: no limit. A nudge then waits for 1.5 seconds with
+  no output, as before.
+- Each other value (0, a negative number, more than 86400, a fraction, a
+  text, `true`) is an error (exit 2).
+
+coor cannot see from the screen if the tool works on a turn or only draws a
+timer. Thus during a turn of more than `quiet_limit` seconds, a nudge also
+goes into the input field. Claude Code 2.1.346 keeps such a line as
+`Queued` and gives it to the model at its next step (see
+[During a turn](#during-a-turn)). The risk of a dialog that opens after the
+check is the same as for a direct message during a turn. Set a higher
+`quiet_limit` or `false` when this cost is too high for you.
+
+The start line of the log tells the limit: `waits at most 60 s for a quiet
+tool`, or `waits for a quiet tool with no limit`.
 
 Risk: a dialog (for example a permission question) that opens in the time
 between the check of the screen and the typed text gets the characters.

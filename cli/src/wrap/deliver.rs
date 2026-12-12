@@ -1,4 +1,4 @@
-//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464): only into an empty field; a direct line also during a turn; the rules are in docs/decisions/446-coor-wrap.md and docs/decisions/464-wrap-type-when-busy.md.
+//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #477): only into an empty field; a direct line also during a turn; a wait for a quiet tool has a limit; the rules are in docs/decisions/446-coor-wrap.md, docs/decisions/464-wrap-type-when-busy.md and docs/decisions/477-wrap-quiet-limit.md.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -21,7 +21,14 @@ pub struct Timings {
     pub gap: Duration,
     /// The least time between two nudges.
     pub nudge_gap: Duration,
+    /// The longest wait of a line for a quiet tool (#477), from the time a
+    /// line began to wait. After it, the line needs only the other rules.
+    /// `None`: no limit.
+    pub quiet_limit: Option<Duration>,
 }
+
+/// The default of `quiet_limit` in `[wrap]` (#477).
+pub const QUIET_LIMIT: Duration = Duration::from_secs(60);
 
 impl Default for Timings {
     fn default() -> Timings {
@@ -32,6 +39,7 @@ impl Default for Timings {
             give_up: Duration::from_secs(5),
             gap: Duration::from_secs(3),
             nudge_gap: Duration::from_secs(60),
+            quiet_limit: Some(QUIET_LIMIT),
         }
     }
 }
@@ -93,6 +101,9 @@ pub struct Deliverer {
     typed: Option<(Instant, String)>,
     last_enter: Option<Instant>,
     last_nudge: Option<Instant>,
+    /// The time since which a line waits with no pause (#477). `None` when
+    /// no line waits.
+    waits_since: Option<Instant>,
 }
 
 impl Deliverer {
@@ -108,6 +119,7 @@ impl Deliverer {
             typed: None,
             last_enter: None,
             last_nudge: None,
+            waits_since: None,
         }
     }
 
@@ -191,13 +203,26 @@ impl Deliverer {
             return Step::Wait;
         }
         let since = |at: Option<Instant>| at.map(|at| now.saturating_duration_since(at));
+        // The clock of the quiet limit runs while lines wait (#477).
+        if self.waiting() == 0 {
+            self.waits_since = None;
+        } else if self.waits_since.is_none() {
+            self.waits_since = Some(now);
+        }
         if since(self.last_enter).is_some_and(|d| d < t.gap)
             || view.field != Field::Empty
             || view.keys_idle < t.keys_idle
         {
             return Step::Wait;
         }
-        let idle = view.quiet >= t.quiet;
+        // A tool can write to the screen while it waits for the user: a
+        // background subagent draws its timer each second (#477). Thus a
+        // line waits for a quiet tool only up to `quiet_limit`.
+        let limit_passed = t
+            .quiet_limit
+            .zip(since(self.waits_since))
+            .is_some_and(|(limit, waited)| waited >= limit);
+        let idle = view.quiet >= t.quiet || limit_passed;
         let nudge_gap = t.nudge_gap;
         let last_nudge = since(self.last_nudge);
         // The notice goes first and waits for a quiet tool. A direct line
@@ -230,3 +255,7 @@ impl Deliverer {
 #[cfg(test)]
 #[path = "deliver_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "deliver_limit_tests.rs"]
+mod limit_tests;

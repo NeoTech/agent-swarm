@@ -81,6 +81,15 @@ pub(crate) fn repo_option_case() -> (&'static str, Check) {
 }
 
 #[test]
+fn the_start_line_tells_the_quiet_limit() {
+    assert_eq!(
+        quiet_rule(Some(Duration::from_secs(60))),
+        "waits at most 60 s for a quiet tool"
+    );
+    assert_eq!(quiet_rule(None), "waits for a quiet tool with no limit");
+}
+
+#[test]
 fn the_end_lines_name_the_monitor_end_and_the_lines_left() {
     let outcome = pty::Outcome {
         code: 0,

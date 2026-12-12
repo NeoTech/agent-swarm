@@ -32,3 +32,11 @@ direct_from = []
 # true: type the nudge line when a message for the agent arrives. Nudges
 # join, and two nudges are at least 60 seconds apart. Default: true.
 nudge = true
+
+# The longest wait of the nudge for a quiet tool, in seconds (1 to 86400).
+# A nudge waits until the tool wrote nothing for 1.5 seconds. A background
+# subagent of Claude Code draws its timer each second, also while the session
+# waits for the user. After this time, the nudge goes into the empty input
+# field also while the tool writes. false: no limit (the old rule).
+# Default: 60.
+quiet_limit = 60

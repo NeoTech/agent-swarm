@@ -1,0 +1,150 @@
+//! Tests of the quiet limit of `coor wrap` (deliver.rs, NeoTech/agent-swarm#477): a line waits for a quiet tool only up to `quiet_limit`; rules from docs/decisions/477-wrap-quiet-limit.md.
+use super::*;
+
+/// The broker time of each direct message.
+const SENT: i64 = 1_797_084_300;
+
+/// The tool writes now (a background subagent draws its timer), and the
+/// field shows and is empty, as in an idle session.
+fn busy() -> View {
+    View {
+        field: Field::Empty,
+        text: String::new(),
+        quiet: Duration::ZERO,
+        keys_idle: Duration::from_secs(600),
+        clock: SENT,
+    }
+}
+
+/// The tool writes now, and the field shows this text.
+fn busy_shows(text: &str) -> View {
+    View {
+        field: Field::Text,
+        text: screen::compact(text),
+        ..busy()
+    }
+}
+
+fn secs(start: Instant, n: u64) -> Instant {
+    start + Duration::from_secs(n)
+}
+
+fn nudging() -> Deliverer {
+    Deliverer::new(Timings::default(), Some("NUDGE".into())).type_when_busy(true)
+}
+
+#[test]
+fn the_default_limit_is_one_minute() {
+    assert_eq!(
+        Timings::default().quiet_limit,
+        Some(Duration::from_secs(60))
+    );
+}
+
+#[test]
+fn a_nudge_goes_into_a_tool_that_never_stops_writing_after_the_limit() {
+    let (mut d, t0) = (nudging(), Instant::now());
+    d.push(Action::Nudge);
+    for n in [0, 1, 30, 59] {
+        assert_eq!(d.step(secs(t0, n), busy()), Step::Wait, "{n} s");
+    }
+    assert_eq!(d.step(secs(t0, 60), busy()), Step::Type("NUDGE".into()));
+    // Enter follows by the normal rules, also while the tool writes.
+    let enter = t0 + Duration::from_millis(60_400);
+    assert_eq!(d.step(enter, busy_shows("NUDGE")), Step::Enter);
+    assert_eq!(d.waiting(), 0);
+}
+
+#[test]
+fn a_quiet_tool_gets_the_nudge_at_once_as_before() {
+    let (mut d, t0) = (nudging(), Instant::now());
+    d.push(Action::Nudge);
+    let quiet = View {
+        quiet: Duration::from_millis(1500),
+        ..busy()
+    };
+    assert_eq!(d.step(t0, quiet), Step::Type("NUDGE".into()));
+}
+
+#[test]
+fn no_limit_keeps_the_old_rule() {
+    let timings = Timings {
+        quiet_limit: None,
+        ..Timings::default()
+    };
+    let (mut d, t0) = (
+        Deliverer::new(timings, Some("NUDGE".into())),
+        Instant::now(),
+    );
+    d.push(Action::Nudge);
+    assert_eq!(d.step(t0, busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 86_400), busy()), Step::Wait);
+    assert_eq!(d.waiting(), 1);
+}
+
+#[test]
+fn after_the_limit_the_other_rules_still_hold() {
+    let (mut d, t0) = (nudging(), Instant::now());
+    d.push(Action::Nudge);
+    assert_eq!(d.step(t0, busy()), Step::Wait);
+    // A dialog, text of the user, or a key in the last 3 seconds.
+    for field in [Field::Absent, Field::Text] {
+        let view = View { field, ..busy() };
+        assert_eq!(d.step(secs(t0, 90), view), Step::Wait);
+    }
+    let typing = View {
+        keys_idle: Duration::from_secs(1),
+        ..busy()
+    };
+    assert_eq!(d.step(secs(t0, 90), typing), Step::Wait);
+    // The clock ran while the field was not free.
+    assert_eq!(d.step(secs(t0, 91), busy()), Step::Type("NUDGE".into()));
+}
+
+#[test]
+fn the_gap_between_nudges_still_holds_and_a_new_nudge_gets_a_new_clock() {
+    let (mut d, t0) = (nudging(), Instant::now());
+    d.push(Action::Nudge);
+    assert_eq!(d.step(t0, busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 60), busy()), Step::Type("NUDGE".into()));
+    assert_eq!(d.step(secs(t0, 61), busy_shows("NUDGE")), Step::Enter);
+    // Nothing waits: the clock stops. The loop of pty.rs steps each 50 ms
+    // or less, so the clock of the next nudge starts when it arrives.
+    assert_eq!(d.step(secs(t0, 69), busy()), Step::Wait);
+    d.push(Action::Nudge);
+    assert_eq!(d.step(secs(t0, 70), busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 100), busy()), Step::Wait);
+    // 60 s after the start of its wait, and the nudge gap passed.
+    assert_eq!(d.step(secs(t0, 129), busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 130), busy()), Step::Type("NUDGE".into()));
+}
+
+#[test]
+fn the_notice_of_an_ended_monitor_and_the_direct_lines_after_it_go_after_the_limit() {
+    let (mut d, t0) = (nudging(), Instant::now());
+    d.push(direct("D1"));
+    d.notice("NOTICE".into());
+    assert_eq!(d.step(t0, busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 59), busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 60), busy()), Step::Type("NOTICE".into()));
+    assert_eq!(d.step(secs(t0, 61), busy_shows("NOTICE")), Step::Enter);
+    assert_eq!(d.step(secs(t0, 64), busy()), Step::Type("D1".into()));
+}
+
+#[test]
+fn a_held_direct_line_also_waits_at_most_the_limit() {
+    // `when_busy = "hold"`, or a profile with `input_when_busy = false`.
+    let mut d = Deliverer::new(Timings::default(), None).type_when_busy(false);
+    let t0 = Instant::now();
+    d.push(direct("D1"));
+    assert_eq!(d.step(t0, busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 59), busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 60), busy()), Step::Type("D1".into()));
+}
+
+fn direct(line: &str) -> Action {
+    Action::Direct {
+        line: line.into(),
+        sent: SENT,
+    }
+}
