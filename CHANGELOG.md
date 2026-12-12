@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- New: `agent.env` of `coor agent run` takes `TOOL_ENV_FILE` and `FOCUS_FILE`
+  (#468). `TOOL_ENV_FILE` names a file of `KEY=value` lines (mode 600) for
+  the environment of the tool only, for example `ANTHROPIC_BASE_URL` and
+  `ANTHROPIC_AUTH_TOKEN` of a local model server. The log shows the keys,
+  never the values. `FOCUS_FILE` names a file with the standing instructions
+  of the owner. Its text goes after the coor startup prompt of each round,
+  under its own heading. A missing or bad file refuses the start of the loop
+  (exit 2) and is a preflight `WAIT` before a later round; it is never
+  skipped. The `session start` line of `loop.log` shows the model.
+  `runs/sessions.tsv` records the model that ran: a `MODEL` that the tool does
+  not take is now `-`, not the dropped value. `coor agent init` reports
+  `MODEL`, `TOOL_ENV_FILE` and `FOCUS_FILE` on `setting:` lines; with
+  `--check`, a bad value is a problem (exit 1). `coor agent soak` shows the
+  number of sessions of each model.
 - New: the folder `examples/config/` (#458) has example settings files to
   copy: a basic agent, an agent with groups and several channels, `coor wrap`
   (nudge only, direct senders, nudges off, a profile for a different tool),

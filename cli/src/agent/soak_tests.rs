@@ -122,6 +122,7 @@ fn session_lines_give_the_time_tool_and_done() {
         Session {
             at: NOW,
             tool: "codex".into(),
+            model: "-".into(),
             done: true
         }
     );

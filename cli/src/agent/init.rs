@@ -319,10 +319,23 @@ pub fn run(
         }
     }
 
+    // MODEL, TOOL_ENV_FILE and FOCUS_FILE (#468): init keeps them and reports them.
+    let mut problems = 0;
+    let shown = old_env.clone().unwrap_or_default();
+    for (line, bad) in super::extras::report(&shown, &layout.root, tool) {
+        problems += usize::from(bad);
+        writeln!(report.out, "setting: {line}")
+            .map_err(|err| CoorError::Io(format!("cannot write the report: {err}")))?;
+    }
     let count = report.count;
     let root = layout.root.display();
-    let summary = match (args.check, count) {
+    let summary = match (args.check, count + problems) {
         (true, 0) => format!("agent {}: no drift in {root}\n", args.name),
+        (true, _) if problems > 0 => format!(
+            "agent {}: {count} differences and {} in {root}\n",
+            args.name,
+            super::soak_report::count(problems, "setting problem")
+        ),
         (true, n) => format!("agent {}: {n} differences in {root}\n", args.name),
         (false, 0) => format!("agent {}: nothing to change in {root}\n", args.name),
         (false, n) => format!("agent {}: {n} changes in {root}\n", args.name),
@@ -334,7 +347,11 @@ pub fn run(
     };
     flush(report.out)?;
     if args.check {
-        return Ok(if count == 0 { 0 } else { EXIT_FAILURE });
+        return Ok(if count + problems == 0 {
+            0
+        } else {
+            EXIT_FAILURE
+        });
     }
     // The folder is ready. The preflight line says READY or WAIT and why; a
     // WAIT is a state of this host, not a failure of init.

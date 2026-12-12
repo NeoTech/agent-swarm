@@ -179,6 +179,12 @@ different `origin` or `upstream` is an error (exit 2), also with `--check`:
 remote (`remote.origin.url`), so a `url.<base>.insteadOf` rule of your git
 settings is not a difference.
 
+Each run also prints one `setting:` line for `MODEL`, `TOOL_ENV_FILE` and
+`FOCUS_FILE` (see [model, tool environment and
+focus](#model-tool-environment-and-focus)). `init` does not change these
+keys. With `--check`, a model that the tool does not take or a missing or
+bad file is a setting problem, and the exit is 1.
+
 `--tool-config-dir <dir>` sets `TOOL_CONFIG_DIR` to the real path of `<dir>`.
 It replaces the value in `agent.env`, also for a tool that did not change. The
 usage check of the preflight reads that login: `init` gives the folder to the
@@ -311,7 +317,46 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
 - **Log.** `loop.log` in the agent folder and stderr. No line holds a token.
 
 Optional keys of `agent.env` for the loop: `DAILY_MAX`, `MODEL`,
-`PREFLIGHT=off` (no preflight, for a test host) and `AGY_ALLOW_CLAUDE_GPT=1`.
+`PREFLIGHT=off` (no preflight, for a test host), `AGY_ALLOW_CLAUDE_GPT=1`,
+`TOOL_ENV_FILE` and `FOCUS_FILE`.
+
+### Model, tool environment and focus
+
+Three optional keys of `agent.env` set each session (#468). `init` keeps
+them and does not write them.
+
+| Key | Value |
+| --- | --- |
+| `MODEL` | The model of each session: `--model` for claude and agy, `-m` for codex and grok. Empty: the default model of the tool. grok takes only a `grok-` model; agy takes a Claude or GPT model only with `AGY_ALLOW_CLAUDE_GPT=1`. Another value is not used: the log has a line, and the tool default runs. |
+| `TOOL_ENV_FILE` | A file of `KEY=value` lines in the format of `agent.env`. The variables go into the environment of the tool only, not into the loop or its preflight. The file must have no group or other permission (`chmod 600`). The log and `init` show the keys, never the values. A `COOR_` variable, the login folder variable of the tool (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), a tool session marker and, for grok and agy, an API key are refused. |
+| `FOCUS_FILE` | A file with the standing instructions of the owner (UTF-8 text, at most 8192 bytes). Its text goes into the startup prompt of each round, after the coor startup text, under the heading `## Standing instructions of the owner (FOCUS_FILE)`. |
+
+A file path is a full path or a path in the agent folder. `coor` reads both
+files again before each round. A missing, unreadable or bad file refuses the
+start of the loop (exit 2). Before a later round it is a preflight `WAIT`
+(`preflight WAIT FOCUS_FILE ...: next try in <IDLE_SLEEP_S> s`). The loop never
+skips the file.
+
+A claude agent on a local model server that serves the Anthropic Messages
+API:
+
+```text
+# agent.env
+MODEL=qwen4
+TOOL_ENV_FILE=tool.env
+FOCUS_FILE=focus.md
+
+# tool.env (chmod 600)
+ANTHROPIC_BASE_URL=http://127.0.0.1:8000
+ANTHROPIC_AUTH_TOKEN='<the key of the local server>'
+```
+
+The `session start` line of `loop.log` shows the model, the file of the tool
+environment with its keys, and the focus file. `runs/sessions.tsv` records
+the model that ran (`-` for the default of the tool). `coor agent init
+--check` reports the three keys on `setting:` lines. A bad value is a
+problem (exit 1). `coor agent soak` shows the number of sessions of each
+model in the window.
 
 An agent with a model on its own hardware (an OpenAI-compatible endpoint)
 adds a `[model]` table to the `config.toml` of its COOR_HOME. Each preflight

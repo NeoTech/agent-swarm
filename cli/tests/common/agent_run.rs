@@ -23,7 +23,7 @@ stdin=$(wc -c | tr -d " ")
 { echo "tool=$tool"; echo "cwd=$(pwd)"; echo "stdin=$stdin"
   for a in "$@"; do printf 'arg=%s\n' "$a"; done
   awk 'BEGIN { for (k in ENVIRON) { v = "<hidden>"
-    if (k ~ /^(COOR_HOME|COOR_SESSION_HOME|CODEX_HOME|CLAUDE_CONFIG_DIR)$/) v = ENVIRON[k]
+    if (k ~ /^(COOR_HOME|COOR_SESSION_HOME|CODEX_HOME|CLAUDE_CONFIG_DIR|ANTHROPIC_BASE_URL)$/) v = ENVIRON[k]
     print "env=" k "=" v } }' | sort; } > "$call"
 if [ -n "$FAKE_COOR" ]; then
   "$FAKE_COOR" token list > /dev/null 2> "$FAKE_DIR/guard.token.$$"; echo "guard.token=$?" >> "$call"
