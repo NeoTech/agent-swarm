@@ -62,7 +62,7 @@ const ACTIONS: Record<string, Action> = {
   "/lease/release": "lease",
   "/lease/heartbeat": "lease",
   "/lease/list": "list_leases",
-  // Issue #332: each reader of the channel reads the Churning box (it has the release reasons); an admin or a person clears one item.
+  // Issue #332: each reader reads the Churning box; an admin or a person clears one item.
   "/churn/list": "read",
   "/churn/clear": "churn_clear",
   "/bridge/lease": "bridge",
@@ -77,6 +77,8 @@ const ACTIONS: Record<string, Action> = {
   // Each token reads the channel notes; an admin or a channel-admin sets them (#338).
   "/notes": "identify",
   "/notes/set": "admin",
+  "/runners": "presence", // #304: the list; runner_service.ts checks each other operation.
+  "/runners/admin": "admin",
   "/tokens/issue": "admin",
   "/tokens/list": "admin",
   "/tokens/revoke": "admin",

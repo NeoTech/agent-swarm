@@ -49,6 +49,7 @@ const PROBES = {
   profiles: ["GET", "profiles"],
   recovery: ["GET", "backup/export"],
   "remote-update": ["POST", "messages"],
+  runners: ["POST", "runners"],
   workflow: ["POST", "queue"],
 };
 

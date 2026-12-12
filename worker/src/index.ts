@@ -19,11 +19,12 @@ import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { parseHeartbeatBody, parseKeyPath, parseReleaseQuery, parseTakeBody } from "./lease_rules.js";
 import { type LoginEnv } from "./github_login.js";
 import { accessRoute, consoleAllowRoute, loginRoute } from "./login_routes.js";
-import { parseBuildBody } from "./build_rules.js";
+import { buildRoute } from "./build_routes.js";
 import { parseNextBody } from "./next_rules.js";
 import { MAX_REQUEST_BYTES, PROTOCOL_VERSION, errorResponse, refusalResponse } from "./protocol.js";
 import { type Credential, holdsToken } from "./token_rules.js";
 import { checkBodyLeaks, checkLeaks } from "./token_leaks.js";
+import { runnersRoute } from "./runner_routes.js";
 import { tokenRoutes } from "./token_routes.js";
 import { parseReplayQuery, parseSendBody } from "./validate.js";
 import { containsWebSecret, webCredential, webPage, type WebConsoleEnv } from "./web_console.js";
@@ -148,27 +149,6 @@ async function next(
   return command(stub, "/lease/next", credential, { channel, next: input.value });
 }
 
-/** The build slot route of docs/protocol.md (section 30): `POST` takes a slot or a place in the line, `DELETE` frees the slot and leaves the line, `GET` lists the hosts, their limits and the line. */
-async function build(
-  request: Request,
-  url: URL,
-  stub: DurableObjectStub,
-  channel: string,
-  credential: Credential,
-): Promise<Response> {
-  const lineOnly = request.method === "DELETE" && url.search === "?scope=line"; // leaves the line, frees no slot
-  if (url.search !== "" && !lineOnly) return errorResponse(400, "bad_request", "this route takes no query parameter");
-  if (request.method === "GET") return command(stub, "/lease/build/list", credential, { channel });
-  if (request.method === "DELETE")
-    return command(stub, "/lease/build/release", credential, { channel, line_only: lineOnly });
-  if (request.method !== "POST") return errorResponse(405, "method_not_allowed", "build needs GET, POST or DELETE");
-  const text = await readJsonText(request, MAX_REQUEST_BYTES);
-  if (!text.ok) return refusalResponse(text.refusal);
-  const input = parseBuildBody(text.value);
-  if (!input.ok) return refusalResponse(input.refusal);
-  return command(stub, "/lease/build", credential, { channel, build: input.value });
-}
-
 async function route(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/console") return webPage(request, env);
@@ -230,6 +210,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
             resource === "aliases" ||
             resource === "profiles" ||
             resource === "notes" ||
+            resource === "runners" ||
             loginConfig ||
             consoleAllow ||
             accessRequests,
@@ -249,6 +230,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     return consoleRoute(request, url, stub, credential, resource, env, ctx);
   if (resource === "console" && parts.length === 4 && parts[3] === "renew")
     return consoleRenewRoute(request, url, stub, credential);
+  const checkBody = (text: string): Promise<void> => checkBodyLeaks(request, stub, channel.key, resource, text);
   if ((resource === "backup" || resource === "recovery") && parts.length === 4)
     return operationsRoute(
       request,
@@ -258,8 +240,10 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
       credential,
       env.COOR_ADMIN_SECRET,
       parts.slice(2),
-      (text) => checkBodyLeaks(request, stub, channel.key, resource, text),
+      checkBody,
     );
+  if (resource === "runners" && parts.length === 3)
+    return runnersRoute(request, url, stub, channel.display, credential, env, checkBody);
   if (loginConfig) {
     if (request.method !== "PUT" && request.method !== "GET")
       return errorResponse(405, "method_not_allowed", "the login config route takes GET and PUT");
@@ -341,7 +325,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     return leases(request, url, stub, channel.display, credential, parts.slice(2), env.COOR_ADMIN_SECRET);
   }
   if (resource === "churn") return churnRoute(request, url, stub, credential, parts.slice(3));
-  if (resource === "build" && parts.length === 3) return build(request, url, stub, channel.display, credential);
+  if (resource === "build" && parts.length === 3) return buildRoute(request, url, stub, channel.display, credential);
   if (resource === "next" && parts.length === 3) return next(request, url, stub, channel.display, credential);
   if (resource === "bridge" && parts.length === 4 && parts[3] === "leases")
     return bridgeRoute(request, url, stub, channel.display, credential, env.COOR_ADMIN_SECRET);

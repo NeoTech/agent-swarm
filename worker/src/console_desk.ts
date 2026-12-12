@@ -15,6 +15,7 @@ import { liveState, liveStreams } from "./live_state.js";
 import { AgentStatus } from "./agent_status.js";
 import type { ChurnRules } from "./lease_churn.js";
 import { churnBox } from "./churn_clear.js";
+import { runnerView } from "./runner_service.js";
 const isGroupName = (value: string): boolean => /^[a-z][a-z0-9-]{0,31}$/.test(value);
 /** The activity event of a lease route; a heartbeat updates Last seen only (docs/console.md). */
 export const leaseEvent = (path: string): string | undefined =>
@@ -246,6 +247,8 @@ export class ConsoleDesk {
         queue,
         // Issue #264: the lease keys that agents take and release again and again; issue #332: less the cleared items.
         churn: churnBox(this.storage, snapshot.leases, queue.rules, now),
+        // Issue #304: the runner hosts and runners of the channel. No field has a secret.
+        runners: runnerView(this.storage.sql, now),
         metrics: {
           ...metrics.snapshot(now),
           gauges: { ...(metrics.gauges(streams, now, workflow) as object), hosts: this.hosts.gauges(now) },
