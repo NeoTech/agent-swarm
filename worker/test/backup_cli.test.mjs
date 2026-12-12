@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { BASE, replay, send } from "./support/broker.mjs";
 import { BIN, skip } from "./support/cli_bin.mjs";
 import { issueToken, startTokenBroker } from "./support/tokens.mjs";
-import { waitFor } from "./support/wait.mjs";
+import { waitForLog } from "./support/wait.mjs";
 
 async function home(root, url, token) {
   const folder = await mkdtemp(join(root, "home-"));
@@ -28,9 +28,9 @@ function launch(folder, args) {
     env: { COOR_HOME: folder, PATH: process.env.PATH ?? "" },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  let stdout = "",
+    stderr = "";
   const result = new Promise((resolve, reject) => {
-    let stdout = "",
-      stderr = "";
     const timer = setTimeout(() => child.kill(), 15_000);
     child.stdout.on("data", (chunk) => {
       stdout += chunk;
@@ -47,7 +47,7 @@ function launch(folder, args) {
       resolve({ code, stdout, stderr });
     });
   });
-  return { child, result };
+  return { child, result, stderr: () => stderr };
 }
 
 test("CLI export, restore, hourly watch and outage markers use a local broker", { skip }, async (t) => {
@@ -87,16 +87,14 @@ test("CLI export, restore, hourly watch and outage markers use a local broker", 
   const watchFolder = join(root, "watch");
   const watching = launch(sourceHome, ["backup", "watch", watchFolder]);
   t.after(() => watching.child.kill());
-  // Issue #219: an awaited condition with a deadline; the last check is at or after the deadline.
-  const files = await waitFor(
-    async () => {
-      const found = await readdir(watchFolder).catch(() => []);
-      return found.length > 0 ? found : null;
-    },
-    "watch writes its first private snapshot",
-    { timeoutMs: 10_000 },
-  );
+  // Wait for the line of the CLI, not for a name in the folder: the CLI links the snapshot to its final name
+  // and then removes the partial file, so the folder has two names for a moment. The line comes after that.
+  await waitForLog(watching.stderr, "wrote the private channel backup", "watch writes its first private snapshot", {
+    timeoutMs: 10_000,
+  });
+  const files = await readdir(watchFolder);
   assert.equal(files.length, 1, "watch writes its first private snapshot");
+  assert.match(files[0], /^channel-.*\.json$/, "the snapshot has its final name");
   await delay(100);
   assert.equal((await readdir(watchFolder)).length, 1, "watch waits after the first snapshot");
   watching.child.kill();
