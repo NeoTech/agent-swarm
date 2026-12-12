@@ -51,11 +51,12 @@ pub enum Subcommand {
     Model,
     Job,
     Council,
+    Runner,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 32] = [
+    pub const ALL: [Subcommand; 33] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -88,6 +89,7 @@ impl Subcommand {
         Subcommand::Model,
         Subcommand::Job,
         Subcommand::Council,
+        Subcommand::Runner,
     ];
 
     /// The word on the command line.
@@ -125,6 +127,7 @@ impl Subcommand {
             Subcommand::Model => "model",
             Subcommand::Job => "job",
             Subcommand::Council => "council",
+            Subcommand::Runner => "runner",
         }
     }
 
@@ -144,6 +147,7 @@ impl Subcommand {
             Subcommand::Model => "NeoTech/agent-swarm#355",
             Subcommand::Job => "NeoTech/agent-swarm#399",
             Subcommand::Council => "NeoTech/agent-swarm#413",
+            Subcommand::Runner => "NeoTech/agent-swarm#304",
             Subcommand::Whoami => "NeoTech/agent-swarm#424",
             Subcommand::Console | Subcommand::Inbox => "NeoTech/agent-swarm#101",
             Subcommand::Backup | Subcommand::Recovery => "NeoTech/agent-swarm#20",
@@ -183,6 +187,7 @@ impl Subcommand {
             Subcommand::Job => "run one command with its own short-lived identity (job token)",
             Subcommand::Inbox => "print unread messages and acknowledge delivery",
             Subcommand::Council => "ask the fleet one question; settle it in 1 to 8 rounds",
+            Subcommand::Runner => "add, remove and label the GitHub runners of the repository",
             Subcommand::Monitor => {
                 "print one line for each channel message; replay from the cursor"
             }

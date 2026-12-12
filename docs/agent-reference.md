@@ -416,6 +416,28 @@ its own short-lived coor identity. Not in a session of `coor agent run`.
 - The exit code is the exit code of the program. coor refuses with `2` before
   the start: the token of the starter, a second job with the same job id.
 
+## coor runner
+
+Role: reader for `list`; worker for a runner host; admin or channel-admin for
+the settings and the approvals. Add, remove and label the GitHub Actions
+runners of the repository. Not in a session of `coor agent run`.
+
+    coor runner list [--json]
+    coor runner add --labels <a,b> --runner-dir <dir> [--ttl <60-3600>]
+    coor runner remove <runner name>
+    coor runner labels <runner name> --add <a,b> | --remove <a,b> | --set <a,b>
+
+- `add` runs on an approved host, takes one job and removes the runner. It
+  stays in the foreground until the job ends. `remove` ends it earlier.
+- `labels` changes an existing runner of the repository, also one that coor
+  did not make. Each label must be in the labels of the channel. A protected
+  label needs the role `admin`.
+- The setup commands (`key`, `enrol`, `config`, `approve`, `grant`, `pin`,
+  `token`, `serve`, `revoke`, `unenrol`) are for the operators: see "Turn on
+  runner enrolment for a repository" in `docs/admin-guide.md`.
+- Never put a runner config, a registration token or a GitHub token in a
+  message. The broker refuses it.
+
 ## coor update-order
 
 Role: sender. Act on an `UPDATE` order at an idle point (no model session in

@@ -307,6 +307,10 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
             name,
             coor::council::run(&args, &env).map(|text| show(&text)),
         ),
+        Subcommand::Runner => finish(
+            name,
+            coor::runner::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
+        ),
         Subcommand::Status => finish(name, coor::status::run(&args, &env).map(|text| show(&text))),
         Subcommand::Metrics => finish(
             name,

@@ -4,6 +4,7 @@ import roleHelp from "./role_help_data.js";
 import { webConsoleFeedback, webConsoleFeedbackStyle } from "./web_console_feedback.js";
 import { churnBox, webConsoleChurn, webConsoleChurnStyle } from "./web_console_churn.js";
 import { hostsBox, webConsoleHosts, webConsoleHostsStyle } from "./web_console_hosts.js";
+import { runnersBox, webConsoleRunners } from "./web_console_runners.js";
 import { doingChips, webConsoleDoing, webConsoleDoingSetup, webConsoleDoingStyle } from "./web_console_doing.js";
 import { roleHelpButton, roleHelpPanel, webConsoleFilters, webConsoleFiltersStyle } from "./web_console_filters.js";
 import { webConsoleCommands } from "./web_console_commands.js";
@@ -74,6 +75,7 @@ ${webConsoleInboxPanel}
 <p id="role-tip" role="status" title="Tap to close"></p>${roleHelpPanel}
 ${churnBox}
 ${hostsBox}
+${runnersBox}
 <details id="section-fleet" class="console-section" open><summary><h2 id="fleet-heading">Fleet (0)</h2></summary>
 <section id="agent-help-panel" class="card" hidden aria-label="Agent help">
 <p>${writable ? "Use the CLI for these steps." : "An admin does these steps with the CLI."} Web logins cannot change tokens or names.</p>
@@ -117,6 +119,7 @@ ${webConsolePreflight}
 ${webConsoleDoing}
 ${webConsoleChurn}
 ${webConsoleHosts}
+${webConsoleRunners}
 ${webConsoleView}
 ${webConsoleScroll}
 ${webConsoleStatus}
@@ -140,7 +143,7 @@ async function refresh() {
     const snapshot = await call('/console?after=' + after);
     viewer = snapshot.viewer || '';
     latestRelease = snapshot.broker?.latest_release || snapshot.broker?.version || null;
-    agents = snapshot.agents; agentsLoaded = true; leases = snapshot.leases; queueEntries = Array.isArray(snapshot.queue?.entries) ? snapshot.queue.entries : []; churn = Array.isArray(snapshot.churn) ? snapshot.churn : []; hostGroups = Array.isArray(snapshot.hosts) ? snapshot.hosts : []; hostHistory = snapshot.host_history && typeof snapshot.host_history === 'object' ? snapshot.host_history : {}; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
+    agents = snapshot.agents; agentsLoaded = true; leases = snapshot.leases; queueEntries = Array.isArray(snapshot.queue?.entries) ? snapshot.queue.entries : []; churn = Array.isArray(snapshot.churn) ? snapshot.churn : []; hostGroups = Array.isArray(snapshot.hosts) ? snapshot.hosts : []; hostHistory = snapshot.host_history && typeof snapshot.host_history === 'object' ? snapshot.host_history : {}; runnerState = snapshot.runners && typeof snapshot.runners === 'object' ? snapshot.runners : null; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
     messages = messages.concat(snapshot.messages).slice(-1000);
     // Issue #296: the status line is above the page sections, so it changes inside keepScroll too.
     keepScroll(() => { render(); refreshProfile(); el('status').textContent = snapshot.gap ? 'Some older messages expired.' : ''; });
@@ -157,7 +160,7 @@ function openChannel() {
   if (!channel) {
     setStatus('Use owner/repo for the channel.'); return;
   }
-  repository = channel.join('/'); agents = []; agentsLoaded = false; leases = []; queueEntries = []; churn = []; hostGroups = []; hostHistory = {}; clearedHere.clear(); aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
+  repository = channel.join('/'); agents = []; agentsLoaded = false; leases = []; queueEntries = []; churn = []; hostGroups = []; hostHistory = {}; runnerState = null; clearedHere.clear(); aliases = []; brokerTime = null; latestRelease = null; selectedOwner = '';
   hideProfile();
   base = '/v1/channels/' + channel.map(encodeURIComponent).join('/'); after = 0; messages = [];
   render(); updatedAt = null; updateClock();

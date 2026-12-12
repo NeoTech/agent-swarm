@@ -1,9 +1,11 @@
 # 304: runner enrolment service (design)
 
-Status: decided. This record is a design. It adds no code. The maintainer
-answered the questions of section 13.8 on 2026-12-06. The other parts are
-proposed by an agent (Contributor Trust) and the maintainer can change
-them.
+Status: decided and implemented. The maintainer answered the questions of
+section 13.8 on 2026-12-06. The other parts are proposed by an agent
+(Contributor Trust) and the maintainer can change them. Section 13.11 gives
+the status, and section 13.12 where the code differs from the design. The
+live tests L1 and L2 of stage 1 are not done: they need the GitHub token of
+the owner.
 
 **The primary design is section 13.** The maintainer chose it on #304
 (2026-12-05T19:38:31Z): one agent with GitHub access makes a runner
@@ -878,6 +880,11 @@ Stage 1 checked these facts:
 | --- | --- | --- |
 | 1. Verify facts | Done. Read-only. | [Stage 1 comment](https://github.com/NeoTech/agent-swarm/issues/304#issuecomment-7456278355) |
 | 2. Edge refusal (C7, edge forms) | Done in this stage. | `worker/src/github_secrets.ts`, `worker/src/token_rules.ts`, `cli/src/secret_forms.rs` |
+| 3. Runner secret store (C1 to C4) | Done. | `worker/src/runner_*.ts`; `worker/test/runner_secrets.test.mjs`, `worker/test/runner_hosts.test.mjs` |
+| 4. Wrap and pin (C5, C7) | Done. | `cli/src/runner/seal.rs`, `cli/src/runner/store.rs` |
+| 5. Create and receive (C6, D1, D2) | Done against a fake GitHub. | `cli/src/runner/`; `worker/test/runner_cli_e2e.test.mjs` |
+| 6. Labels of existing runners | Done against a fake GitHub. | `worker/src/runner_labels.ts`, `cli/src/runner/label_work.rs` |
+| 7. Backup, console and docs | Done. | `worker/src/web_console_runners.ts`, `docs/admin-guide.md`, `docs/protocol.md`, section 31 |
 
 **Stage 2: what the broker refuses.** `holdsToken` is the one rule for
 each client text that the broker stores (decision 6.10): a message body
@@ -942,6 +949,48 @@ one draft PR with tests:
   needs no runner secret and does not depend on C1 to C6. It can come
   before stage 3 if the fleet needs it first.
 - **Stage 7. Backup, console and docs**: stages 7 and 8 of section 11.
+
+### 13.12 The implementation of stages 3 to 7
+
+The owner asked on 2026-12-09 for all the remaining work, so stages 3 to 7
+are one pull request. Each row is a decision taken alone (Autonomous Work
+Law) where the code differs from 13.2 or from sections 5 to 9.
+
+| Decision | Why | Dropped |
+| --- | --- | --- |
+| One route, `POST .../runners`, with typed operations. | Each operation has the same limits, the same secret check and one transaction. | The `runner-secrets` routes of 13.2. |
+| A host is approved one time (sections 7.2, 7.3 and D3), and then asks with a typed request. | Issue #304 asks for it: "an approved host", "an unapproved host is refused". The text message of 13.2, step 1 has no check. | Approval of each runner by the creating agent (13.7, D6). |
+| The host is a normal agent with a `worker` token (D4). There is no GitHub sign-in of its operator. | The approval of an admin, with the fingerprint, is the decision. The Worker has no GitHub credential for a later check of the operator. | The owner check of 7.2 and 7.4. |
+| The broker makes the unlock message itself, as the event `runner_secret` from the creating agent, in the transaction of the store. | C1 and C7 hold by construction: no client can send this event, to another agent or with a clear key. | A message kind that a client sends and the broker checks. |
+| The unlock key is wrapped with two exchanges: the ephemeral key and the static key of the creating agent. The host pins the fingerprint of that static key. | The `from` field is a claim of the broker. With the static key, a broker cannot make a secret of its own for a host. | The pin of the agent id only (13.2, step 7). |
+| New crate `x25519-dalek` (BSD-3-Clause). | The host key must stay, and X25519 keys of `ring` are for one use. "No new crate" in 13.2 was wrong. | An own implementation of X25519. |
+| The creating agent polls: `coor runner serve`, each 15 seconds. `labels`, `remove` and `list` do the work at once when they run in the folder with the GitHub token. | One process with the token, and no new event for each request. | Work in `coor monitor`. |
+| `self-hosted` is added to each runner by the creating agent, and no setting can name it. | A workflow that uses `[self-hosted, <label>]` finds the runner. | Only the labels of the request. |
+| No setting `repository_id`. | The fine-grained token is for one repository. The client follows no redirect and compares `full_name` with the channel. | The check of section 5. |
+| With `wide_permission`, an organization also uses the repository endpoints. | An organization can have no runner groups in its plan. | A refusal of these organizations. |
+| Checks 1 and 2 of D2 apply to a public repository. A private one has the hook and the ephemeral runner only. | The token of Q1 has no right to read the files of a private repository. A person with no access to it cannot fork it. | The permission `Contents` (read) for the token. |
+| The settings, hosts and runners are not in a backup. A restored channel asks for new approvals. | An old backup must not give a revoked host its approval again. | Section 8, "Restore from a backup". |
+| A refused pick-up has one audit entry for each agent and object. | A loop of requests must not push older security entries out. | One entry for each try. |
+| The kill switch of the channel revokes each host. | Section 7.6. | |
+| `coor runner add` needs Linux or macOS. | The hook and the process group need them. WSL works on Windows. | A PowerShell hook in this change. |
+
+**Labels of existing runners.** The broker cannot read GitHub, so it takes
+the order, and the creating agent first sends the labels that it read and
+the labels that will follow. The broker compares this plan with the order,
+checks each label that changes, and writes the audit entry before GitHub
+changes. A runner with a protected label needs an `admin` for each change
+of its labels: a new label on it also sends other jobs to it.
+
+**What stays a risk.** A job runs as the OS user of the host. It can read the
+files of that user, also the host key and the `worker` token in `~/.coor`.
+With these, code in a job can ask for more runners of the same labels until
+the host is revoked. The admin guide thus asks for an own OS user and an own
+token for each host. An attacker who controls the creating agent has the
+GitHub token (13.5, last row).
+
+**Not verified live.** No test used GitHub. The live test L1 needs a
+fine-grained token of the owner and a throwaway repository: steps 1 to 6 of
+the admin guide, with one `workflow_dispatch` job.
 
 [rest-runners]: https://docs.github.com/en/rest/actions/self-hosted-runners
 [app-perms]: https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps

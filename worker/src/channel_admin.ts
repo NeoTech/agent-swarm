@@ -11,6 +11,7 @@ import { ConsoleAllowList } from "./console_allow.js";
 import { AccessRequests } from "./access_requests.js";
 import type { ConsoleSessions } from "./console_sessions.js";
 import { ChannelNotes } from "./channel_notes.js";
+import type { RunnerService } from "./runner_service.js";
 
 export class ChannelAdmin {
   readonly profiles: Profiles;
@@ -23,6 +24,7 @@ export class ChannelAdmin {
     private readonly audit: AuditLog,
     private readonly aliases: Aliases,
     sessions?: ConsoleSessions,
+    private readonly runners?: RunnerService,
   ) {
     this.profiles = new Profiles(storage);
     this.notes = new ChannelNotes(storage);
@@ -79,6 +81,11 @@ export class ChannelAdmin {
           };
       }
       const result = this.gate.desk(path, value, caller, now);
+      if (result.closeAll) {
+        // The kill switch also takes the approval of each runner host (#304).
+        const lines = this.runners?.revokeAll(String(record(value)["channel"]), caller, now) ?? [];
+        result.auditLine = [result.auditLine, ...lines].filter((line) => line !== undefined).join("\n");
+      }
       if (path === "/tokens/issue" && result.response.status === 201) {
         const input = (value as { input: { agent: string; owner?: string } }).input;
         if (input.owner !== undefined && this.profiles.assign(input.agent, input.owner)) {
