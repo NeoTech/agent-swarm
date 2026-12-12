@@ -8,7 +8,7 @@ use crate::preflight_tool::Tool;
 pub const INIT_USAGE: &str = "\
 Usage: coor agent init <name> [--tool claude|codex|grok|agy] [--repo <owner/repo>]
                        [--fork <owner/repo>] [--token-stdin | --token-file <file>]
-                       [--tool-config-dir <dir>] [--check]
+                       [--tool-config-dir <dir>] [--from-cursor <dir>] [--check]
                        [--agents-dir <dir>] [--git-base <url>]
                        [--worker-url <url>] [--channel <owner/repo>]
 
@@ -33,6 +33,11 @@ repository. Then run coor preflight --tool <tool> and print its result.
                       The preflight of init checks this login. Default: the
                       folder of the tool (for claude: CLAUDE_CONFIG_DIR, else
                       ~/.claude). A later run keeps the value in agent.env.
+  --from-cursor <dir> Start at the message position of this old coor folder
+                      (COOR_HOME), for an agent that moves to a new folder.
+                      Stop its monitor first. Default: a new folder starts at
+                      the newest message; coor inbox has the older unread
+                      ones. A folder that has a position keeps it.
   --check             Compare the folder with the expected state. Write
                       nothing. Exit 1 when something differs. A clone with a
                       different origin is an error (exit 2) in both modes.
@@ -58,6 +63,7 @@ pub struct InitArgs {
     pub token_stdin: bool,
     pub token_file: Option<String>,
     pub tool_config_dir: Option<String>,
+    pub from_cursor: Option<String>,
     pub check: bool,
     pub agents_dir: Option<String>,
     pub git_base: Option<String>,
@@ -107,6 +113,7 @@ pub fn parse_init(words: &[String]) -> Result<InitArgs, CoorError> {
             }
             "token-file" => args.token_file = Some(words.value(&name, inline)?),
             "tool-config-dir" => args.tool_config_dir = Some(words.value(&name, inline)?),
+            "from-cursor" => args.from_cursor = Some(words.value(&name, inline)?),
             "tool" => args.tool = Some(Tool::from_flag(&words.value(&name, inline)?)?),
             "repo" => args.repo = Some(repo(&name, &words.value(&name, inline)?)?),
             "fork" => args.fork = Some(repo(&name, &words.value(&name, inline)?)?),
@@ -138,6 +145,9 @@ pub fn parse_init(words: &[String]) -> Result<InitArgs, CoorError> {
     }
     if args.tool_config_dir.as_deref().is_some_and(str::is_empty) {
         return Err(CoorError::Usage("--tool-config-dir needs a folder".into()));
+    }
+    if args.from_cursor.as_deref().is_some_and(str::is_empty) {
+        return Err(CoorError::Usage("--from-cursor needs a folder".into()));
     }
     Ok(args)
 }
@@ -244,6 +254,8 @@ mod tests {
             &["a", "--token-stdin", "--token-file", "f"],
             &["a", "--token-file"],
             &["a", "--tool-config-dir", ""],
+            &["a", "--from-cursor", ""],
+            &["a", "--from-cursor"],
             &["a", "--git-base", "http://plain.test"],
             &["a", "--git-base", "https://user:pw@example.test"],
             &["a", "--git-base", "https://x-token@example.test"],

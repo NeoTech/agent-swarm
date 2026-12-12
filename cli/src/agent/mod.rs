@@ -20,6 +20,7 @@ pub mod soak;
 pub mod soak_args;
 mod soak_need;
 mod soak_report;
+mod start;
 pub(crate) mod token_file;
 
 // The loop of #330 runs on Unix only: it needs process groups and SIGTERM.

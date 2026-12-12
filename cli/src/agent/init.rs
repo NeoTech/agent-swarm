@@ -11,6 +11,7 @@ use super::env_file::{self as keys, AgentEnv};
 use super::git::{self, Remotes};
 use super::init_args::InitArgs;
 use super::layout::{self, Layout};
+use super::start;
 
 /// The default clone base.
 pub const GITHUB: &str = "https://github.com";
@@ -244,7 +245,12 @@ pub fn run(
         upstream: fork.as_ref().map(|_| git::url(&git_base, &repo)),
     };
     let settings = broker::settings(&layout.coor_home(), &worker, &channel)?;
-    // A bad token is refused before init writes anything.
+    // A bad old folder and a bad token are refused before init writes anything.
+    let carried = args
+        .from_cursor
+        .as_deref()
+        .map(|dir| start::carried(dir, &settings, args.check))
+        .transpose()?;
     let new_token = match (args.token_stdin, args.token_file.as_deref()) {
         (true, _) => Some(broker::stdin_token(&settings, stdin)?),
         (false, Some(file)) => Some(super::token_file::file_token(&settings, Path::new(file))?),
@@ -301,6 +307,7 @@ pub fn run(
         &mut report,
         diag,
     )?;
+    start::ensure(&settings, carried.as_ref(), &mut report, diag)?;
     ensure_env(&layout.env_file(), old_env.as_ref(), &set, &mut report)?;
     for change in git::drift(&clone, &remotes)? {
         let what = match change {
