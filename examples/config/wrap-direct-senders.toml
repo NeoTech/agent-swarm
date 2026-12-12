@@ -35,9 +35,9 @@ groups = ["worker"]
 # - "web-console-alice": the web console login of the user "alice". The
 #   broker sets `from` to web-console-<user> for a message that this user
 #   sends from the web console. A message to gh-12.worker-1 whose text starts
-#   with DIRECT is typed into this session. The older form
-#   "web-console:alice" is also accepted, but it matches only older messages
-#   that have that `from`.
+#   with DIRECT is typed into this session. coor reads the old
+#   spelling "web-console:alice" as "web-console-alice". Thus an old entry
+#   still permits the direct messages of this user. To stop them, remove it.
 # "all" and "group:<name>" are refused: a direct sender is one identity.
 direct_from = ["gh-12.coordinator", "web-console-alice"]
 
