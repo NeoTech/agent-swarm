@@ -35,8 +35,19 @@ cd worker && npm ci && npm run test:bisect-demo
    ```sh
    cargo build -p coor
    cd worker && npm ci
-   npm run demo:bisect -- --repo <owner>/coor-bisect-demo --out ../bisect-demo-report.json
+   npm run demo:bisect -- --repo <owner>/coor-bisect-demo --out <folder>/report.json
    ```
+
+   Use a folder outside this repository: the report has the name of the
+   repository owner.
+
+GitHub makes the merge commits with the name and the email address of the
+`gh` login. They are public in the demo repository. To hide the address, set
+"Keep my email addresses private" in the GitHub email settings first.
+
+When the demo stops with an error, `main` of the demo repository can stay red
+and PRs can stay open. Run it again: it starts with a new green commit. Close
+the old PRs by hand, or delete the repository.
 
 The run makes ten workflow runs: five post-merge runs and five gate runs.
 A public repository uses no billed minutes. The command checks the report

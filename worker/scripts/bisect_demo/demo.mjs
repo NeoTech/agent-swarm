@@ -15,7 +15,7 @@ const BASE = "main";
 const MERGER = "demo-merger";
 const NAME = "coor bisect demo";
 const EMAIL = "coor-bisect-demo@localhost";
-/** The identity of each commit that the demo makes: no personal data (AGENTS.md, Privacy). */
+/** The identity of each commit that the demo makes with git. GitHub makes the merge commits with the identity of the `gh` login (docs/red-main-bisect-demo.md). */
 const AUTHOR = { GIT_AUTHOR_NAME: NAME, GIT_AUTHOR_EMAIL: EMAIL, GIT_COMMITTER_NAME: NAME, GIT_COMMITTER_EMAIL: EMAIL };
 
 /** Refuse each repository that is not a throwaway demo repository: the demo pushes to its main. */
@@ -74,8 +74,8 @@ export async function runDemo({ repo, origin, bin, brokerUrl, dir, gh: ghProgram
     for (let k = 0; k < 360; k += 1) {
       const { workflow_runs: runs } = await api(`actions/workflows/${POST_MERGE}/runs?head_sha=${sha}&event=push`).catch(
         (error) => {
-          // GitHub does not know a workflow file that was pushed seconds ago.
-          if (k < 12 && /404/.test(error.message)) return { workflow_runs: [] };
+          // GitHub does not know a workflow file that was pushed seconds ago, and a read can fail for a short time.
+          if (k < 12 && /HTTP (404|5\d\d)/.test(error.message)) return { workflow_runs: [] };
           throw error;
         },
       );

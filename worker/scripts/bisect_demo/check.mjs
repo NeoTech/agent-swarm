@@ -17,6 +17,9 @@ function checkQuiet({ off, first, second }) {
   for (const list of Object.values(off.comments)) assert.deepEqual(list, []);
   assert.deepEqual(second.gates, first.gates, "the second bisect uses the gate runs again");
   assert.equal(second.new_gate_runs, 0);
+  // The run list of GitHub can be late, so the calls are checked too.
+  assert.ok(second.calls.length > 0, "the recorder saw the second bisect");
+  assert.deepEqual(second.calls.filter((c) => c.includes("-X POST")), [], "the second bisect only reads GitHub");
   assert.deepEqual(second.new_messages, [], "the broker keeps each message one time");
   assert.deepEqual(second.comments, first.comments, "no second comment");
 }

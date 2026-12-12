@@ -43,7 +43,8 @@ With the rule off, the command made no GitHub call. The second bisect of
 each phase started no gate run and added no comment and no message.
 
 GitHub showed one detail that the tests did not have: a queued run has the
-workflow name as its title until GitHub knows the `run-name`. The command
+workflow name as its title until GitHub knows the `run-name`. A read of the
+run list during the demo showed it; the report does not keep it. The command
 then sees no run of the commit and reads again, so it starts no second run.
 But a command that stops in these seconds and starts again can start a
 second gate run of the same commit. The result stays correct. The stand-in

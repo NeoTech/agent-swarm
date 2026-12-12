@@ -97,6 +97,7 @@ function mergePr(p) {
   const tree = git("merge-tree", "--write-tree", before, p.head).split("\n")[0];
   p.merge = git("commit-tree", tree, "-p", before, "-p", p.head, "-m", fields.commit_title);
   git("update-ref", "refs/heads/main", p.merge, before);
+  pushRun();
   return { sha: p.merge, merged: true };
 }
 

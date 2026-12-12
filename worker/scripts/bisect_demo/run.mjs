@@ -27,8 +27,8 @@ try {
   const report = await runDemo({ repo, origin: `https://github.com/${repo}.git`, bin: BIN, brokerUrl, dir, log });
   const text = `${JSON.stringify(report, null, 2)}\n`;
   // The report is written before the checks: a failed check must not lose it.
-  if (values.out) await writeFile(values.out, text);
   process.stdout.write(text);
+  if (values.out) await writeFile(values.out, text);
   checkReport(report);
   log("red main bisect demo: each check passed");
 } catch (error) {
