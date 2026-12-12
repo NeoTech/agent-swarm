@@ -1,3 +1,4 @@
+//! Tests of the options and the start of `coor wrap` (mod.rs, NeoTech/agent-swarm#446); command form from docs/wrap.md.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::*;
 

@@ -1,3 +1,4 @@
+//! Tests of the delivery rules of `coor wrap` (deliver.rs, NeoTech/agent-swarm#446); rules from docs/decisions/446-coor-wrap.md.
 use super::*;
 
 const LONG: Duration = Duration::from_secs(600);

@@ -1,3 +1,4 @@
+//! Tests of the input field state in `coor wrap` (screen.rs, NeoTech/agent-swarm#446); screens of Claude Code 2.1.346, ECMA-48.
 use super::*;
 
 fn claude() -> Profile {

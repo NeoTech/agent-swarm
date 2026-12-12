@@ -1,3 +1,4 @@
+//! Tests of the action of one monitor line in `coor wrap` (classify.rs, NeoTech/agent-swarm#446); envelope fields from docs/protocol.md.
 use super::*;
 
 fn me() -> Receiver {
