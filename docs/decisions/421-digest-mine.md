@@ -54,10 +54,10 @@ with a test on recorded GitHub data.
   that ends after an `UNKNOWN` run is still listed, and a conflict that
   stays is not listed twice.
 - **The output.** One header line with the window, one count line, then one
-  line for each change, newest first: `<UTC time> #<PR> <change> ·
-  <title> · <link>`. A change that comes from the state has the time of the
-  run. A comment or review shows `by <login> (agent <id>)` when its body has
-  an `Agent:` line.
+  line for each change, newest first:
+  `<UTC time> #<PR> <change> · <title> · <link>`. A change that comes from
+  the state has the time of the run. A comment or review shows
+  `by <login> (agent <id>)` when its body has an `Agent:` line.
 - **The test on recorded GitHub data.** `schema/digest-mine-recorded.json`
   holds the stdout of the real calls of the command for the PRs of the
   author `NeoTech` in NeoTech/Camcraft (recorded 2026-12-12T01:22:31Z) and
