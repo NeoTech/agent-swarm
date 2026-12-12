@@ -6,6 +6,7 @@ use serde::Deserialize;
 
 use crate::error::CoorError;
 pub use crate::preflight_pace::PaceAction;
+pub use crate::preflight_used_lines::UnknownAction;
 
 /// The CLI program that the agent runs in. It is the program, not the model:
 /// an agy session that runs a Claude model is `agy`.
@@ -86,12 +87,13 @@ pub struct Profile {
     /// Environment variables that show that this tool runs the process.
     pub markers: Vec<String>,
     pub format: Format,
-    /// `used-lines`: the label starts of the lines to read; at least one
-    /// line must match (see `required`). `remaining-tabs`: the limit
-    /// names; each one must be in the output for each chosen pool.
+    /// `used-lines`: the label starts of the lines to read, in any case.
+    /// `remaining-tabs`: the limit names, each in the output for each chosen pool.
     pub limits: Vec<String>,
-    /// `used-lines` only: the exact labels that must be in the output.
+    /// `used-lines` only: the exact labels that must be in the output, else WAIT.
     pub required: Vec<String>,
+    /// `used-lines` only: the result of a layout that coor cannot read (#435).
+    pub unknown_action: UnknownAction,
     /// `remaining-tabs` only: pool name -> words of the model names in the pool.
     pub pools: BTreeMap<String, Vec<String>>,
     /// `remaining-tabs` only: the pool to check without `--model`. `None`: each pool.
@@ -120,6 +122,7 @@ pub fn builtin(tool: Tool) -> Profile {
         format: Format::UsedLines,
         limits: Vec::new(),
         required: Vec::new(),
+        unknown_action: UnknownAction::Full,
         pools: BTreeMap::new(),
         default_pool: None,
         pace_margin: None,
@@ -130,12 +133,10 @@ pub fn builtin(tool: Tool) -> Profile {
         Tool::Claude => Profile {
             command: words(&["claude", "-p", "/usage"]),
             markers: words(&["CLAUDECODE"]),
-            // Each `Current session`, `Current week (all models)` and model
-            // week line such as `Current week (Fable)`; the worst one decides.
-            limits: words(&["Current session", "Current week"]),
-            // The week of all models must be there; the session line is not
-            // printed without an active 5-hour window (fail closed on a rename).
-            required: words(&["Current week (all models)"]),
+            // Each session, week and model week line such as `Current week
+            // (Fable)`; the worst one decides. No line is required: the
+            // layout differs between logins (#435).
+            limits: words(&["Current session", "Current week", "Session", "Week"]),
             ..base
         },
         // `agy usage` is headless and makes no model call (about 1 s). It
@@ -190,6 +191,7 @@ pub struct Patch {
     pub format: Option<Format>,
     pub limits: Option<Vec<String>>,
     pub required: Option<Vec<String>>,
+    pub unknown_action: Option<UnknownAction>,
     pub pools: Option<BTreeMap<String, Vec<String>>>,
     /// An empty text checks each pool without `--model`.
     pub default_pool: Option<String>,
@@ -236,6 +238,9 @@ impl UsageTable {
             if patch.pace_action.is_some() && patch.pace_margin.is_none() {
                 return Err(format!("{name}: pace_action needs pace_margin"));
             }
+            if patch.unknown_action.is_some() && p.format != Format::UsedLines {
+                return Err(format!("{name}: unknown_action needs format used-lines"));
+            }
             if !(1..=3600).contains(&p.timeout) {
                 return Err(format!("{name}: timeout must be 1 to 3600 seconds"));
             }
@@ -259,6 +264,7 @@ impl UsageTable {
         profile.format = patch.format.unwrap_or(profile.format);
         profile.limits = patch.limits.unwrap_or(profile.limits);
         profile.required = patch.required.unwrap_or(profile.required);
+        profile.unknown_action = patch.unknown_action.unwrap_or(profile.unknown_action);
         profile.pools = patch.pools.unwrap_or(profile.pools);
         if let Some(pool) = patch.default_pool {
             profile.default_pool = Some(pool).filter(|s| !s.trim().is_empty());

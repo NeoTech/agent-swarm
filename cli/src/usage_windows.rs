@@ -86,8 +86,8 @@ fn model_word(text: &str) -> Option<String> {
 }
 
 /// The window of one reading label, with the model family of a `week_model` window.
-/// `Current session`, `Current week (all models)`, `Current week (<model>)` (claude, codex, grok) and
-/// `<pool> Five Hour Limit Remaining`, `<pool> Weekly Limit Remaining` (agy).
+/// `Current session`, `Current week (all models)`, `Current week (<model>)` (claude, codex, grok), the
+/// short forms `Session`, `Week`, `Weekly` and `Weekly limit` (#435), and `<pool> Five Hour Limit Remaining`, `<pool> Weekly Limit Remaining` (agy).
 fn classify(tool: Tool, label: &str) -> Option<(WindowName, Option<String>)> {
     let lower = label.trim().to_ascii_lowercase();
     if tool == Tool::Agy {
@@ -99,13 +99,19 @@ fn classify(tool: Tool, label: &str) -> Option<(WindowName, Option<String>)> {
             None
         };
     }
-    if lower == "current session" {
+    let (name, inner) = match lower.split_once('(') {
+        Some((name, inner)) => (name.trim_end(), Some(inner.strip_suffix(')')?)),
+        None => (lower.as_str(), None),
+    };
+    if matches!(name, "current session" | "session" | "session limit") {
         return Some((WindowName::Session5h, None));
     }
-    if lower == "current week (all models)" {
-        return Some((WindowName::Week, None));
+    if !matches!(name, "current week" | "week" | "weekly" | "weekly limit") {
+        return None;
     }
-    let inner = lower.strip_prefix("current week (")?.strip_suffix(')')?;
+    let Some(inner) = inner.filter(|inner| *inner != "all models") else {
+        return Some((WindowName::Week, None));
+    };
     // `Current week (Sonnet only)`: the family is the word before ` only`.
     let inner = inner.strip_suffix(" only").unwrap_or(inner);
     Some((WindowName::WeekModel, Some(model_word(inner)?)))
