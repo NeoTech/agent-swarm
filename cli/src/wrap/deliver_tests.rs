@@ -191,3 +191,121 @@ fn a_notice_goes_before_the_waiting_lines_by_the_same_rules() {
         Step::Type("D1".into())
     );
 }
+
+/// The tool writes now: it works on a turn.
+fn busy(field: Field) -> View {
+    View {
+        quiet: Duration::ZERO,
+        ..view(field)
+    }
+}
+
+fn typing_when_busy() -> Deliverer {
+    deliverer().type_when_busy(true)
+}
+
+#[test]
+fn a_direct_line_is_typed_while_the_tool_writes_and_a_nudge_is_not() {
+    let (mut d, t0) = (typing_when_busy(), Instant::now());
+    d.push(Action::Nudge);
+    d.push(direct("D1"));
+    assert_eq!(d.step(t0, busy(Field::Empty)), Step::Type("D1".into()));
+    assert_eq!(d.step(ms(t0, 400), busy(Field::Text)), Step::Enter);
+    // The nudge waits for a quiet tool, also after the gap.
+    assert_eq!(d.step(ms(t0, 9000), busy(Field::Empty)), Step::Wait);
+    assert_eq!(d.waiting(), 1);
+    assert_eq!(
+        d.step(ms(t0, 9050), view(Field::Empty)),
+        Step::Type("NUDGE".into())
+    );
+}
+
+#[test]
+fn hold_keeps_the_old_rule_for_a_direct_line() {
+    // `when_busy = "hold"`, or a profile with `input_when_busy = false`.
+    let (mut d, t0) = (deliverer().type_when_busy(false), Instant::now());
+    d.push(direct("D1"));
+    assert_eq!(d.step(t0, busy(Field::Empty)), Step::Wait);
+    let almost = View {
+        quiet: Duration::from_millis(1499),
+        ..view(Field::Empty)
+    };
+    assert_eq!(d.step(t0, almost), Step::Wait);
+    assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("D1".into()));
+}
+
+#[test]
+fn a_busy_tool_still_needs_an_empty_field_and_idle_keys() {
+    let (mut d, t0) = (typing_when_busy(), Instant::now());
+    d.push(direct("D1"));
+    for field in [Field::Absent, Field::Text] {
+        assert_eq!(d.step(t0, busy(field)), Step::Wait);
+    }
+    let typing = View {
+        keys_idle: Duration::from_secs(1),
+        ..busy(Field::Empty)
+    };
+    assert_eq!(d.step(t0, typing), Step::Wait);
+    assert_eq!(d.waiting(), 1);
+}
+
+#[test]
+fn two_direct_lines_in_one_busy_turn_both_get_enter_in_order() {
+    let (mut d, t0) = (typing_when_busy(), Instant::now());
+    d.push(direct("D1"));
+    d.push(direct("D2"));
+    assert_eq!(d.step(t0, busy(Field::Empty)), Step::Type("D1".into()));
+    assert_eq!(d.step(ms(t0, 100), busy(Field::Text)), Step::Wait);
+    assert_eq!(d.step(ms(t0, 400), busy(Field::Text)), Step::Enter);
+    // Claude Code queues the line and shows an empty field with a dim hint.
+    assert_eq!(d.step(ms(t0, 1000), busy(Field::Empty)), Step::Wait);
+    assert_eq!(
+        d.step(ms(t0, 3400), busy(Field::Empty)),
+        Step::Type("D2".into())
+    );
+    assert_eq!(d.step(ms(t0, 3800), busy(Field::Text)), Step::Enter);
+    assert_eq!(d.waiting(), 0);
+}
+
+#[test]
+fn a_key_of_the_user_stops_enter_also_during_a_turn() {
+    let (mut d, t0) = (typing_when_busy(), Instant::now());
+    d.push(direct("D1"));
+    assert_eq!(d.step(t0, busy(Field::Empty)), Step::Type("D1".into()));
+    let key = View {
+        keys_idle: Duration::from_millis(100),
+        ..busy(Field::Text)
+    };
+    assert_eq!(
+        d.step(ms(t0, 400), key),
+        Step::GiveUp(KEY_AFTER_TEXT.into())
+    );
+}
+
+#[test]
+fn a_direct_line_never_goes_before_the_notice_of_an_ended_monitor() {
+    let (mut d, t0) = (typing_when_busy(), Instant::now());
+    d.push(direct("D1"));
+    d.notice("NOTICE".into());
+    // During the turn both wait: the notice waits for a quiet tool.
+    assert_eq!(d.step(t0, busy(Field::Empty)), Step::Wait);
+    assert_eq!(d.step(t0, view(Field::Empty)), Step::Type("NOTICE".into()));
+    assert_eq!(d.step(ms(t0, 400), view(Field::Text)), Step::Enter);
+    assert_eq!(
+        d.step(ms(t0, 4000), busy(Field::Empty)),
+        Step::Type("D1".into())
+    );
+}
+
+#[test]
+fn an_old_direct_line_in_a_busy_turn_gives_a_nudge_that_waits() {
+    let (mut d, t0) = (typing_when_busy(), Instant::now());
+    d.push(direct("D1"));
+    let old = |quiet| View {
+        clock: SENT + classify::MAX_DIRECT_AGE_S + 1,
+        quiet,
+        ..view(Field::Empty)
+    };
+    assert_eq!(d.step(t0, old(Duration::ZERO)), Step::Wait);
+    assert_eq!(d.step(t0, old(LONG)), Step::Type("NUDGE".into()));
+}

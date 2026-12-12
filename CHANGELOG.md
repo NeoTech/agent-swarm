@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Change: `coor wrap` types a direct message also while the tool works on
+  a turn (#464). The input field must show and be empty, and the user must
+  have pressed no key for 3 seconds. Claude Code keeps the line and gives
+  it to the model at its next step. A nudge and the line of an ended
+  monitor still wait for the end of the turn. `when_busy = "hold"` in
+  `[wrap]` gives the old rule. `input_when_busy = false` in
+  `[wrap.tool.<name>]` gives it for one tool. An unknown `when_busy` value
+  is an error. Risk: a dialog that opens between the screen check and the
+  typed text gets the characters; see docs/wrap.md.
 - Change: the tag workflow publishes the GitHub release with all assets
   and does not leave a draft (#456). The installers and `coor self-update`
   get the new release without a manual step. A `workflow_dispatch` dry run

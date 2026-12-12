@@ -54,8 +54,10 @@ terminal of the tool and types into its input field (#446). The guide is
    seconds and the user pressed no key for 3 seconds. It sends Enter only
    when the field shows the typed text and the user pressed no key since.
    Else it sends no Enter and writes a `coor wrap:` line to the log. A
-   direct message waits while the tool works on a turn. The waiting
-   messages go in order, one for each turn, at most 50. A direct message
+   direct message waits while the tool works on a turn. (Changed by #464:
+   a direct message now goes in during a turn, see
+   [464-wrap-type-when-busy.md](464-wrap-type-when-busy.md).) The waiting
+   messages go in order, at most 50. A direct message
    older than 15 minutes is not typed: after a long stop of `coor wrap`, an
    old order must not start a turn. It gets the nudge. coor checks the age
    on arrival and again before it types, because a line can wait for hours
