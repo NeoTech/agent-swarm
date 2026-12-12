@@ -55,13 +55,17 @@ const main = () => git(["rev-parse", "refs/heads/main"]);
 /**
  * FAKE_GH_RATE_LIMIT: the calls that meet the rate limit of the account. `merge`: each `gh pr merge` (seen on GitHub,
  * #349); `merge+rest`: the REST merge too; `merge+view`: each `gh pr view` after the first `gh pr merge` too; `view`:
- * each `gh pr view`; `after`: `gh pr merge` merges the PR and then fails. A REST read always works.
+ * each `gh pr view`; `after`: `gh pr merge` merges the PR and then fails; `after+read`: the same, and the REST read
+ * fails; `land`: `gh pr merge` works, then each `gh pr view` fails; `second`: after the first merge each `gh pr view`
+ * fails, but not the read of the merge commit (so the first member lands).
  */
 const LIMIT = process.env.FAKE_GH_RATE_LIMIT;
 const LIMITED = "GraphQL: API rate limit already exceeded for user ID 1.";
 
 function prView(s, number, json) {
-  if (LIMIT === "view" || (LIMIT === "merge+view" && s.limited)) fail(LIMITED);
+  const merged = s.prs.some((p) => p.state === "MERGED");
+  if (LIMIT === "view" || (LIMIT === "merge+view" && s.limited) || (LIMIT === "land" && merged)) fail(LIMITED);
+  if (LIMIT === "second" && merged && json !== "mergeCommit") fail(LIMITED);
   const pr = s.prs.find((p) => p.number === number);
   if (!pr) fail(`no PR #${number}`);
   const open = pr.state === "OPEN";
@@ -153,9 +157,10 @@ if (group === "pr" && verb === "create") {
 } else if (group === "pr" && verb === "merge") {
   prMerge(s, Number(arg), opts);
   save(s);
-  if (LIMIT === "after") fail(LIMITED);
+  if (LIMIT === "after" || LIMIT === "after+read") fail(LIMITED);
 } else if (group === "api" && opts.method === undefined && /^repos\/[^/]+\/[^/]+\/pulls\/[0-9]+$/.test(verb)) {
   // REST "Get a pull request".
+  if (LIMIT === "after+read") fail("gh: API rate limit exceeded for user ID 1. (HTTP 403)");
   const pr = s.prs.find((p) => p.number === Number(verb.split("/")[4]));
   if (!pr) fail("HTTP 404");
   const head = { sha: pr.head, ref: pr.branch };

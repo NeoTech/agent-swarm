@@ -178,7 +178,8 @@ export function merger({ coor, ci, git, gh, base = "main", gate = {}, soloPaths 
       }
       await sleep(poll * 2);
     }
-    return false;
+    // GitHub can end the merge of the last try after its read: read once more before the PR gets the blame.
+    return (await restRead(m, row)).merged === true;
   }
 
   /** Read a PR with the REST API ("Get a pull request"). A PR that is not merged clears `row.merging`. */

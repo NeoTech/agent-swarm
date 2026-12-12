@@ -878,7 +878,9 @@ Decisions taken in stage 3 (Autonomous Work Law):
    `train_stop` with the reason `GitHub rate limit`. The reason names no
    member, so each member goes back to the queue. Then the run ends with
    an error: a new train would meet the same limit. The merger sends no
-   stop while a PR can be merged and the broker does not know it.
+   such stop while a PR can be merged and the broker does not know it:
+   the train stays live until its lease expires. The stop of `train land`
+   with `merge commit unknown: #N` (section 9, case 13) does not change.
    Dropped: a wait for the reset. The limit refused the merges for more
    than one hour (section 18).
 11. **The command checks its report** (`worker/scripts/train_demo/check.mjs`).
@@ -918,7 +920,9 @@ What the runs also showed:
   calls that were left. The first of these runs reported good PRs as
   `not mergeable` and ended with exit 0. Decisions 10 and 11 of section 17
   come from it. With them, a run at 06:45 UTC passed (PRs 28 to 33), and
-  the run above passed with the final code. The limit was still there:
+  then the run above (code of commit `d87e831`). After it, the merger got
+  one more read of the PR after a third failed try; no live run used that
+  path. The limit was still there:
   each of the five landings used the REST merge (`rest_merges`). So the
   landing with `gh pr merge` itself is shown only offline.
 - **The post-merge gate.** The repository also has the post-merge workflow

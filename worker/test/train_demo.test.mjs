@@ -149,7 +149,7 @@ async function mergerOf(work, env) {
   return coorAs(BIN, join(work, "settings", folder), { env });
 }
 
-test("demo: when the rate limit refuses only gh pr merge, each member lands with the REST merge",{ skip, timeout: 120_000 }, async () => {
+test("demo: when the rate limit refuses only gh pr merge, each member lands with the REST merge", { skip, timeout: 120_000 }, async () => {
   const { run, origin } = await limitedRun("merge");
   const report = await run;
   assert.deepEqual(reportProblems(report), []);
@@ -168,20 +168,22 @@ test("demo: a gh pr merge that merged and then failed is a landing, with no seco
   assert.deepEqual(report.phases.flatMap((p) => p.trains).flatMap((t) => t.rest_merges), []);
 });
 
-test("demo: no stop when the limit hides a merge from the broker: the PR is on main", { skip, timeout: 120_000 }, async () => {
-  const { run, lines, work, origin, env } = await limitedRun("merge+view");
-  await assert.rejects(run, /the GitHub rate limit stopped the run/);
-  const text = lines.join("\n");
-  assert.match(text, /no stop, #1 can be merged already/);
-  assert.doesNotMatch(text, /: stop \(/);
-  assert.equal(git(["--git-dir", origin, "rev-list", "--count", "--merges", "--first-parent", "main"]), "1");
-  // The train stays live, so the broker does not give a merged PR back to the queue.
-  const live = await (await mergerOf(work, env))(["queue", "merge", "train", "show", "--base", "main"]);
-  assert.deepEqual(live.map((t) => t.members.map((m) => m.pr)), [[1, 2, 3]]);
-});
+// A REST merge, a gh pr merge that failed after the merge, and a gh pr merge that worked: then the limit hides the merge.
+for (const limit of ["merge+view", "after+read", "land"])
+  test(`demo: no stop when the rate limit (${limit}) hides a merge from the broker`, { skip, timeout: 120_000 }, async () => {
+    const { run, lines, work, origin, env } = await limitedRun(limit);
+    await assert.rejects(run, /the GitHub rate limit stopped the run/);
+    const text = lines.join("\n");
+    assert.match(text, /no stop, #1 can be merged already/);
+    assert.doesNotMatch(text, /: stop \(/);
+    assert.equal(git(["--git-dir", origin, "rev-list", "--count", "--merges", "--first-parent", "main"]), "1");
+    // The train stays live, so the broker does not give a merged PR back to the queue.
+    const live = await (await mergerOf(work, env))(["queue", "merge", "train", "show", "--base", "main"]);
+    assert.deepEqual(live.map((t) => t.members.map((m) => m.pr)), [[1, 2, 3]]);
+  });
 
-// The limit of both merge APIs, and of the first read.
-for (const [limit, gateRuns] of [["merge+rest", 1], ["view", 0]])
+// The limit of both merge APIs, of the first read, and of the read of the second member after the first one landed.
+for (const [limit, gateRuns, left] of [["merge+rest", 1, [1, 2, 3]], ["view", 0, [1, 2, 3]], ["second", 1, [2, 3]]])
   test(`demo: the GitHub rate limit (${limit}) stops the run and blames no PR`, { skip, timeout: 120_000 }, async () => {
     const { run, lines, work, origin, env } = await limitedRun(limit);
     await assert.rejects(run, /the GitHub rate limit stopped the run; run again after the reset/);
@@ -189,9 +191,9 @@ for (const [limit, gateRuns] of [["merge+rest", 1], ["view", 0]])
     assert.match(text, /stop \(GitHub rate limit\)/);
     assert.doesNotMatch(text, /not mergeable/, "a rate limit is not a fault of the PR");
     assert.equal((text.match(/gate run [0-9]+ is/g) ?? []).length, gateRuns, "no new train, no second gate run");
-    // The broker keeps each PR in the queue, no train is live, and no candidate branch is left.
+    // The broker keeps each PR that did not land in the queue, no train is live, and no candidate branch is left.
     const coor = await mergerOf(work, env);
-    assert.deepEqual(queued(await coor(["queue", "merge", "list"]), "main").map((e) => e.pr), [1, 2, 3]);
+    assert.deepEqual(queued(await coor(["queue", "merge", "list"]), "main").map((e) => e.pr), left);
     assert.deepEqual(await coor(["queue", "merge", "train", "show", "--base", "main"]), []);
     assert.equal(git(["--git-dir", origin, "for-each-ref", "refs/heads/coor-train/"]), "");
   });

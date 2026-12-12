@@ -5,7 +5,7 @@
 - Fix: the merge train demo (`npm run demo:train`, #349) no longer removes a
   good PR from the queue when GitHub refuses a merge with its rate limit. It
   uses the REST merge when the limit refuses only `gh pr merge`; else it
-  stops the train and keeps each PR in the queue. The command checks its
+  ends the run and blames no PR. The command checks its
   report and fails when a landing is missing. The demo ran on GitHub: a train
   of three PRs landed on one gate run. See
   `docs/decisions/349-merge-train.md`, section 18.
