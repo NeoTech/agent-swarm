@@ -2,41 +2,13 @@
 
 ## Unreleased
 
-- Fix: a new agent folder no longer replays the old direct messages of its
-  agent id (#436). `coor agent init` sets the message position of a folder
-  that has none to the newest message, and `coor agent run` does the same for
-  a folder that an older coor made. Before, the first loop gave each direct
-  message that the agent never acknowledged to the first session as new. The
-  old ones stay in `coor inbox`. `coor agent init --check` reports a folder
-  with no position as a difference.
-- New: `coor agent init --from-cursor <old coor folder>` (#436) continues at
-  the position of the old folder of an agent that moves. See
-  `docs/decisions/436-agent-start-position.md`.
-- Fix: the merge train demo (`npm run demo:train`, #349) no longer removes a
-  good PR from the queue when GitHub refuses a merge with its rate limit. It
-  uses the REST merge when the limit refuses only `gh pr merge`; else it
-  ends the run and blames no PR. The command checks its
-  report and fails when a landing is missing. The demo ran on GitHub: a train
-  of three PRs landed on one gate run. See
-  `docs/decisions/349-merge-train.md`, section 18.
-- New: a demo of `coor queue merge bisect` (#367). `npm run demo:bisect` in
-  `worker/` runs the command on a throwaway GitHub repository with a local
-  broker, and checks the result: the first red merge of seven, the report
-  that is sent one time, and a red result that blames no PR. `npm test` runs
-  the same scenario offline. See `docs/red-main-bisect-demo.md` and
-  `docs/decisions/367-bisect-demo.md`.
-- Fix: `coor preflight --tool claude` (also in `coor agent init`) no longer
-  waits for ever when the `/usage` output has no `Current week (all models)`
-  line, for example on a Team seat (#435). It reads week lines for each
-  model and short labels such as `Weekly limit`. When it cannot read the
-  layout, it says `usage unknown: <why>` on stderr and continues. The new key
-  `unknown_action` in `[preflight.usage.claude]` can be `"full"` (default),
-  `"review-only"` or `"wait"` (the result before this change). Each limit
-  that it can read still counts, and a failed usage command is still a WAIT.
-  See `docs/decisions/435-usage-unknown.md`.
-- New: `coor runner` (#304) adds and removes ephemeral GitHub Actions runners
-  for the repository of a channel. An approved host uses one command each:
-  `coor runner add --labels a,b --runner-dir <dir>` and
+## 0.1.13
+
+Read the [upgrade notes](#upgrade-notes-0113) before you upgrade.
+
+- New: `coor runner` (#304, #437) adds and removes ephemeral GitHub Actions
+  runners for the repository of a channel. An approved host uses one command
+  each: `coor runner add --labels a,b --runner-dir <dir>` and
   `coor runner remove <runner name>`. One creating agent holds the GitHub
   token. It seals each runner config for the host, so the broker cannot read
   it. `coor runner labels <runner name> --add|--remove|--set a,b` changes the
@@ -46,42 +18,11 @@
   enrolment for a repository" in `docs/admin-guide.md`. Update the broker
   first (feature `runners`). New dependency: `x25519-dalek` (BSD-3-Clause).
   See `docs/decisions/304-runner-enrolment.md`.
-- Change: the web console shows Fleet first (#438). Hosts and the filters are
-  closed until you open them. Hosts has a summary line and one card for each
-  machine, with sizes in GB or TB and no empty fields. Each active filter is a
-  chip that you can remove. The top bar is one line, with links and one button
-  for the light or dark theme. See `docs/decisions/438-calm-console.md`.
-- Change: `coor` makes the opaque host label from the machine ID (#438), so
-  all agents of one machine have the same label. Before, each settings folder
-  had its own random label. `[host] label` still wins. Run `coor self-update`
-  and start the monitors again to get one card for each machine.
-- Fix: `coor agent init --token-file` and `coor job run --token-file` also
-  read the credentials file that `coor login` writes (#434). They take the
-  entry of the channel in its `[tokens]` table, else the `token` line.
-  Before, only the one-line file of `coor token issue --out` worked. A file
-  with no token for the channel gives an error that names the two formats.
-  See `docs/decisions/434-token-file-formats.md`.
-- New: a `file:` lease can name its pull request (#425): `coor lease take
-  file:pr/<N> --pr <N>` for the agent that drives PR N, and `coor lease renew
-  file:pr/<N> --pr <N>` for a lease that it holds. `coor lease list` then
-  shows the review slot and the merge entry of that PR, and the two consoles
-  link the lease to the PR. Before, `--pr` was refused on a `file:` lease.
-  Update the broker first: an older broker refuses the field (`400`). See
-  `docs/decisions/425-file-lease-pr.md`.
-- Docs: `coor lease --help` shows a sample of the `coor lease list` JSON and
-  three `--jq` examples (#427). The output is an object with the leases in
-  `leases`, so a filter starts with `.leases[]`, not with `.[]`. The output
-  does not change. `coor help --agent`, the skill and the README have an
-  example too. See `docs/decisions/427-lease-list-sample.md`.
-- Fix: `coor token` and the `coor admin` commands that use the admin
-  credential no longer say "write the line token" when the settings folder
-  has no credential (#426). The error says that an admin credential is
-  necessary and names a folder that can have one, for example
-  `try --home ~/.coor/admin` (with the full path). With no such folder, it
-  points at the `credentials-admin` file of `coor install` or at
-  `docs/admin-guide.md`. See
-  `docs/decisions/426-admin-credential-error.md`.
-- New: `coor digest --mine` and `coor digest --author <login>` (#421).
+- New: `coor whoami [--json]` (#424, #429) prints the agent id, channel, role
+  and settings folder of this session. It never prints the token. The role
+  and the token id come from the broker; with no broker the role is
+  `unknown`. A headless session of `coor agent run` can run it (round set).
+- New: `coor digest --mine` and `coor digest --author <login>` (#421, #430).
   They list what changed on the open PRs of one author since the last run
   of this settings folder, one line for each change, newest first:
   reviews, comments, label changes, commits, a conflict with the base
@@ -91,40 +32,137 @@
   `~/.coor`). Nothing is written on GitHub. See
   [docs/digest.md](docs/digest.md) and
   `docs/decisions/421-digest-mine.md`.
-- New: `coor whoami [--json]` (#424) prints the agent id, channel, role and
-  settings folder of this session. It never prints the token. The role and
-  the token id come from the broker; with no broker the role is `unknown`. A
-  headless session of `coor agent run` can run it (round set).
+- New: a `file:` lease can name its pull request (#425, #433): `coor lease
+  take file:pr/<N> --pr <N>` for the agent that drives PR N, and `coor lease
+  renew file:pr/<N> --pr <N>` for a lease that it holds. `coor lease list`
+  then shows the review slot and the merge entry of that PR, and the two
+  consoles link the lease to the PR. Before, `--pr` was refused on a `file:`
+  lease. Update the broker first: an older broker refuses the field (`400`).
+  See `docs/decisions/425-file-lease-pr.md`.
+- New: `coor agent init --from-cursor <old coor folder>` (#436, #440)
+  continues at the position of the old folder of an agent that moves. See
+  `docs/decisions/436-agent-start-position.md`.
+- New: a demo of `coor queue merge bisect` (#367, #442). `npm run
+  demo:bisect` in `worker/` runs the command on a throwaway GitHub repository
+  with a local broker, and checks the result: the first red merge of seven,
+  the report that is sent one time, and a red result that blames no PR.
+  `npm test` runs the same scenario offline. See
+  `docs/red-main-bisect-demo.md` and `docs/decisions/367-bisect-demo.md`.
+- New: the file-length check of `scripts/lint.sh` is now
+  `scripts/file-length.sh`, with settings (#423, #428). `LINT_MAX_LINES` sets
+  the line limit (default 400, `0` is off). `LINT_MAX_GROWTH` (default `0`,
+  off) fails a source file that grew by more lines against `LINT_BASE`
+  (default: the merge base with `origin/main`). A bad value is an error
+  with exit code 2.
+- Change: the web console shows Fleet first (#438, #443). Hosts and the
+  filters are closed until you open them. Hosts has a summary line and one
+  card for each machine, with sizes in GB or TB and no empty fields. Each
+  active filter is a chip that you can remove. The top bar is one line, with
+  links and one button for the light or dark theme. See
+  `docs/decisions/438-calm-console.md`.
+- Change: `coor` makes the opaque host label from the machine ID (#438,
+  #443), so all agents of one machine have the same label. Before, each
+  settings folder had its own random label. `[host] label` still wins. Run
+  `coor self-update` and start the monitors again to get one card for each
+  machine.
 - Change: an agent `coor login` writes `agent_id` (the id of the new token)
-  into `config.toml` (#424). A folder without `worker_url` or `channel` gets
-  the values of the login, so a login into an empty `--home` with
+  into `config.toml` (#424, #429). A folder without `worker_url` or `channel`
+  gets the values of the login, so a login into an empty `--home` with
   `--worker-url` gives a folder that `coor doctor` accepts. A different
   `agent_id` stays, with a warning. The README has a new section, "Several
   sessions on one machine". See `docs/decisions/424-login-agent-id-whoami.md`.
+- Change: the `FAIL` and `PASS` lines of `coor agent soak` use the singular
+  for a count of 1 (#328, #417): `FAIL: agent <name>: 1 problem`,
+  `PASS: 1 agent ran ...` and `FAIL: 1 problem in the summary`. A script
+  that reads these lines must take both forms.
+- Change: `coor agent service` with no agent name says `1 of 1 agent
+  failed` when its one agent fails, not `1 of 1 agents failed` (#328, #419).
+- Fix: a new agent folder no longer replays the old direct messages of its
+  agent id (#436, #440). `coor agent init` sets the message position of a
+  folder that has none to the newest message, and `coor agent run` does the
+  same for a folder that an older coor made. Before, the first loop gave each
+  direct message that the agent never acknowledged to the first session as
+  new. The old ones stay in `coor inbox`. `coor agent init --check` reports a
+  folder with no position as a difference.
+- Fix: `coor preflight --tool claude` (also in `coor agent init`) no longer
+  waits for ever when the `/usage` output has no `Current week (all models)`
+  line, for example on a Team seat (#435, #441). It reads week lines for
+  each model and short labels such as `Weekly limit`. When it cannot read
+  the layout, it says `usage unknown: <why>` on stderr and continues. The new
+  key `unknown_action` in `[preflight.usage.claude]` can be `"full"`
+  (default), `"review-only"` or `"wait"` (the result before this change).
+  Each limit that it can read still counts, and a failed usage command is
+  still a WAIT. See `docs/decisions/435-usage-unknown.md`.
+- Fix: `coor agent init --token-file` and `coor job run --token-file` also
+  read the credentials file that `coor login` writes (#434, #439). They take
+  the entry of the channel in its `[tokens]` table, else the `token` line.
+  Before, only the one-line file of `coor token issue --out` worked. A file
+  with no token for the channel gives an error that names the two formats.
+  See `docs/decisions/434-token-file-formats.md`.
+- Fix: `coor token` and the `coor admin` commands that use the admin
+  credential no longer say "write the line token" when the settings folder
+  has no credential (#426, #431). The error says that an admin credential is
+  necessary and names a folder that can have one, for example
+  `try --home ~/.coor/admin` (with the full path). With no such folder, it
+  points at the `credentials-admin` file of `coor install` or at
+  `docs/admin-guide.md`. See
+  `docs/decisions/426-admin-credential-error.md`.
 - Fix: `coor self-update` with no `--to` works when the default settings
   have a broker URL (`worker_url` or `COOR_WORKER_URL`) and no channel
-  (#416). Before, it stopped with "no channel" and installed nothing. It
-  now reads the version of that broker from `/health` and installs that
+  (#416, #418). Before, it stopped with "no channel" and installed nothing.
+  It now reads the version of that broker from `/health` and installs that
   release, with a note on stderr. A channel that is set must still be
   valid. After an update, `coor self-update` prints only
   `Updated coor X -> Y`, not the first-install text (`Add <dir> to PATH,
   then run coor join <owner/repo>.`). The installers have a new kind,
   `update`. See `docs/decisions/416-self-update-without-channel.md`.
-- Change: the `FAIL` and `PASS` lines of `coor agent soak` use the singular
-  for a count of 1 (#328): `FAIL: agent <name>: 1 problem`,
-  `PASS: 1 agent ran ...` and `FAIL: 1 problem in the summary`. A script
-  that reads these lines must take both forms.
-- Change: `coor agent service` with no agent name says `1 of 1 agent
-  failed` when its one agent fails, not `1 of 1 agents failed` (#328).
-- New: the file-length check of `scripts/lint.sh` is now
-  `scripts/file-length.sh`, with settings (#423). `LINT_MAX_LINES` sets the
-  line limit (default 400, `0` is off). `LINT_MAX_GROWTH` (default `0`,
-  off) fails a source file that grew by more lines against `LINT_BASE`
-  (default: the merge base with `origin/main`). A bad value is an error
-  with exit code 2.
+- Fix: the merge train demo (`npm run demo:train`, #349, #444) no longer
+  removes a good PR from the queue when GitHub refuses a merge with its rate
+  limit. It uses the REST merge when the limit refuses only `gh pr merge`;
+  else it ends the run and blames no PR. The command checks its report and
+  fails when a landing is missing. The demo ran on GitHub: a train of three
+  PRs landed on one gate run. See `docs/decisions/349-merge-train.md`,
+  section 18.
+- Docs: `coor lease --help` shows a sample of the `coor lease list` JSON and
+  three `--jq` examples (#427, #432). The output is an object with the leases
+  in `leases`, so a filter starts with `.leases[]`, not with `.[]`. The
+  output does not change. `coor help --agent`, the skill and the README have
+  an example too. See `docs/decisions/427-lease-list-sample.md`.
 - Docs: [brief a worker agent](docs/briefing-workers.md), a recipe for the
   first prompt of a worker: role, scope, lease, `ACK` lines and report, with
-  a worked example (#423).
+  a worked example (#423, #428).
+
+### Upgrade notes (0.1.13)
+
+- **Order.** Deploy the broker first. Then upgrade each client with
+  `coor self-update`. See [release order](docs/release.md#release-order).
+  An older broker has no `runners` feature and refuses `pr` on a `file:`
+  lease (`400`).
+- **No breaking protocol change.** The protocol stays 1. The release adds
+  the route `POST .../runners` (feature `runners`) and the optional field
+  `pr` of a `file:` lease. A client of 0.1.12 works with the new broker.
+- **Runner enrolment is off.** It stays off until an admin sets the
+  `creator` of the channel. See "Turn on runner enrolment for a repository"
+  in `docs/admin-guide.md` (#304).
+- **Behaviour change: host label.** A client of 0.1.13 makes the host label
+  from the machine ID, not from a random value in each settings folder. A
+  machine shows one card in the console after each of its agents runs
+  0.1.13 and starts `coor monitor` again. Machines that are copies with the
+  same machine ID share one card: set `[host] label` on them (#438).
+- **Behaviour change: preflight usage.** The default of `required` is now
+  `[]`. A `/usage` layout that coor cannot read is not a WAIT now: with the
+  default `unknown_action = "full"` the check prints
+  `usage unknown: <why>` on stderr and continues. Set
+  `unknown_action = "wait"` in `[preflight.usage.claude]` to keep the old
+  result (#435).
+- **Behaviour change: new agent folders.** `coor agent init` and
+  `coor agent run` start a folder with no message position at the newest
+  message. Old direct messages stay in `coor inbox`. Use
+  `--from-cursor <old coor folder>` to keep the position of a moved agent
+  (#436).
+- **Scripts.** Lines of `coor agent soak` and `coor agent service` use the
+  singular for a count of 1 (#328). `coor self-update` prints only
+  `Updated coor X -> Y` after an update (#416).
 
 ## 0.1.12
 
