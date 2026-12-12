@@ -10,6 +10,7 @@ mod unix {
     use std::path::Path;
 
     use super::common::agent::Fixture;
+    use super::common::CHANNEL;
 
     fn credentials_file(dir: &Path, text: &str, mode: u32) -> std::path::PathBuf {
         let path = dir.join("issued");
@@ -40,6 +41,49 @@ mod unix {
         assert!(!result.stdout.contains(&token) && !result.stderr.contains(&token));
         let stored = std::fs::read_to_string(f.root().join("coor/credentials")).unwrap();
         assert!(stored.contains(&token));
+    }
+
+    /// The credentials file of `coor login` (#434): `init` takes the entry of
+    /// the channel, and refuses a file with entries of other channels only.
+    #[test]
+    fn a_token_file_of_coor_login_gives_the_token_of_the_channel() {
+        let f = Fixture::new();
+        let token = f.broker.token().to_string();
+        let other = "coor1.other-channel-token";
+        let init = |text: &str| {
+            let file = credentials_file(&f.tmp, text, 0o600);
+            let file = file.to_str().unwrap();
+            let base = &f.git_base;
+            f.init(
+                &[
+                    "bot",
+                    "--tool",
+                    "codex",
+                    "--channel",
+                    CHANNEL,
+                    "--token-file",
+                    file,
+                    "--git-base",
+                    base,
+                ],
+                None,
+            )
+        };
+        let wrong = init(&format!("[tokens]\n\"example/other\" = \"{other}\"\n"));
+        assert_eq!(wrong.code, Some(2), "{}", wrong.stderr);
+        assert!(wrong.stderr.contains("no valid token"), "{}", wrong.stderr);
+        assert!(!wrong.stderr.contains(other), "{}", wrong.stderr);
+        assert!(!f.root().exists(), "a refused file writes nothing");
+
+        let key = CHANNEL.to_ascii_lowercase();
+        let result = init(&format!(
+            "[tokens]\n\"example/other\" = \"{other}\"\n\"{key}\" = \"{token}\"\n[console_tokens]\n"
+        ));
+        assert_eq!(result.code, Some(0), "{}\n{}", result.stdout, result.stderr);
+        assert!(!result.stdout.contains(&token) && !result.stderr.contains(&token));
+        let stored = std::fs::read_to_string(f.root().join("coor/credentials")).unwrap();
+        assert!(stored.contains(&token));
+        assert!(!stored.contains(other), "only the token of the channel");
     }
 
     #[test]

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fix: `coor agent init --token-file` and `coor job run --token-file` also
+  read the credentials file that `coor login` writes (#434). They take the
+  entry of the channel in its `[tokens]` table, else the `token` line.
+  Before, only the one-line file of `coor token issue --out` worked. A file
+  with no token for the channel gives an error that names the two formats.
+  See `docs/decisions/434-token-file-formats.md`.
 - New: a `file:` lease can name its pull request (#425): `coor lease take
   file:pr/<N> --pr <N>` for the agent that drives PR N, and `coor lease renew
   file:pr/<N> --pr <N>` for a lease that it holds. `coor lease list` then
