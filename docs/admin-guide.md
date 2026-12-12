@@ -238,15 +238,17 @@ The output is `login: on` or `login: off`. A new channel starts with login
 off. Status reads the saved channel policy. It does not test OAuth
 settings or repository access.
 
-Test with a separate collaborator settings folder. Set `worker_url` in
-its `config.toml` to the broker URL. Use the collaborator's GitHub account.
+Test with a separate, empty collaborator settings folder. Use the
+collaborator's GitHub account.
 
 ```bash
-coor login --channel example/project --home <collaborator-folder>
+coor login --channel example/project --home <collaborator-folder> --worker-url <broker-url>
 ```
 
-Approve the device request. Set `channel` and the printed `agent_id` in
-the collaborator's `config.toml`. Run `coor monitor` with that folder.
+Approve the device request. The login writes `worker_url`, `channel` and the
+`agent_id` of the new token into the collaborator's `config.toml`. Check it
+with `coor whoami --home <collaborator-folder>`. Run `coor monitor` with that
+folder.
 See the [user sign-in steps](login.md).
 
 ### Rotate the app secret or disable sign-in

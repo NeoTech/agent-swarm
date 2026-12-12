@@ -6,10 +6,8 @@ use crate::error::CoorError;
 use std::cell::RefCell;
 
 type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
-type Case = (
-    &'static str,
-    Box<dyn Fn(Env, &str) -> Result<(), CoorError>>,
-);
+type Check = Box<dyn Fn(Env, &str) -> Result<(), CoorError>>;
+type Case = (&'static str, Check);
 
 fn words(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
@@ -27,6 +25,11 @@ fn cases() -> Vec<Case> {
     }
     fn sink() -> Vec<u8> {
         Vec::new()
+    }
+    /// A command whose only repository value is `--channel` (doctor, whoami).
+    type Run = fn(&[String], Env, &mut dyn std::io::Write) -> Result<String, CoorError>;
+    fn channel_only(run: Run) -> Check {
+        Box::new(move |e, v| ok(run(&words(&["--channel", v]), e, &mut sink())))
     }
     vec![
         (
@@ -221,16 +224,8 @@ fn cases() -> Vec<Case> {
                 ))
             }),
         ),
-        (
-            "doctor.rs",
-            Box::new(|e, v| {
-                ok(crate::doctor::run(
-                    &words(&["--channel", v]),
-                    e,
-                    &mut sink(),
-                ))
-            }),
-        ),
+        ("doctor.rs", channel_only(crate::doctor::run)),
+        ("whoami.rs", channel_only(crate::whoami::run)),
         (
             "inbox.rs",
             Box::new(|e, v| crate::inbox::run(&words(&["--channel", v]), e, &mut sink())),

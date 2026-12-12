@@ -11,7 +11,7 @@ pub const ENV_SESSION_HOME: &str = "COOR_SESSION_HOME";
 
 /// The subcommands that one round needs. A headless session cannot run the
 /// other subcommands with the settings folder of its agent.
-pub const ROUND: [Subcommand; 12] = [
+pub const ROUND: [Subcommand; 13] = [
     Subcommand::Send,
     Subcommand::Who,
     Subcommand::Lease,
@@ -24,6 +24,8 @@ pub const ROUND: [Subcommand; 12] = [
     Subcommand::Doctor,
     Subcommand::Preflight,
     Subcommand::Council,
+    // #424: read-only, so that a skill can say "run coor whoami".
+    Subcommand::Whoami,
 ];
 
 /// The one `coor skill` action of a round: `show` reads the skill.
