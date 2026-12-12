@@ -66,6 +66,6 @@ record.
 
 ## Deploy
 
-The broker changes. The maintainer deploys it before the clients. An
-older broker ignores the header, and an older client sends none; both
-show `unknown`.
+The broker changes. As issue #463 says, mkinney deploys it before the
+clients. An older broker ignores the header, and an older client sends
+none; both show `unknown`.
