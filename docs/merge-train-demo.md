@@ -43,8 +43,9 @@ cd worker && npm ci && npm run test:train-demo
    Or run the `integration` test:
    `COOR_TRAIN_DEMO_REPO=<owner>/coor-train-demo node --test test/train_demo_live.test.mjs`.
 
-The run takes about 10 to 20 minutes: five gate runs on GitHub-hosted
-runners. A public repository uses no billed minutes.
+The run takes about 3 to 20 minutes: five gate runs on GitHub-hosted
+runners. A public repository uses no billed minutes. The result of the run
+of 2026-12-12 is in section 18 of the record.
 
 ## What the report shows
 
@@ -58,6 +59,20 @@ check of each landing set (`tree_match`) and the end state.
   the first one is green: the broker names the red PR. The first PR lands.
   The last PR lands in a new train of one. The red PR is not on `main`;
   the demo closes it.
+
+The command checks these points. It ends with an error when one of them is
+different.
+
+## When the run fails
+
+- `the GitHub rate limit stopped the run`: the GitHub account of the `gh`
+  login has no calls left. Run the demo again after the reset.
+  `gh api rate_limit` can show calls that are left although GitHub refuses
+  a call. When only `gh pr merge` meets the limit, the run does not stop:
+  the merger uses the REST merge, and the report names the PR in
+  `rest_merges`.
+- After a failed run, the PRs of that run can stay open. Close them by
+  hand. The next run makes new PRs and does not use them.
 
 ## Notes
 

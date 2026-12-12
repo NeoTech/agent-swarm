@@ -53,9 +53,9 @@ const mergeTree = (a, b) => tryGit(["merge-tree", "--write-tree", a, b]);
 const main = () => git(["rev-parse", "refs/heads/main"]);
 
 /**
- * FAKE_GH_RATE_LIMIT: the rate limit of the account. `merge`: each `gh pr merge` fails, the reads and the REST merge
- * work (seen on GitHub, #349); `merge+rest`: the REST merge fails too; `merge+view`: each read after the first merge
- * fails too; `view`: each read fails from the start.
+ * FAKE_GH_RATE_LIMIT: the calls that meet the rate limit of the account. `merge`: each `gh pr merge` (seen on GitHub,
+ * #349); `merge+rest`: the REST merge too; `merge+view`: each `gh pr view` after the first `gh pr merge` too; `view`:
+ * each `gh pr view`; `after`: `gh pr merge` merges the PR and then fails. A REST read always works.
  */
 const LIMIT = process.env.FAKE_GH_RATE_LIMIT;
 const LIMITED = "GraphQL: API rate limit already exceeded for user ID 1.";
@@ -69,7 +69,6 @@ function prView(s, number, json) {
     number,
     state: pr.state,
     headRefOid: pr.head,
-    headRefName: pr.branch,
     isDraft: false,
     mergeable: open ? (mergeTree(main(), pr.head).status === 0 ? "MERGEABLE" : "CONFLICTING") : "UNKNOWN",
     mergeCommit: pr.mergeCommit ? { oid: pr.mergeCommit } : null,
@@ -86,7 +85,7 @@ function prView(s, number, json) {
 function prMerge(s, number, opts, rest = false) {
   const pr = s.prs.find((p) => p.number === number);
   if (!pr || pr.state !== "OPEN") fail(`PR #${number} is not open`);
-  if (LIMIT !== undefined && !(rest && LIMIT === "merge")) {
+  if (LIMIT === "merge+rest" || (!rest && (LIMIT === "merge" || LIMIT === "merge+view"))) {
     s.limited = true;
     save(s);
     fail(LIMITED);
@@ -154,6 +153,13 @@ if (group === "pr" && verb === "create") {
 } else if (group === "pr" && verb === "merge") {
   prMerge(s, Number(arg), opts);
   save(s);
+  if (LIMIT === "after") fail(LIMITED);
+} else if (group === "api" && opts.method === undefined && /^repos\/[^/]+\/[^/]+\/pulls\/[0-9]+$/.test(verb)) {
+  // REST "Get a pull request".
+  const pr = s.prs.find((p) => p.number === Number(verb.split("/")[4]));
+  if (!pr) fail("HTTP 404");
+  const head = { sha: pr.head, ref: pr.branch };
+  out({ state: pr.state === "OPEN" ? "open" : "closed", merged: pr.state === "MERGED", head });
 } else if (group === "api" && opts.method === "PUT" && /^repos\/[^/]+\/[^/]+\/pulls\/[0-9]+\/merge$/.test(verb)) {
   // REST "Merge a pull request": the head guard is `sha`; the head branch stays.
   if (fields.merge_method !== "merge") fail("the merge method is not merge");

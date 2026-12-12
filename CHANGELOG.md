@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fix: the merge train demo (`npm run demo:train`, #349) no longer removes a
+  good PR from the queue when GitHub refuses a merge with its rate limit. It
+  uses the REST merge when the limit refuses only `gh pr merge`; else it
+  stops the train and keeps each PR in the queue. The command checks its report and
+  fails when a landing is missing. The demo ran on GitHub: a train of three
+  PRs landed on one gate run. See `docs/decisions/349-merge-train.md`,
+  section 18.
 - Fix: `coor preflight --tool claude` (also in `coor agent init`) no longer
   waits for ever when the `/usage` output has no `Current week (all models)`
   line, for example on a Team seat (#435). It reads week lines for each

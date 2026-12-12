@@ -866,6 +866,23 @@ Decisions taken in stage 3 (Autonomous Work Law):
    refuse a merge just after the merge before it). Then the merger sends
    `train_stop` with `not mergeable: #N`; it does not wait for the lease
    to expire. The candidate branches are deleted also after an error.
+10. **A GitHub rate limit is not a fault of a PR.** The limit belongs to
+   the GitHub account, which other work can use at the same time.
+   `gh pr merge` uses the GraphQL API and stays the first try. After each
+   failed try the merger reads the PR with the REST API, which has a limit
+   of its own: the call can have merged the PR. When a rate limit refused
+   only `gh pr merge`, the merger sends the same merge to the REST API: a
+   merge commit, with `sha` as the guard of the head. The report names
+   these PRs in `rest_merges`. When the REST merge or a different read
+   (`gh pr view`, `gh run view`) meets a limit, the merger sends
+   `train_stop` with the reason `GitHub rate limit`. The reason names no
+   member, so each member goes back to the queue. Then the run ends with
+   an error: a new train would meet the same limit. The merger sends no
+   stop while a PR can be merged and the broker does not know it.
+   Dropped: a wait for the reset. The limit refused the merges for more
+   than one hour (section 18).
+11. **The command checks its report** (`worker/scripts/train_demo/check.mjs`).
+   Before, the command ended with exit 0 also when no PR landed.
 
 Tests: `worker/test/train_demo.test.mjs` runs the full scenario offline
 (the real CLI and Worker, a local bare git repository as origin and a
@@ -875,6 +892,37 @@ the tested candidate and the read of a run. `worker/test/train_demo_live.test.mj
 is the `integration` test on a real throwaway repository; it runs only
 with `COOR_TRAIN_DEMO_REPO` set.
 
-The run on GitHub needs a throwaway public repository. To make one is an
-outward action on an owner account, so the maintainer makes it (see
-`docs/merge-train-demo.md`).
+## 18. The run on GitHub
+
+The [comment of 2026-12-12 on #349](https://github.com/NeoTech/agent-swarm/issues/349#issuecomment-7644566743)
+permits the live run on `mkinney/coor-bisect-demo`, the throwaway public
+repository of #367. The run was on 2026-12-12, from 06:45 to 06:48 UTC,
+with the code of commit `b6b7c04`. Each check of the report passed.
+
+| Train | Members | Gate runs | Landed | `tree_match` |
+| --- | --- | --- | --- | --- |
+| 1 | #28, #29, #30 | [48943255252](https://github.com/mkinney/coor-bisect-demo/actions/runs/48943255252) green | #28, #29, #30 | true |
+| 2 | #31, #32 (red), #33 | all [48943329164](https://github.com/mkinney/coor-bisect-demo/actions/runs/48943329164) red; #31 + #32 [48943355243](https://github.com/mkinney/coor-bisect-demo/actions/runs/48943355243) red; #31 [48943380226](https://github.com/mkinney/coor-bisect-demo/actions/runs/48943380226) green | #31 | true |
+| 3 | #33 | [48943431259](https://github.com/mkinney/coor-bisect-demo/actions/runs/48943431259) green | #33 | true |
+
+Read at GitHub after the run, without the report: the candidate
+`c8fe649` of train 1 and the merge commit `bad9ad5` of #30 have the same
+tree, `497609b`. #32 is closed and not merged, and its file is not on
+`main`.
+
+What the run also showed:
+
+- **The rate limit.** Five runs before this one, from 05:36 to 06:44 UTC,
+  landed no PR. GitHub refused each `gh pr merge` with the GraphQL rate
+  limit of the account, while the reads still worked and
+  `gh api rate_limit` showed calls that were left. The first of these runs
+  reported good PRs as `not mergeable` and ended with exit 0. Decisions 10
+  and 11 of section 17 come from it. In the run that passed, each of the
+  five landings used the REST merge (`rest_merges`).
+- **The post-merge gate.** The repository also has the post-merge workflow
+  of #367, which runs on each push to `main`. It ran five times, one time
+  for each landing. The train does not remove these runs. That is the
+  skip of section 14, Q5, which the repository must add to its own
+  workflow.
+- **Not shown:** the report steps of `gate.yml` with a broker that GitHub
+  can reach. The demo broker is local (section 17, decision 2).

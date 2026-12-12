@@ -143,7 +143,13 @@ async function limitedRun(limit) {
   return { run, lines, work, origin, env };
 }
 
-test("demo: when only the GraphQL limit is used up, each member lands with the REST merge", { skip, timeout: 120_000 }, async () => {
+/** The CLI of the demo merger, to read the broker after a run that failed. */
+async function mergerOf(work, env) {
+  const folder = (await readdir(join(work, "settings"))).find((name) => name.startsWith("demo-merger-"));
+  return coorAs(BIN, join(work, "settings", folder), { env });
+}
+
+test("demo: when the rate limit refuses only gh pr merge, each member lands with the REST merge",{ skip, timeout: 120_000 }, async () => {
   const { run, origin } = await limitedRun("merge");
   const report = await run;
   assert.deepEqual(reportProblems(report), []);
@@ -156,8 +162,26 @@ test("demo: when only the GraphQL limit is used up, each member lands with the R
   assert.equal(git(["--git-dir", origin, "for-each-ref", "--format=%(refname)", "refs/heads/"]), "refs/heads/main");
 });
 
-// The limit of both merge APIs, of the merge and each later read, and of the first read.
-for (const [limit, gateRuns] of [["merge+rest", 1], ["merge+view", 1], ["view", 0]])
+test("demo: a gh pr merge that merged and then failed is a landing, with no second merge", { skip, timeout: 120_000 }, async () => {
+  const report = await (await limitedRun("after")).run;
+  assert.deepEqual(reportProblems(report), []);
+  assert.deepEqual(report.phases.flatMap((p) => p.trains).flatMap((t) => t.rest_merges), []);
+});
+
+test("demo: no stop when the limit hides a merge from the broker: the PR is on main", { skip, timeout: 120_000 }, async () => {
+  const { run, lines, work, origin, env } = await limitedRun("merge+view");
+  await assert.rejects(run, /the GitHub rate limit stopped the run/);
+  const text = lines.join("\n");
+  assert.match(text, /no stop, #1 can be merged already/);
+  assert.doesNotMatch(text, /: stop \(/);
+  assert.equal(git(["--git-dir", origin, "rev-list", "--count", "--merges", "--first-parent", "main"]), "1");
+  // The train stays live, so the broker does not give a merged PR back to the queue.
+  const live = await (await mergerOf(work, env))(["queue", "merge", "train", "show", "--base", "main"]);
+  assert.deepEqual(live.map((t) => t.members.map((m) => m.pr)), [[1, 2, 3]]);
+});
+
+// The limit of both merge APIs, and of the first read.
+for (const [limit, gateRuns] of [["merge+rest", 1], ["view", 0]])
   test(`demo: the GitHub rate limit (${limit}) stops the run and blames no PR`, { skip, timeout: 120_000 }, async () => {
     const { run, lines, work, origin, env } = await limitedRun(limit);
     await assert.rejects(run, /the GitHub rate limit stopped the run; run again after the reset/);
@@ -166,8 +190,7 @@ for (const [limit, gateRuns] of [["merge+rest", 1], ["merge+view", 1], ["view", 
     assert.doesNotMatch(text, /not mergeable/, "a rate limit is not a fault of the PR");
     assert.equal((text.match(/gate run [0-9]+ is/g) ?? []).length, gateRuns, "no new train, no second gate run");
     // The broker keeps each PR in the queue, no train is live, and no candidate branch is left.
-    const merger = (await readdir(join(work, "settings"))).find((folder) => folder.startsWith("demo-merger-"));
-    const coor = coorAs(BIN, join(work, "settings", merger), { env });
+    const coor = await mergerOf(work, env);
     assert.deepEqual(queued(await coor(["queue", "merge", "list"]), "main").map((e) => e.pr), [1, 2, 3]);
     assert.deepEqual(await coor(["queue", "merge", "train", "show", "--base", "main"]), []);
     assert.equal(git(["--git-dir", origin, "for-each-ref", "refs/heads/coor-train/"]), "");
