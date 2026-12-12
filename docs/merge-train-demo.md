@@ -62,7 +62,11 @@ check of each landing set (`tree_match`) and the end state.
 ## Notes
 
 - The demo refuses a repository whose name does not start with
-  `coor-train-demo`.
+  `coor-train-demo` or `coor-bisect-demo` (the throwaway repository of the
+  red main bisect demo, #367; the owner allowed the train run on it, #349).
+  A repository that has a base branch must already have
+  `.github/workflows/coor-train-gate.yml` and a `gate.sh` that is red when
+  a file under `src/` has the line `RED`.
 - The gate workflow has two report steps for a broker that GitHub can
   reach (variable `COOR_URL`, secret `COOR_CI_TOKEN`). The demo does not
   set them: the merger reads each run at GitHub and reports it (record

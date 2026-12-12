@@ -36,7 +36,8 @@ const git = (args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 test("the demo refuses a repository that is not a throwaway demo repository", () => {
   assert.equal(checkRepo("someone/coor-train-demo"), "someone/coor-train-demo");
   assert.equal(checkRepo("someone/coor-train-demo-2"), "someone/coor-train-demo-2");
-  for (const bad of ["NeoTech/Camcraft", "NeoTech/agent-swarm", "coor-train-demo", "a/b/coor-train-demo", "", undefined])
+  assert.equal(checkRepo("someone/coor-bisect-demo"), "someone/coor-bisect-demo");
+  for (const bad of ["NeoTech/Camcraft", "NeoTech/agent-swarm", "coor-train-demo", "a/b/coor-train-demo", "coor-bisect-demo", "", undefined])
     assert.throws(() => checkRepo(bad), /demo repository/);
 });
 
