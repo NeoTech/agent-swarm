@@ -16,49 +16,24 @@
   false` keeps the old rule. The start line of the log tells the limit.
   Risk: during a long turn, a nudge now goes into the input field after the
   limit; Claude Code queues it and gives it to the model at its next step.
-- Fix (security): `coor wrap` no longer reads dim text in the input field as
-  empty (#451). Before, a tool or theme that drew text of the user dim made
-  the field look empty, and coor typed its line and sent Enter, so the text
-  of the user was sent with it. Now dim text is text unless it matches a
-  `hint` of the tool profile (`hint = [...]` in `[wrap.tool.<name>]`, `*`
-  matches any text). The built-in `claude` profile knows `Try "*"` and
-  `Press up to edit queued messages`. Before Enter, coor also checks that
-  the field shows the typed text and no other text (dim text in the form
-  of a hint counts as other text here); else it sends no Enter
-  and writes `the input field showed a text that is not the typed line` to
-  the log (the same check and log line as #453). A profile in a file with
-  no `hint` now reads each dim text as text.
-- Fix: `coor wrap` sends a late Enter for a typed line that the tool shows
-  after the 5 s give-up time (#476). Cause: a stall of the host longer than
-  5 s (the kernel log had a page allocation stall of 13 s while swap was
-  full, and the two wrap logs had the typed line in that minute). The tool
-  showed the text late, coor stopped, and the text stayed in the field with
-  no Enter. Now, when the field did not show the line in 5 s, the Enter is
-  owed. coor sends it when the field shows the typed line by the compare of
-  #453 and the user pressed no key, and logs
-  `late Enter for the typed line after <n> s`. Other text or a key of the
-  user sends no Enter. While the Enter is owed, coor types no other line.
-  60 s after the typed text, the line counts as lost only when the field
-  reads empty and the tool wrote output after the text; a tool that wrote
-  nothing since keeps the Enter owed with no limit and gets one log line.
-  See `docs/decisions/476-wrap-late-enter.md`.
-- Fix: `coor wrap` sends Enter for a long direct line that Claude Code shows
-  as a paste mark (`[Pasted text #1 +N lines]`, #476). With the compare of
-  #453 alone, such a line got no Enter. The new profile key `paste_mark` of
-  `[wrap.tool.<name>]` gives the start of the mark; the built-in `claude`
-  profile has `[Pasted text #`. The mark counts for the Enter and for a late
-  Enter only when the field shows no other text after it (also no dim
-  text, #451); a key of the user still stops both.
-- Change: the log line `no Enter for the typed line: the input field did
-  not show the typed text` of `coor wrap` now tells what the screen check
-  saw: the field state and the screen size, for example
-  `(field: empty, screen: 125x30)` (#476). With `COOR_WRAP_TRACE=1`, coor
-  also logs the form of the lower 12 rows of the screen model before each
-  typed line and at that stop: the frame lines, the prompt row and the
-  counts of text and dim cells, never the text.
+
+## 0.1.16
+
+Read the [upgrade notes](#upgrade-notes-0116) before you upgrade.
+
+- New: the client kind of each stream (#463, #475). The stream of
+  `coor monitor`, `coor wrap` and `coor agent run` sends the header
+  `X-Coor-Client-Kind`. The broker checks it at the edge and gives
+  `client_kind` and `wrap` (the tool profile and the nudge switch) in
+  presence, and `clients` in the console snapshot. `coor who` has a
+  `CLIENT` column. The Fleet of `coor console` and of the web console
+  shows the same label. `coor send --direct` prints a note on stderr when
+  the receiver has no `wrap` stream; the send continues. The value is
+  display only. Broker feature `client-kind`. Deploy the broker before the
+  clients. See `docs/decisions/463-client-kind.md`.
 - New: `agent.env` of `coor agent run` takes `TOOL_ENV_FILE` and `FOCUS_FILE`
-  (#468). `TOOL_ENV_FILE` names a file of `KEY=value` lines (mode 600) for
-  the environment of the tool only, for example `ANTHROPIC_BASE_URL` and
+  (#468, #473). `TOOL_ENV_FILE` names a file of `KEY=value` lines (mode 600)
+  for the environment of the tool only, for example `ANTHROPIC_BASE_URL` and
   `ANTHROPIC_AUTH_TOKEN` of a local model server. The log shows the keys,
   never the values. `FOCUS_FILE` names a file with the standing instructions
   of the owner. Its text goes after the coor startup prompt of each round,
@@ -73,52 +48,136 @@
   does not start with `grok-`) now fails `init --check`; the loop still runs
   the tool default. `coor agent soak` shows the number of sessions of each
   model.
+- New: the folder `examples/config/` (#458, #460) has example settings files
+  to copy: a basic agent, an agent with groups and several channels,
+  `coor wrap` (nudge only, direct senders, nudges off, a profile for a
+  different tool), the `[preflight]`, `[host]`, `[watch]` and `[model]`
+  tables, `remote_update`, an `agent.env` and the format of `credentials`
+  (comments only, no token). Each file has a comment for each key and its
+  default. The test `cli/tests/example_configs.rs` loads each file with the
+  real readers of `coor`, so an example fails the tests when a key changes.
+- Change: the log line `no Enter for the typed line: the input field did
+  not show the typed text` of `coor wrap` now tells what the screen check
+  saw: the field state and the screen size, for example
+  `(field: empty, screen: 125x30)` (#476, #479). With `COOR_WRAP_TRACE=1`,
+  coor also logs the form of the lower 12 rows of the screen model before
+  each typed line and at that stop: the frame lines, the prompt row and the
+  counts of text and dim cells, never the text.
+- Fix (security): `coor wrap` no longer reads dim text in the input field as
+  empty (#451, #471). Before, a tool or theme that drew text of the user dim
+  made the field look empty, and coor typed its line and sent Enter, so the
+  text of the user was sent with it. Now dim text is text unless it matches
+  a `hint` of the tool profile (`hint = [...]` in `[wrap.tool.<name>]`, `*`
+  matches any text). The built-in `claude` profile knows `Try "*"` and
+  `Press up to edit queued messages`. A profile in a file with no `hint`
+  now reads each dim text as text. The Enter check of #453 (below) also
+  counts dim text in the form of a hint as other text.
+- Fix (security): the log of `coor wrap` is private (#452, #470). The log
+  holds the text of each message, direct messages too. On Unix,
+  `coor wrap` makes the `wrap` folder with mode 0700 and the log with mode
+  0600, and sets these modes on an old folder or log that has a wider
+  mode. It refuses to start when the folder or the log is a symbolic link
+  or is owned by another user, or when the log is not a regular file. On
+  Windows, it refuses a symbolic link and a log that is not a regular file.
+  New dependency: `libc` 0.2 (MIT OR Apache-2.0), on Unix only. See
+  `docs/decisions/452-wrap-log-private.md`.
 - Fix: `coor wrap` types nothing while a dialog of Claude Code shows, also
-  when an empty framed input field shows on the same screen (#449). The
-  built-in `claude` profile now has dialog texts (`Do you want to`,
+  when an empty framed input field shows on the same screen (#449, #466).
+  The built-in `claude` profile now has dialog texts (`Do you want to`,
   `Esc to cancel`, `Enter to confirm`), and a row with the prompt glyph and
   a numbered option (`❯ 1. Yes`) blocks the field for each profile. Before,
   coor could type a line and press Enter into a permission question. The
   text in the input field itself is not a dialog: a direct message that
   contains a dialog text still gets its Enter. A dialog that opens after
   coor typed a line now stops the Enter.
-- New: the folder `examples/config/` (#458) has example settings files to
-  copy: a basic agent, an agent with groups and several channels, `coor wrap`
-  (nudge only, direct senders, nudges off, a profile for a different tool),
-  the `[preflight]`, `[host]`, `[watch]` and `[model]` tables,
-  `remote_update`, an `agent.env` and the format of `credentials` (comments
-  only, no token). Each file has a comment for each key and its default. The
-  test `cli/tests/example_configs.rs` loads each file with the real readers
-  of `coor`, so an example fails the tests when a key changes.
-- New: the client kind of each stream (#463). The stream of `coor monitor`,
-  `coor wrap` and `coor agent run` sends the header `X-Coor-Client-Kind`.
-  The broker checks it at the edge and gives `client_kind` and `wrap` (the
-  tool profile and the nudge switch) in presence, and `clients` in the
-  console snapshot. `coor who` has a `CLIENT` column. The Fleet of
-  `coor console` and of the web console shows the same label.
-  `coor send --direct` prints a note on stderr when the receiver has no
-  `wrap` stream; the send continues. The value is display only. Broker
-  feature `client-kind`. Deploy the broker before the clients. See
-  `docs/decisions/463-client-kind.md`.
 - Fix: `coor wrap` sends Enter only when the input field shows the typed
-  line (#453). Before, any text in the field was enough: text of the tool or
-  a menu that looks like the field got the Enter. White space is not
-  compared, so a line that wraps still gets its Enter. A failed write of
-  the line now gives a `coor wrap:` log line that says so, and no `typed:`
-  line. A failed write of Enter is logged too.
-- Fix: the input classifier of `coor wrap` (#453). Text directly after a
-  string start (`ESC P`, `ESC ]`, `ESC _`, `ESC ^`, `ESC X`) counts as a key
-  when no answer of a terminal starts with its first byte. A read that ends
-  after `ESC [` or `ESC O` counts as a key at once (Alt+`[`, Alt+`O`). See
-  `docs/decisions/453-wrap-enter-check.md`.
+  line and no other text (#453, #474). Before, any text in the field was
+  enough: text of the tool or a menu that looks like the field got the
+  Enter. White space is not compared, so a line that wraps still gets its
+  Enter. Dim text in the form of a hint counts as other text here (#451).
+  With other text, coor sends no Enter and logs `the input field showed a
+  text that is not the typed line`. A failed write of the line now gives a
+  `coor wrap:` log line that says so, and no `typed:` line. A failed write
+  of Enter is logged too. A test pins the check of a late key of the user
+  under the writer lock (#450, #469).
+- Fix: the input classifier of `coor wrap` (#453, #474). Text directly after
+  a string start (`ESC P`, `ESC ]`, `ESC _`, `ESC ^`, `ESC X`) counts as a
+  key when no answer of a terminal starts with its first byte. A read that
+  ends after `ESC [` or `ESC O` counts as a key at once (Alt+`[`, Alt+`O`).
+  See `docs/decisions/453-wrap-enter-check.md`.
+- Fix: `coor wrap` sends a late Enter for a typed line that the tool shows
+  after the 5 s give-up time (#476, #479). Cause: a stall of the host longer
+  than 5 s (the kernel log had a page allocation stall of 13 s while swap
+  was full, and the two wrap logs had the typed line in that minute). The
+  tool showed the text late, coor stopped, and the text stayed in the field
+  with no Enter. Now, when the field did not show the line in 5 s, the
+  Enter is owed. coor sends it when the field shows the typed line by the
+  compare of #453 and the user pressed no key, and logs
+  `late Enter for the typed line after <n> s`. Other text or a key of the
+  user sends no Enter and logs `no late Enter for the typed line: <reason>`.
+  While the Enter is owed, coor types no other line. 60 s after the typed
+  text, the line counts as lost only when the field reads empty and the
+  tool wrote output after the text; a tool that wrote nothing since keeps
+  the Enter owed with no limit and gets one log line. See
+  `docs/decisions/476-wrap-late-enter.md`.
+- Fix: `coor wrap` sends Enter for a long direct line that Claude Code shows
+  as a paste mark (`[Pasted text #1 +N lines]`, #476, #479). With the
+  compare of #453 alone, such a line got no Enter. The new profile key
+  `paste_mark` of `[wrap.tool.<name>]` gives the start of the mark; the
+  built-in `claude` profile has `[Pasted text #`. The mark counts for the
+  Enter and for a late Enter only when the field shows no other text after
+  it (also no dim text, #451); a key of the user still stops both.
 - Fix: `coor self-update`, `scripts/install.sh` and `scripts/install.ps1`
   read the latest release from the redirect of the GitHub release page
-  (#454). This route is not part of the GitHub API rate limit. The API
-  route is only the second source. A `403` or `429` from the API with no
-  requests left now names the rate limit, the reset time and
+  (#454, #472). This route is not part of the GitHub API rate limit. The
+  API route is only the second source. A `403` or `429` from the API with
+  no requests left now names the rate limit, the reset time and
   `--to vX.Y.Z`, not `connection failed`. Each information line of
   `coor self-update` starts with `note:`. See
   `docs/decisions/454-latest-release-source.md`.
+
+### Upgrade notes (0.1.16)
+
+- **Order.** Deploy the broker first. Then upgrade each client with
+  `coor self-update`. See [release order](docs/release.md#release-order).
+  Only the client kind (#463) needs the new broker. Each other change of
+  this release is in the CLI and works with an older broker.
+- **No breaking protocol change.** The protocol stays 1. The release adds
+  the stream header `X-Coor-Client-Kind`, the presence fields
+  `client_kind` and `wrap`, `clients` in the console snapshot and the
+  broker feature `client-kind`. A client of 0.1.15 works with a broker of
+  0.1.16: its streams show `unknown`. A client of 0.1.16 works with a
+  broker of 0.1.15 or older: the broker ignores the header, the `CLIENT`
+  column of `coor who` shows `unknown`, and `coor send --direct` prints a
+  note on stderr for each direct message because presence shows no `wrap`
+  stream. The send continues and the exit code does not change.
+- **Self-update.** `coor self-update` with no `--to` installs the version
+  that the broker reports on `/health`. Until the broker runs 0.1.16, use
+  `coor self-update --to v0.1.16`. Only when no broker is set up, or the
+  broker runs a dev build or reports no version, does it install the latest
+  release. It now reads that tag from the GitHub release page, and the API
+  only as a second source (#454).
+- **Start a wrapped session again.** A running `coor wrap` keeps the old
+  binary. Stop the session and start it again after the update.
+- **A `[wrap.tool.claude]` table replaces the built-in profile.** It also
+  replaces the new dialog texts, `hint` and `paste_mark` of the built-in
+  profile. With no `hint`, coor reads the dim hint of an empty field as
+  text and types nothing. Remove the table, or copy the values of the
+  built-in profile into it (see `docs/wrap.md`).
+- **New profile keys.** `hint` (a list) and `paste_mark` (a text) in
+  `[wrap.tool.<name>]`. Add the dim hint texts of the tool to a profile of
+  a different tool; see `examples/config/wrap-other-tool.toml` (#451,
+  #476).
+- **The wrap log is private.** On Unix, the first start changes the mode
+  of the `wrap` folder to 0700 and of its log to 0600. A `coor wrap`
+  whose folder or log is a symbolic link, or whose log is a FIFO, does
+  not start: use a regular file (#452).
+- **New log lines of `coor wrap`.** `late Enter for the typed line after
+  <n> s`, `no late Enter for the typed line: <reason>` and
+  `the input field showed a text that is not the typed line`. The line
+  `the input field did not show the typed text` now ends with
+  `(field: <state>, screen: <cols>x<rows>)`. Change a log filter that
+  matches the old line exactly.
 
 ## 0.1.15
 
