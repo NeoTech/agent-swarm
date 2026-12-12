@@ -761,7 +761,9 @@ comprehension or agent execution. A monitor does not acknowledge the inbox.
 On its first run, it replays from the earliest unread direct message. It
 drains the backlog through HTTPS before it opens its stream. A restart
 uses the saved cursor. Use `coor inbox` for unread broadcasts and group
-messages after an offline period.
+messages after an offline period. The loop of `coor agent run` does not
+replay old direct messages: it starts at the newest message (see
+[the message position](agent.md#the-message-position)).
 
 Messages expire after 14 days, including unread messages. The inbox gives
 a retention gap when a requested prefix has expired. The CLI prints the gap

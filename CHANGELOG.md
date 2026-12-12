@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Fix: a new agent folder no longer replays the old direct messages of its
+  agent id (#436). `coor agent init` sets the message position of a folder
+  that has none to the newest message, and `coor agent run` does the same for
+  a folder that an older coor made. Before, the first loop gave each direct
+  message that the agent never acknowledged to the first session as new. The
+  old ones stay in `coor inbox`. `coor agent init --check` reports a folder
+  with no position as a difference.
+- New: `coor agent init --from-cursor <old coor folder>` (#436) continues at
+  the position of the old folder of an agent that moves. See
+  `docs/decisions/436-agent-start-position.md`.
 - Fix: the merge train demo (`npm run demo:train`, #349) no longer removes a
   good PR from the queue when GitHub refuses a merge with its rate limit. It
   uses the REST merge when the limit refuses only `gh pr merge`; else it

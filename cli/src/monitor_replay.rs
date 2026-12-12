@@ -30,6 +30,30 @@ pub(super) fn is_backlog_refusal(err: &CoorError) -> bool {
 }
 
 impl Session<'_> {
+    /// The first run for this channel (no cursor): start at the newest
+    /// message. The broker supplies an earlier position for an unread direct
+    /// message, and the monitor prints from there. `Ok(true)` means: the
+    /// message limit is reached.
+    pub(super) fn first_position(&mut self) -> Result<bool, CoorError> {
+        let page = self.client.replay(0, 1)?;
+        if self.skip_backlog {
+            // `coor agent run` (#436): an agent that moved to a new folder
+            // can have old direct messages that it never acknowledged. They
+            // are not new orders for a session.
+            self.cursor.set(page.last_seq)?;
+            if let Some(after) = page.inbox_after {
+                self.note(&format!(
+                    "no cursor: it starts at the newest message {}; the unread direct messages from {} on stay in coor inbox",
+                    page.last_seq,
+                    after + 1
+                ));
+            }
+            return Ok(false);
+        }
+        self.cursor.set(page.inbox_after.unwrap_or(page.last_seq))?;
+        Ok(page.inbox_after.is_some() && self.fill_gap(page.last_seq + 1)?)
+    }
+
     /// Read the messages after the cursor with replay pages up to the newest
     /// message, after the broker refused the subscribe as too far behind.
     /// Each message is delivered once and in order, as on the stream.

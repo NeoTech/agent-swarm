@@ -74,36 +74,35 @@ fn take_lock(home: &Path, channel: &Channel) -> Result<Lock, CoorError> {
     }
 }
 
+/// Read the number of the cursor file without the lock. No file means no
+/// cursor yet. A file that is not a number is an error: the monitor must not
+/// guess where it was.
+pub fn stored(home: &Path, channel: &Channel) -> Result<Option<u64>, CoorError> {
+    let path = home.join(file_name(channel));
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(io_error("read", &path, &err)),
+    };
+    match text.trim().parse::<u64>() {
+        Ok(seq) if seq <= MAX_SEQ => Ok(Some(seq)),
+        _ => Err(CoorError::Config(format!(
+            "{} does not hold a sequence number; delete it, or use --from <seq> to set the position",
+            path.display()
+        ))),
+    }
+}
+
 impl Cursor {
     /// Lock and read the cursor of the channel. The lock comes first, so
-    /// the number is the last one that a monitor before this one wrote. No
-    /// file means no cursor yet. A file that is not a number is an error:
-    /// the monitor must not guess where it was.
+    /// the number is the last one that a monitor before this one wrote.
     pub fn open(home: &Path, channel: &Channel) -> Result<Cursor, CoorError> {
         let lock = take_lock(home, channel)?;
-        let path = home.join(file_name(channel));
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Cursor {
-                    path,
-                    seq: None,
-                    _lock: lock,
-                })
-            }
-            Err(err) => return Err(io_error("read", &path, &err)),
-        };
-        match text.trim().parse::<u64>() {
-            Ok(seq) if seq <= MAX_SEQ => Ok(Cursor {
-                path,
-                seq: Some(seq),
-                _lock: lock,
-            }),
-            _ => Err(CoorError::Config(format!(
-                "{} does not hold a sequence number; delete it, or use --from <seq> to set the position",
-                path.display()
-            ))),
-        }
+        Ok(Cursor {
+            path: home.join(file_name(channel)),
+            seq: stored(home, channel)?,
+            _lock: lock,
+        })
     }
 
     /// The last sequence number that the monitor handled, if there is one.

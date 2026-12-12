@@ -74,7 +74,7 @@ stdin, this keeps the token off the screen and the command line:
 ```text
 coor agent init <name> [--tool claude|codex|grok|agy] [--repo <owner/repo>]
                        [--fork <owner/repo>] [--token-stdin | --token-file <file>]
-                       [--tool-config-dir <dir>] [--check]
+                       [--tool-config-dir <dir>] [--from-cursor <dir>] [--check]
                        [--agents-dir <dir>] [--git-base <url>]
                        [--worker-url <url>] [--channel <owner/repo>]
 ```
@@ -116,19 +116,47 @@ The steps:
      `gh-<number>.<name>`.
 
    `init` never prints the token or writes it to a log.
-4. Write `agent.env`.
-5. Clone `https://github.com/<owner>/<repo>.git` into `~/agents/<name>/<repo>`.
+4. Set the message position of a new folder. See
+   [the message position](#the-message-position).
+5. Write `agent.env`.
+6. Clone `https://github.com/<owner>/<repo>.git` into `~/agents/<name>/<repo>`.
    With `--fork`, `origin` is the fork and `upstream` is the repository. git
    runs with no prompt: no terminal prompt, no credential window and ssh in
    batch mode (when you did not set `GIT_SSH_COMMAND` or `GIT_SSH`). A clone
    that needs a password fails with the reason of git.
-6. Run `coor preflight --tool <tool>` with the COOR_HOME of the agent, and
+7. Run `coor preflight --tool <tool>` with the COOR_HOME of the agent, and
    print its `READY` or `WAIT` line. A `WAIT` is a state of the host. It is
    not an error of `init`: the exit code stays 0.
 
 The broker of a new agent comes from `--worker-url` and `--channel`, or else
 from your own coor settings (`coor join`). The repository is `--repo`, or
 else the channel.
+
+### The message position
+
+The agent keeps its position in the channel in the cursor file of `coor/`
+(`cursor-<owner>.<repo>`). When the folder has no position, `init` sets it:
+
+- Without `--from-cursor`: the newest message of the channel. The loop gets
+  only the messages that come after `init`. Old orders and old `GO` lines do
+  not go to the first session, also when the agent ID is not new
+  (NeoTech/agent-swarm#436). The direct messages that the agent did not
+  acknowledge stay in `coor inbox`. A `HOLD` or a `FREEZE` from before `init`
+  does not pause the new loop: its sender must send it again.
+- With `--from-cursor <dir>`: the position of the old coor folder `<dir>`
+  (the `COOR_HOME` of the kit). The loop then gets each message that the old
+  monitor did not read, and no message a second time. Stop the old monitor
+  first: `init` refuses a folder whose monitor runs. These are also errors
+  (exit 2): a folder with no position for the channel, and a position after
+  the newest message (a folder of a different broker).
+
+A folder that has a position keeps it. A later `--from-cursor` with a
+different position then only prints a note. To use it, stop the agent, delete
+the cursor file and run `init` again.
+
+`coor agent run` uses the same rule: a folder with no position (made by an
+older coor) starts at the newest message. `loop.log` names that message and
+the first direct message that is unread.
 
 ### A second run
 
@@ -139,8 +167,8 @@ them from `agent.env`. `init` does not move an agent to a different broker:
 a `--worker-url` or `--channel` that is not in `coor/config.toml` is an error.
 
 `init` repairs these differences: a missing folder, the mode of `coor/` and
-of `coor/credentials`, a missing token, a missing key or a bad limit in
-`agent.env`, a missing clone and a missing `upstream` remote. A clone with a
+of `coor/credentials`, a missing token, a missing message position, a
+missing key or a bad limit in `agent.env`, a missing clone and a missing `upstream` remote. A clone with a
 different `origin` or `upstream` is an error (exit 2), also with `--check`:
 `init` does not change your remotes. `init` compares the stored URL of the
 remote (`remote.origin.url`), so a `url.<base>.insteadOf` rule of your git
@@ -695,6 +723,9 @@ moves to `coor agent` in these steps. Do one agent at a time.
 2. Make the agent folder: `coor agent init <name> --tool <tool>`. Give the
    login folder of the tool with `--tool-config-dir` and the token with
    `--token-file` (see [Quick start](#quick-start-on-a-host-with-several-logins)).
+   Give the old COOR_HOME with `--from-cursor <dir>`, so the agent continues
+   at its old [message position](#the-message-position). Without it, the
+   agent starts at the newest message.
    The new folder has its own clone. The old clone and the old token are
    not used.
 3. Move the limits of the kit to `agent.env`: `SLEEP_S`, `IDLE_SLEEP_S`,

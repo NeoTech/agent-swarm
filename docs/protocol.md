@@ -364,6 +364,10 @@ write after an install is logged, and the exit code stays 0.
   - A first run has no cursor file. Then the monitor asks for `last_seq`
     (a replay with `after=0&limit=1`) and starts after it: the old log is not
     news for a new reader. `coor monitor --from <seq>` sets the position.
+    If the answer has `inbox_after`, `coor monitor` starts there. The loop of
+    `coor agent run` does not: it always starts at `last_seq`, and
+    `coor agent init` writes that position when it makes the folder
+    (NeoTech/agent-swarm#436).
   - The delivery to a reader is "at least once": after a crash between the
     print and the cursor write, the reader can see the last line again. A
     reader drops a message whose `seq` is not larger than its cursor.

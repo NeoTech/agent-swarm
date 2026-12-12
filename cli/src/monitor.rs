@@ -63,7 +63,8 @@ pub struct MonitorOptions {
     pub from: Option<u64>,
     pub timings: Timings,
     /// `coor agent run` (#330): a cursor that the stream refuses as too far
-    /// behind jumps forward to the last page and names the skipped range.
+    /// behind jumps forward to the last page and names the skipped range. A
+    /// folder with no cursor starts at the newest message (#436).
     pub skip_backlog: bool,
     /// `coor agent run` (#330): send no status change on HOLD or GO; the
     /// loop sets the status by its own scope rules.
@@ -221,14 +222,8 @@ impl Session<'_> {
         if let Some(note) = self.host.connect(&health, self.settings) {
             self.note(&note);
         }
-        if self.cursor.get().is_none() {
-            // First run for this channel: start at the newest message. The
-            // broker supplies an earlier position for an unread direct message.
-            let page = self.client.replay(0, 1)?;
-            self.cursor.set(page.inbox_after.unwrap_or(page.last_seq))?;
-            if page.inbox_after.is_some() && self.fill_gap(page.last_seq + 1)? {
-                return Ok(());
-            }
+        if self.cursor.get().is_none() && self.first_position()? {
+            return Ok(());
         }
         let mut stream = Stream::connect(
             &self.settings.endpoint,
