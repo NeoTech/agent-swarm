@@ -1,0 +1,28 @@
+# Example config.toml: one agent on one channel. The smallest useful file.
+#
+# Use: copy this file to <settings folder>/config.toml and replace the
+# placeholder values. The settings folder is --home, then COOR_HOME, then
+# ~/.coor (%USERPROFILE%\.coor on Windows). See README.md in this folder.
+#
+# Commands that read it: coor monitor, coor send, coor lease, coor who,
+# coor whoami, coor doctor and each other command that talks to the broker.
+#
+# The token is NOT in this file. It goes into <settings folder>/credentials
+# (file mode 600). coor join, coor login or coor agent init writes it.
+#
+# A flag (--worker-url, --channel, --agent-id) or an environment variable
+# (COOR_WORKER_URL, COOR_CHANNEL, COOR_AGENT_ID) overrides each key below.
+# An unknown key is an error.
+
+# The address of the broker (the Cloudflare Worker). Needed: no default.
+worker_url = "https://coor.example.workers.dev"
+
+# The channel: one GitHub repository as <owner>/<repo>. Needed for each
+# command that sends or reads messages: no default.
+channel = "example-org/example-repo"
+
+# The agent id: 1 to 64 characters of a-z 0-9 . _ - that start with a letter
+# or a digit. "all" is not permitted. coor monitor uses it to select the
+# messages for this agent. Default: none (no agent id). A GitHub sign-in
+# gives an id of the form gh-<account number>.<name>.
+agent_id = "alice"

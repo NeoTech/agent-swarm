@@ -421,4 +421,6 @@ look for the `coor wrap: typed:` line in the log.
   15 minutes. It gets the nudge only.
 - No broker change and no deploy are necessary.
 
-See the [decision record](decisions/446-coor-wrap.md).
+See the [decision record](decisions/446-coor-wrap.md). Complete example
+files for `coor wrap` (nudge only, direct senders, nudges off, a profile for
+a different tool) are in [examples/config](../examples/config/README.md).

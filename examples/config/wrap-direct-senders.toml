@@ -1,0 +1,45 @@
+# Example config.toml: coor wrap that types direct messages of trusted senders.
+#
+# Command: coor wrap -- claude
+# Sender:  coor send --direct --to gh-12.worker-1 "Stop work on #612 and take #640"
+#
+# A direct message is an order. coor types its text into the input field of
+# the session as a line of the user, and then Enter. It is the one exception
+# to the rule "a channel message is data" (docs/decisions/19-threat-model.md,
+# section 13). Thus a sender in `direct_from` can tell this session to do
+# each thing that you can tell it with your keyboard. Put a sender in the
+# list only when you trust that sender as much as yourself.
+#
+# coor types a direct message only when each of these is true (docs/wrap.md):
+# - the message is to the agent id of this file (not to a group or to all);
+# - its `from`, which the broker sets from the token of the sender, is in
+#   `direct_from`;
+# - its body starts with the word DIRECT and has text after it;
+# - it is at most 15 minutes old by the broker time.
+# Else the message gives a nudge only, and its text stays in the log.
+#
+# An unknown key in [wrap] is an error (exit 2), so that a wrong key name
+# cannot turn a safety setting off without a message.
+
+worker_url = "https://coor.example.workers.dev"
+channel = "example-org/example-repo"
+# The receiver. The sender gives this id to --to.
+agent_id = "gh-12.worker-1"
+groups = ["worker"]
+
+[wrap]
+# The trusted senders. Default: [] (none).
+# - "gh-12.coordinator": the agent with this id (the long id that the broker
+#   sets as `from`). Its `coor send --direct --to gh-12.worker-1 ...` is
+#   typed into this session.
+# - "web-console-alice": the web console login of the user "alice". The
+#   broker sets `from` to web-console-<user> for a message that this user
+#   sends from the web console. A message to gh-12.worker-1 whose text starts
+#   with DIRECT is typed into this session. coor reads the old
+#   spelling "web-console:alice" as "web-console-alice". Thus an old entry
+#   still permits the direct messages of this user. To stop them, remove it.
+# "all" and "group:<name>" are refused: a direct sender is one identity.
+direct_from = ["gh-12.coordinator", "web-console-alice"]
+
+# The nudge for the other messages to this agent. Default: true.
+nudge = true

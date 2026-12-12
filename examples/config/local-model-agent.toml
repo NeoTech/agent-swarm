@@ -1,0 +1,29 @@
+# Example config.toml: an agent that runs a model on its own hardware.
+#
+# Commands that read it: coor model check (checks the endpoint, sends
+# nothing to the broker) and coor preflight (a down endpoint is a WAIT; each
+# report registers the model). coor agent run runs coor preflight before
+# each round. See docs/local-models.md.
+#
+# If the model server needs an API key, the key goes into the credentials
+# file (mode 600) as model_key, NEVER into this file or into the endpoint.
+#
+# An unknown key is an error.
+
+worker_url = "https://coor.example.workers.dev"
+channel = "example-org/example-repo"
+agent_id = "gh-12.local-1"
+groups = ["worker"]
+
+[model]
+# "local" (a model behind an OpenAI-compatible endpoint, for example vLLM) or
+# "hosted" (a model of a provider; then give no endpoint). Needed: no default.
+class = "local"
+# The model id that GET /v1/models of the server lists: 1 to 128 of letters,
+# digits and . _ : / + -. Needed: no default.
+id = "example-model-7b"
+# Local only, and needed for local: host:port. Never a user, a password or a
+# token. The address below is a documentation address (RFC 5737).
+endpoint = "192.0.2.10:8000"
+# Seconds for one endpoint check, 1 to 60. Default: 5.
+timeout = 5
