@@ -411,6 +411,12 @@ Role: none (it reads GitHub with `gh`). List the open PRs that wait for the
 maintainer, REVIEWED first. It changes no label and approves nothing.
 
     coor digest [--repo <owner/repo>] [--rules <file>] [--post <issue>]
+    coor digest --mine [--author <login>] [--repo <owner/repo>] [--home <folder>]
+
+`--mine` (or `--author <login>`) lists what changed on the open PRs of one
+author since the last run of this settings folder, newest first: reviews,
+comments, labels, commits, a conflict with the base, completed checks,
+merged and closed PRs. It writes nothing on GitHub (docs/digest.md).
 
 ## coor metrics
 

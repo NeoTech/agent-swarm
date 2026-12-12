@@ -5,13 +5,16 @@ use std::time::Duration;
 use crate::args::{no_value, unknown, Word, Words};
 use crate::channel::Channel;
 use crate::digest_github::collect;
+use crate::digest_mine;
 use crate::digest_render::{self, POST_MARKER};
 use crate::digest_rules::{self, DigestRules, RulesSource, REPO_RULES_PATH};
 use crate::error::{one_line, CoorError};
 use crate::issue_source::{run_program, ENV_GH};
+use crate::settings::{home_dir, Overrides};
 
 pub const USAGE: &str = "\
 Usage: coor digest [--repo <owner/repo>] [--rules <file>] [--post <issue>]
+       coor digest --mine [--author <login>] [--repo <owner/repo>] [--home <folder>]
 
 List each open PR that waits for the maintainer's word, REVIEWED PRs first,
 then by priority and age. For each PR: the reasons that it waits, the full
@@ -29,6 +32,17 @@ merge check. The command changes no label and approves nothing.
   --post <issue>       also write the digest as one comment on this issue;
                        a repeat run edits the same comment
 
+--mine lists what changed on the open PRs of one author since the last run
+(the first run: the last 24 hours), one line for each change, newest first:
+reviews, comments, labels, commits, a conflict with the base branch, the
+checks that completed, merged and closed PRs. It writes nothing on GitHub.
+The time of the run is stored in the settings folder (digest-mine.json).
+
+  --mine               the PRs of the login of the GitHub CLI
+  --author <login>     the PRs of this login (implies --mine)
+  --home <folder>      the settings folder of the agent (default: COOR_HOME,
+                       then ~/.coor)
+
 The data comes from the GitHub CLI (`gh`, or the program in COOR_GH) with its
 own login.
 ";
@@ -44,6 +58,12 @@ pub struct DigestArgs {
     pub repo: String,
     pub rules: Option<String>,
     pub post: Option<u64>,
+    /// `--mine` or `--author` (#421): the changes on the PRs of one author.
+    pub mine: bool,
+    /// `--author <login>`; `None` with `--mine` means the login of `gh`.
+    pub author: Option<String>,
+    /// `--home <folder>`: the settings folder that stores the last run.
+    pub home: Option<String>,
     pub help: bool,
 }
 
@@ -53,6 +73,9 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
         repo: DEFAULT_REPO.into(),
         rules: None,
         post: None,
+        mine: false,
+        author: None,
+        home: None,
         help: false,
     };
     let mut seen: Vec<String> = Vec::new();
@@ -86,8 +109,29 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
                         .ok_or_else(|| CoorError::Usage("--post needs an issue number".into()))?,
                 );
             }
+            "mine" => {
+                no_value(&name, &inline)?;
+                parsed.mine = true;
+            }
+            "author" => {
+                let login = words.value(&name, inline)?;
+                if !is_login(&login) {
+                    return Err(CoorError::Usage("--author needs a GitHub login".into()));
+                }
+                parsed.author = Some(login);
+                parsed.mine = true;
+            }
+            "home" => parsed.home = Some(words.value(&name, inline)?),
             _ => return Err(unknown("digest", &name)),
         }
+    }
+    if parsed.mine && (parsed.rules.is_some() || parsed.post.is_some()) {
+        return Err(CoorError::Usage(
+            "--mine and --author take no --rules and no --post".into(),
+        ));
+    }
+    if parsed.home.is_some() && !parsed.mine {
+        return Err(CoorError::Usage("--home needs --mine or --author".into()));
     }
     Ok(parsed)
 }
@@ -134,7 +178,7 @@ pub fn load_rules(
     }
 }
 
-fn is_login(text: &str) -> bool {
+pub(crate) fn is_login(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 50
         && text
@@ -195,11 +239,31 @@ pub fn post(repo: &str, issue: u64, digest: &str, gh: Gh<'_>) -> Result<String, 
     Ok(one_line(link.trim()))
 }
 
-/// Run `coor digest` with this GitHub CLI call and this time.
+/// Run `coor digest` with this GitHub CLI call and this time, and no
+/// environment.
 pub fn run_with(args: &[String], gh: Gh<'_>, now: i64) -> Result<String, CoorError> {
+    run_env(args, gh, now, &|_| None)
+}
+
+/// Run `coor digest` with this GitHub CLI call, this time and this
+/// environment (for the settings folder of `--mine`).
+pub fn run_env(
+    args: &[String],
+    gh: Gh<'_>,
+    now: i64,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, CoorError> {
     let parsed = parse(args)?;
     if parsed.help {
         return Ok(USAGE.to_string());
+    }
+    if parsed.mine {
+        let flags = Overrides {
+            home: parsed.home.clone(),
+            ..Overrides::default()
+        };
+        let home = home_dir(&flags, env)?;
+        return digest_mine::run_with(&parsed.repo, parsed.author.as_deref(), &home, gh, now);
     }
     let (rules, source) = load_rules(&parsed, gh)?;
     let (entries, with_word, mut notes) = collect(&parsed.repo, &rules, gh)?;
@@ -228,7 +292,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
         .filter(|p| !p.trim().is_empty())
         .unwrap_or_else(|| "gh".into());
     let gh = move |args: &[String]| run_program(&program, args, Duration::from_secs(120));
-    run_with(args, &gh, crate::next::system_now())
+    run_env(args, &gh, crate::next::system_now(), env)
 }
 
 #[cfg(test)]

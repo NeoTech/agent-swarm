@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- New: `coor digest --mine` and `coor digest --author <login>` (#421).
+  They list what changed on the open PRs of one author since the last run
+  of this settings folder, one line for each change, newest first:
+  reviews, comments, label changes, commits, a conflict with the base
+  branch that comes or goes, completed checks, and merged or closed PRs.
+  The first run reads the last 24 hours. The time of the run is stored in
+  `digest-mine.json` in the settings folder (`--home`, `COOR_HOME`, then
+  `~/.coor`). Nothing is written on GitHub. See
+  [docs/digest.md](docs/digest.md) and
+  `docs/decisions/421-digest-mine.md`.
 - Fix: `coor self-update` with no `--to` works when the default settings
   have a broker URL (`worker_url` or `COOR_WORKER_URL`) and no channel
   (#416). Before, it stopped with "no channel" and installed nothing. It

@@ -154,6 +154,56 @@ first line `<!-- coor-digest -->`. A repeat run edits the comment of the same
 GitHub account that starts with that line. It does not add a second one.
 A digest longer than a GitHub comment (65,536 characters) is refused.
 
+## `--mine`: what changed on my PRs
+
+An author asks the opposite question: what changed on *my* PRs since I last
+looked (NeoTech/agent-swarm#421).
+
+```text
+coor digest --mine                          # the PRs of the gh login
+coor digest --author qsmits                 # the PRs of this login
+coor digest --mine --repo owner/repo --home ~/agents/w1/coor
+```
+
+It prints one line for each change since the last run of this settings
+folder, newest first. The first run reads the last 24 hours.
+
+```text
+coor digest --mine of NeoTech/Camcraft for NeoTech at 2026-12-12T01:22:31Z (since the last run at 2026-12-11T17:10:00Z; read-only)
+41 changes on 6 PRs, newest first.
+2026-12-12T01:22:31Z #5901 no conflict with main now · fix(verify): stand down the crossing law for ...
+2026-12-11T23:24:45Z #5901 review commented by mkinney (agent agent-12) · fix(verify): ... · https://github.com/...
+2026-12-11T19:46:36Z #6620 label +P4 by NeoTech · feat(post): Klartext accepts thread mill; pro...
+2026-12-11T18:00:18Z #6609 closed by NeoTech · train 15: #6313, #6533, #6432
+```
+
+- **Changes.** A review (with its state), a comment, a label `+` or `-`, a
+  commit, a force-push, `merged`, `closed`, `reopened`, `ready for review`,
+  `draft again`, `opened`, `new head <sha>` (a new head with no commit
+  line), `conflicts with <base>: merge <base> in` (GitHub's mergeable state
+  went to `CONFLICTING`), `no conflict with <base> now`, `left the open
+  list`, and `CI <check>: <result>` for each check that completed. A
+  pending check is not listed. A comment or review whose body has an
+  `Agent:` line shows the agent id, because many agents share one account.
+- **The state.** The time of the run, the open PRs and the keys of the last
+  minutes are in `digest-mine.json` in the settings folder (`--home`, then
+  `COOR_HOME`, then `~/.coor`), one entry for each repository and author.
+  A run reads again 10 minutes before the last run and does not list a
+  change twice. Give each agent its own settings folder, as for the other
+  commands.
+- **GitHub.** One PR list, then the timeline of each PR that GitHub updated
+  in the window and of each PR that left the open list. Nothing is
+  written on GitHub. A failed read stops the command and stores nothing,
+  so the next run reads the same window. A state file that cannot be read
+  stops the command; move it aside to start again.
+- **Limits.** A conflict that came and went between two runs is not seen.
+  When GitHub gives `UNKNOWN` (it still computes the state), the last known
+  state is kept, and the change shows at a later run. A pending review
+  (not submitted) is not listed.
+  Only the checks of the current head are read. Comments on lines of the
+  diff are not listed (their review is). A PR that was opened and closed
+  between two runs is not listed.
+
 ## Limits
 
 The digest is a help for the maintainer, not the merge check. The merger
