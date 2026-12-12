@@ -26,7 +26,8 @@ From the review of PR #447 (#446) and of the fix of #459:
 
 1. **Compare the text.** `screen::field_text` reads the cells of the field
    rows that have visible text (not the prompt, not a dim hint) and removes
-   the white space. The deliverer keeps the typed line in the same form and
+   the white space. (Later #451 replaced it with `screen::read`, which also
+   gives dim text: see `451-wrap-dim-field-text.md`.) The deliverer keeps the typed line in the same form and
    sends Enter only when the two are equal. White space is not compared,
    because a long line wraps and a tool can indent the next rows. At the
    give-up time the log says `the input field showed a text that is not the

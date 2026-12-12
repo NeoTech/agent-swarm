@@ -13,61 +13,13 @@ use super::feed::Feed;
 use super::pty::{self, Outcome, Run, Terminal, MONITOR_ENDED};
 use super::screen::Profile;
 
-/// A fake tool. It draws the screen, reads one line, appends it to the file
+/// A fake tool (`pty_tool.sh`). It draws the screen, reads one line, appends it to the file
 /// `got` and draws again. It ends on the line `quit` (exit 7), or with a
 /// signal when the file `stop` shows (the end of the test). In the mode
 /// `wrapped` it echoes the input itself, as a full-screen tool does: the
-/// text wraps at the terminal width and the closing frame is below it.
-const TOOL: &str = r#"#!/bin/sh
-dir="$1"; mode="$2"
-( while [ ! -e "$dir/stop" ]; do sleep 0.05; done; kill $$ ) &
-watch=$!
-frame='──────────────────────────────'
-if [ "$mode" = wrapped ]; then
-  stty -icanon -echo min 1 time 0
-  nl=$(printf '\n.'); nl=${nl%.}; cr=$(printf '\r')
-  buf=''
-  redraw() {
-    printf '\033[2J\033[H%s\r\n%s\r\n' 'fake tool' "$frame"
-    printf '❯ %s\r\n%s' "$buf" "$frame"
-  }
-  redraw
-  while :; do
-    c=$(dd bs=4096 count=1 2>/dev/null; echo .); c=${c%.}
-    [ -z "$c" ] && break
-    case "$c" in
-      *"$nl"|*"$cr")
-        buf="$buf${c%?}"
-        printf '%s\n' "$buf" >> "$dir/got"
-        if [ "$buf" = quit ]; then kill $watch; exit 7; fi
-        buf='' ;;
-      *) buf="$buf$c" ;;
-    esac
-    redraw
-  done
-  kill $watch
-  exit 9
-fi
-draw() {
-  printf '\033[2J\033[H'
-  if [ "$mode" = dialog ]; then
-    printf '%s\r\n' 'Do you want to allow this edit?' ' 1. Yes' ' 2. No'
-  elif [ "$mode" = dialog_field ]; then
-    printf '%s\r\n' 'Do you want to proceed?' '❯ 1. Yes' '  2. No' "$frame" "❯ " "$frame"
-  else
-    printf '%s\r\n' 'fake tool' "$frame" "❯ " "$frame"
-    printf '\033[3;3H'
-  fi
-}
-draw
-while IFS= read -r line; do
-  printf '%s\n' "$line" >> "$dir/got"
-  if [ "$line" = quit ]; then kill $watch; exit 7; fi
-  draw
-done
-kill $watch
-exit 9
-"#;
+/// text wraps at the terminal width and the closing frame is below it, and a
+/// report (`ESC` to the end of the read) is no text. `dim`: dim text (#451).
+const TOOL: &str = include_str!("pty_tool.sh");
 
 /// A key reader that blocks until the test ends.
 pub(super) struct NoKeys(pub(super) mpsc::Receiver<Vec<u8>>);
@@ -127,14 +79,15 @@ pub(super) fn timings() -> Timings {
 }
 
 /// The feed, the keys and the thread of one wrapper.
-type Started = (
+pub(super) type Notes = Arc<Mutex<Vec<String>>>;
+pub(super) type Started = (
     Sender<Feed>,
     Sender<Vec<u8>>,
     std::thread::JoinHandle<Result<Outcome, crate::error::CoorError>>,
 );
 
 /// Start the wrapper on the fake tool in a thread.
-fn start(dir: &Path, mode: &str, notes: Arc<Mutex<Vec<String>>>, cols: u16) -> Started {
+pub(super) fn start(dir: &Path, mode: &str, notes: Notes, cols: u16) -> Started {
     let window = Arc::new(Mutex::new((cols, 24)));
     start_in(dir, mode, notes, window, Output::default())
 }

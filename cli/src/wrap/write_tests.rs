@@ -128,11 +128,11 @@ fn a_failed_write_of_the_line_says_so_and_has_no_typed_line() {
 fn a_failed_type_step_gives_no_enter_for_a_line_that_shows() {
     use super::super::classify::Action;
     use super::super::deliver::{Step, Timings, View};
-    use super::super::screen::{compact, Field};
+    use super::super::screen::{visible, Field};
     let (t0, sent) = (Instant::now(), 1_797_084_300);
     let view = |field, text: &str| View {
         field,
-        text: compact(text),
+        text: visible(text),
         quiet: Duration::from_secs(600),
         keys_idle: Duration::from_secs(600),
         clock: sent,

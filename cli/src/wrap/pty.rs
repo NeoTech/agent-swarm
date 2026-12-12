@@ -13,7 +13,7 @@ use super::deliver::{Deliverer, Step, View, KEY_AFTER_TEXT};
 use super::feed::Feed;
 use super::input::{Input, Kind, TraceGate};
 use super::model::{self, Model};
-use super::screen::{Field, Profile};
+use super::screen::Profile;
 use super::write::{self, lock, Enter, Writer};
 
 /// The terminal of the user. A test gives its own parts.
@@ -242,20 +242,22 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         }
         if let Some(profile) = &run.profile {
             let now = Instant::now();
-            let view = {
+            let (field, text, quiet, keys_idle) = {
                 let shared = lock(&shared);
-                let field = shared.model.field(profile);
-                View {
+                let (field, text) = shared.model.read(profile);
+                (
                     field,
-                    text: if field == Field::Text {
-                        shared.model.field_text(profile)
-                    } else {
-                        String::new()
-                    },
-                    quiet: now.saturating_duration_since(shared.last_output),
-                    keys_idle: now.saturating_duration_since(shared.last_key),
-                    clock: jiff::Timestamp::now().as_second(),
-                }
+                    text,
+                    now.saturating_duration_since(shared.last_output),
+                    now.saturating_duration_since(shared.last_key),
+                )
+            };
+            let view = View {
+                field,
+                text,
+                quiet,
+                keys_idle,
+                clock: jiff::Timestamp::now().as_second(),
             };
             let mut why_no_enter: Option<String> = None;
             match run.deliverer.step(now, view) {
