@@ -5,6 +5,7 @@ pub mod config;
 pub mod deliver;
 pub mod feed;
 pub mod input;
+pub mod invisible;
 pub mod model;
 pub mod pty;
 pub mod screen;

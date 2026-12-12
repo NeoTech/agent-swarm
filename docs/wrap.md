@@ -189,8 +189,10 @@ The typed line is:
 - The header comes from the envelope of the broker (`from`, `seq` and `ts`),
   not from the body. The broker sets `from` from the token of the sender.
 - coor replaces each control character, line end, tab and invisible format
-  character (zero-width and direction characters) with a space. It joins runs
-  of spaces. The text is one logical line of at most 2000 characters. On
+  character with a space. Invisible characters are each format character
+  (zero-width, direction and tag characters), each variation selector, the
+  blank Hangul fillers, U+FFF0-U+FFF8, the private-use characters and the
+  planes 4 to 14 (`cli/src/wrap/invisible.rs`). It joins runs of spaces. The text is one logical line of at most 2000 characters. On
   the screen of the tool, a long line can wrap onto more rows.
 - At most 50 direct messages wait. A 51st message removes the oldest one from
   the waiting list and gives a nudge. The removed message stays in the log.
