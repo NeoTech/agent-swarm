@@ -28,6 +28,9 @@ asked (session of 2026-12-12) that the workflow publishes the release.
   Releases come from `main` in version order, so this does not occur in the
   normal procedure. The fix is `gh release edit <tag> --latest`
   ([release.md](../release.md)).
+- **Test**: `scripts/release-workflow.test.mjs` pins the publish command, the
+  order of the jobs, the tag gate and the triggers. `scripts/lint.sh` runs it
+  in CI.
 - **Dropped**: keep the draft and publish it by hand. The manual step
   blocked the installers and was forgotten for v0.1.14. Dropped also: a
   GitHub environment with a manual approval before `publish`. It adds a
