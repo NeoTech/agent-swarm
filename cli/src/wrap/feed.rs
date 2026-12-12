@@ -1,6 +1,6 @@
 //! The monitor of `coor wrap` (NeoTech/agent-swarm#446) in a thread: each line goes to the log file first, then its action goes to the wrapper; the cursor rule is the one of `coor monitor` (docs/protocol.md, section 8).
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 use std::sync::mpsc::{self, Sender};
@@ -26,19 +26,10 @@ pub enum Feed {
 pub struct Log(Arc<Mutex<File>>);
 
 impl Log {
-    /// Open the log for append. The folder is made when it is missing.
+    /// Open the log for append. The folder is made when it is missing. The
+    /// folder and the file are private to the user (#452, `log_file`).
     pub fn open(path: &Path) -> Result<Log, CoorError> {
-        let fail = |err: std::io::Error| {
-            CoorError::Io(format!("cannot open the log {}: {err}", path.display()))
-        };
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(fail)?;
-        }
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .map_err(fail)?;
+        let file = super::log_file::open(path)?;
         Ok(Log(Arc::new(Mutex::new(file))))
     }
 
