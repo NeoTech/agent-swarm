@@ -74,6 +74,33 @@ test("the script starts as docs/wrap-test.md says: scripts/wrap-live-test.sh --l
   assert.equal(out.stdout.split("\n").filter(Boolean).length, 16);
 });
 
+test("run_case records FAIL and skips the case when the session is not idle", () => {
+  // The real record() and run_case() of the script, with stubs for the tmux
+  // and log helpers: wait_for fails, as an idle wait that times out.
+  const text = readFileSync(script, "utf8");
+  const fn = (name) => {
+    const m = text.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?^\\}\\n`, "m"));
+    assert.ok(m, `no ${name}() in scripts/wrap-live-test.sh`);
+    return m[0];
+  };
+  const probe = [
+    'ONLY=""; RESULTS=""; PASSED=0; FAILED=0; STOPPED_PID=""; RAN=0',
+    "wait_for() { return 1; }",
+    "mark() { :; }",
+    'first_line() { echo "(stub line)"; }',
+    "case_idle_nudge() { RAN=1; return 0; }",
+    fn("record"),
+    fn("run_case"),
+    "run_case type idle-nudge 2>/dev/null",
+    'printf "%s|%s|%s\\n%s" "$PASSED" "$FAILED" "$RAN" "$RESULTS"',
+  ].join("\n");
+  const out = spawnSync("bash", ["-c", probe], { encoding: "utf8" });
+  assert.equal(out.status, 0, out.stderr);
+  const [counts, line] = out.stdout.split("\n");
+  assert.equal(counts, "0|1|0", out.stdout);
+  assert.match(line, /^FAIL idle-nudge: the type session was not idle in 180 s \| log: \(stub line\)$/);
+});
+
 test("a known case is accepted by the option parser", () => {
   // --list ends the parse with exit 0 after a valid --case.
   const out = run("--case", "stop-9s", "--list");

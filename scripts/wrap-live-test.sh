@@ -271,7 +271,13 @@ run_case() {
     case " $ONLY " in *" $name "*) ;; *) return 0 ;; esac
   fi
   echo "wrap-live-test: $session: $name" >&2
-  wait_for 180 is_idle "$session"
+  # A case starts only on an idle session: no idle field in 180 s is a FAIL
+  # of this case, and the case does not run (#489 review).
+  if ! wait_for 180 is_idle "$session"; then
+    FAILED=$((FAILED + 1))
+    record "FAIL $name: the $session session was not idle in 180 s | log: $(first_line "$session")"
+    return 0
+  fi
   mark "$session"
   WHY=""
   if "$fn" "$session"; then
