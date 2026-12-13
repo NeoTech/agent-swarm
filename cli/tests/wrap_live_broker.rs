@@ -205,6 +205,65 @@ fn parse_reads_each_command() {
     assert_eq!(parse("stop\n"), Ok(Command::Stop));
 }
 
+/// The text of a shell function `name() ...` of the script: one line, or the
+/// lines up to the first line `}`.
+#[cfg(unix)]
+fn shell_function(script: &str, name: &str) -> String {
+    let start = script
+        .find(&format!("\n{name}() "))
+        .unwrap_or_else(|| panic!("no {name}() in the script"))
+        + 1;
+    let rest = &script[start..];
+    let first = rest.lines().next().unwrap();
+    if first.trim_end().ends_with('}') {
+        return format!("{first}\n");
+    }
+    let end = rest.find("\n}\n").expect("end of the function") + 3;
+    rest[..end].to_string()
+}
+
+/// The `push` helper of scripts/wrap-live-test.sh writes a command file that
+/// `parse` reads as the push that it asked for (#489 review: the helper wrote
+/// `pushgh-1.boss`, an unknown command).
+#[cfg(unix)]
+#[test]
+fn the_push_helper_of_the_script_writes_a_valid_command() {
+    let script_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/wrap-live-test.sh");
+    let script = std::fs::read_to_string(&script_path).unwrap();
+    let dir = std::env::temp_dir().join(format!("coor-test-{}", common::unique()));
+    std::fs::create_dir_all(dir.join("control")).unwrap();
+    // The broker answers before the helper waits: the helper reads the answer.
+    std::fs::write(dir.join("control/00001.done"), "seq 1\n").unwrap();
+    let program = format!(
+        "set -u\nBROKER_DIR=\"$1\"\nSEQ=0\nWHY=\"\"\nwait_for() {{ shift; \"$@\"; }}\n{}{}push gh-1.boss gh-1.wrap-type 'DIRECT say a b' 1200\n",
+        shell_function(&script, "broker_cmd"),
+        shell_function(&script, "push"),
+    );
+    let out = std::process::Command::new("bash")
+        .arg("-c")
+        .arg(&program)
+        .arg("push-test")
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let line = std::fs::read_to_string(dir.join("control/00001.cmd")).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(
+        parse(&line),
+        Ok(Command::Push {
+            from: "gh-1.boss".into(),
+            to: "gh-1.wrap-type".into(),
+            age: 1200,
+            body: "DIRECT say a b".into(),
+        })
+    );
+}
+
 #[test]
 fn parse_refuses_bad_lines() {
     for line in [

@@ -66,6 +66,14 @@ test("a bad option or an unknown case stops with exit 2 before a tool starts", (
   }
 });
 
+test("the script starts as docs/wrap-test.md says: scripts/wrap-live-test.sh --list", () => {
+  // No `bash` in front: the file must have its executable bit (#489 review).
+  const out = spawnSync(script, ["--list"], { encoding: "utf8" });
+  assert.equal(out.error, undefined, String(out.error));
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout.split("\n").filter(Boolean).length, 16);
+});
+
 test("a known case is accepted by the option parser", () => {
   // --list ends the parse with exit 0 after a valid --case.
   const out = run("--case", "stop-9s", "--list");

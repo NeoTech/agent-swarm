@@ -145,7 +145,7 @@ broker_cmd() {
 }
 
 # push <from> <to> <body> [age in seconds]
-push() { broker_cmd push"$1" "$2" "${4:-0}" "$3"; }
+push() { broker_cmd push "$1" "$2" "${4:-0}" "$3"; }
 
 # --- the sessions --------------------------------------------------------------
 
