@@ -23,7 +23,8 @@ const lease = (n) => ({ key: "issue:" + n, holder: "alpha", taken_ms: NOW - 60_0
 
 // A browser without native scroll anchoring (for example a phone): the page is one column of blocks,
 // and only the scroll code of the page keeps the user's view in place.
-async function page() {
+// With `held`, the snapshot answers wait until `release()`: the test sets the layout before the first snapshot.
+async function page({ held = false } = {}) {
   let data = {
     viewer: "web-console-ops",
     agents: ["alpha", "bravo"].map(agent),
@@ -32,9 +33,15 @@ async function page() {
     last_seq: 2,
     broker_time: NOW,
   };
-  let fails = false;
-  const snapshot = async () =>
-    fails ? { ok: false, status: 503, json: async () => ({}) } : { ok: true, json: async () => structuredClone(data) };
+  let fails = false,
+    release = () => {};
+  const gate = held ? new Promise((resolve) => (release = resolve)) : null;
+  const snapshot = async () => {
+    if (gate) await gate;
+    return fails
+      ? { ok: false, status: 503, json: async () => ({}) }
+      : { ok: true, json: async () => structuredClone(data) };
+  };
   const ui = await browser({ channels: ["example/repo"], snapshot, writable: true, now: NOW });
   const win = ui.context.window,
     doc = ui.context.document;
@@ -97,6 +104,7 @@ async function page() {
     doc,
     focused,
     poll,
+    release: () => release(),
     top,
     scrollToSend,
     grow: () => {
@@ -125,6 +133,24 @@ test("a poll with new agents, leases and messages does not move the Send form on
   await poll();
   assert.equal(ui.el("fleet").children.length, 5, "the poll drew the new agents");
   assert.equal(top("section-send"), 100, "the Send form stays where the user scrolled it");
+});
+
+// Issue #438 (review of #443): on a tall window the empty Send form of a new page is in the upper half of the
+// screen. The first snapshot must not anchor on it: that scrolled the page down and moved Fleet out of view.
+test("the first snapshot of a page keeps the top of the page, and a later poll still anchors", async () => {
+  const { ui, win, poll, top, scrollToSend, grow, release } = await page({ held: true });
+  win.innerHeight = 900;
+  assert.equal(ui.el("fleet").children.length, 0, "no snapshot yet");
+  assert.ok(top("section-send") < win.innerHeight / 2, "the empty Send form is in the upper half");
+  release();
+  await ui.settle();
+  await ui.settle();
+  assert.equal(ui.el("fleet").children.length, 2, "the first snapshot drew the fleet");
+  assert.equal(win.scrollY, 0, "the first snapshot does not scroll the page");
+  scrollToSend(100);
+  grow();
+  await poll();
+  assert.equal(top("section-send"), 100, "a later poll keeps the Send form where the user scrolled it");
 });
 
 test("a poll with new messages while the Messages section is open does not move the Send form", async () => {

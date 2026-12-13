@@ -21,7 +21,9 @@ function rowAnchor() {
 // them (their top in the upper half of the screen; on a phone the keyboard covers the lower half), the first
 // visible row (#149), the focused field or the first visible page section. The old scrollY is the last choice:
 // with no anchor on the screen it moved the Send form when the content above it changed.
-function scrollAnchor() {
+// Issue #438: the first snapshot of a channel fills an empty page. Only a focused Send or reply field anchors it:
+// the empty Send form is then in the upper half of the screen, and anchoring it scrolled Fleet out of view.
+function scrollAnchor(first) {
   if (typeof window === 'undefined' || typeof window.scrollBy !== 'function') return null;
   const upper = box => box.top < window.innerHeight / 2;
   // A focused filter field does not anchor (#149 keeps the rows): only a field of the Send form or an inbox reply does.
@@ -33,6 +35,7 @@ function scrollAnchor() {
     const now = document.activeElement;
     return now && FIELD_TAGS.includes(now.tagName) && typingField(now) ? now : null;
   }};
+  if (first) return field || null;
   if (field && upper(fieldBox)) return field;
   const send = el('section-send'), sendBox = onScreen(send);
   if (sendBox && upper(sendBox)) return {top: sendBox.top, find: () => send};
@@ -44,8 +47,8 @@ function scrollAnchor() {
   }
   return null;
 }
-function keepScroll(draw) {
-  const anchor = scrollAnchor(), y = typeof window === 'undefined' ? null : window.scrollY;
+function keepScroll(draw, first = false) {
+  const anchor = scrollAnchor(first), y = typeof window === 'undefined' ? null : window.scrollY;
   draw();
   // After the redraw the anchor can be off the screen; only a detached or hidden anchor falls back to scrollY.
   const node = anchor && anchor.find();

@@ -981,6 +981,15 @@ browser saves that choice, and the page applies it before it shows. Reset view
 goes back to the system theme.
 
 Fleet is the first section. Hosts, Runners, Leases and Messages come after it.
+The first snapshot of a channel does not move the page: a new page shows the
+bar, then Fleet (#438). Later snapshots keep the screen position (#149, #296).
+
+![The default view at 1440x900: the bar, the closed Filters line, then Fleet](images/console-default-light.png)
+
+The image has invented data. The browser test "on a 1440x900 window the bar is
+one line and Fleet shows without a scroll" in
+`worker/test/web_console_bar.test.mjs` makes it again when
+`COOR_SCREENSHOT_DIR` is set.
 
 The filters are in one area behind a "Filters" line (#262, #438). The area is
 closed until you select the line. The browser saves the open or closed choice

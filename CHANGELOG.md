@@ -16,6 +16,22 @@
   to it. Workaround for 0.1.16: start Claude Code with the environment
   variable `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` (checked live with
   Claude Code 2.1.346). See `docs/decisions/483-wrap-prompt-suggestion.md`.
+- Fix: the web console keeps the top of a new page (#438). On a tall window
+  the empty Send form was in the upper half of the screen before the first
+  snapshot. The first snapshot used it as the scroll anchor, so the page
+  scrolled down and Fleet went out of view. Now the first snapshot of a
+  channel uses only a focused Send or reply field as an anchor. Later
+  snapshots keep the screen position as before (#149, #296). The phone
+  layout test now expects the grid card of a Fleet row (#199).
+  `docs/console.md` shows the default view at 1440x900.
+- Fix: a Hosts card lists its agents in name order, so the order does not
+  change at each heartbeat. A redraw of the Hosts list gives the focus back to
+  the card of the same machine. The card shows only the build limit of the
+  newest snapshot, as the broker uses it (#438).
+- Docs: since 0.1.13 the build slots of `coor queue build` follow the host
+  label from the machine ID. All agents of one machine share one build limit.
+  Set the same `[host] build_limit` in each settings folder of one machine.
+  See the limits in `docs/decisions/438-calm-console.md` (#438).
 - Fix: a nudge of `coor wrap` reaches an idle session with a background
   subagent (#477). Claude Code draws the timer of a background subagent
   each second, so the screen was never quiet for 1.5 seconds and the nudge
