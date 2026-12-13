@@ -194,6 +194,7 @@ fn the_checks_of_a_join_start_no_tool_and_write_no_file() {
     }
 }
 
+#[cfg(unix)]
 fn files(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
