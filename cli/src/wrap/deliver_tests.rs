@@ -277,8 +277,14 @@ fn busy_shows(text: &str) -> View {
     }
 }
 
+/// The rule of #464 with `quiet_limit = false`: the nudge and the notice
+/// wait for a quiet tool. The default of #477 is in deliver_limit_tests.rs.
 fn typing_when_busy() -> Deliverer {
-    deliverer().type_when_busy(true)
+    let timings = Timings {
+        quiet_limit: None,
+        ..Timings::default()
+    };
+    Deliverer::new(timings, Some("NUDGE".into())).type_when_busy(true)
 }
 
 #[test]

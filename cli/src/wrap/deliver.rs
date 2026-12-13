@@ -1,4 +1,4 @@
-//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #451, #453, #476): only into an empty field; a direct line also during a turn; Enter only when the field holds the typed text alone; a late Enter after a stall; the rules are in docs/decisions/446-coor-wrap.md, 464-wrap-type-when-busy.md, 451-wrap-dim-field-text.md, 453-wrap-enter-check.md and 476-wrap-late-enter.md.
+//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #451, #453, #476, #477): only into an empty field; a direct line also during a turn; Enter only when the field holds the typed text alone; a late Enter after a stall; a nudge goes like a direct line (a key keeps the wait for a quiet tool); the rules are in docs/decisions/446-coor-wrap.md, 464-wrap-type-when-busy.md, 451-wrap-dim-field-text.md, 453-wrap-enter-check.md, 476-wrap-late-enter.md and 477-wrap-quiet-limit.md.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -26,7 +26,17 @@ pub struct Timings {
     pub gap: Duration,
     /// The least time between two nudges.
     pub nudge_gap: Duration,
+    /// The longest wait of the notice and the nudge for a quiet tool (#477),
+    /// from the time a line began to wait. After it, they need only the
+    /// other rules. Zero (the default): they are typed like a direct line.
+    /// A held direct line has no limit, and a tool that loses input during a
+    /// turn (no `type_when_busy`) has none. `None`: no limit (the old rule).
+    pub quiet_limit: Option<Duration>,
 }
+
+/// The default of `quiet_limit` in `[wrap]` (#477): no wait for a quiet
+/// tool. The nudge is typed like a direct line (option 2 of the issue).
+pub const QUIET_LIMIT: Duration = Duration::ZERO;
 
 impl Default for Timings {
     fn default() -> Timings {
@@ -38,6 +48,7 @@ impl Default for Timings {
             owed: Duration::from_secs(60),
             gap: Duration::from_secs(3),
             nudge_gap: Duration::from_secs(60),
+            quiet_limit: Some(QUIET_LIMIT),
         }
     }
 }
@@ -122,6 +133,9 @@ pub struct Deliverer {
     paste_mark: Option<String>,
     last_enter: Option<Instant>,
     last_nudge: Option<Instant>,
+    /// The time since which a line waits with no pause (#477). `None` when
+    /// no line waits.
+    waits_since: Option<Instant>,
 }
 
 impl Deliverer {
@@ -140,6 +154,7 @@ impl Deliverer {
             paste_mark: None,
             last_enter: None,
             last_nudge: None,
+            waits_since: None,
         }
     }
 
@@ -185,16 +200,16 @@ impl Deliverer {
             + usize::from(self.nudge && self.nudge_text.is_some())
     }
 
-    /// Take the next direct line that is still recent. A line that became
-    /// too old while it waited is not typed: it gives a nudge.
-    fn next_direct(&mut self, clock: i64) -> Option<String> {
-        while let Some((line, sent)) = self.direct.pop_front() {
-            if classify::recent(sent, clock) {
-                return Some(line);
+    /// Remove the direct lines at the front that became too old while they
+    /// waited. They are not typed: they give a nudge.
+    fn drop_old(&mut self, clock: i64) {
+        while let Some((_, sent)) = self.direct.front() {
+            if classify::recent(*sent, clock) {
+                return;
             }
+            self.direct.pop_front();
             self.nudge = true;
         }
-        None
     }
 
     /// The write of the typed line failed (#453): no Enter for it. The line
@@ -203,11 +218,15 @@ impl Deliverer {
         self.done();
     }
 
-    /// Type this line now.
+    /// Type this line now. When no other line waits, the clock of the quiet
+    /// limit stops: a line that arrives before the Enter gets a new clock.
     fn type_line(&mut self, now: Instant, text: String) -> Step {
         self.typed = Some((now, screen::visible(&text)));
         self.owed = false;
         self.silent_noted = false;
+        if self.waiting() == 0 {
+            self.waits_since = None;
+        }
         Step::Type(text)
     }
 
@@ -290,27 +309,53 @@ impl Deliverer {
             return Step::Wait;
         }
         let since = |at: Option<Instant>| at.map(|at| now.saturating_duration_since(at));
+        // The clock of the quiet limit runs while lines wait (#477).
+        if self.waiting() == 0 {
+            self.waits_since = None;
+        } else if self.waits_since.is_none() {
+            self.waits_since = Some(now);
+        }
         if since(self.last_enter).is_some_and(|d| d < t.gap)
             || view.field != Field::Empty
             || view.keys_idle < t.keys_idle
         {
             return Step::Wait;
         }
-        let idle = view.quiet >= t.quiet;
+        let quiet = view.quiet >= t.quiet;
+        // A tool can write to the screen while it waits for the user: a
+        // background subagent draws its timer each second (#477). Thus the
+        // notice and the nudge wait for a quiet tool only up to
+        // `quiet_limit`, by default not at all: they go like a direct line
+        // (docs/decisions/477-wrap-quiet-limit.md). A tool that
+        // loses input during a turn (no `when_busy`) has no limit: a line
+        // that goes into a turn there is lost.
+        let released = quiet
+            || self.when_busy
+                && t.quiet_limit
+                    .zip(since(self.waits_since))
+                    .is_some_and(|(limit, waited)| waited >= limit);
         let nudge_gap = t.nudge_gap;
         let last_nudge = since(self.last_nudge);
-        // The notice goes first and waits for a quiet tool. A direct line
-        // never goes before it. A direct line goes during a turn only with
-        // `when_busy` (docs/decisions/464-wrap-type-when-busy.md).
-        if !idle && (self.notice.is_some() || !self.when_busy) {
-            return Step::Wait;
-        }
-        let notice = self.notice.take();
-        if let Some(text) = notice.or_else(|| self.next_direct(view.clock)) {
+        // The notice goes first. A direct line never goes before it.
+        if self.notice.is_some() {
+            if !released {
+                return Step::Wait;
+            }
+            let text = self.notice.take().unwrap_or_default();
             return self.type_line(now, text);
         }
-        // The nudge waits for a quiet tool.
-        if !idle {
+        // A direct line goes during a turn only with `when_busy`
+        // (docs/decisions/464-wrap-type-when-busy.md). A held line keeps the
+        // quiet rule with no limit: its tool can lose input during a turn.
+        // The lines that became too old give a nudge, which has the limit.
+        self.drop_old(view.clock);
+        if !quiet && !self.when_busy && !self.direct.is_empty() {
+            return Step::Wait;
+        }
+        if let Some((text, _)) = self.direct.pop_front() {
+            return self.type_line(now, text);
+        }
+        if !released {
             return Step::Wait;
         }
         if self.nudge && last_nudge.is_none_or(|d| d >= nudge_gap) {
@@ -327,6 +372,10 @@ impl Deliverer {
 #[cfg(test)]
 #[path = "deliver_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "deliver_limit_tests.rs"]
+mod limit_tests;
 
 #[cfg(test)]
 #[path = "deliver_late_tests.rs"]

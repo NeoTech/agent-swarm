@@ -52,6 +52,7 @@ fn timings() -> Timings {
         gap: ms(100),
         nudge_gap: ms(0),
         owed: ms(10_000),
+        quiet_limit: None,
     }
 }
 
