@@ -2,72 +2,113 @@
 
 ## Unreleased
 
-- Add `scripts/wrap-live-test.sh`, the live test protocol of `coor wrap`
-  (#482). It runs Claude Code sessions under `coor wrap` in a tmux server of
-  its own against the mock broker, and checks 16 cases (nudges, direct
-  messages in and out of a turn, long lines, a stopped tool, text of the
-  user, old and refused messages, the end of the monitor, a permission
+## 0.1.17
+
+Read the [upgrade notes](#upgrade-notes-0117) before you upgrade.
+
+- New: `scripts/wrap-live-test.sh`, the live test protocol of `coor wrap`
+  (#482, #489). It runs Claude Code sessions under `coor wrap` in a tmux
+  server of its own against the mock broker, and checks 16 cases (nudges,
+  direct messages in and out of a turn, long lines, a stopped tool, text of
+  the user, old and refused messages, the end of the monitor, a permission
   dialog, `when_busy = "hold"`) by the wrap log and the transcript. It
   prints one PASS or FAIL report. `docs/release.md` makes the run a step
   before the fleet installs a release. See `docs/wrap-test.md`.
-- Change: two bounds for a nudge of `coor wrap` into a tool that writes to
-  the screen (#486). Claude Code 2.1.346 queues such a nudge, can move a
-  long foreground command to the background so that the nudge reaches the
-  model, and each later nudge can start a new turn (5 nudges and 5 turns
-  for 10 messages in 200 s in a test). Now, after a nudge into a tool that
-  was not quiet, the gap to the next nudge doubles (120, 240, 480 s, at
-  most 600 s). A nudge into a quiet tool or a key of the user sets 60 s
-  again, and a quiet tool needs only 60 s. With `quiet_limit`, the longer
-  of the gap and the limit counts. No nudge is typed while the field shows
-  the queued-line hint `Press up to edit queued messages`; a direct message
-  and the line of an ended monitor still go. In an idle session with a long
-  background subagent a later nudge can thus wait up to 10 minutes. See
+- Change: the nudge rule of `coor wrap` (#477, #478, #486, #488). Claude
+  Code draws the timer of a background subagent each second, so the screen
+  was never quiet for 1.5 seconds and a nudge waited until the subagent
+  ended (26 to 37 minutes on 2026-12-12). Now, by default, the nudge and
+  the line of an ended monitor go like a direct message: into the empty
+  input field, also while the tool writes to the screen or works on a turn.
+  Claude Code 2.1.346 queues such a line and gives it to the model at its
+  next step. It can move a long foreground command to the background so
+  that the line reaches the model. The new key `quiet_limit` of `[wrap]`
+  sets the longest wait for a quiet tool: seconds from 0 to 86400 (default
+  0: no wait), or `false` for the old rule with no limit. With
+  `when_busy = "hold"` or `input_when_busy = false` (a tool that loses
+  input during a turn) each line keeps the old rule. Two bounds limit the
+  nudges into a tool that writes. First, after a nudge into a tool that was
+  not quiet, the gap to the next nudge doubles: 120, 240, 480 s, at most
+  600 s. A quiet tool needs only 60 s. A nudge into a quiet tool, or a key
+  of the user after the last nudge, sets the gap back to 60 s. A nudge
+  waits for the gap and for `quiet_limit`, so the longer one counts. With
+  `quiet_limit = false` the gap stays 60 s. Second, coor types no nudge
+  while the field shows the queued-line hint
+  `Press up to edit queued messages`; a direct message and the line of an
+  ended monitor still go. The other rules stay: an empty field, no dialog,
+  no key for 3 seconds, and Enter only when the field shows the typed line.
+  In an idle session with a long background subagent a later nudge can
+  wait up to 10 minutes; a key in the session sets the gap back to 60 s.
+  The start line of the log tells the rule. Risk: a nudge now also goes
+  into the input field during a turn. See `docs/wrap.md`,
+  `docs/decisions/477-wrap-quiet-limit.md` and
   `docs/decisions/486-wrap-nudge-bounds.md`.
 - Fix: `coor wrap` types again while Claude Code shows a prompt suggestion
-  (#483). 0.1.16 has the defect: since #451 dim text in the input field is
-  text unless it matches a `hint`, and the dim suggestion of a next prompt
-  (for example `yes, write the tests`) matches none. Then coor typed no
-  nudge and no direct line in an idle session after a turn. The new
-  profile key `dim_is_suggestion` (built in `true` for `claude`, default
-  `false` for a profile in `[wrap.tool.<name>]`) makes dim text alone an
-  empty field for typing. The typed line replaces the suggestion. Enter
-  still goes only when the field shows the typed line alone, so coor never
-  submits a suggestion or other dim text. A profile `claude` in
-  `config.toml` replaces the built-in one: add `dim_is_suggestion = true`
-  to it. Workaround for 0.1.16: start Claude Code with the environment
-  variable `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` (checked live with
-  Claude Code 2.1.346). See `docs/decisions/483-wrap-prompt-suggestion.md`.
-- Fix: the web console keeps the top of a new page (#438). On a tall window
-  the empty Send form was in the upper half of the screen before the first
-  snapshot. The first snapshot used it as the scroll anchor, so the page
-  scrolled down and Fleet went out of view. Now the first snapshot of a
-  channel uses only a focused Send or reply field as an anchor. Later
+  (#483, #487). 0.1.16 has the defect: since #451 dim text in the input
+  field is text unless it matches a `hint`, and the dim suggestion of a
+  next prompt (for example `yes, write the tests`) matches none. Then coor
+  typed no nudge and no direct line in an idle session after a turn. The
+  new profile key `dim_is_suggestion` (built in `true` for `claude`,
+  default `false` for a profile in `[wrap.tool.<name>]`) makes dim text
+  alone an empty field for typing. The typed line replaces the suggestion.
+  Enter still goes only when the field shows the typed line alone, so coor
+  never submits a suggestion or other dim text. See
+  `docs/decisions/483-wrap-prompt-suggestion.md`.
+- Fix: the web console keeps the top of a new page (#438, #485). On a tall
+  window the empty Send form was in the upper half of the screen before the
+  first snapshot. The first snapshot used it as the scroll anchor, so the
+  page scrolled down and Fleet went out of view. Now the first snapshot of
+  a channel uses only a focused Send or reply field as an anchor. Later
   snapshots keep the screen position as before (#149, #296). The phone
   layout test now expects the grid card of a Fleet row (#199).
   `docs/console.md` shows the default view at 1440x900.
-- Fix: a Hosts card lists its agents in name order, so the order does not
-  change at each heartbeat. A redraw of the Hosts list gives the focus back to
-  the card of the same machine. The card shows only the build limit of the
-  newest snapshot, as the broker uses it (#438).
+- Fix: a Hosts card of the web console lists its agents in name order, so
+  the order does not change at each heartbeat (#438, #485). A redraw of the
+  Hosts list gives the focus back to the card of the same machine. The card
+  shows only the build limit of the newest snapshot, as the broker uses it.
 - Docs: since 0.1.13 the build slots of `coor queue build` follow the host
-  label from the machine ID. All agents of one machine share one build limit.
-  Set the same `[host] build_limit` in each settings folder of one machine.
-  See the limits in `docs/decisions/438-calm-console.md` (#438).
-- Fix: a nudge of `coor wrap` reaches an idle session with a background
-  subagent (#477). Claude Code draws the timer of a background subagent
-  each second, so the screen was never quiet for 1.5 seconds and the nudge
-  waited until the subagent ended (26 to 37 minutes on 2026-12-12). Now the
-  nudge and the line of an ended monitor go like a direct message: into the
-  empty input field, also while the tool writes. The new key `quiet_limit`
-  of `[wrap]` keeps a wait for a quiet tool: seconds (0 to 86400, default 0:
-  no wait), or `false` for the old rule with no limit. With
-  `when_busy = "hold"` or `input_when_busy = false` (a tool that loses
-  input during a turn) each line keeps the old rule. The other rules stay:
-  an empty field, no dialog, no key for 3 seconds, Enter only when the field
-  shows the typed line, and 60 seconds between two nudges. The start line of
-  the log tells the rule. Risk: a nudge now also goes into the input field
-  during a turn; Claude Code queues it and gives it to the model at its
-  next step.
+  label from the machine ID. All agents of one machine share one build
+  limit. Set the same `[host] build_limit` in each settings folder of one
+  machine. See the limits in `docs/decisions/438-calm-console.md` (#438,
+  #485).
+
+### Upgrade notes (0.1.17)
+
+- **Update from 0.1.16.** `coor wrap` of 0.1.16 types nothing while Claude
+  Code shows a prompt suggestion (#483). Update to 0.1.17. Workaround on
+  0.1.16: set `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` in the
+  environment of the tool (checked live with Claude Code 2.1.346).
+- **Order.** Only the web console fixes (#438) need the new broker: the
+  broker serves the web console page. Each other change of this release is
+  in the CLI and works with a broker of 0.1.16. Deploy the broker first,
+  then upgrade each client with `coor self-update`. See
+  [release order](docs/release.md#release-order).
+- **No protocol change.** The protocol stays 1. The release changes no
+  message, header, endpoint, schema or `docs/protocol.md`.
+- **Self-update.** `coor self-update` with no `--to` installs the version
+  that the broker reports on `/health`. Until the broker runs 0.1.17, use
+  `coor self-update --to v0.1.17`.
+- **Start a wrapped session again.** A running `coor wrap` keeps the old
+  binary. Stop the session and start it again after the update.
+- **The nudge goes during a turn.** By default a nudge now goes into the
+  empty input field also while the tool works (#477). Claude Code then can
+  move a long foreground command to the background, so that the queued line
+  reaches the model. Set `quiet_limit = 60` (or another number of seconds)
+  in `[wrap]` to make a nudge wait for a quiet tool at most that long, or
+  `quiet_limit = false` for the old rule.
+- **New keys.** `quiet_limit` in `[wrap]` (#477) and `dim_is_suggestion` in
+  `[wrap.tool.<name>]` (#483). 0.1.16 refuses an unknown key (exit 2): add
+  the keys only after the update. See `examples/config/wrap-nudge-only.toml`
+  and `examples/config/wrap-other-tool.toml`.
+- **A `[wrap.tool.claude]` table replaces the built-in profile.** Add
+  `dim_is_suggestion = true` to it, or coor types nothing while a
+  suggestion shows. Keep `Press up to edit queued messages` in its `hint`
+  list, or the queued-line bound of #486 does not apply.
+- **New start line of `coor wrap`.** The start line of the log ends with
+  the rule of the quiet limit: `types a nudge like a direct message`,
+  `waits at most <n> s for a quiet tool` or
+  `waits for a quiet tool with no limit`. Change a log filter that matches
+  the old line exactly.
 
 ## 0.1.16
 
