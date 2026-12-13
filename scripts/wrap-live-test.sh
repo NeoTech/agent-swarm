@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # Live test protocol of coor wrap on a release build (NeoTech/agent-swarm#482), from tmux(1), script(1) and the mock broker of cli/tests/common; docs/wrap-test.md.
-#
 # Usage: scripts/wrap-live-test.sh [--coor <path>] [--claude <path>] [--model <name>]
 #                                  [--case <name>]... [--keep] [--list] [--help]
-#
 #   --coor <path>    the coor binary to test (default: build target/release/coor
 #                    with `cargo build --release --locked -p coor`)
 #   --claude <path>  the Claude Code program (default: claude)
@@ -11,11 +9,9 @@
 #   --case <name>    run only this case (more than one --case is permitted)
 #   --keep           keep the scratch folder (logs, screens, settings folders)
 #   --list           print the case names and exit
-#
 # Needs: bash, tmux, script(1), cargo, and a Claude Code login. It uses tokens.
 # It starts its own tmux server (-L coor-wrap-live-<pid>), never the default server,
 # and it signals only the processes that it started.
-#
 # Exit status: 0 each case passed, 1 a case failed, 2 the run could not start.
 
 set -u
@@ -42,7 +38,7 @@ type:stop-70s-second-line type:nudge-in-turn type:direct-old type:not-direct-sen
 type:broadcast-no-nudge type:monitor-end ask:permission-dialog hold:when-busy-hold"
 
 usage() {
-  sed -n '3,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '3,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -198,10 +194,8 @@ start_session() {
   attach_client "$name"
 }
 
-# ready <session>: the input field shows. The script answers the folder trust
-# question of a new folder with its default (yes) as the person would. It does
-# not accept the warning of --dangerously-skip-permissions: that is a choice of
-# the person, made once by hand.
+# ready <session>: the input field shows. The script selects yes in the folder trust
+# question. It does not accept the warning of --dangerously-skip-permissions (a person does).
 ready() {
   local name="$1" end=$(($(date +%s) + 120)) text
   while [ "$(date +%s)" -lt "$end" ]; do
