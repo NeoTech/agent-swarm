@@ -42,7 +42,7 @@ while :; do
 done
 "#;
 
-fn timings() -> Timings {
+pub(super) fn timings() -> Timings {
     let ms = Duration::from_millis;
     Timings {
         quiet: ms(100),
@@ -52,24 +52,37 @@ fn timings() -> Timings {
         gap: ms(100),
         nudge_gap: ms(0),
         owed: ms(10_000),
+        owed_settle: ms(5000),
         quiet_limit: None,
     }
 }
 
 /// The feed and the thread of one wrapper on the fake tool `script`.
-type Started = (
+pub(super) type Started = (
     mpsc::Sender<super::feed::Feed>,
     mpsc::Sender<Vec<u8>>,
     std::thread::JoinHandle<Result<Outcome, crate::error::CoorError>>,
 );
 
-/// Start the wrapper on the fake tool `script`. With `key`, the hook before
-/// an Enter presses a key of the user in the gap before the writer lock.
+/// Start the wrapper on the fake tool `script` with the timings of this
+/// file. With `key`, the hook before an Enter presses a key of the user in
+/// the gap before the writer lock.
 fn start(
     dir: &std::path::Path,
     script: &str,
     notes: &Arc<Mutex<Vec<String>>>,
     key: bool,
+) -> Started {
+    start_with(dir, script, notes, key, timings())
+}
+
+/// [`start`] with other timings.
+pub(super) fn start_with(
+    dir: &std::path::Path,
+    script: &str,
+    notes: &Arc<Mutex<Vec<String>>>,
+    key: bool,
+    timings: Timings,
 ) -> Started {
     std::fs::write(dir.join("tool.sh"), script).unwrap();
     let (feed, feed_rx) = mpsc::channel();
@@ -94,7 +107,7 @@ fn start(
             program: &program,
             env: &[],
             profile: Profile::built_in("claude"),
-            deliverer: Deliverer::new(timings(), None),
+            deliverer: Deliverer::new(timings, None),
             feed: feed_rx,
             note: &mut note,
             trace: true,

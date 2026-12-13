@@ -203,7 +203,14 @@ ready() {
         echo "wrap-live-test: accept the --dangerously-skip-permissions warning once by hand, then run again" >&2
         return 1
         ;;
-      *"trust the files"* | *"trust this folder"*) tmux -L "$SOCKET" send-keys -t "$name" Enter ;;
+      *"trust the files"* | *"trust this folder"*)
+        # Claude Code 2.1.346 marks "No, exit" first: move to the yes item.
+        if printf '%s\n' "$text" | grep -Eq '❯ *([0-9]\. *)?Yes'; then
+          tmux -L "$SOCKET" send-keys -t "$name" Enter
+        else
+          tmux -L "$SOCKET" send-keys -t "$name" Down
+        fi
+        ;;
     esac
     if field_shows "$name" && ! dialog_shows "$name"; then
       sleep 3
