@@ -5,12 +5,19 @@ use std::io::{Read, Write};
 use crate::error::CoorError;
 
 mod broker;
+mod config_file;
 pub mod env_file;
 pub mod extras;
 pub mod git;
 pub mod init;
 pub mod init_args;
 pub mod layout;
+pub mod list;
+mod new;
+pub mod new_args;
+#[cfg(test)]
+mod new_tests;
+mod new_wrap;
 pub mod run_args;
 pub mod service;
 pub mod service_args;
@@ -23,6 +30,7 @@ mod soak_need;
 mod soak_report;
 mod start;
 pub(crate) mod token_file;
+pub mod wrap_files;
 
 // The loop of #330 runs on Unix only: it needs process groups and SIGTERM.
 #[cfg(unix)]
@@ -48,6 +56,9 @@ pub const USAGE: &str = "\
 Usage: coor agent <command> [args]
 
 Commands:
+  new <name>   make, check or repair an agent: --mode wrap (a session in
+               coor wrap) or --mode headless (the steps of init); --help
+  list         the agents in ~/agents: mode, tool, agent id, service, running
   init <name>  make or check the folder of a headless agent (--help for options)
   run <name>   run the loop of the agent: one headless session for each round
   service      install|check|remove <name>|--all: keep the loop running as a
@@ -55,8 +66,8 @@ Commands:
   soak <name>  check that the agent ran the last 24 h with no manual step;
                more names and --need-tool check a set (--help for options)
 
-coor agent init, run and service are not supported on Windows; soak only
-reads files and works on each system.
+coor agent new, init, run and service are not supported on Windows; list and
+soak only read files and work on each system.
 ";
 
 /// The refusal on a system without systemd or launchd (decision in
@@ -87,6 +98,46 @@ pub fn run(
                 return Err(CoorError::Usage(WINDOWS_REFUSAL.into()));
             }
             init::run(&args, env, stdin, out, diag)
+        }
+        Some("new") => {
+            let args = new_args::parse_new(&words[1..])?;
+            if args.help {
+                return show(
+                    out,
+                    &format!(
+                        "{}{}",
+                        new_args::NEW_USAGE,
+                        crate::prompt_ui::INTERACTIVE_HELP
+                    ),
+                );
+            }
+            if cfg!(windows) {
+                return Err(CoorError::Usage(WINDOWS_REFUSAL.into()));
+            }
+            if !args.interactive {
+                return new::run(&args, env, stdin, out, diag, None, &crate::login::sign_in);
+            }
+            if !crate::prompt_ui::on_terminal() {
+                return Err(crate::prompt_ui::no_terminal("coor agent new"));
+            }
+            let (mut input, mut output) = (std::io::stdin(), std::io::stdout());
+            let mut ask = crate::prompt_ui::Prompter::new(&mut input, &mut output);
+            new::run(
+                &args,
+                env,
+                stdin,
+                out,
+                diag,
+                Some(&mut ask),
+                &crate::login::sign_in,
+            )
+        }
+        Some("list") => {
+            let args = list::parse_list(&words[1..])?;
+            if args.help {
+                return show(out, list::LIST_USAGE);
+            }
+            list::run(&args, env, out)
         }
         Some("run") => {
             let args = run_args::parse_run(&words[1..])?;

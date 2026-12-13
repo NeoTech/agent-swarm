@@ -11,6 +11,11 @@ to relay them.
 coor wrap [--tool <tool>] [settings] -- <program> [args...]
 ```
 
+To make the folder of a wrapped agent (its COOR_HOME, token, `[wrap]` table,
+work folder, skill and a start script) in one step, use
+`coor agent new <name> --mode wrap`. See
+[coor agent new](agent.md#coor-agent-new).
+
 - `<program>` is the tool (for example `claude`) or a script that ends with
   `exec claude ...`. coor does not read the options of the program. Each word
   after `--` goes to the program.

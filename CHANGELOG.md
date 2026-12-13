@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- New: `coor agent new <name> --mode wrap|headless` (#497). One command makes,
+  checks or repairs an agent. `--mode headless` runs the steps of
+  `coor agent init` and prints the `coor agent service install` line. `--mode
+  wrap` makes `~/agents/<name>/` with the COOR_HOME, the token, a `[wrap]`
+  table (`--direct-from`, `--quiet-limit`), a clone or `--workdir`, the coor
+  skill and `start.sh` with the `coor wrap` start line. The token comes from
+  the stored token, `--token-file`, `--token-stdin` or the GitHub sign-in
+  (`--role`, default `worker`). An access request that waits is a state: run
+  the command again after the approval. A new agent ID with a live stream or
+  out of the pattern of `coor notes` is refused (`--force` accepts it).
+  `coor doctor` and `coor preflight` run at the end. `--check` writes nothing.
+- New: the `--interactive` convention for setup commands (#497). Without it,
+  coor asks nothing and a missing value names its flag. With it, coor asks
+  only for the missing values, shows a summary and asks to confirm. coor
+  never asks for a token.
+- New: `coor agent list [--json]` (#497): the agents in `~/agents` with mode,
+  tool, agent ID, service file and a running monitor, from the files only.
+
 ## 0.1.17
 
 Read the [upgrade notes](#upgrade-notes-0117) before you upgrade.

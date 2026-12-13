@@ -132,6 +132,15 @@ fn fetch(url: &str) -> Result<Option<String>, CoorError> {
     }
 }
 
+/// The broker of a repository from its `.coor.toml`, as `coor join` finds it (#497).
+pub(crate) fn discover_broker(repo: &str) -> Result<(String, Channel), CoorError> {
+    let options = Options {
+        repo: repo.to_string(),
+        ..Options::default()
+    };
+    discover(&options, fetch)
+}
+
 fn discover(
     options: &Options,
     get: impl FnOnce(&str) -> Result<Option<String>, CoorError>,

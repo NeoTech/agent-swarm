@@ -23,7 +23,27 @@ pub struct Report<'a> {
     out: &'a mut dyn Write,
 }
 
-impl Report<'_> {
+impl<'a> Report<'a> {
+    /// A report with no change yet.
+    pub fn new(check: bool, out: &'a mut dyn Write) -> Report<'a> {
+        Report {
+            check,
+            count: 0,
+            out,
+        }
+    }
+
+    /// The number of changes (or differences with `--check`).
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    /// Write one line that is not a change.
+    pub fn line(&mut self, text: &str) -> Result<(), CoorError> {
+        writeln!(self.out, "{text}")
+            .map_err(|err| CoorError::Io(format!("cannot write the report: {err}")))
+    }
+
     /// Report a change. True when the caller must make it (not `--check`).
     pub fn change(&mut self, what: String) -> Result<bool, CoorError> {
         self.count += 1;
@@ -40,7 +60,7 @@ fn io<'a>(what: &str, path: &'a Path) -> impl FnOnce(std::io::Error) -> CoorErro
 }
 
 /// Make a private folder (mode 700). An existing COOR_HOME gets mode 700.
-fn ensure_dir(path: &Path, strict: bool, report: &mut Report) -> Result<(), CoorError> {
+pub(super) fn ensure_dir(path: &Path, strict: bool, report: &mut Report) -> Result<(), CoorError> {
     match std::fs::symlink_metadata(path) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             if report.change(format!("make the folder {}", path.display()))? {
@@ -114,7 +134,7 @@ fn tool_config(tool: Tool, env: &dyn Fn(&str) -> Option<String>) -> Result<Strin
     path_text(&path)
 }
 
-fn path_text(path: &Path) -> Result<String, CoorError> {
+pub(super) fn path_text(path: &Path) -> Result<String, CoorError> {
     path.to_str()
         .map(str::to_string)
         .ok_or_else(|| CoorError::Config(format!("{} is not a UTF-8 path", path.display())))
@@ -160,7 +180,7 @@ fn ensure_env(
 /// no tool marker of this shell (init can run inside a session of a
 /// different tool), and the login folder of the agent in the variable of the
 /// tool, so that the usage check reads the login of the agent (#378).
-fn preflight_env<'a>(
+pub(super) fn preflight_env<'a>(
     env: &'a dyn Fn(&str) -> Option<String>,
     login: Option<(&'static str, String)>,
 ) -> impl Fn(&str) -> Option<String> + 'a {
@@ -194,6 +214,18 @@ fn preflight_env<'a>(
 /// Run `coor agent init`. The answer is the exit code.
 pub fn run(
     args: &InitArgs,
+    env: &dyn Fn(&str) -> Option<String>,
+    stdin: &mut dyn Read,
+    out: &mut dyn Write,
+    diag: &mut dyn Write,
+) -> Result<u8, CoorError> {
+    run_with(args, &broker::Hooks::init(), env, stdin, out, diag)
+}
+
+/// `coor agent init` with the sign-in hooks of `coor agent new` (#497).
+pub(crate) fn run_with(
+    args: &InitArgs,
+    hooks: &broker::Hooks,
     env: &dyn Fn(&str) -> Option<String>,
     stdin: &mut dyn Read,
     out: &mut dyn Write,
@@ -289,11 +321,7 @@ pub fn run(
         set.push((keys::HOST_LABEL, host_label(env)));
     }
 
-    let mut report = Report {
-        check: args.check,
-        count: 0,
-        out,
-    };
+    let mut report = Report::new(args.check, out);
     ensure_dir(&layout.root, false, &mut report)?;
     ensure_dir(&layout.coor_home(), true, &mut report)?;
     ensure_dir(&layout.inbox(), false, &mut report)?;
@@ -304,6 +332,7 @@ pub fn run(
         &args.name,
         old_config.as_ref(),
         new_token,
+        hooks,
         &mut report,
         diag,
     )?;

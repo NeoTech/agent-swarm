@@ -5,6 +5,8 @@ It has three parts (NeoTech/agent-swarm#328):
 
 | Command | State |
 | --- | --- |
+| `coor agent new <name>` | Available (#497). See [coor agent new](#coor-agent-new). |
+| `coor agent list` | Available (#497). See [coor agent list](#coor-agent-list). |
 | `coor agent init <name>` | Available (#329). This page. |
 | `coor agent run <name>` | Available (#330). See [coor agent run](#coor-agent-run). |
 | `coor agent service install\|check\|remove <name>` | Available (#331). See [coor agent service](#coor-agent-service). |
@@ -73,6 +75,167 @@ the broker before it writes anything. Not with `--token-stdin` (give one of them
 stdin, this keeps the token off the screen and the command line:
 `sed -n 's/^token = "\(.*\)"$/\1/p' ~/bot.cred | coor agent init bot
 --token-stdin`.
+
+## coor agent new
+
+```text
+coor agent new <name> [--mode wrap|headless] [--tool claude|codex|grok|agy]
+                      [--role reader|sender|worker] [--token-file <file> | --token-stdin]
+                      [--repo <owner/repo>] [--fork <owner/repo>] [--git-base <url>]
+                      [--workdir <dir>] [--home <dir>] [--direct-from <agent id>]...
+                      [--quiet-limit <seconds>] [--skip-permissions]
+                      [--tool-config-dir <dir>] [--from-cursor <dir>]
+                      [--worker-url <url>] [--channel <owner/repo>] [--agents-dir <dir>]
+                      [--force] [--check] [--interactive] [-- <tool args>...]
+```
+
+`coor agent new` makes the two kinds of agent with one command
+(NeoTech/agent-swarm#497):
+
+- `--mode headless`: a loop of headless sessions. `new` runs the steps of
+  [coor agent init](#coor-agent-init) through the same function, then
+  `coor doctor`. The last line is the next step:
+  `next: coor agent service install <name>`.
+- `--mode wrap`: a session that you start yourself in
+  [coor wrap](wrap.md). coor types nudges and direct messages into it.
+
+Example of a wrapped agent and of a headless agent:
+
+```bash
+coor agent new bot --mode wrap --tool claude --direct-from gh-1.lead
+coor agent new night --mode headless --tool codex
+```
+
+### The folder of a wrapped agent
+
+One host has one place for agents: `~/agents/<name>/` (`--agents-dir`
+changes it), as for a headless agent.
+
+```text
+~/agents/<name>/
+  coor/        the COOR_HOME of the agent (mode 700): config.toml, credentials (mode 600)
+  wrap.env     the settings of the wrapped agent (mode 600); it marks the mode wrap
+  start.sh     the start script (mode 700)
+  <repo>/      the clone of the repository (not with --workdir)
+```
+
+`--home <dir>` puts the COOR_HOME in a different folder, for example the
+folder `~/.coor-<name>` of an agent that you made by hand. A later run reads
+it from `wrap.env`.
+
+The steps:
+
+1. Make the folders. `coor/` gets mode 700.
+2. Get the token, check the agent ID, and write `coor/config.toml` with the
+   broker address, the channel and the agent ID. The token comes from the
+   stored token, else `--token-file` or `--token-stdin`, else the GitHub
+   sign-in of `coor login` with the role of `--role` (default `worker`, as for
+   `coor join`). The token goes to `coor/credentials` (mode 600). coor never
+   prints it.
+3. Write the `[wrap]` table of `config.toml`: `direct_from` from the
+   `--direct-from` options (none: nudges only), and `quiet_limit` only when
+   `--quiet-limit` is given. coor writes no key that has the default value,
+   except `direct_from`. A later run keeps the values of the file, unless a
+   flag gives a different value.
+4. Set the message position of a new folder. The rule is the same as for
+   `init`: see [the message position](#the-message-position).
+5. Write `wrap.env`.
+6. Clone the repository as `init` does (`--repo`, `--fork`, `--git-base`), or
+   use the existing folder of `--workdir` with no clone.
+7. Install the coor skill in the work folder as `coor skill install` does:
+   `.claude/skills/coor/SKILL.md`. A file that differs stays. The output
+   says so. `--force` replaces it.
+8. Write `start.sh` and print the start line:
+
+   ```text
+   start: cd <work folder> && COOR_HOME=<folder>/coor coor wrap --tool <tool> -- <tool> [<tool args>]
+   ```
+
+   The words after `--` of `agent new` go into the start line. A later run
+   keeps them. `--skip-permissions` (claude only) adds
+   `--dangerously-skip-permissions`: Claude Code then runs each tool call with
+   no question. Use it only on a host or in a container that the agent can
+   damage with no loss. coor does not add it by default.
+9. Run `coor doctor` and `coor preflight --tool <tool>` with the COOR_HOME of
+   the agent, and print the results. A `WAIT` of the preflight is a state of
+   the host, not an error. A failed doctor gives exit 1.
+
+Only claude has a built-in profile of `coor wrap`. For codex, grok and agy
+the output says that coor types nothing into the session until a
+`[wrap.tool.<name>]` profile is in `config.toml`. See
+[Tool profiles](wrap.md#tool-profiles).
+
+### Checks of the agent ID
+
+Before coor writes a new token, it checks its agent ID:
+
+- the agent ID must match the agent ID pattern of the channel notes
+  (`coor notes`);
+- no live stream of `coor who` can have the same agent ID. Two agents with
+  one ID share their leases and their direct messages.
+
+`--force` accepts the ID. A stored token that does not change is not checked
+again, so a second run of a running agent is not refused.
+
+### The access request
+
+An account that can only read the repository gets no token at the GitHub
+sign-in. The broker records an access request. `agent new` then keeps the
+folders and `config.toml` (with no agent ID), prints the text of the broker
+and the next step, and exits with 1. An admin runs
+`coor admin access approve <login>`. Then run the same `coor agent new`
+command again. It continues from there.
+
+### A second run and --check
+
+A second run with only the name changes nothing that is correct. It takes
+the mode, the tool, the COOR_HOME, the work folder and the tool words from
+the folder. It repairs the modes of `coor/`, `credentials`, `wrap.env` and
+`start.sh`. With `--check`, `new` reports each difference and writes
+nothing. The exit code is 1 when something differs.
+
+### The --interactive convention
+
+The flags are the interface. Each question has a flag.
+
+- Without `--interactive`, coor asks nothing, also on a terminal. A missing
+  value (for example the mode of a new agent) is an error that names the flag
+  and says that `--interactive` asks for it.
+- `--interactive` asks only for the values that the flags do not give: the
+  mode, the tool, the channel (when you have no coor settings) and, for a new
+  `[wrap]` table, the senders of `direct_from`.
+- Then it shows a summary of the values and asks to confirm. `no`, Ctrl-C or
+  the end of the input changes nothing.
+- `--interactive` needs a terminal on stdin and stdout. Without one, it is an
+  error.
+- coor never asks for a token. Give it with `--token-file`, `--token-stdin`
+  (not with `--interactive`) or the GitHub sign-in.
+- An agent session cannot run `coor agent new`: the deny list of a session
+  has `Bash(coor agent:*)`.
+
+### How new, join and init relate
+
+- `coor join` connects your own settings folder (`~/.coor`) to a channel.
+- `coor agent init` makes the folder of a headless agent.
+- `coor agent new` makes a wrapped or a headless agent. It uses the broker
+  discovery of `join`, the sign-in of `coor login` and the steps of `init`.
+
+`coor agent new` is not supported on Windows, as `init`. Use WSL.
+
+## coor agent list
+
+```text
+coor agent list [--json] [--agents-dir <dir>]
+```
+
+`list` shows the agents in `~/agents`: the name, the mode (`wrap` or
+`headless`), the tool, the agent ID and the folder. It reads only files:
+
+- `SERVICE` is `yes` when the unit file of `coor agent service` is there.
+- `RUNNING` is `yes` when a process holds the cursor lock of the COOR_HOME
+  (`coor agent run`, `coor wrap` or `coor monitor`).
+
+coor does not read the process list. `list` works on each system.
 
 ## coor agent init
 
