@@ -342,3 +342,7 @@ mod pty_field_tests;
 #[cfg(all(test, unix))]
 #[path = "pty_other_text_tests.rs"]
 mod pty_other_text_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_suggestion_tests.rs"]
+mod pty_suggestion_tests;

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Fix: `coor wrap` types again while Claude Code shows a prompt suggestion
+  (#483). 0.1.16 has the defect: since #451 dim text in the input field is
+  text unless it matches a `hint`, and the dim suggestion of a next prompt
+  (for example `yes, write the tests`) matches none. Then coor typed no
+  nudge and no direct line in an idle session after a turn. The new
+  profile key `dim_is_suggestion` (built in `true` for `claude`, default
+  `false` for a profile in `[wrap.tool.<name>]`) makes dim text alone an
+  empty field for typing. The typed line replaces the suggestion. Enter
+  still goes only when the field shows the typed line alone, so coor never
+  submits a suggestion or other dim text. A profile `claude` in
+  `config.toml` replaces the built-in one: add `dim_is_suggestion = true`
+  to it. Workaround for 0.1.16: start Claude Code with the environment
+  variable `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` (checked live with
+  Claude Code 2.1.346). See `docs/decisions/483-wrap-prompt-suggestion.md`.
 - Fix: the web console keeps the top of a new page (#438). On a tall window
   the empty Send form was in the upper half of the screen before the first
   snapshot. The first snapshot used it as the scroll anchor, so the page

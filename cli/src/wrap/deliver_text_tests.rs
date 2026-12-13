@@ -1,4 +1,4 @@
-//! Tests of the check before Enter of `coor wrap`: the field holds the typed text alone (deliver.rs, NeoTech/agent-swarm#451, #453); rules from docs/decisions/451-wrap-dim-field-text.md.
+//! Tests of the check before Enter of `coor wrap`: the field holds the typed text alone (deliver.rs, NeoTech/agent-swarm#451, #453, #483); rules from docs/decisions/451-wrap-dim-field-text.md and 483-wrap-prompt-suggestion.md.
 use super::*;
 
 #[test]
@@ -66,4 +66,45 @@ fn no_enter_for_a_dim_draft_of_the_hint_form_next_to_the_typed_text() {
     assert_eq!(d.step(ms(t0, 400), at(&both)), Step::Wait);
     let gave_up = Step::GiveUp(OTHER_TEXT.into());
     assert_eq!(d.step(ms(t0, 6000), at(&both)), gave_up);
+}
+
+#[test]
+fn a_prompt_suggestion_is_typed_over_and_is_never_entered() {
+    // #483: the whole path (screen, read, step) with the recorded prompt
+    // suggestion of Claude Code 2.1.346.
+    let rule = "─".repeat(40);
+    let read = |field: &str| {
+        let mut parser = vt100::Parser::new(12, 60, 0);
+        let bytes = format!("{rule}\r\n\x1b[39m❯\u{a0}{field}\r\n{rule}\r\n");
+        parser.process(bytes.as_bytes());
+        let profile = screen::Profile::built_in("claude").unwrap();
+        screen::read(parser.screen(), &profile)
+    };
+    let at = |(field, text): (Field, String)| View {
+        text,
+        ..view(field)
+    };
+    let suggestion = "\x1b[2myes, write the tests\x1b[0m";
+    // The tool replaces the suggestion with the typed line: Enter.
+    let (mut d, t0) = (deliverer(), Instant::now());
+    d.push(direct("D1"));
+    assert_eq!(d.step(t0, at(read(suggestion))), Step::Type("D1".into()));
+    assert_eq!(d.step(ms(t0, 400), at(read("D1"))), Step::Enter);
+    // The suggestion stays next to the typed line: no Enter.
+    let (mut d, t0) = (deliverer(), Instant::now());
+    d.push(direct("D1"));
+    assert_eq!(d.step(t0, at(read(suggestion))), Step::Type("D1".into()));
+    let both = read(&format!("D1 {suggestion}"));
+    assert_eq!(d.step(ms(t0, 400), at(both.clone())), Step::Wait);
+    let gave_up = Step::GiveUp(OTHER_TEXT.into());
+    assert_eq!(d.step(ms(t0, 6000), at(both)), gave_up);
+    // The suggestion stays alone (the typed text does not show): the field
+    // reads empty, so no Enter; the Enter is owed and never goes on it.
+    let (mut d, t0) = (deliverer(), Instant::now());
+    d.push(direct("D1"));
+    assert_eq!(d.step(t0, at(read(suggestion))), Step::Type("D1".into()));
+    assert_eq!(d.step(ms(t0, 400), at(read(suggestion))), Step::Wait);
+    let not_shown = Step::GiveUp(NOT_SHOWN.into());
+    assert_eq!(d.step(ms(t0, 6000), at(read(suggestion))), not_shown);
+    assert_eq!(d.step(ms(t0, 9000), at(read(suggestion))), Step::Wait);
 }

@@ -1,4 +1,4 @@
-//! The state and the text of the input field of a wrapped tool, read from a screen model (NeoTech/agent-swarm#446, #451, #453, #476); the claude profile is from screens of Claude Code 2.1.346, recorded on 2026-12-12.
+//! The state and the text of the input field of a wrapped tool, read from a screen model (NeoTech/agent-swarm#446, #451, #453, #476, #483); the claude profile is from screens of Claude Code 2.1.346, recorded on 2026-12-12 and 2026-12-13.
 
 /// How the input field of one tool looks on the screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +20,12 @@ pub struct Profile {
     /// text of the field, except when it matches one of these. `*` matches
     /// any text.
     pub hint: Vec<String>,
+    /// True when the tool shows a suggestion of a next prompt as dim text in
+    /// the empty field, and a typed character replaces it (Claude Code:
+    /// `yes, write the tests`, #483). A field with dim text and no other
+    /// text then counts as empty for typing. The text that `read` gives
+    /// keeps the dim text, so the check before Enter still sees it.
+    pub dim_is_suggestion: bool,
     /// The start of the mark that the tool shows in the field in place of a
     /// long typed text, as of a paste (Claude Code: `[Pasted text #1 +3
     /// lines]`, #476). `None`: the tool shows the text itself.
@@ -45,6 +51,9 @@ impl Profile {
                 "Press up to edit queued messages".into(),
             ],
             paste_mark: Some(CLAUDE_PASTE_MARK.into()),
+            // Recorded on 2026-12-13 (#483): the prompt suggestion is dim, a
+            // typed character replaces it, and Enter does not submit it.
+            dim_is_suggestion: true,
         })
     }
 }
@@ -80,7 +89,8 @@ fn menu_cursor(line: &str, prompt: &str) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     /// The field shows and has no text (a dim text that matches a hint of
-    /// the profile is not text).
+    /// the profile is not text, and with `dim_is_suggestion` no dim text
+    /// is).
     Empty,
     /// The field shows and has text, on one row or on more rows (a long
     /// line that wraps, or an input of several lines).
@@ -244,8 +254,10 @@ pub fn field(screen: &vt100::Screen, profile: &Profile) -> Field {
 /// Read the input field and its text with no whitespace (`visible`) from the
 /// screen. The text is empty for an empty field and when no field shows. Dim
 /// text is text, except when all dim text of the field matches a hint of the
-/// profile (#451): a tool or theme can draw text of the user dim. A field
-/// with text gives all its text, also a dim text that matches a hint.
+/// profile (#451): a tool or theme can draw text of the user dim. With
+/// `dim_is_suggestion`, dim text alone is a suggestion of the tool and the
+/// field is empty (#483). A field with text gives all its text, also a dim
+/// text that matches a hint or that is a suggestion.
 pub fn read(screen: &vt100::Screen, profile: &Profile) -> (Field, String) {
     let Some((first, end)) = focused(screen, profile) else {
         return (Field::Absent, String::new());
@@ -264,8 +276,10 @@ pub fn read(screen: &vt100::Screen, profile: &Profile) -> (Field, String) {
             all.push_str(&text);
         }
     }
-    let hint = !dim.is_empty() && profile.hint.iter().any(|h| matches(h, &dim));
-    // For the state, a hint is not text and each other dim text is text.
+    let hint = !dim.is_empty()
+        && (profile.dim_is_suggestion || profile.hint.iter().any(|h| matches(h, &dim)));
+    // For the state, a hint (or a suggestion, #483) is not text and each
+    // other dim text is text.
     // The text that `read` gives keeps all of it, the hint too: the check
     // before Enter cannot tell a hint from dim text of the user that has
     // the form of a hint, so it must see both (review of PR #471).
@@ -326,3 +340,7 @@ pub fn compare(shown: &str, line: &str, paste_mark: Option<&str>) -> Typed {
 #[cfg(test)]
 #[path = "screen_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "screen_suggestion_tests.rs"]
+mod suggestion_tests;

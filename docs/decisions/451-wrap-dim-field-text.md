@@ -57,6 +57,13 @@ the tool draws again. That fails closed.
   screen next to typed text, each Enter stops (fails closed); the recorded
   Claude Code screens do not show that, and no live session checked it.
 
+Changed by #483: Claude Code 2.1.346 shows a suggestion of a next prompt
+as dim text with a text that changes, so no hint matches it, and coor typed
+nothing in an idle session. The profile key `dim_is_suggestion` (built in
+for `claude`) makes dim text alone an empty field for typing. Part 2 stays
+for each profile, so coor still never submits dim text
+([decision 483](483-wrap-prompt-suggestion.md)).
+
 ## Cost
 
 - A new dim hint of a new Claude Code version is not in the list. The field
