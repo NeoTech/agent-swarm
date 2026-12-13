@@ -15,6 +15,36 @@
   and the line of an ended monitor still go. In an idle session with a long
   background subagent a later nudge can thus wait up to 10 minutes. See
   `docs/decisions/486-wrap-nudge-bounds.md`.
+- Fix: `coor wrap` types again while Claude Code shows a prompt suggestion
+  (#483). 0.1.16 has the defect: since #451 dim text in the input field is
+  text unless it matches a `hint`, and the dim suggestion of a next prompt
+  (for example `yes, write the tests`) matches none. Then coor typed no
+  nudge and no direct line in an idle session after a turn. The new
+  profile key `dim_is_suggestion` (built in `true` for `claude`, default
+  `false` for a profile in `[wrap.tool.<name>]`) makes dim text alone an
+  empty field for typing. The typed line replaces the suggestion. Enter
+  still goes only when the field shows the typed line alone, so coor never
+  submits a suggestion or other dim text. A profile `claude` in
+  `config.toml` replaces the built-in one: add `dim_is_suggestion = true`
+  to it. Workaround for 0.1.16: start Claude Code with the environment
+  variable `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` (checked live with
+  Claude Code 2.1.346). See `docs/decisions/483-wrap-prompt-suggestion.md`.
+- Fix: the web console keeps the top of a new page (#438). On a tall window
+  the empty Send form was in the upper half of the screen before the first
+  snapshot. The first snapshot used it as the scroll anchor, so the page
+  scrolled down and Fleet went out of view. Now the first snapshot of a
+  channel uses only a focused Send or reply field as an anchor. Later
+  snapshots keep the screen position as before (#149, #296). The phone
+  layout test now expects the grid card of a Fleet row (#199).
+  `docs/console.md` shows the default view at 1440x900.
+- Fix: a Hosts card lists its agents in name order, so the order does not
+  change at each heartbeat. A redraw of the Hosts list gives the focus back to
+  the card of the same machine. The card shows only the build limit of the
+  newest snapshot, as the broker uses it (#438).
+- Docs: since 0.1.13 the build slots of `coor queue build` follow the host
+  label from the machine ID. All agents of one machine share one build limit.
+  Set the same `[host] build_limit` in each settings folder of one machine.
+  See the limits in `docs/decisions/438-calm-console.md` (#438).
 - Fix: a nudge of `coor wrap` reaches an idle session with a background
   subagent (#477). Claude Code draws the timer of a background subagent
   each second, so the screen was never quiet for 1.5 seconds and the nudge

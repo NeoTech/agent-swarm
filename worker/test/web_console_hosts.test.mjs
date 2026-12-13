@@ -87,7 +87,8 @@ test("a machine has one card: its agents on one line, its values one time, its c
   assert.equal(card.dataset.host, "lab-1");
   assert.equal(card.tagName, "DETAILS");
   assert.equal(card.open, false, "a card starts closed");
-  assert.equal(part(card, "host-names"), "worker-one, worker-two, worker-old (stale)");
+  // Review of #443: the agents are in name order, not in the age order of the broker.
+  assert.equal(part(card, "host-names"), "worker-old (stale), worker-one, worker-two");
   // The values of the newest snapshot, one time; an old snapshot of another agent does not change them or the flags.
   assert.equal(part(card, "host-facts"), "load 20/8 · 4.1 GB memory free · 3.3 TB disk free · builds 1/2 · runner idle");
   assert.deepEqual(flags(card.children[0]), ["overloaded", "usage-near-limit"]);
@@ -106,14 +107,62 @@ test("a machine has one card: its agents on one line, its values one time, its c
   assert.deepEqual(
     rows(card).map((row) => row.children.slice(0, 2).map((node) => node.textContent).join("")),
     [
+      "worker-old · usage claude 40% · capacity full · 40 min ago",
       "worker-one · capacity full · 4 min ago",
       "worker-two · usage claude 40% · capacity full · 1 min ago",
-      "worker-old · usage claude 40% · capacity full · 40 min ago",
     ],
   );
   // The stale agent says so in text, not by color alone.
-  assert.equal(rows(card)[2].className, "host-agent host-stale");
-  assert.deepEqual(flags(rows(card)[2]), ["stale"]);
+  assert.equal(rows(card)[0].className, "host-agent host-stale");
+  assert.deepEqual(flags(rows(card)[0]), ["stale"]);
+});
+
+// Review of #443: the broker sends the agents of a group newest first, so the order changes with each heartbeat.
+test("the agents of a card keep their name order when the newest snapshot changes", async () => {
+  let newest = "worker-two";
+  const ui = await open(() => {
+    const ids = newest === "worker-two" ? ["worker-two", "worker-one"] : ["worker-one", "worker-two"];
+    return { ...base, hosts: [{ host: "lab-1", agents: ids.map((id) => view(id, "lab-1")) }] };
+  });
+  assert.equal(part(cards(ui)[0], "host-names"), "worker-one, worker-two");
+  const before = cards(ui)[0];
+  newest = "worker-one";
+  ui.intervals.find((timer) => timer.ms === 5000).fn();
+  await ui.settle();
+  assert.equal(part(cards(ui)[0], "host-names"), "worker-one, worker-two");
+  assert.equal(cards(ui)[0], before, "the same names and ages draw nothing again");
+});
+
+// Review of #443: a card is a control that takes the focus; a redraw gives the focus back to the same machine.
+test("a redraw of the Hosts list keeps the focus on the card of the same machine", async () => {
+  let age = MIN;
+  const ui = await open(() => ({
+    ...base,
+    hosts: [
+      { host: "lab-1", agents: [view("worker-one", "lab-1", { age_ms: age })] },
+      { host: "lab-2", agents: [view("worker-two", "lab-2", { age_ms: age })] },
+    ],
+  }));
+  const poll = async () => {
+    ui.intervals.find((timer) => timer.ms === 5000).fn();
+    await ui.settle();
+  };
+  const doc = ui.context.document;
+  const old = cards(ui)[1];
+  doc.activeElement = old.children[0];
+  age += 2 * MIN;
+  await poll();
+  assert.notEqual(cards(ui)[1], old, "the poll drew new cards");
+  assert.equal(cards(ui)[1].children[0].focused, true, "the summary of the same machine has the focus");
+  assert.notEqual(cards(ui)[0].children[0].focused, true, "no other card takes the focus");
+  // Without a focused card, a redraw moves the focus nowhere.
+  doc.activeElement = ui.el("body");
+  age += 2 * MIN;
+  await poll();
+  assert.deepEqual(
+    cards(ui).map((card) => card.children[0].focused === true),
+    [false, false],
+  );
 });
 
 test("a field without a value does not show", async () => {
@@ -142,6 +191,21 @@ test("a field without a value does not show", async () => {
     assert.doesNotMatch(card.textContent, /-(?:\s|$)|none|null|undefined|NaN/);
     assert.equal(svgs(card).length, 0);
   }
+});
+
+// Review of #443: the broker takes the build limit of the newest snapshot only; the card shows no limit of another agent.
+test("the build limit on a card is the one of the newest snapshot", async () => {
+  const hosts = [
+    {
+      host: "lab-1",
+      agents: [
+        view("worker-one", "lab-1", { age_ms: MIN, builds: 1, build_limit: null }),
+        view("worker-two", "lab-1", { age_ms: 2 * MIN, builds: 1, build_limit: 2 }),
+      ],
+    },
+  ];
+  const ui = await open({ ...base, hosts, host_history: null });
+  assert.equal(part(cards(ui)[0], "host-facts"), "load 1.5/8 · 4.1 GB memory free · 90 GB disk free · builds 1 · runner idle");
 });
 
 test("a size is in GB or TB", async () => {
@@ -241,10 +305,10 @@ test("an agent line shows the usage windows that have a reading", async () => {
   assert.deepEqual(
     rows(cards(ui)[0]).map((row) => row.textContent),
     [
-      "worker-one · usage wk 99%, 5h 43%, wk fable 34% · capacity full · 1 min ago",
-      "worker-two · capacity full · 1 min ago",
-      "worker-three · usage local · capacity full · 1 min ago",
       "worker-four · capacity full · 1 min ago",
+      "worker-one · usage wk 99%, 5h 43%, wk fable 34% · capacity full · 1 min ago",
+      "worker-three · usage local · capacity full · 1 min ago",
+      "worker-two · capacity full · 1 min ago",
     ],
   );
   // An older broker sends no windows: the single value shows as before.

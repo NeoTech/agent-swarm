@@ -247,9 +247,11 @@ coor types a line only when each of these is true:
 - The tool has a profile, and the input field of the tool shows on the
   screen.
 - The input field is empty and has one row. A dim text counts as empty
-  only when it matches a `hint` of the profile (#451). Each other dim text
-  is text: a tool or a theme can draw text of the user dim. Text that a
-  smaller window hides counts as text until the tool draws the field again.
+  only when it matches a `hint` of the profile (#451), or when the profile
+  has `dim_is_suggestion = true` and the field has no text that is not dim
+  (#483). Each other dim text is text: a tool or a theme can draw text of
+  the user dim. Text that a smaller window hides counts as text until the
+  tool draws the field again.
 - No dialog shows (for example a permission question), and no menu.
 - The user pressed no key for 3 seconds.
 - The last Enter of coor was at least 3 seconds ago.
@@ -265,6 +267,35 @@ Else the line waits. The order is: the line of an ended monitor first, then
 the direct messages in the order of the log, then the nudge. A direct
 message never goes before the line of an ended monitor: while that line
 waits for a quiet tool, the direct messages wait too.
+
+### A prompt suggestion
+
+Claude Code 2.1.346 (recorded on 2026-12-13) can show a suggestion of a
+next prompt in the empty field of an idle session after a turn, for
+example `yes, write the tests`. It is dim text with the default colour, and
+the cursor is at its start. Its text changes, so no `hint` can match it. A
+typed character replaces it. Right or Tab takes it as normal text. Enter on
+a field with only the suggestion does not submit it. When the field is
+empty again, the suggestion comes back.
+
+The built-in `claude` profile has `dim_is_suggestion = true`. A field with
+dim text and no other text then counts as empty, and coor types its line.
+The typed line replaces the suggestion. Enter goes only when the field
+shows the typed line alone (see the check below). The field text of that
+check has the dim text too. If the dim text stays next to the typed line,
+coor sends no Enter. Thus coor never submits a suggestion or other dim
+text.
+
+Risk: if a tool with `dim_is_suggestion = true` draws text of the user
+dim (#451), coor types its line next to that text and sends no Enter. The
+field then holds both texts, and the user must remove the line of coor.
+Claude Code 2.1.346 draws typed text normal, not dim.
+
+`coor wrap` 0.1.16 has no `dim_is_suggestion` and types nothing while a
+suggestion shows (#483). A workaround for 0.1.16: start Claude Code with
+the environment variable `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`. It
+stopped the suggestions in a live run, also with
+`"promptSuggestionEnabled": true` in the settings.
 
 ### During a turn
 
@@ -580,7 +611,7 @@ name of the profile is `--tool`, else the file name of the program.
 
 | Tool | Profile |
 | --- | --- |
-| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. Dialog texts: `Do you want to`, `Esc to cancel`, `Enter to confirm`, `enter to confirm` (#449). The dim hints are `Try "*"` and `Press up to edit queued messages` (#451). Paste mark: `[Pasted text #` (#476). |
+| `claude` | Built in. Recorded from Claude Code 2.1.346: the input line starts with `❯` below a line of `─`, and a line of `─` closes the field. Dialog texts: `Do you want to`, `Esc to cancel`, `Enter to confirm`, `enter to confirm` (#449). The dim hints are `Try "*"` and `Press up to edit queued messages` (#451). Paste mark: `[Pasted text #` (#476). `dim_is_suggestion = true` (#483). |
 | `codex`, `agy`, `pi`, `opencode` | None. These tools were not installed on the build machine, so no profile is verified. |
 
 Without a profile, `coor wrap` passes the keys and the screen through and
@@ -596,6 +627,7 @@ dialog = ["Allow command?"]   # texts of a dialog; while one shows, nothing is t
 input_when_busy = true        # false: a direct message waits for a quiet tool (no limit)
 hint = ["Ask anything*"]      # dim hint texts of an empty field; * matches any text
 paste_mark = "[Pasted "       # the start of the field text that the tool shows for a long line
+dim_is_suggestion = false     # true: dim text alone in the field is a suggestion; the field is empty
 ```
 
 - `prompt` (needed): visible text at the left edge of the input line. coor
@@ -629,6 +661,15 @@ paste_mark = "[Pasted "       # the start of the field text that the tool shows 
   mark as the typed line, for the Enter and for a late Enter (#476).
   Default: none. The
   built-in `claude` profile has `[Pasted text #`.
+- `dim_is_suggestion`: `true` when the tool shows a suggestion of a next
+  prompt as dim text in the empty field, and a typed character replaces it
+  (#483). A field with dim text and no other text then counts as empty, so
+  `hint` does not change the state of the field. The check before Enter
+  still sees the dim text: coor sends Enter only when the field shows the
+  typed line alone. Default `false`. The built-in `claude` profile has
+  `true`. A profile `claude` in `config.toml` replaces the built-in one, so
+  set it there too. Test a new tool: type one character into a field with a
+  suggestion and check that the suggestion goes away.
 - An unknown key in `[wrap.tool.<name>]` is an error.
 
 ### Record the screen of a new tool
@@ -654,7 +695,8 @@ menu open. Then check:
 - The hint text in the empty field is dim (`\e[2m` in the `-e` copy). Put
   each hint text in `hint`, with `*` for a part that changes. A hint text
   that is not dim, or that is not in `hint`, reads as text of the user, and
-  coor types nothing.
+  coor types nothing. A dim text that changes each time (a suggestion of a
+  next prompt) needs `dim_is_suggestion = true`.
 - A dialog or a menu does not show the `prompt` line, or it shows a text
   that you can put in `dialog`.
 

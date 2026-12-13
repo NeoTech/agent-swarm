@@ -64,7 +64,8 @@ function hostMachine(group) {
   const flags = view.flags.filter(flag => typeof flag === 'string' && flag !== 'stale' && flag !== 'usage-near-limit');
   if (fresh.some(item => item.flags.includes('usage-near-limit'))) flags.push('usage-near-limit');
   if (stale) flags.push('stale');
-  const limit = view.build_limit ?? fresh.find(item => Number.isFinite(item.build_limit))?.build_limit;
+  // Review of #443: the broker takes the build limit of the newest snapshot only (buildMax, build_limit.ts); the card does the same.
+  const limit = view.build_limit;
   return {host: group.host, agents: group.agents, view, stale, flags, limit};
 }
 const buildsRunning = machine => Number.isFinite(machine.view.builds) && machine.view.builds > 0;
@@ -119,8 +120,15 @@ function hostsSummary(machines) {
   ];
   return ['Hosts: ' + machines.length + (machines.length === 1 ? ' machine' : ' machines'), ...counts.filter(([count]) => count > 0).map(([count, word]) => count + ' ' + word)].join(' · ');
 }
+// Review of #443: the broker sorts the agents of a group by snapshot age, which changes at each heartbeat; the page sorts them by name.
+const byAgentId = (a, b) => (a.agent_id < b.agent_id ? -1 : a.agent_id > b.agent_id ? 1 : 0);
+// Review of #443: a redraw replaces the cards; the summary of the card that had the focus gets it back.
+function focusedHost(list) {
+  const active = document.activeElement;
+  return active ? Array.from(list.children).find(card => card === active || card.children?.[0] === active)?.dataset.host : undefined;
+}
 function renderHosts() {
-  const groups = hostGroups.filter(validHostGroup).map(group => ({host: group.host, agents: group.agents.filter(validHostView)})).filter(group => group.agents.length > 0);
+  const groups = hostGroups.filter(validHostGroup).map(group => ({host: group.host, agents: group.agents.filter(validHostView).sort(byAgentId)})).filter(group => group.agents.length > 0);
   const machines = groups.map(hostMachine);
   el('section-hosts').hidden = machines.length === 0;
   el('hosts-heading').textContent = hostsSummary(machines);
@@ -128,7 +136,10 @@ function renderHosts() {
   const key = groups.map(group => [group.host, group.agents.map(view => [{...view, age_ms: hostAge(view.age_ms)}, display(view.agent_id)])]);
   if (!sectionChanged('hosts', [repository, key, hostHistory])) return;
   const list = el('hosts-list'), open = new Set(Array.from(list.children).filter(card => card.open).map(card => card.dataset.host));
-  list.replaceChildren(...machines.map(machine => hostCard(machine, open.has(machine.host))));
+  const focus = focusedHost(list);
+  const fresh = machines.map(machine => hostCard(machine, open.has(machine.host)));
+  list.replaceChildren(...fresh);
+  if (focus !== undefined) fresh.find(card => card.dataset.host === focus)?.children[0]?.focus?.({preventScroll: true});
 }
 `;
 

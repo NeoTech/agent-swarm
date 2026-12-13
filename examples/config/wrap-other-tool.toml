@@ -57,3 +57,9 @@ dialog = ["Allow command?"]
 # text; each hint needs text other than `*`. Whitespace is not compared.
 # Default: [] (each dim text is text).
 hint = ["Ask anything*"]
+# true: the tool shows a suggestion of a next prompt as dim text in the
+# empty field, and a typed character replaces it. Dim text with no other
+# text in the field then counts as empty, and coor types. coor still sends
+# Enter only when the field shows the typed line alone. Set it only after
+# you checked both in the tool. Default: false (built in for claude: true).
+dim_is_suggestion = false

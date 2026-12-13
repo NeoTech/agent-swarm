@@ -188,6 +188,7 @@ fn a_profile_without_a_frame_and_with_a_dialog_text() {
         input_when_busy: false,
         hint: Vec::new(),
         paste_mark: None,
+        dim_is_suggestion: false,
     };
     assert_eq!(look("log line\r\n› ", &profile), Field::Empty);
     assert_eq!(look("log line\r\n› ls", &profile), Field::Text);
@@ -205,19 +206,28 @@ fn read_text(bytes: &str, profile: &Profile) -> (Field, String) {
     read(parser.screen(), profile)
 }
 
+/// The claude profile without `dim_is_suggestion` (#483): the rule of #451
+/// for a profile that does not set it.
+fn no_suggestion() -> Profile {
+    Profile {
+        dim_is_suggestion: false,
+        ..claude()
+    }
+}
+
 #[test]
 fn dim_text_that_is_not_a_hint_is_text() {
     // The screen of #451: text of the user that the tool draws dim.
     let screen = format!("{RULE}\r\n❯\u{a0}\x1b[2msome text already typed\x1b[0m\r\n{RULE}\r\n");
     assert_eq!(
-        read_text(&screen, &claude()),
+        read_text(&screen, &no_suggestion()),
         (Field::Text, "sometextalreadytyped".into())
     );
     // Also during a turn, and dim text after a hint-like start.
     let turn_dim = "❯\u{a0}\x1b[2mPress up to edit queued messages and more\x1b[0m";
-    assert_eq!(look(&turn(turn_dim), &claude()), Field::Text);
+    assert_eq!(look(&turn(turn_dim), &no_suggestion()), Field::Text);
     let unquoted = format!("{RULE}\r\n❯\u{a0}\x1b[2mTry this\x1b[0m\r\n{RULE}\r\n");
-    assert_eq!(look(&unquoted, &claude()), Field::Text);
+    assert_eq!(look(&unquoted, &no_suggestion()), Field::Text);
 }
 
 #[test]
