@@ -128,10 +128,12 @@ async function refresh() {
     const snapshot = await call('/console?after=' + after);
     viewer = snapshot.viewer || '';
     latestRelease = snapshot.broker?.latest_release || snapshot.broker?.version || null;
-    agents = snapshot.agents; agentsLoaded = true; leases = snapshot.leases; queueEntries = Array.isArray(snapshot.queue?.entries) ? snapshot.queue.entries : []; churn = Array.isArray(snapshot.churn) ? snapshot.churn : []; hostGroups = Array.isArray(snapshot.hosts) ? snapshot.hosts : []; hostHistory = snapshot.host_history && typeof snapshot.host_history === 'object' ? snapshot.host_history : {}; runnerState = snapshot.runners && typeof snapshot.runners === 'object' ? snapshot.runners : null; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
+    const first = !agentsLoaded;
+    agents =snapshot.agents; agentsLoaded = true; leases = snapshot.leases; queueEntries = Array.isArray(snapshot.queue?.entries) ? snapshot.queue.entries : []; churn = Array.isArray(snapshot.churn) ? snapshot.churn : []; hostGroups = Array.isArray(snapshot.hosts) ? snapshot.hosts : []; hostHistory = snapshot.host_history && typeof snapshot.host_history === 'object' ? snapshot.host_history : {}; runnerState = snapshot.runners && typeof snapshot.runners === 'object' ? snapshot.runners : null; aliases = snapshot.aliases || []; brokerTime = snapshot.broker_time;
     messages = messages.concat(snapshot.messages).slice(-1000);
     // Issue #296: the status line is above the page sections, so it changes inside keepScroll too.
-    keepScroll(() => { render(); refreshProfile(); el('status').textContent = snapshot.gap ? 'Some older messages expired.' : ''; });
+    // Issue #438: the first snapshot of a channel does not anchor on the empty page (keepScroll, first).
+    keepScroll(() => { render(); refreshProfile(); el('status').textContent = snapshot.gap ? 'Some older messages expired.' : ''; }, first);
     if (snapshot.messages.length) after = snapshot.messages.at(-1).seq;
     updatedAt = Date.now(); updateClock();
     if (after < snapshot.last_seq) setTimeout(() => { void refresh(); }, 250);
