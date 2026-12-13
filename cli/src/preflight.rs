@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAGE};
 use crate::error::CoorError;
-use crate::preflight_checks::{builtin_checks, show};
+use crate::preflight_checks::{builtin_checks, host_checks, show, Host};
 use crate::preflight_note::tool_usage_note;
 pub use crate::preflight_report::broker_outcome;
 use crate::preflight_tool::{Tool, UsageTable};
@@ -263,15 +263,6 @@ pub fn load_config(home: &Path) -> Result<Limits, CoorError> {
 
 /// Run the checks, report to the broker and print the result line. The answer is the exit code.
 pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
-    run_to(args, env, &mut std::io::stdout())
-}
-
-/// [`run`] with the result line written to `out` (`coor join` shows it, #496).
-pub fn run_to(
-    args: &[String],
-    env: &dyn Fn(&str) -> Option<String>,
-    out: &mut dyn std::io::Write,
-) -> Result<u8, CoorError> {
     let mut flags = settings::Overrides::default();
     let (mut help, mut report) = (false, true);
     let (mut tool, mut model) = (None, None);
@@ -344,9 +335,21 @@ pub fn run_to(
         note.as_ref(),
         endpoint,
     );
-    writeln!(out, "{}", outcome.line())
-        .map_err(|err| CoorError::Io(format!("cannot write the result: {err}")))?;
+    println!("{}", outcome.line());
     Ok(outcome.exit_code())
+}
+
+/// The host part of the preflight for `coor join` (#496): disk, load, memory
+/// and swap with the limits of `<home>/config.toml`. It runs no AI tool, no
+/// `--version` of a configured binary and no usage command, sends no report
+/// and writes no file.
+pub fn host_outcome(home: &Path) -> Result<Outcome, CoorError> {
+    let limits = load_config(home)?;
+    let results: Vec<Outcome> = host_checks(&Host::measure(), &limits)
+        .into_iter()
+        .map(|check| check.outcome)
+        .collect();
+    Ok(combine(&results))
 }
 
 /// The reason of a WAIT, `None` for a READY.

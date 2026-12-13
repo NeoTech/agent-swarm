@@ -21,8 +21,7 @@ coor agent new <name> --interactive
 3. `coor agent new <name> --interactive` makes the first agent (see
    [coor agent new](agent.md#coor-agent-new)).
 
-The rest of this page is for the owner of the broker:
-`coor install` deploys the broker.
+The rest of this page is for the owner of the broker.
 
 `coor install` deploys the broker (a Cloudflare Worker with one Durable
 Object for each channel) to your own Cloudflare account. It uses the
@@ -120,9 +119,24 @@ After this output, stderr gets one line for each check that needs no
 person: `tools:` (the programs `claude`, `codex`, `tmux`, `git` and `gh` on
 `PATH`), `version:` (the version of `coor` against the broker, with the
 `coor self-update --to <tag>` line for an older `coor`), `host label:`,
-`preflight:` (`coor preflight --no-report`) and
-`next: coor agent new <name> --mode wrap|headless`. These lines never
-change the exit code, and stdout does not change.
+`preflight:` and `next: coor agent new <name> --mode wrap|headless`. These
+lines never change the exit code, and stdout does not change.
+
+The checks of a join start no tool. `tools:` only looks for the files on
+`PATH`. `preflight:` is the host part of `coor preflight` only: free disk
+space, load, free memory and swap, with the limits of `[preflight]` in
+`config.toml`, as one `READY` or `WAIT` line. It runs no usage command (for
+example `claude -p /usage`), no `--version` of a configured binary and no
+`gh auth status`. It sends no status to the broker and writes no file. The
+line names the full check: `coor preflight --tool <tool>`.
+
+`--host-label` is checked before the sign-in: a `config.toml` whose `[host]`
+table coor cannot edit stops the join before a token is issued. If the write
+fails after the join, the line is `host label: not set: <reason>` and the
+exit code does not change. `--keep-token` refuses a stored token that the
+broker reports for a different agent than the `agent_id` of `config.toml`.
+A `--home` or an answer that starts with `~/` is in your home folder, also
+when the shell did not expand it.
 
 An access request that waits for an admin is exit code 1. The error says
 which command the admin runs. After the approval, run the same command

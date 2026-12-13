@@ -6,7 +6,7 @@ use std::io::Write;
 use crate::error::{CoorError, EXIT_FAILURE};
 use crate::prompt_ui::Prompter;
 
-use super::flow::{connect, emit, home_of, Live, NEXT};
+use super::flow::{connect, emit, expand_home, home_of, Live, NEXT};
 use super::{agent_name, channel, checks, config, discover, host_config, role_name, Options};
 
 fn say(out: &mut dyn Write, text: &str) -> Result<(), CoorError> {
@@ -70,12 +70,9 @@ pub(super) fn run(
     if options.home.is_none() {
         let default = home_of(&options, env)?.to_string_lossy().into_owned();
         let question = format!("Settings folder (empty: {default})");
-        let chosen = ask.ask(out, &question, &|text| {
-            Ok::<_, String>(if text.is_empty() {
-                default.clone()
-            } else {
-                text.to_string()
-            })
+        let chosen = ask.ask(out, &question, &|text| match text {
+            "" => Ok(default.clone()),
+            text => expand_home(text, env).map_err(|err| err.to_string()),
         })?;
         options.home = Some(chosen);
     }
@@ -220,9 +217,9 @@ pub(super) fn run(
     };
     emit(out, &text)?;
     if let Some(label) = label {
-        say(out, &host_config::set_label(&home, &label)?)?;
+        say(out, &host_config::label_line(&home, &label))?;
     }
-    say(out, &checks::preflight_line(&home, env, &live.probe))?;
+    say(out, &checks::preflight_line(&home, &live.probe))?;
     // A failed doctor is a line and exit 1, as in `coor agent new`. The
     // offer of the first agent stays: its own doctor shows the problem too.
     let doctor_ok = match doctor.into_inner() {
@@ -238,7 +235,17 @@ pub(super) fn run(
         }
         None => true,
     };
-    let code = first_agent(env, ask, (out, diag), live)?;
+    // The hand-over gets the settings of this join, so coor agent new asks
+    // only for what is still unknown (not the channel again).
+    let (home_text, channel) = (home.to_string_lossy().into_owned(), target.as_str());
+    let joined = |key: &str| match key {
+        "COOR_HOME" => Some(home_text.clone()),
+        "COOR_WORKER_URL" => Some(worker.clone()),
+        "COOR_CHANNEL" => Some(channel.to_string()),
+        "COOR_AGENT_ID" => None,
+        _ => env(key),
+    };
+    let code = first_agent(&joined, ask, (out, diag), live)?;
     Ok(if doctor_ok { code } else { EXIT_FAILURE })
 }
 

@@ -13,9 +13,12 @@
 - New: `coor join` prints one line each on stderr after a join: the tools on
   `PATH` (`claude`, `codex`, `tmux`, `git`, `gh`), the version of `coor`
   against the broker (with the `coor self-update --to <tag>` line), the host
-  label, `coor preflight --no-report` and
-  `next: coor agent new <name> --mode wrap|headless` (#496). stdout and the
-  exit codes do not change. A missing repository names `--interactive`.
+  label, the host part of the preflight (disk, load, memory, swap; one
+  line) and `next: coor agent new <name> --mode wrap|headless` (#496). The
+  checks start no tool: no usage command, no `--version` run, no report and
+  no new file; the line names `coor preflight --tool <tool>` for the full
+  check. stdout and the exit codes do not change. A missing repository
+  names `--interactive`.
 - New: `coor join --host-label <label>` sets `[host] label` in
   `config.toml`, and `coor join --keep-token` keeps the stored token of
   matching settings without a sign-in (#496).

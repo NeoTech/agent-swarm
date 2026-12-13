@@ -1,4 +1,4 @@
-//! The checks of `coor join` that need no person (NeoTech/agent-swarm#496): the tools on PATH, the version against the broker `/health` (docs/protocol.md), the host label and `coor preflight`; one line each, never an exit code.
+//! The checks of `coor join` that need no person (NeoTech/agent-swarm#496): the tools on PATH, the version against the broker `/health` (docs/protocol.md), the host label and the host part of `coor preflight`; one line each, never an exit code, and no tool starts.
 
 use std::io::Write;
 use std::path::Path;
@@ -13,33 +13,23 @@ use crate::update_order::{check_target, Plan};
 /// one is no error.
 pub(crate) const TOOLS: [&str; 5] = ["claude", "codex", "tmux", "git", "gh"];
 
-/// The result line of `coor preflight` with these words.
-pub(crate) type Preflight<'a> =
-    &'a dyn Fn(&[String], &dyn Fn(&str) -> Option<String>) -> Result<String, CoorError>;
+/// The host part of the preflight with the limits of a settings folder.
+pub(crate) type Preflight<'a> = &'a dyn Fn(&Path) -> Result<crate::preflight::Outcome, CoorError>;
 
 /// The outside answers of the checks. A test gives fixed answers.
 pub(crate) struct Probe<'a> {
     /// The `/health` answer of a broker.
     pub health: &'a dyn Fn(&Endpoint) -> Result<Value, CoorError>,
-    /// The result line of `coor preflight` with these words.
+    /// The host part of `coor preflight` (`preflight::host_outcome`).
     pub preflight: Preflight<'a>,
     /// The machine id of this host (`host_label::machine_id`).
     pub machine: &'a dyn Fn() -> Option<String>,
 }
 
 /// The probes of a real run.
-pub(crate) fn live_preflight(
-    words: &[String],
-    env: &dyn Fn(&str) -> Option<String>,
-) -> Result<String, CoorError> {
-    let mut line = Vec::new();
-    crate::preflight::run_to(words, env, &mut line)?;
-    Ok(String::from_utf8_lossy(&line).trim().to_string())
-}
-
 pub(crate) const LIVE: Probe<'static> = Probe {
     health: &crate::http::health,
-    preflight: &live_preflight,
+    preflight: &crate::preflight::host_outcome,
     machine: &crate::host_label::machine_id,
 };
 
@@ -127,21 +117,17 @@ pub(crate) fn host_label_line(home: &Path, machine: &dyn Fn() -> Option<String>)
     }
 }
 
-/// The result of `coor preflight --no-report` with the settings folder of
-/// the join. `--no-report`: a join sends no agent status.
-pub(crate) fn preflight_line(
-    home: &Path,
-    env: &dyn Fn(&str) -> Option<String>,
-    probe: &Probe,
-) -> String {
-    let words = vec![
-        "--no-report".to_string(),
-        "--home".to_string(),
-        home.to_string_lossy().into_owned(),
-    ];
-    match (probe.preflight)(&words, env) {
-        Ok(line) => format!("preflight: {line}"),
-        Err(err) => format!("preflight: cannot run it: {err}"),
+/// The host part of the preflight (disk, load, memory, swap) as one line.
+/// No AI tool, no `--version` of a binary and no usage command runs, and no
+/// file is written: the line names the full check.
+pub(crate) fn preflight_line(home: &Path, probe: &Probe) -> String {
+    let full = "the full check: coor preflight --tool <tool>";
+    match (probe.preflight)(home) {
+        Ok(outcome) => format!(
+            "preflight: {} (host only: disk, load, memory, swap; {full})",
+            outcome.line()
+        ),
+        Err(err) => format!("preflight: cannot check the host: {err}; {full}"),
     }
 }
 
@@ -158,7 +144,7 @@ pub(crate) fn report(
     let health = Endpoint::parse(worker).and_then(|endpoint| (probe.health)(&endpoint));
     let _ = writeln!(lines, "{}", version_line(crate::VERSION, health));
     let _ = writeln!(lines, "{}", host_label_line(home, probe.machine));
-    let _ = writeln!(lines, "{}", preflight_line(home, env, probe));
+    let _ = writeln!(lines, "{}", preflight_line(home, probe));
 }
 
 #[cfg(test)]

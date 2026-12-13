@@ -32,7 +32,7 @@ pub use flow::run;
 #[cfg(test)]
 use flow::{run_with, Live};
 
-const USAGE: &str = "Usage: coor join <owner/repo> [--worker-url <https-url>] [--agent <name>] [--role reader|sender|worker] [--home <dir>] [--force]\n";
+const USAGE: &str = "Usage: coor join [<owner/repo>] [--worker-url <https-url>] [--agent <name>] [--role reader|sender|worker] [--home <dir>] [--host-label <label>] [--keep-token] [--force] [--interactive]; run coor join --help\n";
 
 const HELP: &str = "\
 Usage: coor join [<owner/repo>] [--worker-url <https-url>] [--agent <name>]
@@ -43,8 +43,9 @@ Connect your settings folder to the channel of a repository: find the broker
 in .coor.toml, sign in with GitHub, save the settings and the token, install
 the coor skill in the current folder and run coor doctor. Then, on stderr,
 one line each: the tools on PATH, the version of coor against the broker,
-the host label, coor preflight --no-report and the next step. These lines
-never change the exit code. An access request that waits for an admin is
+the host label, the host part of coor preflight (disk, load, memory, swap)
+and the next step. These checks start no tool and never change the exit
+code; the full check is coor preflight --tool <tool>. An access request that waits for an admin is
 exit 1: after the approval, run the same command again.
 
   --worker-url <url>  The broker. Skips the .coor.toml discovery.

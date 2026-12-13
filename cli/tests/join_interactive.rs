@@ -25,10 +25,13 @@ mod unix {
             for dir in ["home", "project", "bin"] {
                 std::fs::create_dir_all(root.join(dir)).unwrap();
             }
-            // Only these programs are on PATH: no agent tool can start.
-            for name in ["git", "tmux"] {
+            // Only these programs are on PATH. Each one leaves a marker
+            // file when it runs: a join must start none of them (#496).
+            let marker = root.join("ran");
+            for name in ["claude", "codex", "git", "tmux"] {
                 let file = root.join("bin").join(name);
-                std::fs::write(&file, "#!/bin/sh\nexit 0\n").unwrap();
+                let script = format!("#!/bin/sh\necho {name} >> '{}'\n", marker.display());
+                std::fs::write(&file, script).unwrap();
                 std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
             }
             Scratch { root }
@@ -36,6 +39,11 @@ mod unix {
 
         fn settings(&self) -> PathBuf {
             self.root.join("home/.coor")
+        }
+
+        fn no_tool_ran(&self) {
+            let ran = std::fs::read_to_string(self.root.join("ran")).unwrap_or_default();
+            assert!(ran.is_empty(), "a program ran: {ran}");
         }
     }
 
@@ -108,7 +116,7 @@ mod unix {
         );
         assert_eq!(code, Some(1), "{text}");
         assert!(
-            text.contains("tools: found tmux git; not found claude codex gh"),
+            text.contains("tools: found claude codex tmux git; not found gh"),
             "{text}"
         );
         assert!(text.contains("version: coor "), "{text}");
@@ -123,12 +131,14 @@ mod unix {
         );
         assert!(!s.settings().exists(), "{text}");
         assert!(files(&s.root.join("project")).is_empty());
+        s.no_tool_ran();
     }
 
     #[test]
-    fn a_stored_token_is_kept_and_agent_new_reads_the_same_terminal() {
+    fn a_stored_token_is_kept_no_tool_starts_and_agent_new_gets_the_chosen_settings() {
         let s = Scratch::new();
-        let home = s.settings();
+        // Not the default folder: the hand-over must get this one (#496).
+        let home = s.root.join("home/team-settings");
         std::fs::create_dir_all(&home).unwrap();
         std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::fs::write(
@@ -145,7 +155,7 @@ mod unix {
             &s,
             &["example/repo", "--interactive", "--worker-url", BROKER],
             &[
-                ("Settings folder", ""),
+                ("Settings folder", "~/team-settings"),
                 ("Sign in with GitHub again", "no"),
                 ("Host label (--host-label", ""),
                 ("Write these settings?", "yes"),
@@ -180,6 +190,18 @@ mod unix {
             "{text}"
         );
         assert!(!text.contains(TOKEN), "{text}");
+        assert!(
+            !text.contains("Channel of the agent"),
+            "agent new got the joined settings: {text}"
+        );
+        assert_eq!(text.matches("preflight:").count(), 1, "{text}");
+        s.no_tool_ran();
+        let written = files(&home);
+        assert!(
+            !written.iter().any(|f| f.starts_with("host-usage")),
+            "{written:?}"
+        );
+        assert!(!s.settings().exists());
         assert!(!s.root.join("home/agents/bot").exists());
         assert!(s
             .root

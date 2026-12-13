@@ -60,15 +60,17 @@ coor agent new <name> --interactive
   the stored token (`--keep-token`).
 - `host label:` the label of this host for `coor metrics`, and where it
   comes from. An answer sets `[host] label` in `config.toml`
-  (`--host-label`).
+  (`--host-label`). coor checks the label before the sign-in.
 
 Then it shows the summary and asks to confirm. After the join it prints
-the `preflight:` result (`coor preflight --no-report`) and the `doctor:`
-lines. A failed doctor gives exit code 1.
+the `preflight:` line and the `doctor:` lines. A failed doctor gives exit
+code 1. The `preflight:` line is the host part only (disk, load, memory,
+swap): the join starts no tool. The full check is
+`coor preflight --tool <tool>`.
 
 At the end it asks for the name of the first agent. A name starts
 `coor agent new <name> --interactive` in the same process, with the same
-terminal. An empty answer prints the line
+terminal and the settings folder of the join (its broker and channel). An empty answer prints the line
 `next: coor agent new <name> --mode wrap|headless`.
 
 An access request that waits for an admin is a state, not a crash. The

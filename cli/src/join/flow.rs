@@ -87,7 +87,8 @@ pub(crate) fn run_with(
         emit(out, HELP)?;
         return Ok(0);
     }
-    let options = parse(words)?;
+    let mut options = parse(words)?;
+    options.home = options.home.map(|dir| expand_home(&dir, env)).transpose()?;
     if options.interactive {
         if !live.terminal {
             return Err(crate::prompt_ui::no_terminal("coor join"));
@@ -107,12 +108,43 @@ pub(crate) fn run_with(
     // #496: the new lines go to stderr, after the output of earlier
     // versions, and never change the exit code.
     if let Some(label) = label {
-        let line = host_config::set_label(&home, &label)?;
-        let _ = writeln!(diag, "{line}");
+        let _ = writeln!(diag, "{}", host_config::label_line(&home, &label));
     }
     checks::report(&home, &worker, env, &live.probe, diag);
     let _ = writeln!(diag, "{NEXT}");
     Ok(0)
+}
+
+/// A settings folder that starts with `~/` (or `~` alone) is in the home
+/// folder, also when the shell did not expand it: in a quoted `--home` and in
+/// an answer of `--interactive`. Other `~` forms are refused.
+pub(crate) fn expand_home(
+    dir: &str,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, CoorError> {
+    let Some(rest) = dir.strip_prefix('~') else {
+        return Ok(dir.to_string());
+    };
+    let rest = match rest.strip_prefix('/') {
+        Some(rest) => rest,
+        None if rest.is_empty() => "",
+        None if cfg!(windows) && rest.starts_with('\\') => &rest[1..],
+        None => {
+            return Err(CoorError::Usage(
+                "coor expands only ~/ in the settings folder; give the full path".into(),
+            ))
+        }
+    };
+    let user = env("HOME")
+        .filter(|d| !d.is_empty())
+        .or_else(|| env("USERPROFILE").filter(|d| !d.is_empty()))
+        .ok_or_else(|| {
+            CoorError::Config(
+                "no HOME to expand ~ in the settings folder; give the full path".into(),
+            )
+        })?;
+    let path = std::path::Path::new(&user).join(rest);
+    Ok(path.to_string_lossy().into_owned())
 }
 
 /// The settings folder of the join: `--home`, else `COOR_HOME`, else `~/.coor`.
@@ -168,6 +200,11 @@ pub(super) fn connect(
 ) -> Result<String, CoorError> {
     let keep = options.keep_token;
     let worker = found.0.clone();
+    if let Some(label) = &options.host_label {
+        // Before the sign-in: a label that cannot be written stops the
+        // join before a token is issued (#496).
+        host_config::can_set(&home_of(&options, env)?, label, options.force)?;
+    }
     onboard(
         options,
         found,
@@ -175,7 +212,17 @@ pub(super) fn connect(
         diag,
         |settings, alias, role, previous, diag| {
             if keep {
-                kept_identity(settings, &worker)
+                let kept = kept_identity(settings, &worker)?;
+                // The identity route (as coor doctor reads it): a token of a
+                // different agent is refused before each write. No answer
+                // from the broker: no check here; coor doctor runs later.
+                match (live.stored_agent)(settings) {
+                    Some(id) if id != kept.agent => Err(CoorError::Config(format!(
+                        "the stored token is for {id}, but config.toml has agent_id {}; leave out --keep-token to sign in",
+                        kept.agent
+                    ))),
+                    _ => Ok(kept),
+                }
             } else {
                 (live.sign_in)(settings, alias, role, previous, diag)
             }

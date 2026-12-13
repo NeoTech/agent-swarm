@@ -33,11 +33,10 @@ pub(super) fn health(_: &Endpoint) -> Result<Value, CoorError> {
     Ok(json!({"version": "999.0.0"}))
 }
 
-pub(super) fn preflight(
-    _: &[String],
-    _: &dyn Fn(&str) -> Option<String>,
-) -> Result<String, CoorError> {
-    Ok("READY full".into())
+pub(super) fn preflight(_: &std::path::Path) -> Result<crate::preflight::Outcome, CoorError> {
+    Ok(crate::preflight::Outcome::Ready(
+        crate::preflight::Level::Full,
+    ))
 }
 
 pub(super) fn signed(
@@ -247,10 +246,13 @@ fn an_access_request_that_waits_is_a_state_and_a_second_run_continues() {
         "{out}"
     );
     assert!(out.contains("doctor: broker ok\ndoctor: token ok"), "{out}");
-    assert!(
-        out.ends_with("next: coor agent new <name> --mode wrap|headless\n"),
-        "{out}"
-    );
+    // Windows has no coor agent new: the line names where it runs.
+    let next = if cfg!(windows) {
+        "next: coor agent new <name> --mode wrap|headless (on Linux, macOS or WSL)\n"
+    } else {
+        "next: coor agent new <name> --mode wrap|headless\n"
+    };
+    assert!(out.ends_with(next), "{out}");
     assert!(!out.contains(TOKEN));
     std::fs::remove_dir_all(user).unwrap();
 }

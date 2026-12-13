@@ -2,6 +2,8 @@
 
 use serde_json::json;
 
+use crate::preflight::Outcome;
+
 use super::*;
 
 fn scratch(name: &str) -> std::path::PathBuf {
@@ -116,17 +118,17 @@ fn no_health(_: &Endpoint) -> Result<Value, CoorError> {
     Err(CoorError::BrokerUnreachable("down".into()))
 }
 
-fn no_preflight(_: &[String], _: &dyn Fn(&str) -> Option<String>) -> Result<String, CoorError> {
+fn no_preflight(_: &Path) -> Result<Outcome, CoorError> {
     Err(CoorError::Config("bad [preflight]".into()))
 }
 
 #[test]
-fn the_preflight_line_sends_no_report_and_a_failure_is_a_line() {
+fn the_preflight_line_is_one_line_and_names_the_full_check() {
     let home = scratch("preflight");
-    let seen = std::cell::RefCell::new(Vec::new());
-    let preflight = |words: &[String], _: &dyn Fn(&str) -> Option<String>| {
-        *seen.borrow_mut() = words.to_vec();
-        Ok("WAIT disk retry=60".to_string())
+    let seen = std::cell::RefCell::new(None);
+    let preflight = |dir: &Path| {
+        *seen.borrow_mut() = Some(dir.to_path_buf());
+        Ok(Outcome::wait("low disk", Some(300)))
     };
     let probe = Probe {
         health: &no_health,
@@ -134,22 +136,71 @@ fn the_preflight_line_sends_no_report_and_a_failure_is_a_line() {
         machine: &|| None,
     };
     assert_eq!(
-        preflight_line(&home, &|_| None, &probe),
-        "preflight: WAIT disk retry=60"
+        preflight_line(&home, &probe),
+        "preflight: WAIT low disk retry=300 (host only: disk, load, memory, swap; the full check: coor preflight --tool <tool>)"
     );
-    let words = seen.borrow().clone();
-    assert_eq!(words[0], "--no-report");
-    assert_eq!(
-        words[1..],
-        ["--home".to_string(), home.to_string_lossy().into_owned()]
-    );
+    assert_eq!(seen.borrow().as_deref(), Some(home.as_path()));
     let failing = Probe {
         preflight: &no_preflight,
         ..probe
     };
-    let line = preflight_line(&home, &|_| None, &failing);
-    assert!(line.starts_with("preflight: cannot run it"), "{line}");
+    let line = preflight_line(&home, &failing);
+    assert!(
+        line.starts_with("preflight: cannot check the host")
+            && line.contains("coor preflight --tool"),
+        "{line}"
+    );
     std::fs::remove_dir_all(home).unwrap();
+}
+
+/// The checks of a join start no tool (#496): a planted `claude` on PATH and
+/// a configured `[preflight] binaries` program are not run, and no file is
+/// written (no `host-usage-*.json`). The real probes; the broker is a closed port.
+#[test]
+#[cfg(unix)]
+fn the_checks_of_a_join_start_no_tool_and_write_no_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let (home, bin) = (scratch("no-tool-home"), scratch("no-tool-bin"));
+    let marker = bin.join("ran");
+    for name in ["claude", "codex", "probe-binary"] {
+        let file = bin.join(name);
+        std::fs::write(&file, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let config = format!(
+        "[preflight]\nbinaries = [\"{}\"]\ngh_login = true\n",
+        bin.join("probe-binary").display()
+    );
+    std::fs::write(home.join(crate::settings::CONFIG_FILE), config).unwrap();
+    let path = bin.to_string_lossy().into_owned();
+    let env = |key: &str| match key {
+        "PATH" => Some(path.clone()),
+        "CLAUDECODE" => Some("1".into()),
+        _ => None,
+    };
+    let mut lines = Vec::new();
+    report(&home, "https://127.0.0.1:9", &env, &LIVE, &mut lines);
+    let text = String::from_utf8(lines).unwrap();
+    assert!(text.contains("tools: found claude codex"), "{text}");
+    assert!(
+        text.contains("(host only: disk, load, memory, swap; the full check"),
+        "{text}"
+    );
+    assert_eq!(text.matches("preflight:").count(), 1, "{text}");
+    assert!(!marker.exists(), "a tool ran: {text}");
+    assert_eq!(files(&home), [crate::settings::CONFIG_FILE], "{text}");
+    for dir in [home, bin] {
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+fn files(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
 }
 
 /// A writer that refuses each write.

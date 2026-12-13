@@ -341,7 +341,7 @@ cannot run it (deny list).
 
 - stdout does not change. After it, stderr gets one line each:
   `tools:`, `version:`, `host label:`, `preflight:` and `next:`. These lines
-  never change the exit code.
+  never change the exit code, and the checks start no tool.
 - An access request that waits for an admin is exit 1. After the approval,
   run the same command again.
 

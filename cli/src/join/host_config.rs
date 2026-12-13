@@ -91,6 +91,23 @@ pub(crate) fn set_label(home: &Path, label: &str) -> Result<String, CoorError> {
     }
 }
 
+/// Check before the sign-in that `set_label` can write `label` into the
+/// config.toml of `home`. No file: join writes a new one. `--force`: join
+/// replaces the file, so its `[host]` table does not count.
+pub(crate) fn can_set(home: &Path, label: &str, force: bool) -> Result<(), CoorError> {
+    if let (Some(old), false) = (super::config::read(home)?, force) {
+        with_label(&old, label)
+            .map_err(|err| CoorError::Config(format!("--host-label: {err}; nothing changed")))?;
+    }
+    Ok(())
+}
+
+/// The line of `--host-label` after the join. A failure here is a line, not
+/// an exit code: the join is done.
+pub(crate) fn label_line(home: &Path, label: &str) -> String {
+    set_label(home, label).unwrap_or_else(|err| format!("host label: not set: {err}"))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
