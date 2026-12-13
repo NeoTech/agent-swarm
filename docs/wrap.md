@@ -274,20 +274,37 @@ without the 1.5 seconds with no output. The tool gets the line at its next
 step, as a message from a second session does. The line does not
 interrupt the turn.
 
-A nudge during a turn reaches the model at the next tool result, so the
-model reads the log in the middle of its task. The lines of the log are
-data: the model does not have to act on them before its task ends. The
-nudge rules do not change:
+A nudge during a turn is visible: a person at the keyboard sees the
+`[coor nudge]` line appear in the input field after 3 seconds with no key,
+and the tool then queues it. Claude Code 2.1.346 gives a queued line to the
+model at the next tool result, so the model reads the log in the middle of
+its task. The lines of the log are data. When the model runs one long
+command in the foreground, Claude Code moves that command to the
+background (about 17 seconds after the nudge in a test of the reviewer
+of #477), so that the queued line can reach the model. The model then can end
+its turn while the command runs. Each later nudge then starts a new turn in
+the idle session. The costs: a foreground command can become a background
+task, and new lines give one model turn for each nudge.
+
+The nudge rules:
 
 - One nudge is for all the lines that arrived before it. The same lines
   never give a second nudge.
 - Two nudges are at least 60 seconds apart. The lines that arrive in the
-  60 seconds give one nudge after the 60 seconds.
-- coor cannot see if the tool still holds a typed nudge in its queue. When
-  a tool call of the model takes more than 60 seconds and new lines
-  arrive, the tool can hold more than one nudge, at most one for each 60
-  seconds. The model gets them all at the next tool result. Use
-  `nudge_when_busy = "hold"` if this is a problem.
+  gap give one nudge after the gap.
+- After a nudge that coor typed while the tool wrote to the screen (the
+  tool was not quiet for 1.5 seconds), the gap to the next nudge doubles:
+  120, 240, 480 seconds, at most 600 seconds. A nudge into a quiet tool, or
+  a key of the user after the last nudge, sets the gap back to 60 seconds.
+- No nudge is typed while the field shows the queued-line hint of the
+  profile (built-in `claude`: `Press up to edit queued messages`). Then a
+  line of coor or of the user waits in the queue of the tool, and the model
+  gets it at its next step. A direct message is not held by this hint.
+- In the test of the reviewer, queued nudges did not collect: the
+  background move gave each nudge to the model. coor cannot see the queue
+  of a tool other than by this hint.
+
+Use `nudge_when_busy = "hold"` if these costs are too high.
 
 Claude Code 2.1.346 (recorded on 2026-12-12) shows its input field during
 a turn. After Enter it keeps the line, shows it above the spinner with

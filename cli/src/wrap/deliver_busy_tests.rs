@@ -1,7 +1,8 @@
-//! Tests of the nudge and the notice during a turn in `coor wrap` (deliver.rs, NeoTech/agent-swarm#477); rules from docs/decisions/477-wrap-nudge-when-busy.md.
+//! Tests of the nudge and the notice during a turn in `coor wrap` (deliver.rs, pace.rs, NeoTech/agent-swarm#477); rules from docs/decisions/477-wrap-nudge-when-busy.md.
 use super::tests::{deliverer, direct, ms, shows, view, LONG};
 use super::*;
 use crate::wrap::config::{self, WrapConfig};
+use crate::wrap::pace;
 
 /// The tool wrote this time ago: a timer that the tool redraws.
 fn wrote(ago_ms: u64, field: Field) -> View {
@@ -158,13 +159,80 @@ fn no_second_nudge_in_a_busy_turn_inside_the_gap() {
         Step::Type("NUDGE".into())
     );
     assert_eq!(d.step(ms(t1, 400), wrote_shows(0, "NUDGE")), Step::Enter);
-    for n in [1_000, 20_000, 40_000, 59_000] {
+    // Two busy nudges: the gap is 240 s now (#477).
+    for n in [1_000, 60_000, 120_000, 239_000] {
         d.push(Action::Nudge);
         assert_eq!(d.step(ms(t1, n), wrote(0, Field::Empty)), Step::Wait, "{n}");
     }
     assert_eq!(d.waiting(), 1);
     assert_eq!(
-        d.step(ms(t1, 60_000), wrote(0, Field::Empty)),
+        d.step(ms(t1, 240_000), wrote(0, Field::Empty)),
+        Step::Type("NUDGE".into())
+    );
+}
+
+/// Type the nudge now and send its Enter. `ago_ms`: the last output.
+fn nudge_at(d: &mut Deliverer, at: Instant, ago_ms: u64, keys: Duration) {
+    d.push(Action::Nudge);
+    let field = View {
+        keys_idle: keys,
+        ..wrote(ago_ms, Field::Empty)
+    };
+    assert_eq!(d.step(at, field), Step::Type("NUDGE".into()));
+    let text = View {
+        keys_idle: keys,
+        ..wrote_shows(ago_ms, "NUDGE")
+    };
+    assert_eq!(d.step(at + Duration::from_millis(400), text), Step::Enter);
+}
+
+#[test]
+fn the_nudge_gap_doubles_during_turns_and_a_quiet_tool_ends_it() {
+    let (mut d, t0) = (typing_all(), Instant::now());
+    nudge_at(&mut d, t0, 0, LONG);
+    // 120 s after a busy nudge, not 60 s.
+    d.push(Action::Nudge);
+    assert_eq!(d.step(ms(t0, 60_000), wrote(0, Field::Empty)), Step::Wait);
+    assert_eq!(d.step(ms(t0, 119_000), wrote(0, Field::Empty)), Step::Wait);
+    assert_eq!(d.waiting(), 1);
+    let t1 = ms(t0, 120_000);
+    assert_eq!(
+        d.step(t1, wrote(2000, Field::Empty)),
+        Step::Type("NUDGE".into())
+    );
+    assert_eq!(d.step(ms(t1, 400), wrote_shows(2000, "NUDGE")), Step::Enter);
+    // That nudge went into a quiet tool: the gap is 60 s again.
+    nudge_at(&mut d, ms(t1, 60_000), 0, LONG);
+}
+
+#[test]
+fn a_key_of_the_user_sets_the_base_gap_again() {
+    let (mut d, t0) = (typing_all(), Instant::now());
+    nudge_at(&mut d, t0, 0, LONG);
+    // The user pressed a key 30 s after the nudge, 30 s ago.
+    nudge_at(&mut d, ms(t0, 60_000), 0, Duration::from_secs(30));
+}
+
+#[test]
+fn no_nudge_while_a_line_waits_in_the_queue_of_the_tool() {
+    let mut d = typing_all().queued_hint(Some(pace::QUEUED_HINT.into()));
+    let t0 = Instant::now();
+    // The field reads empty: the queued-line hint is a dim hint.
+    let queued = |ago| View {
+        text: screen::visible(pace::QUEUED_HINT),
+        ..wrote(ago, Field::Empty)
+    };
+    d.push(Action::Nudge);
+    assert_eq!(d.step(t0, queued(0)), Step::Wait);
+    assert_eq!(d.step(t0, queued(5000)), Step::Wait);
+    // A direct line is not held by it.
+    d.push(direct("D1"));
+    assert_eq!(d.step(t0, queued(0)), Step::Type("D1".into()));
+    assert_eq!(d.step(ms(t0, 400), wrote_shows(0, "D1")), Step::Enter);
+    assert_eq!(d.step(ms(t0, 3400), queued(0)), Step::Wait);
+    // The tool took the queued lines: the hint is gone.
+    assert_eq!(
+        d.step(ms(t0, 3400), wrote(0, Field::Empty)),
         Step::Type("NUDGE".into())
     );
 }

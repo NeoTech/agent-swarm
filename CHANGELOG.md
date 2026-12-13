@@ -9,8 +9,16 @@
   of a direct message: the input field shows and is empty, no dialog, no
   key of the user for 3 s. During a turn Claude Code queues the nudge and
   gives it to the model at the next tool result. The line of an ended
-  monitor follows the same rule. The 60 s gap between two nudges and the
-  order (notice, direct messages, nudge) stay. The new key
+  monitor follows the same rule. The order (notice, direct messages,
+  nudge) stays. A person at the keyboard sees the nudge appear during a
+  turn after 3 s with no key. Cost found in review: Claude Code can move a
+  long foreground command to the background so that the queued nudge
+  reaches the model, and each later nudge can start a new turn. Two bounds
+  limit this: after a nudge typed while the tool wrote to the screen, the
+  gap to the next nudge doubles (60, 120, 240, 480 s, at most 600 s; a
+  nudge into a quiet tool or a key of the user sets 60 s again), and no
+  nudge is typed while the field shows the queued-line hint
+  `Press up to edit queued messages` (a direct message still goes). The new key
   `nudge_when_busy = "hold"` in `[wrap]` gives the old rule (default
   `"type"`; another value is an error). `input_when_busy = false` of a
   profile also gives it. The start line of the log now ends with

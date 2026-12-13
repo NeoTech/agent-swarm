@@ -8,6 +8,7 @@ pub mod input;
 pub mod invisible;
 pub mod log_file;
 pub mod model;
+pub mod pace;
 pub mod pty;
 pub mod screen;
 pub mod write;
@@ -208,6 +209,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     )
     .type_when_busy(config.type_when_busy(profile.as_ref()))
     .nudge_when_busy(config.nudge_when_busy(profile.as_ref()))
+    .queued_hint(pace::queued_hint(profile.as_ref()))
     .paste_mark(profile.as_ref().and_then(|p| p.paste_mark.clone()));
     let me = Receiver {
         agent_id,

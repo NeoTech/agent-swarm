@@ -38,7 +38,8 @@ is typed while the tool writes, and Claude Code queues it.
    a turn also holds the nudge.
 5. **The nudge rules stay.** One nudge for all lines that arrived before
    it; the same lines never give a second nudge, also when the nudge got no
-   Enter. Two nudges are at least 60 seconds apart. Lines that arrive in
+   Enter. Two nudges are at least 60 seconds apart (more during turns; see
+   "Bounds"). Lines that arrive in
    the 60 seconds join into one owed nudge. `nudge = false` types no nudge.
    The Enter rules (the compare of #453, the late Enter of #476) do not
    change.
@@ -48,16 +49,60 @@ is typed while the tool writes, and Claude Code queues it.
 
 ## Consequence: a nudge in the middle of a task
 
-Claude Code queues a nudge typed during a turn and gives it to the model at
-the next tool result. The model then reads the log in the middle of its
-task. In the live run (b) below, the model read the log, said that it treats
-the line as data, and continued the task.
+A nudge typed during a turn is visible: a person at the keyboard sees the
+`[coor nudge]` line appear in the input field after 3 seconds with no key.
+Claude Code queues it and gives it to the model at the next tool result.
+The model then reads the log in the middle of its task. In the live run
+(b) below, the model read the log, said that it treats the line as data,
+and continued the task.
 
-coor cannot see if the tool still holds a typed nudge in its queue. A tool
-call that takes more than 60 seconds while new lines arrive can thus give
-more than one queued nudge, at most one for each 60 seconds. The model gets
-them all together at the next tool result. This is in `docs/wrap.md`.
-`nudge_when_busy = "hold"` stops it.
+The review found a larger cost with Claude Code 2.1.346. A nudge queued
+during one long foreground command (`bash soak.sh 200`) made Claude Code
+move that command to the background about 17 seconds later ("so that a
+message that arrived while it was running can reach you"). The model read
+the log and ended its turn. Then each next nudge (60-second gap, messages
+each 20 seconds) started a new turn in the now idle session: 5 nudges for
+10 messages in 200 seconds. Queued nudges did not collect. Thus the cost is:
+a foreground command becomes a background task, and one model turn for each
+60 seconds while messages keep coming.
+
+## Bounds
+
+1. **Back-off.** After a nudge that coor typed while the tool wrote to the
+   screen (not quiet for 1.5 seconds), the gap to the next nudge doubles:
+   60, 120, 240, 480 seconds, at most 10 times the base gap (600 seconds).
+   A nudge typed into a quiet tool, or a key of the user after the last
+   nudge, sets the gap back to 60 seconds. Reason: a session that gets
+   messages each 20 seconds gets 5 nudges and turns in the first 10
+   minutes, not 10. A person at the keyboard gets the normal gap. The
+   state is three values (`cli/src/wrap/pace.rs`) and depends only on the
+   times, so a test can pin it.
+2. **Queued-line hint.** No nudge is typed while the field shows the
+   queued-line hint of the profile (`Press up to edit queued messages` in
+   the built-in `claude` profile; a profile of the file gets the bound when
+   its `hint` list has this text). A line of coor or of the user already
+   waits in the queue of the tool, and the model gets it at its next step,
+   where it can also read the log. A direct message is not held: it is an
+   order, and the tool keeps it in order after the queued line. The notice
+   of an ended monitor is not held either: it is rare and urgent.
+
+Neither bound writes a new log line: the `typed:` lines of the log show the
+times of the nudges.
+
+Dropped:
+
+- **No nudge for the rest of a turn after a busy nudge.** coor cannot see
+  the end of a turn: the timer of a background agent makes an idle session
+  look busy. This is the defect of this issue again.
+- **A fixed longer gap during a turn.** It delays the first nudge of an
+  idle session with a background agent, which looks busy too.
+- **A back-off that also counts direct messages.** A direct message is an
+  order of a trusted sender; it must not wait.
+- **A new profile key for the queued-line hint.** The text is already in
+  `hint` of the built-in profile. Another change of #483 touches the
+  profile keys.
+- **A log line for each held or delayed nudge.** The hint can show for
+  many seconds, and the loop runs each 50 ms.
 
 ## Risk
 
@@ -81,9 +126,9 @@ field below the dialog (tested for #464). A session with
 - **One nudge for each turn.** coor cannot see the end of the queue of the
   tool, and a background agent makes "the end of a turn" invisible. A
   nudge that waits for it is the defect of this issue.
-- **A longer nudge gap during a turn.** The 60 seconds already limit the
-  queue. A longer gap delays the nudge in an idle session with a background
-  agent, which reads as busy.
+- **A longer fixed nudge gap during a turn.** It delays the first nudge in
+  an idle session with a background agent, which reads as busy. The
+  back-off of "Bounds" starts at 60 seconds.
 
 ## Live run (2026-12-12)
 
@@ -116,6 +161,11 @@ session transcript (`.jsonl`).
   turn; a held direct line holds the nudge; a busy nudge needs an empty
   field and no key; no second nudge for the same lines and none inside the
   60 seconds; a nudge with no Enter is not typed again.
+- `deliver_busy_tests.rs` (bounds): the gap doubles after busy nudges and
+  a nudge into a quiet tool ends it; a key of the user sets the base gap;
+  no nudge while the queued-line hint shows, but a direct line goes.
+- `pace.rs`: the gap sequence 120, 240, 480, 600, 600; the key reset; the
+  queued-line hint of the built-in profile.
 - `config.rs`: `nudge_when_busy`, its default and bad values.
 - `mod_tests.rs`: the start line names both rules.
 - `pty_timer_tests.rs`: a fake tool in a real pseudo-terminal redraws a

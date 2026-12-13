@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use super::classify::{self, Action};
+use super::pace::{self, Pace};
 use super::screen::{self, Field, Typed};
 
 /// The times of the delivery rules. Tests use short values.
@@ -24,7 +25,8 @@ pub struct Timings {
     pub owed: Duration,
     /// The least time between two deliveries.
     pub gap: Duration,
-    /// The least time between two nudges.
+    /// The least time between two nudges. It doubles after a nudge during
+    /// a turn (`pace::Pace`, #477).
     pub nudge_gap: Duration,
 }
 
@@ -124,13 +126,18 @@ pub struct Deliverer {
     /// The paste mark of the profile (`Profile::paste_mark`).
     paste_mark: Option<String>,
     last_enter: Option<Instant>,
-    last_nudge: Option<Instant>,
+    /// The gap between two nudges (#477).
+    pace: Pace,
+    /// The queued-line hint of the profile: no nudge while it shows (#477).
+    queued_hint: Option<String>,
 }
 
 impl Deliverer {
     /// `nudge_text` is `None` when nudges are off (`nudge = false`).
     pub fn new(timings: Timings, nudge_text: Option<String>) -> Deliverer {
         Deliverer {
+            pace: Pace::new(timings.nudge_gap),
+            queued_hint: None,
             timings,
             nudge_text,
             notice: None,
@@ -143,7 +150,6 @@ impl Deliverer {
             silent_noted: false,
             paste_mark: None,
             last_enter: None,
-            last_nudge: None,
         }
     }
 
@@ -160,6 +166,13 @@ impl Deliverer {
     /// (the default): they wait for a quiet tool.
     pub fn nudge_when_busy(mut self, on: bool) -> Deliverer {
         self.nudge_when_busy = on;
+        self
+    }
+
+    /// The queued-line hint of the tool (`pace::queued_hint`): while the
+    /// field shows it, no nudge is typed (#477).
+    pub fn queued_hint(mut self, hint: Option<String>) -> Deliverer {
+        self.queued_hint = hint;
         self
     }
 
@@ -309,8 +322,6 @@ impl Deliverer {
             return Step::Wait;
         }
         let idle = view.quiet >= t.quiet;
-        let nudge_gap = t.nudge_gap;
-        let last_nudge = since(self.last_nudge);
         // The notice goes first. It follows the rule of the nudge (#477): a
         // quiet tool, or `nudge_when_busy`. A direct line never goes before
         // it (docs/decisions/464-wrap-type-when-busy.md).
@@ -335,10 +346,15 @@ impl Deliverer {
         if !idle && !self.nudge_when_busy {
             return Step::Wait;
         }
-        if self.nudge && last_nudge.is_none_or(|d| d >= nudge_gap) {
+        // A line waits in the queue of the tool: the model reads the log
+        // at its next step, so no nudge now (#477).
+        if pace::queued(&view.text, self.queued_hint.as_deref()) {
+            return Step::Wait;
+        }
+        if self.nudge && self.pace.ready(now, view.keys_idle) {
             self.nudge = false;
             if let Some(text) = self.nudge_text.clone() {
-                self.last_nudge = Some(now);
+                self.pace.typed(now, !idle);
                 return self.type_line(now, text);
             }
         }
