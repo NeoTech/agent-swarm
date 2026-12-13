@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Change: two bounds for a nudge of `coor wrap` into a tool that writes to
+  the screen (#486). Claude Code 2.1.346 queues such a nudge, can move a
+  long foreground command to the background so that the nudge reaches the
+  model, and each later nudge can start a new turn (5 nudges and 5 turns
+  for 10 messages in 200 s in a test). Now, after a nudge into a tool that
+  was not quiet, the gap to the next nudge doubles (120, 240, 480 s, at
+  most 600 s). A nudge into a quiet tool or a key of the user sets 60 s
+  again, and a quiet tool needs only 60 s. With `quiet_limit`, the longer
+  of the gap and the limit counts. No nudge is typed while the field shows
+  the queued-line hint `Press up to edit queued messages`; a direct message
+  and the line of an ended monitor still go. In an idle session with a long
+  background subagent a later nudge can thus wait up to 10 minutes. See
+  `docs/decisions/486-wrap-nudge-bounds.md`.
 - Fix: `coor wrap` types again while Claude Code shows a prompt suggestion
   (#483). 0.1.16 has the defect: since #451 dim text in the input field is
   text unless it matches a `hint`, and the dim suggestion of a next prompt

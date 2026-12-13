@@ -1,9 +1,10 @@
-//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #451, #453, #476, #477): only into an empty field; a direct line also during a turn; Enter only when the field holds the typed text alone; a late Enter after a stall; a nudge goes like a direct line (a key keeps the wait for a quiet tool); the rules are in docs/decisions/446-coor-wrap.md, 464-wrap-type-when-busy.md, 451-wrap-dim-field-text.md, 453-wrap-enter-check.md, 476-wrap-late-enter.md and 477-wrap-quiet-limit.md.
+//! When `coor wrap` types a waiting line into the input field of the tool (NeoTech/agent-swarm#446, #464, #451, #453, #476, #477, #486): only into an empty field; a direct line also during a turn; Enter only when the field holds the typed text alone; a late Enter after a stall; a nudge goes like a direct line (a key keeps the wait for a quiet tool), with the bounds of pace.rs; the rules are in docs/decisions/446-coor-wrap.md, 464-wrap-type-when-busy.md, 451-wrap-dim-field-text.md, 453-wrap-enter-check.md, 476-wrap-late-enter.md, 477-wrap-quiet-limit.md and 486-wrap-nudge-bounds.md.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use super::classify::{self, Action};
+use super::pace::{self, Pace};
 use super::screen::{self, Field, Typed};
 
 /// The times of the delivery rules. Tests use short values.
@@ -24,7 +25,7 @@ pub struct Timings {
     pub owed: Duration,
     /// The least time between two deliveries.
     pub gap: Duration,
-    /// The least time between two nudges.
+    /// The least time between two nudges (the base of `pace::Pace`, #486).
     pub nudge_gap: Duration,
     /// The longest wait of the notice and the nudge for a quiet tool (#477),
     /// from the time a line began to wait. After it, they need only the
@@ -132,7 +133,9 @@ pub struct Deliverer {
     /// The paste mark of the profile (`Profile::paste_mark`).
     paste_mark: Option<String>,
     last_enter: Option<Instant>,
-    last_nudge: Option<Instant>,
+    /// The gap between two nudges, and the queued-line hint (#486).
+    pace: Pace,
+    queued_hint: Option<String>,
     /// The time since which a line waits with no pause (#477). `None` when
     /// no line waits.
     waits_since: Option<Instant>,
@@ -142,6 +145,8 @@ impl Deliverer {
     /// `nudge_text` is `None` when nudges are off (`nudge = false`).
     pub fn new(timings: Timings, nudge_text: Option<String>) -> Deliverer {
         Deliverer {
+            pace: Pace::new(timings.nudge_gap),
+            queued_hint: None,
             timings,
             nudge_text,
             notice: None,
@@ -153,7 +158,6 @@ impl Deliverer {
             silent_noted: false,
             paste_mark: None,
             last_enter: None,
-            last_nudge: None,
             waits_since: None,
         }
     }
@@ -163,6 +167,12 @@ impl Deliverer {
     /// and the nudge. False (the default): each line waits for a quiet tool.
     pub fn type_when_busy(mut self, on: bool) -> Deliverer {
         self.when_busy = on;
+        self
+    }
+
+    /// The queued-line hint of the tool (`pace::queued_hint`, #486).
+    pub fn queued_hint(mut self, hint: Option<String>) -> Deliverer {
+        self.queued_hint = hint;
         self
     }
 
@@ -334,8 +344,6 @@ impl Deliverer {
                 && t.quiet_limit
                     .zip(since(self.waits_since))
                     .is_some_and(|(limit, waited)| waited >= limit);
-        let nudge_gap = t.nudge_gap;
-        let last_nudge = since(self.last_nudge);
         // The notice goes first. A direct line never goes before it.
         if self.notice.is_some() {
             if !released {
@@ -358,10 +366,15 @@ impl Deliverer {
         if !released {
             return Step::Wait;
         }
-        if self.nudge && last_nudge.is_none_or(|d| d >= nudge_gap) {
+        // A line waits in the queue of the tool: the model gets it at its
+        // next step. A tool that is not quiet gets a longer gap (#486).
+        if pace::queued(&view.text, self.queued_hint.as_deref()) {
+            return Step::Wait;
+        }
+        if self.nudge && self.pace.ready(now, view.keys_idle, quiet) {
             self.nudge = false;
             if let Some(text) = self.nudge_text.clone() {
-                self.last_nudge = Some(now);
+                self.pace.typed(now, !quiet);
                 return self.type_line(now, text);
             }
         }
@@ -380,3 +393,7 @@ mod limit_tests;
 #[cfg(test)]
 #[path = "deliver_late_tests.rs"]
 mod late_tests;
+
+#[cfg(test)]
+#[path = "deliver_pace_tests.rs"]
+mod pace_tests;

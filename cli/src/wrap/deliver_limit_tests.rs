@@ -75,10 +75,12 @@ fn by_default_a_nudge_keeps_the_rules_of_a_direct_message() {
     assert_eq!(d.step(t0, typing), Step::Wait);
     assert_eq!(d.step(t0, busy()), Step::Type("NUDGE".into()));
     assert_eq!(d.step(secs(t0, 1), busy_shows("NUDGE")), Step::Enter);
-    // 60 s between two nudges, also while the tool writes.
+    // A gap between two nudges, also while the tool writes: 120 s after a
+    // nudge into a busy tool (#486).
     d.push(Action::Nudge);
-    assert_eq!(d.step(secs(t0, 59), busy()), Step::Wait);
-    assert_eq!(d.step(secs(t0, 60), busy()), Step::Type("NUDGE".into()));
+    assert_eq!(d.step(secs(t0, 60), busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 119), busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 120), busy()), Step::Type("NUDGE".into()));
 }
 
 #[test]
@@ -180,9 +182,11 @@ fn the_gap_between_nudges_still_holds_and_a_new_nudge_gets_a_new_clock() {
     d.push(Action::Nudge);
     assert_eq!(d.step(secs(t0, 70), busy()), Step::Wait);
     assert_eq!(d.step(secs(t0, 100), busy()), Step::Wait);
-    // 60 s after the start of its wait, and the nudge gap passed.
-    assert_eq!(d.step(secs(t0, 129), busy()), Step::Wait);
-    assert_eq!(d.step(secs(t0, 130), busy()), Step::Type("NUDGE".into()));
+    // 60 s after the start of its wait. The first nudge went into a busy
+    // tool, so the nudge gap is 120 s (#486): it ends at 180 s.
+    assert_eq!(d.step(secs(t0, 130), busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 179), busy()), Step::Wait);
+    assert_eq!(d.step(secs(t0, 180), busy()), Step::Type("NUDGE".into()));
 }
 
 #[test]

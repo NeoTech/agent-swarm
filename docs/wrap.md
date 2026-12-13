@@ -140,7 +140,9 @@ A different broadcast, a line of the agent itself and a diagnostic line give
 no nudge. They stay in the log.
 
 Nudges join: ten lines that arrive together give one nudge. Two nudges are at
-least 60 seconds apart. Set `nudge = false` in `[wrap]` to type no nudge.
+least 60 seconds apart. After a nudge into a tool that writes to the screen,
+the gap is longer (see [Bounds of a nudge](#bounds-of-a-nudge)). Set
+`nudge = false` in `[wrap]` to type no nudge.
 
 By default a nudge goes like a direct message: when the input field shows
 and is empty, also while the tool writes to the screen (#477). Claude Code
@@ -361,12 +363,14 @@ quiet_limit = 0      # seconds from 0 to 86400, or false for no limit
   time stops. A line that arrives after that starts a new time.
 - After the limit, the line needs only the other rules of
   [When coor types](#when-coor-types): the field shows and is empty, no
-  dialog, no key for 3 seconds, 3 seconds after the last Enter, and 60
-  seconds between two nudges. Enter has the same rules as for a direct
+  dialog, no key for 3 seconds, 3 seconds after the last Enter, and the
+  gap between two nudges (60 seconds, or longer after a nudge into a tool
+  that writes: see [Bounds of a nudge](#bounds-of-a-nudge)). Enter has the same rules as for a direct
   message during a turn.
-- With the default, a nudge reaches an idle session with a background
-  subagent when the field shows and is empty, at most 60 seconds after the
-  previous nudge (the gap).
+- With the default, the first nudge reaches an idle session with a
+  background subagent when the field shows and is empty. A later nudge
+  waits for the gap, which grows after each nudge into a tool that writes
+  (see [Bounds of a nudge](#bounds-of-a-nudge)).
 - Each other value (a negative number, more than 86400, a fraction, a
   text, `true`) is an error (exit 2).
 
@@ -381,6 +385,45 @@ check is the same as for a direct message during a turn. Set a higher
 The start line of the log tells the rule: `types a nudge like a direct
 message`, `waits at most 60 s for a quiet tool`, or `waits for a quiet tool
 with no limit`.
+
+### Bounds of a nudge
+
+A nudge that goes into a tool that writes to the screen has a cost (#486).
+A person at the keyboard sees the `[coor nudge]` line appear in the input
+field after 3 seconds with no key, also during a turn. Claude Code 2.1.346
+queues the line. When the model runs one long command in the foreground,
+Claude Code moves that command to the background about 17 seconds later,
+so that the queued line can reach the model. The model reads the log and
+can end its turn while the command runs. Each later nudge then starts a
+new turn. In a test with one command of 200 seconds and a message each 20
+seconds, this gave 5 nudges and 5 turns for 10 messages. Two bounds limit
+this cost:
+
+- **The gap doubles.** After a nudge that coor typed into a tool that was
+  not quiet for 1.5 seconds (the nudge went by `quiet_limit`), the gap to
+  the next nudge doubles: 120, 240, 480 seconds, at most 600 seconds. A
+  quiet tool needs only 60 seconds, and a nudge into a quiet tool sets the
+  gap back to 60 seconds. A key of the user after the last nudge also sets
+  it back to 60 seconds. With the same test, the bounds gave 4 nudges, the
+  second after 120 seconds.
+- **No nudge while a line waits in the queue of the tool.** While the
+  field shows the queued-line hint of the profile (built-in `claude`:
+  `Press up to edit queued messages`), coor types no nudge. A line of coor
+  or of the user waits in the queue, and the model gets it at its next
+  step. A direct message and the line of an ended monitor still go. A
+  profile of the file gets this bound when its `hint` list has the same
+  text.
+
+The gap and `quiet_limit` both apply: a nudge into a tool that writes waits
+for the gap from the last nudge and for `quiet_limit` from the start of the
+wait of its line, so the longer one counts. With `quiet_limit = false` each
+nudge goes into a quiet tool, and the gap stays 60 seconds.
+
+An idle session with a long background subagent also counts as a tool that
+writes: the timer of the subagent changes the screen each second. Thus in
+such a session the second nudge comes after 120 seconds, and a later one
+can wait up to 10 minutes. Press a key in the session (or wait until the
+subagent ends) to set the gap back to 60 seconds.
 
 Risk: a dialog (for example a permission question) that opens in the time
 between the check of the screen and the typed text gets the characters.
