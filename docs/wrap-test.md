@@ -41,7 +41,7 @@ that did not start).
 
 ## What it starts
 
-- One tmux server with its own socket name (`tmux -L coor-wrap-live`) and
+- One tmux server with its own socket name (`tmux -L coor-wrap-live-<pid>`) and
   its own configuration. It never uses the default tmux server.
 - One tmux client for each session, on a pseudo-terminal of `script(1)`, as
   a person who looks at the session.
@@ -52,18 +52,20 @@ that did not start).
 - A scratch folder (`mktemp -d`) with the settings folders and one work
   folder for each session. A work folder has no `AGENTS.md`.
 - Three sessions, each `coor wrap --home <scratch> -- claude --model haiku`
-  with `COOR_WRAP_TRACE=1`:
+  in a clean environment (`env -i` with system and login variables only, plus
+  `TERM=xterm-256color` and `COOR_WRAP_TRACE=1`):
 
 | Session | Settings |
 | --- | --- |
 | `type` | `direct_from = ["gh-1.boss"]`, the default `when_busy`, `--dangerously-skip-permissions` |
 | `hold` | `direct_from = ["gh-1.boss"]`, `when_busy = "hold"`, `--dangerously-skip-permissions` |
-| `ask` | `direct_from = ["gh-1.boss"]`, with permission questions |
+| `ask` | `direct_from = ["gh-1.boss"]`, `--permission-mode manual` with Bash permission questions |
 
 The script signals only the processes that it started: `SIGSTOP` and
-`SIGCONT` to the tool under its own `coor wrap`, and at the end the stop of
-its tmux server and its broker. A `SIGSTOP` always gets its `SIGCONT`, also
-when a case fails.
+`SIGCONT` to the tool under its own `coor wrap`, `/exit` to each live
+session at the end so `coor wrap` writes its exit counts before the server
+stops, and then the stop of its tmux server and its broker. A `SIGSTOP`
+always gets its `SIGCONT`, also when a case fails.
 
 The script answers the folder trust question of a new work folder with its
 default (yes), as a person does. In the `permission-dialog` case it presses
@@ -118,6 +120,7 @@ tool: 2.1.346 (Claude Code) (model haiku)
 PASS idle-nudge
 FAIL stop-9s: no late Enter | log: coor wrap: no Enter for the typed line: the input field did not show the typed text (field: empty, screen: 160x45)
 ...
+exit type: 0 not typed, 0 typed with no Enter
 == 15 PASS, 1 FAIL ==
 ```
 
