@@ -89,8 +89,19 @@ pub(super) type Started = (
 
 /// Start the wrapper on the fake tool in a thread.
 pub(super) fn start(dir: &Path, mode: &str, notes: Notes, cols: u16) -> Started {
+    start_as(dir, mode, notes, cols, Profile::built_in("claude"))
+}
+
+/// The same with a profile of the test.
+pub(super) fn start_as(
+    dir: &Path,
+    mode: &str,
+    notes: Notes,
+    cols: u16,
+    profile: Option<Profile>,
+) -> Started {
     let window = Arc::new(Mutex::new((cols, 24)));
-    start_in(dir, mode, notes, window, Output::default())
+    start_in(dir, mode, notes, window, Output::default(), profile)
 }
 
 /// The same with a window that the test changes and an output that it reads.
@@ -100,6 +111,7 @@ fn start_in(
     notes: Arc<Mutex<Vec<String>>>,
     window: Arc<Mutex<(u16, u16)>>,
     output: Output,
+    profile: Option<Profile>,
 ) -> Started {
     let (feed_tx, feed_rx) = mpsc::channel();
     let (keys_tx, keys_rx) = mpsc::channel();
@@ -114,7 +126,7 @@ fn start_in(
         let run = Run {
             program: &program,
             env: &[],
-            profile: Profile::built_in("claude"),
+            profile,
             deliverer: Deliverer::new(timings(), Some("NUDGE read the log".into())),
             feed: feed_rx,
             note: &mut note,
@@ -226,7 +238,8 @@ fn nothing_is_typed_after_text_that_a_smaller_window_cuts() {
     let (notes, output) = (Arc::new(Mutex::new(Vec::new())), Output::default());
     let window = Arc::new(Mutex::new((80, 24)));
     let (to_test, size) = (output.clone(), Arc::clone(&window));
-    let (feed, keys, handle) = start_in(&dir.0, "field", Arc::clone(&notes), size, to_test);
+    let claude = Profile::built_in("claude");
+    let (feed, keys, handle) = start_in(&dir.0, "field", Arc::clone(&notes), size, to_test, claude);
     assert!(output.shows("fake tool"));
     // The text of the user starts behind column 40. The tool does not draw
     // again after the resize.

@@ -144,6 +144,7 @@ fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
         input_when_busy: true,
         hint: Vec::new(),
         paste_mark: None,
+        dim_is_suggestion: false,
     };
     for (key, value) in table {
         match key.as_str() {
@@ -176,6 +177,11 @@ fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
             "input_when_busy" => {
                 profile.input_when_busy = value.as_bool().ok_or_else(|| {
                     format!("'tool.{name}.input_when_busy' must be true or false")
+                })?;
+            }
+            "dim_is_suggestion" => {
+                profile.dim_is_suggestion = value.as_bool().ok_or_else(|| {
+                    format!("'tool.{name}.dim_is_suggestion' must be true or false")
                 })?;
             }
             "paste_mark" => {
@@ -259,6 +265,21 @@ mod tests {
             let text = format!("[tool.x]\nprompt = \"a\"\nhint = [{bad}]\n");
             assert!(read(&text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn the_suggestion_switch_of_a_profile() {
+        // #483: built in for claude; a profile of the file sets it or not.
+        let config = read("").unwrap();
+        assert!(config.profile("claude").unwrap().dim_is_suggestion);
+        let config = read("[tool.codex]\nprompt = \"›\"\n").unwrap();
+        assert!(!config.profile("codex").unwrap().dim_is_suggestion);
+        let config = read("[tool.codex]\nprompt = \"›\"\ndim_is_suggestion = true\n").unwrap();
+        assert!(config.profile("codex").unwrap().dim_is_suggestion);
+        // A file profile of the same name replaces the built-in one.
+        let config = read("[tool.claude]\nprompt = \"❯\"\n").unwrap();
+        assert!(!config.profile("claude").unwrap().dim_is_suggestion);
+        assert!(read("[tool.x]\nprompt = \"a\"\ndim_is_suggestion = \"yes\"").is_err());
     }
 
     #[test]
