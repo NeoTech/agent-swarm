@@ -69,7 +69,8 @@ test(
                 );
                 assert.equal(await page.locator("#filter-disclosure .filters").isVisible(), false);
                 if (width < 700) {
-                  assert.equal(await page.locator("#fleet tr").evaluate((el) => getComputedStyle(el).display), "block");
+                  // Issue #199: on a phone a Fleet row is one compact card, a CSS grid (web_console_feedback.ts).
+                  assert.equal(await page.locator("#fleet tr").evaluate((el) => getComputedStyle(el).display), "grid");
                   await page.locator(".filter-disclosure > summary").tap();
                   assert.equal(await page.locator("#filter-disclosure .filters").isVisible(), true);
                   await fit();
