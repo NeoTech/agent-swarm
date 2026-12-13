@@ -106,9 +106,8 @@ fn names(accounts: &[Account]) -> String {
         .join(", ")
 }
 
-/// Load one account from `<home>/cloudflare.json`. `wanted` is the value of
-/// `--account`. With one entry in the file, no name is necessary.
-pub fn load(home: &Path, wanted: Option<&str>, diag: &mut dyn Write) -> Result<Account, CoorError> {
+/// Load every non-bootstrap account from `<home>/cloudflare.json`.
+pub fn list(home: &Path, diag: &mut dyn Write) -> Result<Vec<Account>, CoorError> {
     let path = home.join(CLOUDFLARE_FILE);
     let text = secret_file::read_private(&path, diag)?.ok_or_else(|| {
         CoorError::Config(format!(
@@ -117,7 +116,14 @@ pub fn load(home: &Path, wanted: Option<&str>, diag: &mut dyn Write) -> Result<A
             secret_file::private_hint(&path)
         ))
     })?;
-    let mut accounts = parse(&text, &path)?;
+    parse(&text, &path)
+}
+
+/// Load one account from `<home>/cloudflare.json`. `wanted` is the value of
+/// `--account`. With one entry in the file, no name is necessary.
+pub fn load(home: &Path, wanted: Option<&str>, diag: &mut dyn Write) -> Result<Account, CoorError> {
+    let path = home.join(CLOUDFLARE_FILE);
+    let mut accounts = list(home, diag)?;
     match wanted {
         Some(name) => {
             // The value of --account is not shown: it can be a mistake.
@@ -134,7 +140,7 @@ pub fn load(home: &Path, wanted: Option<&str>, diag: &mut dyn Write) -> Result<A
         }
         None if accounts.len() == 1 => Ok(accounts.remove(0)),
         None => Err(CoorError::Config(format!(
-            "{} has {} entries; select one with --account <name>: {}",
+            "{} has {} entries; select one with --account <name>: {}; --interactive asks for it on a terminal",
             path.display(),
             accounts.len(),
             names(&accounts)

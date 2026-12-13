@@ -19,6 +19,15 @@ pub const INTERACTIVE_HELP: &str =
                       --token-file, --token-stdin or the GitHub sign-in.
 ";
 
+/// The help text of `--interactive` for setup commands without token flags.
+pub const INTERACTIVE_SETUP_HELP: &str =
+    "  --interactive       Ask on the terminal for each value that no flag gives,
+                      show a summary and ask to confirm before a write.
+                      Without it, coor asks nothing: a missing value is an
+                      error that names its flag. A token is never asked at a
+                      prompt and never shown.
+";
+
 /// The error for a value that no flag gave, without `--interactive`.
 pub fn missing(flag: &str, what: &str) -> CoorError {
     CoorError::Usage(format!(

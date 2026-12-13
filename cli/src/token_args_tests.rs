@@ -216,3 +216,33 @@ fn console_sessions_list_and_revoke_by_github_login() {
         assert!(parse(&bad).is_err(), "{bad:?}");
     }
 }
+
+#[test]
+fn interactive_issue_allows_missing_values_and_other_verbs_refuse_it() {
+    let args = parse(&["issue", "--interactive"]).unwrap();
+    assert!(args.interactive);
+    assert_eq!(
+        args.action,
+        TokenAction::Issue {
+            agent: String::new(),
+            role: None,
+            owner: None,
+            out: String::new(),
+            ttl_days: None,
+            limits: vec![]
+        }
+    );
+    for missing in [vec!["issue"], vec!["issue", "a"]] {
+        assert!(parse(&missing)
+            .unwrap_err()
+            .to_string()
+            .contains("--interactive"));
+    }
+    for bad in [
+        vec!["list", "--interactive"],
+        vec!["revoke", "--all", "--confirm", "a/b", "--interactive"],
+        vec!["issue", "--interactive=yes"],
+    ] {
+        assert_eq!(parse(&bad).unwrap_err().exit_code(), 2, "{bad:?}");
+    }
+}

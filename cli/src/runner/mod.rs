@@ -18,6 +18,7 @@ mod checks;
 mod fakes;
 mod github;
 mod host;
+mod interactive;
 mod label_work;
 mod launch;
 mod parse;
@@ -105,6 +106,12 @@ pub fn run(args: &[String], env: Env, diag: &mut dyn Write) -> Result<String, Co
     let Some(args) = parse::parse(args)? else {
         return Ok(format!("{}\n{SETTINGS_USAGE}", parse::USAGE));
     };
+    if args.has("interactive") {
+        return Err(crate::prompt_ui::no_terminal(&format!(
+            "coor runner {}",
+            args.command
+        )));
+    }
     let settings = settings::load(&args.overrides, env)?;
     let context = Context {
         store: Store::new(&settings.home, &settings.channel),
@@ -112,6 +119,12 @@ pub fn run(args: &[String], env: Env, diag: &mut dyn Write) -> Result<String, Co
         settings,
         env,
     };
+    run_parsed(context, diag)
+}
+
+pub use interactive::run_with_io;
+
+fn run_parsed(context: Context, diag: &mut dyn Write) -> Result<String, CoorError> {
     // A local command needs no broker.
     match context.args.command {
         "token" => return token(&context),
@@ -236,7 +249,7 @@ fn labels(context: &Context, diag: &mut dyn Write) -> Result<String, CoorError> 
         .filter(|option| args.has(option));
     let (Some(change), None) = (given.next(), given.next()) else {
         return Err(CoorError::Usage(
-            "coor runner labels needs one of --add, --remove and --set".into(),
+            "coor runner labels needs one of --add, --remove and --set; --interactive asks for it on a terminal".into(),
         ));
     };
     let labels = args.list(change)?.unwrap_or_default();

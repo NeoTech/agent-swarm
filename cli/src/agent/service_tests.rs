@@ -225,3 +225,39 @@ fn linger_off_gives_a_note_on_systemd_only() {
     assert!(!out.contains("linger"), "{out}");
     std::fs::remove_dir_all(&f.dir).unwrap();
 }
+
+#[test]
+fn interactive_install_asks_only_missing_target_and_confirms() {
+    let f = fixture("interactive", Kind::Systemd);
+    let mut fake = Fake::default();
+    let mut args = ServiceArgs {
+        action: Action::Install,
+        action_given: true,
+        interactive: true,
+        ..ServiceArgs::default()
+    };
+    let mut no_in = b"bot\nno\n".as_slice();
+    let mut out = Vec::new();
+    let mut ask = crate::prompt_ui::Prompter::new(&mut no_in);
+    let code =
+        run_on_interactive(&args, &f.host, &f.agents, &mut fake, &mut ask, &mut out).unwrap();
+    let text = String::from_utf8_lossy(&out);
+    assert_eq!(code, EXIT_FAILURE, "{text}");
+    assert!(!text.contains("Service action"), "{text}");
+    assert!(text.contains("Agent name"), "{text}");
+    assert!(text.contains("not confirmed; nothing changed"), "{text}");
+    assert!(fake.calls.is_empty());
+    assert!(!unit_file(&f).exists());
+
+    args.name = None;
+    let mut yes_in = b"bot\nyes\n".as_slice();
+    let mut out = Vec::new();
+    let mut ask = crate::prompt_ui::Prompter::new(&mut yes_in);
+    let code =
+        run_on_interactive(&args, &f.host, &f.agents, &mut fake, &mut ask, &mut out).unwrap();
+    let text = String::from_utf8_lossy(&out);
+    assert_eq!(code, 0, "{text}");
+    assert!(unit_file(&f).is_file());
+    assert!(fake.running && fake.enabled);
+    std::fs::remove_dir_all(&f.dir).unwrap();
+}

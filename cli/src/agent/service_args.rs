@@ -25,6 +25,9 @@ folder. stdout and stderr of the loop go to <agent folder>/service.log.
                       installed coor agent unit).
   --dry-run           install: print the unit and change nothing.
   --agents-dir <dir>  The folder of the agent folders (default: ~/agents).
+  --interactive       Ask on the terminal for each value that no flag gives,
+                      show a summary and ask to confirm before a write.
+                      Without it, coor asks nothing.
 
 `status` is a name for check and `uninstall` a name for remove.
 A pause without a stop: touch <agent folder>/STOP.
@@ -45,11 +48,13 @@ pub enum Action {
 pub struct ServiceArgs {
     pub help: bool,
     pub action: Action,
+    pub action_given: bool,
     /// One agent, or None with `all`.
     pub name: Option<String>,
     pub all: bool,
     pub dry_run: bool,
     pub agents_dir: Option<String>,
+    pub interactive: bool,
 }
 
 pub fn parse_service(words: &[String]) -> Result<ServiceArgs, CoorError> {
@@ -95,6 +100,10 @@ pub fn parse_service(words: &[String]) -> Result<ServiceArgs, CoorError> {
                 no_value(&name, &inline)?;
                 args.dry_run = true;
             }
+            "interactive" => {
+                no_value(&name, &inline)?;
+                args.interactive = true;
+            }
             "agents-dir" => args.agents_dir = Some(words.value(&name, inline)?),
             _ => return Err(unknown("agent service", &name)),
         }
@@ -102,18 +111,29 @@ pub fn parse_service(words: &[String]) -> Result<ServiceArgs, CoorError> {
     if args.help {
         return Ok(args);
     }
-    args.action = action.ok_or_else(|| {
-        CoorError::Usage("give an action: coor agent service install|check|remove <name>".into())
-    })?;
+    args.action_given = action.is_some();
+    args.action = match (action, args.interactive) {
+        (Some(a), _) => a,
+        (None, true) => Action::Install,
+        (None, false) => {
+            return Err(CoorError::Usage(
+                "give an action: coor agent service install|check|remove <name>; --interactive asks for it on a terminal".into(),
+            ))
+        }
+    };
     match (&args.name, args.all) {
         (Some(_), true) => {
             return Err(CoorError::Usage(
                 "give an agent name or --all, not both".into(),
             ))
         }
-        (None, false) => return Err(CoorError::Usage("give an agent name or --all".into())),
+        (None, false) if !args.interactive => {
+            return Err(CoorError::Usage(
+                "give an agent name or --all; --interactive asks for it on a terminal".into(),
+            ))
+        }
         (Some(name), false) => super::layout::check_name(name)?,
-        (None, true) => {}
+        (None, _) => {}
     }
     if args.dry_run && args.action != Action::Install {
         return Err(CoorError::Usage(
@@ -161,5 +181,13 @@ mod tests {
         ] {
             assert!(parse_service(&words(bad)).is_err(), "{bad:?}");
         }
+        assert!(parse_service(&words(&["install"]))
+            .unwrap_err()
+            .to_string()
+            .contains("--interactive"));
+        let interactive = parse_service(&words(&["install", "--interactive"])).unwrap();
+        assert!(interactive.interactive && interactive.action_given && interactive.name.is_none());
+        let no_action = parse_service(&words(&["--interactive"])).unwrap();
+        assert!(no_action.interactive && !no_action.action_given);
     }
 }

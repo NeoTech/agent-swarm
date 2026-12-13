@@ -11,6 +11,10 @@ use crate::http::Client;
 use crate::settings::Settings;
 use crate::token_args::{is_token_id, with_reason, RevokeTarget, TokenAction, TokenArgs};
 
+#[path = "token_interactive.rs"]
+mod interactive;
+pub use interactive::{run as run_interactive, run_with_io};
+
 /// Make the file for the new token before the broker makes the token: a
 /// path that cannot be written must not cost a token. The file is new (an
 /// existing file is never replaced) and only the owner can read it.

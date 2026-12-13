@@ -7,7 +7,7 @@ use crate::settings::Overrides;
 
 /// The usage text of `coor token`.
 pub const TOKEN_USAGE: &str = "\
-Usage: coor token issue <agent_id> --out <file> [--role <role>] [limits] [settings]
+Usage: coor token issue <agent_id> --out <file> [--role <role>] [--interactive] [limits] [settings]
        coor token list [--console] [--jq <expression>] [settings]
        coor token revoke <token_id> [settings]
        coor token revoke --agent <agent_id> [settings]
@@ -38,6 +38,9 @@ A channel-admin manages agent tokens in its own channel.
   --body-bytes <n>  limit: bytes of one message body
   --streams <n>     limit: open streams (monitors) at one time
   --leases <n>      limit: leases held at one time
+  --interactive     issue only: ask on the terminal for each value that no flag
+                    gives, show a summary and confirm before creating the
+                    token. No token is ever asked or shown.
   list              one line of JSON for each token: id, agent, role and state
   --console         list only console sessions: GitHub login, created, last
                     used and last permission check
@@ -112,6 +115,8 @@ pub struct TokenArgs {
     pub reason: Option<String>,
     /// `--jq` of `list` (#393): the filter of each token line.
     pub jq: Option<String>,
+    /// `--interactive` of `issue` (#498).
+    pub interactive: bool,
 }
 
 fn usage(text: impl Into<String>) -> CoorError {
@@ -144,7 +149,7 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
     let mut ttl_days: Option<u64> = None;
     let mut owner = None;
     let mut limits: Vec<(&'static str, u64)> = Vec::new();
-    let (mut all, mut help, mut console) = (false, false, false);
+    let (mut all, mut help, mut console, mut interactive) = (false, false, false, false);
     let mut console_login = None;
     let mut jq = None;
     let mut reader = Words::new(words);
@@ -165,6 +170,10 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
         };
         match name.as_str() {
             "help" => help = true,
+            "interactive" => {
+                args::no_value(&name, &inline)?;
+                interactive = true;
+            }
             "jq" => crate::jq::option(&mut jq, &mut reader, inline)?,
             "owner" => {
                 let value = reader.value(&name, inline)?;
@@ -216,6 +225,7 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
             confirm: confirm.clone(),
             reason: reason.clone(),
             jq: jq.clone(),
+            interactive,
         })
     };
     if help {
@@ -243,6 +253,11 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
     }
     let revoke_only = agent.is_some() || all || confirm.is_some() || console_login.is_some();
     let no_reason = verb != "issue" && verb != "revoke" && reason.is_some();
+    if verb != "issue" && interactive {
+        return Err(usage(
+            "--interactive goes only with 'coor token issue'; run 'coor token --help'",
+        ));
+    }
     if (verb != "issue" && issue_only)
         || (verb != "revoke" && revoke_only)
         || (verb != "list" && console)
@@ -260,10 +275,18 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
     };
     match verb.as_str() {
         "issue" => {
-            let agent = subject.ok_or_else(|| usage("coor token issue needs an agent id"))?;
-            if !message::is_agent_id(&agent) {
-                return Err(bad_agent());
-            }
+            let agent = match subject {
+                Some(agent) => {
+                    if !message::is_agent_id(&agent) {
+                        return Err(bad_agent());
+                    }
+                    agent
+                }
+                None if interactive => String::new(),
+                None => return Err(usage(
+                    "coor token issue needs an agent id; --interactive asks for it on a terminal",
+                )),
+            };
             // Least privilege: with no --role, the token is a reader.
             if role.as_deref().is_some_and(|role| !ROLES.contains(&role)) {
                 return Err(usage(format!(
@@ -271,9 +294,15 @@ pub fn parse_token(words: &[String]) -> Result<TokenArgs, CoorError> {
                     ROLES.join(", ")
                 )));
             }
-            let out = out.filter(|path| !path.is_empty()).ok_or_else(|| {
-                usage("coor token issue needs --out <file>: the token goes only into that file")
-            })?;
+            let out = match out.filter(|path| !path.is_empty()) {
+                Some(path) => path,
+                None if interactive => String::new(),
+                None => {
+                    return Err(usage(
+                        "coor token issue needs --out <file>: the token goes only into that file; --interactive asks for it on a terminal",
+                    ))
+                }
+            };
             done(TokenAction::Issue {
                 agent,
                 role,

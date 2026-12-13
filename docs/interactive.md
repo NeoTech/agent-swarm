@@ -32,10 +32,12 @@ all day have no guided form.
 | --- | --- | --- |
 | `coor agent new <name> --interactive` | #497 | the mode, the tool, the channel when you have no coor settings, the senders of a new `[wrap]` table |
 | `coor join --interactive` | #496 | the repository, the settings folder, sign in again or keep the stored token, the agent name suffix, the role limit, the host label, the first agent |
-
-The other setup commands of #498 (`coor agent service install`,
-`coor install`, `coor admin`, `coor token issue`, `coor runner`) do not have
-the flag yet.
+| `coor agent service [install\|check\|remove] --interactive` | #498 | the service action (when omitted), the agent name or `all` |
+| `coor install --interactive` | #498 | the Cloudflare account (when more than one entry exists), the Worker name, the source (`bundle`, `release` or `rollback`) |
+| `coor admin [cloudflare\|login] --interactive` | #498 | the setup group, the action, the Cloudflare account, whether to revoke the bootstrap token on `init`, the Worker name and teardown confirmation, or the channel on `login on\|off\|status` |
+| `coor token issue --interactive` | #498 | the agent id, the role, the new output credentials file, the optional owner login and audit reason |
+| `coor runner add --interactive` | #498 | the labels, the unpacked runner directory |
+| `coor runner labels --interactive` | #498 | the runner name, the change (`add`, `remove` or `set`), the labels |
 
 ## coor join --interactive
 

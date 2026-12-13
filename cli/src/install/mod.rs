@@ -11,6 +11,7 @@ pub mod cf_credentials;
 pub mod clock;
 pub mod cloudflare_admin;
 mod deploy;
+mod interactive;
 mod login_options;
 pub mod secret_file;
 pub mod version;
@@ -23,6 +24,8 @@ use self::cf_api::{Api, Method};
 use self::cf_calls::Target;
 use crate::error::CoorError;
 use crate::settings::{self, Overrides};
+
+pub use interactive::run as run_interactive;
 
 /// The version that `coor install` records in the Worker: the rolling
 /// version of this build (NeoTech/agent-swarm#23: one version for the CLI
@@ -128,11 +131,56 @@ fn dry_run(
     Ok(())
 }
 
+/// Run `coor install` with `main`'s stdin, stdout and stderr (#498).
+pub fn run_with_io(
+    words: &[String],
+    env: &dyn Fn(&str) -> Option<String>,
+    stdin: &mut dyn std::io::Read,
+    out: &mut dyn Write,
+    diag: &mut dyn Write,
+) -> Result<u8, CoorError> {
+    let parsed = args::parse_install(words)?;
+    if parsed.help {
+        return out
+            .write_all(args::INSTALL_USAGE.as_bytes())
+            .and_then(|()| out.flush())
+            .map(|()| 0)
+            .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")));
+    }
+    if parsed.interactive {
+        if !crate::prompt_ui::on_terminal() {
+            return Err(crate::prompt_ui::no_terminal("coor install"));
+        }
+        let mut ask = crate::prompt_ui::Prompter::new(stdin);
+        return interactive::run(&parsed, env, &mut ask, out, diag);
+    }
+    run(&parsed, env, out, diag)?;
+    Ok(0)
+}
+
 /// Run `coor install`. `env` reads one environment variable. `out` gets the
 /// result lines, and `diag` gets the notes. No line holds a secret.
 pub fn run(
     args: &InstallArgs,
     env: &dyn Fn(&str) -> Option<String>,
+    out: &mut dyn Write,
+    diag: &mut dyn Write,
+) -> Result<(), CoorError> {
+    let overrides = Overrides {
+        home: args.home.clone(),
+        ..Overrides::default()
+    };
+    let home = settings::home_dir(&overrides, env)?;
+    let account = cf_credentials::load(&home, args.account.as_deref(), diag)?;
+    let api_base = cf_api::base_url(env)?;
+    execute(args, account, &home, &api_base, out, diag)
+}
+
+pub(crate) fn execute(
+    args: &InstallArgs,
+    account: cf_credentials::Account,
+    home: &Path,
+    api_base: &str,
     out: &mut dyn Write,
     diag: &mut dyn Write,
 ) -> Result<(), CoorError> {
@@ -145,24 +193,17 @@ pub fn run(
         selected.bundle = bundle.to_string_lossy().into_owned();
     }
     let args = &selected;
-    let overrides = Overrides {
-        home: args.home.clone(),
-        ..Overrides::default()
-    };
-    let home = settings::home_dir(&overrides, env)?;
-    let account = cf_credentials::load(&home, args.account.as_deref(), diag)?;
-    let api_base = cf_api::base_url(env)?;
     let target = Target {
         account_id: account.account_id.clone(),
         script: args.name.clone(),
     };
     if args.dry_run {
-        return dry_run(args, &target, &api_base, out, diag);
+        return dry_run(args, &target, api_base, out, diag);
     }
-    let api = Api::new(&api_base, &account.token);
+    let api = Api::new(api_base, &account.token);
     if args.rollback {
         deploy::rollback(&api, &target, out, diag)
     } else {
-        deploy::deploy(args, &api, &target, &account.name, &home, out, diag)
+        deploy::deploy(args, &api, &target, &account.name, home, out, diag)
     }
 }
