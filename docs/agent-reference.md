@@ -334,9 +334,16 @@ output.
 ## coor join
 
 Role: none (GitHub sign-in). Save settings, sign in, install the skill and
-check the broker. The usual first command.
+check the broker. The usual first command of a person. An agent session
+cannot run it (deny list).
 
-    coor join <owner/repo> [--worker-url <https-url>] [--agent <name>] [--role reader|sender|worker] [--home <dir>] [--force]
+    coor join <owner/repo> [--worker-url <https-url>] [--agent <name>] [--role reader|sender|worker] [--home <dir>] [--host-label <label>] [--keep-token] [--force] [--interactive]
+
+- stdout does not change. After it, stderr gets one line each:
+  `tools:`, `version:`, `host label:`, `preflight:` and `next:`. These lines
+  never change the exit code.
+- An access request that waits for an admin is exit 1. After the approval,
+  run the same command again.
 
 ## coor login
 

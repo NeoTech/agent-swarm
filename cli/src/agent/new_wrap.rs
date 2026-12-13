@@ -151,15 +151,11 @@ pub(super) fn run(
         diag,
     );
     let waits = match signed {
-        Err(CoorError::Refused {
-            status: 202,
-            code,
-            message,
-        }) if code == "access_pending" => Some(message),
-        other => {
-            other?;
-            None
-        }
+        Ok(_) => None,
+        Err(err) => match crate::access::waiting(&err) {
+            Some(text) => Some(text.to_string()),
+            None => return Err(err),
+        },
     };
     if waits.is_some() && old_config.is_none() {
         let config = AgentConfig {

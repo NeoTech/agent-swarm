@@ -72,6 +72,20 @@ pub(crate) fn refusal(
     refusal_text(&body)
 }
 
+/// The text of an access request that waits for an admin: the error of a
+/// sign-in that got the 202 answer of [`pending_request`]. `coor agent new`
+/// and `coor join` show it as a state, not as a crash (#497, #496).
+pub(crate) fn waiting(err: &crate::error::CoorError) -> Option<&str> {
+    match err {
+        crate::error::CoorError::Refused {
+            status: 202,
+            code,
+            message,
+        } if code == "access_pending" => Some(message),
+        _ => None,
+    }
+}
+
 /// The text of a 202 answer of the login exchange: the broker recorded an access request and issued no token.
 pub(crate) fn pending_request(answer: &Value) -> Option<String> {
     if answer["access"].as_str() != Some("pending") {

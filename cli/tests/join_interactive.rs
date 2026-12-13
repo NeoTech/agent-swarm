@@ -1,0 +1,189 @@
+//! `coor join --interactive` of NeoTech/agent-swarm#496 on a pseudo-terminal (tests/common/answer_prompts.py): the questions read the stdin of the command, and the hand-over to `coor agent new --interactive` reads the same stdin. No broker answers (a closed port), no GitHub sign-in, no agent tool on PATH.
+// Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod common;
+
+#[cfg(unix)]
+mod unix {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+
+    use super::common::unique;
+
+    /// A closed port: each request fails at once.
+    const BROKER: &str = "https://127.0.0.1:9";
+    const TOKEN: &str = "coor-test-token-496-never-shown";
+
+    struct Scratch {
+        root: PathBuf,
+    }
+
+    impl Scratch {
+        fn new() -> Scratch {
+            let root = std::env::temp_dir().join(format!("coor-join-pty-{}", unique()));
+            for dir in ["home", "project", "bin"] {
+                std::fs::create_dir_all(root.join(dir)).unwrap();
+            }
+            // Only these programs are on PATH: no agent tool can start.
+            for name in ["git", "tmux"] {
+                let file = root.join("bin").join(name);
+                std::fs::write(&file, "#!/bin/sh\nexit 0\n").unwrap();
+                std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            Scratch { root }
+        }
+
+        fn settings(&self) -> PathBuf {
+            self.root.join("home/.coor")
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn python() -> PathBuf {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        std::env::split_paths(&path)
+            .map(|dir| dir.join("python3"))
+            .find(|file| file.is_file())
+            .expect("python3 on PATH")
+    }
+
+    /// Run `coor join <args>` on a pseudo-terminal and type `answers`.
+    /// Gives the exit code and the terminal text.
+    fn interactive(s: &Scratch, args: &[&str], answers: &[(&str, &str)]) -> (Option<i32>, String) {
+        let pairs: Vec<[&str; 2]> = answers.iter().map(|(q, a)| [*q, *a]).collect();
+        let out = std::process::Command::new(python())
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/common/answer_prompts.py"
+            ))
+            .arg(env!("CARGO_BIN_EXE_coor"))
+            .arg(serde_json::to_string(&pairs).unwrap())
+            .arg("join")
+            .args(args)
+            .current_dir(s.root.join("project"))
+            .env_clear()
+            .env("PATH", s.root.join("bin"))
+            .env("HOME", s.root.join("home"))
+            .env("HOSTNAME", "Test-Host")
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+        )
+    }
+
+    fn files(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .map(|items| {
+                items
+                    .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn the_questions_are_answered_on_a_terminal_and_no_writes_nothing() {
+        let s = Scratch::new();
+        let (code, text) = interactive(
+            &s,
+            &["--interactive", "--worker-url", BROKER],
+            &[
+                ("Repository of the team", "example/repo"),
+                ("Settings folder", ""),
+                ("Agent name suffix", "bot"),
+                ("Role limit", "worker"),
+                ("Host label (--host-label", "lab-1"),
+                ("Write these settings?", "no"),
+            ],
+        );
+        assert_eq!(code, Some(1), "{text}");
+        assert!(
+            text.contains("tools: found tmux git; not found claude codex gh"),
+            "{text}"
+        );
+        assert!(text.contains("version: coor "), "{text}");
+        assert!(
+            text.contains("GitHub sign-in (agent name suffix bot, role worker)"),
+            "{text}"
+        );
+        assert!(text.contains("set lab-1"), "{text}");
+        assert!(
+            text.contains("join: not confirmed; nothing changed"),
+            "{text}"
+        );
+        assert!(!s.settings().exists(), "{text}");
+        assert!(files(&s.root.join("project")).is_empty());
+    }
+
+    #[test]
+    fn a_stored_token_is_kept_and_agent_new_reads_the_same_terminal() {
+        let s = Scratch::new();
+        let home = s.settings();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(
+            home.join("config.toml"),
+            format!(
+                "worker_url = \"{BROKER}\"\nchannel = \"example/repo\"\nagent_id = \"gh-1.me\"\n"
+            ),
+        )
+        .unwrap();
+        let credentials = home.join("credentials");
+        std::fs::write(&credentials, format!("token = \"{TOKEN}\"\n")).unwrap();
+        std::fs::set_permissions(&credentials, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let (code, text) = interactive(
+            &s,
+            &["example/repo", "--interactive", "--worker-url", BROKER],
+            &[
+                ("Settings folder", ""),
+                ("Sign in with GitHub again", "no"),
+                ("Host label (--host-label", ""),
+                ("Write these settings?", "yes"),
+                ("Name of the first agent", "bot"),
+                ("Kind of agent", "wrap"),
+                ("Tool of the agent", "codex"),
+                ("Senders whose", ""),
+                ("Write these settings?", "no"),
+            ],
+        );
+        assert_eq!(code, Some(1), "{text}");
+        assert!(text.contains("the stored token; no sign-in"), "{text}");
+        assert!(
+            text.contains("Connected to example/repo as gh-1.me (stored token)"),
+            "{text}"
+        );
+        assert!(text.contains("preflight: "), "{text}");
+        assert!(
+            text.contains("doctor: FAILED"),
+            "the broker does not answer: {text}"
+        );
+        assert!(
+            text.contains("join: coor agent new bot --interactive"),
+            "{text}"
+        );
+        assert!(
+            text.contains("coor agent new bot:"),
+            "the summary of agent new: {text}"
+        );
+        assert!(
+            text.contains("agent bot: not confirmed; nothing changed"),
+            "{text}"
+        );
+        assert!(!text.contains(TOKEN), "{text}");
+        assert!(!s.root.join("home/agents/bot").exists());
+        assert!(s
+            .root
+            .join("project/.claude/skills/coor/SKILL.md")
+            .is_file());
+    }
+}

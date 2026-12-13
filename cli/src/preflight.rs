@@ -263,6 +263,15 @@ pub fn load_config(home: &Path) -> Result<Limits, CoorError> {
 
 /// Run the checks, report to the broker and print the result line. The answer is the exit code.
 pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
+    run_to(args, env, &mut std::io::stdout())
+}
+
+/// [`run`] with the result line written to `out` (`coor join` shows it, #496).
+pub fn run_to(
+    args: &[String],
+    env: &dyn Fn(&str) -> Option<String>,
+    out: &mut dyn std::io::Write,
+) -> Result<u8, CoorError> {
     let mut flags = settings::Overrides::default();
     let (mut help, mut report) = (false, true);
     let (mut tool, mut model) = (None, None);
@@ -335,7 +344,8 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
         note.as_ref(),
         endpoint,
     );
-    println!("{}", outcome.line());
+    writeln!(out, "{}", outcome.line())
+        .map_err(|err| CoorError::Io(format!("cannot write the result: {err}")))?;
     Ok(outcome.exit_code())
 }
 

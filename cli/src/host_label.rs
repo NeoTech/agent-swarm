@@ -59,6 +59,24 @@ pub fn host_label(
     Ok(label)
 }
 
+/// The label that [`host_label`] gives, and where it comes from. It writes no file, so a check
+/// can show it (`coor join`, #496). `None`: coor makes a random label at first use.
+pub fn peek_label(
+    home: &Path,
+    config: &HostConfig,
+    machine: impl FnOnce() -> Option<String>,
+) -> Option<(String, &'static str)> {
+    if let Some(label) = &config.label {
+        return Some((label.clone(), "[host] label of config.toml"));
+    }
+    if let Some(id) = machine() {
+        return Some((machine_label(&id), "the machine id"));
+    }
+    let kept = std::fs::read_to_string(home.join(LABEL_FILE)).ok()?;
+    let kept = kept.trim();
+    is_label(kept).then(|| (kept.to_string(), "the file host-label"))
+}
+
 fn write_label(path: &Path, label: &str) -> Result<(), CoorError> {
     std::fs::write(path, format!("{label}\n"))
         .map_err(|err| CoorError::Io(format!("cannot write {}: {err}", path.display())))
