@@ -37,9 +37,11 @@ agent arrives, coor types a fixed nudge line and Enter into the input field
 of the tool. A message of 'coor send --direct' from a sender in 'direct_from'
 of [wrap] in config.toml is typed as it is (no control characters, at most
 2000 characters, at most 15 minutes old). coor types only when the input
-field shows and is empty and the user pressed no key. A nudge also waits
-until the tool is quiet. A direct message is typed also while the tool
-works on a turn, unless 'when_busy = \"hold\"' in [wrap].
+field shows and is empty and the user pressed no key. A direct message and
+a nudge are typed also while the tool works on a turn, unless
+'when_busy = \"hold\"' in [wrap]. 'quiet_limit' of [wrap] makes a nudge wait
+for a quiet tool: seconds, or false for no limit (the old rule). The default
+is 0: no wait.
 
   --tool <name>   the profile of the input field (default: the file name of
                   <program>). Built in: claude. Other profiles come from
@@ -109,6 +111,15 @@ pub fn tool_name(args: &WrapArgs) -> String {
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default()
     })
+}
+
+/// The part of the start line that tells the quiet limit (#477).
+pub fn quiet_rule(limit: Option<Duration>) -> String {
+    match limit {
+        Some(limit) if limit.is_zero() => "types a nudge like a direct message".into(),
+        Some(limit) => format!("waits at most {} s for a quiet tool", limit.as_secs()),
+        None => "waits for a quiet tool with no limit".into(),
+    }
 }
 
 /// The client kind that the stream of the wrap names (#463): the tool profile, and if nudges
@@ -185,12 +196,13 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     let log_text = log_path.display().to_string();
     let tool = tool_name(&args);
     let profile = config.profile(&tool);
-    let mut deliverer = Deliverer::new(
-        Timings::default(),
-        config.nudge.then(|| nudge_text(&log_text)),
-    )
-    .type_when_busy(config.type_when_busy(profile.as_ref()))
-    .paste_mark(profile.as_ref().and_then(|p| p.paste_mark.clone()));
+    let timings = Timings {
+        quiet_limit: config.quiet_limit,
+        ..Timings::default()
+    };
+    let mut deliverer = Deliverer::new(timings, config.nudge.then(|| nudge_text(&log_text)))
+        .type_when_busy(config.type_when_busy(profile.as_ref()))
+        .paste_mark(profile.as_ref().and_then(|p| p.paste_mark.clone()));
     let me = Receiver {
         agent_id,
         now: 0,
@@ -227,8 +239,14 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         "held during a turn"
     };
     let start = format!(
-        "coor wrap: log {log_text} · {typing} · {} direct sender(s), {busy}",
-        config.direct_from.len()
+        "coor wrap: log {log_text} · {typing} · {} direct sender(s), {busy} · {}",
+        config.direct_from.len(),
+        // A tool that loses input during a turn has no limit (#477).
+        quiet_rule(
+            config
+                .quiet_limit
+                .filter(|_| config.type_when_busy(profile.as_ref()))
+        )
     );
     let _ = log.line(&start);
     eprintln!("{start}");

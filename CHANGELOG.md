@@ -16,6 +16,21 @@
   to it. Workaround for 0.1.16: start Claude Code with the environment
   variable `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` (checked live with
   Claude Code 2.1.346). See `docs/decisions/483-wrap-prompt-suggestion.md`.
+- Fix: a nudge of `coor wrap` reaches an idle session with a background
+  subagent (#477). Claude Code draws the timer of a background subagent
+  each second, so the screen was never quiet for 1.5 seconds and the nudge
+  waited until the subagent ended (26 to 37 minutes on 2026-12-12). Now the
+  nudge and the line of an ended monitor go like a direct message: into the
+  empty input field, also while the tool writes. The new key `quiet_limit`
+  of `[wrap]` keeps a wait for a quiet tool: seconds (0 to 86400, default 0:
+  no wait), or `false` for the old rule with no limit. With
+  `when_busy = "hold"` or `input_when_busy = false` (a tool that loses
+  input during a turn) each line keeps the old rule. The other rules stay:
+  an empty field, no dialog, no key for 3 seconds, Enter only when the field
+  shows the typed line, and 60 seconds between two nudges. The start line of
+  the log tells the rule. Risk: a nudge now also goes into the input field
+  during a turn; Claude Code queues it and gives it to the model at its
+  next step.
 
 ## 0.1.16
 
