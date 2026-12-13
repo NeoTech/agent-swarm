@@ -31,7 +31,10 @@ Claude Code 2.1.346 with haiku in a private tmux server, 2026-12-13
 - With the code of 0.1.16, a nudge and a direct line waited for more than
   30 seconds while the suggestion showed. No `typed:` line.
 
-On this host the suggestions did not show with the default settings. They
+In the sessions of the author the suggestions did not show with the
+default settings. In a session of the reviewer, with no variable and no
+setting, a suggestion showed after turn 1 and turn 2, and not after turn 3.
+Thus the defect of 0.1.16 is probable in normal use. They always
 showed with `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1` in the environment of
 Claude Code, and with `"promptSuggestionEnabled": true` in a `--settings`
 file. `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` stopped them, also with
@@ -70,7 +73,11 @@ draws typed text normal (also seen in #476).
 ## Cost
 
 - A tool that sets `dim_is_suggestion` and draws text of the user dim gets
-  the line of coor next to that text (no Enter).
+  the line of coor next to that text (no Enter). If the field stays dim, the
+  field reads empty: the Enter is owed, the line counts as lost after 60
+  seconds, and the next line is typed after it. No text is submitted.
+  Claude Code 2.1.346 draws typed text not dim, so the built-in profile
+  does not have this case.
 - A suggestion that wraps onto a second row of the field is not an empty
   field of one row: the field reads `Absent`, and the lines wait (fails
   closed). Not seen live.
