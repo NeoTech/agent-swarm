@@ -88,6 +88,22 @@ pub fn mismatch(notes: &Notes, agent: &str) -> Option<String> {
     ))
 }
 
+/// `coor agent new` (#497): the refusal of an agent id that does not match
+/// the pattern of the channel notes, or `None`. No notes (HTTP 404): `None`.
+pub(crate) fn pattern_refusal(
+    client: &http::Client,
+    agent: &str,
+) -> Result<Option<String>, CoorError> {
+    let notes = match fetch(client) {
+        Ok(notes) => notes,
+        Err(CoorError::Refused { status: 404, .. }) => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    Ok(notes.pattern.filter(|p| !agent_pattern::fits(p, agent)).map(|pattern| format!(
+        "the agent id {agent} does not match the agent id pattern {pattern} of the channel notes (coor notes); use a name of that form, or give --force"
+    )))
+}
+
 /// `coor doctor`: warn when the agent id does not match the pattern. A
 /// broker without notes (HTTP 404) gives no line; each other error gives one.
 pub fn doctor_check(

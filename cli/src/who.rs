@@ -207,10 +207,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
     let answer =
         http::Client::new(&settings.endpoint, &settings.channel, &token).get_json("presence")?;
     let invalid = || CoorError::Protocol("the presence response has invalid stream data".into());
-    let mut presence: Presence = serde_json::from_value(answer).map_err(|_| invalid())?;
-    if !presence.streams.iter().all(Stream::valid) {
-        return Err(invalid());
-    }
+    let mut presence = checked(answer)?;
     if live {
         presence
             .streams
@@ -238,6 +235,27 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
         .flatten();
     let target = health.as_ref().and_then(crate::version_mark::target);
     table(&presence.streams, target)
+}
+
+/// The presence answer, checked at the edge.
+fn checked(answer: serde_json::Value) -> Result<Presence, CoorError> {
+    let invalid = || CoorError::Protocol("the presence response has invalid stream data".into());
+    let presence: Presence = serde_json::from_value(answer).map_err(|_| invalid())?;
+    if !presence.streams.iter().all(Stream::valid) {
+        return Err(invalid());
+    }
+    Ok(presence)
+}
+
+/// The agent ids that are not gone in a presence answer (the rows of
+/// `coor who --live`). `coor agent new` refuses such an id (#497).
+pub(crate) fn live_agents(answer: serde_json::Value) -> Result<Vec<String>, CoorError> {
+    Ok(checked(answer)?
+        .streams
+        .into_iter()
+        .filter(|stream| stream.agent_state() != "gone")
+        .map(|stream| stream.agent_id)
+        .collect())
 }
 
 fn table(streams: &[Stream], target: Option<&str>) -> Result<String, CoorError> {

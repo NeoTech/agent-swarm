@@ -7,9 +7,9 @@ use crate::channel::Channel;
 use crate::credentials::{self, Token};
 use crate::endpoint::Endpoint;
 use crate::error::CoorError;
-use crate::install::secret_file::{replace_private, write_new_private};
 use crate::settings::{self, Settings, CONFIG_FILE};
 
+use super::config_file::write_config;
 use super::init::Report;
 
 /// The broker part of config.toml of the agent.
@@ -215,76 +215,53 @@ fn credentials_mode(home: &Path, report: &mut Report) -> Result<bool, CoorError>
     Ok(false)
 }
 
-/// The config.toml text: a new file, or the old text with a new agent_id.
-/// The other keys and tables of the old file stay.
-fn config_text(old: Option<&str>, config: &AgentConfig) -> String {
-    let quote = |text: &str| serde_json::json!(text).to_string();
-    let id_line = format!(
-        "agent_id = {}\n",
-        quote(config.agent_id.as_deref().unwrap_or_default())
-    );
-    let Some(old) = old else {
-        return format!(
-            "worker_url = {}\nchannel = {}\n{id_line}",
-            quote(&config.worker_url),
-            quote(config.channel.as_str())
-        );
-    };
-    let (mut text, mut top) = (String::new(), true);
-    for line in old.lines() {
-        let start = line.trim_start();
-        if top && start.starts_with('[') {
-            text.push_str(&id_line);
-            top = false;
-        }
-        let is_id = start
-            .strip_prefix("agent_id")
-            .is_some_and(|rest| rest.trim_start().starts_with('='));
-        if !(top && is_id) {
-            text.push_str(line);
-            text.push('\n');
-        }
-    }
-    if top {
-        text.push_str(&id_line);
-    }
-    text
+/// The sign-in function of `coor login` and `coor join` (`login::sign_in`); a test gives a fake.
+pub(crate) type SignIn<'a> = &'a dyn Fn(
+    &Settings,
+    Option<String>,
+    Option<String>,
+    Option<Token>,
+    &mut dyn Write,
+) -> Result<crate::login::Identity, CoorError>;
+
+/// A check of a new token before a write: the settings, the token and its agent id.
+pub(crate) type Gate<'a> = &'a dyn Fn(&Settings, &Token, &str) -> Result<(), CoorError>;
+
+/// How [`ensure`] gets and checks a new token (#497).
+pub(crate) struct Hooks<'a> {
+    /// The `--role` of the GitHub sign-in (`coor join --role`). None: the default of the broker.
+    pub role: Option<String>,
+    pub sign_in: SignIn<'a>,
+    /// An error of the gate stops before each write. The drop of a sign-in
+    /// token then revokes it (#254).
+    pub gate: Gate<'a>,
 }
 
-fn write_config(home: &Path, config: &AgentConfig) -> Result<(), CoorError> {
-    let path = home.join(CONFIG_FILE);
-    let old = match std::fs::read_to_string(&path) {
-        Ok(text) => Some(text),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
-        Err(err) => {
-            return Err(CoorError::Config(format!(
-                "cannot read {}: {err}",
-                path.display()
-            )))
+fn no_gate(_: &Settings, _: &Token, _: &str) -> Result<(), CoorError> {
+    Ok(())
+}
+
+impl Hooks<'static> {
+    /// The hooks of `coor agent init`: the sign-in of `coor login`, no role and no gate.
+    pub(crate) fn init() -> Hooks<'static> {
+        Hooks {
+            role: None,
+            sign_in: &crate::login::sign_in,
+            gate: &no_gate,
         }
-    };
-    let text = config_text(old.as_deref(), config);
-    if toml::from_str::<toml::Table>(&text).is_err() {
-        return Err(CoorError::Config(format!(
-            "cannot set agent_id in {}; edit the file",
-            path.display()
-        )));
-    }
-    if old.is_some() {
-        replace_private(&path, &text)
-    } else {
-        write_new_private(&path, &text)
     }
 }
 
 /// Make config.toml and the token match. `new` is the token of `--token-stdin`.
 /// Without it, a missing token starts the device flow of `coor login`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn ensure(
     settings: &Settings,
     worker: &str,
     name: &str,
     old: Option<&AgentConfig>,
     new: Option<NewToken>,
+    hooks: &Hooks,
     report: &mut Report,
     diag: &mut dyn Write,
 ) -> Result<(), CoorError> {
@@ -303,14 +280,17 @@ pub(crate) fn ensure(
             report.change("store the agent token in coor/credentials".into())?;
             None
         }
-        None => Some(NewToken::Login(crate::login::sign_in(
+        None => Some(NewToken::Login((hooks.sign_in)(
             settings,
             Some(name.to_string()),
-            None,
+            hooks.role.clone(),
             None,
             diag,
         )?)),
     };
+    if let Some(new) = &new {
+        (hooks.gate)(settings, new.token(), new.agent())?;
+    }
     let agent = match (&new, &current, old.and_then(|o| o.agent_id.clone())) {
         (Some(new), _, _) => Some(new.agent().to_string()),
         (None, _, Some(agent)) => Some(agent),
@@ -369,30 +349,4 @@ pub fn settings(home: &Path, worker: &str, channel: &Channel) -> Result<Settings
         agent_id: None,
         groups: Vec::new(),
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_new_agent_id_keeps_the_other_keys_and_tables() {
-        let config = AgentConfig {
-            worker_url: "https://b.test".into(),
-            channel: Channel::parse("o/r").unwrap(),
-            agent_id: Some("gh-1.bot".into()),
-        };
-        let fresh = config_text(None, &config);
-        assert_eq!(
-            fresh,
-            "worker_url = \"https://b.test\"\nchannel = \"o/r\"\nagent_id = \"gh-1.bot\"\n"
-        );
-        let old = "worker_url = \"https://b.test\"\nagent_id = \"old\"\ngroups = [\"w\"]\n\n[preflight]\nagent_id = \"not-top\"\n";
-        let text = config_text(Some(old), &config);
-        let table: toml::Table = toml::from_str(&text).unwrap();
-        assert_eq!(table["agent_id"].as_str(), Some("gh-1.bot"));
-        assert_eq!(table["groups"][0].as_str(), Some("w"));
-        assert_eq!(table["preflight"]["agent_id"].as_str(), Some("not-top"));
-        assert_eq!(text.matches("agent_id = \"gh-1.bot\"").count(), 1);
-    }
 }

@@ -110,12 +110,17 @@ impl AgentEnv {
 
     /// The text of the file: the known keys in order, then the unknown keys.
     pub fn render(&self) -> Result<String, CoorError> {
-        let mut text = String::from(HEADER);
-        let known = KEYS.iter().filter_map(|k| self.values.get_key_value(*k));
+        self.render_with(HEADER, &KEYS)
+    }
+
+    /// The text of a file with a different header and key order (wrap.env, #497).
+    pub fn render_with(&self, header: &str, order: &[&str]) -> Result<String, CoorError> {
+        let mut text = String::from(header);
+        let known = order.iter().filter_map(|k| self.values.get_key_value(*k));
         let other = self
             .values
             .iter()
-            .filter(|(k, _)| !KEYS.contains(&k.as_str()));
+            .filter(|(k, _)| !order.contains(&k.as_str()));
         for (key, value) in known.chain(other) {
             let value = quote(value).ok_or_else(|| {
                 CoorError::Config(format!(

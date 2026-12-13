@@ -314,10 +314,12 @@ fn cases() -> Vec<Case> {
                 ))
             }),
         ),
-        // coor agent init (#329): --repo, --fork and --channel.
-        agent_case("--repo"),
-        agent_case("--fork"),
-        agent_case("--channel"),
+        // coor agent init (#329) and new (#497): --repo, --fork and --channel.
+        agent_case("agent/init_args.rs", "--repo"),
+        agent_case("agent/init_args.rs", "--fork"),
+        agent_case("agent/init_args.rs", "--channel"),
+        agent_case("agent/new_args.rs", "--repo"),
+        agent_case("agent/new.rs", "--channel"),
         crate::notes::tests::repo_option_case(),
         crate::runner::tests::repo_option_case(),
         #[cfg(feature = "wrap")]
@@ -325,10 +327,11 @@ fn cases() -> Vec<Case> {
     ]
 }
 
-fn agent_case(flag: &'static str) -> Case {
-    let line = move |v: &str| words(&["init", "bot", "--tool", "codex", flag, v, "--check"]);
+fn agent_case(file: &'static str, flag: &'static str) -> Case {
+    let verb = ["new", "init"][usize::from(file.contains("init"))];
+    let line = move |v: &str| words(&[verb, "bot", "--tool", "codex", flag, v, "--check"]);
     let run = move |e: Env, v: &str| ok(crate::agent::run_quiet(&line(v), e));
-    ("agent/init_args.rs", Box::new(run))
+    (file, Box::new(run))
 }
 
 /// Walk every subcommand with a repository value. Each refuses each bad
