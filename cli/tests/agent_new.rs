@@ -322,6 +322,50 @@ mod unix {
         assert!(table.stdout.contains("helper"), "{}", table.stdout);
     }
 
+    /// #500: the local id check compares the channel too. The same agent id
+    /// on a different channel is a different agent: no --force needed.
+    #[test]
+    fn the_same_agent_id_on_a_different_channel_is_accepted() {
+        let f = Fixture::new();
+        let first = wrap_first(&f);
+        assert_eq!(first.code, Some(0), "{}\n{}", first.stdout, first.stderr);
+
+        let other = f.broker.add_channel("NeoTech/Other");
+        let file = f.tmp.join("issued-other");
+        std::fs::write(&file, format!("token = \"{}\"\n", other.token())).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let work = f.tmp.join("work-other");
+        std::fs::create_dir_all(&work).unwrap();
+        let second = agent(
+            &f,
+            &[
+                "new",
+                "helper",
+                "--mode",
+                "wrap",
+                "--tool",
+                "codex",
+                "--channel",
+                "NeoTech/Other",
+                "--token-file",
+                file.to_str().unwrap(),
+                "--workdir",
+                work.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(second.code, Some(0), "{}\n{}", second.stdout, second.stderr);
+        assert!(!second.stderr.contains("local agent"), "{}", second.stderr);
+
+        let list = agent(&f, &["list", "--json"]);
+        assert_eq!(list.code, Some(0), "{}", list.stderr);
+        let rows: serde_json::Value = serde_json::from_str(&list.stdout).unwrap();
+        assert_eq!(rows[0]["name"], "bot");
+        assert_eq!(rows[0]["channel"], "NeoTech/Camcraft");
+        assert_eq!(rows[1]["name"], "helper");
+        assert_eq!(rows[1]["channel"], "NeoTech/Other");
+        assert_eq!(rows[0]["agent_id"], rows[1]["agent_id"]);
+    }
+
     #[test]
     fn no_mode_without_a_terminal_names_the_flag_and_interactive_needs_a_terminal() {
         let f = Fixture::new();
