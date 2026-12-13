@@ -15,30 +15,12 @@ use super::init::{self, path_text};
 use super::init_args::InitArgs;
 use super::layout::{self, Layout};
 use super::new_args::{self, Mode, NewArgs};
+use super::new_checks;
 use super::new_wrap::{self, Done};
 use super::wrap_files::{self as files, WRAP_ENV};
 
 fn write(out: &mut dyn Write, text: &str) -> Result<(), CoorError> {
     writeln!(out, "{text}").map_err(|err| CoorError::Io(format!("cannot write the report: {err}")))
-}
-
-/// Refuse a new agent id that the channel notes do not permit, or that has
-/// a live stream: a second agent with the id of a running one (#497).
-fn check_id(settings: &Settings, token: &Token, agent: &str, force: bool) -> Result<(), CoorError> {
-    if force {
-        return Ok(());
-    }
-    let client = crate::http::Client::new(&settings.endpoint, &settings.channel, token);
-    if let Some(why) = crate::notes::pattern_refusal(&client, agent)? {
-        return Err(CoorError::Config(why));
-    }
-    let live = crate::who::live_agents(client.get_json("presence")?)?;
-    if live.iter().any(|id| id == agent) {
-        return Err(CoorError::Config(format!(
-            "the agent id {agent} has a live stream on the channel (coor who --live); stop that agent, use a new name, or give --force"
-        )));
-    }
-    Ok(())
 }
 
 /// The mode of an existing folder: agent.env is headless, wrap.env is wrap.
@@ -59,6 +41,7 @@ fn broker_of(
     home: &Path,
     env: &dyn Fn(&str) -> Option<String>,
     ask: &mut Option<&mut Prompter>,
+    out: &mut dyn Write,
 ) -> Result<(String, crate::channel::Channel), CoorError> {
     let old = broker::read_config(home)?;
     let overrides = settings::Overrides {
@@ -74,7 +57,7 @@ fn broker_of(
     }
     let repo = match (args.channel.clone(), ask.as_deref_mut()) {
         (Some(repo), _) => repo,
-        (None, Some(p)) => p.ask("Channel of the agent (owner/repo)", &|text| {
+        (None, Some(p)) => p.ask(out, "Channel of the agent (owner/repo)", &|text| {
             crate::channel::Channel::parse(text).map_err(|_| "type owner/repo".to_string())
         })?,
         (None, None) => {
@@ -108,6 +91,7 @@ pub(crate) fn run(
 ) -> Result<u8, CoorError> {
     let mut args = given.clone();
     let agents = layout::agents_dir(args.agents_dir.as_deref(), env)?;
+    new_checks::no_link(&agents, &args.name)?;
     let layout = Layout::new(&agents, &args.name)?;
     let found = folder_mode(&layout);
     if let (Some(flag), Some(found)) = (args.mode, found) {
@@ -122,7 +106,13 @@ pub(crate) fn run(
     }
     let mode = match (args.mode.or(found), ask.as_deref_mut()) {
         (Some(mode), _) => mode,
-        (None, Some(p)) => Mode::from_flag(&p.choose("Kind of agent", &Mode::NAMES)?)?,
+        (None, Some(p)) => Mode::from_flag(&p.choose(out, "Kind of agent", &Mode::NAMES)?)?,
+        (None, None) if layout.coor_home().is_dir() || args.home.is_some() => {
+            return Err(missing(
+                "--mode wrap|headless",
+                "the folder has no agent.env and no wrap.env yet, for example after an access request that waits: run the first coor agent new command again",
+            ))
+        }
         (None, None) => return Err(missing("--mode wrap|headless", "the kind of agent")),
     };
     args.mode = Some(mode);
@@ -141,7 +131,7 @@ pub(crate) fn run(
     let names: Vec<&str> = Tool::ALL.iter().map(|t| t.name()).collect();
     let tool = match (args.tool.or(folder_tool), ask.as_deref_mut()) {
         (Some(tool), _) => tool,
-        (None, Some(p)) => Tool::from_flag(&p.choose("Tool of the agent", &names)?)?,
+        (None, Some(p)) => Tool::from_flag(&p.choose(out, "Tool of the agent", &names)?)?,
         (None, None) => {
             return Err(missing(
                 "--tool claude|codex|grok|agy",
@@ -159,6 +149,7 @@ pub(crate) fn run(
             .is_some_and(|t| t.contains_key("wrap"));
         if !has_table {
             let ids = p.ask(
+                out,
                 "Senders whose direct messages coor wrap types (agent ids, separated by spaces; empty: nudges only)",
                 &|text| {
                     let ids: Vec<String> = text.split_whitespace().map(str::to_string).collect();
@@ -171,7 +162,7 @@ pub(crate) fn run(
             args.direct_from = Some(ids);
         }
     }
-    let (worker, channel) = broker_of(&args, &home, env, &mut ask)?;
+    let (worker, channel) = broker_of(&args, &home, env, &mut ask, out)?;
     args.worker_url = Some(worker.clone());
     args.channel = Some(channel.clone());
     let role = args.role.clone().unwrap_or_else(|| "worker".into());
@@ -202,7 +193,7 @@ pub(crate) fn run(
                 rows.push(("work folder", dir.clone()));
             }
         }
-        if !p.confirm(&format!("coor agent new {}:", args.name), &rows)? {
+        if !p.confirm(out, &format!("coor agent new {}:", args.name), &rows)? {
             write(
                 out,
                 &format!("agent {}: not confirmed; nothing changed", args.name),
@@ -212,8 +203,8 @@ pub(crate) fn run(
     }
 
     let force = args.force;
-    let gate = move |settings: &Settings, token: &Token, agent: &str| {
-        check_id(settings, token, agent, force)
+    let gate = |settings: &Settings, token: &Token, agent: &str| {
+        new_checks::check_id((settings, token, agent), &layout, force)
     };
     let hooks = Hooks {
         role: Some(role),

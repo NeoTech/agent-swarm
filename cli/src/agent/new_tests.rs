@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::credentials::Token;
 use crate::error::CoorError;
@@ -49,6 +49,7 @@ fn no_sign_in(
     panic!("no sign-in in this test")
 }
 
+#[cfg(unix)]
 fn waits(
     _: &Settings,
     alias: Option<String>,
@@ -81,10 +82,11 @@ fn words(items: &[&str]) -> Vec<String> {
 
 /// Run with `--interactive` and the answers of `input`. Gives the exit
 /// code, the questions and the report.
+/// The questions go to the output of the command, as the report does.
 fn ask(home: &Home, flags: &[&str], input: &str) -> (Result<u8, CoorError>, String, String) {
     let args = parse_new(&words(flags)).unwrap();
-    let (mut input, mut shown, mut out) = (input.as_bytes(), Vec::new(), Vec::new());
-    let mut prompter = Prompter::new(&mut input, &mut shown);
+    let (mut input, mut out) = (input.as_bytes(), Vec::new());
+    let mut prompter = Prompter::new(&mut input);
     let code = new::run(
         &args,
         &home.env(),
@@ -94,11 +96,8 @@ fn ask(home: &Home, flags: &[&str], input: &str) -> (Result<u8, CoorError>, Stri
         Some(&mut prompter),
         &no_sign_in,
     );
-    (
-        code,
-        String::from_utf8(shown).unwrap(),
-        String::from_utf8(out).unwrap(),
-    )
+    let out = String::from_utf8(out).unwrap();
+    (code, out.clone(), out)
 }
 
 #[test]
@@ -160,6 +159,9 @@ fn without_interactive_a_missing_value_names_its_flag() {
     assert!(!home.root().exists());
 }
 
+// Unix only: `coor agent new` is refused on Windows, and wrap.env refuses
+// the backslashes of a Windows path.
+#[cfg(unix)]
 #[test]
 fn an_access_request_that_waits_leaves_the_folder_and_config_and_a_next_step() {
     let home = Home::new("waits");
@@ -213,14 +215,27 @@ fn an_access_request_that_waits_leaves_the_folder_and_config_and_a_next_step() {
             .as_str(),
         "o/repo"
     );
+    // wrap.env marks the mode: a run with only the name signs in again.
+    assert!(home.root().join("wrap.env").is_file());
+    let again = parse_new(&["bot".to_string()]).unwrap();
+    let mut out = Vec::new();
+    let code = new::run(
+        &again,
+        &home.env(),
+        &mut std::io::empty(),
+        &mut out,
+        &mut Vec::new(),
+        None,
+        &waits,
+    );
+    let out = String::from_utf8(out).unwrap();
+    assert_eq!(code.unwrap(), 1, "{out}");
+    assert!(out.contains("access request recorded"), "{out}");
 }
 
 #[cfg(unix)]
-fn assert_mode(path: &Path, want: u32) {
+fn assert_mode(path: &std::path::Path, want: u32) {
     use std::os::unix::fs::PermissionsExt;
     let mode = std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, want, "{}", path.display());
 }
-
-#[cfg(not(unix))]
-fn assert_mode(_: &Path, _: u32) {}

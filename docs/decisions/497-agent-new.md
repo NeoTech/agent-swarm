@@ -25,7 +25,10 @@ issue worker decided the other points below.
 - **No second implementation.** Headless calls `init::run_with`, the
   function of `coor agent init`. Wrap calls the same parts: `ensure_dir`,
   `broker::ensure` (token, config.toml, credentials mode), `start::ensure`
-  (message position), `git::drift`/`apply` and `skill::install_in`.
+  (message position) and `skill::install_in`. The steps that both read
+  (saved keys, clone settings, token source, `--from-cursor`, the clone and
+  the summary line) are in `agent/steps.rs`; the output of `coor agent init`
+  stays byte for byte the same.
   `coor agent init` keeps its behaviour: it gives the hooks of
   `Hooks::init()` (no role, no gate).
 - **Hooks in `broker::ensure`.** The sign-in function, its role and a gate
@@ -62,6 +65,23 @@ issue worker decided the other points below.
 - **--skip-permissions.** Off by default. It adds
   `--dangerously-skip-permissions` for claude only; for other tools give
   their flag after `--`.
+- **One id, one local folder.** A new token whose agent id is the id of a
+  different folder in `~/agents` (`coor agent list` reads the same files)
+  is refused before a write, as a live stream is; `--force` accepts it.
+  Chosen over a warning: two folders with one id share leases and direct
+  messages, the same harm as a live stream.
+- **No link as the agent folder.** `coor agent new x` refuses
+  `~/agents/x` when it is a symbolic link: the run would change the target
+  folder. `coor agent init` keeps its rule (it resolves the link to a real
+  path), so no existing setup breaks.
+- **The mode marker before the token.** While an access request waits,
+  `wrap.env` is written too, so a run with only the name continues. A
+  headless folder has no `agent.env` then: the error for a missing
+  `--mode` says to run the first command again.
+- **Files that do not follow links.** `wrap.env` and `start.sh` are written
+  to a new file of a random name (`create_new`, the final mode at
+  creation), then renamed. A link or a folder at the final name is refused.
+  The mode repair uses the file opened with `O_NOFOLLOW`.
 - **--force.** One flag for the three overrides of the issue: a live agent
   ID, an ID out of the notes pattern, and a skill file that differs.
 - **The end.** `coor doctor` and `coor preflight --tool <tool>` with the
@@ -97,6 +117,16 @@ module, `cli/src/prompt_ui.rs`.
 - An agent session cannot run it: the deny list has `Bash(coor agent:*)`.
 - The prompt module takes its input and output as parameters, so the tests
   need no terminal.
+- **One stdin.** `main` holds the lock of stdin while a command runs. The
+  `Prompter` reads only the stdin reader that the command got from `main`,
+  and each question goes to the output writer of the command (a parameter
+  of each call). `prompt_ui` never opens `std::io::stdin()` or
+  `std::io::stdout()`; `on_terminal` only asks `is_terminal`, which takes
+  no lock. A second `std::io::stdin()` hung `--interactive` on a terminal
+  (found in the review of #499). `coor join --interactive` (#496) must make
+  its `Prompter` from the reader that `main` gives `join`, as `agent new`
+  does; the pseudo-terminal test `cli/tests/agent_new_interactive.rs` and
+  its driver `tests/common/answer_prompts.py` are the pattern for its test.
 
 ## Dropped
 

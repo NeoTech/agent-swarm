@@ -113,14 +113,9 @@ fn unit_file(name: &str, env: &dyn Fn(&str) -> Option<String>) -> Option<std::pa
     )
 }
 
-/// Run `coor agent list`.
-pub fn run(
-    args: &ListArgs,
-    env: &dyn Fn(&str) -> Option<String>,
-    out: &mut dyn Write,
-) -> Result<u8, CoorError> {
-    let agents = layout::agents_dir(args.agents_dir.as_deref(), env)?;
-    let mut names: Vec<String> = match std::fs::read_dir(&agents) {
+/// The agent names in `agents`, sorted.
+fn names(agents: &Path) -> Result<Vec<String>, CoorError> {
+    let mut names: Vec<String> = match std::fs::read_dir(agents) {
         Ok(entries) => entries
             .filter_map(Result::ok)
             .filter_map(|e| e.file_name().into_string().ok())
@@ -135,8 +130,33 @@ pub fn run(
         }
     };
     names.sort();
+    Ok(names)
+}
+
+/// The local agents whose config.toml has the agent id `agent` (#497).
+pub(super) fn holders(agents: &Path, agent: &str) -> Result<Vec<String>, CoorError> {
+    let mut found = Vec::new();
+    for name in names(agents)? {
+        // A folder that coor cannot read holds no id here; agent list shows it.
+        let row = Layout::new(agents, &name).and_then(|layout| entry(&layout, None));
+        if let Ok(Some(row)) = row {
+            if row["agent_id"].as_str() == Some(agent) {
+                found.push(name);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Run `coor agent list`.
+pub fn run(
+    args: &ListArgs,
+    env: &dyn Fn(&str) -> Option<String>,
+    out: &mut dyn Write,
+) -> Result<u8, CoorError> {
+    let agents = layout::agents_dir(args.agents_dir.as_deref(), env)?;
     let mut rows = Vec::new();
-    for name in names {
+    for name in names(&agents)? {
         let layout = Layout::new(&agents, &name)?;
         if let Some(row) = entry(&layout, unit_file(&name, env).as_deref())? {
             rows.push(row);

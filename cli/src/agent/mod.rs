@@ -15,6 +15,7 @@ pub mod layout;
 pub mod list;
 mod new;
 pub mod new_args;
+mod new_checks;
 #[cfg(test)]
 mod new_tests;
 mod new_wrap;
@@ -29,6 +30,7 @@ pub mod soak_args;
 mod soak_need;
 mod soak_report;
 mod start;
+mod steps;
 pub(crate) mod token_file;
 pub mod wrap_files;
 
@@ -120,12 +122,14 @@ pub fn run(
             if !crate::prompt_ui::on_terminal() {
                 return Err(crate::prompt_ui::no_terminal("coor agent new"));
             }
-            let (mut input, mut output) = (std::io::stdin(), std::io::stdout());
-            let mut ask = crate::prompt_ui::Prompter::new(&mut input, &mut output);
+            // The answers come from the stdin reader of main (its lock is
+            // held): a second `std::io::stdin()` here would wait for ever.
+            // --interactive refuses --token-stdin, so no token needs stdin.
+            let mut ask = crate::prompt_ui::Prompter::new(stdin);
             new::run(
                 &args,
                 env,
-                stdin,
+                &mut std::io::empty(),
                 out,
                 diag,
                 Some(&mut ask),

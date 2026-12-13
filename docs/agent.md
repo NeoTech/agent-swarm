@@ -174,8 +174,14 @@ Before coor writes a new token, it checks its agent ID:
 - no live stream of `coor who` can have the same agent ID. Two agents with
   one ID share their leases and their direct messages.
 
+- no other agent folder in `~/agents` can have the same agent ID (for
+  example a second folder made with the same token).
+
 `--force` accepts the ID. A stored token that does not change is not checked
 again, so a second run of a running agent is not refused.
+
+`coor agent new` refuses an agent folder that is a symbolic link: the run
+would change the folder that the link points to.
 
 ### The access request
 
@@ -184,7 +190,8 @@ sign-in. The broker records an access request. `agent new` then keeps the
 folders and `config.toml` (with no agent ID), prints the text of the broker
 and the next step, and exits with 1. An admin runs
 `coor admin access approve <login>`. Then run the same `coor agent new`
-command again. It continues from there.
+command again. It continues from there. A wrapped agent also has its
+`wrap.env` then, so `coor agent new <name>` with only the name continues.
 
 ### A second run and --check
 

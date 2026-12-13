@@ -39,22 +39,29 @@ pub fn on_terminal() -> bool {
     std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
 }
 
-/// The questions of one command: an input and an output that a test gives.
+/// The questions of one command.
+///
+/// The input is the stdin reader that `main` gave the command, and each
+/// question goes to the output writer of the command. This module never
+/// opens `std::io::stdin()` or `std::io::stdout()` itself: `main` holds their
+/// locks while a command runs, and a second lock of stdin waits for ever
+/// (#497). `on_terminal` only asks `is_terminal`, which takes no lock.
 pub struct Prompter<'a> {
     input: &'a mut dyn Read,
-    output: &'a mut dyn Write,
+}
+
+fn say(output: &mut dyn Write, text: &str) -> Result<(), CoorError> {
+    output
+        .write_all(text.as_bytes())
+        .and_then(|()| output.flush())
+        .map_err(|err| CoorError::Io(format!("cannot write the question: {err}")))
 }
 
 impl<'a> Prompter<'a> {
-    pub fn new(input: &'a mut dyn Read, output: &'a mut dyn Write) -> Prompter<'a> {
-        Prompter { input, output }
-    }
-
-    fn say(&mut self, text: &str) -> Result<(), CoorError> {
-        self.output
-            .write_all(text.as_bytes())
-            .and_then(|()| self.output.flush())
-            .map_err(|err| CoorError::Io(format!("cannot write the question: {err}")))
+    /// A prompter that reads the stdin of the command. The command must not
+    /// read that stdin for an other purpose (for example `--token-stdin`).
+    pub fn new(input: &'a mut dyn Read) -> Prompter<'a> {
+        Prompter { input }
     }
 
     /// One line of input, with no line end. The end of the input is an error.
@@ -87,15 +94,16 @@ impl<'a> Prompter<'a> {
     /// the value or the reason of a refusal.
     pub fn ask<T>(
         &mut self,
+        output: &mut dyn Write,
         question: &str,
         check: &dyn Fn(&str) -> Result<T, String>,
     ) -> Result<T, CoorError> {
         for _ in 0..TRIES {
-            self.say(&format!("{question}: "))?;
+            say(output, &format!("{question}: "))?;
             let answer = self.line()?;
             match check(&answer) {
                 Ok(value) => return Ok(value),
-                Err(why) => self.say(&format!("  {why}\n"))?,
+                Err(why) => say(output, &format!("  {why}\n"))?,
             }
         }
         Err(CoorError::Usage(format!(
@@ -104,9 +112,14 @@ impl<'a> Prompter<'a> {
     }
 
     /// Ask for one of `choices`.
-    pub fn choose(&mut self, question: &str, choices: &[&str]) -> Result<String, CoorError> {
+    pub fn choose(
+        &mut self,
+        output: &mut dyn Write,
+        question: &str,
+        choices: &[&str],
+    ) -> Result<String, CoorError> {
         let list = choices.join("|");
-        self.ask(&format!("{question} [{list}]"), &|answer| {
+        self.ask(output, &format!("{question} [{list}]"), &|answer| {
             choices
                 .iter()
                 .find(|c| **c == answer)
@@ -117,21 +130,27 @@ impl<'a> Prompter<'a> {
 
     /// Show the values that the command will write, then ask to confirm.
     /// Only "y" or "yes" is a yes. The caller must put no secret in `rows`.
-    pub fn confirm(&mut self, title: &str, rows: &[(&str, String)]) -> Result<bool, CoorError> {
+    pub fn confirm(
+        &mut self,
+        output: &mut dyn Write,
+        title: &str,
+        rows: &[(&str, String)],
+    ) -> Result<bool, CoorError> {
         let width = rows.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
         let mut text = format!("{title}\n");
         for (key, value) in rows {
             text.push_str(&format!("  {key:<width$}  {value}\n"));
         }
-        self.say(&text)?;
-        let answer = self.ask("Write these settings? [yes|no]", &|answer| match answer
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "y" | "yes" => Ok(true),
-            "n" | "no" | "" => Ok(false),
-            _ => Err("type yes or no".into()),
-        })?;
+        say(output, &text)?;
+        let answer = self.ask(
+            output,
+            "Write these settings? [yes|no]",
+            &|answer| match answer.to_ascii_lowercase().as_str() {
+                "y" | "yes" => Ok(true),
+                "n" | "no" | "" => Ok(false),
+                _ => Err("type yes or no".into()),
+            },
+        )?;
         Ok(answer)
     }
 }
@@ -141,28 +160,30 @@ impl<'a> Prompter<'a> {
 mod tests {
     use super::*;
 
-    fn run<T>(input: &str, act: impl FnOnce(&mut Prompter) -> T) -> (T, String) {
+    fn run<T>(input: &str, act: impl FnOnce(&mut Prompter, &mut Vec<u8>) -> T) -> (T, String) {
         let mut input = input.as_bytes();
         let mut output = Vec::new();
-        let value = act(&mut Prompter::new(&mut input, &mut output));
+        let value = act(&mut Prompter::new(&mut input), &mut output);
         (value, String::from_utf8(output).unwrap())
     }
 
     #[test]
     fn a_choice_is_asked_again_after_a_bad_answer() {
-        let (value, shown) = run("vim\nwrap\n", |p| p.choose("Mode", &["wrap", "headless"]));
+        let (value, shown) = run("vim\nwrap\n", |p, o| {
+            p.choose(o, "Mode", &["wrap", "headless"])
+        });
         assert_eq!(value.unwrap(), "wrap");
         assert!(shown.contains("Mode [wrap|headless]: "));
         assert!(shown.contains("type one of wrap|headless"));
-        let (value, _) = run("a\nb\nc\n", |p| p.choose("Mode", &["wrap"]));
+        let (value, _) = run("a\nb\nc\n", |p, o| p.choose(o, "Mode", &["wrap"]));
         assert!(value.unwrap_err().to_string().contains("nothing changed"));
     }
 
     #[test]
     fn the_end_of_the_input_is_an_error_and_no_yes() {
-        let (value, _) = run("", |p| p.choose("Mode", &["wrap"]));
+        let (value, _) = run("", |p, o| p.choose(o, "Mode", &["wrap"]));
         assert!(value.is_err());
-        let (value, _) = run("", |p| p.confirm("x", &[]));
+        let (value, _) = run("", |p, o| p.confirm(o, "x", &[]));
         assert!(value.is_err());
     }
 
@@ -172,11 +193,11 @@ mod tests {
             ("tool", "claude".to_string()),
             ("token", "GitHub sign-in".into()),
         ];
-        let (value, shown) = run("yes\n", |p| p.confirm("Agent bot:", &rows));
+        let (value, shown) = run("yes\n", |p, o| p.confirm(o, "Agent bot:", &rows));
         assert!(value.unwrap());
         assert!(shown.contains("  tool   claude\n") && shown.contains("Agent bot:"));
         for no in ["no\n", "\n", "N\n"] {
-            let (value, _) = run(no, |p| p.confirm("Agent bot:", &rows));
+            let (value, _) = run(no, |p, o| p.confirm(o, "Agent bot:", &rows));
             assert!(!value.unwrap(), "{no:?}");
         }
     }

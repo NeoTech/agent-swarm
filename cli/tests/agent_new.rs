@@ -275,23 +275,37 @@ mod unix {
 
         let work = f.tmp.join("work");
         std::fs::create_dir_all(&work).unwrap();
-        let other = agent(
-            &f,
-            &[
-                "new",
-                "helper",
-                "--mode",
-                "wrap",
-                "--tool",
-                "codex",
-                "--token-file",
-                file.to_str().unwrap(),
-                "--workdir",
-                work.to_str().unwrap(),
-                "--force",
-            ],
-        );
+        let mut helper = vec![
+            "new",
+            "helper",
+            "--mode",
+            "wrap",
+            "--tool",
+            "codex",
+            "--token-file",
+            file.to_str().unwrap(),
+            "--workdir",
+            work.to_str().unwrap(),
+        ];
+        // The token has the id of the local agent bot: refused without --force.
+        let same = agent(&f, &helper);
+        assert_eq!(same.code, Some(2), "{}\n{}", same.stdout, same.stderr);
+        assert!(same.stderr.contains("local agent bot"), "{}", same.stderr);
+        assert!(!f
+            .root()
+            .with_file_name("helper")
+            .join("coor/credentials")
+            .exists());
+        helper.push("--force");
+        let other = agent(&f, &helper);
         assert_eq!(other.code, Some(0), "{}\n{}", other.stdout, other.stderr);
+        // A link as the agent folder is refused: new would write the target.
+        let link = f.root().with_file_name("alias");
+        std::os::unix::fs::symlink(f.root().with_file_name("helper"), &link).unwrap();
+        let linked = agent(&f, &["new", "alias", "--mode", "wrap", "--force"]);
+        assert_eq!(linked.code, Some(2), "{}", linked.stderr);
+        assert!(linked.stderr.contains("symbolic link"), "{}", linked.stderr);
+        std::fs::remove_file(&link).unwrap();
         let list = agent(&f, &["list", "--json"]);
         assert_eq!(list.code, Some(0), "{}", list.stderr);
         let rows: serde_json::Value = serde_json::from_str(&list.stdout).unwrap();

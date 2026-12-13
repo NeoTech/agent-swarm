@@ -110,8 +110,10 @@ pub fn start_text(name: &str, work: &str, home: &str, tool: Tool, args: &[String
 }
 
 /// Make the file `path` hold `text` with `mode`. A file with the same text
-/// keeps it; a wrong mode is repaired. The write goes through a new file
-/// and a rename.
+/// keeps it; a wrong mode is repaired. A link or a folder at `path` is
+/// refused, and no step follows a link: the file is opened with
+/// `O_NOFOLLOW`, and a new text goes to a new file of a random name
+/// (`create_new`, with the final mode at creation), then a rename.
 pub fn ensure_file(
     path: &Path,
     text: &str,
@@ -121,35 +123,43 @@ pub fn ensure_file(
     let io = |what: &str, err: std::io::Error| {
         CoorError::Io(format!("cannot {what} {}: {err}", path.display()))
     };
-    let old = match std::fs::symlink_metadata(path) {
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
-        Err(err) => return Err(io("read", err)),
-        Ok(meta) if !meta.is_file() => {
-            return Err(CoorError::Config(format!(
-                "{} must be a regular file, not a link or a folder",
-                path.display()
-            )))
-        }
-        Ok(meta) => Some((std::fs::read(path).map_err(|e| io("read", e))?, meta)),
+    let not_file = || {
+        CoorError::Config(format!(
+            "{} must be a regular file, not a link or a folder",
+            path.display()
+        ))
     };
-    match &old {
-        Some((bytes, _)) if bytes == text.as_bytes() => {}
-        _ => {
-            let what = match old {
-                None => format!("write {}", path.display()),
-                Some(_) => format!("replace {}", path.display()),
-            };
-            if report.change(what)? {
-                let temp = path.with_extension("coor-new");
-                std::fs::write(&temp, text).map_err(|e| io("write", e))?;
-                set_mode(&temp, mode)?;
-                std::fs::rename(&temp, path).map_err(|e| io("replace", e))?;
-            }
-            return Ok(());
+    match std::fs::symlink_metadata(path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(io("read", err)),
+        Ok(meta) if !meta.is_file() => return Err(not_file()),
+        Ok(_) => {}
+    }
+    let old = match open_no_link(path) {
+        Ok(file) => Some(file),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return Err(not_file()),
+    };
+    let Some(mut file) = old else {
+        if report.change(format!("write {}", path.display()))? {
+            write_new(path, text, mode)?;
         }
+        return Ok(());
+    };
+    let meta = file.metadata().map_err(|e| io("read", e))?;
+    if !meta.is_file() {
+        return Err(not_file());
+    }
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut file, &mut bytes).map_err(|e| io("read", e))?;
+    if bytes != text.as_bytes() {
+        if report.change(format!("replace {}", path.display()))? {
+            write_new(path, text, mode)?;
+        }
+        return Ok(());
     }
     #[cfg(unix)]
-    if let Some((_, meta)) = old {
+    {
         use std::os::unix::fs::PermissionsExt;
         let now = meta.permissions().mode() & 0o777;
         if now != mode
@@ -158,25 +168,69 @@ pub fn ensure_file(
                 path.display()
             ))?
         {
-            set_mode(path, mode)?;
+            // The open file, not the path: a link put there now is not followed.
+            file.set_permissions(std::fs::Permissions::from_mode(mode))
+                .map_err(|e| io("change the mode of", e))?;
         }
     }
+    #[cfg(not(unix))]
+    let _ = (meta, mode);
     Ok(())
 }
 
-fn set_mode(path: &Path, mode: u32) -> Result<(), CoorError> {
+/// Open an existing file for reading; a link at `path` is an error.
+fn open_no_link(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).map_err(|err| {
-            CoorError::Io(format!(
-                "cannot change the mode of {}: {err}",
-                path.display()
-            ))
-        })?;
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
     }
-    #[cfg(not(unix))]
-    let _ = (path, mode);
+    options.open(path)
+}
+
+/// Write `text` to a new file of a random name in the folder of `path`, with
+/// `mode` from its creation, then rename it to `path`. The rename replaces
+/// the entry `path` itself; it never writes through a link.
+fn write_new(path: &Path, text: &str, mode: u32) -> Result<(), CoorError> {
+    use std::io::Write;
+    let failed = |what: &str, err: std::io::Error| {
+        CoorError::Io(format!("cannot {what} {}: {err}", path.display()))
+    };
+    let mut random = [0u8; 8];
+    getrandom::fill(&mut random)
+        .map_err(|err| CoorError::Io(format!("no random source for a file name: {err}")))?;
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let temp = path.with_file_name(format!(".{name}.coor-new-{}-{suffix}", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(mode);
+    }
+    let mut file = options.open(&temp).map_err(|e| failed("write", e))?;
+    let written = (|| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // The umask can take bits away at creation: set the exact mode.
+            file.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        }
+        #[cfg(not(unix))]
+        let _ = mode;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()
+    })();
+    // Windows does not rename an open file.
+    drop(file);
+    let written = written.and_then(|()| std::fs::rename(&temp, path));
+    if let Err(err) = written {
+        let _ = std::fs::remove_file(&temp);
+        return Err(failed("write", err));
+    }
     Ok(())
 }
 
@@ -208,5 +262,96 @@ mod tests {
         assert_eq!(back.get(TOOL), Some("claude"));
         let quote = env_of(&[], &["a\"b".to_string()]).unwrap();
         assert!(render(&quote).is_err());
+    }
+
+    #[cfg(unix)]
+    mod files {
+        use super::super::*;
+        use std::os::unix::fs::PermissionsExt;
+
+        struct Dir(std::path::PathBuf);
+        impl Drop for Dir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        fn dir(name: &str) -> Dir {
+            let dir =
+                std::env::temp_dir().join(format!("coor-wrap-files-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Dir(dir)
+        }
+        fn mode(path: &Path) -> u32 {
+            std::fs::symlink_metadata(path)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777
+        }
+        fn ensure(path: &Path, text: &str, mode: u32) -> Result<(), CoorError> {
+            let mut out = Vec::new();
+            ensure_file(path, text, mode, &mut Report::new(false, &mut out))
+        }
+
+        #[test]
+        fn a_new_file_has_its_mode_and_a_planted_temp_link_is_not_followed() {
+            let d = dir("temp");
+            let victim = d.0.join("victim");
+            std::fs::write(&victim, "keep\n").unwrap();
+            std::fs::set_permissions(&victim, std::fs::Permissions::from_mode(0o644)).unwrap();
+            // The old fixed temporary names.
+            for name in ["start.coor-new", ".start.sh.coor-new"] {
+                std::os::unix::fs::symlink(&victim, d.0.join(name)).unwrap();
+            }
+            let start = d.0.join("start.sh");
+            ensure(&start, "#!/bin/sh\n", 0o700).unwrap();
+            assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep\n");
+            assert_eq!(mode(&victim), 0o644);
+            assert!(std::fs::symlink_metadata(&start).unwrap().is_file());
+            assert_eq!(mode(&start), 0o700);
+            ensure(&d.0.join("wrap.env"), "A=1\n", 0o600).unwrap();
+            assert_eq!(mode(&d.0.join("wrap.env")), 0o600);
+            // A new text replaces the file; no temporary file stays.
+            ensure(&start, "#!/bin/sh\nexit 0\n", 0o700).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(&start).unwrap(),
+                "#!/bin/sh\nexit 0\n"
+            );
+            let left: Vec<_> = std::fs::read_dir(&d.0)
+                .unwrap()
+                .filter_map(|e| e.ok()?.file_name().into_string().ok())
+                .filter(|n| n.contains("coor-new-"))
+                .collect();
+            assert!(left.is_empty(), "{left:?}");
+            // A wrong mode is repaired.
+            std::fs::set_permissions(&start, std::fs::Permissions::from_mode(0o755)).unwrap();
+            ensure(&start, "#!/bin/sh\nexit 0\n", 0o700).unwrap();
+            assert_eq!(mode(&start), 0o700);
+        }
+
+        #[test]
+        fn a_link_at_the_file_is_refused_and_its_target_stays() {
+            let d = dir("link");
+            let victim = d.0.join("victim");
+            std::fs::write(&victim, "keep\n").unwrap();
+            std::fs::set_permissions(&victim, std::fs::Permissions::from_mode(0o644)).unwrap();
+            for (name, file_mode) in [("start.sh", 0o700), ("wrap.env", 0o600)] {
+                let path = d.0.join(name);
+                std::os::unix::fs::symlink(&victim, &path).unwrap();
+                for text in ["keep\n", "new\n"] {
+                    let err = ensure(&path, text, file_mode).unwrap_err().to_string();
+                    assert!(err.contains("not a link"), "{err}");
+                }
+                assert!(std::fs::symlink_metadata(&path)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink());
+            }
+            assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep\n");
+            assert_eq!(mode(&victim), 0o644);
+            std::fs::create_dir(d.0.join("folder")).unwrap();
+            assert!(ensure(&d.0.join("folder"), "x", 0o600).is_err());
+        }
     }
 }

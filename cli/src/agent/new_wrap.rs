@@ -10,10 +10,10 @@ use crate::preflight_tool::Tool;
 use super::broker::{self, AgentConfig, Hooks};
 use super::config_file::{self, WrapWant};
 use super::env_file::AgentEnv;
-use super::git::{self, Remotes};
-use super::init::{ensure_dir, path_text, Report, GITHUB};
+use super::init::{ensure_dir, path_text, Report};
 use super::layout::{self, Layout};
 use super::new_args::NewArgs;
+use super::steps::{self, CloneSpec};
 use super::wrap_files::{self as files, WRAP_ENV};
 
 /// What a wrapped agent needs before a write: from the flags, then wrap.env.
@@ -25,18 +25,10 @@ pub(super) struct Plan {
     pub tool_args: Vec<String>,
 }
 
-/// The clone: the repository, the fork and the clone base.
-type CloneOf = (Channel, Option<Channel>, String);
-
 /// Read the folder and the flags. Nothing is written.
 pub(super) fn plan(args: &NewArgs, layout: Layout) -> Result<Plan, CoorError> {
     let old = AgentEnv::read(&layout.root.join(WRAP_ENV))?;
-    let from_env = |key: &str| {
-        old.as_ref()
-            .and_then(|e| e.get(key))
-            .filter(|v| !v.is_empty())
-            .map(str::to_string)
-    };
+    let from_env = |key: &str| steps::saved(old.as_ref(), key);
     let home = match args.home.clone().or_else(|| from_env(files::COOR_HOME)) {
         Some(dir) => layout::real_path(Path::new(&dir))?,
         None => layout.coor_home(),
@@ -68,20 +60,8 @@ fn work_of(
     args: &NewArgs,
     plan: &Plan,
     channel: &Channel,
-) -> Result<(Option<CloneOf>, PathBuf), CoorError> {
-    let from_env = |key: &str| {
-        plan.old
-            .as_ref()
-            .and_then(|e| e.get(key))
-            .filter(|v| !v.is_empty())
-            .map(str::to_string)
-    };
-    let repo_of = |flag: &Option<Channel>, key| match flag {
-        Some(repo) => Ok(Some(repo.clone())),
-        None => from_env(key)
-            .map(|name| Channel::option(key, &name))
-            .transpose(),
-    };
+) -> Result<(Option<CloneSpec>, PathBuf), CoorError> {
+    let from_env = |key: &str| steps::saved(plan.old.as_ref(), key);
     let old_work = from_env(files::WORK_DIR).filter(|_| from_env(files::REPO).is_none());
     if let Some(dir) = args
         .workdir
@@ -90,15 +70,14 @@ fn work_of(
     {
         return Ok((None, layout::real_path(Path::new(&dir))?));
     }
-    let repo = repo_of(&args.repo, files::REPO)?.unwrap_or_else(|| channel.clone());
-    let fork = repo_of(&args.fork, files::FORK)?;
-    let base = match (&args.git_base, from_env(files::GIT_BASE)) {
-        (Some(base), _) => base.clone(),
-        (None, Some(base)) => super::init_args::git_base(&base)?,
-        (None, None) => GITHUB.to_string(),
-    };
-    let dir = plan.layout.clone_dir(&repo)?;
-    Ok((Some((repo, fork, base)), dir))
+    let flags = (
+        args.repo.as_ref(),
+        args.fork.as_ref(),
+        args.git_base.as_ref(),
+    );
+    let spec = CloneSpec::of(flags, plan.old.as_ref(), channel)?;
+    let dir = plan.layout.clone_dir(&spec.repo)?;
+    Ok((Some(spec), dir))
 }
 
 /// The tool word of `--skip-permissions` (claude only).
@@ -139,34 +118,19 @@ pub(super) fn run(
     }
     let old_config = broker::read_config(&plan.home)?;
     let settings = broker::settings(&plan.home, worker, channel)?;
-    let carried = args
-        .from_cursor
-        .as_deref()
-        .map(|dir| super::start::carried(dir, &settings, args.check))
-        .transpose()?;
-    let new_token = match (args.token_stdin, args.token_file.as_deref()) {
-        (true, _) => Some(broker::stdin_token(&settings, stdin)?),
-        (false, Some(file)) => Some(super::token_file::file_token(&settings, Path::new(file))?),
-        (false, None) => None,
-    };
+    let carried = steps::carried(args.from_cursor.as_deref(), &settings, args.check)?;
+    let tokens = (args.token_stdin, args.token_file.as_deref());
+    let new_token = steps::new_token(tokens, &settings, stdin)?;
     let mut set = vec![
         (files::AGENT, args.name.clone()),
         (files::TOOL, tool.name().to_string()),
         (files::COOR_HOME, path_text(&plan.home)?),
         (files::WORK_DIR, path_text(&work)?),
     ];
-    let remotes = clone.as_ref().map(|(repo, fork, base)| {
-        set.push((files::REPO, repo.as_str().to_string()));
-        set.push((
-            files::FORK,
-            fork.as_ref().map_or("", |f| f.as_str()).to_string(),
-        ));
-        set.push((files::GIT_BASE, base.clone()));
-        Remotes {
-            origin: git::url(base, fork.as_ref().unwrap_or(repo)),
-            upstream: fork.as_ref().map(|_| git::url(base, repo)),
-        }
-    });
+    if let Some(spec) = &clone {
+        set.extend(spec.keys());
+    }
+    let remotes = clone.as_ref().map(CloneSpec::remotes);
     let env_text = files::render(&files::env_of(&set, &plan.tool_args)?)?;
     let want = WrapWant {
         direct_from: args.direct_from.clone(),
@@ -209,25 +173,15 @@ pub(super) fn run(
         }
     }
     ensure_wrap(&plan.home, &want, &mut report)?;
+    // wrap.env marks the mode, also while an access request waits: a run
+    // with only the name then continues.
+    files::ensure_file(&layout.root.join(WRAP_ENV), &env_text, 0o600, &mut report)?;
     if let Some(message) = waits {
         return Ok(Done::Waits(message));
     }
     super::start::ensure(&settings, carried.as_ref(), &mut report, diag)?;
-    files::ensure_file(&layout.root.join(WRAP_ENV), &env_text, 0o600, &mut report)?;
     if let Some(remotes) = &remotes {
-        for change in git::drift(&work, remotes)? {
-            let what = match change {
-                git::Change::Clone => {
-                    format!("clone {} into {}", remotes.origin, work.display())
-                }
-                git::Change::AddUpstream => {
-                    format!("add the remote upstream to {}", work.display())
-                }
-            };
-            if report.change(what)? {
-                git::apply(&work, remotes, change)?;
-            }
-        }
+        steps::ensure_clone(&work, remotes, &mut report)?;
     }
     skill(&work, args.force, &mut report)?;
     let start = files::start_text(
@@ -245,14 +199,13 @@ pub(super) fn run(
     )?;
 
     let count = report.count();
-    let root = layout.root.display();
-    let summary = match (args.check, count) {
-        (true, 0) => format!("agent {}: no drift in {root}", args.name),
-        (true, n) => format!("agent {}: {n} differences in {root}", args.name),
-        (false, 0) => format!("agent {}: nothing to change in {root}", args.name),
-        (false, n) => format!("agent {}: {n} changes in {root}", args.name),
-    };
-    report.line(&summary)?;
+    report.line(&steps::summary(
+        &args.name,
+        &layout.root,
+        args.check,
+        count,
+        0,
+    ))?;
     if args.check {
         return Ok(Done::Code(u8::from(count > 0)));
     }
