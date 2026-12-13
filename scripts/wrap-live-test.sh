@@ -13,7 +13,7 @@
 #   --list           print the case names and exit
 #
 # Needs: bash, tmux, script(1), cargo, and a Claude Code login. It uses tokens.
-# It starts its own tmux server (-L coor-wrap-live), never the default server,
+# It starts its own tmux server (-L coor-wrap-live-<pid>), never the default server,
 # and it signals only the processes that it started.
 #
 # Exit status: 0 each case passed, 1 a case failed, 2 the run could not start.
@@ -21,7 +21,7 @@
 set -u
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SOCKET="coor-wrap-live"
+SOCKET="coor-wrap-live-$$"
 COOR=""
 CLAUDE="claude"
 MODEL="haiku"
@@ -35,7 +35,7 @@ ROWS=45
 # The cases in the order of the run. Each name is a function case_<name>
 # (with - as _) in scripts/wrap-live-test-cases.sh, and a row of docs/wrap-test.md.
 # The sessions: type (direct_from, the default when_busy), hold
-# (when_busy = "hold") and ask (no --dangerously-skip-permissions).
+# (when_busy = "hold") and ask (manual permission prompt for Bash).
 CASES="type:idle-nudge type:idle-direct type:direct-in-turn type:direct-rows
 type:direct-1240 type:two-direct-2s type:user-text-held type:stop-9s
 type:stop-70s-second-line type:nudge-in-turn type:direct-old type:not-direct-sender
@@ -177,14 +177,23 @@ attach_client() {
   fi
 }
 
+clean_env_args() {
+  local v val
+  CLEAN_ENV=(env -i "TERM=xterm-256color" "COOR_WRAP_TRACE=1")
+  for v in PATH HOME USER LOGNAME SHELL LANG LC_ALL LC_CTYPE TMPDIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS CLAUDE_CONFIG_DIR ANTHROPIC_API_KEY ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS; do
+    val="${!v-}"
+    [ -n "$val" ] && CLEAN_ENV+=("$v=$val")
+  done
+}
+
 # start_session <session> <tool arguments...>
 start_session() {
   local name="$1" work="$WORK/$RUN_ID$1"
   shift
   mkdir -p "$work" || return 1
+  clean_env_args
   tmux -L "$SOCKET" -f "$WORK/tmux.conf" new-session -d -s "$name" -x "$COLS" -y "$ROWS" -c "$work" \
-    env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u COOR_HOME -u COOR_WORKER_URL \
-    -u COOR_CHANNEL -u COOR_AGENT_ID COOR_WRAP_TRACE=1 \
+    "${CLEAN_ENV[@]}" \
     "$COOR" wrap --home "$(home_of "$name")" -- "$CLAUDE" --model "$MODEL" "$@" || return 1
   attach_client "$name"
 }
@@ -329,7 +338,8 @@ needed() {
 for session in type hold ask; do
   needed "$session" || continue
   if [ "$session" = ask ]; then
-    start_session ask || die "the ask session did not start"
+    printf '{"permissions":{"defaultMode":"manual","ask":["Bash","Bash(*)"]}}\n' >"$WORK/ask-settings.json"
+    start_session ask --permission-mode manual --settings "$WORK/ask-settings.json" || die "the ask session did not start"
   else
     start_session "$session" --dangerously-skip-permissions || die "the $session session did not start"
   fi
@@ -339,14 +349,50 @@ for session in type hold ask; do
   ready "$session" || die "the $session session is not ready"
 done
 
+stop_sessions() {
+  local s end
+  [ -n "$STOPPED_PID" ] && kill -CONT "$STOPPED_PID" 2>/dev/null
+  STOPPED_PID=""
+  for s in type hold ask; do
+    tmux -L "$SOCKET" has-session -t "$s" 2>/dev/null || continue
+    is_idle "$s" || { tmux -L "$SOCKET" send-keys -t "$s" Escape 2>/dev/null; wait_for 10 is_idle "$s" >/dev/null 2>&1; }
+    tmux -L "$SOCKET" send-keys -t "$s" C-u 2>/dev/null
+    tmux -L "$SOCKET" send-keys -t "$s" -l /exit 2>/dev/null
+    sleep 1
+    tmux -L "$SOCKET" send-keys -t "$s" Enter 2>/dev/null
+  done
+  for s in type hold ask; do
+    end=$(($(date +%s) + 15))
+    while tmux -L "$SOCKET" has-session -t "$s" 2>/dev/null; do
+      [ "$(date +%s)" -lt "$end" ] || { tmux -L "$SOCKET" send-keys -t "$s" C-d 2>/dev/null; sleep 2; break; }
+      sleep 1
+    done
+  done
+}
+
+wrap_exit_report() {
+  local s log line
+  for s in type hold ask; do
+    log="$(log_of "$s")"
+    [ -f "$log" ] || continue
+    line="$(grep '^coor wrap: .*line(s) were not sent to the program:' "$log" | tail -n 1)"
+    if tmux -L "$SOCKET" has-session -t "$s" 2>/dev/null; then echo "exit $s: did not exit cleanly"
+    elif [ -n "$line" ]; then echo "exit $s: $(echo "$line" | sed "s|$WORK|<scratch>|g")"
+    else echo "exit $s: 0 not typed, 0 typed with no Enter"; fi
+  done
+}
+
 for c in $CASES; do
   run_case "${c%%:*}" "${c#*:}"
 done
+
+stop_sessions
 
 echo
 echo "== coor wrap live test =="
 echo "coor: $("$COOR" --version 2>/dev/null | head -n 1)"
 echo "tool: $("$CLAUDE" --version 2>/dev/null | head -n 1) (model $MODEL)"
 printf '%s' "$RESULTS"
+wrap_exit_report
 echo "== $PASSED PASS, $FAILED FAIL =="
 [ "$FAILED" -eq 0 ] && [ "$PASSED" -gt 0 ]
