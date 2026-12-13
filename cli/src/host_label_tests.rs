@@ -102,3 +102,26 @@ fn each_system_gives_the_id_in_one_form() {
         assert_eq!(usable_id(bad), None, "{bad:?}");
     }
 }
+
+/// #496: the check of `coor join` shows the label and its source, and writes no file.
+#[test]
+fn a_peek_shows_the_label_and_writes_nothing() {
+    let home = scratch("peek");
+    assert_eq!(
+        peek_label(&home, &set("lab-1"), id),
+        Some(("lab-1".into(), "[host] label of config.toml"))
+    );
+    let (label, from) = peek_label(&home, &HostConfig::default(), id).unwrap();
+    assert_eq!(
+        (label.as_str(), from),
+        (machine_label(ID).as_str(), "the machine id")
+    );
+    assert_eq!(peek_label(&home, &HostConfig::default(), none), None);
+    assert!(!home.join(LABEL_FILE).exists());
+    std::fs::write(home.join(LABEL_FILE), "h-0000abcd\n").unwrap();
+    assert_eq!(
+        peek_label(&home, &HostConfig::default(), none),
+        Some(("h-0000abcd".into(), "the file host-label"))
+    );
+    std::fs::remove_dir_all(home).unwrap();
+}

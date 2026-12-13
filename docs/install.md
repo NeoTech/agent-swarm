@@ -1,5 +1,28 @@
 # Install the broker in your Cloudflare account
 
+## First setup: three steps
+
+A person who connects a new host to a team runs three commands:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/NeoTech/agent-swarm/main/scripts/install.sh | sh
+coor join --interactive
+coor agent new <name> --interactive
+```
+
+1. `install.sh` installs the CLI (see
+   [Connect to an existing broker](#connect-to-an-existing-broker)).
+2. `coor join --interactive` asks for the repository and the other values
+   that no flag gives. It shows the tools on `PATH`, the version of `coor`
+   against the broker, the settings folder and the host label. Then it
+   shows a summary and asks to confirm. It signs in with GitHub, saves the
+   settings and runs `coor doctor` and `coor preflight`. At the end it
+   offers step 3. See [the --interactive convention](interactive.md).
+3. `coor agent new <name> --interactive` makes the first agent (see
+   [coor agent new](agent.md#coor-agent-new)).
+
+The rest of this page is for the owner of the broker.
+
 `coor install` deploys the broker (a Cloudflare Worker with one Durable
 Object for each channel) to your own Cloudflare account. It uses the
 Cloudflare REST API. It does not use `wrangler`.
@@ -71,7 +94,10 @@ use the manual setup with `coor login --private-repo` (see
 | `--agent <name>` | Requests an agent name suffix, as in `coor login`. |
 | `--role reader\|sender\|worker` | Requests a role limit, as in `coor login`. |
 | `--home <dir>` | Selects the settings folder. The default is `~/.coor`. |
+| `--host-label <label>` | Sets `[host] label` in `config.toml` (1 to 32 of `a-z`, `0-9` and `-`). |
+| `--keep-token` | Keeps the stored token of matching settings. No sign-in. |
 | `--force` | Replaces different settings and a different installed skill. |
+| `--interactive` | Asks for each value that no flag gives and confirms before a write. See [the --interactive convention](interactive.md). |
 
 Open the GitHub page that the command shows and enter the user code.
 After approval, `join` writes `worker_url`, `channel`, and the assigned
@@ -88,6 +114,33 @@ The command then runs the `coor doctor` checks. On success it prints:
 ```text
 Connected to example/repo as gh-123 (worker). Agents: run coor monitor.
 ```
+
+After this output, stderr gets one line for each check that needs no
+person: `tools:` (the programs `claude`, `codex`, `tmux`, `git` and `gh` on
+`PATH`), `version:` (the version of `coor` against the broker, with the
+`coor self-update --to <tag>` line for an older `coor`), `host label:`,
+`preflight:` and `next: coor agent new <name> --mode wrap|headless`. These
+lines never change the exit code, and stdout does not change.
+
+The checks of a join start no tool. `tools:` only looks for the files on
+`PATH`. `preflight:` is the host part of `coor preflight` only: free disk
+space, load, free memory and swap, with the limits of `[preflight]` in
+`config.toml`, as one `READY` or `WAIT` line. It runs no usage command (for
+example `claude -p /usage`), no `--version` of a configured binary and no
+`gh auth status`. It sends no status to the broker and writes no file. The
+line names the full check: `coor preflight --tool <tool>`.
+
+`--host-label` is checked before the sign-in: a `config.toml` whose `[host]`
+table coor cannot edit stops the join before a token is issued. If the write
+fails after the join, the line is `host label: not set: <reason>` and the
+exit code does not change. `--keep-token` refuses a stored token that the
+broker reports for a different agent than the `agent_id` of `config.toml`.
+A `--home` or an answer that starts with `~/` is in your home folder, also
+when the shell did not expand it.
+
+An access request that waits for an admin is exit code 1. The error says
+which command the admin runs. After the approval, run the same command
+again.
 
 A failed check returns an error. Settings, credentials, or the skill can
 already be saved when a later step fails. Correct the reported problem

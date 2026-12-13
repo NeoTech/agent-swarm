@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- New: `coor join --interactive [<owner/repo>]` (#496), the guided first
+  setup. It asks for each value that no flag gives (repository, settings
+  folder, agent name suffix, role, host label), shows what it finds before
+  each step and asks to confirm a summary with no token. `no` or Ctrl-C
+  changes nothing. With no terminal it is an error. At the end it offers
+  `coor agent new <name> --interactive` in the same process. An access
+  request that waits for an admin is a state: run the same command again
+  after the approval.
+- New: `coor join` prints one line each on stderr after a join: the tools on
+  `PATH` (`claude`, `codex`, `tmux`, `git`, `gh`), the version of `coor`
+  against the broker (with the `coor self-update --to <tag>` line), the host
+  label, the host part of the preflight (disk, load, memory, swap; one
+  line) and `next: coor agent new <name> --mode wrap|headless` (#496). The
+  checks start no tool: no usage command, no `--version` run, no report and
+  no new file; the line names `coor preflight --tool <tool>` for the full
+  check. stdout and the exit codes do not change. A missing repository
+  names `--interactive`.
+- New: `coor join --host-label <label>` sets `[host] label` in
+  `config.toml`, and `coor join --keep-token` keeps the stored token of
+  matching settings without a sign-in (#496).
+- Docs: `docs/install.md` starts with the three steps of the first setup;
+  `docs/interactive.md` describes the `--interactive` convention (#498).
 - New: `coor agent new <name> --mode wrap|headless` (#497). One command makes,
   checks or repairs an agent. `--mode headless` runs the steps of
   `coor agent init` and prints the `coor agent service install` line. `--mode

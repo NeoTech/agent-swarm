@@ -76,6 +76,31 @@ soak only read files and work on each system.
 /// docs/decisions/329-agent-init.md).
 pub const WINDOWS_REFUSAL: &str = "coor agent is not supported on Windows: the agent loop and its service need systemd (Linux) or launchd (macOS); use WSL";
 
+/// `coor agent new <name> --interactive` with the prompter of a caller:
+/// `coor join --interactive` hands over its stdin reader, so no second
+/// reader of stdin waits (#496, #497).
+pub(crate) fn new_interactive(
+    name: &str,
+    env: &dyn Fn(&str) -> Option<String>,
+    ask: &mut crate::prompt_ui::Prompter,
+    out: &mut dyn Write,
+    diag: &mut dyn Write,
+) -> Result<u8, CoorError> {
+    if cfg!(windows) {
+        return Err(CoorError::Usage(WINDOWS_REFUSAL.into()));
+    }
+    let args = new_args::parse_new(&[name.to_string(), "--interactive".into()])?;
+    new::run(
+        &args,
+        env,
+        &mut std::io::empty(),
+        out,
+        diag,
+        Some(ask),
+        &crate::login::sign_in,
+    )
+}
+
 /// Run `coor agent`. The answer is the exit code.
 pub fn run(
     words: &[String],

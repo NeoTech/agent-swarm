@@ -278,11 +278,8 @@ fn headless(
     };
     match init::run_with(&init_args, hooks, env, stdin, out, diag) {
         Ok(code) => Ok(Done::Code(code)),
-        Err(CoorError::Refused {
-            status: 202,
-            code,
-            message,
-        }) if code == "access_pending" => {
+        Err(err) if crate::access::waiting(&err).is_some() => {
+            let message = crate::access::waiting(&err).unwrap_or_default().to_string();
             if broker::read_config(home)?.is_none() {
                 let config = broker::AgentConfig {
                     worker_url: args.worker_url.clone().unwrap_or_default(),

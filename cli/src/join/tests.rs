@@ -1,7 +1,7 @@
 //! Local onboarding and HTTP discovery tests for issue #75; no external account or user settings are used.
 
 use super::*;
-use std::io::Read;
+use std::io::{empty, sink, Read};
 use std::net::TcpListener;
 use std::path::PathBuf;
 
@@ -95,7 +95,7 @@ fn a_token_shaped_repository_name_is_refused_before_any_request() {
             discover(&direct, |_| panic!("no request with a token in the URL"))
                 .expect_err("discover refuses the name"),
         );
-        refused(run(&words, &|_| None, &mut Vec::new()).expect_err("join refuses the name"));
+        refused(run(&words, &|_| None, &mut empty(), &mut sink(), &mut sink()).expect_err("join"));
     }
 }
 

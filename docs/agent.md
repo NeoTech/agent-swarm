@@ -203,7 +203,8 @@ nothing. The exit code is 1 when something differs.
 
 ### The --interactive convention
 
-The flags are the interface. Each question has a flag.
+The flags are the interface. Each question has a flag. The rules of all
+setup commands are in [the --interactive convention](interactive.md).
 
 - Without `--interactive`, coor asks nothing, also on a terminal. A missing
   value (for example the mode of a new agent) is an error that names the flag

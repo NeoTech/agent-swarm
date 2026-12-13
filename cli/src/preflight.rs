@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAGE};
 use crate::error::CoorError;
-use crate::preflight_checks::{builtin_checks, show};
+use crate::preflight_checks::{builtin_checks, host_checks, show, Host};
 use crate::preflight_note::tool_usage_note;
 pub use crate::preflight_report::broker_outcome;
 use crate::preflight_tool::{Tool, UsageTable};
@@ -337,6 +337,19 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
     );
     println!("{}", outcome.line());
     Ok(outcome.exit_code())
+}
+
+/// The host part of the preflight for `coor join` (#496): disk, load, memory
+/// and swap with the limits of `<home>/config.toml`. It runs no AI tool, no
+/// `--version` of a configured binary and no usage command, sends no report
+/// and writes no file.
+pub fn host_outcome(home: &Path) -> Result<Outcome, CoorError> {
+    let limits = load_config(home)?;
+    let results: Vec<Outcome> = host_checks(&Host::measure(), &limits)
+        .into_iter()
+        .map(|check| check.outcome)
+        .collect();
+    Ok(combine(&results))
 }
 
 /// The reason of a WAIT, `None` for a READY.

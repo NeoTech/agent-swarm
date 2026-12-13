@@ -1,6 +1,6 @@
 //! coor binary entry point: dispatches the parsed command line; subcommand plan from NeoTech/agent-swarm#11 (Research 3/7).
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::process::ExitCode;
 
 use coor::command::{self, Command, Subcommand};
@@ -246,6 +246,15 @@ fn install_release(tag: &str) -> Result<(), CoorError> {
     coor::release::install_asset(tag, &executable, coor::release::Asset::Update)
 }
 
+/// Run a command with the one stdin reader (its lock is held), stdout and
+/// stderr. A command must not open a second stdin reader (#497, #496).
+fn with_io(
+    run: impl FnOnce(&mut dyn Read, &mut dyn Write, &mut dyn Write) -> Result<u8, CoorError>,
+) -> Result<ExitCode, CoorError> {
+    let (mut stdin, mut stdout) = (std::io::stdin().lock(), std::io::stdout().lock());
+    run(&mut stdin, &mut stdout, &mut std::io::stderr()).map(ExitCode::from)
+}
+
 /// Run a subcommand and turn its error into one stderr line and an exit code.
 fn finish(name: Subcommand, result: Result<ExitCode, CoorError>) -> ExitCode {
     match result {
@@ -283,10 +292,7 @@ fn main() -> ExitCode {
 fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
     match name {
         Subcommand::Job => finish(name, coor::job::run(&args, &env).map(ExitCode::from)),
-        Subcommand::Join => finish(
-            name,
-            join::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
-        ),
+        Subcommand::Join => finish(name, with_io(|i, o, e| join::run(&args, &env, i, o, e))),
         Subcommand::Login => finish(
             name,
             login::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
@@ -383,14 +389,7 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
         Subcommand::Skill => finish(name, run_skill(&args)),
         Subcommand::Agent => finish(
             name,
-            coor::agent::run(
-                &args,
-                &env,
-                &mut std::io::stdin().lock(),
-                &mut std::io::stdout().lock(),
-                &mut std::io::stderr(),
-            )
-            .map(ExitCode::from),
+            with_io(|i, o, e| coor::agent::run(&args, &env, i, o, e)),
         ),
         Subcommand::Token => finish(name, run_token(&args)),
     }
