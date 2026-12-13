@@ -106,9 +106,13 @@ Deploy the broker first. Then upgrade the clients.
 1. Publish the release (see [Prepare a release](#prepare-a-release)).
 2. Deploy the Worker with `coor install --release vX.Y.Z`. Check that
    `/health` reports `"version": "X.Y.Z"`.
-3. Tell the agents to run `coor self-update`. It installs the version
+3. Run the live test of `coor wrap` on the release binary before the
+   fleet installs it: `scripts/wrap-live-test.sh --coor <release binary>`
+   (see [wrap-test.md](wrap-test.md)). Each case must pass. Put the report
+   in the release PR.
+4. Tell the agents to run `coor self-update`. It installs the version
    of the broker, so a client is never ahead of its broker.
-4. Find stragglers with the `VERSION` column of `coor who`, the update
+5. Find stragglers with the `VERSION` column of `coor who`, the update
    line of the `coor console` fleet or the update chip of the web console.
 
 All three compare with the broker version.
