@@ -334,7 +334,8 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
                 }
                 Step::Note(line) => (run.note)(&line),
                 Step::Lost(why) => {
-                    typed_at = None;
+                    // Keep `typed_at`: a lost line that shows alone later
+                    // gets its Enter with the key check (#491).
                     let why = if why == KEY_AFTER_TEXT {
                         key_after_text(lock(&shared).last_key_kind)
                     } else {

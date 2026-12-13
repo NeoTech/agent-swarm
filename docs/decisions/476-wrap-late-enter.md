@@ -72,6 +72,9 @@ Claude Code updates the time of a running background agent each second.
    The review found the first form of this rule (60 seconds with an empty
    field) wrong: after a longer stall the next line went on top of the old
    one, and the field held both lines with no Enter.
+   Changed by #491 (`491-wrap-lost-settle.md`): after the bound, the field
+   must also stay empty for a settle time of 5 seconds after output of the
+   tool, and a lost line that shows alone later still gets its Enter.
 5. **Diagnostics.** The 5-second line has the field state and the screen
    size. `COOR_WRAP_TRACE=1` adds the form of the lower 12 rows of the screen
    model before each typed line and at the stop: frame lines, the prompt row

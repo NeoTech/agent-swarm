@@ -500,10 +500,18 @@ second line above, coor keeps the Enter of the line as owed:
   no Enter. The line stays with the user.
 - While the Enter is owed, coor types no other line, also when the field
   reads empty or a dialog shows.
-- 60 seconds after the typed text, the line counts as lost, and the next
-  line can be typed, only when the field reads empty and the tool wrote
-  output after the typed text. Only then the screen model is newer than the
-  text. A tool that wrote nothing since the text does not answer: the Enter
+- 60 seconds after the typed text (the bound), the line can count as lost.
+  Then the next line can be typed. The line counts as lost only when the
+  field reads empty, the tool wrote output after the typed text, and the
+  field stayed empty for a settle time of 5 seconds (#491). Only then the
+  screen model is newer than the text. The settle time starts at the latest
+  of: the bound, the first output of the tool after the typed text, and the
+  last time that the field showed text or was absent. A tool that was
+  stopped for more than 60 seconds draws the empty field first when it
+  continues, and shows the typed text after that. The settle time gives the
+  text the time to show. Output that came only before the bound starts the
+  settle time at the bound, so the line counts as lost at 65 seconds.
+- A tool that wrote nothing since the text does not answer: the Enter
   stays owed with no time limit, and nothing is typed. The log then gets
   one line:
 
@@ -516,8 +524,16 @@ The lines of an owed Enter that is not sent:
 ```text
 coor wrap: no late Enter for the typed line: the user pressed a key after the text was typed (input: text)
 coor wrap: no late Enter for the typed line: the input field showed a text that is not the typed line
-coor wrap: no late Enter for the typed line: the input field showed no text in 60 s: the line counts as lost
+coor wrap: no late Enter for the typed line: the input field showed no text in 60 s and for 5 s after output of the tool: the line counts as lost
 ```
+
+A line that counts as lost can show later. When the field shows that line
+alone, the user pressed no key after the text was typed, and coor typed no
+other line since, coor sends Enter and logs
+`coor wrap: late Enter for the typed line after <n> s` (#491). When coor
+typed the next line on top, the field shows both lines: no Enter for
+either line, and the next line gets the log line
+`no Enter for the typed line: the input field showed a text that is not the typed line`.
 
 The count at the end (`typed with no Enter`) does not count a line that got
 a late Enter. The normal Enter and the late Enter use the same compare of

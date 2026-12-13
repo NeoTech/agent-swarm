@@ -41,6 +41,7 @@ fn timings(quiet_limit: Option<Duration>) -> Timings {
         gap: ms(200),
         nudge_gap: ms(0),
         owed: ms(10_000),
+        owed_settle: ms(5000),
         quiet_limit,
     }
 }

@@ -334,6 +334,10 @@ mod pty_busy_tests;
 mod pty_shown_tests;
 
 #[cfg(all(test, unix))]
+#[path = "pty_stall_tests.rs"]
+mod pty_stall_tests;
+
+#[cfg(all(test, unix))]
 #[path = "pty_enter_tests.rs"]
 mod pty_enter_tests;
 

@@ -67,8 +67,9 @@ session at the end so `coor wrap` writes its exit counts before the server
 stops, and then the stop of its tmux server and its broker. A `SIGSTOP`
 always gets its `SIGCONT`, also when a case fails.
 
-The script answers the folder trust question of a new work folder with its
-default (yes), as a person does. In the `permission-dialog` case it presses
+The script answers the folder trust question of a new work folder with
+yes, as a person does. Claude Code 2.1.346 marks `No, exit` first: the
+script moves to the yes item, then presses Enter. In the `permission-dialog` case it presses
 Escape on the permission dialog, as a person does.
 
 ## Evidence

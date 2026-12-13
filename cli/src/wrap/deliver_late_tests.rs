@@ -3,7 +3,7 @@ use super::tests::{deliverer, direct, ms, shows, view};
 use super::*;
 
 /// The field shows the typed line `D1`, a start of it, or other text.
-fn text(typed: Typed) -> View {
+pub(super) fn text(typed: Typed) -> View {
     shows(match typed {
         Typed::Line => "D1",
         Typed::Start => "D",
@@ -12,7 +12,7 @@ fn text(typed: Typed) -> View {
 }
 
 /// Type D1 and pass the give-up time with an empty field: the Enter is owed.
-fn owed() -> (Deliverer, Instant) {
+pub(super) fn owed() -> (Deliverer, Instant) {
     let (mut d, t0) = (deliverer(), Instant::now());
     d.push(direct("D1"));
     d.push(direct("D2"));
@@ -80,13 +80,18 @@ fn an_empty_field_past_the_bound_after_output_loses_the_line_and_typing_goes_on(
     }
     // A dialog holds the owed line also past the bound.
     assert_eq!(d.step(ms(t0, 70_000), written(Field::Absent)), Step::Wait);
-    let lost = d.step(ms(t0, 70_100), written(Field::Empty));
-    let why = format!("{STILL_EMPTY} in 60 s: the line counts as lost");
+    // The field must stay empty for the settle time after the dialog (#491).
+    assert_eq!(d.step(ms(t0, 70_100), written(Field::Empty)), Step::Wait);
+    assert_eq!(d.step(ms(t0, 75_000), written(Field::Empty)), Step::Wait);
+    let lost = d.step(ms(t0, 75_100), written(Field::Empty));
+    let why = format!(
+        "{STILL_EMPTY} in 60 s and for 5 s after output of the tool: the line counts as lost"
+    );
     assert_eq!(lost, Step::Lost(why));
     // The next line goes when the tool is quiet again.
-    assert_eq!(d.step(ms(t0, 70_200), written(Field::Empty)), Step::Wait);
+    assert_eq!(d.step(ms(t0, 75_200), written(Field::Empty)), Step::Wait);
     assert_eq!(
-        d.step(ms(t0, 72_000), view(Field::Empty)),
+        d.step(ms(t0, 77_000), view(Field::Empty)),
         Step::Type("D2".into())
     );
 }
