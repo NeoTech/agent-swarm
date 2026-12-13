@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `scripts/wrap-live-test.sh`, the live test protocol of `coor wrap`
+  (#482). It runs Claude Code sessions under `coor wrap` in a tmux server of
+  its own against the mock broker, and checks 16 cases (nudges, direct
+  messages in and out of a turn, long lines, a stopped tool, text of the
+  user, old and refused messages, the end of the monitor, a permission
+  dialog, `when_busy = "hold"`) by the wrap log and the transcript. It
+  prints one PASS or FAIL report. `docs/release.md` makes the run a step
+  before the fleet installs a release. See `docs/wrap-test.md`.
 - Fix: a nudge of `coor wrap` reaches an idle session with a background
   subagent (#477). Claude Code draws the timer of a background subagent
   each second, so the screen was never quiet for 1.5 seconds and the nudge
