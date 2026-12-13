@@ -1,4 +1,4 @@
-//! The checks of `coor join` that need no person (NeoTech/agent-swarm#496): the tools on PATH, the version against the broker `/health` (docs/protocol.md), the host label and the host part of `coor preflight`; one line each, never an exit code, and no tool starts.
+//! The checks of `coor join` that need no person (NeoTech/agent-swarm#496): the tools on PATH, the version against the broker `/health` (docs/protocol.md), the host label and the host part of `coor preflight`; one line each, never an exit code, and no agent tool starts.
 
 use std::io::Write;
 use std::path::Path;
@@ -118,8 +118,10 @@ pub(crate) fn host_label_line(home: &Path, machine: &dyn Fn() -> Option<String>)
 }
 
 /// The host part of the preflight (disk, load, memory, swap) as one line.
-/// No AI tool, no `--version` of a binary and no usage command runs, and no
-/// file is written: the line names the full check.
+/// It may run host utilities (`df`, and `vm_stat` / `sysctl` on macOS) on
+/// PATH as `coor preflight` does. No agent tool, no `--version` of a
+/// configured binary and no usage command runs, and no file is written: the
+/// line names the full check.
 pub(crate) fn preflight_line(home: &Path, probe: &Probe) -> String {
     let full = "the full check: coor preflight --tool <tool>";
     match (probe.preflight)(home) {

@@ -65,7 +65,8 @@ coor agent new <name> --interactive
 Then it shows the summary and asks to confirm. After the join it prints
 the `preflight:` line and the `doctor:` lines. A failed doctor gives exit
 code 1. The `preflight:` line is the host part only (disk, load, memory,
-swap): the join starts no tool. The full check is
+swap; it runs host utilities such as `df`, and on macOS `vm_stat` and
+`sysctl`, on `PATH`): the join starts no agent tool. The full check is
 `coor preflight --tool <tool>`.
 
 At the end it asks for the name of the first agent. A name starts

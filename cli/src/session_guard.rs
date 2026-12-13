@@ -90,10 +90,10 @@ pub fn refusal(
     let refused = (default_used
         && settings::home_dir(&Overrides::default(), env)
             .map_or(true, |home| same_folder(&home, session)))
-        || flags
-            .iter()
-            .filter(|flag| !flag.is_empty())
-            .any(|flag| same_folder(Path::new(flag), session));
+        || flags.iter().filter(|flag| !flag.is_empty()).any(|flag| {
+            let expanded = settings::expand_home(flag, env).unwrap_or_else(|_| flag.clone());
+            same_folder(Path::new(&expanded), session)
+        });
     if !refused {
         return None;
     }

@@ -122,10 +122,11 @@ person: `tools:` (the programs `claude`, `codex`, `tmux`, `git` and `gh` on
 `preflight:` and `next: coor agent new <name> --mode wrap|headless`. These
 lines never change the exit code, and stdout does not change.
 
-The checks of a join start no tool. `tools:` only looks for the files on
+The checks of a join start no agent tool. `tools:` only looks for the files on
 `PATH`. `preflight:` is the host part of `coor preflight` only: free disk
 space, load, free memory and swap, with the limits of `[preflight]` in
-`config.toml`, as one `READY` or `WAIT` line. It runs no usage command (for
+`config.toml`, as one `READY` or `WAIT` line (it runs host utilities such as
+`df`, and on macOS `vm_stat` and `sysctl`, on `PATH`). It runs no usage command (for
 example `claude -p /usage`), no `--version` of a configured binary and no
 `gh auth status`. It sends no status to the broker and writes no file. The
 line names the full check: `coor preflight --tool <tool>`.
@@ -135,8 +136,9 @@ table coor cannot edit stops the join before a token is issued. If the write
 fails after the join, the line is `host label: not set: <reason>` and the
 exit code does not change. `--keep-token` refuses a stored token that the
 broker reports for a different agent than the `agent_id` of `config.toml`.
-A `--home` or an answer that starts with `~/` is in your home folder, also
-when the shell did not expand it.
+A `--home` (for any command that takes `--home`, or `COOR_HOME`) or an
+answer that starts with `~/` is in your home folder, also when the shell
+did not expand it. Other `~` forms such as `~bob/x` are refused.
 
 An access request that waits for an admin is exit code 1. The error says
 which command the admin runs. After the approval, run the same command
