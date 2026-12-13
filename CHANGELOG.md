@@ -2,23 +2,6 @@
 
 ## Unreleased
 
-- Fix: `coor wrap` no longer counts a typed line as lost too early after a
-  stop of the tool of more than 60 seconds (#491). Version 0.1.16 has the
-  defect. When the tool continues, it draws the empty input field first and
-  shows the typed text after that. The first output made the line count as
-  lost, no Enter went, and the text in the field held each later line. Now,
-  after the bound of 60 seconds, the line counts as lost only when the field
-  stays empty for 5 seconds after output of the tool. The log line says so:
-  `... showed no text in 60 s and for 5 s after output of the tool: the
-  line counts as lost`. A lost line that shows later as the only text of the
-  field, with no key of the user and no other typed line since, still gets
-  its Enter (`late Enter for the typed line after <n> s`). See
-  `docs/decisions/491-wrap-lost-settle.md`.
-- Fix: `scripts/wrap-live-test.sh` answers the folder trust question of
-  Claude Code 2.1.346 with yes. That version marks `No, exit` first, so the
-  Enter of the script ended the session (`the type session showed no input
-  field in 120 s`).
-
 ## 0.1.17
 
 Read the [upgrade notes](#upgrade-notes-0117) before you upgrade.
@@ -71,6 +54,22 @@ Read the [upgrade notes](#upgrade-notes-0117) before you upgrade.
   Enter still goes only when the field shows the typed line alone, so coor
   never submits a suggestion or other dim text. See
   `docs/decisions/483-wrap-prompt-suggestion.md`.
+- Fix: `coor wrap` no longer counts a typed line as lost too early after a
+  stop of the tool of more than 60 seconds (#491, #494). Version 0.1.16 has the
+  defect. When the tool continues, it draws the empty input field first and
+  shows the typed text after that. The first output made the line count as
+  lost, no Enter went, and the text in the field held each later line. Now,
+  after the bound of 60 seconds, the line counts as lost only when the field
+  stays empty for 5 seconds after output of the tool. The log line says so:
+  `... showed no text in 60 s and for 5 s after output of the tool: the
+  line counts as lost`. A lost line that shows later as the only text of the
+  field, with no key of the user and no other typed line since, still gets
+  its Enter (`late Enter for the typed line after <n> s`). See
+  `docs/decisions/491-wrap-lost-settle.md`.
+- Fix: `scripts/wrap-live-test.sh` answers the folder trust question of
+  Claude Code 2.1.346 with yes (#494). That version marks `No, exit` first, so the
+  Enter of the script ended the session (`the type session showed no input
+  field in 120 s`).
 - Fix: the web console keeps the top of a new page (#438, #485). On a tall
   window the empty Send form was in the upper half of the screen before the
   first snapshot. The first snapshot used it as the scroll anchor, so the
