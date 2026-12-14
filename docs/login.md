@@ -1,5 +1,10 @@
 # GitHub sign-in
 
+For the first setup of a host, use `coor join --interactive`: it finds the
+broker, signs in with GitHub and saves the settings (see
+[the first setup](install.md#first-setup-three-steps)). This page describes
+`coor login`, the sign-in alone.
+
 To get a channel credential, set the broker URL in `config.toml` or pass
 `--worker-url`. Then run these commands.
 

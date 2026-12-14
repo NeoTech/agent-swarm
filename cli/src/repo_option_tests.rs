@@ -26,6 +26,9 @@ fn cases() -> Vec<Case> {
     fn sink() -> Vec<u8> {
         Vec::new()
     }
+    fn join(words: &[String], e: Env) -> Result<u8, CoorError> {
+        crate::join::run(words, e, &mut std::io::empty(), &mut sink(), &mut sink())
+    }
     /// A command whose only repository value is `--channel` (doctor, whoami).
     type Run = fn(&[String], Env, &mut dyn std::io::Write) -> Result<String, CoorError>;
     fn channel_only(run: Run) -> Check {
@@ -305,14 +308,12 @@ fn cases() -> Vec<Case> {
             Box::new(|e, v| ok(crate::login::run(&words(&["--channel", v]), e, &mut sink()))),
         ),
         (
+            "join/discover.rs",
+            Box::new(|e, v| ok(join(&words(&[v, "--worker-url", "https://127.0.0.1:9"]), e))),
+        ),
+        (
             "join.rs",
-            Box::new(|e, v| {
-                ok(crate::join::run(
-                    &words(&[v, "--worker-url", "https://127.0.0.1:9"]),
-                    e,
-                    &mut sink(),
-                ))
-            }),
+            Box::new(|e, v| ok(join(&words(&[v, "--interactive"]), e))),
         ),
         // coor agent init (#329) and new (#497): --repo, --fork and --channel.
         agent_case("agent/init_args.rs", "--repo"),
@@ -359,7 +360,7 @@ fn every_repo_option_is_refused_through_channel_parse_before_any_call() {
             );
             // An option is refused by `Channel::option`, not by an earlier
             // usage error. The positional words have their own text.
-            let positional = ["join.rs", "install/login_options.rs"].contains(&file);
+            let positional = file.starts_with("join") || file == "install/login_options.rs";
             assert!(
                 positional || text.contains("needs <owner>/<repo>"),
                 "{file}: {value}: not the repository check: {text}"

@@ -145,7 +145,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ),
     // A link in the text of a join error (#337): no request uses it.
     (
-        "join.rs",
+        "join/discover.rs",
         "\"https://github.com/NeoTech/agent-swarm/blob/main/docs/install.md#owner-checklist\";",
     ),
     ("install/cf_api.rs", "url.strip_prefix(\"http://\")"),

@@ -22,12 +22,21 @@ Start with `AGENTS.md`. The design is in issue #11 (research comments 1/7 to 7/7
 
 ## Connect to a team
 
-On Linux or macOS, install the CLI and join the repository channel:
+On Linux or macOS, the first setup has three steps: install the CLI, join
+the repository channel and make the first agent:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/NeoTech/agent-swarm/main/scripts/install.sh | sh
-coor join example/repo
+coor join --interactive
+coor agent new <name> --interactive
 ```
+
+`coor join --interactive` asks for each value that no flag gives, shows what
+it finds (the tools on `PATH`, the version against the broker, the settings
+folder, the host label) and asks to confirm before a write. At the end it
+offers `coor agent new`. A script or an agent gives the values as flags:
+`coor join example/repo`. See
+[the --interactive convention](docs/interactive.md).
 
 The script installs to `~/.local/bin/coor`. Add `~/.local/bin` to `PATH`
 if necessary. When no release exists, the script builds from source.
@@ -96,7 +105,7 @@ and no release has it yet.
 
 | Command                                                          | Role                                                              | Since      | Use                                                                                                                                                                  |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `coor join <owner/repo>`                                         | none (GitHub sign-in)                                             | 0.1.0      | Save settings, sign in, install the skill and check the broker. See [install](docs/install.md#connect-to-an-existing-broker).                                        |
+| `coor join <owner/repo>`                                         | none (GitHub sign-in)                                             | 0.1.0      | Save settings, sign in, install the skill and check the broker. Flags, or `--interactive`. See [install](docs/install.md#connect-to-an-existing-broker).             |
 | `coor login --channel <owner/repo>`                              | none (GitHub sign-in)                                             | 0.1.0      | Get a channel token. `--refresh` renews it (`--console`: the sign-in). See [sign-in](docs/login.md).                                                                 |
 | `coor monitor`                                                   | reader                                                            | 0.1.0      | Print one JSON line for each message. Sends the heartbeat. Keeps a cursor.                                                                                           |
 | `coor send`                                                      | sender (`--notify`: worker)                                       | 0.1.0      | Post one message. Retries from a local outbox. `--notify` rings the console bell of a person. `--direct` (0.1.14): a direct message for [coor wrap](docs/wrap.md).   |
