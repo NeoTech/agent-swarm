@@ -192,12 +192,12 @@ fn labels(
             context.args.set(opt, list.join(","));
             (opt, list)
         }
-        (Some(_), Some(_)) => {
+        // (None, Some(_)) cannot come from the iterator; it is the same error.
+        (_, Some(_)) => {
             return Err(CoorError::Usage(
                 "coor runner labels needs one of --add, --remove and --set; --interactive asks for it on a terminal".into(),
             ));
         }
-        (None, Some(_)) => unreachable!(),
     };
 
     let rows = vec![
@@ -250,10 +250,19 @@ mod tests {
         }
     }
 
-    #[test]
-    fn add_and_labels_ask_omitted_fields_and_no_changes_nothing() {
-        let root = std::env::temp_dir().join(format!("coor-runner-int-{}", std::process::id()));
+    fn temp_root(tag: &str) -> std::path::PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("coor-runner-int-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    // coor runner add starts a runner host: Unix only (launch::no_host).
+    #[cfg(unix)]
+    #[test]
+    fn add_asks_omitted_fields_and_no_changes_nothing() {
+        let root = temp_root("add");
         let tpl = root.join("tpl");
         std::fs::create_dir_all(&tpl).unwrap();
         std::fs::write(tpl.join("config.sh"), "#!/bin/sh\n").unwrap();
@@ -285,7 +294,26 @@ mod tests {
         let text = String::from_utf8_lossy(&out);
         assert_eq!(code, EXIT_FAILURE, "{text}");
         assert!(!text.contains("Runner labels"), "{text}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
+    #[cfg(not(unix))]
+    #[test]
+    fn add_is_refused_off_unix_before_a_question() {
+        let root = temp_root("add-off-unix");
+        let ctx = context_with(&["add", "--interactive"], &root);
+        let mut bytes = b"pr-test\n".as_slice();
+        let mut out = Vec::new();
+        let mut ask = Prompter::new(&mut bytes);
+        let err = run(ctx, &mut ask, &mut out, &mut Vec::new()).unwrap_err();
+        assert!(matches!(err, CoorError::Unsupported(_)), "{err:?}");
+        assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn labels_asks_omitted_fields_and_no_changes_nothing() {
+        let root = temp_root("labels");
         let ctx = context_with(&["labels", "--interactive"], &root);
         let mut bytes = b"runner-1\nadd\npr-test\nno\n".as_slice();
         let mut out = Vec::new();

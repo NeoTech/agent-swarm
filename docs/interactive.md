@@ -24,7 +24,9 @@ all day have no guided form.
    reads only the stdin reader that `main` gives the command. A second
    reader of stdin waits for ever (#497).
 7. An agent session cannot use the guided form: the deny list of a session
-   has the command (`Bash(coor agent:*)`, `Bash(coor join:*)`).
+   has the command (`Bash(coor agent:*)`, `Bash(coor join:*)`,
+   `Bash(coor install:*)`, `Bash(coor admin:*)`, `Bash(coor token:*)`,
+   `Bash(coor runner:*)`; `cli/src/tool_session.rs`).
 
 ## The commands
 

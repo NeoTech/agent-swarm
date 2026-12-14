@@ -82,7 +82,9 @@ pub fn run_on_interactive(
         return Ok(0);
     }
 
-    if resolved.action == Action::Install && names.len() == 1 {
+    // A real install without the tool fails: refuse before the confirmation.
+    // A dry run only shows the unit and the warning, as without --interactive.
+    if resolved.action == Action::Install && !resolved.dry_run && names.len() == 1 {
         let (_, warning) = expected(host, agents, &names[0])?;
         if let Some(why) = warning {
             return Err(CoorError::Config(why));

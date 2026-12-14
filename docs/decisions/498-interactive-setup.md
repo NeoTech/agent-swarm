@@ -41,6 +41,14 @@ the seven rules in [docs/interactive.md](../interactive.md).
 - **Deny list already blocks agent sessions.** `tool_session::DENY` and
   `session_guard::ROUND` already block `agent`, `install`, `admin`, `token`
   and `runner`.
+- **A guided service dry run behaves as a plain dry run.** `coor agent
+  service install --interactive --dry-run` shows the unit and the warning
+  about a missing tool, and exits 0, as without `--interactive`. Only a real
+  install refuses a missing tool, before the confirmation (review of PR #505).
+- **`coor runner add` stays Unix only.** The guided form refuses it on
+  Windows before a question, as `launch::no_host` does without
+  `--interactive`. Its tests are split: the `add` test runs on Unix only, the
+  `labels` test runs on each platform.
 
 ## Dropped
 
