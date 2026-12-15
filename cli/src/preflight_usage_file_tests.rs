@@ -94,8 +94,11 @@ fn the_older_codex_line_gives_both_windows_and_the_95_limit() {
 #[test]
 fn a_codex_window_whose_reset_has_passed_counts_as_a_new_window() {
     let profile = builtin(Tool::Codex);
-    // The week was full, then it reset at 19:00: no WAIT for ever on an old line.
+    // The week was full at 18:50, then it reset at 19:00: no WAIT for ever on
+    // an old line. (A line time after its reset is usage unknown: see
+    // a_codex_reset_before_the_line_time_is_usage_unknown.)
     let old = CODEX_WEEK
+        .replace("2026-12-03T19:30", "2026-12-03T18:50")
         .replace("41.0", "99")
         .replace("1796749957", "1796324400");
     let readings = parse_codex_tail(&old, None, &profile, now()).unwrap();

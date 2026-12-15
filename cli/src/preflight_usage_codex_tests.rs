@@ -6,6 +6,7 @@ use crate::preflight::*;
 use crate::preflight_tests::{temp, wait_reason};
 use crate::preflight_tool::*;
 use crate::preflight_usage::*;
+use crate::preflight_usage_file::parse_codex_tail;
 use crate::preflight_usage_tests::{canned, now};
 
 /// A recorded Codex `token_count` line: weekly window 41 % used.
@@ -109,6 +110,33 @@ fn a_newest_session_with_no_finished_turn_falls_back_to_the_next_file() {
         "usage unknown: no rate_limits in the codex session files"
     );
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_codex_reset_before_the_line_time_is_usage_unknown() {
+    let profile = builtin(Tool::Codex);
+    // Line time 2026-12-03T19:30:00.512Z; 18:30:00Z is Unix 1796322600.
+    let window = r#""used_percent":41.0,"window_minutes":10080,"resets_at":1796749957"#;
+    let full = |reset: &str| CODEX_WEEK.replace(window, &format!(r#""used_percent":99,{reset}"#));
+    // One hour before the line time, as Unix seconds, RFC 3339 or a negative
+    // `resets_in_seconds`: the reading contradicts itself (review of PR #507).
+    for reset in [
+        r#""resets_at":1796322600"#,
+        r#""resets_at":"2026-12-03T18:30:00Z""#,
+        r#""resets_in_seconds":-3600"#,
+    ] {
+        let line = full(reset);
+        assert_ne!(line, CODEX_WEEK);
+        assert_eq!(
+            parse_codex_tail(&line, None, &profile, now()).unwrap_err(),
+            "codex primary reset is before its reading time",
+            "{line}"
+        );
+    }
+    // Within 60 s before the line time it still is a passed window (0 %).
+    let edge = full(r#""resets_at":"2026-12-03T19:29:01Z""#);
+    let read = parse_codex_tail(&edge, None, &profile, now()).unwrap();
+    assert_eq!(read[0].used, 0.0);
 }
 
 #[test]

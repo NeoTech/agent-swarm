@@ -10,11 +10,9 @@ use serde_json::Value;
 use crate::preflight_checks::Check;
 use crate::preflight_tool::Profile;
 use crate::preflight_usage::{judge, Reading};
-use crate::preflight_usage_file::{check_age, rolled, unknown, used_percent};
-
-/// The screen shows minutes only: a screen-form reset up to this long before
-/// `at` is the same minute as `at` (seconds).
-const SCREEN_SLACK: i64 = 60;
+use crate::preflight_usage_file::{
+    check_age, rolled, unknown, used_percent, RESET_SLACK as SCREEN_SLACK,
+};
 
 /// The length of the grok weekly window (seconds). A screen-form reset is in
 /// the week after `at`: the screen shows the end of the current window.
@@ -59,16 +57,22 @@ pub fn command_check(
     }
 }
 
-/// Read the grok usage JSON file, at most `max_bytes`.
+/// Read the grok usage JSON file, at most `max_bytes`. A path that is not a
+/// plain file (a named pipe, a device, a folder) is usage unknown before the
+/// open: the open of a pipe with no writer does not return (review of PR #507).
 pub fn usage_json_readings(
     path: &Path,
     profile: &Profile,
     now: Timestamp,
 ) -> Result<Vec<Reading>, String> {
-    let file = File::open(path).map_err(|e| match e.kind() {
+    let fail = |e: std::io::Error| match e.kind() {
         std::io::ErrorKind::NotFound => "no usage file".to_string(),
         kind => format!("cannot read the usage file: {kind}"),
-    })?;
+    };
+    if !std::fs::metadata(path).map_err(fail)?.is_file() {
+        return Err("usage file is not a plain file".into());
+    }
+    let file = File::open(path).map_err(fail)?;
     let mut bytes = Vec::new();
     file.take(profile.max_bytes.saturating_add(1))
         .read_to_end(&mut bytes)
@@ -127,7 +131,13 @@ pub fn parse_usage_json_in(
         }
     };
     check_age(at, profile, now, "usage file")?;
-    Ok(vec![rolled("Weekly limit".into(), used, reset, now)])
+    Ok(vec![rolled(
+        "usage file",
+        "Weekly limit".into(),
+        used,
+        (reset, at),
+        now,
+    )?])
 }
 
 /// The screen form of a grok reset: `December 19, 00:20` (an English month

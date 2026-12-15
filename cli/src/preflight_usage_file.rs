@@ -16,12 +16,14 @@ pub use crate::preflight_usage_grok::{
 };
 use crate::preflight_used_lines::UnknownAction;
 
-/// One run reads at most this many times `max_bytes` from the Codex session
-/// files, so that a run stays short.
+/// One run reads at most this many times `max_bytes` of Codex session files.
 const SCAN_BUDGET: u64 = 16;
 
 /// A time stamp more than this far in the future is not believed (seconds).
 const MAX_SKEW: i64 = 300;
+
+/// A reset up to this long before its reading time is that minute (seconds).
+pub(crate) const RESET_SLACK: i64 = 60;
 
 /// The length of a weekly window in minutes.
 const WEEK_MINUTES: i64 = 7 * 24 * 60;
@@ -61,8 +63,7 @@ pub fn file_source(format: Format) -> &'static str {
     }
 }
 
-/// The usage check of a file profile. Each failure is *usage unknown*, and
-/// `unknown_action` gives the result.
+/// The usage check of a file profile; each failure is *usage unknown*.
 pub fn file_check(profile: &Profile, now: Timestamp) -> (Check, Vec<Reading>) {
     let read = match profile.path.as_deref().map(Path::new) {
         None => Err("no home folder for the usage file".to_string()),
@@ -118,10 +119,20 @@ pub(crate) fn used_percent(value: Option<&Value>) -> Option<f64> {
     (used.is_finite() && used >= 0.0).then(|| used.min(100.0))
 }
 
-/// A limit whose reset has passed has started a new window: no session of
-/// this login has used it since the reading, so it counts as 0 % with no reset.
-pub(crate) fn rolled(label: String, used: f64, reset: Timestamp, now: Timestamp) -> Reading {
-    if reset <= now {
+/// A reset after the reading time `at` that has passed started a new window:
+/// 0 % with no reset. A reset over `RESET_SLACK` before `at` is usage unknown:
+/// `used` was read after it, so one of them is wrong (review of PR #507).
+pub(crate) fn rolled(
+    what: &str,
+    label: String,
+    used: f64,
+    (reset, at): (Timestamp, Timestamp),
+    now: Timestamp,
+) -> Result<Reading, String> {
+    if reset.as_second() < at.as_second().saturating_sub(RESET_SLACK) {
+        return Err(format!("{what} reset is before its reading time"));
+    }
+    Ok(if reset <= now {
         Reading {
             label,
             used: 0.0,
@@ -133,7 +144,7 @@ pub(crate) fn rolled(label: String, used: f64, reset: Timestamp, now: Timestamp)
             used,
             reset: Some(reset),
         }
-    }
+    })
 }
 
 /// The modification time of a file.
@@ -385,5 +396,5 @@ fn codex_window(
         _ => None,
     }
     .ok_or_else(|| format!("codex {key} has no reset time"))?;
-    Ok(rolled(label, used, reset, now))
+    rolled(&format!("codex {key}"), label, used, (reset, at), now)
 }

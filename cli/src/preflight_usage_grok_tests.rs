@@ -162,6 +162,79 @@ fn the_screen_reset_takes_the_year_of_the_next_such_time() {
 }
 
 #[test]
+fn an_rfc3339_reset_before_at_is_usage_unknown_never_a_new_window() {
+    // 99 % read at 19:05 with a reset at 14:05 the same day: the reader saw
+    // 99 % after the reset that it reports (review of PR #507).
+    let before =
+        r#"{"ok": true, "pct": 99, "reset": "2026-12-03T14:05:00Z", "at": "2026-12-03T19:05:00Z"}"#;
+    assert_eq!(
+        parse(before).unwrap_err(),
+        "usage file reset is before its reading time"
+    );
+    let profile = table_command();
+    let check = usage_check(&profile, None, now(), &canned(before));
+    assert_eq!(
+        check.outcome.line(),
+        "WAIT usage unknown: usage file reset is before its reading time retry=600"
+    );
+    // Up to 60 s before `at` is the same minute: a new window at 0 % by `now`.
+    let edge = before.replace("14:05:00", "19:04:00");
+    assert_eq!(parse(&edge).unwrap()[0].used, 0.0);
+    let over = before.replace("14:05:00", "19:03:59");
+    assert!(parse(&over).is_err(), "{over}");
+    // A reset after `at` that has passed by `now` is still a new window (0 %).
+    let passed = before.replace("14:05:00", "19:10:00");
+    let later = ts("2026-12-03T20:00:00Z");
+    let read = parse_usage_json_in(
+        passed.as_bytes(),
+        &builtin(Tool::Grok),
+        later,
+        Some(&host()),
+    );
+    assert_eq!(read.unwrap()[0].used, 0.0);
+}
+
+fn table_command() -> Profile {
+    toml::from_str::<UsageTable>("[grok]\ncommand = [\"grok-usage\"]\n")
+        .unwrap()
+        .profile(Tool::Grok)
+}
+
+/// A usage `path` that is a named pipe gives usage unknown at once; it does
+/// not wait for a writer (review of PR #507).
+#[cfg(unix)]
+#[test]
+fn a_usage_path_that_is_a_named_pipe_does_not_hang() {
+    let dir = crate::preflight_tests::temp();
+    let fifo = dir.join("usage.json");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let path = fifo.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(usage_json_readings(&path, &builtin(Tool::Grok), now()));
+    });
+    let read = rx.recv_timeout(Duration::from_secs(5));
+    if read.is_err() {
+        // Free the blocked open, so that the test process can end.
+        let _ = std::fs::OpenOptions::new().write(true).open(&fifo);
+    }
+    assert_eq!(
+        read.expect("the read of a named pipe hung"),
+        Err("usage file is not a plain file".to_string())
+    );
+    // A folder is no usage file either.
+    assert_eq!(
+        usage_json_readings(&dir, &builtin(Tool::Grok), now()),
+        Err("usage file is not a plain file".to_string())
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn the_usage_command_gives_the_json_and_fails_closed() {
     let table =
         toml::from_str::<UsageTable>("[grok]\ncommand = [\"grok-usage\", \"--json\"]\n").unwrap();

@@ -42,9 +42,16 @@ Status: taken by an agent for issue #506. Not an owner decision.
    as 0 % with no reset time. The reading is from the window before. Without
    this rule, a full week (WAIT) would stay full in the file after the reset,
    and the agent would never start the session that writes a new reading.
+   This holds only for a reset after the reading time. A reset more than
+   60 s before the reading time (`at` of grok in any form, the Codex line
+   time) is usage unknown: the reader saw that percent after that reset, so
+   the percent or the reset is wrong. Before the third review of PR #507,
+   only the grok screen form had this check; an RFC 3339 grok `reset`, a
+   Codex `resets_at` or a negative `resets_in_seconds` before the reading
+   gave 0 %, so a full week read as `READY`.
 6. **Codex: read from the end.** Session files grow to many MB. coor reads
    the newest file from its end, `max_bytes` (default 4 MiB) at a time, and
-   takes the last line with a `rate_limits.primary` object. A line longer
+   takes the last line with a `rate_limits` key (item 7). A line longer
    than `max_bytes` is skipped: it is a tool output, not a `token_count`
    line. One run reads at most 16 times `max_bytes` (64 MiB by default);
    after that the result is usage unknown. Before the review of PR #507,
@@ -101,6 +108,11 @@ Status: taken by an agent for issue #506. Not an owner decision.
 10. **Time checks.** The reading time is the line `timestamp` (codex) or
    `at` (grok); codex falls back to the file change time. A time more than
    300 s in the future is usage unknown (a wrong clock or a bad writer).
+   A grok `path` that is not a plain file (a named pipe, a device, a
+   folder) is usage unknown before coor opens it: the open of a named pipe
+   with no writer does not return (third review of PR #507, finding 2). A
+   small race stays: the file can change type between the check and the
+   open. Codex already keeps only plain files.
 11. **No path in a reason.** The reason names `session log` or `usage file`,
     never a path (#289, #358).
 12. **Module split.** `preflight_tool.rs` was at 396 lines. The tool
@@ -132,5 +144,7 @@ Status: taken by an agent for issue #506. Not an owner decision.
 - Cutting a usage command output at 64 KiB and parsing the rest: a cut
   output can lose a limit line. An output over 64 KiB is now a failed
   command (`<program> output is over 65536 bytes`), for every tool.
+- The passed-reset rule (0 %) for a reset before the reading time: the
+  reading contradicts itself, and it gives `READY` for a full week.
 - A strict schema for the grok file (deny unknown keys): an operator tool
   that adds a key would stop each agent.
