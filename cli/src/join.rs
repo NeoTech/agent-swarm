@@ -44,7 +44,7 @@ in .coor.toml, sign in with GitHub, save the settings and the token, install
 the coor skill in the current folder and run coor doctor. Then, on stderr,
 one line each: the tools on PATH, the version of coor against the broker,
 the host label, the host part of coor preflight (disk, load, memory, swap)
-and the next step. These checks start no tool and never change the exit
+and the next step. These checks start no agent tool and never change the exit
 code; the full check is coor preflight --tool <tool>. An access request that waits for an admin is
 exit 1: after the approval, run the same command again.
 

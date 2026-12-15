@@ -114,6 +114,19 @@ fn a_different_settings_folder_is_not_refused() {
     }
     // A --home after `--` is not an option.
     assert!(refusal(Subcommand::Token, &words("list -- --home /tmp/x"), &same).is_some());
+    // A leading `~/` in --home expands before comparing with the session folder.
+    let tilde_env = |key: &str| match key {
+        ENV_SESSION_HOME => Some("/users/a/agents/bot/coor".to_string()),
+        "COOR_HOME" => Some("/tmp/other".to_string()),
+        "HOME" => Some("/users/a".to_string()),
+        _ => None,
+    };
+    assert!(refusal(
+        Subcommand::Token,
+        &words("list --home ~/agents/bot/coor"),
+        &tilde_env
+    )
+    .is_some());
 }
 
 /// Without COOR_HOME the default folder (~/.coor) is the folder of the

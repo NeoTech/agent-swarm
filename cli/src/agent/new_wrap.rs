@@ -26,11 +26,18 @@ pub(super) struct Plan {
 }
 
 /// Read the folder and the flags. Nothing is written.
-pub(super) fn plan(args: &NewArgs, layout: Layout) -> Result<Plan, CoorError> {
+pub(super) fn plan(
+    args: &NewArgs,
+    layout: Layout,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Plan, CoorError> {
     let old = AgentEnv::read(&layout.root.join(WRAP_ENV))?;
     let from_env = |key: &str| steps::saved(old.as_ref(), key);
     let home = match args.home.clone().or_else(|| from_env(files::COOR_HOME)) {
-        Some(dir) => layout::real_path(Path::new(&dir))?,
+        Some(dir) => {
+            let expanded = crate::settings::expand_home(&dir, env)?;
+            layout::real_path(Path::new(&expanded))?
+        }
         None => layout.coor_home(),
     };
     let tool = match (args.tool, from_env(files::TOOL)) {

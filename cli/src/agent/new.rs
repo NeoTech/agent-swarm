@@ -118,7 +118,7 @@ pub(crate) fn run(
     args.mode = Some(mode);
     new_args::check_mode(&args)?;
     let plan = match mode {
-        Mode::Wrap => Some(new_wrap::plan(&args, layout.clone())?),
+        Mode::Wrap => Some(new_wrap::plan(&args, layout.clone(), env)?),
         Mode::Headless => None,
     };
     let folder_tool = match &plan {

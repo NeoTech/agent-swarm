@@ -207,6 +207,42 @@ mod unix {
         assert_ne!(std::fs::read_to_string(&skill).unwrap(), "my own skill\n");
     }
 
+    /// NeoTech/agent-swarm#503: `--home ~/<sub>` expands to `$HOME/<sub>`;
+    /// wrap.env and start.sh keep the absolute folder, never the `~`.
+    #[test]
+    fn wrap_home_flag_expands_a_leading_tilde() {
+        let f = Fixture::new();
+        let work = f.tmp.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let file = token_file(&f);
+        let run = agent(
+            &f,
+            &[
+                "new",
+                "bot",
+                "--mode",
+                "wrap",
+                "--tool",
+                "codex",
+                "--token-file",
+                file.to_str().unwrap(),
+                "--workdir",
+                work.to_str().unwrap(),
+                "--home",
+                "~/bot-home",
+            ],
+        );
+        assert_eq!(run.code, Some(0), "{}\n{}", run.stdout, run.stderr);
+        let home = std::fs::canonicalize(&f.real).unwrap().join("bot-home");
+        assert_eq!(mode(&home.join("credentials")), 0o600);
+        let env = std::fs::read_to_string(f.root().join("wrap.env")).unwrap();
+        let start = std::fs::read_to_string(f.root().join("start.sh")).unwrap();
+        let line = format!("COOR_HOME={}", home.display());
+        assert!(env.contains(&line), "{env}");
+        assert!(start.contains(&line), "{start}");
+        assert!(!env.contains('~') && !start.contains('~'), "{env}\n{start}");
+    }
+
     #[test]
     fn an_agent_id_with_a_live_stream_is_refused_before_a_write() {
         let f = Fixture::new();
