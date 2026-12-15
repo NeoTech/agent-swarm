@@ -2411,7 +2411,10 @@ for codex and grok: `wait`, so it is never `READY` by mistake):
   16 times `max_bytes` read), a window without `used_percent` or reset,
   a reset more than 60 s before the reading time (`<source> reset is before
   its reading time`: the reader saw that percent after that reset, so one of
-  them is wrong);
+  them is wrong). A Codex line with no `timestamp` takes the file change
+  time, which is only the latest time of the line: for it, only a negative
+  `resets_in_seconds` has this rule, and a passed `resets_at` is a new
+  window;
 - a reading older than `max_age` (codex: 604800 s, grok: 7200 s), or more
   than 300 s in the future.
 

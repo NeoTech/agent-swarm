@@ -135,7 +135,7 @@ pub fn parse_usage_json_in(
         "usage file",
         "Weekly limit".into(),
         used,
-        (reset, at),
+        (reset, Some(at)),
         now,
     )?])
 }

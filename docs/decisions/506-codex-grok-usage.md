@@ -49,6 +49,15 @@ Status: taken by an agent for issue #506. Not an owner decision.
    only the grok screen form had this check; an RFC 3339 grok `reset`, a
    Codex `resets_at` or a negative `resets_in_seconds` before the reading
    gave 0 %, so a full week read as `READY`.
+   A Codex line with no `timestamp` takes the file change time as its
+   reading time (item 10). That time is only the latest time of the line,
+   so a `resets_at` before it does not prove that the reading is after the
+   reset: it is a new window (0 %), as before the third review. A negative
+   `resets_in_seconds` stays usage unknown, because it counts from the
+   reading time itself. Dropped: usage unknown for this case too. It gave a
+   `WAIT` that lasted to `max_age` (7 days) or to a session started by hand
+   (fourth review of PR #507, finding 1). The recorded Codex lines all have
+   a `timestamp`.
 6. **Codex: read from the end.** Session files grow to many MB. coor reads
    the newest file from its end, `max_bytes` (default 4 MiB) at a time, and
    takes the last line with a `rate_limits` key (item 7). A line longer

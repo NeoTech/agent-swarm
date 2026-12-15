@@ -140,6 +140,46 @@ fn a_codex_reset_before_the_line_time_is_usage_unknown() {
 }
 
 #[test]
+fn a_reset_before_the_file_time_of_a_line_with_no_timestamp_is_a_new_window() {
+    let profile = builtin(Tool::Codex);
+    // No line `timestamp`: the file time (now) is only the latest time of the
+    // line. A reset one hour before it can be after the line, so it is a new
+    // window (0 %), not usage unknown that lasts to max_age (fourth review of
+    // PR #507).
+    let file_time = Some(now());
+    let past = now().as_second() - 3600;
+    let bare =
+        |reset: &str| format!(r#"{{"rate_limits":{{"primary":{{"used_percent":99,{reset}}}}}}}"#);
+    for reset in [
+        format!(r#""resets_at":{past}"#),
+        format!(
+            r#""resets_at":"{}""#,
+            jiff::Timestamp::from_second(past).unwrap()
+        ),
+    ] {
+        let read = parse_codex_tail(&bare(&reset), file_time, &profile, now()).unwrap();
+        assert_eq!(read[0].used, 0.0, "{reset}");
+        assert_eq!(read[0].reset, None, "{reset}");
+    }
+    // A negative `resets_in_seconds` counts from the reading time itself, so
+    // it still contradicts the reading.
+    assert_eq!(
+        parse_codex_tail(
+            &bare(r#""resets_in_seconds":-3600"#),
+            file_time,
+            &profile,
+            now()
+        )
+        .unwrap_err(),
+        "codex primary reset is before its reading time"
+    );
+    // A future reset keeps its percent.
+    let ahead = format!(r#""resets_at":{}"#, now().as_second() + 3600);
+    let read = parse_codex_tail(&bare(&ahead), file_time, &profile, now()).unwrap();
+    assert_eq!(read[0].used, 99.0);
+}
+
+#[test]
 fn a_reading_before_a_long_tool_output_is_found() {
     let dir = temp();
     let sessions = dir.join("sessions");

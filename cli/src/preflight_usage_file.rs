@@ -11,6 +11,8 @@ use crate::preflight::{Level, Outcome};
 use crate::preflight_checks::Check;
 use crate::preflight_tool::{Format, Profile};
 use crate::preflight_usage::{judge, Reading};
+pub use crate::preflight_usage_codex::parse_codex_tail;
+use crate::preflight_usage_codex::{codex_line_readings, last_rate_limits};
 pub use crate::preflight_usage_grok::{
     command_check, parse_screen_reset, parse_usage_json, parse_usage_json_in, usage_json_readings,
 };
@@ -24,9 +26,6 @@ const MAX_SKEW: i64 = 300;
 
 /// A reset up to this long before its reading time is that minute (seconds).
 pub(crate) const RESET_SLACK: i64 = 60;
-
-/// The length of a weekly window in minutes.
-const WEEK_MINUTES: i64 = 7 * 24 * 60;
 
 /// The usage file of a profile, or `None` when no home folder is known.
 /// `path` of the profile wins (`~/` is the home folder). Else: codex
@@ -122,14 +121,16 @@ pub(crate) fn used_percent(value: Option<&Value>) -> Option<f64> {
 /// A reset after the reading time `at` that has passed started a new window:
 /// 0 % with no reset. A reset over `RESET_SLACK` before `at` is usage unknown:
 /// `used` was read after it, so one of them is wrong (review of PR #507).
+/// `at` is `None` when the exact reading time is not known (a Codex line with
+/// no `timestamp`): then a passed reset always is a new window.
 pub(crate) fn rolled(
     what: &str,
     label: String,
     used: f64,
-    (reset, at): (Timestamp, Timestamp),
+    (reset, at): (Timestamp, Option<Timestamp>),
     now: Timestamp,
 ) -> Result<Reading, String> {
-    if reset.as_second() < at.as_second().saturating_sub(RESET_SLACK) {
+    if at.is_some_and(|at| reset.as_second() < at.as_second().saturating_sub(RESET_SLACK)) {
         return Err(format!("{what} reset is before its reading time"));
     }
     Ok(if reset <= now {
@@ -299,102 +300,4 @@ fn last_rate_limits_in(
         end = start;
     }
     Ok(None)
-}
-
-/// The last line of `text` with a `rate_limits` key, whatever its value: a
-/// null `rate_limits` or `primary` is the newest reading too, and it is usage
-/// unknown (review of PR #507).
-fn last_rate_limits(text: &str) -> Option<(Value, Value)> {
-    text.lines()
-        .rev()
-        .filter(|line| line.contains("\"rate_limits\""))
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .find_map(|line| {
-            let limits = find_rate_limits(&line, 0)?.clone();
-            Some((line, limits))
-        })
-}
-
-/// The readings of the last line with a `rate_limits` key.
-/// `file_time` is the reading time when the line has no `timestamp`.
-pub fn parse_codex_tail(
-    text: &str,
-    file_time: Option<Timestamp>,
-    profile: &Profile,
-    now: Timestamp,
-) -> Result<Vec<Reading>, String> {
-    let (line, limits) = last_rate_limits(text)
-        .ok_or_else(|| "no rate_limits in the codex session file".to_string())?;
-    codex_line_readings(&line, &limits, file_time, profile, now)
-}
-
-/// The readings of one `rate_limits` line, after the time checks.
-fn codex_line_readings(
-    line: &Value,
-    limits: &Value,
-    file_time: Option<Timestamp>,
-    profile: &Profile,
-    now: Timestamp,
-) -> Result<Vec<Reading>, String> {
-    let at = line
-        .get("timestamp")
-        .and_then(Value::as_str)
-        .and_then(|t| t.parse::<Timestamp>().ok())
-        .or(file_time)
-        .ok_or_else(|| "codex rate_limits have no time".to_string())?;
-    check_age(at, profile, now, "codex rate_limits")?;
-    if !limits.is_object() {
-        return Err("codex rate_limits are not an object".into());
-    }
-    let mut readings = Vec::new();
-    for (key, required) in [("primary", true), ("secondary", false)] {
-        match limits.get(key).filter(|w| !w.is_null()) {
-            Some(window) => readings.push(codex_window(key, window, at, now)?),
-            None if required => return Err(format!("codex rate_limits have no {key}")),
-            None => {}
-        }
-    }
-    Ok(readings)
-}
-
-/// The value of a `rate_limits` key (null too), at most 4 levels deep
-/// (`payload.rate_limits` in the session files).
-fn find_rate_limits(value: &Value, depth: u8) -> Option<&Value> {
-    let object = value.as_object()?;
-    if let Some(limits) = object.get("rate_limits") {
-        return Some(limits);
-    }
-    if depth >= 4 {
-        return None;
-    }
-    object.values().find_map(|v| find_rate_limits(v, depth + 1))
-}
-
-/// One Codex window: `used_percent`, `window_minutes` and `resets_at` (Unix
-/// seconds or RFC 3339) or `resets_in_seconds` (from the line time).
-fn codex_window(
-    key: &str,
-    window: &Value,
-    at: Timestamp,
-    now: Timestamp,
-) -> Result<Reading, String> {
-    let used = used_percent(window.get("used_percent"))
-        .ok_or_else(|| format!("codex {key} has no used_percent"))?;
-    let minutes = window.get("window_minutes").and_then(Value::as_i64);
-    let label = match (minutes, key) {
-        (Some(WEEK_MINUTES), _) | (None, "primary") => "Weekly limit".to_string(),
-        (Some(300), _) => "Session limit".to_string(),
-        (Some(n), _) => format!("{n}-minute limit"),
-        (None, _) => "Secondary limit".to_string(),
-    };
-    let reset = match (window.get("resets_at"), window.get("resets_in_seconds")) {
-        (Some(Value::Number(n)), _) => n.as_i64().and_then(|s| Timestamp::from_second(s).ok()),
-        (Some(Value::String(t)), _) => t.parse::<Timestamp>().ok(),
-        (_, Some(n)) => n
-            .as_i64()
-            .and_then(|s| Timestamp::from_second(at.as_second().checked_add(s)?).ok()),
-        _ => None,
-    }
-    .ok_or_else(|| format!("codex {key} has no reset time"))?;
-    rolled(&format!("codex {key}"), label, used, (reset, at), now)
 }

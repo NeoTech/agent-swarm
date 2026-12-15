@@ -93,6 +93,7 @@ pub mod preflight_tool;
 #[cfg(test)]
 mod preflight_tool_tests;
 pub mod preflight_usage;
+pub mod preflight_usage_codex;
 #[cfg(test)]
 mod preflight_usage_codex_tests;
 pub mod preflight_usage_file;
