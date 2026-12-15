@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- New: `--interactive` on the remaining setup commands (#498): `coor agent
+  service`, `coor install`, `coor admin` (`cloudflare` and `login`),
+  `coor token issue`, and `coor runner` (`add` and `labels`). Each uses
+  `cli/src/prompt_ui.rs` with the `stdin` lock of `main::with_io`, asks only
+  for omitted values, shows a summary with no token before any write, refuses
+  non-terminal use with exit code 2, and leaves `no`/EOF unchanged. Missing
+  flag errors without `--interactive` now name `--interactive`.
 - New: `coor join --interactive [<owner/repo>]` (#496), the guided first
   setup. It asks for each value that no flag gives (repository, settings
   folder, agent name suffix, role, host label), shows what it finds before

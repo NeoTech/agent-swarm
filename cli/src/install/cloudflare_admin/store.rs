@@ -198,7 +198,8 @@ impl Store {
             .ok_or_else(|| CoorError::Config("no Cloudflare credential; run init first".into()))?;
         if names.any(|name| name != first) {
             return Err(CoorError::Config(
-                "select a credential entry with --account".into(),
+                "select a credential entry with --account; --interactive asks for it on a terminal"
+                    .into(),
             ));
         }
         Ok(first.clone())

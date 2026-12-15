@@ -48,7 +48,9 @@ pub(super) fn add(context: &Context, diag: &mut dyn Write) -> Result<String, Coo
     let args = &context.args;
     let labels = args.list("labels")?.unwrap_or_default();
     if labels.is_empty() {
-        return Err(CoorError::Usage("coor runner add needs --labels".into()));
+        return Err(CoorError::Usage(
+            "coor runner add needs --labels; --interactive asks for it on a terminal".into(),
+        ));
     }
     let template = PathBuf::from(args.needed("runner-dir")?);
     let ttl = args

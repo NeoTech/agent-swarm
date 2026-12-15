@@ -180,7 +180,14 @@ pub fn run(
             if args.help {
                 return show(out, service_args::SERVICE_USAGE);
             }
-            service::run(&args, env, out)
+            if !args.interactive {
+                return service::run(&args, env, out);
+            }
+            if !crate::prompt_ui::on_terminal() {
+                return Err(crate::prompt_ui::no_terminal("coor agent service"));
+            }
+            let mut ask = crate::prompt_ui::Prompter::new(stdin);
+            service::run_interactive(&args, env, &mut ask, out)
         }
         Some("soak") => {
             let args = soak_args::parse_soak(&words[1..])?;

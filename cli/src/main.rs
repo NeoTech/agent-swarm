@@ -14,10 +14,9 @@ use coor::pick::Filter;
 use coor::pick_rules::PickRules;
 use coor::send::SendOptions;
 use coor::skill::{Installed, SkillAction};
-use coor::token_args::{self, TokenAction};
 use coor::{
     args, credentials, doctor, install, join, lease, login, monitor, next, next_args, send,
-    settings, skill, token, who,
+    settings, skill, who,
 };
 
 mod multi_monitor;
@@ -202,41 +201,21 @@ fn run_next(words: &[String]) -> Result<ExitCode, CoorError> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn run_install(words: &[String]) -> Result<ExitCode, CoorError> {
-    let parsed = install::args::parse_install(words)?;
-    if parsed.help {
-        return Ok(show(install::args::INSTALL_USAGE));
-    }
-    let mut out = std::io::stdout().lock();
-    let mut diag = std::io::stderr();
-    install::run(&parsed, &env, &mut out, &mut diag)?;
-    Ok(ExitCode::SUCCESS)
-}
-
-fn run_admin(words: &[String]) -> Result<ExitCode, CoorError> {
+fn run_admin(
+    words: &[String],
+    stdin: &mut dyn Read,
+    out: &mut dyn Write,
+    diag: &mut dyn Write,
+) -> Result<u8, CoorError> {
     if words.first().is_some_and(|s| s == "queue") {
-        return coor::queue::run(&words[1..], &env).map(|text| show(&text));
+        let text = coor::queue::run(&words[1..], &env)?;
+        return out
+            .write_all(text.as_bytes())
+            .and_then(|()| out.flush())
+            .map(|()| 0)
+            .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")));
     }
-    let mut out = std::io::stdout().lock();
-    let mut diag = std::io::stderr();
-    install::cloudflare_admin::run(words, &env, &mut out, &mut diag)?;
-    Ok(ExitCode::SUCCESS)
-}
-
-fn run_token(words: &[String]) -> Result<ExitCode, CoorError> {
-    let parsed = token_args::parse_token(words)?;
-    if parsed.action == TokenAction::Help {
-        return Ok(show(&format!(
-            "{}\n{}",
-            token_args::TOKEN_USAGE,
-            args::SETTINGS_USAGE
-        )));
-    }
-    let settings = settings::load(&parsed.overrides, &env)?;
-    let credential = credentials::load_admin(&settings.home, &settings.channel)?;
-    let mut out = std::io::stdout().lock();
-    token::run(&settings, &credential, &parsed, &mut out)?;
-    Ok(ExitCode::SUCCESS)
+    install::cloudflare_admin::run_with_io(words, &env, stdin, out, diag)
 }
 
 /// Install a checked release over this executable (`coor update-order`, #274).
@@ -319,7 +298,7 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
         ),
         Subcommand::Runner => finish(
             name,
-            coor::runner::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
+            with_io(|i, o, e| coor::runner::run_with_io(&args, &env, i, o, e)),
         ),
         Subcommand::Status => finish(name, coor::status::run(&args, &env).map(|text| show(&text))),
         Subcommand::Metrics => finish(
@@ -358,13 +337,16 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
         Subcommand::Send => finish(name, run_send(&args)),
         Subcommand::Lease => finish(name, run_lease(&args)),
         Subcommand::Next => finish(name, run_next(&args)),
-        Subcommand::Install => finish(name, run_install(&args)),
+        Subcommand::Install => finish(
+            name,
+            with_io(|i, o, e| install::run_with_io(&args, &env, i, o, e)),
+        ),
         Subcommand::Profile => finish(
             name,
             coor::profile::run(&args, &env, &mut std::io::stdout().lock(), false)
                 .map(|()| ExitCode::SUCCESS),
         ),
-        Subcommand::Admin => finish(name, run_admin(&args)),
+        Subcommand::Admin => finish(name, with_io(|i, o, e| run_admin(&args, i, o, e))),
         Subcommand::Bridge => finish(
             name,
             coor::bridge::run(
@@ -391,6 +373,9 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
             name,
             with_io(|i, o, e| coor::agent::run(&args, &env, i, o, e)),
         ),
-        Subcommand::Token => finish(name, run_token(&args)),
+        Subcommand::Token => finish(
+            name,
+            with_io(|i, o, _| coor::token::run_with_io(&args, &env, i, o)),
+        ),
     }
 }

@@ -225,3 +225,87 @@ fn linger_off_gives_a_note_on_systemd_only() {
     assert!(!out.contains("linger"), "{out}");
     std::fs::remove_dir_all(&f.dir).unwrap();
 }
+
+#[test]
+fn interactive_install_asks_only_missing_target_and_confirms() {
+    let f = fixture("interactive", Kind::Systemd);
+    let mut fake = Fake::default();
+    let mut args = ServiceArgs {
+        action: Action::Install,
+        action_given: true,
+        interactive: true,
+        ..ServiceArgs::default()
+    };
+    let mut no_in = b"bot\nno\n".as_slice();
+    let mut out = Vec::new();
+    let mut ask = crate::prompt_ui::Prompter::new(&mut no_in);
+    let code =
+        run_on_interactive(&args, &f.host, &f.agents, &mut fake, &mut ask, &mut out).unwrap();
+    let text = String::from_utf8_lossy(&out);
+    assert_eq!(code, EXIT_FAILURE, "{text}");
+    assert!(!text.contains("Service action"), "{text}");
+    assert!(text.contains("Agent name"), "{text}");
+    assert!(text.contains("not confirmed; nothing changed"), "{text}");
+    assert!(fake.calls.is_empty());
+    assert!(!unit_file(&f).exists());
+
+    args.name = None;
+    let mut yes_in = b"bot\nyes\n".as_slice();
+    let mut out = Vec::new();
+    let mut ask = crate::prompt_ui::Prompter::new(&mut yes_in);
+    let code =
+        run_on_interactive(&args, &f.host, &f.agents, &mut fake, &mut ask, &mut out).unwrap();
+    let text = String::from_utf8_lossy(&out);
+    assert_eq!(code, 0, "{text}");
+    assert!(unit_file(&f).is_file());
+    assert!(fake.running && fake.enabled);
+    std::fs::remove_dir_all(&f.dir).unwrap();
+}
+
+#[test]
+fn interactive_dry_run_shows_a_missing_tool_and_a_real_install_refuses_it() {
+    let mut f = fixture("interactive-no-tool", Kind::Systemd);
+    f.host.path = Some("/nowhere".into());
+    let mut fake = Fake::default();
+    let mut args = ServiceArgs {
+        action: Action::Install,
+        action_given: true,
+        dry_run: true,
+        interactive: true,
+        name: Some("bot".into()),
+        ..ServiceArgs::default()
+    };
+    // As without --interactive: the dry run shows the unit and the warning.
+    let mut input = b"".as_slice();
+    let mut out = Vec::new();
+    let mut ask = crate::prompt_ui::Prompter::new(&mut input);
+    let code =
+        run_on_interactive(&args, &f.host, &f.agents, &mut fake, &mut ask, &mut out).unwrap();
+    let text = String::from_utf8_lossy(&out);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("dry run"), "{text}");
+    assert!(
+        text.contains("# warning:") && text.contains("codex"),
+        "{text}"
+    );
+    assert!(!f.host.unit_dir.exists());
+    assert!(fake.changes().is_empty(), "{:?}", fake.calls);
+
+    // A real install is refused before the confirmation and writes nothing.
+    args.dry_run = false;
+    let mut input = b"yes\n".as_slice();
+    let mut out = Vec::new();
+    let mut ask = crate::prompt_ui::Prompter::new(&mut input);
+    let err =
+        run_on_interactive(&args, &f.host, &f.agents, &mut fake, &mut ask, &mut out).unwrap_err();
+    assert!(matches!(err, CoorError::Config(_)), "{err:?}");
+    assert!(
+        err.to_string().contains("codex is not on the PATH"),
+        "{err}"
+    );
+    let text = String::from_utf8_lossy(&out);
+    assert!(!text.contains("coor agent service install:"), "{text}");
+    assert!(!f.host.unit_dir.exists());
+    assert!(fake.changes().is_empty(), "{:?}", fake.calls);
+    std::fs::remove_dir_all(&f.dir).unwrap();
+}
