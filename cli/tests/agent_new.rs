@@ -366,6 +366,58 @@ mod unix {
         assert_eq!(rows[0]["agent_id"], rows[1]["agent_id"]);
     }
 
+    /// #500: GitHub names are case-insensitive. config.toml keeps the channel
+    /// as the user typed it, so the same channel in a different case is the
+    /// same channel: the same id is still refused.
+    #[test]
+    fn the_same_agent_id_on_the_same_channel_in_another_case_is_refused() {
+        let f = Fixture::new();
+        let first = wrap_first(&f);
+        assert_eq!(first.code, Some(0), "{}\n{}", first.stdout, first.stderr);
+        // The first agent typed the channel in lower case. The test broker
+        // matches the channel as typed, so the new agent keeps its case.
+        let config = f.root().join("coor/config.toml");
+        let text = std::fs::read_to_string(&config).unwrap();
+        let lower = text.replace(
+            "channel = \"NeoTech/Camcraft\"",
+            "channel = \"neotech/camcraft\"",
+        );
+        assert_ne!(lower, text, "{text}");
+        std::fs::write(&config, lower).unwrap();
+
+        let file = token_file(&f);
+        let work = f.tmp.join("work-case");
+        std::fs::create_dir_all(&work).unwrap();
+        let second = agent(
+            &f,
+            &[
+                "new",
+                "helper",
+                "--mode",
+                "wrap",
+                "--tool",
+                "codex",
+                "--channel",
+                "NeoTech/Camcraft",
+                "--token-file",
+                file.to_str().unwrap(),
+                "--workdir",
+                work.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(second.code, Some(2), "{}\n{}", second.stdout, second.stderr);
+        assert!(
+            second.stderr.contains("local agent bot"),
+            "{}",
+            second.stderr
+        );
+        assert!(!f
+            .root()
+            .with_file_name("helper")
+            .join("coor/credentials")
+            .exists());
+    }
+
     #[test]
     fn no_mode_without_a_terminal_names_the_flag_and_interactive_needs_a_terminal() {
         let f = Fixture::new();
