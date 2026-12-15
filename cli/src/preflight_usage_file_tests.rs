@@ -182,14 +182,15 @@ fn the_newest_codex_session_file_is_read_from_its_tail() {
     let check = usage_check(&small, None, now(), &canned("unused"));
     assert_eq!(check.outcome, Outcome::Ready(Level::Full));
     assert_eq!(check.detail, "Weekly limit 41% used");
-    // A line longer than max_bytes cannot be read: usage unknown.
+    // A line longer than max_bytes is skipped, and the read stops at
+    // 16 x max_bytes: usage unknown.
     let tiny = Profile {
         max_bytes: 100,
         ..profile
     };
     assert_eq!(
         wait_reason(&usage_check(&tiny, None, now(), &canned("unused")).outcome),
-        "usage unknown: no rate_limits in the codex session file"
+        "usage unknown: no rate_limits in the last 1600 bytes of the codex session files"
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -244,7 +245,7 @@ fn a_broken_stale_or_oversized_grok_file_is_never_ready() {
         ),
         (
             &GROK.replace("2026-12-08T17:12:37Z", "next week"),
-            "usage file has no RFC 3339 'reset'",
+            "usage file 'reset' is not RFC 3339 or '<Month> <day>, <HH:MM>'",
         ),
         (
             &GROK.replace("19:05", "17:59"),

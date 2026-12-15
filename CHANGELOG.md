@@ -4,8 +4,11 @@
 
 - New: `coor preflight --tool codex` and `--tool grok` check the usage of
   the sub (#506). codex reads the newest `rate_limits` line of its newest
-  session file (`$CODEX_HOME/sessions`); grok reads the JSON file
-  `~/.grok/usage.json` that an operator tool writes. The 85 / 95 limits,
+  session file (`$CODEX_HOME/sessions`), and falls back to the next file
+  when the newest session has no finished turn; grok reads the JSON of the
+  grok reader from `~/.grok/usage.json` or from the stdout of the profile
+  `command` (`ok: false` is usage unknown; `reset` is RFC 3339 or the
+  screen form `December 19, 00:20` in host local time). The 85 / 95 limits,
   `pace_margin`, `pace_action` and `unknown_action` apply. A missing,
   broken, too large or stale file is *usage unknown*, and the default for
   both tools is `WAIT`. New profile keys: `path`, `max_age`, `max_bytes`;

@@ -1,4 +1,4 @@
-//! The file usage sources of `coor preflight --tool` (NeoTech/agent-swarm#506): the `rate_limits` lines of the Codex session files and the usage JSON file of grok, read with a size limit and a maximum age, fail closed; format in docs/protocol.md, section 25.
+//! The file usage sources of `coor preflight --tool` (NeoTech/agent-swarm#506): the `rate_limits` lines of the Codex session files and the shared fail-closed rules of the file profiles (size limit, maximum age); format in docs/protocol.md, section 25.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -11,7 +11,14 @@ use crate::preflight::{Level, Outcome};
 use crate::preflight_checks::Check;
 use crate::preflight_tool::{Format, Profile};
 use crate::preflight_usage::{judge, Reading};
+pub use crate::preflight_usage_grok::{
+    command_check, parse_screen_reset, parse_usage_json, parse_usage_json_in, usage_json_readings,
+};
 use crate::preflight_used_lines::UnknownAction;
+
+/// One run reads at most this many times `max_bytes` from the Codex session
+/// files, so that a run stays short.
+const SCAN_BUDGET: u64 = 16;
 
 /// A time stamp more than this far in the future is not believed (seconds).
 const MAX_SKEW: i64 = 300;
@@ -71,7 +78,7 @@ pub fn file_check(profile: &Profile, now: Timestamp) -> (Check, Vec<Reading>) {
 }
 
 /// The check of usage that coor cannot read: `unknown_action` decides.
-fn unknown(profile: &Profile, why: &str) -> Check {
+pub(crate) fn unknown(profile: &Profile, why: &str) -> Check {
     let why = format!("usage unknown: {why}");
     let outcome = match profile.unknown_action {
         UnknownAction::Full => Outcome::Ready(Level::Full),
@@ -86,7 +93,12 @@ fn unknown(profile: &Profile, why: &str) -> Check {
 }
 
 /// Refuse a reading time in the future or older than `max_age`.
-fn check_age(at: Timestamp, profile: &Profile, now: Timestamp, what: &str) -> Result<(), String> {
+pub(crate) fn check_age(
+    at: Timestamp,
+    profile: &Profile,
+    now: Timestamp,
+    what: &str,
+) -> Result<(), String> {
     let age = now.as_second() - at.as_second();
     if age < -MAX_SKEW {
         return Err(format!("{what} time is in the future"));
@@ -101,14 +113,14 @@ fn check_age(at: Timestamp, profile: &Profile, now: Timestamp, what: &str) -> Re
 }
 
 /// A percent from 0 to 100; a number over 100 is a full limit (100).
-fn used_percent(value: Option<&Value>) -> Option<f64> {
+pub(crate) fn used_percent(value: Option<&Value>) -> Option<f64> {
     let used = value?.as_f64()?;
     (used.is_finite() && used >= 0.0).then(|| used.min(100.0))
 }
 
 /// A limit whose reset has passed has started a new window: no session of
 /// this login has used it since the reading, so it counts as 0 % with no reset.
-fn rolled(label: String, used: f64, reset: Timestamp, now: Timestamp) -> Reading {
+pub(crate) fn rolled(label: String, used: f64, reset: Timestamp, now: Timestamp) -> Reading {
     if reset <= now {
         Reading {
             label,
@@ -129,52 +141,15 @@ fn modified(meta: &std::fs::Metadata) -> Option<Timestamp> {
     Timestamp::try_from(meta.modified().ok()?).ok()
 }
 
-/// Read the grok usage JSON file: `{"pct": N, "reset": "<RFC 3339>", "at": "<RFC 3339>"}`.
-pub fn usage_json_readings(
-    path: &Path,
-    profile: &Profile,
-    now: Timestamp,
-) -> Result<Vec<Reading>, String> {
-    let file = File::open(path).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => "no usage file".to_string(),
-        kind => format!("cannot read the usage file: {kind}"),
-    })?;
-    let mut bytes = Vec::new();
-    file.take(profile.max_bytes.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("cannot read the usage file: {}", e.kind()))?;
-    if bytes.len() as u64 > profile.max_bytes {
-        return Err(format!("usage file is over {} bytes", profile.max_bytes));
-    }
-    parse_usage_json(&bytes, profile, now)
-}
-
-/// The parse of [`usage_json_readings`].
-pub fn parse_usage_json(
-    bytes: &[u8],
-    profile: &Profile,
-    now: Timestamp,
-) -> Result<Vec<Reading>, String> {
-    let value: Value =
-        serde_json::from_slice(bytes).map_err(|_| "usage file is not valid JSON".to_string())?;
-    let time = |key: &str| {
-        value
-            .get(key)
-            .and_then(Value::as_str)
-            .and_then(|t| t.parse::<Timestamp>().ok())
-            .ok_or_else(|| format!("usage file has no RFC 3339 '{key}'"))
-    };
-    let used = used_percent(value.get("pct"))
-        .ok_or_else(|| "usage file has no percent 'pct'".to_string())?;
-    let (reset, at) = (time("reset")?, time("at")?);
-    check_age(at, profile, now, "usage file")?;
-    Ok(vec![rolled("Weekly limit".into(), used, reset, now)])
-}
-
 /// The newest `*.jsonl` file under the Codex `sessions/<y>/<m>/<d>/` folder.
-/// A session that started yesterday can still write, so the two newest day
-/// folders with a session file count; the newest change time wins.
 pub fn newest_session(sessions: &Path) -> Result<Option<PathBuf>, String> {
+    Ok(session_files(sessions)?.into_iter().next())
+}
+
+/// The `*.jsonl` files of the two newest day folders that have one, the
+/// newest change time first. A session that started yesterday can still
+/// write, so yesterday's folder counts too.
+pub fn session_files(sessions: &Path) -> Result<Vec<PathBuf>, String> {
     let mut found: Vec<(Timestamp, PathBuf)> = Vec::new();
     let mut days = 0;
     for year in numbered(sessions)? {
@@ -199,12 +174,17 @@ pub fn newest_session(sessions: &Path) -> Result<Option<PathBuf>, String> {
                 }
                 days += usize::from(found.len() > before);
                 if days >= 2 {
-                    return Ok(found.into_iter().max().map(|(_, p)| p));
+                    return Ok(newest_first(found));
                 }
             }
         }
     }
-    Ok(found.into_iter().max().map(|(_, p)| p))
+    Ok(newest_first(found))
+}
+
+fn newest_first(mut found: Vec<(Timestamp, PathBuf)>) -> Vec<PathBuf> {
+    found.sort_by(|a, b| b.cmp(a));
+    found.into_iter().map(|(_, p)| p).collect()
 }
 
 /// The sub-folders of `dir` whose name is a number, the highest first. A
@@ -224,34 +204,101 @@ fn numbered(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(out.into_iter().map(|(_, p)| p).collect())
 }
 
-/// Read the newest `rate_limits` of the newest Codex session file: at most the
-/// last `max_bytes` of the file.
+/// Read the newest `rate_limits` of the Codex session files. The newest file
+/// is read from its end, `max_bytes` at a time. A file with no `rate_limits`
+/// line at all is a session with no finished turn (it stopped before its
+/// first `token_count` event): then the next newest file counts. A file that
+/// has a reading never falls back to an older one. One run reads at most
+/// `SCAN_BUDGET` times `max_bytes`.
 pub fn codex_readings(
     sessions: &Path,
     profile: &Profile,
     now: Timestamp,
 ) -> Result<Vec<Reading>, String> {
-    let path = newest_session(sessions)?.ok_or_else(|| "no codex session file".to_string())?;
-    let mut file =
-        File::open(&path).map_err(|e| format!("cannot read the session file: {}", e.kind()))?;
-    let meta = file
-        .metadata()
-        .map_err(|e| format!("cannot read the session file: {}", e.kind()))?;
-    let start = meta.len().saturating_sub(profile.max_bytes);
-    file.seek(SeekFrom::Start(start))
-        .map_err(|e| format!("cannot read the session file: {}", e.kind()))?;
-    let mut bytes = Vec::new();
-    file.take(profile.max_bytes)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("cannot read the session file: {}", e.kind()))?;
-    let text = String::from_utf8_lossy(&bytes);
-    // After a seek the first line is a part of a line.
-    let text = if start > 0 {
-        text.split_once('\n').map_or("", |(_, rest)| rest)
-    } else {
-        &text
-    };
-    parse_codex_tail(text, modified(&meta), profile, now)
+    let files = session_files(sessions)?;
+    if files.is_empty() {
+        return Err("no codex session file".into());
+    }
+    let mut budget = profile.max_bytes.saturating_mul(SCAN_BUDGET);
+    for path in &files {
+        if let Some((line, limits, file_time)) = last_rate_limits_in(path, profile, &mut budget)? {
+            return codex_line_readings(&line, &limits, file_time, profile, now);
+        }
+    }
+    Err("no rate_limits in the codex session files".into())
+}
+
+/// The last line of a session file with a `rate_limits.primary` object, read
+/// from the end in parts of `max_bytes`. A line longer than `max_bytes` is
+/// skipped (a tool output, not a `token_count` line). `None`: the whole file
+/// has none. An empty `budget` before the start of the file is an error.
+fn last_rate_limits_in(
+    path: &Path,
+    profile: &Profile,
+    budget: &mut u64,
+) -> Result<Option<(Value, Value, Option<Timestamp>)>, String> {
+    let fail = |e: std::io::Error| format!("cannot read the session file: {}", e.kind());
+    let mut file = File::open(path).map_err(fail)?;
+    let meta = file.metadata().map_err(fail)?;
+    let chunk = profile.max_bytes.max(1);
+    let mut end = meta.len();
+    // The start of the first line of the later part: the end of a line that
+    // began in this part.
+    let mut carry: Vec<u8> = Vec::new();
+    while end > 0 {
+        if *budget == 0 {
+            return Err(format!(
+                "no rate_limits in the last {} bytes of the codex session files",
+                profile.max_bytes.saturating_mul(SCAN_BUDGET)
+            ));
+        }
+        let size = chunk.min(end).min(*budget);
+        let start = end - size;
+        *budget -= size;
+        file.seek(SeekFrom::Start(start)).map_err(fail)?;
+        let mut bytes = Vec::new();
+        file.by_ref()
+            .take(size)
+            .read_to_end(&mut bytes)
+            .map_err(fail)?;
+        bytes.append(&mut carry);
+        let lines = if start == 0 {
+            &bytes[..]
+        } else {
+            match bytes.iter().position(|b| *b == b'\n') {
+                Some(nl) => {
+                    let (head, rest) = bytes.split_at(nl + 1);
+                    if head.len() as u64 <= chunk {
+                        carry = head[..nl].to_vec();
+                    }
+                    rest
+                }
+                None => {
+                    if bytes.len() as u64 <= chunk {
+                        carry = bytes.clone();
+                    }
+                    &[][..]
+                }
+            }
+        };
+        if let Some((line, limits)) = last_rate_limits(&String::from_utf8_lossy(lines)) {
+            return Ok(Some((line, limits, modified(&meta))));
+        }
+        end = start;
+    }
+    Ok(None)
+}
+
+/// The last line of `text` with a `rate_limits` object that has a `primary` window.
+fn last_rate_limits(text: &str) -> Option<(Value, Value)> {
+    text.lines()
+        .rev()
+        .filter(|line| line.contains("\"rate_limits\""))
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find_map(|line| {
+            let limits = find_rate_limits(&line, 0)?.clone();
+            Some((line, limits))
+        })
 }
 
 /// The readings of the last line with a `rate_limits` object that has a
@@ -262,16 +309,19 @@ pub fn parse_codex_tail(
     profile: &Profile,
     now: Timestamp,
 ) -> Result<Vec<Reading>, String> {
-    let (line, limits) = text
-        .lines()
-        .rev()
-        .filter(|line| line.contains("\"rate_limits\""))
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .find_map(|line| {
-            let limits = find_rate_limits(&line, 0)?.clone();
-            Some((line, limits))
-        })
+    let (line, limits) = last_rate_limits(text)
         .ok_or_else(|| "no rate_limits in the codex session file".to_string())?;
+    codex_line_readings(&line, &limits, file_time, profile, now)
+}
+
+/// The readings of one `rate_limits` line, after the time checks.
+fn codex_line_readings(
+    line: &Value,
+    limits: &Value,
+    file_time: Option<Timestamp>,
+    profile: &Profile,
+    now: Timestamp,
+) -> Result<Vec<Reading>, String> {
     let at = line
         .get("timestamp")
         .and_then(Value::as_str)
@@ -289,7 +339,6 @@ pub fn parse_codex_tail(
     }
     Ok(readings)
 }
-
 /// The `rate_limits` object with a `primary` window, at most 4 levels deep
 /// (`payload.rate_limits` in the session files).
 fn find_rate_limits(value: &Value, depth: u8) -> Option<&Value> {

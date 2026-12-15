@@ -4,12 +4,24 @@ Status: taken by an agent for issue #506. Not an owner decision.
 
 ## Chosen
 
-1. **Two file formats, no command.** `codex-sessions` reads the Codex
-   session files, as the issue recommends. `usage-json` reads the file
-   `{"pct": N, "reset": "<RFC 3339>", "at": "<RFC 3339>"}` that an operator
-   tool writes, as the issue recommends for grok. Both run through the same
-   `judge` as `claude` and `agy`, so the 85 / 95 limits, `pace_margin` and
-   `pace_action` apply without new code.
+1. **Two formats; grok from a file or a command.** `codex-sessions` reads
+   the Codex session files, as the issue recommends. `usage-json` reads the
+   JSON of the grok reader. The
+   [issue comment](https://github.com/NeoTech/agent-swarm/issues/506#issuecomment-7723604249)
+   gives the form of the only reader that works today (a script that reads
+   the `/usage` screen of `grok` in a hidden tmux window):
+   `{"ok": true|false, "pct": N, "reset": "December 19, 00:20", "at": "<UTC ISO>", "err": "<why>"}`.
+   It recommends a file or a command as the source, so that each agent host
+   can run its own reader. Both are taken: the file at `path` by default,
+   and the stdout of `command` when the profile sets one. The command runs
+   with the same runner as the `claude` and `agy` commands (argument list,
+   no shell, own process group, `timeout`), and its output has the same
+   `max_bytes` limit as the file. A failed command is usage unknown, not a
+   plain WAIT, so `unknown_action` decides the same as for the file. A
+   profile with both `command` and `path` is refused (one source only), and
+   `codex-sessions` refuses a `command`. coor itself does not drive tmux.
+   Both formats run through the same `judge` as `claude` and `agy`, so the
+   85 / 95 limits, `pace_margin` and `pace_action` apply without new code.
 2. **Fail closed by default.** The issue says that a missing, unreadable or
    stale file is "usage unknown" and follows `unknown_action`. The default
    `unknown_action` of claude is `full`. For codex and grok the default is
@@ -30,29 +42,57 @@ Status: taken by an agent for issue #506. Not an owner decision.
    as 0 % with no reset time. The reading is from the window before. Without
    this rule, a full week (WAIT) would stay full in the file after the reset,
    and the agent would never start the session that writes a new reading.
-6. **Codex: read the tail only.** Session files grow to many MB. coor reads
-   the last `max_bytes` (default 4 MiB) and takes the last line with a
-   `rate_limits.primary` object. A tail without one is usage unknown. The
-   grok file is small: over `max_bytes` (64 KiB) is usage unknown, as the
-   issue says.
-7. **Codex: the newest file.** The newest change time among the
-   `*.jsonl` files of the two newest day folders. A session that started
-   yesterday can still write into yesterday's folder. Folder names are
-   compared as numbers, not as text (`9` comes before `10`).
+6. **Codex: read from the end.** Session files grow to many MB. coor reads
+   the newest file from its end, `max_bytes` (default 4 MiB) at a time, and
+   takes the last line with a `rate_limits.primary` object. A line longer
+   than `max_bytes` is skipped: it is a tool output, not a `token_count`
+   line. One run reads at most 16 times `max_bytes` (64 MiB by default);
+   after that the result is usage unknown. Before the review of PR #507,
+   coor read only the last `max_bytes`: a session that ended in a large tool
+   output gave usage unknown, and the WAIT never stopped (no new session
+   starts while the agent waits). The grok file is small: over `max_bytes`
+   (64 KiB) is usage unknown, as the issue says.
+7. **Codex: the newest file first.** The files of the two newest day
+   folders, the newest change time first. A session that started yesterday
+   can still write into yesterday's folder. Folder names are compared as
+   numbers, not as text (`9` comes before `10`). A file with no
+   `rate_limits` line at all is a session with no finished turn (it stopped
+   before its first `token_count` event): it has used no usage that a
+   reading could show, so the next newest file counts. A file with a
+   reading is never replaced by an older file: a stale or full reading in
+   the newest file stays the result. Without the fallback, one empty
+   session stopped the agent for ever (review of PR #507, finding 4).
 8. **Codex windows.** Both `primary` and `secondary` count when present.
    The label comes from `window_minutes`: 10080 is `Weekly limit` (pace
    check and host snapshot `week`), 300 is `Session limit`. A `primary`
    without `window_minutes` is weekly, as the issue describes it. The reset
    is `resets_at` (Unix seconds or RFC 3339) or `resets_in_seconds` from the
    line `timestamp`; a window with neither is usage unknown.
-9. **Time checks.** The reading time is the line `timestamp` (codex) or
+9. **grok: `ok`, `err` and the screen form of `reset`.** `ok` present and
+   not `true` is usage unknown: a reader that fails writes a placeholder
+   `pct` (for example 0), and that must never give `READY` (review of PR
+   #507, finding 1). A missing `ok` is accepted, so the plain file form of
+   the issue body still reads. `err` is data from the reader: coor does not
+   put it into a reason (no free text from a file goes to the broker).
+   `reset` is RFC 3339 or the screen form `<Month> <day>, <HH:MM>` in the
+   time zone of the host, as the comment recommends (finding 2). The year
+   is the one of the first such time from `at` on. A time up to one day
+   before `at` is this reset, because the screen shows minutes only and the
+   reset can pass between the screen and `at`; that reset has passed and
+   counts as 0 %. A host with no known time zone cannot read the screen
+   form: usage unknown, not a guess in UTC. Only the years from the year
+   before `at` to the year after it are tried: a weekly reset is never
+   further away, so `February 29` in a year with no such day is usage
+   unknown.
+10. **Time checks.** The reading time is the line `timestamp` (codex) or
    `at` (grok); codex falls back to the file change time. A time more than
    300 s in the future is usage unknown (a wrong clock or a bad writer).
-10. **No path in a reason.** The reason names `session log` or `usage file`,
+11. **No path in a reason.** The reason names `session log` or `usage file`,
     never a path (#289, #358).
-11. **Module split.** `preflight_tool.rs` was at 396 lines. The tool
+12. **Module split.** `preflight_tool.rs` was at 396 lines. The tool
     resolution moved to `preflight_given.rs` (re-exported, no caller
-    change). The file code is in `preflight_usage_file.rs`.
+    change). The Codex code and the shared file rules are in
+    `preflight_usage_file.rs`, the grok JSON in `preflight_usage_grok.rs`.
 
 ## Dropped
 
@@ -60,7 +100,16 @@ Status: taken by an agent for issue #506. Not an owner decision.
   coor does not read the grok credential.
 - A default `unknown_action = "full"` for codex and grok: it gives `READY`
   for a missing or stale file.
-- Reading the whole Codex session file: slow for a large file, and the
-  newest line is at the end.
+- Reading the whole Codex session file without a limit: slow for a very
+  large file, and the newest line is near the end.
+- An age limit on "no `rate_limits`" (for example: after `max_age`, give
+  `READY`): it gives `READY` with no reading. The fallback and the read from
+  the end fix the cause instead.
+- A fallback past a file that has a reading: an older reading can show
+  less usage than the newest session used.
+- Putting the `err` text of the grok reader into the reason: it is free
+  text from a file.
+- Guessing UTC for the screen form of `reset` on a host with no known time
+  zone: the reset can be wrong by hours.
 - A strict schema for the grok file (deny unknown keys): an operator tool
   that adds a key would stop each agent.

@@ -72,8 +72,9 @@ pub enum Format {
     /// No command: the newest `rate_limits` line of the newest Codex session
     /// file under `path` (#506).
     CodexSessions,
-    /// No command: the JSON file `{"pct": N, "reset": "<time>", "at": "<time>"}`
-    /// at `path` that an operator tool writes (#506, the grok form).
+    /// The JSON `{"ok": true, "pct": N, "reset": "<time>", "at": "<time>"}` of
+    /// the grok reader (#506): the file at `path`, or the stdout of `command`
+    /// when the profile sets one.
     UsageJson,
 }
 
@@ -300,6 +301,14 @@ impl UsageTable {
                     "{name}: path, max_age and max_bytes need format codex-sessions or usage-json"
                 ));
             }
+            if patch.command.is_some() && p.format == Format::CodexSessions {
+                return Err(format!("{name}: format codex-sessions takes no command"));
+            }
+            if patch.command.is_some() && patch.path.is_some() && p.format == Format::UsageJson {
+                return Err(format!(
+                    "{name}: usage-json takes path or command, not both"
+                ));
+            }
             if p.format.reads_file() {
                 if p.max_age == 0 {
                     return Err(format!("{name}: max_age must be 1 second or more"));
@@ -322,7 +331,14 @@ impl UsageTable {
         if let Some(skip) = patch.skip {
             profile.skip = Some(skip).filter(|s| !s.trim().is_empty());
         }
-        profile.command = patch.command.unwrap_or(profile.command);
+        profile.command = match patch.command {
+            Some(command) => command,
+            // A file format runs only a command that the profile sets (#506).
+            None if profile.format.reads_file() || patch.format.is_some_and(Format::reads_file) => {
+                Vec::new()
+            }
+            None => profile.command,
+        };
         profile.timeout = patch.timeout.unwrap_or(profile.timeout);
         profile.review_percent = patch.review_percent.unwrap_or(profile.review_percent);
         profile.wait_percent = patch.wait_percent.unwrap_or(profile.wait_percent);

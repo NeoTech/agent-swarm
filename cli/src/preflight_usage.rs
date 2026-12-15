@@ -37,7 +37,7 @@ fn file_name(program: &str) -> &str {
 /// only (#358). An argument can hold a secret or a path with a user name
 /// (#289), and a long one pushes the limit past the length cut of the reason.
 pub fn source(profile: &Profile) -> &str {
-    if profile.format.reads_file() {
+    if profile.format.reads_file() && profile.command.is_empty() {
         return crate::preflight_usage_file::file_source(profile.format);
     }
     match profile.command.first() {
@@ -293,6 +293,11 @@ pub fn usage_check_readings(
     now: Timestamp,
     run: &Runner<'_>,
 ) -> (Check, Vec<Reading>) {
+    if profile.format == Format::UsageJson && !profile.command.is_empty() {
+        // The grok reader as a command (#506): its stdout is the usage JSON.
+        let output = run(&profile.command, Duration::from_secs(profile.timeout));
+        return crate::preflight_usage_file::command_check(profile, output, now);
+    }
     if profile.format.reads_file() {
         return crate::preflight_usage_file::file_check(profile, now);
     }
