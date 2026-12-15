@@ -450,11 +450,18 @@ coor send --to <long agent id> "ASK: #N <question> | recommend: <option> | why"
      cannot read (the layout differs between logins) gives *usage unknown*
      on stderr and no `WAIT`; `unknown_action` changes that. An agy output
      without a known line gives `WAIT`.
-   - `codex` is not checked: Codex prints no usage outside a session, and
-     its session files hold only the last session.
-   - `grok` is not checked: `grok usage` refuses outside its TUI,
-     `grok -p /usage` calls the model, and coor never reads the credential
-     of a different program.
+   - `codex` is checked from its own session files: the newest
+     `rate_limits` line under `$CODEX_HOME/sessions` (#506). A newest
+     session with no finished turn falls back to the next file. No command
+     runs.
+   - `grok` is checked from the JSON of the grok reader
+     (`{"ok": true, "pct": N, "reset": "<time>", "at": "<time>"}`): the file
+     `~/.grok/usage.json`, or the stdout of the profile `command`. `reset`
+     is RFC 3339 or the screen form `December 19, 00:20` (host local time).
+     coor never reads the credential of a different program.
+   - codex and grok use the same 85 / 95 limits and pace keys. `ok: false`
+     and a missing, broken, too large or stale reading are *usage unknown*
+     and give `WAIT` (`unknown_action`, `path` and `max_age` change that).
    - Change a profile in `[preflight.usage.<tool>]` of `config.toml`
      (docs/protocol.md, section 25). There is no hook script. On Windows
      an npm install needs `command = ["claude.cmd", "-p", "/usage"]`.

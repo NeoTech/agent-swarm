@@ -2354,8 +2354,8 @@ than one tool without `--tool` give `WAIT tool unclear: ...`.
 | --- | --- | --- |
 | `claude` | `claude -p /usage` | The used percent and the reset time of each line whose label starts with `Current session`, `Current week`, `Session` or `Week` (any case): `Current session`, `Current week (all models)`, `Weekly limit` and model lines such as `Current week (Fable)`. No line is required, because the layout differs between logins (#435): a login with no active 5-hour window prints no session line, and a Team seat prints no `Current week (all models)` line. See "Usage unknown" below. The worst percent of all read lines decides. Reset forms: `resets Dec 3, 3:10pm (<zone>)`, `resets Dec 6 at 10am (<zone>)` and a time only. |
 | `agy` | `agy usage` | Tab-separated lines `<pool>\t<limit>\t<n>%\t<RFC 3339 reset>`. The percent is the remaining part (used = 100 - n). `disabled` means that the limit does not apply; a pool with each limit disabled gives a WAIT. `--model <name>` selects the pool of the model (`gemini` -> `Gemini Models`; `claude`, `gpt`, `opus`, `sonnet`, `haiku` -> `Claude and GPT models`). Without `--model`, only `Gemini Models` counts, because agy runs a Gemini model by default; the stderr line of the check says `default pool Gemini Models`. |
-| `codex` | none | Not checked: `preflight: usage: not checked (codex has no usage command)` on stderr. Codex prints no usage outside a session, and its session files hold only the last session. |
-| `grok` | none | Not checked: `preflight: usage: not checked (grok usage is not headless yet)`. `grok usage` refuses outside its TUI, `grok -p /usage` calls the model, and coor does not read the grok credential. |
+| `codex` | none (file) | Format `codex-sessions` (#506). coor reads the `*.jsonl` files under `<path>/<year>/<month>/<day>/` (default `path`: `$CODEX_HOME/sessions`, else `~/.codex/sessions`; the files of the two newest day folders count, the newest change time first). It reads the newest file from its end, `max_bytes` (default 4 MiB) at a time, and takes the last line with a `rate_limits` key, whatever its value (a `null` `rate_limits` or `primary` in that line is usage unknown). A line longer than `max_bytes` is skipped. A file with no `rate_limits` line at all is a session with no finished turn: then the next newest file counts. A file with a reading is never replaced by an older file. One run reads at most 16 times `max_bytes`. Each window (`primary`, and `secondary` when it is not `null`) gives `used_percent` and the reset: `resets_at` (Unix seconds or RFC 3339) or `resets_in_seconds` (from the `timestamp` of the line). A window of 10080 minutes, or a `primary` with no `window_minutes`, is `Weekly limit`; 300 minutes is `Session limit`. The line time is its `timestamp`, else the change time of the file. |
+| `grok` | none (file), or the profile `command` | Format `usage-json` (#506). `grok` shows its usage only in its interactive `/usage` screen, and coor does not read the grok credential. An operator reader writes the JSON `{"ok": true, "pct": N, "reset": "<time>", "at": "<RFC 3339>", "err": "<why>"}` to the file at `path` (default `~/.grok/usage.json`), or prints it on stdout when the profile sets `command` (then `path` does not apply). `ok` present and not `true` is usage unknown (the reader failed; its `pct` is a placeholder); a missing `ok` is accepted. `pct` is the used percent of the week (`Weekly limit`), `at` the time of the reading. `reset` is the end of the week: RFC 3339, or the screen form `<Month> <day>, <HH:MM>` (an English month name or its first three letters, a 24 h time in the time zone of the host, no year). The year of the screen form is the one that puts the reset in the week after `at` (from 60 s before `at` to 7 days after it); a screen-form reset outside that week is usage unknown, because the reader and the host do not agree on the time zone or the date. Run the reader in the time zone of the host. `err` and other keys are ignored and never go into a reason. |
 
 The command runs as an argument list, with no shell, in a process group
 of its own. For `claude` and `agy` a failed check is a WAIT. Each of these
@@ -2384,24 +2384,70 @@ result: `full` (the default: continue), `review-only`, or `wait`
 Each line that coor can read still counts: a session limit at 99 % gives a
 WAIT when the week is unknown. A used percent over 100 counts as 100.
 
+**File profiles (#506).** `codex-sessions` runs no command and refuses a
+`command`. `usage-json` reads its file, or runs the profile `command` (as
+above: no shell, own process group, `timeout`) when one is set; a profile
+with both `command` and `path` is refused. A profile switched to a file
+format does not keep the command of its tool. The usage source in a reason
+is `session log`, `usage file` or the program file name of the command, never a path:
+`WAIT usage: codex via session log: Weekly limit 96% used retry=<s>`. Each
+of these is usage unknown, and `unknown_action` gives the result (default
+for codex and grok: `wait`, so it is never `READY` by mistake):
+
+- no home folder, no file (`no usage file`, `no codex session file`), a
+  file that coor cannot open, or a `usage-json` `path` that is not a plain
+  file (a named pipe, a device or a folder: `usage file is not a plain file`);
+- a usage command that fails, times out or exits with a code that is not 0
+  (`usage command failed: <program> exit <n>`);
+- a `usage-json` file or command output over `max_bytes` (default 64 KiB),
+  or a command output over 65536 bytes (the runner keeps no more), with
+  any `max_bytes`;
+- `ok` present and not `true` (`the usage reader failed (ok: false)`);
+- a file that is not valid JSON (bad UTF-8 too), a missing or bad `pct`,
+  `reset` or `at`, a screen-form `reset` on a host with no known time zone
+  or outside the week after `at`, a newest `rate_limits` line whose
+  `rate_limits` or `primary` is null (no older line or file replaces it),
+  no `rate_limits` line in the session files (or none in the first
+  16 times `max_bytes` read), a window without `used_percent` or reset,
+  a reset more than 60 s before the reading time (`<source> reset is before
+  its reading time`: the reader saw that percent after that reset, so one of
+  them is wrong). A Codex line with no `timestamp` takes the file change
+  time, which is only the latest time of the line: for it, only a negative
+  `resets_in_seconds` has this rule, and a passed `resets_at` is a new
+  window;
+- a reading older than `max_age` (codex: 604800 s, grok: 7200 s), or more
+  than 300 s in the future.
+
+A window whose reset time is after the reading time and has passed by the
+check counts as 0 % used with no reset: a new window started, and the
+reading is from before it. So an old full
+reading does not give a WAIT that never ends. The 85 / 95 limits,
+`pace_margin` and `pace_action` apply to the file readings the same as to
+`claude` and `agy`. A Codex home with no session yet, or one with no session
+for longer than `max_age`, waits: start one session by hand or set
+`unknown_action`.
+
 Each field of a profile can change in `[preflight.usage.<tool>]` of
 `config.toml`:
 
 | Key | Default (claude) | Meaning |
 | --- | --- | --- |
-| `command` | `["claude", "-p", "/usage"]` | Program and arguments. |
+| `command` | `["claude", "-p", "/usage"]` | Program and arguments. `usage-json`: the grok reader that prints the JSON (absent: read `path`). Not with `codex-sessions`. |
 | `timeout` | `30` | Seconds. |
 | `review_percent` | `85` | Used percent for `READY review-only`. |
 | `wait_percent` | `95` | Used percent for `WAIT`. |
 | `retry` | `600` | Retry when no reset time is known. |
 | `markers` | `["CLAUDECODE"]` | Environment variables that show the tool. |
-| `format` | `"used-lines"` | `used-lines` (claude) or `remaining-tabs` (agy). |
+| `format` | `"used-lines"` | `used-lines` (claude), `remaining-tabs` (agy), `codex-sessions` (codex) or `usage-json` (grok). |
 | `limits` | `["Current session", "Current week", "Session", "Week"]` | `used-lines`: label starts, in any case. `remaining-tabs`: limit names; each one must be in the output for each chosen pool. |
 | `required` | `[]` | `used-lines` only: exact labels that must be in the output. A missing one gives a WAIT, also with `unknown_action = "full"`. |
-| `unknown_action` | `"full"` | `used-lines` only (#435): the result of a layout that coor cannot read: `"full"`, `"review-only"` or `"wait"`. |
+| `unknown_action` | `"full"` (codex, grok: `"wait"`) | `used-lines` (#435) and the file formats (#506): the result of usage that coor cannot read: `"full"`, `"review-only"` or `"wait"`. |
 | `pools` | agy only | Pool name -> words of its model names. |
 | `default_pool` | agy: `"Gemini Models"` | The pool without `--model`. `""`: each pool counts. |
-| `skip` | codex, grok: the reason | A text skips the check. `""` runs it (set `command` too). |
+| `path` | codex: `$CODEX_HOME/sessions`; grok: `~/.grok/usage.json` | File formats only: the session folder or the JSON file. `~/` is the home folder. Not with a `usage-json` `command`. |
+| `max_age` | codex: `604800`; grok: `7200` | File formats only: seconds after which a reading is stale. 1 or more. |
+| `max_bytes` | codex: `4194304`; grok: `65536` | File formats only: the most bytes that coor reads. 1 to 67108864. |
+| `skip` | absent | A text skips the check. `""` runs it. |
 | `pace_margin` | absent | Percent points over the weekly pace line (#385). Absent: no pace check. |
 | `pace_action` | `"review-only"` | What a weekly limit over the pace line gives: `"review-only"` or `"wait"`. Needs `pace_margin`. |
 
@@ -2409,7 +2455,8 @@ Each field of a profile can change in `[preflight.usage.<tool>]` of
 `pace_margin`, the check also keeps a sub on an even weekly pace. It
 applies to each read limit whose label contains `week` (any case), with a
 reset time 0 to 168 hours in the future: `Current week (all models)` and
-model week lines (claude), `Weekly Limit Remaining` (agy). A session limit,
+model week lines (claude), `Weekly Limit Remaining` (agy), `Weekly limit`
+(codex, grok). A session limit,
 a limit with no reset time and a reset more than 168 hours away get no
 pace check.
 
@@ -2436,7 +2483,9 @@ pace_action = "review-only"
 
 A percent that is not a number from 0 to 100 (also `pace_margin`), a
 `review_percent` above `wait_percent`, a `pace_action` without
-`pace_margin`, an `unknown_action` with the format `remaining-tabs`, or a `timeout` outside 1 to 3600 is a preflight error. On
+`pace_margin`, an `unknown_action` with the format `remaining-tabs`, `path`,
+`max_age` or `max_bytes` with a format that is not a file format, a
+`max_age` of 0, a `max_bytes` outside 1 to 67108864, or a `timeout` outside 1 to 3600 is a preflight error. On
 Windows a program that npm installs is a `.cmd` file, and the command does
 not go through a shell: give `command = ["claude.cmd", "-p", "/usage"]`.
 Else the result is `WAIT usage: cannot start claude: <reason>`. `<reason>`

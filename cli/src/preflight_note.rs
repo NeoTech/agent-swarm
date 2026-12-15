@@ -63,7 +63,12 @@ pub fn tool_usage_note_with(
             return (Some(check), None);
         }
     };
-    let profile = table.profile(tool);
+    let mut profile = table.profile(tool);
+    if profile.format.reads_file() {
+        // The file comes from `env`, the same as the login folder of a command (#378, #506).
+        profile.path = crate::preflight_usage_file::resolve_path(&profile, env)
+            .map(|path| path.display().to_string());
+    }
     if let Some(why) = &profile.skip {
         eprintln!("preflight: usage: not checked ({why})");
         // The tool is known and its windows have no reading (`-`), not `na` (#374).

@@ -5,6 +5,9 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::error::CoorError;
+pub use crate::preflight_given::{
+    agent_env_tool, flag_or_agent_env, resolve, resolve_given, Given,
+};
 pub use crate::preflight_pace::PaceAction;
 pub use crate::preflight_used_lines::UnknownAction;
 
@@ -66,6 +69,20 @@ pub enum Format {
     /// `<pool><TAB><limit><TAB><n>%|disabled<TAB><RFC 3339 reset>`, the
     /// percent is the remaining part (the `agy usage` form).
     RemainingTabs,
+    /// No command: the newest `rate_limits` line of the newest Codex session
+    /// file under `path` (#506).
+    CodexSessions,
+    /// The JSON `{"ok": true, "pct": N, "reset": "<time>", "at": "<time>"}` of
+    /// the grok reader (#506): the file at `path`, or the stdout of `command`
+    /// when the profile sets one.
+    UsageJson,
+}
+
+impl Format {
+    /// The format reads a file, not the output of a command (#506).
+    pub fn reads_file(self) -> bool {
+        matches!(self, Format::CodexSessions | Format::UsageJson)
+    }
 }
 
 /// The usage check of one tool, after the overrides of config.toml.
@@ -92,8 +109,16 @@ pub struct Profile {
     pub limits: Vec<String>,
     /// `used-lines` only: the exact labels that must be in the output, else WAIT.
     pub required: Vec<String>,
-    /// `used-lines` only: the result of a layout that coor cannot read (#435).
+    /// `used-lines` and the file formats: the result of usage that coor
+    /// cannot read (#435), or of a file that is missing, too large or stale (#506).
     pub unknown_action: UnknownAction,
+    /// The file formats only (#506): the session folder (`codex-sessions`) or
+    /// the JSON file (`usage-json`). `None`: the default of the tool.
+    pub path: Option<String>,
+    /// The file formats only: seconds after which a reading is stale.
+    pub max_age: u64,
+    /// The file formats only: the most bytes that coor reads.
+    pub max_bytes: u64,
     /// `remaining-tabs` only: pool name -> words of the model names in the pool.
     pub pools: BTreeMap<String, Vec<String>>,
     /// `remaining-tabs` only: the pool to check without `--model`. `None`: each pool.
@@ -102,6 +127,17 @@ pub struct Profile {
     pub pace_margin: Option<f64>,
     /// What a weekly limit over `pace line + pace_margin` gives.
     pub pace_action: PaceAction,
+}
+
+/// The most bytes that a file profile can read: 64 MiB.
+pub const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// The `max_age` and `max_bytes` of a file format whose profile does not set them.
+fn file_defaults(format: Format) -> (u64, u64) {
+    match format {
+        Format::CodexSessions => (7 * 86_400, 4 * 1024 * 1024),
+        _ => (2 * 3600, 64 * 1024),
+    }
 }
 
 fn words(items: &[&str]) -> Vec<String> {
@@ -127,6 +163,9 @@ pub fn builtin(tool: Tool) -> Profile {
         default_pool: None,
         pace_margin: None,
         pace_action: PaceAction::ReviewOnly,
+        path: None,
+        max_age: 0,
+        max_bytes: 0,
     };
     match tool {
         // `claude -p /usage` is headless and makes no model call (about 2 s).
@@ -157,20 +196,25 @@ pub fn builtin(tool: Tool) -> Profile {
             default_pool: Some("Gemini Models".to_string()),
             ..base
         },
-        // Codex prints no usage outside a session. Its session files have
-        // `rate_limits`, but only from the last session, and a new login has
-        // none: too old to use as a gate.
+        // Codex prints no usage outside a session, but each session file
+        // holds `rate_limits` lines (#506): read the newest one. A missing or
+        // stale reading is usage unknown, and the default is a WAIT.
         Tool::Codex => Profile {
-            skip: Some("codex has no usage command".into()),
             markers: words(&["CODEX_SANDBOX", "CODEX_THREAD_ID"]),
+            format: Format::CodexSessions,
+            unknown_action: UnknownAction::Wait,
+            max_age: 7 * 86_400,
+            max_bytes: 4 * 1024 * 1024,
             ..base
         },
-        // `grok usage` refuses outside its TUI and `grok -p /usage` calls the
-        // model. The only other source is a billing endpoint that needs the
-        // grok credential, and coor must not read the credential of a
-        // different program.
+        // grok shows its usage only in its TUI, and coor must not read the
+        // credential of a different program (#506): an operator tool writes
+        // a small JSON file. A missing or stale file is usage unknown (WAIT).
         Tool::Grok => Profile {
-            skip: Some("grok usage is not headless yet".into()),
+            format: Format::UsageJson,
+            unknown_action: UnknownAction::Wait,
+            max_age: 2 * 3600,
+            max_bytes: 64 * 1024,
             ..base
         },
     }
@@ -198,6 +242,10 @@ pub struct Patch {
     /// Absent: no pace check (#385).
     pub pace_margin: Option<f64>,
     pub pace_action: Option<PaceAction>,
+    /// The file formats only (#506). `~/` is the home folder.
+    pub path: Option<String>,
+    pub max_age: Option<u64>,
+    pub max_bytes: Option<u64>,
 }
 
 /// The `[preflight.usage]` table of config.toml.
@@ -238,8 +286,36 @@ impl UsageTable {
             if patch.pace_action.is_some() && patch.pace_margin.is_none() {
                 return Err(format!("{name}: pace_action needs pace_margin"));
             }
-            if patch.unknown_action.is_some() && p.format != Format::UsedLines {
-                return Err(format!("{name}: unknown_action needs format used-lines"));
+            if patch.unknown_action.is_some() && p.format == Format::RemainingTabs {
+                return Err(format!(
+                    "{name}: unknown_action needs format used-lines, codex-sessions or usage-json"
+                ));
+            }
+            let file_keys = [
+                patch.path.is_some(),
+                patch.max_age.is_some(),
+                patch.max_bytes.is_some(),
+            ];
+            if file_keys.contains(&true) && !p.format.reads_file() {
+                return Err(format!(
+                    "{name}: path, max_age and max_bytes need format codex-sessions or usage-json"
+                ));
+            }
+            if patch.command.is_some() && p.format == Format::CodexSessions {
+                return Err(format!("{name}: format codex-sessions takes no command"));
+            }
+            if patch.command.is_some() && patch.path.is_some() && p.format == Format::UsageJson {
+                return Err(format!(
+                    "{name}: usage-json takes path or command, not both"
+                ));
+            }
+            if p.format.reads_file() {
+                if p.max_age == 0 {
+                    return Err(format!("{name}: max_age must be 1 second or more"));
+                }
+                if !(1..=MAX_FILE_BYTES).contains(&p.max_bytes) {
+                    return Err(format!("{name}: max_bytes must be 1 to {MAX_FILE_BYTES}"));
+                }
             }
             if !(1..=3600).contains(&p.timeout) {
                 return Err(format!("{name}: timeout must be 1 to 3600 seconds"));
@@ -255,7 +331,14 @@ impl UsageTable {
         if let Some(skip) = patch.skip {
             profile.skip = Some(skip).filter(|s| !s.trim().is_empty());
         }
-        profile.command = patch.command.unwrap_or(profile.command);
+        profile.command = match patch.command {
+            Some(command) => command,
+            // A file format runs only a command that the profile sets (#506).
+            None if profile.format.reads_file() || patch.format.is_some_and(Format::reads_file) => {
+                Vec::new()
+            }
+            None => profile.command,
+        };
         profile.timeout = patch.timeout.unwrap_or(profile.timeout);
         profile.review_percent = patch.review_percent.unwrap_or(profile.review_percent);
         profile.wait_percent = patch.wait_percent.unwrap_or(profile.wait_percent);
@@ -271,6 +354,22 @@ impl UsageTable {
         }
         profile.pace_margin = patch.pace_margin.or(profile.pace_margin);
         profile.pace_action = patch.pace_action.unwrap_or(profile.pace_action);
+        if let Some(path) = patch.path {
+            profile.path = Some(path).filter(|s| !s.trim().is_empty());
+        }
+        let (age_set, bytes_set) = (patch.max_age.is_some(), patch.max_bytes.is_some());
+        profile.max_age = patch.max_age.unwrap_or(profile.max_age);
+        profile.max_bytes = patch.max_bytes.unwrap_or(profile.max_bytes);
+        if profile.format.reads_file() {
+            // A profile switched to a file format gets the file defaults.
+            let file = file_defaults(profile.format);
+            if profile.max_age == 0 && !age_set {
+                profile.max_age = file.0;
+            }
+            if profile.max_bytes == 0 && !bytes_set {
+                profile.max_bytes = file.1;
+            }
+        }
         profile
     }
 
@@ -281,116 +380,5 @@ impl UsageTable {
             Tool::Codex => &self.codex,
             Tool::Grok => &self.grok,
         }
-    }
-}
-
-/// The tool of the agent that owns this COOR_HOME (#358): the `TOOL` of the
-/// agent.env next to the `coor` folder. A bare `coor preflight` of a grok
-/// session must not fall back to claude. `None`: no agent.env or no `TOOL`.
-pub fn agent_env_tool(home: &std::path::Path) -> Result<Option<Tool>, CoorError> {
-    use crate::agent::env_file::{AgentEnv, TOOL};
-    use crate::agent::layout::{COOR_DIR, ENV_FILE};
-    let root = match (home.file_name(), home.parent()) {
-        (Some(name), Some(root)) if name == COOR_DIR => root,
-        _ => return Ok(None),
-    };
-    let Some(env) = AgentEnv::read(&root.join(ENV_FILE))? else {
-        return Ok(None);
-    };
-    match env.get(TOOL) {
-        None | Some("") => Ok(None),
-        Some(text) => Tool::from_flag(text)
-            .map(Some)
-            .map_err(|_| CoorError::Config(format!("{ENV_FILE}: TOOL={text} is not a known tool"))),
-    }
-}
-
-/// The tool that the run was given, and where from (#358): a mismatch WAIT
-/// names the origin that the user gave.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Given {
-    /// `--tool <x>`.
-    Flag(Tool),
-    /// `TOOL=<x>` in the agent.env of this agent.
-    AgentEnv(Tool),
-}
-
-impl Given {
-    pub fn tool(self) -> Tool {
-        match self {
-            Given::Flag(tool) | Given::AgentEnv(tool) => tool,
-        }
-    }
-
-    /// The origin for a reason: `--tool grok` or `agent.env TOOL=grok`.
-    pub fn label(self) -> String {
-        match self {
-            Given::Flag(tool) => format!("--tool {}", tool.name()),
-            Given::AgentEnv(tool) => {
-                format!("{} TOOL={}", crate::agent::layout::ENV_FILE, tool.name())
-            }
-        }
-    }
-}
-
-/// `--tool`, else the `TOOL` of the agent.env of this agent (#358).
-pub fn flag_or_agent_env(
-    flag: Option<Tool>,
-    home: &std::path::Path,
-) -> Result<Option<Given>, CoorError> {
-    match flag {
-        Some(tool) => Ok(Some(Given::Flag(tool))),
-        None => Ok(agent_env_tool(home)?.map(Given::AgentEnv)),
-    }
-}
-
-/// The tool of this run. The environment markers win over the default
-/// `claude`; a `--tool` that the markers contradict is an error (a WAIT
-/// reason). Several tools in the markers need `--tool`.
-pub fn resolve(
-    flag: Option<Tool>,
-    table: &UsageTable,
-    env: &dyn Fn(&str) -> Option<String>,
-) -> Result<Tool, String> {
-    resolve_given(flag.map(Given::Flag), table, env)
-}
-
-/// [`resolve`] with the origin of the given tool.
-pub fn resolve_given(
-    given: Option<Given>,
-    table: &UsageTable,
-    env: &dyn Fn(&str) -> Option<String>,
-) -> Result<Tool, String> {
-    let shown: Vec<Tool> = Tool::ALL
-        .into_iter()
-        .filter(|tool| {
-            table
-                .profile(*tool)
-                .markers
-                .iter()
-                .any(|name| env(name).is_some_and(|value| !value.is_empty()))
-        })
-        .collect();
-    let names = || {
-        shown
-            .iter()
-            .map(|tool| tool.name())
-            .collect::<Vec<_>>()
-            .join(" and ")
-    };
-    match (given, shown.as_slice()) {
-        (Some(given), []) => Ok(given.tool()),
-        (Some(given), _) if shown.contains(&given.tool()) => Ok(given.tool()),
-        (Some(given), _) => Err(format!(
-            "tool mismatch: {}, the environment shows {}",
-            given.label(),
-            names()
-        )),
-        (None, []) => Ok(Tool::Claude),
-        (None, [tool]) => Ok(*tool),
-        (None, _) => Err(format!(
-            "tool unclear: the environment shows {}; give --tool",
-            names()
-        )),
     }
 }

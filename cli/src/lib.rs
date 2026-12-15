@@ -79,6 +79,7 @@ pub mod pick_issue;
 pub mod pick_rules;
 pub mod preflight;
 pub mod preflight_checks;
+pub mod preflight_given;
 pub mod preflight_note;
 #[cfg(test)]
 mod preflight_note_tests;
@@ -92,6 +93,15 @@ pub mod preflight_tool;
 #[cfg(test)]
 mod preflight_tool_tests;
 pub mod preflight_usage;
+pub mod preflight_usage_codex;
+#[cfg(test)]
+mod preflight_usage_codex_tests;
+pub mod preflight_usage_file;
+#[cfg(test)]
+mod preflight_usage_file_tests;
+pub mod preflight_usage_grok;
+#[cfg(test)]
+mod preflight_usage_grok_tests;
 #[cfg(test)]
 mod preflight_usage_real_tests;
 #[cfg(test)]

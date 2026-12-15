@@ -47,15 +47,15 @@ fn the_usage_note_names_the_tool_of_the_agent_env() {
     assert!(note.is_none());
 }
 
-/// Issue #374: a tool without a usage command (codex) is known, so its week shows `-` (no reading)
-/// in the record, and the other windows stay `na` (absent). A tool that fails to resolve gives no note.
+/// Issue #374: a tool whose usage check is skipped (codex with `skip`) is known, so its week shows `-`
+/// (no reading) in the record, and the other windows stay `na` (absent). A tool that fails to resolve gives no note.
 #[test]
-fn a_tool_without_a_usage_command_keeps_its_profile_windows_without_reading() {
+fn a_skipped_tool_keeps_its_profile_windows_without_reading() {
     let now: Timestamp = "2026-12-06T20:00:00Z".parse().unwrap();
     let none = |_: &str| None;
     let given = Some(Given::Flag(Tool::Codex));
-    let (check, note) =
-        tool_usage_note_with(&UsageTable::default(), given, None, &none, now, &report);
+    let skipped: UsageTable = toml::from_str("[codex]\nskip = \"not wanted\"\n").unwrap();
+    let (check, note) = tool_usage_note_with(&skipped, given, None, &none, now, &report);
     assert!(check.is_none());
     let note = note.unwrap();
     assert_eq!((note.tool, note.used), (Tool::Codex, None));

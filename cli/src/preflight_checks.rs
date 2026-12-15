@@ -44,10 +44,12 @@ pub struct Ran {
     /// None when the time limit ended the command.
     pub status: Option<ExitStatus>,
     pub stdout: String,
+    /// True when the command wrote more than the kept 64 KiB.
+    pub cut: bool,
 }
 
 /// Run a command with no input and a time limit. At the limit the command is
-/// killed. Only the first 64 KiB of the output is kept.
+/// killed. Only the first 64 KiB of the output is kept; `cut` says that there was more.
 pub fn run_limited(command: &mut Command, limit: Duration) -> std::io::Result<Ran> {
     let mut child = command
         .stdin(Stdio::null())
@@ -56,15 +58,16 @@ pub fn run_limited(command: &mut Command, limit: Duration) -> std::io::Result<Ra
     let (send, receive) = mpsc::channel();
     if let Some(mut out) = child.stdout.take() {
         std::thread::spawn(move || {
-            let (mut kept, mut chunk) = (Vec::new(), [0u8; 8192]);
+            let (mut kept, mut chunk, mut cut) = (Vec::new(), [0u8; 8192], false);
             while let Ok(n) = out.read(&mut chunk) {
                 if n == 0 {
                     break;
                 }
                 let room = MAX_OUTPUT.saturating_sub(kept.len()).min(n);
                 kept.extend_from_slice(&chunk[..room]);
+                cut |= room < n;
             }
-            let _ = send.send(kept);
+            let _ = send.send((kept, cut));
         });
     }
     // A huge limit must not overflow the clock (review of #286): wait without an end.
@@ -72,12 +75,13 @@ pub fn run_limited(command: &mut Command, limit: Duration) -> std::io::Result<Ra
     loop {
         if let Some(status) = child.try_wait()? {
             // A child process of the command can keep the output open: wait a short time only.
-            let out = receive
+            let (out, cut) = receive
                 .recv_timeout(Duration::from_secs(1))
                 .unwrap_or_default();
             return Ok(Ran {
                 status: Some(status),
                 stdout: String::from_utf8_lossy(&out).into_owned(),
+                cut,
             });
         }
         if deadline.is_some_and(|end| Instant::now() >= end) {
@@ -85,6 +89,7 @@ pub fn run_limited(command: &mut Command, limit: Duration) -> std::io::Result<Ra
             return Ok(Ran {
                 status: None,
                 stdout: String::new(),
+                cut: false,
             });
         }
         std::thread::sleep(Duration::from_millis(20));

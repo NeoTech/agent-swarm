@@ -37,6 +37,9 @@ fn file_name(program: &str) -> &str {
 /// only (#358). An argument can hold a secret or a path with a user name
 /// (#289), and a long one pushes the limit past the length cut of the reason.
 pub fn source(profile: &Profile) -> &str {
+    if profile.format.reads_file() && profile.command.is_empty() {
+        return crate::preflight_usage_file::file_source(profile.format);
+    }
     match profile.command.first() {
         Some(program) => file_name(program),
         None => "no command",
@@ -71,6 +74,8 @@ pub fn run_command_env(
             Some(code) => format!("{name} exit {code}"),
             None => format!("{name} stopped by a signal"),
         }),
+        // A cut output can lose a limit line or end a JSON early: refuse it (review of PR #507).
+        Some(_) if ran.cut => Err(format!("{name} output is over 65536 bytes")),
         Some(_) => Ok(ran.stdout),
     }
 }
@@ -290,6 +295,14 @@ pub fn usage_check_readings(
     now: Timestamp,
     run: &Runner<'_>,
 ) -> (Check, Vec<Reading>) {
+    if profile.format == Format::UsageJson && !profile.command.is_empty() {
+        // The grok reader as a command (#506): its stdout is the usage JSON.
+        let output = run(&profile.command, Duration::from_secs(profile.timeout));
+        return crate::preflight_usage_file::command_check(profile, output, now);
+    }
+    if profile.format.reads_file() {
+        return crate::preflight_usage_file::file_check(profile, now);
+    }
     let failed = |why: String| Check {
         name: "usage".into(),
         outcome: Outcome::wait(&format!("usage: {why}"), Some(profile.retry)),
@@ -304,6 +317,7 @@ pub fn usage_check_readings(
             return check_used_lines(&output, profile, now)
                 .unwrap_or_else(|why| (failed(why), Vec::new()))
         }
+        Format::CodexSessions | Format::UsageJson => Err("no usage command".into()),
         Format::RemainingTabs => pick_pools(profile, model)
             .and_then(|pools| parse_remaining_tabs(&output, &profile.limits, &pools)),
     };
