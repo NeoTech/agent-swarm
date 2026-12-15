@@ -157,18 +157,16 @@ fn teardown_confirm_flag_is_checked_again_after_the_name_prompt() {
     assert_eq!(fx.cf.lines().len(), lines_before);
 
     // The same name as --confirm needs no second check. With no action,
-    // --confirm fits only teardown, so the action is not asked.
+    // --confirm fits only teardown, so the action is not asked. It also fits
+    // only `cloudflare` (#505 re-review), so the command is not asked.
     let (code, text) = pty(
         &fx.home,
         &[("COOR_CF_API_URL", Path::new(&api))],
         &["admin", "--confirm", WORKER, "--interactive"],
-        &[
-            ("Admin setup command", "cloudflare"),
-            ("Worker name", WORKER),
-            ("Delete this Worker?", "no"),
-        ],
+        &[("Worker name", WORKER), ("Delete this Worker?", "no")],
     );
     assert_eq!(code, Some(1), "{text}");
+    assert!(!text.contains("Admin setup command"), "{text}");
     assert!(!text.contains("Cloudflare action"), "{text}");
     assert!(!text.contains("Type the Worker name"), "{text}");
     assert!(text.contains("worker"), "{text}");

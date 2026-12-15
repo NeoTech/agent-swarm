@@ -181,6 +181,26 @@ mod unix {
     }
 
     #[test]
+    fn install_interactive_force_refuses_rollback_answer() {
+        let fx = Fixture::new();
+        let api = fx.cf.api_url();
+        let (code, text) = pty(
+            &fx.home,
+            &[("COOR_CF_API_URL", Path::new(&api))],
+            &["install", "--interactive", "--force"],
+            &[("Worker name", ""), ("Install source", "rollback")],
+        );
+        assert_eq!(code, Some(2), "{text}");
+        assert!(
+            text.contains("rollback and --force do not go together"),
+            "{text}"
+        );
+        assert!(!text.contains("API address"), "summary shown: {text}");
+        assert!(fx.cf.lines().is_empty());
+        assert!(!text.contains(&fx.token));
+    }
+
+    #[test]
     fn runner_add_and_labels_interactive_cancel_cleanly_on_no() {
         let root = std::env::temp_dir().join(format!("coor-runner-pty-{}", unique()));
         let tpl = root.join("tpl");

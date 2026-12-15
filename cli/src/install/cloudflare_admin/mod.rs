@@ -264,11 +264,21 @@ pub fn run_with_io(
             return Err(prompt_ui::no_terminal("coor admin"));
         }
         let mut ask = Prompter::new(stdin);
-        let group = ask.choose(out, "Admin setup command", &["cloudflare", "login"])?;
-        // The other flags go to the picked command, which refuses a flag it does not know.
-        let next: Vec<String> = std::iter::once(group)
-            .chain(words.iter().cloned())
-            .collect();
+        let with = |group: &str| -> Vec<String> {
+            std::iter::once(group.to_string())
+                .chain(words.iter().cloned())
+                .collect()
+        };
+        // Ask only when the flags fit both commands (or neither: then the
+        // picked command refuses the flag it does not know).
+        let fits_cloudflare = options::parse(&with("cloudflare")).is_ok();
+        let fits_login = super::login_options::parse(&with("login")).is_ok();
+        let group = match (fits_cloudflare, fits_login) {
+            (true, false) => "cloudflare".to_string(),
+            (false, true) => "login".to_string(),
+            _ => ask.choose(out, "Admin setup command", &["cloudflare", "login"])?,
+        };
+        let next = with(&group);
         return run_with_parsed_prompt(&next, env, &mut ask, out, diag);
     }
     if words.first().is_some_and(|w| w == "login") {

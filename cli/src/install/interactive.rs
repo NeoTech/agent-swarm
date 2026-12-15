@@ -91,7 +91,15 @@ pub fn run(
                         .map_err(|e| e.to_string())
                 })?);
             }
-            _ => selected.rollback = true,
+            _ => {
+                // The same rule as parse_install for --rollback --force.
+                if selected.force {
+                    return Err(CoorError::Usage(
+                        "rollback and --force do not go together".into(),
+                    ));
+                }
+                selected.rollback = true;
+            }
         }
     }
 
