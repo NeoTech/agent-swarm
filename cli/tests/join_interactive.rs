@@ -63,28 +63,39 @@ mod unix {
 
     /// Run `coor join <args>` on a pseudo-terminal and type `answers`.
     /// Gives the exit code and the terminal text.
-    fn interactive(s: &Scratch, args: &[&str], answers: &[(&str, &str)]) -> (Option<i32>, String) {
+    fn interactive_with_env(
+        s: &Scratch,
+        args: &[&str],
+        answers: &[(&str, &str)],
+        extra_env: &[(&str, &str)],
+    ) -> (Option<i32>, String) {
         let pairs: Vec<[&str; 2]> = answers.iter().map(|(q, a)| [*q, *a]).collect();
-        let out = std::process::Command::new(python())
-            .arg(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/tests/common/answer_prompts.py"
-            ))
-            .arg(env!("CARGO_BIN_EXE_coor"))
-            .arg(serde_json::to_string(&pairs).unwrap())
-            .arg("join")
-            .args(args)
-            .current_dir(s.root.join("project"))
-            .env_clear()
-            .env("PATH", s.root.join("bin"))
-            .env("HOME", s.root.join("home"))
-            .env("HOSTNAME", "Test-Host")
-            .output()
-            .unwrap();
+        let mut cmd = std::process::Command::new(python());
+        cmd.arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/common/answer_prompts.py"
+        ))
+        .arg(env!("CARGO_BIN_EXE_coor"))
+        .arg(serde_json::to_string(&pairs).unwrap())
+        .arg("join")
+        .args(args)
+        .current_dir(s.root.join("project"))
+        .env_clear()
+        .env("PATH", s.root.join("bin"))
+        .env("HOME", s.root.join("home"))
+        .env("HOSTNAME", "Test-Host");
+        for (k, v) in extra_env {
+            cmd.env(k, v);
+        }
+        let out = cmd.output().unwrap();
         (
             out.status.code(),
             String::from_utf8_lossy(&out.stdout).into_owned(),
         )
+    }
+
+    fn interactive(s: &Scratch, args: &[&str], answers: &[(&str, &str)]) -> (Option<i32>, String) {
+        interactive_with_env(s, args, answers, &[])
     }
 
     fn files(dir: &Path) -> Vec<String> {
@@ -207,5 +218,51 @@ mod unix {
             .root
             .join("project/.claude/skills/coor/SKILL.md")
             .is_file());
+    }
+
+    #[test]
+    fn join_runs_no_planted_claude_gh_or_configured_binary_on_real_path() {
+        let s = Scratch::new();
+        let marker = s.root.join("ran");
+        for name in ["gh", "probe-binary"] {
+            let file = s.root.join("bin").join(name);
+            let script = format!("#!/bin/sh\necho {name} >> '{}'\n", marker.display());
+            std::fs::write(&file, script).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let home = s.root.join("home/team-settings");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(
+            home.join("config.toml"),
+            format!(
+                "worker_url = \"{BROKER}\"\nchannel = \"example/repo\"\nagent_id = \"gh-1.me\"\n\
+                 [preflight]\nbinaries = [\"{}\"]\ngh_login = true\n",
+                s.root.join("bin/probe-binary").display()
+            ),
+        )
+        .unwrap();
+        let credentials = home.join("credentials");
+        std::fs::write(&credentials, format!("token = \"{TOKEN}\"\n")).unwrap();
+        std::fs::set_permissions(&credentials, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let (code, text) = interactive_with_env(
+            &s,
+            &["example/repo", "--interactive", "--worker-url", BROKER],
+            &[
+                ("Settings folder", "~/team-settings"),
+                ("Sign in with GitHub again", "no"),
+                ("Host label (--host-label", ""),
+                ("Write these settings?", "yes"),
+                ("Name of the first agent", ""),
+            ],
+            &[("CLAUDECODE", "1")],
+        );
+        assert_eq!(code, Some(1), "{text}");
+        assert!(
+            text.contains("tools: found claude codex tmux git gh"),
+            "{text}"
+        );
+        assert!(text.contains("preflight: "), "{text}");
+        s.no_tool_ran();
     }
 }

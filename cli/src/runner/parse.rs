@@ -16,7 +16,7 @@ On the runner host (its own OS user, a token with the role worker):
   key                      show the key fingerprint of this settings folder
   enrol --creator <agent> --creator-fingerprint <hex>
                            publish the key and trust one creating agent
-  add --labels a,b --runner-dir <dir> [--ttl <seconds>]
+  add --labels a,b --runner-dir <dir> [--ttl <seconds>] [--interactive]
                            get one runner, run one job, remove the runner.
                            <dir> has an unpacked actions/runner release
   remove <runner name>     end a runner of this host
@@ -36,8 +36,10 @@ For an admin or a channel-admin:
                            the second approval, for a protected label (admin)
   revoke <host> --reason <text>
                            end the approval and each runner of a host
-  labels <runner name> --add a,b | --remove a,b | --set a,b
+  labels <runner name> --add a,b | --remove a,b | --set a,b [--interactive]
                            change the labels of an existing runner
+  (add and labels take --interactive: ask on a terminal for omitted values,
+   show a summary and confirm before writing)
 
 On the creating agent (its own OS user, a token with the role admin or
 channel-admin):
@@ -64,7 +66,7 @@ const SPECS: [Spec; 15] = [
     ("key", 0, &[], &[]),
     ("enrol", 0, &["creator", "creator-fingerprint"], &[]),
     ("unenrol", 0, &[], &[]),
-    ("add", 0, &["labels", "runner-dir", "ttl"], &[]),
+    ("add", 0, &["labels", "runner-dir", "ttl"], &["interactive"]),
     ("remove", 1, &[], &[]),
     (
         "config",
@@ -85,7 +87,7 @@ const SPECS: [Spec; 15] = [
     ("approve", 1, &["fingerprint", "labels", "max", "days"], &[]),
     ("grant", 1, &["label"], &[]),
     ("revoke", 1, &["reason"], &[]),
-    ("labels", 1, &["add", "remove", "set"], &[]),
+    ("labels", 1, &["add", "remove", "set"], &["interactive"]),
     ("pin", 1, &["fingerprint"], &[]),
     ("serve", 0, &["interval"], &["once"]),
     ("list", 0, &[], &["json"]),
@@ -112,8 +114,16 @@ impl Args {
     }
 
     pub(super) fn needed(&self, name: &str) -> Result<&str, CoorError> {
-        self.text(name)
-            .ok_or_else(|| CoorError::Usage(format!("coor runner {} needs --{name}", self.command)))
+        self.text(name).ok_or_else(|| {
+            CoorError::Usage(format!(
+                "coor runner {} needs --{name}; --interactive asks for it on a terminal",
+                self.command
+            ))
+        })
+    }
+
+    pub(super) fn set(&mut self, name: &str, value: String) {
+        self.options.insert(name.to_string(), value);
     }
 
     pub(super) fn number(&self, name: &str) -> Result<Option<u64>, CoorError> {
@@ -130,27 +140,31 @@ impl Args {
         let Some(text) = self.text(name) else {
             return Ok(None);
         };
-        let mut items: Vec<String> = text
-            .split(',')
-            .map(|item| item.trim().to_ascii_lowercase())
-            .filter(|item| !item.is_empty())
-            .collect();
-        items.sort();
-        items.dedup();
-        let good = |item: &String| {
-            item.len() <= 64
-                && item.starts_with(|c: char| c.is_ascii_alphanumeric())
-                && item
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-        };
-        if items.iter().all(good) {
-            Ok(Some(items))
-        } else {
-            Err(CoorError::Usage(format!(
-                "--{name} needs names of a-z 0-9 . _ - with a comma between them"
-            )))
-        }
+        parse_list(name, text).map(Some)
+    }
+}
+
+pub(super) fn parse_list(name: &str, text: &str) -> Result<Vec<String>, CoorError> {
+    let mut items: Vec<String> = text
+        .split(',')
+        .map(|item| item.trim().to_ascii_lowercase())
+        .filter(|item| !item.is_empty())
+        .collect();
+    items.sort();
+    items.dedup();
+    let good = |item: &String| {
+        item.len() <= 64
+            && item.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && item
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    };
+    if items.iter().all(good) {
+        Ok(items)
+    } else {
+        Err(CoorError::Usage(format!(
+            "--{name} needs names of a-z 0-9 . _ - with a comma between them"
+        )))
     }
 }
 
@@ -198,9 +212,13 @@ pub(super) fn parse(args: &[String]) -> Result<Option<Args>, CoorError> {
             return Err(CoorError::Usage(format!("--{name} was given twice")));
         }
     }
-    if names.len() != plain {
+    let allow_missing_name = plain == 1 && parsed.has("interactive") && names.is_empty();
+    if names.len() != plain && !allow_missing_name {
         return Err(CoorError::Usage(match plain {
             0 => format!("coor runner {command} takes no name"),
+            _ if command == "labels" => {
+                "coor runner labels needs one name; --interactive asks for it on a terminal".into()
+            }
             _ => format!("coor runner {command} needs one name"),
         }));
     }
@@ -260,5 +278,14 @@ mod tests {
         }
         let args = run("add --labels a;b --ttl x").unwrap().unwrap();
         assert!(args.list("labels").is_err() && args.number("ttl").is_err());
+        let add_i = run("add --interactive").unwrap().unwrap();
+        assert!(add_i.has("interactive"));
+        let labels_i = run("labels --interactive").unwrap().unwrap();
+        assert!(labels_i.has("interactive") && labels_i.name.is_empty());
+        assert!(run("labels")
+            .unwrap_err()
+            .to_string()
+            .contains("--interactive"));
+        assert!(run("list --interactive").is_err());
     }
 }

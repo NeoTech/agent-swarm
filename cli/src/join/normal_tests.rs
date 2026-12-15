@@ -184,12 +184,12 @@ fn a_label_and_a_kept_token_fail_before_the_sign_in() {
 fn a_settings_folder_with_a_tilde_is_in_the_home_folder() {
     let user = std::path::Path::new("/u");
     let env = |key: &str| (key == "HOME").then(|| user.to_string_lossy().into_owned());
-    let expand = |dir: &str| flow::expand_home(dir, &env);
+    let expand = |dir: &str| crate::settings::expand_home(dir, &env);
     assert_eq!(expand("~/x").unwrap(), user.join("x").to_string_lossy());
     assert_eq!(expand("~").unwrap(), user.join("").to_string_lossy());
     assert_eq!(expand("/a/~/b").unwrap(), "/a/~/b");
     assert_eq!(expand("~bob/x").unwrap_err().exit_code(), 2);
-    assert!(flow::expand_home("~/x", &|_| None).is_err());
+    assert!(crate::settings::expand_home("~/x", &|_| None).is_err());
     let two = join(&["a/b", "c/d"], &|_| None, "", &live(&never, &no_agent)).0;
     assert!(two.unwrap_err().to_string().contains("--interactive"));
 }

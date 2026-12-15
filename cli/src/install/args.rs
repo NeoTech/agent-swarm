@@ -11,7 +11,7 @@ pub const DEFAULT_BUNDLE_DIR: &str = "worker/dist";
 /// The usage text of `coor install`.
 pub const INSTALL_USAGE: &str = "\
 Usage: coor install [--account <name>] [--name <worker>] [--bundle <folder> | --release <tag>]
-                    [--dry-run] [--force] [--rollback] [--home <folder>]
+                    [--dry-run] [--force] [--rollback] [--home <folder>] [--interactive]
 
 Deploy the broker to your own Cloudflare account with the Cloudflare REST API.
 
@@ -28,6 +28,10 @@ Deploy the broker to your own Cloudflare account with the Cloudflare REST API.
   --rollback         activate the version that was active before the last
                      install
   --home <folder>    COOR_HOME   the settings folder (default ~/.coor)
+  --interactive      ask on the terminal for each value that no flag gives,
+                     show a summary and confirm before a deploy or rollback.
+                     Without it, coor asks nothing. No token is ever asked
+                     or shown.
 
 The Cloudflare API token is read only from the file 'cloudflare.json' in the
 settings folder (mode 0600 on Unix, private ACL on Windows). The file is a JSON list:
@@ -48,6 +52,9 @@ pub struct InstallArgs {
     pub force: bool,
     pub rollback: bool,
     pub help: bool,
+    pub interactive: bool,
+    pub name_given: bool,
+    pub bundle_given: bool,
 }
 
 impl Default for InstallArgs {
@@ -62,6 +69,9 @@ impl Default for InstallArgs {
             force: false,
             rollback: false,
             help: false,
+            interactive: false,
+            name_given: false,
+            bundle_given: false,
         }
     }
 }
@@ -102,6 +112,7 @@ pub fn parse_install(words: &[String]) -> Result<InstallArgs, CoorError> {
         };
         match name.as_str() {
             "help" => parsed.help = flag(&name, &inline)?,
+            "interactive" => parsed.interactive = flag(&name, &inline)?,
             "dry-run" => parsed.dry_run = flag(&name, &inline)?,
             "force" => parsed.force = flag(&name, &inline)?,
             "rollback" => parsed.rollback = flag(&name, &inline)?,
@@ -112,7 +123,10 @@ pub fn parse_install(words: &[String]) -> Result<InstallArgs, CoorError> {
                 crate::release::check_tag(&tag)?;
                 parsed.release = Some(tag);
             }
-            "bundle" => parsed.bundle = words.value(&name, inline)?,
+            "bundle" => {
+                parsed.bundle = words.value(&name, inline)?;
+                parsed.bundle_given = true;
+            }
             "name" => {
                 let value = words.value(&name, inline)?;
                 if !is_worker_name(&value) {
@@ -121,6 +135,7 @@ pub fn parse_install(words: &[String]) -> Result<InstallArgs, CoorError> {
                     ));
                 }
                 parsed.name = value;
+                parsed.name_given = true;
             }
             "token" | "cf-token" | "api-token" | "admin-secret" | "secret" => {
                 return Err(CoorError::Usage(
@@ -238,5 +253,9 @@ mod tests {
         }
         assert!(parse(&["--rollback", "--force"]).is_err());
         assert!(parse(&["--account"]).is_err());
+        assert!(parse(&["--interactive"]).unwrap().interactive);
+        assert!(!parse(&["--interactive"]).unwrap().name_given);
+        assert!(parse(&["--name", "a"]).unwrap().name_given);
+        assert!(parse(&["--bundle", "out"]).unwrap().bundle_given);
     }
 }

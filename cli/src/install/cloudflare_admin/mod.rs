@@ -1,6 +1,7 @@
 //! Cloudflare administration for NeoTech/agent-swarm#40 using the account, token and Worker REST APIs at https://developers.cloudflare.com/api/.
 
 mod api;
+mod interactive;
 mod lifecycle;
 mod options;
 mod store;
@@ -11,6 +12,7 @@ use super::cf_api::{self, Api, Method};
 use super::cf_calls::Target;
 use super::say;
 use crate::error::CoorError;
+use crate::prompt_ui::{self, Prompter};
 use crate::settings::{self, Overrides};
 use options::{Action, Options};
 use store::{Entry, Store};
@@ -187,15 +189,11 @@ pub fn run(
         return super::admin_login::run(words, env, out, diag);
     }
     let Some(options) = options::parse(words)? else {
-        say(out, crate::access::USAGE)?;
-        say(out, crate::alias::USAGE)?;
-        say(out, crate::audit::USAGE)?;
-        say(out, crate::console_access::USAGE)?;
-        say(out, crate::notes::ADMIN_USAGE)?;
-        say(out, crate::profile::USAGE)?;
-        say(out, options::USAGE)?;
-        return say(out, super::login_options::USAGE);
+        return usage(out);
     };
+    if options.interactive {
+        return Err(prompt_ui::no_terminal("coor admin cloudflare"));
+    }
     let home = settings::home_dir(
         &Overrides {
             home: options.home.clone(),
@@ -206,26 +204,127 @@ pub fn run(
     let write = !options.dry && matches!(options.action, Action::Init | Action::Rotate);
     let mut store = Store::load(&home, write, diag)?;
     let name = store.select(options.account.as_deref(), options.action == Action::Init)?;
-    let deploy = store.index(&name, false);
-    let boot = store.index(&name, true);
-    if options.dry {
-        return plan(&store, &options, deploy, boot, out);
-    }
     let base = cf_api::base_url(env)?;
+    execute(&mut store, &name, &options, &base, out)
+}
+
+fn usage(out: &mut dyn Write) -> Result<(), CoorError> {
+    say(out, crate::access::USAGE)?;
+    say(out, crate::alias::USAGE)?;
+    say(out, crate::audit::USAGE)?;
+    say(out, crate::console_access::USAGE)?;
+    say(out, crate::notes::ADMIN_USAGE)?;
+    say(out, crate::profile::USAGE)?;
+    say(out, options::USAGE)?;
+    say(out, super::login_options::USAGE)
+}
+
+pub(super) fn execute(
+    store: &mut Store,
+    name: &str,
+    options: &Options,
+    base: &str,
+    out: &mut dyn Write,
+) -> Result<(), CoorError> {
+    let deploy = store.index(name, false);
+    let boot = store.index(name, true);
+    if options.dry {
+        return plan(store, options, deploy, boot, out);
+    }
     match options.action {
-        Action::Init => lifecycle::init(&mut store, &name, &options, &base, out),
-        Action::Rotate => lifecycle::rotate(&mut store, &name, &base, out),
+        Action::Init => lifecycle::init(store, name, options, base, out),
+        Action::Rotate => lifecycle::rotate(store, name, base, out),
         Action::Teardown | Action::Status => {
             let entry = deploy
                 .map(|i| &store.entries[i])
                 .ok_or_else(|| CoorError::Config("no deploy credential; run init first".into()))?;
             let target = target(entry, &options.worker)?;
             if options.action == Action::Status {
-                status(&store, entry, boot, &target, &base, out)
+                status(store, entry, boot, &target, base, out)
             } else {
-                api::delete_worker(&connect(&base, entry)?, &target)?;
+                api::delete_worker(&connect(base, entry)?, &target)?;
                 say(out, "Worker deleted")
             }
         }
     }
+}
+
+/// Dispatch `coor admin`, reading `--interactive` answers from `stdin`.
+pub fn run_with_io(
+    words: &[String],
+    env: &dyn Fn(&str) -> Option<String>,
+    stdin: &mut dyn std::io::Read,
+    out: &mut dyn Write,
+    diag: &mut dyn Write,
+) -> Result<u8, CoorError> {
+    if words.first().is_some_and(|w| w.starts_with('-'))
+        && words.iter().any(|w| w == "--interactive")
+    {
+        if !prompt_ui::on_terminal() {
+            return Err(prompt_ui::no_terminal("coor admin"));
+        }
+        let mut ask = Prompter::new(stdin);
+        let with = |group: &str| -> Vec<String> {
+            std::iter::once(group.to_string())
+                .chain(words.iter().cloned())
+                .collect()
+        };
+        // Ask only when the flags fit both commands (or neither: then the
+        // picked command refuses the flag it does not know).
+        let fits_cloudflare = options::parse(&with("cloudflare")).is_ok();
+        let fits_login = super::login_options::parse(&with("login")).is_ok();
+        let group = match (fits_cloudflare, fits_login) {
+            (true, false) => "cloudflare".to_string(),
+            (false, true) => "login".to_string(),
+            _ => ask.choose(out, "Admin setup command", &["cloudflare", "login"])?,
+        };
+        let next = with(&group);
+        return run_with_parsed_prompt(&next, env, &mut ask, out, diag);
+    }
+    if words.first().is_some_and(|w| w == "login") {
+        let Some(opts) = super::login_options::parse(words)? else {
+            return say(out, super::login_options::USAGE).map(|()| 0);
+        };
+        if !opts.interactive {
+            return super::admin_login::run(words, env, out, diag).map(|()| 0);
+        }
+        if !prompt_ui::on_terminal() {
+            return Err(prompt_ui::no_terminal("coor admin login"));
+        }
+        let mut ask = Prompter::new(stdin);
+        return super::admin_login::run_interactive(opts, env, &mut ask, out, diag);
+    }
+    if words.first().is_some_and(|w| w == "cloudflare") {
+        let Some(opts) = options::parse(words)? else {
+            return usage(out).map(|()| 0);
+        };
+        if !opts.interactive {
+            return run(words, env, out, diag).map(|()| 0);
+        }
+        if !prompt_ui::on_terminal() {
+            return Err(prompt_ui::no_terminal("coor admin cloudflare"));
+        }
+        let mut ask = Prompter::new(stdin);
+        return interactive::run(opts, env, &mut ask, out, diag);
+    }
+    run(words, env, out, diag).map(|()| 0)
+}
+
+pub fn run_with_parsed_prompt(
+    words: &[String],
+    env: &dyn Fn(&str) -> Option<String>,
+    ask: &mut Prompter,
+    out: &mut dyn Write,
+    diag: &mut dyn Write,
+) -> Result<u8, CoorError> {
+    if words.first().is_some_and(|w| w == "login") {
+        let Some(opts) = super::login_options::parse(words)? else {
+            return say(out, super::login_options::USAGE).map(|()| 0);
+        };
+        return super::admin_login::run_interactive(opts, env, ask, out, diag);
+    }
+    let Some(opts) = options::parse(words)? else {
+        return usage(out).map(|()| 0);
+    };
+    interactive::run(opts, env, ask, out, diag)
 }

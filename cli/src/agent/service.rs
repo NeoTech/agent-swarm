@@ -29,16 +29,18 @@ pub struct Host {
     pub path: Option<String>,
 }
 
+#[path = "service_interactive.rs"]
+mod interactive;
+pub use interactive::{run as run_interactive, run_on_interactive};
+
 fn say(out: &mut dyn Write, line: &str) -> Result<(), CoorError> {
     writeln!(out, "{line}").map_err(|err| CoorError::Io(format!("cannot write the report: {err}")))
 }
 
-/// Run `coor agent service`. The answer is the exit code.
-pub fn run(
+fn host_and_agents(
     args: &ServiceArgs,
     env: &dyn Fn(&str) -> Option<String>,
-    out: &mut dyn Write,
-) -> Result<u8, CoorError> {
+) -> Result<(Host, PathBuf), CoorError> {
     let kind = Kind::host()?;
     let home = layout::user_home(env)?;
     let coor = std::env::current_exe()
@@ -51,6 +53,16 @@ pub fn run(
         path: env("PATH"),
     };
     let agents = layout::agents_dir(args.agents_dir.as_deref(), env)?;
+    Ok((host, agents))
+}
+
+/// Run `coor agent service`. The answer is the exit code.
+pub fn run(
+    args: &ServiceArgs,
+    env: &dyn Fn(&str) -> Option<String>,
+    out: &mut dyn Write,
+) -> Result<u8, CoorError> {
+    let (host, agents) = host_and_agents(args, env)?;
     run_on(args, &host, &agents, &mut SystemRunner, out)
 }
 
