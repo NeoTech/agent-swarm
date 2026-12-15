@@ -53,16 +53,17 @@ pub fn run(
     diag: &mut dyn Write,
 ) -> Result<u8, CoorError> {
     if !options.action_given {
-        let picked = ask.choose(
-            out,
-            "Cloudflare action",
-            &["init", "rotate", "teardown", "status"],
-        )?;
-        options.action = match picked.as_str() {
-            "init" => Action::Init,
-            "rotate" => Action::Rotate,
-            "teardown" => Action::Teardown,
-            _ => Action::Status,
+        let allowed = options.allowed_actions();
+        options.action = match allowed.as_slice() {
+            [only] => *only,
+            _ => {
+                let words: Vec<&str> = allowed.iter().map(|a| action_word(*a)).collect();
+                let picked = ask.choose(out, "Cloudflare action", &words)?;
+                allowed
+                    .into_iter()
+                    .find(|a| action_word(*a) == picked)
+                    .unwrap_or(Action::Status)
+            }
         };
     }
 
@@ -121,6 +122,10 @@ pub fn run(
         )?;
     }
 
+    // The name check of the flags ran against the name known then. A Worker name
+    // asked here, or an action picked here, needs the check again (#505 review).
+    options.confirmed = options.action == Action::Teardown
+        && options.confirmation.as_deref() == Some(options.worker.as_str());
     if options.action == Action::Teardown && !options.confirmed {
         let expected_worker = options.worker.clone();
         let typed = ask.ask(
@@ -163,7 +168,17 @@ pub fn run(
                 .to_string(),
             ));
         }
-        if !ask.confirm(out, &format!("coor admin cloudflare {word}:"), &rows)? {
+        let question = if options.action == Action::Teardown {
+            "Delete this Worker?"
+        } else {
+            "Write these settings?"
+        };
+        if !ask.confirm_as(
+            out,
+            &format!("coor admin cloudflare {word}:"),
+            &rows,
+            question,
+        )? {
             say(out, "admin cloudflare: not confirmed; nothing changed")?;
             return Ok(EXIT_FAILURE);
         }

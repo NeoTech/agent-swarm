@@ -12,6 +12,8 @@ pub mod leases;
 pub mod next;
 pub mod next_fixtures;
 mod post;
+#[cfg(unix)]
+pub mod pty;
 mod replay;
 pub mod routes;
 pub mod run;

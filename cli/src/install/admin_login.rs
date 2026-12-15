@@ -161,7 +161,13 @@ pub(crate) fn run_interactive_with_prompt(
     secret_prompt: &mut dyn FnMut(&str) -> Result<String, CoorError>,
 ) -> Result<u8, CoorError> {
     if options.action.is_empty() {
-        options.action = ask.choose(out, "Login action", &["setup", "on", "off", "status"])?;
+        // --name, --account and --rotate-secret belong to setup only (#505 review).
+        options.action =
+            if options.worker_given || options.account.is_some() || options.rotate_given {
+                "setup".into()
+            } else {
+                ask.choose(out, "Login action", &["setup", "on", "off", "status"])?
+            };
     }
     if options.action == "setup" {
         let home = settings::home_dir(&options.settings, env)?;

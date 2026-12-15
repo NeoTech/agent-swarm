@@ -33,7 +33,28 @@ pub struct Options {
     pub revoke_bootstrap: bool,
     pub revoke_given: bool,
     pub interactive: bool,
+    /// The `--confirm` text. The guided flow checks it again after it asks for the Worker name.
+    pub confirmation: Option<String>,
     pub confirmed: bool,
+}
+
+impl Options {
+    /// The actions that accept every flag given. A guided run with no action offers only these.
+    pub fn allowed_actions(&self) -> Vec<Action> {
+        [
+            Action::Init,
+            Action::Rotate,
+            Action::Teardown,
+            Action::Status,
+        ]
+        .into_iter()
+        .filter(|action| {
+            (!self.name_given || matches!(action, Action::Teardown | Action::Status))
+                && (self.confirmation.is_none() || *action == Action::Teardown)
+                && (!self.revoke_given || *action == Action::Init)
+        })
+        .collect()
+    }
 }
 
 pub fn parse(words: &[String]) -> Result<Option<Options>, CoorError> {
@@ -71,9 +92,9 @@ pub fn parse(words: &[String]) -> Result<Option<Options>, CoorError> {
         revoke_bootstrap: false,
         revoke_given: false,
         interactive: false,
+        confirmation: None,
         confirmed: false,
     };
-    let mut confirmation = None;
     let mut words = Words::new(rest);
     let mut seen = std::collections::HashSet::new();
     while let Some(word) = words.next() {
@@ -95,7 +116,7 @@ pub fn parse(words: &[String]) -> Result<Option<Options>, CoorError> {
                 options.name_given = true;
             }
             "confirm" if !action_given || action == Action::Teardown => {
-                confirmation = Some(words.value(&name, inline)?)
+                options.confirmation = Some(words.value(&name, inline)?)
             }
             "dry-run" => {
                 no_value(&name, &inline)?;
@@ -113,19 +134,14 @@ pub fn parse(words: &[String]) -> Result<Option<Options>, CoorError> {
             _ => return Err(refused()),
         }
     }
-    if !action_given
-        && (!options.interactive
-            || options.name_given
-            || confirmation.is_some()
-            || options.revoke_given)
-    {
+    if !action_given && (!options.interactive || options.allowed_actions().is_empty()) {
         return Err(refused());
     }
     if !is_worker_name(&options.worker) {
         return Err(CoorError::Usage("invalid Worker name".into()));
     }
     if action_given && action == Action::Teardown {
-        options.confirmed = confirmation.as_deref() == Some(&options.worker);
+        options.confirmed = options.confirmation.as_deref() == Some(options.worker.as_str());
         if !options.confirmed && !options.interactive {
             return Err(CoorError::Usage(
                 "teardown requires --confirm with the exact Worker name; --interactive asks for it on a terminal".into(),
@@ -158,6 +174,39 @@ mod tests {
             .unwrap()
             .to_string()
             .contains("--interactive"));
-        assert!(parse(&words(&["cloudflare", "--name", "w", "--interactive"])).is_err());
+        assert!(parse(&words(&["cloudflare", "--name", "w"])).is_err());
+    }
+
+    #[test]
+    fn guided_run_without_action_keeps_flags_and_offers_only_matching_actions() {
+        let named = parse(&words(&["cloudflare", "--name", "w", "--interactive"]))
+            .unwrap()
+            .unwrap();
+        assert!(named.allowed_actions() == [Action::Teardown, Action::Status]);
+        let confirm = parse(&words(&["cloudflare", "--confirm", "w", "--interactive"]))
+            .unwrap()
+            .unwrap();
+        assert!(confirm.allowed_actions() == [Action::Teardown]);
+        assert_eq!(confirm.confirmation.as_deref(), Some("w"));
+        assert!(
+            !confirm.confirmed,
+            "confirmed only after the action is known"
+        );
+        let revoke = parse(&words(&[
+            "cloudflare",
+            "--revoke-bootstrap",
+            "--interactive",
+        ]))
+        .unwrap()
+        .unwrap();
+        assert!(revoke.allowed_actions() == [Action::Init]);
+        assert!(parse(&words(&[
+            "cloudflare",
+            "--revoke-bootstrap",
+            "--name",
+            "w",
+            "--interactive"
+        ]))
+        .is_err());
     }
 }

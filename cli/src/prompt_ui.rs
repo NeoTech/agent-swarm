@@ -19,15 +19,6 @@ pub const INTERACTIVE_HELP: &str =
                       --token-file, --token-stdin or the GitHub sign-in.
 ";
 
-/// The help text of `--interactive` for setup commands without token flags.
-pub const INTERACTIVE_SETUP_HELP: &str =
-    "  --interactive       Ask on the terminal for each value that no flag gives,
-                      show a summary and ask to confirm before a write.
-                      Without it, coor asks nothing: a missing value is an
-                      error that names its flag. A token is never asked at a
-                      prompt and never shown.
-";
-
 /// The error for a value that no flag gave, without `--interactive`.
 pub fn missing(flag: &str, what: &str) -> CoorError {
     CoorError::Usage(format!(
@@ -145,6 +136,17 @@ impl<'a> Prompter<'a> {
         title: &str,
         rows: &[(&str, String)],
     ) -> Result<bool, CoorError> {
+        self.confirm_as(output, title, rows, "Write these settings?")
+    }
+
+    /// As `confirm`, with the question of the change, for example a delete.
+    pub fn confirm_as(
+        &mut self,
+        output: &mut dyn Write,
+        title: &str,
+        rows: &[(&str, String)],
+        question: &str,
+    ) -> Result<bool, CoorError> {
         let width = rows.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
         let mut text = format!("{title}\n");
         for (key, value) in rows {
@@ -153,7 +155,7 @@ impl<'a> Prompter<'a> {
         say(output, &text)?;
         let answer = self.ask(
             output,
-            "Write these settings? [yes|no]",
+            &format!("{question} [yes|no]"),
             &|answer| match answer.to_ascii_lowercase().as_str() {
                 "y" | "yes" => Ok(true),
                 "n" | "no" | "" => Ok(false),
@@ -205,6 +207,11 @@ mod tests {
         let (value, shown) = run("yes\n", |p, o| p.confirm(o, "Agent bot:", &rows));
         assert!(value.unwrap());
         assert!(shown.contains("  tool   claude\n") && shown.contains("Agent bot:"));
+        let (value, shown) = run("y\n", |p, o| {
+            p.confirm_as(o, "Delete:", &rows, "Delete the Worker?")
+        });
+        assert!(value.unwrap());
+        assert!(shown.contains("Delete the Worker? [yes|no]: ") && !shown.contains("Write these"));
         for no in ["no\n", "\n", "N\n"] {
             let (value, _) = run(no, |p, o| p.confirm(o, "Agent bot:", &rows));
             assert!(!value.unwrap(), "{no:?}");

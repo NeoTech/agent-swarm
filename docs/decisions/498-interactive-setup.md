@@ -18,7 +18,14 @@ the seven rules in [docs/interactive.md](../interactive.md).
 - **`coor admin` setup scope.** Guided mode covers `coor admin cloudflare`
   (`init`, `rotate`, `teardown`, `status`) and `coor admin login` (`setup`,
   `on`, `off`, `status`), as well as `coor admin --interactive` to pick
-  between `cloudflare` and `login`. Daily operational subcommands (`access`,
+  between `cloudflare` and `login`. Flags given with no action stay: the
+  guided run offers only the actions that accept them (`--confirm` gives
+  `teardown`, `--revoke-bootstrap` gives `init`, `--name` gives `teardown` or
+  `status`; for `login`, `--name`, `--account` and `--rotate-secret` give
+  `setup`). A teardown checks `--confirm` again after it asks for the Worker
+  name, so a different name asks the typed check. A delete or a remove asks
+  "Delete this Worker?" or "Remove these services?", not "Write these
+  settings?". Daily operational subcommands (`access`,
   `console`, `profile`, `alias`, `notes`, `audit`, `queue`) do not take
   `--interactive`.
 - **Single-account skip.** For `coor install`, `coor admin cloudflare` and

@@ -112,7 +112,12 @@ pub fn run_on_interactive(
             ("target", target_desc),
             ("service file", unit_desc),
         ];
-        if !ask.confirm(out, &format!("coor agent service {word}:"), &rows)? {
+        let question = if resolved.action == Action::Remove {
+            "Remove these services?"
+        } else {
+            "Write these settings?"
+        };
+        if !ask.confirm_as(out, &format!("coor agent service {word}:"), &rows, question)? {
             say(out, "agent service: not confirmed; nothing changed")?;
             return Ok(EXIT_FAILURE);
         }

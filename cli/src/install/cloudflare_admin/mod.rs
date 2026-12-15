@@ -257,13 +257,18 @@ pub fn run_with_io(
     out: &mut dyn Write,
     diag: &mut dyn Write,
 ) -> Result<u8, CoorError> {
-    if words == ["--interactive"] {
+    if words.first().is_some_and(|w| w.starts_with('-'))
+        && words.iter().any(|w| w == "--interactive")
+    {
         if !prompt_ui::on_terminal() {
             return Err(prompt_ui::no_terminal("coor admin"));
         }
         let mut ask = Prompter::new(stdin);
         let group = ask.choose(out, "Admin setup command", &["cloudflare", "login"])?;
-        let next = vec![group, "--interactive".into()];
+        // The other flags go to the picked command, which refuses a flag it does not know.
+        let next: Vec<String> = std::iter::once(group)
+            .chain(words.iter().cloned())
+            .collect();
         return run_with_parsed_prompt(&next, env, &mut ask, out, diag);
     }
     if words.first().is_some_and(|w| w == "login") {

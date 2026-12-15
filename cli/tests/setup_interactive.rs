@@ -1,6 +1,6 @@
 //! `--interactive` tests for the setup commands of NeoTech/agent-swarm#498:
-//! `coor agent service`, `coor token issue`, `coor install`, `coor admin`
-//! (cloudflare, login) and `coor runner` (add, labels).
+//! `coor agent service`, `coor token issue`, `coor install` and `coor runner`
+//! (add, labels). The `coor admin` tests are in admin_interactive.rs.
 // Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -42,51 +42,13 @@ fn interactive_without_terminal_is_refused_with_exit_2() {
 #[cfg(unix)]
 mod unix {
     use std::os::unix::fs::PermissionsExt;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use super::common::cloudflare::ACCOUNT_ID;
-    use super::common::install::{find_leak, Fixture, WORKER};
+    use super::common::install::{find_leak, Fixture};
+    use super::common::pty::pty;
     use super::common::run::write_credentials;
     use super::common::{unique, Broker};
-
-    fn python() -> PathBuf {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        std::env::split_paths(&path)
-            .map(|dir| dir.join("python3"))
-            .find(|file| file.is_file())
-            .expect("python3 on PATH")
-    }
-
-    fn pty(
-        home: &Path,
-        extra_env: &[(&str, &Path)],
-        args: &[&str],
-        answers: &[(&str, &str)],
-    ) -> (Option<i32>, String) {
-        let pairs: Vec<[&str; 2]> = answers.iter().map(|(q, a)| [*q, *a]).collect();
-        let mut cmd = std::process::Command::new(python());
-        cmd.arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/common/answer_prompts.py"
-        ))
-        .arg(env!("CARGO_BIN_EXE_coor"))
-        .arg(serde_json::to_string(&pairs).unwrap())
-        .args(args)
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .env("HOME", home)
-        .env("USERPROFILE", home)
-        .env("COOR_HOME", home)
-        .env("HOSTNAME", "Test-Host");
-        for (k, v) in extra_env {
-            cmd.env(k, v);
-        }
-        let out = cmd.output().unwrap();
-        (
-            out.status.code(),
-            String::from_utf8_lossy(&out.stdout).into_owned(),
-        )
-    }
 
     #[test]
     fn agent_service_install_interactive_asks_name_on_pty() {
@@ -118,7 +80,7 @@ mod unix {
     #[test]
     fn token_issue_interactive_confirms_and_never_prints_token() {
         let broker = Broker::start();
-        let home = broker.home("m5-admin");
+        let home = broker.home("admin");
         write_credentials(
             &home,
             &format!("admin_secret = \"{}\"\n", broker.token()),
@@ -131,7 +93,7 @@ mod unix {
             &[],
             &["token", "issue", "--interactive", "--role", "worker"],
             &[
-                ("Agent id", "m5-worker-1"),
+                ("Agent id", "worker-1"),
                 ("Output credentials file", &out_arg),
                 ("Owner GitHub login", ""),
                 ("Reason for audit log", ""),
@@ -152,9 +114,9 @@ mod unix {
             &[],
             &["token", "issue", "--interactive", "--role", "worker"],
             &[
-                ("Agent id", "m5-worker-2"),
+                ("Agent id", "worker-2"),
                 ("Output credentials file", &out_arg),
-                ("Owner GitHub login", "mkinney"),
+                ("Owner GitHub login", "octocat"),
                 ("Reason for audit log", "onboarding"),
                 ("Write these settings?", "yes"),
             ],
@@ -216,112 +178,6 @@ mod unix {
             .is_none(),
             "{text}"
         );
-    }
-
-    #[test]
-    fn admin_cloudflare_and_login_interactive_confirm_on_pty() {
-        let fx = Fixture::new();
-        assert_eq!(fx.install(&[]).code, Some(0));
-        let api = fx.cf.api_url();
-        let lines_before = fx.cf.lines().len();
-
-        let (code, text) = pty(
-            &fx.home,
-            &[("COOR_CF_API_URL", Path::new(&api))],
-            &["admin", "--interactive"],
-            &[
-                ("Admin setup command", "cloudflare"),
-                ("Cloudflare action", "teardown"),
-                ("Worker name", WORKER),
-                ("Type the Worker name", WORKER),
-                ("Write these settings?", "no"),
-            ],
-        );
-        assert_eq!(code, Some(1), "{text}");
-        assert!(
-            text.contains("admin cloudflare: not confirmed; nothing changed"),
-            "{text}"
-        );
-        assert_eq!(fx.cf.lines().len(), lines_before);
-        assert!(!text.contains(&fx.token));
-
-        let (code, text) = pty(
-            &fx.home,
-            &[("COOR_CF_API_URL", Path::new(&api))],
-            &["admin", "cloudflare", "--dry-run", "--interactive"],
-            &[
-                ("Cloudflare action", "init"),
-                ("Revoke bootstrap token", "no"),
-            ],
-        );
-        assert_eq!(code, Some(0), "{text}");
-        assert!(text.contains("/user/tokens/verify"), "{text}");
-        assert!(!text.contains(&fx.token));
-
-        let token = format!("FAKE-login-admin-{}", unique());
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-        let reqs_bg = requests.clone();
-        std::thread::spawn(move || {
-            for mut stream in listener.incoming().map_while(Result::ok) {
-                let Some(req) = super::common::cloudflare_wire::read_request(&mut stream) else {
-                    break;
-                };
-                reqs_bg.lock().unwrap().push(req.line());
-                let body = r#"{"login":"on"}"#;
-                let _ = std::io::Write::write_all(
-                    &mut stream,
-                    format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                        body.len()
-                    )
-                    .as_bytes(),
-                );
-            }
-        });
-        let home = std::env::temp_dir().join(format!("coor-login-pty-{}", unique()));
-        std::fs::create_dir_all(&home).unwrap();
-        std::fs::write(
-            home.join("config.toml"),
-            format!("worker_url = \"{url}\"\nchannel = \"NeoTech/Camcraft\"\n"),
-        )
-        .unwrap();
-        write_credentials(&home, &format!("admin_secret = \"{token}\"\n"), 0o600);
-
-        let (code, text) = pty(
-            &home,
-            &[],
-            &["admin", "login", "on", "--interactive"],
-            &[
-                ("Channel (owner/repo)", "NeoTech/Camcraft"),
-                ("Write these settings?", "no"),
-            ],
-        );
-        assert_eq!(code, Some(1), "{text}");
-        assert!(requests.lock().unwrap().is_empty());
-        assert!(!text.contains(&token));
-
-        let (code, text) = pty(
-            &home,
-            &[],
-            &["admin", "login", "on", "--interactive"],
-            &[
-                ("Channel (owner/repo)", "NeoTech/Camcraft"),
-                ("Write these settings?", "yes"),
-            ],
-        );
-        assert_eq!(code, Some(0), "{text}");
-        assert!(text.lines().any(|l| l.trim() == "login: on"), "{text}");
-        assert!(!text.contains(&token));
-        let recorded = requests.lock().unwrap().clone();
-        assert!(
-            recorded
-                .iter()
-                .any(|r| r.contains("PUT ") && r.contains("login/config")),
-            "{recorded:?}"
-        );
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
