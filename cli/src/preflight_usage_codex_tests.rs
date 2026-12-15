@@ -74,6 +74,33 @@ fn a_newest_session_with_no_finished_turn_falls_back_to_the_next_file() {
         wait_reason(&usage_check(&profile, None, now(), &canned("unused")).outcome),
         "usage unknown: codex rate_limits is older than max_age (604800 s)"
     );
+    // A null `rate_limits` or a null `primary` in the newest file is usage
+    // unknown too: the older file at 41 % does not replace it, and neither
+    // does a full reading earlier in the same file (review of PR #507).
+    let window = r#"{"used_percent":41.0,"window_minutes":10080,"resets_at":1796749957}"#;
+    let limits = format!(r#""rate_limits":{{"primary":{window},"secondary":null}}"#);
+    for (newest, why) in [
+        (
+            CODEX_WEEK.replace(&limits, r#""rate_limits":null"#),
+            "codex rate_limits are not an object",
+        ),
+        (
+            CODEX_WEEK.replace(&format!(r#""primary":{window}"#), r#""primary":null"#),
+            "codex rate_limits have no primary",
+        ),
+    ] {
+        assert_ne!(newest, CODEX_WEEK);
+        aged(
+            &sessions.join("2026/12/03/rollout-b.jsonl"),
+            &format!("{full}\n{newest}\n"),
+            5,
+        );
+        assert_eq!(
+            wait_reason(&usage_check(&profile, None, now(), &canned("unused")).outcome),
+            format!("usage unknown: {why}"),
+            "{newest}"
+        );
+    }
     // No file with a reading at all: usage unknown.
     aged(&sessions.join("2026/12/03/rollout-a.jsonl"), NO_TURN, 30);
     aged(&sessions.join("2026/12/03/rollout-b.jsonl"), NO_TURN, 5);

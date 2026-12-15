@@ -251,6 +251,34 @@ fn the_real_command_runs_as_argv_with_its_time_limit() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn an_output_over_64_kib_is_refused_not_cut() {
+    let limit = Duration::from_secs(20);
+    let bytes = |n: usize| -> Vec<String> {
+        ["sh", "-c", &format!("head -c {n} /dev/zero | tr '\\0' a")]
+            .map(String::from)
+            .to_vec()
+    };
+    assert_eq!(
+        run_command(&bytes(65_536), limit).map(|s| s.len()),
+        Ok(65_536)
+    );
+    assert_eq!(
+        run_command(&bytes(65_537), limit),
+        Err("sh output is over 65536 bytes".into())
+    );
+    // A usage-json command source gets usage unknown, not a cut JSON.
+    let profile = Profile {
+        command: bytes(70_000),
+        ..builtin(Tool::Grok)
+    };
+    assert_eq!(
+        wait_reason(&usage_check(&profile, None, now(), &run_command).outcome),
+        "usage unknown: usage command failed: sh output is over 65536 bytes"
+    );
+}
+
 #[test]
 fn a_program_that_cannot_start_gives_a_wait_with_the_os_reason() {
     let name = "coor-no-such-program-289";

@@ -208,8 +208,9 @@ fn numbered(dir: &Path) -> Result<Vec<PathBuf>, String> {
 /// is read from its end, `max_bytes` at a time. A file with no `rate_limits`
 /// line at all is a session with no finished turn (it stopped before its
 /// first `token_count` event): then the next newest file counts. A file that
-/// has a reading never falls back to an older one. One run reads at most
-/// `SCAN_BUDGET` times `max_bytes`.
+/// has a `rate_limits` line never falls back to an older one, also when that
+/// line has a null `rate_limits` or a null `primary` (usage unknown). One run
+/// reads at most `SCAN_BUDGET` times `max_bytes`.
 pub fn codex_readings(
     sessions: &Path,
     profile: &Profile,
@@ -228,7 +229,7 @@ pub fn codex_readings(
     Err("no rate_limits in the codex session files".into())
 }
 
-/// The last line of a session file with a `rate_limits.primary` object, read
+/// The last line of a session file with a `rate_limits` key, read
 /// from the end in parts of `max_bytes`. A line longer than `max_bytes` is
 /// skipped (a tool output, not a `token_count` line). `None`: the whole file
 /// has none. An empty `budget` before the start of the file is an error.
@@ -289,7 +290,9 @@ fn last_rate_limits_in(
     Ok(None)
 }
 
-/// The last line of `text` with a `rate_limits` object that has a `primary` window.
+/// The last line of `text` with a `rate_limits` key, whatever its value: a
+/// null `rate_limits` or `primary` is the newest reading too, and it is usage
+/// unknown (review of PR #507).
 fn last_rate_limits(text: &str) -> Option<(Value, Value)> {
     text.lines()
         .rev()
@@ -301,8 +304,8 @@ fn last_rate_limits(text: &str) -> Option<(Value, Value)> {
         })
 }
 
-/// The readings of the last line with a `rate_limits` object that has a
-/// `primary` window. `file_time` is the reading time when the line has no `timestamp`.
+/// The readings of the last line with a `rate_limits` key.
+/// `file_time` is the reading time when the line has no `timestamp`.
 pub fn parse_codex_tail(
     text: &str,
     file_time: Option<Timestamp>,
@@ -329,6 +332,9 @@ fn codex_line_readings(
         .or(file_time)
         .ok_or_else(|| "codex rate_limits have no time".to_string())?;
     check_age(at, profile, now, "codex rate_limits")?;
+    if !limits.is_object() {
+        return Err("codex rate_limits are not an object".into());
+    }
     let mut readings = Vec::new();
     for (key, required) in [("primary", true), ("secondary", false)] {
         match limits.get(key).filter(|w| !w.is_null()) {
@@ -339,14 +345,13 @@ fn codex_line_readings(
     }
     Ok(readings)
 }
-/// The `rate_limits` object with a `primary` window, at most 4 levels deep
+
+/// The value of a `rate_limits` key (null too), at most 4 levels deep
 /// (`payload.rate_limits` in the session files).
 fn find_rate_limits(value: &Value, depth: u8) -> Option<&Value> {
     let object = value.as_object()?;
     if let Some(limits) = object.get("rate_limits") {
-        if limits.get("primary").is_some_and(|p| !p.is_null()) {
-            return Some(limits);
-        }
+        return Some(limits);
     }
     if depth >= 4 {
         return None;

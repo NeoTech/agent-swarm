@@ -62,6 +62,11 @@ Status: taken by an agent for issue #506. Not an owner decision.
    reading is never replaced by an older file: a stale or full reading in
    the newest file stays the result. Without the fallback, one empty
    session stopped the agent for ever (review of PR #507, finding 4).
+   A line with a `rate_limits` key is a reading, whatever its value: a
+   null `rate_limits` or a null `primary` is usage unknown, and neither an
+   older file nor an earlier line of the same file replaces it (second
+   review of PR #507, finding 1). A login that never gets rate limits
+   (for example an API key) then waits; its user sets `unknown_action`.
 8. **Codex windows.** Both `primary` and `secondary` count when present.
    The label comes from `window_minutes`: 10080 is `Weekly limit` (pace
    check and host snapshot `week`), 300 is `Session limit`. A `primary`
@@ -76,14 +81,23 @@ Status: taken by an agent for issue #506. Not an owner decision.
    put it into a reason (no free text from a file goes to the broker).
    `reset` is RFC 3339 or the screen form `<Month> <day>, <HH:MM>` in the
    time zone of the host, as the comment recommends (finding 2). The year
-   is the one of the first such time from `at` on. A time up to one day
-   before `at` is this reset, because the screen shows minutes only and the
-   reset can pass between the screen and `at`; that reset has passed and
-   counts as 0 %. A host with no known time zone cannot read the screen
-   form: usage unknown, not a guess in UTC. Only the years from the year
-   before `at` to the year after it are tried: a weekly reset is never
-   further away, so `February 29` in a year with no such day is usage
-   unknown.
+   is the one that puts the reset in the week after `at`: from 60 s before
+   `at` (the screen shows minutes only) to 7 days after it (the window is
+   weekly). The screen always shows the end of the current window, so a
+   reset outside that week means that the reader and coor do not agree on
+   the time zone or the date: usage unknown (second review of PR #507,
+   finding 2). Before that review, a time up to one day before `at` counted
+   as a reset that had passed (0 %), and a reader one time zone behind
+   gave `READY` for a full week. A reset inside the week that has passed
+   by the time of the check still counts as 0 % (item 5). A host with no
+   known time zone cannot read the screen form: usage unknown, not a guess
+   in UTC. `February 29` in a year with no such day is usage unknown.
+   What the check cannot see: when the reset still falls in the week, a
+   reader whose time zone is ahead of the host makes the reset read late
+   (the window stays full longer, fail closed), and a reader behind the
+   host makes it read early by the zone difference (the window counts as
+   0 % up to those hours before the real reset). Only the same time zone
+   for the reader and coor removes this; the protocol text says so.
 10. **Time checks.** The reading time is the line `timestamp` (codex) or
    `at` (grok); codex falls back to the file change time. A time more than
    300 s in the future is usage unknown (a wrong clock or a bad writer).
@@ -111,5 +125,12 @@ Status: taken by an agent for issue #506. Not an owner decision.
   text from a file.
 - Guessing UTC for the screen form of `reset` on a host with no known time
   zone: the reset can be wrong by hours.
+- A screen-form reset up to one day before `at` as a passed reset: it hides
+  a time zone difference and gives `READY` for a full week.
+- Skipping a null `rate_limits` or `primary` to an older reading: the older
+  reading can show less usage than the newest session used.
+- Cutting a usage command output at 64 KiB and parsing the rest: a cut
+  output can lose a limit line. An output over 64 KiB is now a failed
+  command (`<program> output is over 65536 bytes`), for every tool.
 - A strict schema for the grok file (deny unknown keys): an operator tool
   that adds a key would stop each agent.

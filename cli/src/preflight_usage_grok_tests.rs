@@ -99,16 +99,41 @@ fn the_screen_reset_takes_the_year_of_the_next_such_time() {
     assert_eq!(at("January 2, 09:00"), Some(ts("2027-01-02T14:00:00Z")));
     // The same year.
     assert_eq!(at("December 31, 00:20"), Some(ts("2026-12-31T05:20:00Z")));
-    // Up to one day before `at` is this reset; it has passed and counts as 0 %.
-    assert_eq!(at("December 30, 06:00"), Some(ts("2026-12-30T11:00:00Z")));
+    // The minute of `at` is this reset (the screen shows no seconds), and
+    // seven days after `at` is still this week.
+    assert_eq!(at("December 30, 07:00"), Some(ts("2026-12-30T12:00:00Z")));
+    assert_eq!(at("December 30, 06:59"), Some(ts("2026-12-30T11:59:00Z")));
+    assert_eq!(at("January 6, 07:00"), Some(ts("2027-01-06T12:00:00Z")));
+    // Outside the week after `at` is no reset: the screen always shows a
+    // future reset, so the reader has another time zone or date (review of
+    // PR #507). Before `at`, the next year is not taken either.
+    for wrong in [
+        "December 30, 06:58",
+        "December 28, 06:00",
+        "January 6, 07:01",
+    ] {
+        assert_eq!(at(wrong), None, "{wrong}");
+    }
     let passed =
         r#"{"ok": true, "pct": 99, "reset": "December 3, 13:30", "at": "2026-12-03T19:05:00Z"}"#;
-    assert_eq!(parse(passed).unwrap()[0].used, 0.0);
-    // More than one day before `at`: the next year.
-    assert_eq!(at("December 28, 06:00"), Some(ts("2027-12-28T11:00:00Z")));
-    // February 29 exists only in a leap year. A weekly reset is never more
-    // than a year away, so in 2027 it is no date (usage unknown).
-    assert_eq!(at("February 29, 10:00"), None);
+    assert_eq!(
+        parse(passed).unwrap_err(),
+        "usage file screen-form 'reset' is not in the week after 'at'"
+    );
+    // A reset in the week whose time has passed by `now` still counts as 0 %.
+    let rolled =
+        r#"{"ok": true, "pct": 99, "reset": "December 3, 14:30", "at": "2026-12-03T19:05:00Z"}"#;
+    let later = ts("2026-12-03T20:00:00Z");
+    let read = parse_usage_json_in(
+        rolled.as_bytes(),
+        &builtin(Tool::Grok),
+        later,
+        Some(&host()),
+    );
+    assert_eq!(read.unwrap()[0].used, 0.0);
+    // February 29 exists only in a leap year: in 2027 it is no date (usage unknown).
+    let feb = |at_text: &str| parse_screen_reset("February 29, 10:00", ts(at_text), &host());
+    assert_eq!(feb("2027-02-25T12:00:00Z"), None);
     let leap = parse_screen_reset("Feb 29, 10:00", ts("2028-02-25T12:00:00Z"), &host());
     assert_eq!(leap, Some(ts("2028-02-29T15:00:00Z")));
     for bad in [

@@ -12,9 +12,13 @@ use crate::preflight_tool::Profile;
 use crate::preflight_usage::{judge, Reading};
 use crate::preflight_usage_file::{check_age, rolled, unknown, used_percent};
 
-/// A screen-form reset up to this long before `at` is this reset, not the
-/// one of next year: the screen shows minutes only (seconds).
-const SCREEN_SLACK: i64 = 86_400;
+/// The screen shows minutes only: a screen-form reset up to this long before
+/// `at` is the same minute as `at` (seconds).
+const SCREEN_SLACK: i64 = 60;
+
+/// The length of the grok weekly window (seconds). A screen-form reset is in
+/// the week after `at`: the screen shows the end of the current window.
+const WEEK: i64 = 7 * 86_400;
 
 const MONTHS: [&str; 12] = [
     "january",
@@ -119,9 +123,7 @@ pub fn parse_usage_json_in(
         Err(_) => {
             let local = local
                 .ok_or_else(|| "no local time zone for the screen form of 'reset'".to_string())?;
-            parse_screen_reset(text, at, local).ok_or_else(|| {
-                "usage file 'reset' is not RFC 3339 or '<Month> <day>, <HH:MM>'".to_string()
-            })?
+            screen_reset(text, at, local)?
         }
     };
     check_age(at, profile, now, "usage file")?;
@@ -130,9 +132,38 @@ pub fn parse_usage_json_in(
 
 /// The screen form of a grok reset: `December 19, 00:20` (an English month
 /// name or its first three letters, a day, a 24 h time in `local`, no year).
-/// The year is the one of the first such time from `at` on; a time up to one
-/// day before `at` is this reset (it has passed).
+/// The year is the one that puts the reset in the week after `at` (from one
+/// minute before `at` to `WEEK` after it). A reset outside that week is no
+/// reset: the screen always shows the end of the current window, so the
+/// reader and coor do not agree on the time zone or the date (review of PR
+/// #507). `None`: no such reset.
 pub fn parse_screen_reset(text: &str, at: Timestamp, local: &TimeZone) -> Option<Timestamp> {
+    screen_reset(text, at, local).ok()
+}
+
+/// [`parse_screen_reset`] with the reason of a failure.
+fn screen_reset(text: &str, at: Timestamp, local: &TimeZone) -> Result<Timestamp, String> {
+    let (month, day, hour, minute) = screen_fields(text).ok_or_else(|| {
+        "usage file 'reset' is not RFC 3339 or '<Month> <day>, <HH:MM>'".to_string()
+    })?;
+    let year = at.to_zoned(local.clone()).year();
+    let first = at.as_second() - SCREEN_SLACK;
+    let last = at.as_second().saturating_add(WEEK);
+    (year - 1..=year + 1)
+        .find_map(|y| {
+            let reset = civil::Date::new(y, month, day)
+                .ok()?
+                .at(hour, minute, 0, 0)
+                .to_zoned(local.clone())
+                .ok()?
+                .timestamp();
+            (first..=last).contains(&reset.as_second()).then_some(reset)
+        })
+        .ok_or_else(|| "usage file screen-form 'reset' is not in the week after 'at'".to_string())
+}
+
+/// The month, day, hour and minute of a screen-form reset.
+fn screen_fields(text: &str) -> Option<(i8, i8, i8, i8)> {
     let cleaned = text.replace(',', " ");
     let tokens: Vec<&str> = cleaned.split_whitespace().collect();
     let [month, day, time] = tokens.as_slice() else {
@@ -146,19 +177,10 @@ pub fn parse_screen_reset(text: &str, at: Timestamp, local: &TimeZone) -> Option
     let day: i8 = digits(day)?;
     let (hour, minute) = time.split_once(':')?;
     let (hour, minute): (i8, i8) = (digits(hour)?, digits(minute)?);
-    if !(0..24).contains(&hour) || !(0..60).contains(&minute) {
+    if !(0..24).contains(&hour) || !(0..60).contains(&minute) || !(1..=31).contains(&day) {
         return None;
     }
-    let year = at.to_zoned(local.clone()).year();
-    (year - 1..=year + 1).find_map(|y| {
-        let reset = civil::Date::new(y, month, day)
-            .ok()?
-            .at(hour, minute, 0, 0)
-            .to_zoned(local.clone())
-            .ok()?
-            .timestamp();
-        (reset.as_second() >= at.as_second() - SCREEN_SLACK).then_some(reset)
-    })
+    Some((month, day, hour, minute))
 }
 
 /// A number of one or two ASCII digits.

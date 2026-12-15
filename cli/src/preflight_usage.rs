@@ -74,6 +74,8 @@ pub fn run_command_env(
             Some(code) => format!("{name} exit {code}"),
             None => format!("{name} stopped by a signal"),
         }),
+        // A cut output can lose a limit line or end a JSON early: refuse it (review of PR #507).
+        Some(_) if ran.cut => Err(format!("{name} output is over 65536 bytes")),
         Some(_) => Ok(ran.stdout),
     }
 }
