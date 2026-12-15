@@ -153,23 +153,29 @@ fn the_preflight_line_is_one_line_and_names_the_full_check() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
-/// The checks of a join start no tool (#496): a planted `claude` on PATH and
-/// a configured `[preflight] binaries` program are not run, and no file is
-/// written (no `host-usage-*.json`). The real probes; the broker is a closed port.
+/// The checks of a join run no `[preflight] binaries` program (given by
+/// absolute path) and write no file (`host-usage-*.json`), while scanning
+/// `tools:` on `env("PATH")` (#496, #503). Real subprocess `PATH` lookup for
+/// planted `claude`/`codex`/`gh` is tested in `tests/join_interactive.rs`.
 #[test]
 #[cfg(unix)]
 fn the_checks_of_a_join_start_no_tool_and_write_no_file() {
     use std::os::unix::fs::PermissionsExt;
     let (home, bin) = (scratch("no-tool-home"), scratch("no-tool-bin"));
     let marker = bin.join("ran");
-    for name in ["claude", "codex", "probe-binary"] {
-        let file = bin.join(name);
-        std::fs::write(&file, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for name in ["claude", "codex"] {
+        program(&bin, name, true);
     }
+    let probe_bin = bin.join("probe-binary");
+    std::fs::write(
+        &probe_bin,
+        format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&probe_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
     let config = format!(
         "[preflight]\nbinaries = [\"{}\"]\ngh_login = true\n",
-        bin.join("probe-binary").display()
+        probe_bin.display()
     );
     std::fs::write(home.join(crate::settings::CONFIG_FILE), config).unwrap();
     let path = bin.to_string_lossy().into_owned();

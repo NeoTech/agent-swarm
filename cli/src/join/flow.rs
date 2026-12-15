@@ -88,7 +88,10 @@ pub(crate) fn run_with(
         return Ok(0);
     }
     let mut options = parse(words)?;
-    options.home = options.home.map(|dir| expand_home(&dir, env)).transpose()?;
+    options.home = options
+        .home
+        .map(|dir| settings::expand_home(&dir, env))
+        .transpose()?;
     if options.interactive {
         if !live.terminal {
             return Err(crate::prompt_ui::no_terminal("coor join"));
@@ -113,38 +116,6 @@ pub(crate) fn run_with(
     checks::report(&home, &worker, env, &live.probe, diag);
     let _ = writeln!(diag, "{NEXT}");
     Ok(0)
-}
-
-/// A settings folder that starts with `~/` (or `~` alone) is in the home
-/// folder, also when the shell did not expand it: in a quoted `--home` and in
-/// an answer of `--interactive`. Other `~` forms are refused.
-pub(crate) fn expand_home(
-    dir: &str,
-    env: &dyn Fn(&str) -> Option<String>,
-) -> Result<String, CoorError> {
-    let Some(rest) = dir.strip_prefix('~') else {
-        return Ok(dir.to_string());
-    };
-    let rest = match rest.strip_prefix('/') {
-        Some(rest) => rest,
-        None if rest.is_empty() => "",
-        None if cfg!(windows) && rest.starts_with('\\') => &rest[1..],
-        None => {
-            return Err(CoorError::Usage(
-                "coor expands only ~/ in the settings folder; give the full path".into(),
-            ))
-        }
-    };
-    let user = env("HOME")
-        .filter(|d| !d.is_empty())
-        .or_else(|| env("USERPROFILE").filter(|d| !d.is_empty()))
-        .ok_or_else(|| {
-            CoorError::Config(
-                "no HOME to expand ~ in the settings folder; give the full path".into(),
-            )
-        })?;
-    let path = std::path::Path::new(&user).join(rest);
-    Ok(path.to_string_lossy().into_owned())
 }
 
 /// The settings folder of the join: `--home`, else `COOR_HOME`, else `~/.coor`.

@@ -10,55 +10,7 @@ mod unix {
     use std::path::{Path, PathBuf};
 
     use super::common::agent::{mode, snapshot, Fixture};
-    use super::common::run;
-
-    /// Run `coor agent <words>` as the fixture runs `agent init`. The tool
-    /// is codex in each test: its preflight starts no program.
-    fn agent(f: &Fixture, words: &[&str]) -> run::Run {
-        let mut command = run::coor_command(&f.source, &["agent"]);
-        command
-            .args(words)
-            .env("HOME", &f.link)
-            .env("HOSTNAME", "Test-Host")
-            .env_remove("CODEX_HOME")
-            .env_remove("CLAUDE_CONFIG_DIR")
-            .env_remove("CODEX_SANDBOX")
-            .env_remove("CODEX_THREAD_ID")
-            .env_remove("CLAUDECODE")
-            .env_remove("XDG_CONFIG_HOME");
-        run::finish(command.spawn().unwrap())
-    }
-
-    fn token_file(f: &Fixture) -> PathBuf {
-        let path = f.tmp.join("issued");
-        std::fs::write(&path, format!("token = \"{}\"\n", f.broker.token())).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-        path
-    }
-
-    fn wrap_first(f: &Fixture) -> run::Run {
-        let file = token_file(f);
-        agent(
-            f,
-            &[
-                "new",
-                "bot",
-                "--mode",
-                "wrap",
-                "--tool",
-                "codex",
-                "--token-file",
-                file.to_str().unwrap(),
-                "--git-base",
-                &f.git_base,
-                "--direct-from",
-                "boss",
-                "--",
-                "--model",
-                "gpt x",
-            ],
-        )
-    }
+    use super::common::agent_new::{agent, token_file, wrap_first};
 
     /// The files that a second run must not change. The usage record of a
     /// preflight is runtime state, not a setting.
@@ -205,6 +157,42 @@ mod unix {
         let forced = agent(&f, &["new", "bot", "--force"]);
         assert_eq!(forced.code, Some(0), "{}\n{}", forced.stdout, forced.stderr);
         assert_ne!(std::fs::read_to_string(&skill).unwrap(), "my own skill\n");
+    }
+
+    /// NeoTech/agent-swarm#503: `--home ~/<sub>` expands to `$HOME/<sub>`;
+    /// wrap.env and start.sh keep the absolute folder, never the `~`.
+    #[test]
+    fn wrap_home_flag_expands_a_leading_tilde() {
+        let f = Fixture::new();
+        let work = f.tmp.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let file = token_file(&f);
+        let run = agent(
+            &f,
+            &[
+                "new",
+                "bot",
+                "--mode",
+                "wrap",
+                "--tool",
+                "codex",
+                "--token-file",
+                file.to_str().unwrap(),
+                "--workdir",
+                work.to_str().unwrap(),
+                "--home",
+                "~/bot-home",
+            ],
+        );
+        assert_eq!(run.code, Some(0), "{}\n{}", run.stdout, run.stderr);
+        let home = std::fs::canonicalize(&f.real).unwrap().join("bot-home");
+        assert_eq!(mode(&home.join("credentials")), 0o600);
+        let env = std::fs::read_to_string(f.root().join("wrap.env")).unwrap();
+        let start = std::fs::read_to_string(f.root().join("start.sh")).unwrap();
+        let line = format!("COOR_HOME={}", home.display());
+        assert!(env.contains(&line), "{env}");
+        assert!(start.contains(&line), "{start}");
+        assert!(!env.contains('~') && !start.contains('~'), "{env}\n{start}");
     }
 
     #[test]

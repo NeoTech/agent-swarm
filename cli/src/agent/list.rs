@@ -133,14 +133,25 @@ fn names(agents: &Path) -> Result<Vec<String>, CoorError> {
     Ok(names)
 }
 
-/// The local agents whose config.toml has the agent id `agent` (#497).
-pub(super) fn holders(agents: &Path, agent: &str) -> Result<Vec<String>, CoorError> {
+/// The local agents whose config.toml has the agent id `agent` on the
+/// channel `channel` (#497). The same id on a different channel is a
+/// different agent (#500). Channel names compare by their key: GitHub names
+/// are case-insensitive.
+pub(super) fn holders(
+    agents: &Path,
+    channel: &crate::channel::Channel,
+    agent: &str,
+) -> Result<Vec<String>, CoorError> {
     let mut found = Vec::new();
     for name in names(agents)? {
         // A folder that coor cannot read holds no id here; agent list shows it.
         let row = Layout::new(agents, &name).and_then(|layout| entry(&layout, None));
         if let Ok(Some(row)) = row {
-            if row["agent_id"].as_str() == Some(agent) {
+            let same_channel = row["channel"]
+                .as_str()
+                .and_then(|c| crate::channel::Channel::parse(c).ok())
+                .is_some_and(|c| c.key() == channel.key());
+            if same_channel && row["agent_id"].as_str() == Some(agent) {
                 found.push(name);
             }
         }

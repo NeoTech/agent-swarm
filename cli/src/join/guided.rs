@@ -6,7 +6,7 @@ use std::io::Write;
 use crate::error::{CoorError, EXIT_FAILURE};
 use crate::prompt_ui::Prompter;
 
-use super::flow::{connect, emit, expand_home, home_of, Live, NEXT};
+use super::flow::{connect, emit, home_of, Live, NEXT};
 use super::{agent_name, channel, checks, config, discover, host_config, role_name, Options};
 
 fn say(out: &mut dyn Write, text: &str) -> Result<(), CoorError> {
@@ -72,7 +72,7 @@ pub(super) fn run(
         let question = format!("Settings folder (empty: {default})");
         let chosen = ask.ask(out, &question, &|text| match text {
             "" => Ok(default.clone()),
-            text => expand_home(text, env).map_err(|err| err.to_string()),
+            text => crate::settings::expand_home(text, env).map_err(|err| err.to_string()),
         })?;
         options.home = Some(chosen);
     }
