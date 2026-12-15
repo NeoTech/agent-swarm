@@ -36,15 +36,16 @@ fn the_tool_comes_from_the_flag_the_markers_or_the_default() {
 }
 
 #[test]
-fn each_profile_field_is_overridable_and_codex_and_grok_are_skipped() {
+fn each_profile_field_is_overridable_and_codex_and_grok_read_files() {
+    let (codex, grok) = (builtin(Tool::Codex), builtin(Tool::Grok));
+    assert_eq!((codex.skip, codex.format), (None, Format::CodexSessions));
+    assert_eq!((grok.skip, grok.format), (None, Format::UsageJson));
+    // A file that coor cannot read is a WAIT by default (#506).
     assert_eq!(
-        builtin(Tool::Codex).skip.as_deref(),
-        Some("codex has no usage command")
+        (codex.unknown_action, grok.unknown_action),
+        (UnknownAction::Wait, UnknownAction::Wait)
     );
-    assert_eq!(
-        builtin(Tool::Grok).skip.as_deref(),
-        Some("grok usage is not headless yet")
-    );
+    assert_eq!((codex.max_age, grok.max_age), (604_800, 7200));
     assert_eq!(builtin(Tool::Claude).skip, None);
     assert_eq!(builtin(Tool::Agy).command, ["agy", "usage"]);
     let table: UsageTable = toml::from_str(
@@ -158,8 +159,12 @@ fn a_grok_agent_does_not_get_the_claude_usage_wait() {
         "echo 'Current week (all models): 97% used'".into(),
     ]);
     let none = |_: &str| None;
+    // codex and grok read their own usage file (#506): no home folder here,
+    // so usage unknown, never the claude WAIT.
     for tool in [Tool::Grok, Tool::Codex] {
-        assert!(tool_usage(&table, Some(Given::Flag(tool)), None, &none).is_none());
+        let check = tool_usage(&table, Some(Given::Flag(tool)), None, &none).unwrap();
+        let reason = crate::preflight_tests::wait_reason(&check.outcome);
+        assert_eq!(reason, "usage unknown: no home folder for the usage file");
     }
     let check = tool_usage(&table, Some(Given::Flag(Tool::Claude)), None, &none).unwrap();
     let reason = crate::preflight_tests::wait_reason(&check.outcome);
@@ -220,6 +225,10 @@ fn a_bare_preflight_of_a_grok_agent_does_not_wait_on_the_claude_usage() {
         "",
         "[preflight.usage.claude]",
         r#"command = ["sh", "-c", "echo 'Current week (all models): 97% used'"]"#,
+        "",
+        // No grok usage file in the test: let usage unknown continue (#506).
+        "[preflight.usage.grok]",
+        r#"unknown_action = "full""#,
         "",
     ];
     std::fs::write(home.join("config.toml"), config.join("\n")).unwrap();

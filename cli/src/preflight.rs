@@ -41,8 +41,15 @@ The result goes to the broker as the agent status (no channel message).
                     --tool is a WAIT). claude, agy: 85% used = review-only,
                     95% or a failed usage command = WAIT. A claude output
                     that coor cannot read = usage unknown, no WAIT (set
-                    unknown_action to change it). codex, grok: not
-                    checked. Profiles: [preflight.usage.<tool>].
+                    unknown_action to change it). codex: the newest
+                    rate_limits line of the newest session file under
+                    $CODEX_HOME/sessions. grok: the JSON file
+                    ~/.grok/usage.json that an operator tool writes
+                    ({\"pct\": N, \"reset\": \"<time>\", \"at\": \"<time>\"}).
+                    codex, grok: same 85/95 limits; a missing, broken,
+                    too large or stale file = usage unknown = WAIT (set
+                    unknown_action, path, max_age to change it).
+                    Profiles: [preflight.usage.<tool>].
   --model <name>    the model of the session: agy checks only its pool
                     (without --model: the Gemini pool, the agy default)
   --no-report       do not contact the broker: no token, pause or hold check

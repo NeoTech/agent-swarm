@@ -326,15 +326,12 @@ fn run_gives_the_exit_code_of_the_tool_usage() {
         run(&args(&["--tool", "claude"]), &claude_code).unwrap(),
         EXIT_READY_FULL
     );
-    // A contradicting --tool waits; a skipped tool is not checked.
+    // A contradicting --tool waits; grok without a usage file (no home folder here) waits (#506).
     assert_eq!(
         run(&args(&["--tool", "codex"]), &claude_code).unwrap(),
         EXIT_WAIT
     );
-    assert_eq!(
-        run(&args(&["--tool=grok"]), &none).unwrap(),
-        EXIT_READY_FULL
-    );
+    assert_eq!(run(&args(&["--tool=grok"]), &none).unwrap(), EXIT_WAIT);
     for bad in [
         &["--tool", "gemini"][..],
         &["--tool"],

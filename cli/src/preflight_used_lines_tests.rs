@@ -122,7 +122,7 @@ fn unknown_action_sets_the_result_of_an_unknown_layout() {
     let agy: UsageTable = toml::from_str("[agy]\nunknown_action = \"full\"\n").unwrap();
     assert_eq!(
         agy.check(),
-        Err("agy: unknown_action needs format used-lines".into())
+        Err("agy: unknown_action needs format used-lines, codex-sessions or usage-json".into())
     );
 }
 

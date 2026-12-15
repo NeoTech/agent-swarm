@@ -37,6 +37,9 @@ fn file_name(program: &str) -> &str {
 /// only (#358). An argument can hold a secret or a path with a user name
 /// (#289), and a long one pushes the limit past the length cut of the reason.
 pub fn source(profile: &Profile) -> &str {
+    if profile.format.reads_file() {
+        return crate::preflight_usage_file::file_source(profile.format);
+    }
     match profile.command.first() {
         Some(program) => file_name(program),
         None => "no command",
@@ -290,6 +293,9 @@ pub fn usage_check_readings(
     now: Timestamp,
     run: &Runner<'_>,
 ) -> (Check, Vec<Reading>) {
+    if profile.format.reads_file() {
+        return crate::preflight_usage_file::file_check(profile, now);
+    }
     let failed = |why: String| Check {
         name: "usage".into(),
         outcome: Outcome::wait(&format!("usage: {why}"), Some(profile.retry)),
@@ -304,6 +310,7 @@ pub fn usage_check_readings(
             return check_used_lines(&output, profile, now)
                 .unwrap_or_else(|why| (failed(why), Vec::new()))
         }
+        Format::CodexSessions | Format::UsageJson => Err("no usage command".into()),
         Format::RemainingTabs => pick_pools(profile, model)
             .and_then(|pools| parse_remaining_tabs(&output, &profile.limits, &pools)),
     };

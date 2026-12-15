@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- New: `coor preflight --tool codex` and `--tool grok` check the usage of
+  the sub (#506). codex reads the newest `rate_limits` line of its newest
+  session file (`$CODEX_HOME/sessions`); grok reads the JSON file
+  `~/.grok/usage.json` that an operator tool writes. The 85 / 95 limits,
+  `pace_margin`, `pace_action` and `unknown_action` apply. A missing,
+  broken, too large or stale file is *usage unknown*, and the default for
+  both tools is `WAIT`. New profile keys: `path`, `max_age`, `max_bytes`;
+  new formats `codex-sessions` and `usage-json`. A codex or grok agent
+  without a usage file now waits where it got `READY` before.
 - New: `coor join --interactive [<owner/repo>]` (#496), the guided first
   setup. It asks for each value that no flag gives (repository, settings
   folder, agent name suffix, role, host label), shows what it finds before
