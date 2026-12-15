@@ -18,10 +18,12 @@ pub(super) fn check_id(
     if force {
         return Ok(());
     }
-    // A second local folder with the same id: two agents would share one
-    // id (its leases and direct messages), as with a live stream.
+    // A second local folder with the same id on the same channel: two agents
+    // would share one id (its leases and direct messages), as with a live
+    // stream. Leases and messages are per channel: the same id on a
+    // different channel is a different agent (#500).
     let agents = layout.root.parent().unwrap_or(&layout.root);
-    if let Some(other) = super::list::holders(agents, agent)?
+    if let Some(other) = super::list::holders(agents, &settings.channel, agent)?
         .into_iter()
         .find(|name| *name != layout.name)
     {
