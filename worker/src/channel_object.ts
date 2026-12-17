@@ -192,7 +192,13 @@ export class Channel implements DurableObject {
         await this.scheduleAlarm();
         return response;
       }
-      if (url.pathname === "/status" && request.method === "POST") return this.console.status(caller, command, now);
+      if (url.pathname === "/status" && request.method === "POST") {
+        const response = this.console.status(caller, command, now);
+        // Issue #420: a job that is already past a trigger when a request comes gets its notice at once.
+        for (const message of this.console.jobNotices(now)) this.broadcast(message, now);
+        await this.scheduleAlarm();
+        return response;
+      }
       if (url.pathname === "/identity" && request.method === "GET")
         return Response.json({ role: caller.role, agent: caller.agent }, { headers: { "Cache-Control": "no-store" } });
       // Issue #364: the host snapshot of the caller, and the snapshots of the channel (channel_host.ts).
@@ -220,6 +226,7 @@ export class Channel implements DurableObject {
           (agent) => this.console.preflight.model(agent),
           () => this.console.hosts.latest(now),
           () => this.console.stalledAgents(now),
+          () => this.console.jobViews(now),
         );
       if (url.pathname === "/model" && request.method === "GET")
         return Response.json(
@@ -369,6 +376,7 @@ export class Channel implements DurableObject {
       replace,
       this.console.nextExpiry(),
       this.runners.nextExpiry(),
+      this.console.nextJobDeadline(),
     );
   }
 

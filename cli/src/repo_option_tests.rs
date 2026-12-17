@@ -249,6 +249,12 @@ fn cases() -> Vec<Case> {
             }),
         ),
         (
+            "job_stall.rs",
+            Box::new(|e, v| {
+                crate::job_stall::run(&words(&["list", "--channel", v]), e).map(|_| ())
+            }),
+        ),
+        (
             "status.rs",
             Box::new(|e, v| {
                 crate::status::run(&words(&["set", "session", "--channel", v]), e).map(|_| ())

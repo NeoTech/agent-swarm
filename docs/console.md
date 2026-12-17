@@ -726,6 +726,17 @@ on a WAIT and clears only `waiting` on a READY.
   the operator or a coordinator decides. A watched session with no `coor
   monitor` of the same agent id on the same host also shows `stalled` after
   the limit: no progress report arrives.
+- A job of the agent (`coor job start --name <n> [--log <file>]
+  [--stall-after <min>] [--limit <min>]`, #420) is stalled when its log did
+  not grow for the stall limit (default 20 minutes with `--log`, 5 to 1440) or
+  when it runs longer than its limit (`--limit`, 1 to 10080 minutes). The
+  Status cell of the owner then has one red line for each such job: `stalled
+  job build-1: log did not grow for 20 min` or `stalled job build-1: ran past
+  its limit of 60 min`. `coor who` and `coor job list` show each running job
+  in a table with the state `running`, `stalled (no growth)` or `stalled (over
+  time)`. The owner gets one `job_stalled` event message from `broker`. The
+  console takes no action. `coor job end <n>` removes the job. The log path
+  stays on the host; `coor monitor` of the same agent id reports its growth.
 - An agent that never set a status, or an older broker, shows no status.
 - The web console has the column `Status` after `Last seen`. The TUI shows
   the status in the compact entry, and both lines in the agent detail.

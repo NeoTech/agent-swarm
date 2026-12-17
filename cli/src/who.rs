@@ -13,6 +13,9 @@ const USAGE: &str = "Usage: coor who [--json] [--jq <expression>] [--live] [sett
 #[derive(Deserialize, Serialize)]
 struct Presence {
     streams: Vec<Stream>,
+    /// Issue #420: the running jobs, each with its stalled mark. An older broker does not send them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    jobs: Vec<crate::job_stall::JobRow>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -234,14 +237,17 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
         })
         .flatten();
     let target = health.as_ref().and_then(crate::version_mark::target);
-    table(&presence.streams, target)
+    let streams = table(&presence.streams, target)?;
+    Ok(streams + &crate::job_stall::table(&presence.jobs))
 }
 
 /// The presence answer, checked at the edge.
 fn checked(answer: serde_json::Value) -> Result<Presence, CoorError> {
     let invalid = || CoorError::Protocol("the presence response has invalid stream data".into());
     let presence: Presence = serde_json::from_value(answer).map_err(|_| invalid())?;
-    if !presence.streams.iter().all(Stream::valid) {
+    if !presence.streams.iter().all(Stream::valid)
+        || !presence.jobs.iter().all(crate::job_stall::JobRow::valid)
+    {
         return Err(invalid());
     }
     Ok(presence)

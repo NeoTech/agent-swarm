@@ -6,6 +6,7 @@ import type { ClientVersions } from "./client_versions.js";
 import type { Aliases } from "./aliases.js";
 import type { SocketState } from "./commands.js";
 import type { HostView } from "./host_snapshot.js";
+import type { JobView } from "./job_status.js";
 import { liveState, liveStreams, openSocket, streamAlive } from "./live_state.js";
 
 function isoTime(time: number | null): string | null {
@@ -32,6 +33,7 @@ export function presence(
   models?: (agent: string) => ModelRecord | null,
   hosts?: () => Map<string, HostView>,
   stalled?: () => Set<string>,
+  jobs?: () => JobView[],
 ): Response {
   const open: SocketState[] = [];
   const counts = new Map<string, number>();
@@ -65,5 +67,5 @@ export function presence(
     // Issue #387: a session that makes no progress (its watch file did not grow). False for an agent with no watch.
     stalled: stalledAgents.has(state.agent),
   }));
-  return Response.json({ streams }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ streams, jobs: jobs?.() ?? [] }, { headers: { "Cache-Control": "no-store" } });
 }

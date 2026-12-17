@@ -8,11 +8,12 @@ import type { LogStorage, MessageLog } from "./log.js";
 import type { Metrics } from "./metrics.js";
 import type { WorkflowDesk } from "./workflow_desk.js";
 import type { Caller, Role } from "./token_rules.js";
-import { RETENTION_MS, errorResponse } from "./protocol.js";
+import { BROKER_AGENT, type Envelope, RETENTION_MS, errorResponse, refusalResponse } from "./protocol.js";
 import { record } from "./github_login.js";
 import { socketState } from "./commands.js";
 import { liveClients, liveState, liveStreams } from "./live_state.js";
 import { AgentStatus } from "./agent_status.js";
+import { JOB_STALLED_EVENT, JobTable, type JobView, noticeBody, parseJobInput } from "./job_status.js";
 import type { ChurnRules } from "./lease_churn.js";
 import { churnBox } from "./churn_clear.js";
 import { runnerView } from "./runner_service.js";
@@ -28,6 +29,7 @@ export class ConsoleDesk {
   private readonly aliases: Aliases;
   private profiles?: Profiles;
   private readonly statuses: AgentStatus;
+  private readonly jobs: JobTable;
   constructor(
     private readonly storage: LogStorage,
     private readonly log: MessageLog,
@@ -35,6 +37,7 @@ export class ConsoleDesk {
     this.aliases = new Aliases(storage);
     this.versions = new ClientVersions(storage);
     this.statuses = new AgentStatus(storage);
+    this.jobs = new JobTable(storage);
     this.preflight = new PreflightDesk(storage);
     this.hosts = new HostDesk(storage);
     storage.sql.exec("CREATE INDEX IF NOT EXISTS messages_recipient ON messages (recipient, seq)");
@@ -54,6 +57,7 @@ export class ConsoleDesk {
 
   purge(now: number): void {
     this.statuses.purge(now);
+    this.jobs.purge(now);
     this.storage.sql.exec("DELETE FROM console_agents WHERE seen < ?", now - RETENTION_MS);
     this.storage.sql.exec("DELETE FROM console_activity WHERE ts < ?", now - RETENTION_MS);
     this.preflight.purge(now);
@@ -119,7 +123,46 @@ export class ConsoleDesk {
   /** The status route (#268): the caller changes its own status. It updates Last seen and adds no activity event. */
   status(caller: Caller, value: unknown, now: number): Response {
     this.seen(caller.agent, caller.role, now);
+    // Issue #420: a job change (job_start, job_progress, job_end) goes to the job table of the caller.
+    const job = parseJobInput(value);
+    if (job !== null) return job.ok ? this.jobs.serve(caller.agent, job.value, now) : refusalResponse(job.refusal);
     return this.statuses.serve(caller.agent, value, now);
+  }
+
+  /** The running jobs (#420), for the presence route. */
+  jobViews(now: number): JobView[] {
+    return this.jobs.views(now);
+  }
+
+  /** The time of the next job trigger that has no notice yet (#420), for the alarm. */
+  nextJobDeadline(): number | null {
+    return this.jobs.nextDeadline();
+  }
+
+  /**
+   * One notice to the owner of each job that became stalled (#420). The mark and the message are one transaction,
+   * so a job gets one notice for one run, however often this runs. The caller sends the messages to the readers.
+   */
+  jobNotices(now: number): Envelope[] {
+    const channel = this.log.channelName();
+    if (channel === null) return [];
+    return this.storage.transactionSync(() =>
+      this.jobs.takeNotices(now).map(
+        (view) =>
+          this.log.append(
+            {
+              channel,
+              from: BROKER_AGENT,
+              to: view.owner,
+              body: noticeBody(view),
+              nonce: null,
+              kind: "event",
+              event: JOB_STALLED_EVENT,
+            },
+            now,
+          ).message,
+      ),
+    );
   }
 
   /** The agents with a stalled session (#387). */
@@ -268,6 +311,7 @@ export class ConsoleDesk {
       clients = liveClients(sockets, now),
       activity = this.activityTimes(),
       statuses = this.statuses.views(now),
+      jobs = this.jobs.views(now),
       hosts = this.hosts.latest(now);
     const agents = sql
       .exec(
@@ -323,6 +367,8 @@ export class ConsoleDesk {
           live_state: liveState(alive.get(agent) ?? 0, activity.get(agent) ?? null, now),
           // Issue #268: the loop status and the last session result; null for an agent that never set one.
           status: statuses.get(agent) ?? null,
+          // Issue #420: the running jobs of the agent, each with its stalled mark.
+          jobs: jobs.filter((job) => job.owner === agent),
           streams: alive.get(agent) ?? 0,
           // Issue #463: the client kind of each live stream (display only); empty without one.
           clients: clients.get(agent) ?? [],
