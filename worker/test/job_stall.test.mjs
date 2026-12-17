@@ -41,7 +41,7 @@ test("trigger 1: the log did not grow for the stall limit", () => {
 });
 
 test("trigger 2: the job ran past its time limit, also while its log still grows", () => {
-  assert.equal(view({ limit_min: 60 }, 60).stalled, false, "exactly at the limit");
+  assert.equal(view({ stall_min: null, limit_min: 60 }, 60).stalled, false, "exactly at the limit");
   const over = view({ limit_min: 60, progress_ms: T0 + 59 * MIN }, 61);
   assert.equal(over.stalled, true, "the log grew a minute ago but the limit is past");
   assert.equal(over.reason, "over_time");
