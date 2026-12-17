@@ -733,7 +733,8 @@ file 0600 on Unix) and removes it at the end:
   event. It tries the lock again each 100 ms. The operating system releases
   the lock when the holder ends, also after a kill or a crash, so the
   second server then continues after the cursor of the first one, with no
-  duplicate and no gap.
+  gap. One event can come two times: the event that the first server sent
+  but did not record before its end (see the limits below).
 
 Only `coor wrap` makes the folder. A server never makes it again: when the
 folder or `events.jsonl` is gone (`coor wrap` ended), the server writes one

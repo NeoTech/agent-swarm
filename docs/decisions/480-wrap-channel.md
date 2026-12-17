@@ -81,8 +81,9 @@ nothing typed.
     line, sends no event, and tries the lock again at each poll (100 ms).
     The operating system releases the lock when the holder ends, also after
     a kill, so a dead holder never blocks a new server: the next holder
-    reads the cursor after it took the lock and continues with no
-    duplicate and no gap. A failed lock (not "held by an other") also sends
+    reads the cursor after it took the lock and continues with no gap. An
+    event that the dead holder sent but did not record comes again (the
+    first window of the limits). A failed lock (not "held by an other") also sends
     nothing: no lock means no protection.
 12. **Only `coor wrap` makes the folder.** The server opens each file of
     the folder with no folder creation. When the folder or `events.jsonl`
