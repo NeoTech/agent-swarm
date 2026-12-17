@@ -11,13 +11,26 @@ use crate::error::CoorError;
 /// exist with a wider mode. A symbolic link, a file that is not a regular
 /// file, or a folder or file of another user is refused.
 pub fn open(path: &Path) -> Result<File, CoorError> {
-    let fail = |err: std::io::Error| {
-        CoorError::Io(format!("cannot open the log {}: {err}", path.display()))
-    };
+    open_private(path)
+        .map_err(|err| CoorError::Io(format!("cannot open the log {}: {err}", path.display())))
+}
+
+/// The same open for each private file of `coor wrap`, with the plain I/O
+/// error: the hand-off files of the channel delivery use it too (#480).
+pub fn open_private(path: &Path) -> std::io::Result<File> {
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
-        imp::folder(dir).map_err(fail)?;
+        imp::folder(dir)?;
     }
-    imp::file(path).map_err(fail)
+    imp::file(path, false)
+}
+
+/// The same private open of a file, but the folder must exist: a missing
+/// folder is an error (`NotFound`), never a new folder. The `coor channel`
+/// server uses it: only `coor wrap` makes the hand-off folder (#480).
+/// `lock` opens the file for read and write (no append), as a lock file
+/// needs on Windows; the text of the file stays.
+pub fn open_private_file(path: &Path, lock: bool) -> std::io::Result<File> {
+    imp::file(path, lock)
 }
 
 fn refused(what: &Path, why: &str) -> std::io::Error {
@@ -76,13 +89,18 @@ mod imp {
         Ok(())
     }
 
-    pub(super) fn file(path: &Path) -> io::Result<File> {
+    pub(super) fn file(path: &Path, lock: bool) -> io::Result<File> {
         // O_NOFOLLOW: a symbolic link at the path is an error (ELOOP).
         // O_NONBLOCK: a FIFO with no reader is an error (ENXIO), not a hang.
         // It has no effect on a regular file.
-        let file = OpenOptions::new()
+        let mut options = OpenOptions::new();
+        if lock {
+            options.read(true).write(true);
+        } else {
+            options.append(true);
+        }
+        let file = options
             .create(true)
-            .append(true)
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(path)
@@ -121,11 +139,18 @@ mod imp {
         std::fs::create_dir_all(dir)
     }
 
-    pub(super) fn file(path: &Path) -> io::Result<File> {
+    pub(super) fn file(path: &Path, lock: bool) -> io::Result<File> {
         if std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
             return Err(refused(path, "is a symbolic link"));
         }
-        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        let mut options = OpenOptions::new();
+        if lock {
+            // LockFileEx needs read or write access, not append only.
+            options.read(true).write(true);
+        } else {
+            options.append(true);
+        }
+        let file = options.create(true).open(path)?;
         if !file.metadata()?.is_file() {
             return Err(refused(path, "is not a regular file"));
         }
