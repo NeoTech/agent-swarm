@@ -8,12 +8,12 @@ import type { LogStorage, MessageLog } from "./log.js";
 import type { Metrics } from "./metrics.js";
 import type { WorkflowDesk } from "./workflow_desk.js";
 import type { Caller, Role } from "./token_rules.js";
-import { BROKER_AGENT, type Envelope, RETENTION_MS, errorResponse, refusalResponse } from "./protocol.js";
+import { type Envelope, RETENTION_MS, errorResponse, refusalResponse } from "./protocol.js";
 import { record } from "./github_login.js";
 import { socketState } from "./commands.js";
 import { liveClients, liveState, liveStreams } from "./live_state.js";
 import { AgentStatus } from "./agent_status.js";
-import { JOB_STALLED_EVENT, JobTable, type JobView, noticeBody, parseJobInput } from "./job_status.js";
+import { JobTable, type JobView, appendJobNotices, parseJobInput } from "./job_status.js";
 import type { ChurnRules } from "./lease_churn.js";
 import { churnBox } from "./churn_clear.js";
 import { runnerView } from "./runner_service.js";
@@ -139,30 +139,9 @@ export class ConsoleDesk {
     return this.jobs.nextDeadline();
   }
 
-  /**
-   * One notice to the owner of each job that became stalled (#420). The mark and the message are one transaction,
-   * so a job gets one notice for one run, however often this runs. The caller sends the messages to the readers.
-   */
+  /** One notice to the owner of each job that became stalled (#420), one transaction; see appendJobNotices. */
   jobNotices(now: number): Envelope[] {
-    const channel = this.log.channelName();
-    if (channel === null) return [];
-    return this.storage.transactionSync(() =>
-      this.jobs.takeNotices(now).map(
-        (view) =>
-          this.log.append(
-            {
-              channel,
-              from: BROKER_AGENT,
-              to: view.owner,
-              body: noticeBody(view),
-              nonce: null,
-              kind: "event",
-              event: JOB_STALLED_EVENT,
-            },
-            now,
-          ).message,
-      ),
-    );
+    return appendJobNotices(this.storage, this.log, this.jobs, now);
   }
 
   /** The agents with a stalled session (#387). */

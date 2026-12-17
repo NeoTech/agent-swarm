@@ -1,7 +1,7 @@
 // The stalled job rule of NeoTech/agent-swarm#420 (the model is the stalled session of #387): a registered job is stalled when its log did not grow for N minutes or when it ran past its limit; Cloudflare Durable Objects SQLite docs, broker clock only.
 import { MAX_STALL_MIN, MIN_STALL_MIN } from "./agent_status.js";
-import type { LogStorage } from "./log.js";
-import { RETENTION_MS, type Result, refusalResponse, refuse } from "./protocol.js";
+import type { LogStorage, MessageLog } from "./log.js";
+import { BROKER_AGENT, type Envelope, RETENTION_MS, type Result, refusalResponse, refuse } from "./protocol.js";
 
 /** The default stall limit of a job with a log, in minutes (the same as a watched session). */
 export const DEFAULT_JOB_STALL_MIN = 20;
@@ -201,4 +201,30 @@ export class JobTable {
     const row = find();
     return Response.json({ job: row === undefined ? null : jobView(row, now) });
   }
+}
+
+/**
+ * One notice to the owner of each job that became stalled. The mark and the message are one transaction,
+ * so a job gets one notice for one run, however often this runs. The caller sends the messages to the readers.
+ */
+export function appendJobNotices(storage: LogStorage, log: MessageLog, jobs: JobTable, now: number): Envelope[] {
+  const channel = log.channelName();
+  if (channel === null) return [];
+  return storage.transactionSync(() =>
+    jobs.takeNotices(now).map(
+      (view) =>
+        log.append(
+          {
+            channel,
+            from: BROKER_AGENT,
+            to: view.owner,
+            body: noticeBody(view),
+            nonce: null,
+            kind: "event",
+            event: JOB_STALLED_EVENT,
+          },
+          now,
+        ).message,
+    ),
+  );
 }
