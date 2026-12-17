@@ -158,6 +158,22 @@ fn the_cursor_and_the_marks() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// On every platform: Windows refused the truncation of the append handle
+// that write_file had (os error 5).
+#[test]
+fn write_file_replaces_the_text_and_leaves_no_temporary_file() {
+    let dir = temp("write-file");
+    let writer = Writer::create(&dir).unwrap();
+    let path = writer.write_file(MCP_CONFIG, "{\"first\": 1}").unwrap();
+    assert_eq!(path, dir.join(MCP_CONFIG));
+    writer.write_file(MCP_CONFIG, "{}").unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let tmp = dir.join(format!("{MCP_CONFIG}.tmp")).exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(text, "{}");
+    assert!(!tmp);
+}
+
 #[cfg(unix)]
 #[test]
 fn the_folder_and_its_files_are_private() {

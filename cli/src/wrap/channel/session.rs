@@ -106,16 +106,16 @@ pub fn start(
         .map_err(|err| CoorError::Io(format!("cannot find this executable: {err}")))?;
     let session = std::process::id().to_string();
     let dir = handoff::folder(home, &session);
-    let fail = |err: std::io::Error| {
+    let fail = |what: &str, path: &Path, err: std::io::Error| {
         CoorError::Io(format!(
-            "cannot make the channel folder {}: {err}",
-            dir.display()
+            "cannot make the channel {what} {}: {err}",
+            path.display()
         ))
     };
-    let writer = Writer::create(&dir).map_err(fail)?;
+    let writer = Writer::create(&dir).map_err(|err| fail("folder", &dir, err))?;
     let config = writer
         .write_file(handoff::MCP_CONFIG, &mcp_config(&exe, home, &session)?)
-        .map_err(fail)?;
+        .map_err(|err| fail("MCP config", &dir.join(handoff::MCP_CONFIG), err))?;
     let stop = Arc::new(AtomicBool::new(false));
     let (typed, handle) = route::start(writer, feed, early, options, note, Arc::clone(&stop));
     Ok(Started {

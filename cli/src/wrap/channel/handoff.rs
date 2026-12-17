@@ -181,14 +181,13 @@ impl Writer {
         Ok(self.end)
     }
 
-    /// Write a private file of the folder once (the MCP config).
+    /// Write a private file of the folder (the MCP config). A file that is
+    /// there gets the new text. No `set_len` on the append handle: on
+    /// Windows an append-only handle has no FILE_WRITE_DATA right, and the
+    /// truncation fails with "Access is denied".
     pub fn write_file(&self, name: &str, text: &str) -> io::Result<PathBuf> {
-        let path = self.dir.join(name);
-        let mut file = log_file::open_private(&path)?;
-        file.set_len(0)?;
-        file.write_all(text.as_bytes())?;
-        file.flush()?;
-        Ok(path)
+        replace(&self.dir, name, text)?;
+        Ok(self.dir.join(name))
     }
 }
 
