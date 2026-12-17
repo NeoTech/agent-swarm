@@ -17,11 +17,20 @@ impl Model {
                 id.to_lowercase().contains(&query) || name.to_lowercase().contains(&query)
             })
             .collect();
+        // A state filter (#508) is a match after the agents: `state:idle`, or its name `idle`.
+        found.extend(
+            super::group::filters_of_query(&query)
+                .into_iter()
+                .map(|filter| (filter.token.to_owned(), filter.name.to_owned())),
+        );
         found.sort_by_key(|(id, name)| id.to_lowercase() != query && name.to_lowercase() != query);
         found
     }
-    /// The name and the agent id of a recipient.
+    /// The name and the agent id of a recipient; a state filter shows its count.
     pub(super) fn recipient(&self, id: &str) -> String {
+        if let Some(filter) = super::group::filter_of(id) {
+            return self.filter_label(filter);
+        }
         let name = self.display(id);
         if name == id {
             name

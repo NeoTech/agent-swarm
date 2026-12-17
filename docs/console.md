@@ -392,6 +392,29 @@ closed.
 - The last line of the box and the footer come from the same key table, so they
   show only the keys that act now.
 
+#### Send to a state filter (#508)
+
+The To field also takes a state filter. The first filter is Idle: type `idle`
+or `state:idle`. The match shows `Idle: N agents [state:idle]`. An agent with
+the exact name or ID `idle` comes first; Down picks the filter.
+
+- An agent is Idle when its Doing line is `idle` (no live issue lease and no
+  active queue slot), the To field lists it, it is not gone, it is not a
+  service (`reader`, `admin`, `console`) and it is not this console.
+- Enter in the body reads the members now and asks: `Send to N agents (Idle):
+  <names>?`. `y` sends; any other key cancels and sends nothing. Above 10
+  agents (`LARGE_GROUP`), a second `y` is necessary.
+- The console sends one message to each confirmed agent, one after the other,
+  through the same send path as one named agent. Each message has its own
+  sender, retry key and delivery record. There is no new message type.
+- Each agent is checked again at its send. An agent that is not Idle any more
+  is skipped. An agent that became Idle after the question gets no message.
+- A filter that matches no agent sends nothing and says so.
+- The result lists who got the message and who was skipped, with the reason:
+  `Sent to 2 of 3 agents (Idle): a, b. Skipped: c (not Idle at send time).`
+- A failed send stops the group with the reason. A new send retries that agent
+  with the same retry key, then sends to the rest.
+
 ### Search and fleet filter (#301)
 
 `/` acts on the focused pane. `Tab` moves the focus. The two texts use the

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- New: the To field of the `coor console` send box takes the state filter
+  Idle (#508): type `idle` or `state:idle`. Enter lists the count and the
+  names and asks for `y` (a second `y` above 10 agents), then sends one
+  message to each agent with no lease and no queue slot, one at a time,
+  through the same send path as one named agent. Each agent is checked again
+  at its send; the result lists who got the message and who was skipped, with
+  the reason. A failed send keeps its retry key, and a new send continues the
+  group. The single-name send and the `all` broadcast do not change.
 - New: `coor preflight --tool codex` and `--tool grok` check the usage of
   the sub (#506). codex reads the newest `rate_limits` line of its newest
   session file (`$CODEX_HOME/sessions`), and falls back to the next file
