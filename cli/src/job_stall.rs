@@ -1,20 +1,18 @@
 //! `coor job start|end|list` (NeoTech/agent-swarm#420), the stalled job rule built like the stalled session of #387: the log path stays on this host, `coor monitor` reads the size of the log at each heartbeat and sends the age of the last growth (never the path), and the broker decides with its own clock; POSIX `stat` metadata via std::fs, wire format in docs/protocol.md, section 26.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAGE};
 use crate::channel::Channel;
+use crate::credentials;
 use crate::error::CoorError;
 use crate::http::Client;
 use crate::settings::{self, Settings};
 use crate::watch::{self, Tracker, DEFAULT_STALL_MIN, MAX_STALL_MIN, MIN_STALL_MIN};
-use crate::{credentials, message};
 
 /// The largest time limit of a job in minutes (7 days, the broker limit).
 pub const MAX_LIMIT_MIN: u64 = 7 * 24 * 60;
@@ -206,75 +204,7 @@ fn record_path(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}.txt"))
 }
 
-/// A running job in the presence answer. An older broker sends none.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct JobRow {
-    pub owner: String,
-    pub name: String,
-    pub started_at: String,
-    #[serde(default)]
-    pub progress_at: Option<String>,
-    #[serde(default)]
-    pub stall_min: Option<u64>,
-    #[serde(default)]
-    pub limit_min: Option<u64>,
-    pub stalled: bool,
-    #[serde(default)]
-    pub reason: Option<String>,
-}
-
-impl JobRow {
-    /// The state column: `running`, or `stalled` with the trigger.
-    pub fn state(&self) -> &'static str {
-        match (self.stalled, self.reason.as_deref()) {
-            (false, _) => "running",
-            (true, Some("over_time")) => "stalled (over time)",
-            (true, _) => "stalled (no growth)",
-        }
-    }
-    /// A row of a broker that is out of line is refused, as a bad stream row is.
-    pub fn valid(&self) -> bool {
-        message::is_agent_id(&self.owner)
-            && valid_name(&self.name)
-            && self.started_at.len() <= 40
-            && !self.started_at.chars().any(char::is_control)
-            && self.stalled == self.reason.is_some()
-            && self
-                .reason
-                .as_deref()
-                .is_none_or(|r| matches!(r, "no_growth" | "over_time"))
-    }
-}
-
-/// The jobs table of `coor who` and `coor job list`; empty text without a job.
-pub fn table(jobs: &[JobRow]) -> String {
-    if jobs.is_empty() {
-        return String::new();
-    }
-    let width =
-        |f: fn(&JobRow) -> usize, head: &str| jobs.iter().map(f).fold(head.len(), usize::max);
-    let owner = width(|j| j.owner.len(), "OWNER");
-    let name = width(|j| j.name.len(), "JOB");
-    let state = width(|j| j.state().len(), "STATE");
-    let mut text = format!(
-        "\n{:<owner$}  {:<name$}  {:<state$}  {:<24}  {:>5}  {:>5}\n",
-        "OWNER", "JOB", "STATE", "STARTED_AT", "STALL", "LIMIT"
-    );
-    let min = |m: Option<u64>| m.map_or("-".to_owned(), |m| m.to_string());
-    for job in jobs {
-        let _ = writeln!(
-            text,
-            "{:<owner$}  {:<name$}  {:<state$}  {:<24}  {:>5}  {:>5}",
-            job.owner,
-            job.name,
-            job.state(),
-            job.started_at,
-            min(job.stall_min),
-            min(job.limit_min)
-        );
-    }
-    text
-}
+pub use crate::job_table::{table, JobRow};
 
 /// The log progress of the jobs of one monitor: one tracker for each job name.
 #[derive(Debug, Default)]
