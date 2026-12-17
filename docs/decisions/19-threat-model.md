@@ -243,3 +243,30 @@ message body or a file that only looks like the header is data. See
 [the coor wrap decision](446-coor-wrap.md),
 [the decision of #464](464-wrap-type-when-busy.md) and
 [the guide](../wrap.md).
+
+**The channel path (#480).** With `deliver = "channel"` (Claude Code only),
+coor types nothing. Claude Code starts `coor channel`, and the line reaches
+the model as a channel event: `<channel source="coor" kind="direct|nudge|notice"
+from_agent="..." seq="..." ts="...">text</channel>`. The transcript marks it
+as a channel entry, not as input of the user, so the model sees it as data
+from the channel. This is safer than the typed line. The controls above
+stay in `coor wrap` before the hand-off: the allow-list, `DIRECT`, the agent
+id of the receiver and the 15-minute rule. A nudge event has no message
+text. The `meta` values come from the envelope of the broker, never from the
+body. The flag `--dangerously-load-development-channels server:coor` lets
+any server named `coor` in the MCP config inject events. Thus `coor wrap`
+writes the MCP config itself, in a private folder (mode 0700, files 0600),
+and names the `coor` binary by its absolute path, so that an other program
+cannot take the name. The server declares no permission relay
+(`claude/channel/permission`): a coor message cannot approve a tool call.
+Only one server sends the events of a session: the server that holds the
+lock of `reader.lock` in the hand-off folder. A second server on the same
+folder (for example a second `claude` with the same `--mcp-config`) sends
+no event while the first one runs. The operating system releases the lock
+when the holder ends, also after a crash, so a dead holder never blocks a
+new server. The server never makes the hand-off folder: when `coor wrap`
+removed it, the server ends.
+Residual risk: the same as for the typed line for a stolen sender token.
+Also, a session that does not register the channel drops events silently,
+so a message can stay unseen until the next read of the log. See
+[the channel decision](480-wrap-channel.md).

@@ -53,11 +53,12 @@ pub enum Subcommand {
     Council,
     Runner,
     Wrap,
+    Channel,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 34] = [
+    pub const ALL: [Subcommand; 35] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -92,6 +93,7 @@ impl Subcommand {
         Subcommand::Council,
         Subcommand::Runner,
         Subcommand::Wrap,
+        Subcommand::Channel,
     ];
 
     /// The word on the command line.
@@ -131,6 +133,7 @@ impl Subcommand {
             Subcommand::Council => "council",
             Subcommand::Runner => "runner",
             Subcommand::Wrap => "wrap",
+            Subcommand::Channel => "channel",
         }
     }
 
@@ -152,6 +155,7 @@ impl Subcommand {
             Subcommand::Council => "NeoTech/agent-swarm#413",
             Subcommand::Runner => "NeoTech/agent-swarm#304",
             Subcommand::Wrap => "NeoTech/agent-swarm#446",
+            Subcommand::Channel => "NeoTech/agent-swarm#480",
             Subcommand::Whoami => "NeoTech/agent-swarm#424",
             Subcommand::Console | Subcommand::Inbox => "NeoTech/agent-swarm#101",
             Subcommand::Backup | Subcommand::Recovery => "NeoTech/agent-swarm#20",
@@ -193,6 +197,9 @@ impl Subcommand {
             Subcommand::Council => "ask the fleet one question; settle it in 1 to 8 rounds",
             Subcommand::Runner => "add, remove and label the GitHub runners of the repository",
             Subcommand::Wrap => "run a tool in a terminal of coor; type new-message nudges into it",
+            Subcommand::Channel => {
+                "the channel server that coor wrap starts in claude (not by hand)"
+            }
             Subcommand::Monitor => {
                 "print one line for each channel message; replay from the cursor"
             }

@@ -8,7 +8,7 @@ tool, so that an idle session reads its messages. An operator does not have
 to relay them.
 
 ```text
-coor wrap [--tool <tool>] [settings] -- <program> [args...]
+coor wrap [--tool <tool>] [--deliver <type|channel>] [settings] -- <program> [args...]
 ```
 
 To make the folder of a wrapped agent (its COOR_HOME, token, `[wrap]` table,
@@ -22,6 +22,10 @@ work folder, skill and a start script) in one step, use
 - `--tool <tool>`: the name of the tool profile (see
   [Tool profiles](#tool-profiles)). The default is the file name of
   `<program>`.
+- `--deliver <type|channel>`: how a line reaches the tool. The default is
+  `deliver` of `[wrap]`, else `type`. `channel` sends each line as a Claude
+  Code channel event and types nothing (see
+  [Channel delivery](#channel-delivery)). Only for the `claude` profile.
 - `[settings]`: `--home`, `--worker-url`, `--channel` and `--agent-id`, as for
   each command. The settings folder is `--home`, then `COOR_HOME`, then
   `~/.coor`. The folder needs an agent id and a token for the channel.
@@ -625,6 +629,205 @@ the count and the log path:
 coor wrap: 3 line(s) were not sent to the program: 2 not typed, 1 typed with no Enter. The messages are in the log /home/me/.coor/wrap/monitor.log
 ```
 
+## Channel delivery
+
+Claude Code only (NeoTech/agent-swarm#480). With channel delivery, coor
+does not type into the input field. Claude Code starts `coor channel`, a
+small MCP server in the same `coor` binary. coor gives it each direct
+message, each nudge and the line of an ended monitor, and the server sends
+each one to the session as a channel event. The screen, the window size
+and the keys of the user then have no effect on the delivery. An idle
+session starts a turn. A busy session gets the event with its next tool
+result. Typed input stays the default and the only path for each other
+tool.
+
+The model gets an event as data from the channel, not as text of the user:
+
+```text
+<channel source="coor" kind="direct" from_agent="boss" seq="41" ts="2026-12-17T20:00:00.120Z">run the gate</channel>
+<channel source="coor" kind="nudge" from_agent="eve" seq="42" ts="...">[coor nudge] You have new coor messages. Read the new lines of /home/me/.coor/wrap/monitor.log</channel>
+```
+
+- `kind="direct"`: a direct message of a sender in `direct_from`. The
+  content is the cleaned body only, with no header. The rules of
+  [Direct messages](#direct-messages) apply before the event: the
+  allow-list, `DIRECT`, the agent id of the receiver and the age of at most
+  15 minutes. The server checks the age again before it sends.
+- `kind="nudge"`: the fixed nudge text. It has no message text. A direct
+  message of an other sender, or one that is too old, gives a nudge only.
+  Nudges in a row give one event.
+- `kind="notice"`: the fixed line of an ended monitor.
+- `from_agent`, `seq` and `ts` come from the envelope of the broker, never
+  from the body. A notice has no sender.
+- `nudge = false` in `[wrap]` also turns off the nudge events.
+
+### Turn it on
+
+1. Use a Claude Code login with Anthropic authentication (claude.ai or a
+   Console API key). Channels do not work on Bedrock, Google Cloud or
+   Foundry. On a claude.ai Team or Enterprise plan, an Owner must turn on
+   `channelsEnabled`.
+2. Set the key in `config.toml`, or give the flag at each start. The flag
+   wins over the key.
+
+   ```toml
+   [wrap]
+   deliver = "channel"   # "type" (the default) or "channel"
+   channel_wait = 120    # seconds from 1 to 3600; the default is 120
+   ```
+
+   ```sh
+   coor wrap --deliver channel -- claude
+   ```
+
+3. Accept the dialog. coor adds two options at the end of the program
+   words, so that `coor wrap --deliver channel -- claude` runs:
+
+   ```text
+   claude --mcp-config <home>/wrap/channel-<pid>/mcp.json --dangerously-load-development-channels server:coor
+   ```
+
+   Claude Code shows a warning dialog for development channels at each
+   start. Choose "I am using this for local development". **coor does not
+   answer this dialog.** It is a "dangerously" dialog, and a person starts
+   `coor wrap`, so the person accepts it.
+
+The start line on stderr and in the log names the mode, the wait for the
+server and the fall-back to typed input:
+
+```text
+coor wrap: log /home/me/.coor/wrap/monitor.log · tool profile claude · 1 direct sender(s) · channel delivery: the coor channel server sends each line as a channel event and nothing is typed · coor waits 120 s for a ready server, then types the lines (fall-back: typed during a turn · types a nudge like a direct message)
+```
+
+A start script must pass the added options to claude: end it with
+`exec claude ... "$@"`, and give `--tool claude`. With an other profile
+than `claude`, or with no profile, coor refuses the channel delivery before
+the start (exit 2).
+
+`--channels server:coor` does not work while channels are a research
+preview: Claude Code accepts only plugins on an approved list there. The
+flag syntax and the protocol can change in a later Claude Code.
+
+### The files
+
+`coor wrap` makes the folder `<home>/wrap/channel-<pid>/` (mode 0700, each
+file 0600 on Unix) and removes it at the end:
+
+- `mcp.json`: the MCP config. It names one server `coor` with this `coor`
+  binary by its absolute path, `channel`, the settings folder and the
+  session id. coor writes it itself, so that no other server takes the
+  name `coor`.
+- `events.jsonl`: the events. Only `coor wrap` appends to it.
+- `cursor`: the byte position after the last event that a server handled.
+  The server writes it after each event that it wrote to Claude Code. A
+  new start of the server (for example `/mcp` in Claude Code) continues
+  after it: an event goes one time, and an event that waits is not lost.
+- `ready`: the server writes the time to it at the start and each 2
+  seconds.
+- `closed`: coor changed to typed input. The server sends no more event.
+- `reader.lock`: the lock of the single reader. Only the server that holds
+  its lock reads the events, writes `cursor` and `ready`, and sends events.
+  A second server on the same folder (for example a second `claude` with
+  the same `--mcp-config`) stays a valid MCP server: it answers
+  `initialize` and `ping`, writes one line to its stderr and sends no
+  event. It tries the lock again each 100 ms. The operating system releases
+  the lock when the holder ends, also after a kill or a crash, so the
+  second server then continues after the cursor of the first one, with no
+  gap. One event can come two times: the event that the first server sent
+  but did not record before its end (see the limits below).
+
+Only `coor wrap` makes the folder. A server never makes it again: when the
+folder or `events.jsonl` is gone (`coor wrap` ended), the server writes one
+line to its stderr and ends with exit code 0.
+
+The monitor, the log and the cursor of the monitor stay with `coor wrap`.
+The log line is written before the monitor moves its cursor, as for typed
+input. The log stays the record.
+
+### What coor detects
+
+- **No server.** When no server marks the folder ready within
+  `channel_wait` seconds after the start, coor writes one log line and
+  types each line from then on, also the lines that waited:
+
+  ```text
+  coor wrap: no channel server was ready within 120 s: typed delivery from now on; 2 waiting line(s) go to it
+  ```
+
+  This occurs when claude does not get the options (a start script without
+  `"$@"`), when the dialog waits longer than `channel_wait`, or when the
+  MCP config is refused. Typed input then stays for the rest of the
+  session.
+- **A server that stops.** When the ready mark is older than 10 seconds,
+  coor writes `coor wrap: the channel server stopped; coor waits 120 s for
+  a new start`. When no server is ready again in that time, coor changes to
+  typed input as above. A server that ends normally removes its `ready`
+  mark. After a kill (for example SIGTERM or SIGKILL), the mark stays for
+  up to 10 seconds before coor sees the stop. Nothing is lost in that
+  time: the events wait in `events.jsonl` for the next server or for the
+  typed input.
+- At the end, the count of events that no server read goes to stderr and
+  to the log:
+
+  ```text
+  coor wrap: 2 channel event(s) were not read by the channel server. The messages are in the log /home/me/.coor/wrap/monitor.log
+  ```
+
+### What coor does not detect
+
+Claude Code gives no acknowledgement. **A session that started the server
+but did not register it as a channel drops each event silently.** This is
+the case without the flag, with `--channels` for a server that is not on
+the approved list, with an organization policy that turns channels off, or
+after a later change of the preview. The server cannot see the difference:
+the `initialize` request is the same. Then no event reaches the model and
+nothing is typed. The text is still in the log, and the next turn or a
+manual check reads it. An event that is in the pipe when the session ends
+is also lost from the session (it stays in the log).
+
+If the session shows no `← coor:` line for a message that the log has,
+stop the session and use typed input (`deliver = "type"`).
+
+### Limits of channel delivery
+
+- Channels are a research preview of Claude Code. The spike used Claude
+  Code 2.1.346 (docs/decisions/480-wrap-channel-spike.md). The tests of
+  this build use a fake claude.
+- A direct event says only that the receiver allows the sender. The model
+  can give the current task priority. An order that must stop a turn needs
+  the user.
+- No permission relay: the server does not declare
+  `claude/channel/permission`. A coor message cannot approve a tool call.
+- Three windows can give a line two times:
+  - When the server is killed between the write of an event and the write
+    of its cursor, a new server sends that event again.
+  - When coor changes to typed input in the same 300 ms in which a server
+    sends an event, the line can arrive two times (one event and one typed
+    line).
+  - When the write of the server to Claude Code blocks for longer than the
+    stale limit (10 seconds) plus `channel_wait`, the ready mark becomes
+    old, coor changes to typed input and types the line. The blocked event
+    can also arrive later.
+- Not exercised on Windows.
+
+### Check it with a real claude
+
+The tests use a fake claude (`cli/tests/wrap_channel.rs`). To check a real
+claude by hand, with a test channel and a throwaway agent:
+
+1. Set `direct_from = ["<your sender>"]` and `deliver = "channel"` in the
+   `[wrap]` table of the agent.
+2. Run `coor wrap --home <agent folder> -- claude` and accept the dialog.
+   The log gets `coor wrap: the channel server is ready`.
+3. From the sender, run
+   `coor send --direct --to <agent id> "reply with the word PING-1"`. The
+   screen shows `← coor: reply with the word PING-1`, and the session
+   answers with no key.
+4. From an other agent, run `coor send --to <agent id> "hello"`. The
+   session gets the nudge event and reads the log.
+5. Start once without the dialog answer in `channel_wait` seconds: the log
+   gets the change to typed input, and the next message is typed.
+
 ## Tool profiles
 
 A profile tells coor how the input field of one tool looks on the screen. The
@@ -739,6 +942,8 @@ look for the `coor wrap: typed:` line in the log.
   model failed: ...`, and coor types nothing until the window size changes.
 - A direct message that arrives while coor does not run is not typed after
   15 minutes. It gets the nudge only.
+- Channel delivery: see
+  [Limits of channel delivery](#limits-of-channel-delivery).
 - No broker change and no deploy are necessary.
 
 The live test of a release build is `scripts/wrap-live-test.sh` (see

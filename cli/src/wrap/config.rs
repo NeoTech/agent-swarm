@@ -1,4 +1,4 @@
-//! The `[wrap]` table of `config.toml` (NeoTech/agent-swarm#446, #464, #477): the senders of direct messages, the nudge switch, the rule during a turn, the quiet limit and the tool profiles; the TOML form is from docs/agent.md.
+//! The `[wrap]` table of `config.toml` (NeoTech/agent-swarm#446, #464, #477, #480): the senders of direct messages, the nudge switch, the rule during a turn, the quiet limit, the delivery path and the tool profiles; the TOML form is from docs/agent.md.
 
 use std::path::Path;
 use std::time::Duration;
@@ -24,7 +24,45 @@ pub struct WrapConfig {
     /// The longest wait of a line for a quiet tool (#477). Zero (the
     /// default): no wait. `None`: no limit (the old rule).
     pub quiet_limit: Option<Duration>,
+    /// How a line reaches the tool (#480): typed (the default) or a channel.
+    pub deliver: Deliver,
+    /// The longest wait for the channel server after the start (#480).
+    pub channel_wait: Duration,
 }
+
+/// `deliver` of `[wrap]` and `--deliver` (#480).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Deliver {
+    /// Type each line into the input field of the tool (the default).
+    #[default]
+    Type,
+    /// Send each line as a Claude Code channel event (`coor channel`).
+    Channel,
+}
+
+impl Deliver {
+    /// The value of the key or the flag: `type` or `channel`.
+    pub fn from_word(word: &str) -> Option<Deliver> {
+        [Deliver::Type, Deliver::Channel]
+            .into_iter()
+            .find(|deliver| deliver.word() == word)
+    }
+
+    /// The word of the key and the flag.
+    pub fn word(self) -> &'static str {
+        match self {
+            Deliver::Type => "type",
+            Deliver::Channel => "channel",
+        }
+    }
+}
+
+/// The default of `channel_wait`: two minutes, time for the dialog of
+/// Claude Code at the start (docs/wrap.md, "Channel delivery").
+pub const CHANNEL_WAIT: Duration = Duration::from_secs(120);
+
+/// The highest `channel_wait` in seconds: one hour.
+pub const MAX_CHANNEL_WAIT_S: i64 = 3600;
 
 /// The highest `quiet_limit` in seconds: one day.
 pub const MAX_QUIET_LIMIT_S: i64 = 86_400;
@@ -49,6 +87,8 @@ impl Default for WrapConfig {
             tools: Vec::new(),
             when_busy: WhenBusy::Type,
             quiet_limit: Some(QUIET_LIMIT),
+            deliver: Deliver::Type,
+            channel_wait: CHANNEL_WAIT,
         }
     }
 }
@@ -113,6 +153,24 @@ pub fn parse(table: &toml::Table) -> Result<WrapConfig, String> {
                 };
             }
             "quiet_limit" => config.quiet_limit = quiet_limit(value)?,
+            "deliver" => {
+                config.deliver = value
+                    .as_str()
+                    .and_then(Deliver::from_word)
+                    .ok_or("'deliver' must be \"type\" or \"channel\"")?;
+            }
+            "channel_wait" => {
+                config.channel_wait = match value {
+                    toml::Value::Integer(s) if (1..=MAX_CHANNEL_WAIT_S).contains(s) => {
+                        Duration::from_secs(s.unsigned_abs())
+                    }
+                    _ => {
+                        return Err(format!(
+                            "'channel_wait' must be seconds from 1 to {MAX_CHANNEL_WAIT_S}"
+                        ))
+                    }
+                };
+            }
             "tool" => {
                 let tools = value.as_table().ok_or("'tool' must be a table")?;
                 for (name, profile) in tools {
@@ -225,136 +283,5 @@ fn tool(name: &str, value: &toml::Value) -> Result<Profile, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn read(text: &str) -> Result<WrapConfig, String> {
-        parse(&toml::from_str::<toml::Table>(text).unwrap())
-    }
-
-    #[test]
-    fn the_defaults_type_no_direct_message() {
-        let config = read("").unwrap();
-        assert!(config.direct_from.is_empty() && config.nudge);
-        assert_eq!(config.when_busy, WhenBusy::Type);
-        assert!(config.profile("claude").unwrap().input_when_busy);
-        assert!(config.type_when_busy(config.profile("claude").as_ref()));
-        assert!(!config.type_when_busy(None));
-        assert_eq!(config.profile("claude").unwrap().prompt, "❯");
-        assert!(config.profile("codex").is_none());
-    }
-
-    #[test]
-    fn the_keys_of_the_table() {
-        let config = read(
-            "direct_from = [\"boss\", \"web-console:ann\"]\nnudge = false\n[tool.codex]\nprompt = \"›\"\ndialog = [\"Allow\"]\n[tool.claude]\nprompt = \">\"\nframed = true\n",
-        )
-        .unwrap();
-        assert_eq!(config.direct_from, ["boss", "web-console-ann"]);
-        assert!(!config.nudge);
-        assert_eq!(config.profile("codex").unwrap().dialog, ["Allow"]);
-        // A profile of the file replaces the built-in one.
-        assert_eq!(config.profile("claude").unwrap().prompt, ">");
-        assert_eq!(config.profile("claude").unwrap().paste_mark, None);
-        let mark = read("[tool.codex]\nprompt = \"›\"\npaste_mark = \"[Pasted \"\n").unwrap();
-        let mark = mark.profile("codex").unwrap().paste_mark;
-        assert_eq!(mark.as_deref(), Some("[Pasted "));
-    }
-
-    #[test]
-    fn when_busy_and_a_profile_that_refuses_input_during_a_turn() {
-        let hold = read("when_busy = \"hold\"").unwrap();
-        assert_eq!(hold.when_busy, WhenBusy::Hold);
-        assert!(!hold.type_when_busy(hold.profile("claude").as_ref()));
-        let typed = read("when_busy = \"type\"\n[tool.codex]\nprompt = \"›\"\n").unwrap();
-        assert!(typed.type_when_busy(typed.profile("codex").as_ref()));
-        let refuses = read("[tool.codex]\nprompt = \"›\"\ninput_when_busy = false\n").unwrap();
-        let codex = refuses.profile("codex");
-        assert!(!codex.as_ref().unwrap().input_when_busy);
-        assert!(!refuses.type_when_busy(codex.as_ref()));
-    }
-
-    #[test]
-    fn quiet_limit_takes_seconds_or_false() {
-        // The default types the nudge like a direct line (#477, option 2).
-        assert_eq!(read("").unwrap().quiet_limit, Some(Duration::ZERO));
-        assert_eq!(
-            read("quiet_limit = 0").unwrap().quiet_limit,
-            Some(Duration::ZERO)
-        );
-        let five = read("quiet_limit = 5").unwrap();
-        assert_eq!(five.quiet_limit, Some(Duration::from_secs(5)));
-        assert_eq!(read("quiet_limit = false").unwrap().quiet_limit, None);
-        let day = read(&format!("quiet_limit = {MAX_QUIET_LIMIT_S}")).unwrap();
-        assert_eq!(day.quiet_limit, Some(Duration::from_secs(86_400)));
-        for bad in [
-            "quiet_limit = -1",
-            "quiet_limit = 86401",
-            "quiet_limit = true",
-            "quiet_limit = 1.5",
-            "quiet_limit = \"60\"",
-        ] {
-            assert!(read(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn the_hint_texts_of_a_profile() {
-        // The built-in profile knows the hints of the recorded screens.
-        let config = read("").unwrap();
-        assert_eq!(config.profile("claude").unwrap().hint.len(), 2);
-        let config = read("[tool.codex]\nprompt = \"›\"\nhint = [\"Ask *\"]\n").unwrap();
-        assert_eq!(config.profile("codex").unwrap().hint, ["Ask *"]);
-        // No `hint`: each dim text is text.
-        let config = read("[tool.codex]\nprompt = \"›\"\n").unwrap();
-        assert!(config.profile("codex").unwrap().hint.is_empty());
-        // A hint that matches each dim text is refused (#451).
-        for bad in ["\"*\"", "\" * \"", "\"\"", "\"a\\tb\"", "1"] {
-            let text = format!("[tool.x]\nprompt = \"a\"\nhint = [{bad}]\n");
-            assert!(read(&text).is_err(), "{text}");
-        }
-    }
-
-    #[test]
-    fn the_suggestion_switch_of_a_profile() {
-        // #483: built in for claude; a profile of the file sets it or not.
-        let config = read("").unwrap();
-        assert!(config.profile("claude").unwrap().dim_is_suggestion);
-        let config = read("[tool.codex]\nprompt = \"›\"\n").unwrap();
-        assert!(!config.profile("codex").unwrap().dim_is_suggestion);
-        let config = read("[tool.codex]\nprompt = \"›\"\ndim_is_suggestion = true\n").unwrap();
-        assert!(config.profile("codex").unwrap().dim_is_suggestion);
-        // A file profile of the same name replaces the built-in one.
-        let config = read("[tool.claude]\nprompt = \"❯\"\n").unwrap();
-        assert!(!config.profile("claude").unwrap().dim_is_suggestion);
-        assert!(read("[tool.x]\nprompt = \"a\"\ndim_is_suggestion = \"yes\"").is_err());
-    }
-
-    #[test]
-    fn both_console_spellings_give_the_sender_of_the_broker() {
-        let config = read("direct_from = [\"web-console-ann\", \"web-console:bob\"]").unwrap();
-        assert_eq!(config.direct_from, ["web-console-ann", "web-console-bob"]);
-        assert!(read("direct_from = [\"web-console:Bad\"]").is_err());
-    }
-
-    #[test]
-    fn bad_values_are_refused() {
-        for text in [
-            "direct_form = [\"boss\"]",
-            "direct_from = \"boss\"",
-            "direct_from = [\"all\"]",
-            "direct_from = [\"Group:x\"]",
-            "nudge = 1",
-            "when_busy = \"wait\"",
-            "when_busy = true",
-            "[tool.x]\nprompt = \"a\"\ninput_when_busy = \"no\"",
-            "[tool.x]\nprompt = \"a\"\npaste_mark = \" \"",
-            "[tool.x]\nprompt = \"a\"\npaste_mark = 1",
-            "[tool.x]\nframed = true",
-            "[tool.x]\nprompt = \" \"",
-            "[tool.x]\nprompt = \"a\"\nkeys = 1",
-        ] {
-            assert!(read(text).is_err(), "{text}");
-        }
-    }
-}
+#[path = "config_tests.rs"]
+mod tests;

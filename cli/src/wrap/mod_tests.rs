@@ -117,6 +117,35 @@ fn the_start_line_tells_the_quiet_limit() {
     );
 }
 
+// #480: in channel mode the start line names the channel delivery, the wait
+// for the server and the fall-back, not typed delivery alone.
+#[test]
+fn the_start_line_tells_the_delivery() {
+    let mut start = Start {
+        log: "/h/wrap/monitor.log",
+        typing: "tool profile claude",
+        senders: 1,
+        busy: "typed during a turn",
+        quiet: "types a nudge like a direct message",
+        channel: None,
+    };
+    assert_eq!(
+        start_line(&start),
+        "coor wrap: log /h/wrap/monitor.log · tool profile claude · 1 direct sender(s), \
+         typed during a turn · types a nudge like a direct message"
+    );
+    start.channel = Some(Duration::from_secs(120));
+    let line = start_line(&start);
+    assert_eq!(
+        line,
+        "coor wrap: log /h/wrap/monitor.log · tool profile claude · 1 direct sender(s) · \
+         channel delivery: the coor channel server sends each line as a channel event and \
+         nothing is typed · coor waits 120 s for a ready server, then types the lines \
+         (fall-back: typed during a turn · types a nudge like a direct message)"
+    );
+    assert!(!line.contains("sender(s), typed"), "{line}");
+}
+
 #[test]
 fn the_end_lines_name_the_monitor_end_and_the_lines_left() {
     let outcome = pty::Outcome {
@@ -141,4 +170,35 @@ fn the_end_lines_name_the_monitor_end_and_the_lines_left() {
         no_enter: 0,
     };
     assert!(end_lines(&clean, "log").is_empty());
+}
+
+// #480: `--deliver` wins over `deliver` of `[wrap]`; `--channel` stays the
+// settings option of the broker channel.
+#[test]
+fn the_deliver_flag() {
+    let args = parse(&words(&["--deliver", "channel", "--", "claude"]))
+        .unwrap()
+        .unwrap();
+    assert_eq!(args.deliver, Some(Deliver::Channel));
+    let args = parse(&words(&["--deliver=type", "--", "claude"]))
+        .unwrap()
+        .unwrap();
+    assert_eq!(args.deliver, Some(Deliver::Type));
+    assert_eq!(
+        parse(&words(&["--", "claude"])).unwrap().unwrap().deliver,
+        None
+    );
+    for bad in [
+        vec!["--deliver", "mcp", "--", "claude"],
+        vec!["--deliver", "--", "claude"],
+        vec!["--deliver=channel", "--deliver=type", "--", "claude"],
+    ] {
+        let err = parse(&words(&bad)).unwrap_err();
+        assert_eq!(err.exit_code(), 2, "{bad:?}");
+    }
+    let channel = parse(&words(&["--channel", "o/r", "--", "claude"]))
+        .unwrap()
+        .unwrap();
+    assert_eq!(channel.overrides.channel.as_deref(), Some("o/r"));
+    assert_eq!(channel.deliver, None);
 }

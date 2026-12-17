@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- New: channel delivery for `coor wrap` with Claude Code (#480). With
+  `deliver = "channel"` in `[wrap]` or `--deliver channel`, coor types
+  nothing: it adds `--mcp-config <file>` and
+  `--dangerously-load-development-channels server:coor` to the program, and
+  the new hidden subcommand `coor channel` (a stdio MCP server in the same
+  binary, no new dependency) sends each direct message, nudge and ended
+  monitor line as a `notifications/claude/channel` event. The checks of
+  typed input stay in `coor wrap`; the `meta` keys `kind`, `from_agent`,
+  `seq` and `ts` come from the envelope. The hand-off is a private folder
+  `<home>/wrap/channel-<pid>/` with a cursor, so a new start of the server
+  sends no event two times. With no ready server within `channel_wait`
+  seconds (default 120), coor types the waiting lines and each later line.
+  The user accepts the warning dialog of Claude Code at each start. Only
+  for the `claude` profile; typed input stays the default. A session that
+  does not register the channel drops events silently (the text stays in
+  the log). See docs/wrap.md, "Channel delivery".
+
 - New: `coor preflight --tool codex` and `--tool grok` check the usage of
   the sub (#506). codex reads the newest `rate_limits` line of its newest
   session file (`$CODEX_HOME/sessions`), and falls back to the next file
