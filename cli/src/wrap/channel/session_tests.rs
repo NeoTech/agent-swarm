@@ -83,7 +83,14 @@ fn the_start_makes_the_folder_and_the_end_removes_it() {
     )
     .unwrap();
     let dir = started.config.parent().unwrap().to_path_buf();
-    assert_eq!(dir, handoff::folder(&home, &std::process::id().to_string()));
+    let name = dir.file_name().unwrap().to_str().unwrap();
+    let session = name.strip_prefix("channel-").unwrap();
+    assert!(handoff::session_ok(session), "{session}");
+    assert!(
+        session.starts_with(&format!("{}-", std::process::id())),
+        "the session is the process id and a random part: {session}"
+    );
+    assert_eq!(dir, handoff::folder(&home, session));
     let config: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&started.config).unwrap()).unwrap();
     let command = config["mcpServers"]["coor"]["command"].as_str().unwrap();

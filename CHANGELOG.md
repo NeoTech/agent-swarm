@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fix: the session id of the channel delivery has a random part (#513).
+  The hand-off folder is now `<home>/wrap/channel-<pid>-<16 hex digits>/`.
+  Before, a `coor channel` server of an earlier `coor wrap` with the same
+  process id could find the folder of the new session and write its cursor
+  and ready mark there. `coor channel` still takes a session id of digits
+  only from an earlier `coor wrap`.
+
 - New: channel delivery for `coor wrap` with Claude Code (#480). With
   `deliver = "channel"` in `[wrap]` or `--deliver channel`, coor types
   nothing: it adds `--mcp-config <file>` and

@@ -298,3 +298,38 @@ fn a_gone_folder_ends_the_server_and_is_not_made_again() {
     late.input(line(READY), NOW).unwrap();
     assert!(late.gone() && !late.reader() && !dir.exists());
 }
+
+#[test]
+fn a_server_of_an_old_session_with_the_same_process_id_never_touches_the_new_one() {
+    // #513: the system gives the process id of an ended coor wrap to a new
+    // one. The server of the old session still runs and holds its lock.
+    let home = temp("server-reused-pid");
+    let old_dir = handoff::folder(&home, &handoff::new_session().unwrap());
+    let mut old_writer = Writer::create(&old_dir).unwrap();
+    old_writer.append(&record(Kind::Direct, "old", 1)).unwrap();
+    let mut old = started(&old_dir);
+    assert_eq!(old.poll(NOW).unwrap(), 1);
+    drop(old_writer);
+    std::fs::remove_dir_all(&old_dir).unwrap();
+    let new_dir = handoff::folder(&home, &handoff::new_session().unwrap());
+    assert_ne!(new_dir, old_dir, "one process id, two folders");
+    let mut new_writer = Writer::create(&new_dir).unwrap();
+    new_writer.append(&record(Kind::Direct, "new", 1)).unwrap();
+    // A poll after the beat time would write the ready mark.
+    assert_eq!(old.poll(NOW + handoff::BEAT_S + 1).unwrap(), 0);
+    assert!(old.gone(), "the old server sees that its session ended");
+    let cursor = new_dir.join(handoff::CURSOR).exists();
+    let ready = new_dir.join(handoff::READY).exists();
+    let lock = new_dir.join(handoff::READER).exists();
+    let mut new = started(&new_dir);
+    let sent = new.poll(NOW).unwrap();
+    old.end();
+    let _ = std::fs::remove_dir_all(&home);
+    assert!(
+        !cursor && !ready && !lock,
+        "the old server wrote no file there"
+    );
+    assert_eq!(sent, 1, "the new server sends the event of its session");
+    assert_eq!(events(&old.out), [("direct".into(), "old".into())]);
+    assert_eq!(events(&new.out), [("direct".into(), "new".into())]);
+}
