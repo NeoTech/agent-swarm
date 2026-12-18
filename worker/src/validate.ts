@@ -15,7 +15,7 @@ const NONCE_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const SEQ_RE = /^(0|[1-9][0-9]{0,15})$/;
 
 /** The fields that only the broker sets. A client value for one of them is refused. */
-const BROKER_FIELDS = new Set(["v", "seq", "ts", "channel", "from", "lease", "event", "operator"]);
+const BROKER_FIELDS = new Set(["v", "seq", "ts", "channel", "from", "lease", "event", "operator", "kind_v"]);
 const CLIENT_FIELDS = new Set(["to", "kind", "body", "nonce", "command", "human", "notify", "reply_to"]);
 
 /** A validated send request of a client. */

@@ -106,6 +106,36 @@ fn a_different_version_is_unsupported_also_when_other_fields_are_new() {
 }
 
 #[test]
+fn kind_v_is_checked_against_the_kind_registry() {
+    // #516: no kind_v (an older broker) and the known version pass.
+    assert!(parse_envelope(&good(), &channel()).is_ok());
+    let mut value = good();
+    value["kind_v"] = json!(1);
+    assert!(parse_envelope(&value, &channel()).is_ok());
+    // A newer version of a kind is unsupported, with a clear reason.
+    value["kind_v"] = json!(2);
+    let err = parse_envelope(&value, &channel()).unwrap_err();
+    assert!(matches!(err, Refusal::Unsupported(_)), "{err:?}");
+    assert!(
+        err.reason().contains("version 2 of the kind 'msg'"),
+        "{err:?}"
+    );
+    // A newer event version passes: the reader of the event body checks it.
+    let mut event = good();
+    event["kind"] = json!("event");
+    event["event"] = json!("queue_taken");
+    event["kind_v"] = json!(9);
+    assert!(parse_envelope(&event, &channel()).is_ok());
+    // A bad kind_v is malformed.
+    for bad in [json!(0), json!(-1), json!(1.5), json!("1"), json!(null)] {
+        let mut value = good();
+        value["kind_v"] = bad.clone();
+        let err = parse_envelope(&value, &channel()).unwrap_err();
+        assert!(matches!(err, Refusal::Malformed(_)), "{bad}: {err:?}");
+    }
+}
+
+#[test]
 fn all_is_an_address_but_not_an_agent_id() {
     assert!(is_address("all"));
     assert!(!is_agent_id("all"));

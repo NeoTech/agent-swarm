@@ -148,6 +148,7 @@ of stdout.
 | `to` | string | client | address, section 3; default `all` |
 | `kind` | string | client or broker | `msg`, `command`, `ack`, `lease` or `event` |
 | `body` | string | client or broker | text, at most 8 KiB of UTF-8 |
+| `kind_v` | integer | broker | the version of the shape of this `kind`, or of this event when `kind` is `event` ([kinds.md](kinds.md), #516); an older broker omits it |
 | `nonce` | string | client | retry key, section 6; required on each client send |
 | `lease` | object | broker | only when `kind` is `lease`, section 7 |
 | `event` | string | broker | only when `kind` is `event`, the event name |
@@ -161,6 +162,9 @@ of stdout.
   `notify` and `reply_to`. `nonce` is required (section 6). A client can send
   `kind: "msg"`, `kind: "command"` or `kind: "ack"` (section 21). The broker refuses a client value for a broker field
   (HTTP 400, `bad_request`). The broker writes `lease` and `event` messages.
+- The registry `schema/kinds.json` lists each kind, each event name and each
+  text verb with its version. [kinds.md](kinds.md) is the one place that
+  describes them. `coor kinds` prints the registry.
 - The broker refuses a body that is longer than 8192 bytes (HTTP 413,
   `too_large`). It refuses a body that is not valid UTF-8 or that has a NUL
   character (HTTP 400, `bad_request`). A lone surrogate in a JSON string
@@ -384,13 +388,19 @@ write after an install is logged, and the exit code stays 0.
     processes each message once and in `seq` order, as on the stream. Only
     if the replay does not move the cursor does the monitor stop with exit
     code 1 and the recovery hint.
-  - A message with a different `v`, or with a `kind` that the monitor does
-    not know, stops the monitor (exit code 1). The cursor does not pass it:
+  - A message with a different `v`, with a `kind` that the monitor does
+    not know, or with a `kind_v` above the version that the monitor knows
+    for that kind (not for an event), stops the monitor (exit code 1). The cursor does not pass it:
     a newer `coor` reads it after the update. A message that breaks a rule
     of its own version gives one diagnostic line, and the cursor passes it.
   - One cursor has one monitor. The monitor holds an advisory lock of the
     operating system on `~/.coor/cursor-<owner>.<repo>.lock`. A second
     monitor on the same cursor exits with code 2.
+  - `coor monitor --max-backlog <n>` (#516) refuses to start, and to
+    reconnect, when more than `n` messages wait after the position: it
+    exits with code 2 and the cursor does not move. It counts the unread
+    direct messages of a first run and a `--from` position too. Without
+    the option there is no limit.
 
 ## 6. Retries without duplicates
 
@@ -741,6 +751,11 @@ An error answer has the form `{"error": {"code": "<code>", "message":
   the header before it processes the request. A v1 client can omit it.
 - A change that an old reader can ignore (a new optional field, a new event
   name) keeps the version.
+- The shape of one kind or of one event has its own version, `kind_v`
+  (#516, [kinds.md](kinds.md)). A change of that shape increments its
+  version in `schema/kinds.json`, in the same change, with one line in
+  `CHANGELOG.md` that names the entry and the new version. A new optional
+  field in a body keeps the version.
 - Each other change increments the version and adds a new path prefix
   (`/v2/`). Keep the old prefix for one minor release. During that
   release, keep the old protocol in the public health `protocol` field

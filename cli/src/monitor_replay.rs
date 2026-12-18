@@ -50,8 +50,37 @@ impl Session<'_> {
             }
             return Ok(false);
         }
+        if let Some(after) = page.inbox_after {
+            self.check_backlog(after, page.last_seq)?;
+        }
         self.cursor.set(page.inbox_after.unwrap_or(page.last_seq))?;
         Ok(page.inbox_after.is_some() && self.fill_gap(page.last_seq + 1)?)
+    }
+
+    /// `--max-backlog` (#516): before a subscribe after the cursor, refuse
+    /// when more messages wait than the limit. One replay request reads the
+    /// newest sequence number; it is sent only when the option is set.
+    pub(super) fn check_backlog_to_head(&mut self) -> Result<(), CoorError> {
+        if self.max_backlog.is_none() || self.skip_backlog {
+            return Ok(());
+        }
+        let start = self.position();
+        let head = self.client.replay(start, 1)?.last_seq;
+        self.check_backlog(start, head)
+    }
+
+    /// Refuse a replay of more than `--max-backlog` messages after `start`.
+    /// The error is not transient: the monitor ends, and the cursor stays.
+    pub(super) fn check_backlog(&self, start: u64, head: u64) -> Result<(), CoorError> {
+        match self.max_backlog {
+            Some(limit) if !self.skip_backlog && head.saturating_sub(start) > limit => {
+                Err(CoorError::Usage(format!(
+                    "{} messages wait after the position {start} (to {head}), more than --max-backlog {limit}; the position does not move. Run again with a larger --max-backlog, or with --from <seq> to start later",
+                    head - start
+                )))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Read the messages after the cursor with replay pages up to the newest

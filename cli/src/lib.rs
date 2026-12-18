@@ -51,6 +51,7 @@ mod issued;
 pub mod job;
 pub mod join;
 pub mod jq;
+pub mod kinds;
 pub mod lease;
 pub mod lease_args;
 pub mod lease_key;

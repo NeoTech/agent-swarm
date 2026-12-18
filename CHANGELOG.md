@@ -10,6 +10,18 @@
   at its send; the result lists who got the message and who was skipped, with
   the reason. A failed send keeps its retry key, and a new send continues the
   group. The single-name send and the `all` broadcast do not change.
+- New: versioned message kinds (#516). The registry `schema/kinds.json` lists
+  each envelope kind, each broker event and each text verb with its version,
+  and docs/kinds.md describes them in one place. The broker writes the new
+  field `kind_v` on each message: the version of its kind, or of its event.
+  `coor kinds` prints the registry. `coor monitor` stops with a clear reason
+  on a kind of a newer version. A change of a kind from now on adds a line to
+  this file in the form `` `<name>` version <n> ``. All entries start at
+  version 1.
+- New: `coor monitor --max-backlog <n>` (#516) refuses to start, or to
+  reconnect, when more than `n` messages wait after its position (exit code
+  2; the cursor does not move). A new reader with no cursor still starts at
+  the newest message (#436).
 
 ## 0.1.18
 

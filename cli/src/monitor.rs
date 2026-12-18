@@ -62,6 +62,9 @@ pub struct MonitorOptions {
     pub all: bool,
     /// Set the cursor to this sequence number before the start.
     pub from: Option<u64>,
+    /// `--max-backlog` (#516): refuse a start or a reconnect that replays
+    /// more than this number of messages. The cursor does not move.
+    pub max_backlog: Option<u64>,
     pub timings: Timings,
     /// `coor agent run` (#330): a cursor that the stream refuses as too far
     /// behind jumps forward to the last page and names the skipped range. A
@@ -85,6 +88,7 @@ struct Session<'a> {
     reader: Reader,
     timings: &'a Timings,
     skip_backlog: bool,
+    max_backlog: Option<u64>,
     no_status: bool,
     client_kind: ClientKind,
     remaining: Option<u64>,
@@ -130,6 +134,7 @@ pub fn run(
         },
         timings: &options.timings,
         skip_backlog: options.skip_backlog,
+        max_backlog: options.max_backlog,
         no_status: options.no_status,
         client_kind: options.client_kind.clone(),
         remaining: options.limit,
@@ -227,8 +232,12 @@ impl Session<'_> {
         if let Some(note) = self.host.connect(&health, self.settings) {
             self.note(&note);
         }
-        if self.cursor.get().is_none() && self.first_position()? {
-            return Ok(());
+        if self.cursor.get().is_none() {
+            if self.first_position()? {
+                return Ok(());
+            }
+        } else {
+            self.check_backlog_to_head()?;
         }
         let mut stream = Stream::connect(
             &self.settings.endpoint,

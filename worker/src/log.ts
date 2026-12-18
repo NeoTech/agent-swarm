@@ -9,6 +9,7 @@ import {
   RETENTION_MS,
 } from "./protocol.js";
 import { isAgentId } from "./validate.js";
+import { kindVersion } from "./kinds.js";
 import { Metrics } from "./metrics.js";
 import { holdsToken } from "./token_rules.js";
 
@@ -83,6 +84,14 @@ export class MessageLog {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY, ts_ms INTEGER NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, body TEXT NOT NULL, nonce TEXT, kind TEXT NOT NULL DEFAULT 'msg', extra TEXT)",
     );
+    // #516: the version of the kind or event when the message was written. Additive migration; an old row (NULL) is version 1.
+    const columns = new Set(
+      sql
+        .exec("PRAGMA table_info(messages)")
+        .toArray()
+        .map((row) => row["name"]),
+    );
+    if (!columns.has("kind_v")) sql.exec("ALTER TABLE messages ADD COLUMN kind_v INTEGER");
     sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS messages_nonce ON messages (sender, nonce) WHERE nonce IS NOT NULL");
     sql.exec("CREATE INDEX IF NOT EXISTS messages_ts ON messages (ts_ms)");
     sql.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, num INTEGER NOT NULL DEFAULT 0, txt TEXT)");
@@ -119,6 +128,7 @@ export class MessageLog {
       to: stringOf(row, "recipient"),
       kind,
       body: stringOf(row, "body"),
+      kind_v: typeof row["kind_v"] === "number" && row["kind_v"] >= 1 ? row["kind_v"] : 1,
     };
     const nonce = row["nonce"];
     if (typeof nonce === "string") message.nonce = nonce;
@@ -241,8 +251,9 @@ export class MessageLog {
       if (holdsToken(channel, input.from, input.to, input.body, input.nonce, extra)) {
         throw new Error("log storage: a message holds a text of the token form");
       }
+      const kind_v = kindVersion(kind, input.event);
       sql.exec(
-        "INSERT INTO messages (seq, ts_ms, sender, recipient, body, nonce, kind, extra) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO messages (seq, ts_ms, sender, recipient, body, nonce, kind, extra, kind_v) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         seq,
         ts,
         input.from,
@@ -251,6 +262,7 @@ export class MessageLog {
         input.nonce,
         kind,
         extra,
+        kind_v,
       );
       this.setMetaNum("last_seq", seq);
       this.setMetaNum("last_ts", ts);
@@ -263,6 +275,7 @@ export class MessageLog {
         to: input.to,
         kind,
         body: input.body,
+        kind_v,
       };
       if (input.operator !== undefined) message.operator = input.operator;
       if (input.human !== undefined) message.human = input.human;

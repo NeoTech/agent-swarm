@@ -7,7 +7,7 @@ use crate::settings::Overrides;
 
 /// The usage text of `coor monitor`.
 pub const MONITOR_USAGE: &str = "\
-Usage: coor monitor [--once] [--all] [--from <seq>] [--jq <expression>] [settings]
+Usage: coor monitor [--once] [--all] [--from <seq>] [--max-backlog <n>] [--jq <expression>] [settings]
 
 Print one line of JSON for each message, with its channel. Repeat --channel
 to monitor multiple channels. Each channel keeps its own position.
@@ -15,6 +15,10 @@ to monitor multiple channels. Each channel keeps its own position.
   --once          exit after the first new message
   --all           print each message, also the ones for other agents
   --from <seq>    continue after this sequence number in each channel (0 = the whole log)
+  --max-backlog <n>
+                  refuse to start when more than n messages wait after the
+                  position; the position does not move. With no cursor the
+                  monitor starts at the newest message
 ";
 
 /// The usage text of `coor send`.
@@ -58,6 +62,8 @@ pub struct MonitorArgs {
     pub once: bool,
     pub all: bool,
     pub from: Option<u64>,
+    /// `--max-backlog` (#516): the most messages that a start replays.
+    pub max_backlog: Option<u64>,
     /// `--jq` (#393): the filter of each printed message.
     pub jq: Option<String>,
     pub help: bool,
@@ -210,6 +216,13 @@ pub fn parse_monitor(args: &[String]) -> Result<MonitorArgs, CoorError> {
                 let seq = text.parse::<u64>().ok().filter(|seq| *seq <= MAX_SEQ);
                 parsed.from = Some(seq.ok_or_else(|| {
                     CoorError::Usage("the option --from needs a whole number from 0".into())
+                })?);
+            }
+            "max-backlog" => {
+                let text = words.value(&name, inline)?;
+                let limit = text.parse::<u64>().ok().filter(|limit| *limit <= MAX_SEQ);
+                parsed.max_backlog = Some(limit.ok_or_else(|| {
+                    CoorError::Usage("the option --max-backlog needs a whole number from 0".into())
                 })?);
             }
             _ => {
