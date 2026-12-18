@@ -35,7 +35,8 @@
     { "name": "train_result", "version": 1, "body": "json", "summary": "the test result of a merge train" },
     { "name": "train_split", "version": 1, "body": "json", "summary": "a red merge train is split" },
     { "name": "train_taken", "version": 1, "body": "json", "summary": "another agent took a merge train" },
-    { "name": "train_testing", "version": 1, "body": "json", "summary": "a merge train candidate is in test" }
+    { "name": "train_testing", "version": 1, "body": "json", "summary": "a merge train candidate is in test" },
+    { "name": "train_untested", "version": 1, "body": "json", "summary": "the tree on the base is not the tested tree" }
   ],
   "verbs": [
     { "name": "ACK", "version": 1, "form": "ACK <what> [done: <result> | refused: <rule>]", "summary": "an answer to an order" },

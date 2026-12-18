@@ -39,6 +39,7 @@ export const EVENT_VERSIONS: Readonly<Record<string, number>> = {
   train_split: 1,
   train_taken: 1,
   train_testing: 1,
+  train_untested: 1,
 };
 
 /**

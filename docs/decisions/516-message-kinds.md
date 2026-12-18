@@ -5,7 +5,7 @@
 **Chosen**:
 
 - One registry file, `schema/kinds.json`, lists the five envelope kinds, the
-  27 broker event names and the 12 text verbs, each with a version (all 1).
+  28 broker event names and the 12 text verbs, each with a version (all 1).
   `docs/kinds.md` is the one place that describes them.
 - The broker writes a new optional envelope field `kind_v` on each message:
   the version of its kind, or of its event for kind `event`. The broker takes
