@@ -24,7 +24,7 @@ and Claude Code starts it. It sends each event that coor wrap hands off
 notifications/claude/channel event, one time. It runs no monitor.
 
   --home <folder>   the settings folder of coor wrap (an absolute path)
-  --session <id>    the session of coor wrap (digits)
+  --session <id>    the session of coor wrap (digits, '-' and 16 hex digits)
 
 A headless session of coor agent run cannot run coor channel.
 ";
@@ -63,7 +63,9 @@ pub fn parse(words: &[String]) -> Result<Option<ChannelArgs>, CoorError> {
             "session" if session.is_none() => {
                 let value = options.value(&name, inline)?;
                 if !handoff::session_ok(&value) {
-                    return Err(CoorError::Usage("--session needs 1 to 20 digits".into()));
+                    return Err(CoorError::Usage(
+                        "--session needs the session id that coor wrap gives".into(),
+                    ));
                 }
                 session = Some(value);
             }

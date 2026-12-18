@@ -4,7 +4,7 @@
 # Command: coor wrap -- claude
 #          (the same as: coor wrap --deliver channel -- claude)
 # coor adds two options to the program:
-#   claude --mcp-config <settings folder>/wrap/channel-<pid>/mcp.json \
+#   claude --mcp-config <settings folder>/wrap/channel-<session>/mcp.json \
 #          --dangerously-load-development-channels server:coor
 # Claude Code shows a warning dialog for development channels at each start.
 # Accept it ("I am using this for local development"). coor does not answer

@@ -684,7 +684,7 @@ The model gets an event as data from the channel, not as text of the user:
    words, so that `coor wrap --deliver channel -- claude` runs:
 
    ```text
-   claude --mcp-config <home>/wrap/channel-<pid>/mcp.json --dangerously-load-development-channels server:coor
+   claude --mcp-config <home>/wrap/channel-<session>/mcp.json --dangerously-load-development-channels server:coor
    ```
 
    Claude Code shows a warning dialog for development channels at each
@@ -710,8 +710,11 @@ flag syntax and the protocol can change in a later Claude Code.
 
 ### The files
 
-`coor wrap` makes the folder `<home>/wrap/channel-<pid>/` (mode 0700, each
-file 0600 on Unix) and removes it at the end:
+`coor wrap` makes the folder `<home>/wrap/channel-<session>/` (mode 0700, each
+file 0600 on Unix) and removes it at the end. The session id is the process
+id of `coor wrap`, `-` and 16 random hexadecimal digits. The system can give
+the same process id to a later `coor wrap`; the random part makes sure that
+a server of an earlier session never finds the folder of the new one (#513):
 
 - `mcp.json`: the MCP config. It names one server `coor` with this `coor`
   binary by its absolute path, `channel`, the settings folder and the
