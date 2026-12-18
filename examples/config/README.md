@@ -19,6 +19,7 @@ changes.
 | [`wrap-nudge-only.toml`](wrap-nudge-only.toml) | A session under `coor wrap` that gets a nudge line and no direct message. | `coor wrap -- claude` |
 | [`wrap-direct-senders.toml`](wrap-direct-senders.toml) | `coor wrap` that types the direct messages of an agent and of a web console user. | `coor wrap -- claude` |
 | [`wrap-nudges-off.toml`](wrap-nudges-off.toml) | `coor wrap` with no nudge line. | `coor wrap -- claude` |
+| [`wrap-channel.toml`](wrap-channel.toml) | `coor wrap` that sends each line to Claude Code as a channel event, not as typed input. | `coor wrap -- claude` |
 | [`wrap-other-tool.toml`](wrap-other-tool.toml) | `coor wrap` with a screen profile for a different tool. The profile values are placeholders: record them first. | `coor wrap -- codex` |
 | [`preflight-limits.toml`](preflight-limits.toml) | The host limits of `coor preflight` and the usage check of the tool. | `coor preflight` |
 | [`fleet-host.toml`](fleet-host.toml) | A shared build host: the host snapshot, the stall limit of the session watch, remote updates off. | `coor monitor`, `coor status set session --watch`, `coor update-order` |

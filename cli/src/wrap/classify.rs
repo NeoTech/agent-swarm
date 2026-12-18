@@ -82,6 +82,31 @@ pub fn clean(text: &str, max: usize) -> String {
     out.trim_end().to_string()
 }
 
+/// The broker fields of a monitor line that a channel event names (#480):
+/// `from`, `seq` and `ts` of the envelope, never a field of the body.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Envelope {
+    pub from: String,
+    pub seq: Option<u64>,
+    pub ts: String,
+}
+
+/// Read the envelope of one monitor line. A missing field stays empty.
+pub fn envelope(line: &str) -> Envelope {
+    let value = serde_json::from_str::<Value>(line).unwrap_or_default();
+    let text = |key: &str| clean(value[key].as_str().unwrap_or_default(), 200);
+    Envelope {
+        from: text("from"),
+        seq: value["seq"].as_u64(),
+        ts: text("ts"),
+    }
+}
+
+/// The cleaned body of a direct line: the text after its header.
+pub fn direct_body(line: &str) -> &str {
+    line.split_once("] ").map_or("", |(_, body)| body)
+}
+
 /// Decide the action of one monitor line. A line that is not a message
 /// object (a diagnostic, an `ack` line) needs no keystroke.
 pub fn classify(line: &str, me: &Receiver) -> Action {

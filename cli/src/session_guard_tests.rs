@@ -163,3 +163,14 @@ fn a_link_to_the_session_folder_is_the_same_folder() {
     assert!(refusal(Subcommand::Token, &[], &env).is_some());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// #480: `coor channel` with the folder of the session (the form of the MCP
+/// config that `coor wrap` writes) is refused like each other non-round
+/// subcommand.
+#[test]
+fn coor_channel_with_the_folder_of_the_session_is_refused() {
+    let env = session_env(SESSION);
+    let line = words(&format!("--home {SESSION} --session 42"));
+    let why = refusal(Subcommand::Channel, &line, &env).unwrap();
+    assert!(why.contains("'coor channel'"), "{why}");
+}

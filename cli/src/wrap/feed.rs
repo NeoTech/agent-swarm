@@ -12,12 +12,15 @@ use crate::error::CoorError;
 use crate::monitor::{self, MonitorOptions};
 use crate::settings::Settings;
 
-use super::classify::{self, Action, Receiver};
+use super::classify::{self, Action, Envelope, Receiver};
 
 /// What the monitor thread sends to the wrapper.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Feed {
     Action(Action),
+    /// The action with the envelope of its line: only for the channel
+    /// delivery of #480, which names the sender, `seq` and `ts`.
+    Event(Action, Envelope),
     /// The monitor ended with this reason. It does not start again.
     Ended(String),
 }
@@ -49,6 +52,8 @@ struct Sink {
     tx: Sender<Feed>,
     /// `None` for the diagnostic lines: they need no action.
     me: Option<Receiver>,
+    /// True: send [`Feed::Event`] with the envelope (channel delivery).
+    envelope: bool,
 }
 
 impl Write for Sink {
@@ -63,7 +68,12 @@ impl Write for Sink {
             me.now = jiff::Timestamp::now().as_second();
             let action = classify::classify(&text, me);
             if action != Action::Nothing {
-                self.tx.send(Feed::Action(action)).map_err(|_| {
+                let feed = if self.envelope {
+                    Feed::Event(action, classify::envelope(&text))
+                } else {
+                    Feed::Action(action)
+                };
+                self.tx.send(feed).map_err(|_| {
                     std::io::Error::new(std::io::ErrorKind::BrokenPipe, "coor wrap ended")
                 })?;
             }
@@ -77,13 +87,15 @@ impl Write for Sink {
 }
 
 /// Start the one monitor of the agent. It ends with the process.
-/// `kind` is the client kind that the stream names (#463).
+/// `kind` is the client kind that the stream names (#463). `envelope`: send
+/// each action with its envelope, for the channel delivery (#480).
 pub fn start(
     settings: Settings,
     token: Token,
     me: Receiver,
     log: Log,
     kind: ClientKind,
+    envelope: bool,
 ) -> mpsc::Receiver<Feed> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -97,6 +109,7 @@ pub fn start(
             log: log.clone(),
             tx: tx.clone(),
             me,
+            envelope,
         };
         let (mut out, mut diag) = (sink(Some(me)), sink(None));
         let why = match monitor::run(&settings, &token, &options, &mut out, &mut diag) {
