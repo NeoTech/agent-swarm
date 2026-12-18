@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- New: `coor process` shows the process version of the channel (#517).
+  An admin, a channel-admin, a coordinator or the holder of
+  `coordinator:main` sets a higher version. The broker appends one
+  `process_version` event to `all`. An agent records the version it read
+  with `coor process read`. `coor who` and the console mark an agent that
+  is behind. `coor agent run` names the changed files in the prompt before
+  the next session, so the agent re-reads them before it takes a lease.
 - Fix: the session id of the channel delivery has a random part (#513).
   The hand-off folder is now `<home>/wrap/channel-<pid>-<16 hex digits>/`.
   Before, a `coor channel` server of an earlier `coor wrap` with the same

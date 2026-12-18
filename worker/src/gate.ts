@@ -264,13 +264,7 @@ export class Gate {
     });
   }
 
-  /**
-   * The leak check of the Worker found token texts in a request (#154). Each
-   * one whose hash matches a live token is revoked now, with the place in the
-   * reason of the audit entry. A text that is not a live token of this
-   * channel changes nothing and is not named. Call it inside one storage
-   * transaction (ChannelAdmin.seen), so that each revoke has its audit entry.
-   */
+  /** Revoke each live token whose text the Worker found (#154). Call it inside one storage transaction (ChannelAdmin.seen). */
   seen(report: unknown, now: number): DeskResult {
     const parsed = parseSeenReport(report);
     if (parsed === null) {

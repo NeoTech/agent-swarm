@@ -292,6 +292,10 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
             coor::whoami::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),
         ),
         Subcommand::Notes => finish(name, coor::notes::run(&args, &env).map(|text| show(&text))),
+        Subcommand::Process => finish(
+            name,
+            coor::process::run(&args, &env).map(|text| show(&text)),
+        ),
         Subcommand::Council => finish(
             name,
             coor::council::run(&args, &env).map(|text| show(&text)),

@@ -11,7 +11,7 @@ pub const ENV_SESSION_HOME: &str = "COOR_SESSION_HOME";
 
 /// The subcommands that one round needs. A headless session cannot run the
 /// other subcommands with the settings folder of its agent.
-pub const ROUND: [Subcommand; 13] = [
+pub const ROUND: [Subcommand; 14] = [
     Subcommand::Send,
     Subcommand::Who,
     Subcommand::Lease,
@@ -20,6 +20,7 @@ pub const ROUND: [Subcommand; 13] = [
     Subcommand::Status,
     Subcommand::Inbox,
     Subcommand::Notes,
+    Subcommand::Process,
     Subcommand::Digest,
     Subcommand::Doctor,
     Subcommand::Preflight,

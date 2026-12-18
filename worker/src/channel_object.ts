@@ -194,7 +194,11 @@ export class Channel implements DurableObject {
         return response;
       }
       // Issue #517: the process version; a new version appends one event to `all`.
-      const process = serveProcess(url.pathname, request.method, command, caller, now, this.console.process, this.audit, this.log);
+      const process = serveProcess(url.pathname, request.method, command, caller, now, {
+        process: this.console.process,
+        audit: this.audit,
+        log: this.log,
+      });
       if (process !== null) {
         if (process.auditLine !== undefined) console.log(process.auditLine);
         for (const message of process.messages) this.broadcast(message, now);
@@ -228,6 +232,7 @@ export class Channel implements DurableObject {
           (agent) => this.console.preflight.model(agent),
           () => this.console.hosts.latest(now),
           () => this.console.stalledAgents(now),
+          this.console.process,
         );
       if (url.pathname === "/model" && request.method === "GET")
         return Response.json(

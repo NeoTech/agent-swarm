@@ -1,4 +1,4 @@
-// The process version of a channel (NeoTech/agent-swarm#517): a monotonic version that a privileged caller sets, one broker event for each new version, and the version that each agent says it read; docs/protocol.md section 31, Cloudflare Durable Objects SQLite storage.
+// The process version of a channel (NeoTech/agent-swarm#517): a monotonic version that a privileged caller sets, one broker event for each new version, and the version that each agent says it read; docs/protocol.md section 32, Cloudflare Durable Objects SQLite storage.
 import type { AuditLog } from "./audit.js";
 import { isCoordinator } from "./coordinator_lease.js";
 import type { LogStorage, MessageLog } from "./log.js";
@@ -23,7 +23,7 @@ export interface ProcessInput {
   summary: string;
 }
 
-/** The 400 message of a bad set body (docs/protocol.md, section 31). */
+/** The 400 message of a bad set body (docs/protocol.md, section 32). */
 export const PROCESS_RULE = `a process version needs exactly version (an integer 1 to ${MAX_PROCESS_VERSION}), commit (7 to 64 hex characters, or null), files (at most ${MAX_PROCESS_FILES} relative paths of at most ${MAX_PROCESS_PATH} characters of A-Z a-z 0-9 . _ - /) and summary (at most ${MAX_PROCESS_SUMMARY} printable characters, one line)`;
 
 /** The 400 message of a bad read body. */
@@ -136,9 +136,16 @@ export class ProcessDesk {
   }
 
   /** The presence and console fields of one agent: the version it read, and true when it is behind a set version. */
-  fields(agent: string, version = this.current().version): { process_read: number | null; process_behind: boolean } {
+  fields(
+    agent: string,
+    version = this.current().version,
+  ): { process_read: number | null; process_behind: boolean; process_version: number | null } {
     const read = this.readOf(agent);
-    return { process_read: read, process_behind: version !== null && (read === null || read < version) };
+    return {
+      process_read: read,
+      process_behind: version !== null && (read === null || read < version),
+      process_version: version,
+    };
   }
 
   /** `GET /process`: the channel version and the read of the caller. */
@@ -162,7 +169,11 @@ export class ProcessDesk {
   ): { response: Response; messages: Envelope[]; auditLine?: string } {
     if (!canSet(this.storage, caller, now))
       return {
-        response: errorResponse(403, "forbidden", "only an admin, a channel-admin or the coordinator sets the process version"),
+        response: errorResponse(
+          403,
+          "forbidden",
+          "only an admin, a channel-admin or the coordinator sets the process version",
+        ),
         messages: [],
       };
     if (!processInput(value)) return { response: errorResponse(400, "bad_request", PROCESS_RULE), messages: [] };
@@ -174,7 +185,11 @@ export class ProcessDesk {
           value.commit === old.commit &&
           value.summary === old.summary &&
           JSON.stringify(value.files) === JSON.stringify(old.files);
-        if (same) return { response: json({ ...old, changed: false }), messages: [] };
+        if (same)
+          return {
+            response: json({ ...old, ...this.fields(caller.agent, old.version), changed: false }),
+            messages: [],
+          };
         return {
           response: errorResponse(
             409,
@@ -210,7 +225,12 @@ export class ProcessDesk {
         },
         now,
       ).message;
-      return { response: json({ ...this.current(), changed: true }), messages: [message], auditLine };
+      const stored = this.current();
+      return {
+        response: json({ ...stored, ...this.fields(caller.agent, stored.version), changed: true }),
+        messages: [message],
+        auditLine,
+      };
     });
   }
 
@@ -244,10 +264,9 @@ export function serveProcess(
   command: unknown,
   caller: Caller,
   now: number,
-  desk: ProcessDesk,
-  audit: AuditLog,
-  log: MessageLog,
+  host: { process: ProcessDesk; audit: AuditLog; log: MessageLog },
 ): { response: Response; messages: Envelope[]; auditLine?: string } | null {
+  const { process: desk, audit, log } = host;
   if (path === "/process" && method === "GET") return { response: desk.show(caller), messages: [] };
   if (path === "/process/read" && method === "POST") return { response: desk.read(command, caller, now), messages: [] };
   if (path !== "/process/set" || method !== "POST") return null;

@@ -227,6 +227,21 @@ impl Loop<'_> {
             Some(focus) => extras::add_focus(&text, focus),
             None => text,
         };
+        // Issue #517: a newer process version is named before the session, so the agent reads it before a lease.
+        let text = match crate::process::round_notice(&self.client) {
+            Ok(Some(note)) => {
+                self.log.line(
+                    "process version is newer: the prompt names the files to re-read before the next lease",
+                );
+                extras::add_process(&text, &note)
+            }
+            Ok(None) => text,
+            Err(err) => {
+                self.log
+                    .line(&format!("cannot read the process version: {err}"));
+                text
+            }
+        };
         let runs = self.layout.runs();
         let files = Files {
             result: runs.join(format!("{ts}.result.md")),

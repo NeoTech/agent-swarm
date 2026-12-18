@@ -194,6 +194,15 @@ pub fn read_focus(path: &Path) -> Result<String, String> {
 }
 
 /// The startup prompt with the owner's text after it, under its heading.
+/// The startup prompt with the process-version notice after it.
+pub fn add_process(prompt: &str, note: &str) -> String {
+    format!(
+        "{prompt}\n\n## Process version\n\nThe channel process version is newer than the version \
+this loop last recorded. Re-read the named files before you take a lease. Then run \
+`coor process read`. Say the version in your STATUS line.\n\n{note}\n"
+    )
+}
+
 pub fn add_focus(prompt: &str, focus: &str) -> String {
     format!(
         "{prompt}\n\n{FOCUS_HEADING}\n\nThe owner of this agent wrote these standing instructions. \

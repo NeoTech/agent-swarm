@@ -6,6 +6,7 @@ import type { ClientVersions } from "./client_versions.js";
 import type { Aliases } from "./aliases.js";
 import type { SocketState } from "./commands.js";
 import type { HostView } from "./host_snapshot.js";
+import type { ProcessDesk } from "./process_version.js";
 import { liveState, liveStreams, openSocket, streamAlive } from "./live_state.js";
 
 function isoTime(time: number | null): string | null {
@@ -32,6 +33,7 @@ export function presence(
   models?: (agent: string) => ModelRecord | null,
   hosts?: () => Map<string, HostView>,
   stalled?: () => Set<string>,
+  process?: ProcessDesk,
 ): Response {
   const open: SocketState[] = [];
   const counts = new Map<string, number>();
@@ -45,6 +47,7 @@ export function presence(
   const times = activity?.() ?? new Map<string, number>();
   const snapshots = hosts?.() ?? new Map<string, HostView>();
   const stalledAgents = stalled?.() ?? new Set<string>();
+  const processVersion = process?.current().version ?? null;
   const streams = open.map((state) => ({
     agent_id: state.agent,
     client_version: versions?.get(state.agent) ?? null,
@@ -64,6 +67,10 @@ export function presence(
     host: hostMark(snapshots.get(state.agent)),
     // Issue #387: a session that makes no progress (its watch file did not grow). False for an agent with no watch.
     stalled: stalledAgents.has(state.agent),
+    // Issue #517: the process version the agent said it read, and whether that read is behind the channel.
+    ...(process === undefined
+      ? { process_read: null, process_behind: false, process_version: null }
+      : process.fields(state.agent, processVersion)),
   }));
   return Response.json({ streams }, { headers: { "Cache-Control": "no-store" } });
 }

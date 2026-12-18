@@ -1,4 +1,4 @@
-// The HTTP boundary of the process version (NeoTech/agent-swarm#517): GET reads, PUT sets, POST /process/read reports a read; WHATWG Fetch standard and docs/protocol.md section 31.
+// The HTTP boundary of the process version (NeoTech/agent-swarm#517): GET reads, PUT sets, POST /process/read reports a read; WHATWG Fetch standard and docs/protocol.md section 32.
 import { containsAdminSecret } from "./auth.js";
 import { readJsonText } from "./body.js";
 import { authHeader, command, OBJECT_ORIGIN } from "./forward.js";
