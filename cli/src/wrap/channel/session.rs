@@ -104,7 +104,8 @@ pub fn start(
     let exe = std::env::current_exe()
         .and_then(std::path::absolute)
         .map_err(|err| CoorError::Io(format!("cannot find this executable: {err}")))?;
-    let session = std::process::id().to_string();
+    let session = handoff::new_session()
+        .map_err(|err| CoorError::Io(format!("cannot make the channel session: {err}")))?;
     let dir = handoff::folder(home, &session);
     let fail = |what: &str, path: &Path, err: std::io::Error| {
         CoorError::Io(format!(

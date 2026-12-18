@@ -198,9 +198,37 @@ fn the_folder_and_its_files_are_private() {
 }
 
 #[test]
-fn a_session_id_is_digits() {
+fn a_session_id_is_digits_then_a_random_part() {
+    // The form of a coor wrap before #513 stays valid.
     assert!(session_ok("1234"));
-    for bad in ["", "12a", "../x", "-1", &"1".repeat(21)] {
+    assert!(session_ok("1234-0123456789abcdef"));
+    for bad in [
+        "",
+        "12a",
+        "../x",
+        "-1",
+        &"1".repeat(21),
+        "-0123456789abcdef",
+        "1234-",
+        "1234-0123456789abcde",
+        "1234-0123456789abcdef0",
+        "1234-0123456789ABCDEF",
+        "1234-0123456789abcdeg",
+        "1234-01234567-9abcdef",
+        "1234-../456789abcdef",
+    ] {
         assert!(!session_ok(bad), "{bad}");
     }
+}
+
+#[test]
+fn each_new_session_of_one_process_is_valid_and_different() {
+    let pid = std::process::id().to_string();
+    let a = new_session().unwrap();
+    let b = new_session().unwrap();
+    assert!(session_ok(&a), "{a}");
+    assert!(session_ok(&b), "{b}");
+    assert_eq!(a.split_once('-').unwrap().0, pid);
+    assert_eq!(b.split_once('-').unwrap().0, pid);
+    assert_ne!(a, b, "the same process id gives a different session");
 }

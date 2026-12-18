@@ -38,9 +38,38 @@ pub fn folder(home: &Path, session: &str) -> PathBuf {
     home.join("wrap").join(format!("channel-{session}"))
 }
 
-/// A session id is 1 to 20 ASCII digits (the process id of `coor wrap`).
+/// The number of random bytes in a session id.
+const SESSION_RANDOM: usize = 8;
+
+/// A new session id: the process id of `coor wrap`, `-` and 16 random
+/// lowercase hexadecimal digits. The system can give the same process id
+/// to a later `coor wrap`. Without the random part, a server of the earlier
+/// session that still runs would find the folder of the new session by its
+/// path and send or mark in it (#513).
+pub fn new_session() -> io::Result<String> {
+    let mut random = [0u8; SESSION_RANDOM];
+    getrandom::fill(&mut random)
+        .map_err(|err| io::Error::other(format!("no random source for the session: {err}")))?;
+    let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    Ok(format!("{}-{hex}", std::process::id()))
+}
+
+/// A session id is 1 to 20 ASCII digits (the process id of `coor wrap`),
+/// then `-` and 16 lowercase hexadecimal digits. The digits alone are the
+/// form of a `coor wrap` before #513: a new `coor channel` still takes it.
 pub fn session_ok(session: &str) -> bool {
-    (1..=20).contains(&session.len()) && session.bytes().all(|b| b.is_ascii_digit())
+    let digits =
+        |part: &str| (1..=20).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit());
+    match session.split_once('-') {
+        None => digits(session),
+        Some((pid, random)) => {
+            digits(pid)
+                && random.len() == 2 * SESSION_RANDOM
+                && random
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        }
+    }
 }
 
 /// The `kind` of an event.
