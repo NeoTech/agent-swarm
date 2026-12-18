@@ -60,9 +60,14 @@ impl Session<'_> {
         if let Some(from) = self.from {
             // `--from` moves the cursor only after the `--max-backlog` check
             // of the requested position: a refusal leaves the old cursor.
+            // One check only: a second check after `set` could refuse with
+            // the new cursor already saved (#518 review).
             self.check_backlog_after(from)?;
             self.cursor.set(from)?;
             self.from = None;
+            if self.cursor.get().is_some() {
+                return Ok(false);
+            }
         }
         if self.cursor.get().is_none() {
             return self.first_position();

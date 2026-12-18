@@ -202,6 +202,40 @@ fn max_backlog_refuses_a_long_replay_and_keeps_the_cursor() {
 }
 
 #[test]
+fn max_backlog_with_from_checks_once_so_a_growing_log_cannot_move_the_cursor_and_refuse() {
+    // #518 review: the log grows from 300 to 301 between the two replay
+    // answers of one start. The start checks once, before it commits `--from`.
+    let broker = Broker::start();
+    fill(&broker, 300);
+    let home = broker.home("m5-worker-2");
+    std::fs::write(home.join(CURSOR), "5\n").unwrap();
+    broker.state.grow_after_replay.store(1, Ordering::SeqCst);
+    let run = coor(
+        &home,
+        &["monitor", "--from", "0", "--max-backlog", "300", "--once"],
+    );
+    // Either the start passes (check saw 300) or it refuses with the old
+    // cursor kept; it never refuses with the cursor at 0.
+    if run.code == Some(2) {
+        assert_eq!(cursor_of(&home), Some(5), "{}", run.stderr);
+    } else {
+        assert_eq!(run.code, Some(0), "{}", run.stderr);
+    }
+    assert_eq!(
+        broker
+            .state
+            .request_lines
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.contains("/messages?after=0&limit=1"))
+            .count(),
+        1,
+        "one backlog check for --from"
+    );
+}
+
+#[test]
 fn max_backlog_permits_a_replay_inside_the_limit() {
     let broker = Broker::start();
     let head = 300;
