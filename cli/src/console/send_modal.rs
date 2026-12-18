@@ -32,7 +32,14 @@ fn wrapped(text: &str, width: usize, style: Style) -> Vec<Line<'static>> {
 /// The result or the question of the send, above the notice.
 fn info(model: &Model) -> (String, Style) {
     let plain = Style::default();
+    // A group send (#508) shows its question and its result list here.
+    let group = model.group.note.as_ref();
     match (&model.mode, &model.refusal) {
+        (Mode::Sent(_), _) if group.is_some() => (
+            group.cloned().unwrap_or_default(),
+            plain.add_modifier(Modifier::BOLD),
+        ),
+        (Mode::Confirm, _) if model.in_group() => (group.cloned().unwrap_or_default(), plain),
         (Mode::Sent(_), _) => (
             format!("Sent to {}. Message stored.", model.target),
             plain.add_modifier(Modifier::BOLD),
