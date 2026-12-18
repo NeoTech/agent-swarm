@@ -119,6 +119,9 @@ export class MessageLog {
   private envelope(row: Record<string, unknown>, channel: string): Envelope {
     const kind = MESSAGE_KINDS.find((known) => known === row["kind"]);
     if (kind === undefined) throw new Error("log storage: unknown message kind");
+    // #516: a row from before the kind_v column (NULL) is version 1.
+    const storedVersion = row["kind_v"];
+    const kindV = typeof storedVersion === "number" && storedVersion >= 1 ? storedVersion : 1;
     const message: Envelope = {
       v: PROTOCOL_VERSION,
       seq: numberOf(row, "seq"),
@@ -128,7 +131,7 @@ export class MessageLog {
       to: stringOf(row, "recipient"),
       kind,
       body: stringOf(row, "body"),
-      kind_v: typeof row["kind_v"] === "number" && row["kind_v"] >= 1 ? row["kind_v"] : 1,
+      kind_v: kindV,
     };
     const nonce = row["nonce"];
     if (typeof nonce === "string") message.nonce = nonce;
@@ -251,7 +254,7 @@ export class MessageLog {
       if (holdsToken(channel, input.from, input.to, input.body, input.nonce, extra)) {
         throw new Error("log storage: a message holds a text of the token form");
       }
-      const kind_v = kindVersion(kind, input.event);
+      const kindV = kindVersion(kind, input.event);
       sql.exec(
         "INSERT INTO messages (seq, ts_ms, sender, recipient, body, nonce, kind, extra, kind_v) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         seq,
@@ -262,7 +265,7 @@ export class MessageLog {
         input.nonce,
         kind,
         extra,
-        kind_v,
+        kindV,
       );
       this.setMetaNum("last_seq", seq);
       this.setMetaNum("last_ts", ts);
@@ -275,7 +278,7 @@ export class MessageLog {
         to: input.to,
         kind,
         body: input.body,
-        kind_v,
+        kind_v: kindV,
       };
       if (input.operator !== undefined) message.operator = input.operator;
       if (input.human !== undefined) message.human = input.human;

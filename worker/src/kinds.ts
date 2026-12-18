@@ -44,11 +44,11 @@ export const EVENT_VERSIONS: Readonly<Record<string, number>> = {
 /**
  * The `kind_v` of one message: the version of its event for kind `event`,
  * else the version of its kind. An event name that the table does not have
- * gets version 1; the test test/kinds.test.mjs keeps the table complete.
+ * gets the version of kind `event`; test/kinds.test.mjs keeps the table complete.
  */
 export function kindVersion(kind: MessageKind, event?: string): number {
-  if (kind === "event" && event !== undefined) {
-    return Object.hasOwn(EVENT_VERSIONS, event) ? (EVENT_VERSIONS[event] ?? 1) : 1;
+  if (kind === "event" && event !== undefined && Object.hasOwn(EVENT_VERSIONS, event)) {
+    return EVENT_VERSIONS[event] ?? KIND_VERSIONS.event;
   }
   return KIND_VERSIONS[kind];
 }

@@ -202,6 +202,58 @@ mod tests {
         assert!(run(&["word".into()]).is_err());
     }
 
+    fn channel() -> crate::channel::Channel {
+        crate::channel::Channel::parse("NeoTech/Camcraft").expect("a channel")
+    }
+
+    fn good_message() -> Value {
+        serde_json::json!({"v": 1, "seq": 42, "ts": "2026-11-29T10:15:02.120Z",
+            "channel": "NeoTech/Camcraft", "from": "m5-coordinator", "to": "group:worker",
+            "kind": "msg", "body": "main is green"})
+    }
+
+    #[test]
+    fn kind_v_is_checked_against_the_kind_registry() {
+        // #516: no kind_v (an older broker) and the known version pass.
+        assert!(crate::message::parse_envelope(&good_message(), &channel()).is_ok());
+        let mut value = good_message();
+        value["kind_v"] = serde_json::json!(1);
+        assert!(crate::message::parse_envelope(&value, &channel()).is_ok());
+        // A newer version of a kind is unsupported, with a clear reason.
+        value["kind_v"] = serde_json::json!(2);
+        let err = crate::message::parse_envelope(&value, &channel()).unwrap_err();
+        assert!(
+            matches!(err, crate::message::Refusal::Unsupported(_)),
+            "{err:?}"
+        );
+        assert!(
+            err.reason().contains("version 2 of the kind 'msg'"),
+            "{err:?}"
+        );
+        // A newer event version passes: the reader of the event body checks it.
+        let mut event = good_message();
+        event["kind"] = serde_json::json!("event");
+        event["event"] = serde_json::json!("queue_taken");
+        event["kind_v"] = serde_json::json!(9);
+        assert!(crate::message::parse_envelope(&event, &channel()).is_ok());
+        // A bad kind_v is malformed.
+        for bad in [
+            serde_json::json!(0),
+            serde_json::json!(-1),
+            serde_json::json!(1.5),
+            serde_json::json!("1"),
+            serde_json::json!(null),
+        ] {
+            let mut value = good_message();
+            value["kind_v"] = bad.clone();
+            let err = crate::message::parse_envelope(&value, &channel()).unwrap_err();
+            assert!(
+                matches!(err, crate::message::Refusal::Malformed(_)),
+                "{bad}: {err:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_broken_registry_is_a_clean_error() {
         assert!(render("not json").is_err());

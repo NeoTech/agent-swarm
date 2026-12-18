@@ -13,6 +13,29 @@ const CATCH_UP_PAGE: u32 = 500;
 /// The start of the diagnostic line of a backlog jump (`skip_backlog`).
 pub const SKIPPED: &str = "skipped the messages";
 
+/// How a start treats the messages that wait after the position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Backlog {
+    /// Read each waiting message (the default).
+    Read,
+    /// `coor agent run` (#330, #436): jump over a long backlog
+    /// (`MonitorOptions::skip_backlog`).
+    Skip,
+    /// `--max-backlog` (#516): refuse a start or a reconnect with more
+    /// waiting messages than this. The cursor does not move.
+    Limit(u64),
+}
+
+impl Backlog {
+    pub(super) fn of(skip: bool, limit: Option<u64>) -> Backlog {
+        match (skip, limit) {
+            (true, _) => Backlog::Skip,
+            (false, Some(limit)) => Backlog::Limit(limit),
+            (false, None) => Backlog::Read,
+        }
+    }
+}
+
 /// The result of one catch-up.
 pub(super) enum CatchUp {
     /// The cursor moved: subscribe again from the new cursor.
@@ -30,13 +53,24 @@ pub(super) fn is_backlog_refusal(err: &CoorError) -> bool {
 }
 
 impl Session<'_> {
+    /// The position before a subscribe: the first position when there is no
+    /// cursor, else the `--max-backlog` check. `Ok(true)` means: the message
+    /// limit is reached.
+    pub(super) fn start_position(&mut self) -> Result<bool, CoorError> {
+        if self.cursor.get().is_none() {
+            return self.first_position();
+        }
+        self.check_backlog_to_head()?;
+        Ok(false)
+    }
+
     /// The first run for this channel (no cursor): start at the newest
     /// message. The broker supplies an earlier position for an unread direct
     /// message, and the monitor prints from there. `Ok(true)` means: the
     /// message limit is reached.
     pub(super) fn first_position(&mut self) -> Result<bool, CoorError> {
         let page = self.client.replay(0, 1)?;
-        if self.skip_backlog {
+        if self.backlog == Backlog::Skip {
             // `coor agent run` (#436): an agent that moved to a new folder
             // can have old direct messages that it never acknowledged. They
             // are not new orders for a session.
@@ -60,8 +94,8 @@ impl Session<'_> {
     /// `--max-backlog` (#516): before a subscribe after the cursor, refuse
     /// when more messages wait than the limit. One replay request reads the
     /// newest sequence number; it is sent only when the option is set.
-    pub(super) fn check_backlog_to_head(&mut self) -> Result<(), CoorError> {
-        if self.max_backlog.is_none() || self.skip_backlog {
+    fn check_backlog_to_head(&mut self) -> Result<(), CoorError> {
+        if !matches!(self.backlog, Backlog::Limit(_)) {
             return Ok(());
         }
         let start = self.position();
@@ -71,9 +105,9 @@ impl Session<'_> {
 
     /// Refuse a replay of more than `--max-backlog` messages after `start`.
     /// The error is not transient: the monitor ends, and the cursor stays.
-    pub(super) fn check_backlog(&self, start: u64, head: u64) -> Result<(), CoorError> {
-        match self.max_backlog {
-            Some(limit) if !self.skip_backlog && head.saturating_sub(start) > limit => {
+    fn check_backlog(&self, start: u64, head: u64) -> Result<(), CoorError> {
+        match self.backlog {
+            Backlog::Limit(limit) if head.saturating_sub(start) > limit => {
                 Err(CoorError::Usage(format!(
                     "{} messages wait after the position {start} (to {head}), more than --max-backlog {limit}; the position does not move. Run again with a larger --max-backlog, or with --from <seq> to start later",
                     head - start
@@ -92,7 +126,7 @@ impl Session<'_> {
         if head <= start {
             return Ok(CatchUp::Stuck);
         }
-        if self.skip_backlog && head - start > u64::from(CATCH_UP_PAGE) {
+        if self.backlog == Backlog::Skip && head - start > u64::from(CATCH_UP_PAGE) {
             // `coor agent run` (#330): old stop words have ended (4 h) and the
             // session reads its direct messages with `coor inbox`. Read only
             // the last page and name the range that is not read.

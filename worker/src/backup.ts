@@ -316,7 +316,9 @@ export class ChannelBackup {
         purged_through: num("purged_through"),
         // A message with no kind_v (written before #516) has no kind_v field, so that its snapshot stays as before.
         messages: (
-          this.storage.sql.exec(`SELECT ${[...MESSAGE, ...MESSAGE_OPTIONAL].join(",")} FROM messages ORDER BY seq`).toArray() as Row[]
+          this.storage.sql
+            .exec(`SELECT ${[...MESSAGE, ...MESSAGE_OPTIONAL].join(",")} FROM messages ORDER BY seq`)
+            .toArray() as Row[]
         ).map((row) =>
           Object.fromEntries(Object.entries(row).filter(([k, v]) => !MESSAGE_OPTIONAL.includes(k) || v !== null)),
         ),
