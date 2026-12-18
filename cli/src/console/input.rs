@@ -13,7 +13,7 @@ use crossterm::event::KeyCode;
 use std::time::{Duration, Instant};
 
 /// The send modal shows a stored message for this long.
-const SENT_TIME: Duration = Duration::from_secs(2);
+pub(super) const SENT_TIME: Duration = Duration::from_secs(2);
 
 impl Model {
     /// The reason shows on the status line and in the send modal.
@@ -46,7 +46,11 @@ impl Model {
         self.ask("Sending; the broker must confirm storage.".into());
         Ok(Some(options))
     }
-    pub fn sent(&mut self, result: Result<(), CoorError>) {
+    pub fn sent(&mut self, result: Result<(), CoorError>) -> Option<SendOptions> {
+        if self.in_group() {
+            return self.group_sent(result); // #508: the next message of the group
+        }
+        self.group.note = None;
         match result {
             Ok(()) => {
                 self.body.clear();
@@ -63,6 +67,7 @@ impl Model {
                 ));
             }
         }
+        None
     }
     pub fn key(&mut self, key: KeyCode) -> Result<Option<SendOptions>, CoorError> {
         // Issue #310: no key acts on what is not on the screen. `q` and Ctrl-C are in quit.rs.
@@ -71,6 +76,9 @@ impl Model {
         }
         let action = keys::action(self, key);
         match self.mode {
+            Mode::Confirm if self.in_group() => {
+                return Ok(self.group_key(action == Some(Action::Confirm)))
+            }
             Mode::Confirm => {
                 if action == Some(Action::Confirm) {
                     return self.send();
@@ -165,6 +173,9 @@ impl Model {
                 self.mode = Mode::Compose;
             }
             Some(Action::Submit) => {
+                if let Some(filter) = super::group::filter_of(&self.target) {
+                    return Ok(self.start_group(filter));
+                }
                 if self.target != "all" {
                     return self.send();
                 }

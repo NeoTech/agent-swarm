@@ -95,6 +95,8 @@ pub(super) struct Model {
     pub me_unknown: bool,
     /// False when NO_COLOR or a terminal without colour asks for plain text.
     pub colour: bool,
+    /// A send to a state filter of the To field (#508).
+    pub group: super::group::Group,
 }
 impl Model {
     pub fn new(channel: &str) -> Self {
@@ -146,6 +148,7 @@ impl Model {
             me: String::new(),
             me_unknown: false,
             colour: true,
+            group: Default::default(),
         }
     }
     pub fn agents(&self) -> Vec<&Value> {

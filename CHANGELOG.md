@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- New: the To field of the `coor console` send box takes the state filter
+  Idle (#508): type `idle` or `state:idle`. Enter lists the count and the
+  names and asks for `y` (a second `y` above 10 agents), then sends one
+  message to each agent with no lease and no queue slot, one at a time,
+  through the same send path as one named agent. Each agent is checked again
+  at its send; the result lists who got the message and who was skipped, with
+  the reason. A failed send keeps its retry key, and a new send continues the
+  group. The single-name send and the `all` broadcast do not change.
+
 ## 0.1.18
 
 Read the [upgrade notes](#upgrade-notes-0118) before you upgrade.
