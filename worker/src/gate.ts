@@ -77,6 +77,10 @@ const ACTIONS: Record<string, Action> = {
   // Each token reads the channel notes; an admin or a channel-admin sets them (#338).
   "/notes": "identify",
   "/notes/set": "admin",
+  // Each token reads the process version (#517); process_version.ts checks the role of a set; each agent reports its own read.
+  "/process": "identify",
+  "/process/set": "identify",
+  "/process/read": "preflight",
   "/runners": "presence", // #304: the list; runner_service.ts checks each other operation.
   "/runners/admin": "admin",
   "/tokens/issue": "admin",

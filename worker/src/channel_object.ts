@@ -35,6 +35,7 @@ import { serveHttpMetrics } from "./http_metrics.js";
 import { WorkflowDesk } from "./workflow_desk.js";
 import { runAlarmWork, scheduleChannelAlarm } from "./channel_alarm.js";
 import { serveQueue } from "./workflow_service.js";
+import { serveProcess } from "./process_version.js";
 
 export class Channel implements DurableObject {
   private readonly admin: ChannelAdmin;
@@ -191,6 +192,13 @@ export class Channel implements DurableObject {
         );
         await this.scheduleAlarm();
         return response;
+      }
+      // Issue #517: the process version; a new version appends one event to `all`.
+      const process = serveProcess(url.pathname, request.method, command, caller, now, this.console.process, this.audit, this.log);
+      if (process !== null) {
+        if (process.auditLine !== undefined) console.log(process.auditLine);
+        for (const message of process.messages) this.broadcast(message, now);
+        return process.response;
       }
       if (url.pathname === "/status" && request.method === "POST") return this.console.status(caller, command, now);
       if (url.pathname === "/identity" && request.method === "GET")

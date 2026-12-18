@@ -8,6 +8,7 @@ import { userAgentVersion } from "./client_versions.js";
 import { CLIENT_KIND_HEADER, clientKind, clientKindHeader } from "./client_kind.js";
 import { aliasRoute } from "./alias_routes.js";
 import { notesRoute } from "./notes_routes.js";
+import { processRoute } from "./process_routes.js";
 import { type AuthEnv, containsAdminSecret, readCredential } from "./auth.js";
 import { readJsonText } from "./body.js";
 import { bridgeRoute } from "./bridge_desk.js";
@@ -211,6 +212,7 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
             resource === "aliases" ||
             resource === "profiles" ||
             resource === "notes" ||
+            resource === "process" ||
             resource === "runners" ||
             loginConfig ||
             consoleAllow ||
@@ -265,6 +267,8 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   if (accessRequests) return accessRoute(request, url, stub, credential, channel.key);
   if (resource === "aliases" && parts.length === 3) return aliasRoute(request, stub, credential, env);
   if (resource === "notes" && parts.length === 3) return notesRoute(request, stub, credential, env);
+  if (resource === "process" && (parts.length === 3 || (parts.length === 4 && parts[3] === "read")))
+    return processRoute(request, stub, credential, env, parts.length === 4, channel.display);
   if (resource === "health" && parts.length === 3) return health(request, url, env, () => stub, credential);
   if (resource === "metrics" && parts.length === 3) {
     if (request.method !== "GET") return errorResponse(405, "method_not_allowed", "metrics needs GET");

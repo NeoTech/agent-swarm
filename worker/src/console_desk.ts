@@ -1,6 +1,7 @@
 // Console snapshots and inbox receipts from Cloudflare Durable Objects SQLite docs; protocol in docs/console.md.
 import { Profiles } from "./profiles.js";
 import { ClientVersions } from "./client_versions.js";
+import { ProcessDesk } from "./process_version.js";
 import { PreflightDesk } from "./preflight.js";
 import { HostDesk } from "./host_snapshot.js";
 import { Aliases } from "./aliases.js";
@@ -23,6 +24,8 @@ export const leaseEvent = (path: string): string | undefined =>
 
 export class ConsoleDesk {
   readonly versions: ClientVersions;
+  /** Issue #517: the process version of the channel and the read of each agent. */
+  readonly process: ProcessDesk;
   readonly preflight: PreflightDesk;
   readonly hosts: HostDesk;
   private readonly aliases: Aliases;
@@ -34,6 +37,7 @@ export class ConsoleDesk {
   ) {
     this.aliases = new Aliases(storage);
     this.versions = new ClientVersions(storage);
+    this.process = new ProcessDesk(storage);
     this.statuses = new AgentStatus(storage);
     this.preflight = new PreflightDesk(storage);
     this.hosts = new HostDesk(storage);
@@ -58,6 +62,7 @@ export class ConsoleDesk {
     this.storage.sql.exec("DELETE FROM console_activity WHERE ts < ?", now - RETENTION_MS);
     this.preflight.purge(now);
     this.hosts.purge(now);
+    this.process.purge(now);
     this.storage.sql.exec(
       "DELETE FROM client_versions WHERE agent NOT IN (SELECT agent FROM console_agents) AND agent NOT IN (SELECT agent FROM tokens WHERE expires_ms > ? AND revoked_ms IS NULL)",
       now,
@@ -260,6 +265,7 @@ export class ConsoleDesk {
 
   snapshot(after: number, sockets: WebSocket[], now: number, fullDetails = true): object {
     const sql = this.storage.sql;
+    const processVersion = this.process.current().version;
     const profiles = fullDetails ? (this.profiles ??= new Profiles(this.storage)) : null;
     this.log.purge(now);
     this.purge(now);
@@ -311,6 +317,7 @@ export class ConsoleDesk {
           ...(profiles ? { profile_groups: profileGroups } : {}),
           agent_id: agent,
           client_version: this.versions.get(agent),
+          ...this.process.fields(agent, processVersion),
           // Issue #265: the last `coor preflight` result, or null.
           preflight: this.preflight.get(agent),
           // Issue #364: the newest host snapshot with its stale mark and flags, or null.
@@ -360,6 +367,8 @@ export class ConsoleDesk {
       messages: replay.messages.map((m) => this.aliases.message(m)),
       aliases: this.aliases.list(),
       agents: [...agents, ...githubOnly],
+      // Issue #517: the process version of the channel; each agent row has its read.
+      process: this.process.current(),
       // Issue #364: the host view: agents by host label, and the short history of each agent with a snapshot.
       hosts: this.hosts.groups(now),
       host_history: Object.fromEntries([...hosts.keys()].map((agent) => [agent, this.hosts.history(agent)])),
