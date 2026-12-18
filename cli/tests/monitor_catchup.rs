@@ -197,6 +197,8 @@ fn max_backlog_refuses_a_long_replay_and_keeps_the_cursor() {
     let run = coor(&home, &["monitor", "--from", "0", "--max-backlog", "299"]);
     assert_eq!(run.code, Some(2), "{}", run.stderr);
     assert!(broker.subscribes().is_empty(), "no subscribe");
+    // #518 review: the refused `--from` does not move the old cursor.
+    assert_eq!(cursor_of(&home), Some(5), "--from 0 refused: cursor stays");
 }
 
 #[test]

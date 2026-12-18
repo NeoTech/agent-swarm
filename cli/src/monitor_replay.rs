@@ -57,6 +57,13 @@ impl Session<'_> {
     /// cursor, else the `--max-backlog` check. `Ok(true)` means: the message
     /// limit is reached.
     pub(super) fn start_position(&mut self) -> Result<bool, CoorError> {
+        if let Some(from) = self.from {
+            // `--from` moves the cursor only after the `--max-backlog` check
+            // of the requested position: a refusal leaves the old cursor.
+            self.check_backlog_after(from)?;
+            self.cursor.set(from)?;
+            self.from = None;
+        }
         if self.cursor.get().is_none() {
             return self.first_position();
         }
@@ -95,10 +102,14 @@ impl Session<'_> {
     /// when more messages wait than the limit. One replay request reads the
     /// newest sequence number; it is sent only when the option is set.
     fn check_backlog_to_head(&mut self) -> Result<(), CoorError> {
+        self.check_backlog_after(self.position())
+    }
+
+    /// The `--max-backlog` check for a start after `start`.
+    fn check_backlog_after(&mut self, start: u64) -> Result<(), CoorError> {
         if !matches!(self.backlog, Backlog::Limit(_)) {
             return Ok(());
         }
-        let start = self.position();
         let head = self.client.replay(start, 1)?.last_seq;
         self.check_backlog(start, head)
     }

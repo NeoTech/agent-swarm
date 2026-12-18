@@ -84,6 +84,9 @@ struct Session<'a> {
     token: &'a Token,
     client: Client,
     cursor: Cursor,
+    /// `--from` (#516): the position that the first start commits to the
+    /// cursor, after the `--max-backlog` check. `None` after the commit.
+    from: Option<u64>,
     reader: Reader,
     timings: &'a Timings,
     backlog: replay::Backlog,
@@ -115,11 +118,9 @@ pub fn run(
     diag: &mut dyn Write,
 ) -> Result<(), CoorError> {
     let jq = options.jq.as_deref().map(Jq::compile).transpose()?;
-    let mut cursor = Cursor::open(&settings.home, &settings.channel)?;
-    if let Some(from) = options.from {
-        cursor.set(from)?;
-    }
+    let cursor = Cursor::open(&settings.home, &settings.channel)?;
     let mut session = Session {
+        from: options.from,
         jq,
         settings,
         token,
