@@ -321,6 +321,10 @@ fn cases() -> Vec<Case> {
         agent_case("agent/init_args.rs", "--channel"),
         agent_case("agent/new_args.rs", "--repo"),
         agent_case("agent/new.rs", "--channel"),
+        (
+            "process.rs",
+            Box::new(|e, v| ok(crate::process::run(&words(&["--channel", v]), e))),
+        ),
         crate::notes::tests::repo_option_case(),
         crate::runner::tests::repo_option_case(),
         #[cfg(feature = "wrap")]

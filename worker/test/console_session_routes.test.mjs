@@ -23,7 +23,21 @@ const ROUTES = [
   // Issue #355: the model records and the tally, read with the presence rule.
   { path: "model", internal: "/model" },
   // The channel notes (#338): each token reads them.
-  { path: "notes", internal: "/notes" },
+  // The process version (#517) shares this login. The desk allows 20 GitHub logins a minute, and this walk already uses one per route.
+  {
+    path: "notes",
+    internal: "/notes",
+    extra: [
+      { path: "process", internal: "/process" },
+      {
+        path: "process",
+        method: "PUT",
+        body: { version: 1, commit: "abcdef1", files: ["AGENTS.md"], summary: "A row." },
+        internal: "/process/set",
+        refuse: /^only an admin, a channel-admin or the coordinator/,
+      },
+    ],
+  },
   { path: "metrics", internal: "/metrics" },
   { path: "audit", internal: "/audit" },
   { path: "leases", internal: "/lease/list" },
@@ -41,7 +55,9 @@ const ROUTES = [
 
 test("the walk covers each route of the action table that a console session can use", () => {
   const permitted = ACTION_PATHS.filter((path) => permits("console", actionOf(path)));
-  const walked = new Set(ROUTES.map((route) => route.internal));
+  const walked = new Set(
+    ROUTES.flatMap((route) => [route.internal, ...(route.extra ?? []).map((item) => item.internal)]),
+  );
   for (const path of permitted) assert.ok(walked.has(path), `no walk for ${path}: add it to ROUTES`);
 });
 
@@ -50,7 +66,7 @@ test("after deny, each route that a console session can reach refuses it at the 
   permission(WRITER);
   const allow = (value) => call("login/console", secret, { login: "ExampleUser", allow: value });
   for (const route of ROUTES) {
-    const name = `${route.body === undefined ? "GET" : "POST"} ${route.path}`;
+    const name = `${route.method ?? (route.body === undefined ? "GET" : "POST")} ${route.path}`;
     assert.equal((await allow(true)).status, 200);
     const signedIn = await login();
     assert.equal(signedIn.status, 201, name);
@@ -58,11 +74,21 @@ test("after deny, each route that a console session can reach refuses it at the 
     // The session works on this route before deny: the refusal below comes from the check, not from the route.
     // A self-revoke would end the session, so that route is not called before deny.
     if (route.internal !== "/identity/revoke") {
-      const before = await call(route.path, token, route.body);
+      const before = await call(route.path, token, route.body, route.method);
       assert.ok(before.status < 400, `${name} admits a live session: ${before.status}`);
     }
+    for (const extra of route.extra ?? []) {
+      const extraName = `${extra.method ?? "GET"} ${extra.path}`;
+      const answer = await call(extra.path, token, extra.body, extra.method);
+      if (extra.refuse === undefined) {
+        assert.ok(answer.status < 400, `${extraName} admits a live session: ${answer.status}`);
+      } else {
+        assert.equal(answer.status, 403, extraName);
+        assert.match((await answer.json()).error.message, extra.refuse, extraName);
+      }
+    }
     assert.equal((await allow(false)).status, 200);
-    const after = await call(route.path, token, route.body);
+    const after = await call(route.path, token, route.body, route.method);
     // #303: the check suspends the session; the route serves nothing. The one exception is the revoke of the
     // session itself, which only lowers access.
     if (route.internal === "/identity/revoke") {
@@ -72,6 +98,12 @@ test("after deny, each route that a console session can reach refuses it at the 
     } else {
       assert.equal(after.status, 403, `${name} refuses a denied login`);
       assert.match((await after.json()).error.message, /^session suspended: .*console allow-list/, name);
+    }
+    for (const extra of route.extra ?? []) {
+      const extraName = `${extra.method ?? "GET"} ${extra.path} after deny`;
+      const answer = await call(extra.path, token, extra.body, extra.method);
+      assert.equal(answer.status, 403, extraName);
+      assert.match((await answer.json()).error.message, /^session suspended: .*console allow-list/, extraName);
     }
     // A suspended session stays live and counts against the token limit of the agent: an explicit revoke ends it.
     const revoked = await call("tokens/revoke", secret, { token_id, reason: "route walk" });
