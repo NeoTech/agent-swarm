@@ -53,7 +53,7 @@ pub const DENY: [&str; 33] = [
 pub const CLAUDE_ALLOWED: &str = "Read Edit Write Glob Grep TodoWrite Skill Agent \
 Bash(git:*) Bash(gh:*) Bash(coor send:*) Bash(coor who:*) Bash(coor lease:*) \
 Bash(coor queue:*) Bash(coor next:*) Bash(coor status:*) Bash(coor inbox:*) \
-Bash(coor notes:*) Bash(coor digest:*) Bash(coor doctor:*) Bash(coor preflight:*) \
+Bash(coor notes:*) Bash(coor process:*) Bash(coor digest:*) Bash(coor doctor:*) Bash(coor preflight:*) \
 Bash(coor council:*) Bash(coor whoami:*) Bash(coor kinds:*) Bash(coor skill show:*) Bash(coor help:*) Bash(coor version) \
 Bash(cargo:*) Bash(rustc:*) Bash(rustup:*) Bash(npm:*) \
 Bash(npx:*) Bash(node:*) Bash(make:*) Bash(python3:*) Bash(ls:*) Bash(cat:*) Bash(head:*) \

@@ -45,6 +45,7 @@ pub enum Subcommand {
     Status,
     Agent,
     Notes,
+    Process,
     Churn,
     Digest,
     Metrics,
@@ -59,7 +60,7 @@ pub enum Subcommand {
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 36] = [
+    pub const ALL: [Subcommand; 37] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -86,6 +87,7 @@ impl Subcommand {
         Subcommand::Status,
         Subcommand::Agent,
         Subcommand::Notes,
+        Subcommand::Process,
         Subcommand::Churn,
         Subcommand::Digest,
         Subcommand::Metrics,
@@ -127,6 +129,7 @@ impl Subcommand {
             Subcommand::Status => "status",
             Subcommand::Agent => "agent",
             Subcommand::Notes => "notes",
+            Subcommand::Process => "process",
             Subcommand::Churn => "churn",
             Subcommand::Digest => "digest",
             Subcommand::Metrics => "metrics",
@@ -150,6 +153,7 @@ impl Subcommand {
             Subcommand::Status => "NeoTech/agent-swarm#268",
             Subcommand::Agent => "NeoTech/agent-swarm#328",
             Subcommand::Notes => "NeoTech/agent-swarm#338",
+            Subcommand::Process => "NeoTech/agent-swarm#517",
             Subcommand::Churn => "NeoTech/agent-swarm#332",
             Subcommand::Digest => "NeoTech/agent-swarm#351",
             Subcommand::Metrics => "NeoTech/agent-swarm#364",
@@ -192,6 +196,7 @@ impl Subcommand {
             Subcommand::Notes => {
                 "show the channel rules and agent id pattern (read at session start)"
             }
+            Subcommand::Process => "show or set the process version; record the version you read",
             Subcommand::Churn => "list the Churning box or clear one item (admin or person)",
             Subcommand::Digest => "list the open PRs that wait for the maintainer (read-only)",
             Subcommand::Metrics => "poll the host snapshot of one agent (load, memory, usage)",

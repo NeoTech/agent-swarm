@@ -47,6 +47,8 @@ export const AUDIT_OPERATIONS = [
   "churn_clear",
   // The channel notes and their agent id pattern (NeoTech/agent-swarm#338).
   "notes_set",
+  // The process version of the channel (NeoTech/agent-swarm#517).
+  "process_set",
   // The queue rules and the admin cancel of the entry of a different agent (NeoTech/agent-swarm#334).
   "queue_rules",
   "queue_cancel",

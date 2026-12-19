@@ -28,7 +28,7 @@ match, a note on stderr says so. Activity lines can push the security lines
                     kill_switch, token_login, console_allow,
                     console_deny, console_suspend, console_resume, console_renew,
                     access_request, access_approve, access_deny,
-                    access_revoke, churn_clear, notes_set, queue_rules,
+                    access_revoke, churn_clear, notes_set, process_set, queue_rules,
                     queue_cancel, train_stop, train_result or queue_solo
   --limit <n>       at most n lines, the newest; 1 to 5000 (default 1000)
   --json            one JSON object for each line
@@ -40,7 +40,7 @@ match, a note on stderr says so. Activity lines can push the security lines
 pub const MAX_LIMIT: u32 = 5000;
 
 /// The operations of the audit history (docs/permissions.md, section 5).
-pub const OPERATIONS: [&str; 28] = [
+pub const OPERATIONS: [&str; 29] = [
     "profile_set",
     "alias_set",
     "alias_remove",
@@ -64,6 +64,7 @@ pub const OPERATIONS: [&str; 28] = [
     "access_revoke",
     "churn_clear",
     "notes_set",
+    "process_set",
     "queue_rules",
     "queue_cancel",
     "train_stop",

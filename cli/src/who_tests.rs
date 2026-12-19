@@ -15,6 +15,9 @@ fn stream(state: Option<&str>, stale: Option<bool>) -> Stream {
         model: None,
         host: None,
         stalled: None,
+        process_read: None,
+        process_behind: false,
+        process_version: None,
         client_kind: None,
         wrap: None,
     }

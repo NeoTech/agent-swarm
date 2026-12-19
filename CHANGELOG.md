@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- New: `coor process` shows the process version of the channel (#517).
+  An admin, a channel-admin, a coordinator or the holder of
+  `coordinator:main` sets a higher version. The broker appends one
+  `process_version` event to `all`. An agent records the version it read
+  with `coor process read`. `coor who` and the console mark an agent that
+  is behind. `coor agent run` names each file that changed since that read in
+  the prompt before the next session, so the agent re-reads them before it
+  takes a lease. When the broker cannot name each file, the prompt asks for a
+  reload of every process document.
 - New: stalled jobs (#420). `coor job start --name <n> [--log <file>]
   [--stall-after <min>] [--limit <min>]` registers a running job (a build, a
   gate, a pool job); `coor job end <n>` removes it and `coor job list` lists

@@ -8,7 +8,11 @@ use crate::args::{no_value, settings_option, unknown, Word, Words, SETTINGS_USAG
 use crate::error::CoorError;
 use crate::{credentials, http, message, settings};
 
-const USAGE: &str = "Usage: coor who [--json] [--jq <expression>] [--live] [settings]\n\nList the open streams of one channel. Use --json for JSON output.\nUse --jq to filter the JSON output (it implies --json).\nUse --live to omit agents in the gone state, as the console fleet list does.\n";
+const USAGE: &str = "Usage: coor who [--json] [--jq <expression>] [--live] [settings]\n\nList the open streams of one channel. Use --json for JSON output.\nUse --jq to filter the JSON output (it implies --json).\nUse --live to omit agents in the gone state, as the console fleet list does.\nAn agent behind the process version has a second line.\n";
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
 
 #[derive(Deserialize, Serialize)]
 struct Presence {
@@ -43,6 +47,13 @@ struct Stream {
     /// Issue #387: a session with a watch file that did not grow within the stall limit. An older broker does not send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stalled: Option<bool>,
+    /// Issue #517: the process version this agent recorded, and true when it is behind the channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    process_read: Option<i64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    process_behind: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    process_version: Option<i64>,
     /// Issue #463: `monitor`, `wrap` or `agent-run`. An older client or broker sends none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     client_kind: Option<String>,
@@ -316,6 +327,21 @@ fn table(streams: &[Stream], target: Option<&str>) -> Result<String, CoorError> 
         if let Some(model) = &stream.model {
             writeln!(text, "  {}", model.line())
                 .map_err(|_| CoorError::Protocol("cannot format the presence table".into()))?;
+        }
+        if stream.process_behind {
+            let read = stream
+                .process_read
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "none".into());
+            let channel = stream
+                .process_version
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "?".into());
+            writeln!(
+                text,
+                "  process version behind: read {read}, channel {channel}"
+            )
+            .map_err(|_| CoorError::Protocol("cannot format the presence table".into()))?;
         }
     }
     Ok(text)

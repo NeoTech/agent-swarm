@@ -13,10 +13,12 @@ export const KIND_VERSIONS: Readonly<Record<MessageKind, number>> = {
 /** The version of the body shape of each broker event. Keep it equal to schema/kinds.json ("events"). */
 export const EVENT_VERSIONS: Readonly<Record<string, number>> = {
   github_recovery_unavailable: 1,
+  job_stalled: 1,
   lease_overlap: 1,
   main_clear: 1,
   main_result: 1,
   merge_hold: 1,
+  process_version: 1,
   queue_cancelled: 1,
   queue_enqueued: 1,
   queue_expired: 1,

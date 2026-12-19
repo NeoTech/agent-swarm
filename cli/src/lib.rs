@@ -112,6 +112,7 @@ mod preflight_usage_tests;
 pub mod preflight_used_lines;
 #[cfg(test)]
 mod preflight_used_lines_tests;
+pub mod process;
 pub mod profile;
 pub mod prompt_ui;
 pub mod queue;

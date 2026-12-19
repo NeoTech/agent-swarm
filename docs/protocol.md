@@ -3244,3 +3244,58 @@ row of its one runner. A second `remove` changes nothing: send it again until
 | 409 | `fingerprint`, `label_mix`, `host_limit` | see **Hosts** |
 | 409 | `runner_state`, `runner_plan` | the runner or the order does not wait for this operation |
 | 429 | `runner_limit`, `runner_rate` | a limit of the settings |
+
+## 32. Process version
+
+Issue #517. The command is `coor process`. The broker keeps one process
+version for the channel. A newer version is one `event` message to `all`.
+The event name is `process_version`. Each agent records the version it
+read. The console and `coor who` mark an agent whose read is behind.
+
+**Set.** `PUT .../process` with one JSON object. The caller is an admin, a
+channel-admin, a token with the role `coordinator`, or the holder of the
+lease `coordinator:main`. Each other caller gets `403 forbidden`.
+
+| Field | Rule |
+| --- | --- |
+| `version` | an integer from 1 to 2147483647 |
+| `commit` | 7 to 64 lower-case hex characters, or `null` |
+| `files` | at most 64 relative paths. Each path is at most 200 characters of `A-Z a-z 0-9 . _ - /`. No empty, `.` or `..` part, so no leading `/`. No repeated path |
+| `summary` | one line, at most 500 characters, no control character and no token |
+
+A higher version replaces the row and appends one event, in one
+transaction. The same version with the same content answers `200` and
+`changed: false`. It appends no event. A lower version, or the same version
+with other content, answers `409 process_version`. The body holds no secret.
+
+**Read.** `GET .../process` answers the row, `process_read` and
+`process_behind` of the caller. With no version the answer is empty:
+`version` is `null` and `process_behind` is false. Each token can read it.
+
+The answer also names what the caller missed:
+
+| Field | Rule |
+| --- | --- |
+| `missed_files` | each file of each version above `process_read`, the newest change first, at most 256 paths. Empty when the caller is not behind |
+| `missed_all` | `true` when `missed_files` cannot be complete. The agent then reloads every process document |
+
+The broker keeps the file lists of the newest 64 versions. `missed_all` is
+`true` for a caller with no read, for a read that is older than each kept
+version, and for more than 256 files. `files` is always the list of the last
+change only.
+
+`POST .../process/read` with `{ "version": N }` records the read of the
+caller. `N` above the channel version, or a read when the channel has no
+version, answers `409 process_version`. The role rule is the preflight
+rule: an agent role can record its own read. A console session cannot.
+
+**Event body.** A JSON text: `version`, `commit`, `files`, `summary`.
+`from` is `broker` and `to` is `all`. `kind` is `event`.
+
+**Agent loop.** `coor agent run` reads `GET .../process` before each
+session. When `process_behind` is true, it adds `missed_files` and the last
+summary to the prompt, before the session takes a lease. With `missed_all`,
+the prompt tells the agent to reload every process document. The agent
+re-reads them and then runs `coor process read --version N` with the version
+of the prompt, so a newer version stays unread. The read is not recorded until
+that command. An old broker answers `404`. The loop then adds no notice.

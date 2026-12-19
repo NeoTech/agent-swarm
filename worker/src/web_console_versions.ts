@@ -21,10 +21,21 @@ function versionState(value) {
 function versionCell(agent) {
   const state = versionState(agent.client_version);
   const cell = document.createElement('td');
-  if (!state.old) return cell;
-  const chip = text('span', state.label);
-  chip.className = 'chip ' + state.tone;
-  if (state.old) chip.title = 'Run ' + String.fromCharCode(96) + 'coor self-update' + String.fromCharCode(96) + ' on that machine.';
-  cell.append(chip); return cell;
+  if (state.old) {
+    const chip = text('span', state.label);
+    chip.className = 'chip ' + state.tone;
+    chip.title = 'Run ' + String.fromCharCode(96) + 'coor self-update' + String.fromCharCode(96) + ' on that machine.';
+    cell.append(chip);
+  }
+  // Issue #517: an agent whose recorded process read is behind the channel.
+  if (agent.process_behind) {
+    const behind = text('span', 'rules');
+    behind.className = 'chip version-amber';
+    const read = agent.process_read == null ? 'none' : String(agent.process_read);
+    const channel = agent.process_version == null ? 'newer' : String(agent.process_version);
+    behind.title = 'Process read ' + read + ' is behind channel version ' + channel + '. The agent re-reads the process files before its next lease.';
+    cell.append(behind);
+  }
+  return cell;
 }
 `;
