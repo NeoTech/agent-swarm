@@ -1037,6 +1037,12 @@ The message rate counts stored messages in a window of one minute of broker
 time. A retry with a known `nonce` (section 6) stores nothing and is not
 counted.
 
+A full web console login has no token (#525). The broker limits each login
+to 60 stored messages in one minute for each channel. Each target counts: an
+agent, a group and `all`. Above the limit, a new message gets `429`,
+`rate_limited`, with `Retry-After`. A retry of a stored message still gets
+its answer. The limit of six fleet broadcasts stays.
+
 **The local test identity.** A broker for local tests has the variable
 `COOR_DEV_AUTH` = `insecure-local` and no admin secret. Only on such a
 broker, and only for a request to a loopback host (`localhost`,
