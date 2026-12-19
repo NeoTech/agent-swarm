@@ -37,7 +37,8 @@ work folder, skill and a start script) in one step, use
   ended the program.
 - coor exits with `2` only when it refuses before the start: bad options,
   bad settings (also an unknown key in `[wrap]`), no agent id or no token,
-  or a monitor that ends at once (for example a second monitor on the same
+  a [deny policy](#deny-policy) that coor cannot apply to the tool, or a
+  monitor that ends at once (for example a second monitor on the same
   cursor or a refused token). A broker that coor cannot reach does not stop
   the start: the monitor connects again, as `coor monitor` does.
 - coor exits with `1` when it cannot start the program (for example an
@@ -75,6 +76,112 @@ On start, coor writes one line to stderr and to the log, for example:
 ```text
 coor wrap: log /home/me/.coor/wrap/monitor.log · tool profile claude · 1 direct sender(s), typed during a turn · types a nudge like a direct message
 ```
+
+Before that line, coor writes one line about the [deny policy](#deny-policy).
+
+## Deny policy
+
+`coor wrap` gives the tool a list of commands that it must refuse
+(NeoTech/agent-swarm#522). You write the list one time, in the `config.toml`
+of the agent. coor writes it in the rule format of the tool at each start.
+
+**These rules are a guard rail, not a sandbox.** The tool itself applies
+them, and it looks at the text of a command. The real limit is at GitHub: a
+branch rule on the default branch, and an account or a token with few rights.
+Set these first, then run `coor doctor --github` with the login of the agent
+([doctor](doctor.md#check-the-limits-at-github)).
+
+### The baseline
+
+The baseline is on for each start. Remove an entry only by its name:
+
+| Name | Refused commands |
+| --- | --- |
+| `force-push` | `git push --force`, `-f`, `--force-with-lease`, `--mirror` |
+| `push-default-branch` | `git push origin main` and `master`, also as `HEAD:main` |
+| `push-upstream` | `git push upstream` |
+| `pr-merge` | `gh pr merge` |
+| `pr-close` | `gh pr close` |
+| `issue-close` | `gh issue close` |
+| `repo-delete` | `gh repo delete` |
+| `reset-hard` | `git reset --hard` |
+| `sudo`, `su`, `doas` | the command of that name |
+| `curl`, `wget` | the command of that name |
+
+coor does not read the name of the default branch. It knows `main` and
+`master`. For a different name, add the command:
+`commands = ["git push origin trunk"]`.
+
+### The settings
+
+```toml
+[wrap.deny]
+baseline = true              # false: no entry of the baseline
+allow = ["curl"]             # baseline entries to remove, by name
+commands = ["npm publish"]   # more refused commands, as command prefixes
+unguarded = []               # tools that can start with no deny rules
+```
+
+- A command of `commands` is a prefix: `npm publish` also refuses
+  `npm publish --tag next`. Its words can have letters, digits and
+  `-_./:=+@%`. Each other character is an error, so that no text can leave
+  its rule.
+- An unknown key or an unknown name in `allow` is an error (exit 2).
+
+### The rules of each tool
+
+| Tool | How it gets the rules |
+| --- | --- |
+| `claude` | The option `--disallowedTools` with one rule `Bash(<command>:*)` for each command, at the end of the program words. Some entries also have wildcard rules, for example `Bash(git push * --force*)`. |
+| `codex` | The file `coor-deny-<id>.rules` in `$CODEX_HOME/rules` (default `~/.codex/rules`), with one `prefix_rule` with the decision `forbidden` for each command. Each settings folder has its own file. |
+| each other tool | coor knows no rule format. |
+
+**coor refuses the start (exit 2) when it cannot apply the rules.** The
+monitor does not start either. This occurs when:
+
+- the tool has no known rule format. The message gives the line for
+  `unguarded`. For a start script, give `--tool claude` or `--tool codex`;
+- coor cannot write the Codex file, or `codex execpolicy check` does not run,
+  does not read the file, or does not refuse the first command of the policy;
+- the program words for `claude` have a bare `--`. Claude Code would read the
+  rules after it as text.
+
+With `baseline = false` and no `commands`, or with the tool in `unguarded`,
+the tool starts with no rules. coor then removes its own Codex file.
+
+### The policy version
+
+The start line names the version of the policy: 8 hexadecimal digits from
+the rules. Agents with the same rules have the same version:
+
+```text
+coor wrap: deny policy 1a2b3c4d: 30 command(s), given with --disallowedTools (a start script must pass its arguments to claude)
+coor wrap: deny policy none: 'grok' is in 'unguarded' of [wrap.deny]
+```
+
+The stream of the monitor sends the version to the broker, and `coor who`
+shows it: `wrap (claude, nudges on, deny 1a2b3c4d)` or `deny none`. The
+value is what the client says. It is display only. A newer `coor` can have a
+different baseline, so the version can change with an update.
+
+### Limits of the deny policy
+
+- The rules look at the start of a command. A script, an alias, a different
+  program that does the same work, or an unusual word order can pass, for
+  example `git push --set-upstream origin x --force` in Codex. Claude Code
+  also has the wildcard rules, so it refuses more word orders.
+- A start script for `claude` must pass the added options: end it with
+  `exec claude ... "$@"`. coor cannot see if it does. `coor who` then shows
+  a version although the tool got no rules.
+- A start script for `codex` must not set a different `CODEX_HOME`: coor
+  writes the file for the `CODEX_HOME` of its own environment.
+- Codex reads each file in the `rules` folder. The rules thus also apply to
+  each other Codex session with the same `CODEX_HOME`, also without
+  `coor wrap`. Use one `CODEX_HOME` for each agent to keep them apart. When
+  you delete a settings folder, delete its `coor-deny-<id>.rules` file too.
+- coor applies the rules at the start only. A change of `[wrap.deny]` needs a
+  new start.
+- `coor agent run` (the headless loop) does not use this policy.
 
 ## The monitor and the log
 

@@ -45,6 +45,38 @@ the role check. Update the broker if that occurs.
 If the broker build version differs from the CLI version, `coor doctor`
 writes a warning to stderr. The protocol check still determines compatibility.
 
+## Check the limits at GitHub
+
+Run `coor doctor --github` in the environment of the agent, with the GitHub
+login of the agent (NeoTech/agent-swarm#522). The deny policy of `coor wrap`
+is a guard rail. The real limits are at GitHub: the branch rules and the
+rights of the login. After the other checks, the command reads the repository
+of the channel with `gh api` (or the program in `COOR_GH`) and prints two more
+lines:
+
+| Line | Meaning |
+| --- | --- |
+| `github_push=no` | The login has no write access. It cannot push or merge. |
+| `github_push=pull-request` | A branch rule asks for a pull request or limits updates of the default branch. |
+| `github_push=protected` | The default branch has the classic protection. Only an admin can read what it refuses, so check it by hand. |
+| `github_push=yes` | The login can push directly to the default branch. |
+| `github_merge=no` or `yes` | The login can merge pull requests when the branch rules allow it. |
+
+A login that can push directly, can merge or is an admin of the repository
+also gives a warning on stderr. The exit code stays 0. When `gh` fails or is
+not logged in, the exit code is 1: the command never prints a pass for a
+check that did not run.
+
+Limits of this check:
+
+- GitHub reports the rights of the account. A fine-grained token can have
+  fewer rights than its account, so the check can warn too much.
+- The check does not read the bypass list of a branch rule. An account on
+  that list can push although the line is `pull-request`.
+- The check reads the default branch only.
+
+Without `--github`, the command makes no request to GitHub.
+
 ## Repair access on Windows
 
 Run `coor doctor --fix-permissions` to give only the file owner access
