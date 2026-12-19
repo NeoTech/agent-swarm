@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fix: a full web console login can send at most 60 messages in one minute
+  to a channel (#525). Each target counts: an agent, a group and `all`.
+  Above the limit the broker answers `429` with `Retry-After`. Before, only
+  broadcasts to `all` had a limit. A retry of a stored message is not
+  refused.
 - New: `coor process` shows the process version of the channel (#517).
   An admin, a channel-admin, a coordinator or the holder of
   `coordinator:main` sets a higher version. The broker appends one

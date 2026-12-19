@@ -18,6 +18,7 @@ import { JobTable, type JobView, appendJobNotices, parseJobInput } from "./job_s
 import type { ChurnRules } from "./lease_churn.js";
 import { churnBox } from "./churn_clear.js";
 import { runnerView } from "./runner_service.js";
+import { WebSendRate } from "./web_send_rate.js";
 const isGroupName = (value: string): boolean => /^[a-z][a-z0-9-]{0,31}$/.test(value);
 /** The activity event of a lease route; a heartbeat updates Last seen only (docs/console.md). */
 export const leaseEvent = (path: string): string | undefined =>
@@ -33,6 +34,8 @@ export class ConsoleDesk {
   profiles?: Profiles;
   readonly statuses: AgentStatus;
   readonly jobs: JobTable;
+  /** Issue #525: the message rate of each web console login. */
+  readonly webRate: WebSendRate;
   constructor(
     readonly storage: LogStorage,
     readonly log: MessageLog,
@@ -44,6 +47,7 @@ export class ConsoleDesk {
     this.jobs = new JobTable(storage);
     this.preflight = new PreflightDesk(storage);
     this.hosts = new HostDesk(storage);
+    this.webRate = new WebSendRate(storage);
     storage.sql.exec("CREATE INDEX IF NOT EXISTS messages_recipient ON messages (recipient, seq)");
     storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS console_broadcast_rate (id INTEGER PRIMARY KEY, minute INTEGER NOT NULL, count INTEGER NOT NULL)",
