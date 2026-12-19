@@ -1309,6 +1309,17 @@ Each presence stream includes `client_kind` and `wrap`:
 | `client_kind` | `monitor`, `wrap`, `agent-run`, or null for an older client or a bad value |
 | `wrap` | for a `wrap` stream, `{"tool": <name or null>, "nudges": <bool>}`; else null |
 
+**Deny policy (#522).** A `coor wrap` stream also sends the header
+`X-Coor-Deny-Policy`. Its value is the version of the deny policy that
+the wrapped tool got (docs/wrap.md, "Deny policy"): 8 lower-case
+hexadecimal digits, or `none` when the tool has no deny rules. The same
+checks apply as for the client kind: the value is display only, it grants
+no authority, and a bad value does not refuse the stream. Each presence
+stream has the field `deny_policy`: the value for a `wrap` stream, or null
+for each other stream, an older client or a bad value. `coor who` adds it
+to the `CLIENT` column, for example
+`wrap (claude, nudges on, deny 1a2b3c4d)`.
+
 Each agent of the console snapshot (section 21) has `clients`: one
 `{"kind", "tool", "nudges"}` object for each live stream, in a fixed
 order, or an empty list. `kind` is null for a stream of an older client.

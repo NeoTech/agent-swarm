@@ -264,18 +264,25 @@ fn skill(work: &Path, force: bool, report: &mut Report) -> Result<(), CoorError>
 /// The tool has a profile of coor wrap: built in (wrap/screen.rs: claude
 /// only) or `[wrap.tool.<name>]` of config.toml.
 pub(super) fn has_profile(home: &Path, tool: Tool) -> bool {
-    if tool == Tool::Claude {
-        return true;
-    }
-    config_file::read_text(home)
-        .ok()
-        .flatten()
-        .and_then(|text| toml::from_str::<toml::Table>(&text).ok())
-        .is_some_and(|table| {
-            table
-                .get("wrap")
-                .and_then(|w| w.get("tool"))
-                .and_then(|t| t.get(tool.name()))
-                .is_some()
+    tool == Tool::Claude
+        || wrap_table(home)
+            .is_some_and(|wrap| wrap.get("tool").and_then(|t| t.get(tool.name())).is_some())
+}
+
+/// coor wrap starts the tool with the deny policy (#522): it knows the rule
+/// format of the tool (wrap/deny), or `[wrap.deny]` names it in `unguarded`.
+pub(super) fn can_guard(home: &Path, tool: Tool) -> bool {
+    matches!(tool, Tool::Claude | Tool::Codex)
+        || wrap_table(home).is_some_and(|wrap| {
+            wrap.get("deny")
+                .and_then(|deny| deny.get("unguarded"))
+                .and_then(toml::Value::as_array)
+                .is_some_and(|names| names.iter().any(|n| n.as_str() == Some(tool.name())))
         })
+}
+
+/// The `[wrap]` table of config.toml.
+fn wrap_table(home: &Path) -> Option<toml::Value> {
+    let text = config_file::read_text(home).ok().flatten()?;
+    toml::from_str::<toml::Table>(&text).ok()?.remove("wrap")
 }

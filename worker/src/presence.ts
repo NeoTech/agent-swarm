@@ -55,6 +55,8 @@ export function presence(
     client_version: versions?.get(state.agent) ?? null,
     // Issue #463: the kind of client of this stream (display only); null for an older client.
     ...presenceFields(state.client),
+    // Issue #522: the deny policy version of a wrap stream, `none` for a tool with no rules; else null.
+    deny_policy: state.client?.kind === "wrap" ? state.deny : null,
     ...aliases?.fields(state.agent),
     role: state.role,
     connected_at: isoTime(state.connectedAt),
