@@ -60,7 +60,7 @@ pub enum Subcommand {
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 36] = [
+    pub const ALL: [Subcommand; 37] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,

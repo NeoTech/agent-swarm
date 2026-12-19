@@ -180,7 +180,7 @@ test("the presence route shows the stalled job with its trigger", async () => {
   const { desk: d } = desk();
   await start(d, { name: "gate-1", limit_min: 10 });
   const now = T0 + 11 * MIN;
-  const body = await presence([], now, undefined, undefined, undefined, undefined, undefined, undefined, () =>
+  const body = await presence([], now, undefined, undefined, undefined, undefined, undefined, undefined, undefined, () =>
     d.jobViews(now),
   ).json();
   assert.equal(body.jobs.length, 1);
