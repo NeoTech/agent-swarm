@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- New: stalled jobs (#420). `coor job start --name <n> [--log <file>]
+  [--stall-after <min>] [--limit <min>]` registers a running job (a build, a
+  gate, a pool job); `coor job end <n>` removes it and `coor job list` lists
+  the running jobs. The broker marks a job as stalled when its log did not
+  grow for the stall limit (default 20 minutes; `coor monitor` of the owner
+  reports the growth, the path stays on the host) or when it ran past its
+  limit, with its own clock. A stalled job shows in `coor who`, in `coor job
+  list` and in the Status cell of its owner in the web console, and the owner
+  gets one `job_stalled` event message. New status ops `job_start`,
+  `job_progress` and `job_end`; `jobs` in the presence answer and on each
+  agent row of the console snapshot (docs/protocol.md, section 26).
 - Fix: the session id of the channel delivery has a random part (#513).
   The hand-off folder is now `<home>/wrap/channel-<pid>-<16 hex digits>/`.
   Before, a `coor channel` server of an earlier `coor wrap` with the same

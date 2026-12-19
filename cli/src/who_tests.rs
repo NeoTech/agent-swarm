@@ -205,3 +205,35 @@ fn version_column_marks_an_outdated_client() {
     bad.client_version = Some("1.2.3\u{1b}[2J".into());
     assert!(!bad.valid());
 }
+
+#[test]
+fn stalled_jobs_show_below_the_streams() {
+    // Issue #420: the presence answer has the running jobs; an older broker sends none.
+    let job = |stalled: bool, reason: Option<&str>| {
+        serde_json::json!({
+            "owner": "worker-one", "name": "build-1", "started_at": "2026-12-17T10:00:00.000Z",
+            "progress_at": null, "stall_min": 20, "limit_min": 60, "stalled": stalled, "reason": reason
+        })
+    };
+    let stream = serde_json::json!({
+        "agent_id": "worker-one", "role": "worker", "connected_at": null, "last_seen": null,
+        "streams": 1, "stale": false
+    });
+    let old = checked(serde_json::json!({"streams": [stream.clone()]})).unwrap();
+    assert!(old.jobs.is_empty());
+    assert!(crate::job_stall::table(&old.jobs).is_empty());
+    let answer =
+        serde_json::json!({"streams": [stream.clone()], "jobs": [job(true, Some("no_growth"))]});
+    let presence = checked(answer).unwrap();
+    let text = crate::job_stall::table(&presence.jobs);
+    assert!(text.contains("stalled (no growth)"), "{text}");
+    assert!(
+        serde_json::to_string(&presence)
+            .unwrap()
+            .contains("\"jobs\""),
+        "--json keeps the jobs"
+    );
+    // A job row that is out of line refuses the whole answer, as a bad stream row does.
+    let bad = serde_json::json!({"streams": [stream], "jobs": [job(true, None)]});
+    assert!(checked(bad).is_err());
+}

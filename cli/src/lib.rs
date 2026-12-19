@@ -49,6 +49,8 @@ pub mod install;
 pub mod issue_source;
 mod issued;
 pub mod job;
+pub mod job_stall;
+pub mod job_table;
 pub mod join;
 pub mod jq;
 pub mod lease;
