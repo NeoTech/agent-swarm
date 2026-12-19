@@ -19,7 +19,6 @@ import { leaseAnswer } from "./channel_lease.js";
 import { LoginDesk } from "./login_desk.js";
 import { MessageLog } from "./log.js";
 import { Operations } from "./operations.js";
-import { presence } from "./presence.js";
 import { ModelTally } from "./agent_model.js";
 import { metricsWithHosts, serveHost } from "./channel_host.js";
 import { type Envelope, type Refusal, errorResponse, refusalResponse } from "./protocol.js";
@@ -35,7 +34,7 @@ import { serveHttpMetrics } from "./http_metrics.js";
 import { WorkflowDesk } from "./workflow_desk.js";
 import { runAlarmWork, scheduleChannelAlarm } from "./channel_alarm.js";
 import { serveQueue } from "./workflow_service.js";
-import { serveProcess } from "./process_version.js";
+import { postProcess, servePresence } from "./channel_process.js";
 
 export class Channel implements DurableObject {
   private readonly admin: ChannelAdmin;
@@ -193,17 +192,19 @@ export class Channel implements DurableObject {
         await this.scheduleAlarm();
         return response;
       }
-      // Issue #517: the process version; a new version appends one event to `all`.
-      const process = serveProcess(url.pathname, request.method, command, caller, now, {
-        process: this.console.process,
-        audit: this.audit,
-        log: this.log,
-      });
-      if (process !== null) {
-        if (process.auditLine !== undefined) console.log(process.auditLine);
-        for (const message of process.messages) this.broadcast(message, now);
-        return process.response;
-      }
+      // Issue #517: the process version; a new version appends one event to `all` (channel_process.ts).
+      const posted = postProcess(
+        url.pathname,
+        request.method,
+        command,
+        caller,
+        now,
+        this.console.process,
+        this.audit,
+        this.log,
+        (message) => this.broadcast(message, now),
+      );
+      if (posted !== null) return posted;
       if (url.pathname === "/status" && request.method === "POST") {
         const response = this.console.status(caller, command, now);
         // Issue #420: a job that is already past a trigger when a request comes gets its notice at once.
@@ -234,18 +235,7 @@ export class Channel implements DurableObject {
         return answer;
       }
       if (url.pathname === "/presence" && request.method === "GET")
-        return presence(
-          this.state.getWebSockets(),
-          now,
-          this.aliases,
-          this.console.versions,
-          () => this.console.activityTimes(),
-          (agent) => this.console.preflight.model(agent),
-          () => this.console.hosts.latest(now),
-          () => this.console.stalledAgents(now),
-          this.console.process,
-          () => this.console.jobViews(now),
-        );
+        return servePresence(this.state.getWebSockets(), now, this.aliases, this.console);
       if (url.pathname === "/model" && request.method === "GET")
         return Response.json(
           { agents: this.console.preflight.models(), tally: this.tally.rows() },

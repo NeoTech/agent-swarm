@@ -10,10 +10,12 @@
   ],
   "events": [
     { "name": "github_recovery_unavailable", "version": 1, "body": "text", "summary": "the broker cannot read GitHub to recover a lease" },
+    { "name": "job_stalled", "version": 1, "body": "text", "summary": "a running job is stalled; the body is one line for its owner" },
     { "name": "lease_overlap", "version": 1, "body": "text", "summary": "two live leases name the same module" },
     { "name": "main_clear", "version": 1, "body": "json", "summary": "the red main result is cleared" },
     { "name": "main_result", "version": 1, "body": "json", "summary": "the post-merge result of main" },
     { "name": "merge_hold", "version": 1, "body": "json", "summary": "the merge queue hold changed" },
+    { "name": "process_version", "version": 1, "body": "json", "summary": "the channel process version changed; the body has version, commit, files and summary" },
     { "name": "queue_cancelled", "version": 1, "body": "json", "summary": "a queue entry is cancelled" },
     { "name": "queue_enqueued", "version": 1, "body": "json", "summary": "a queue entry is added" },
     { "name": "queue_expired", "version": 1, "body": "json", "summary": "a queue entry expired" },
