@@ -13,64 +13,162 @@
   gets one `job_stalled` event message. New status ops `job_start`,
   `job_progress` and `job_end`; `jobs` in the presence answer and on each
   agent row of the console snapshot (docs/protocol.md, section 26).
-- New: `coor preflight --tool codex` and `--tool grok` check the usage of
-  the sub (#506). codex reads the newest `rate_limits` line of its newest
-  session file (`$CODEX_HOME/sessions`), and falls back to the next file
-  when the newest session has no finished turn; grok reads the JSON of the
-  grok reader from `~/.grok/usage.json` or from the stdout of the profile
-  `command` (`ok: false` is usage unknown; `reset` is RFC 3339 or the
-  screen form `December 19, 00:20` in host local time). The 85 / 95 limits,
-  `pace_margin`, `pace_action` and `unknown_action` apply. A missing,
-  broken, too large or stale file is *usage unknown*, and the default for
-  both tools is `WAIT`. New profile keys: `path`, `max_age`, `max_bytes`;
-  new formats `codex-sessions` and `usage-json`. A codex or grok agent
-  without a usage file now waits where it got `READY` before.
-- New: `--interactive` on the remaining setup commands (#498): `coor agent
-  service`, `coor install`, `coor admin` (`cloudflare` and `login`),
-  `coor token issue`, and `coor runner` (`add` and `labels`). Each uses
-  `cli/src/prompt_ui.rs` with the `stdin` lock of `main::with_io`, asks only
-  for omitted values, shows a summary with no token before any write, refuses
-  non-terminal use with exit code 2, and leaves `no`/EOF unchanged. Missing
-  flag errors without `--interactive` now name `--interactive`.
-- New: `coor join --interactive [<owner/repo>]` (#496), the guided first
-  setup. It asks for each value that no flag gives (repository, settings
-  folder, agent name suffix, role, host label), shows what it finds before
-  each step and asks to confirm a summary with no token. `no` or Ctrl-C
-  changes nothing. With no terminal it is an error. At the end it offers
+- Fix: the session id of the channel delivery has a random part (#513).
+  The hand-off folder is now `<home>/wrap/channel-<pid>-<16 hex digits>/`.
+  Before, a `coor channel` server of an earlier `coor wrap` with the same
+  process id could find the folder of the new session and write its cursor
+  and ready mark there. `coor channel` still takes a session id of digits
+  only from an earlier `coor wrap`.
+- New: the To field of the `coor console` send box takes the state filter
+  Idle (#508): type `idle` or `state:idle`. Enter lists the count and the
+  names and asks for `y` (a second `y` above 10 agents), then sends one
+  message to each agent with no lease and no queue slot, one at a time,
+  through the same send path as one named agent. Each agent is checked again
+  at its send; the result lists who got the message and who was skipped, with
+  the reason. A failed send keeps its retry key, and a new send continues the
+  group. The single-name send and the `all` broadcast do not change.
+
+## 0.1.18
+
+Read the [upgrade notes](#upgrade-notes-0118) before you upgrade.
+
+- New: channel delivery for `coor wrap` with Claude Code (#480, #512). With
+  `deliver = "channel"` in `[wrap]` or `--deliver channel`, coor types
+  nothing: it adds `--mcp-config <file>` and
+  `--dangerously-load-development-channels server:coor` to the program, and
+  the new subcommand `coor channel` (a stdio MCP server in the same binary,
+  no new dependency; Claude Code starts it, a person does not) sends each
+  direct message, nudge and ended monitor line as a
+  `notifications/claude/channel` event. The checks of typed input stay in
+  `coor wrap`; the `meta` keys `kind`, `from_agent`, `seq` and `ts` come
+  from the envelope. The hand-off is a private folder
+  `<home>/wrap/channel-<pid>/` with a cursor and a lock for one reader, so
+  a new start of the server continues after the last event that it sent.
+  Three small windows can give one line two times (see docs/wrap.md,
+  "Limits of channel delivery"). With no ready server within `channel_wait`
+  seconds (default 120, 1 to 3600), coor types the waiting lines and each
+  later line. The user accepts the warning dialog of Claude Code at each
+  start. Only for the `claude` profile; typed input stays the default. A
+  session that does not register the channel drops events silently (the
+  text stays in the log). See docs/wrap.md, "Channel delivery", and
+  `examples/config/wrap-channel.toml`.
+- New: `coor agent new <name> --mode wrap|headless` (#497, #499). One
+  command makes, checks or repairs an agent. `--mode headless` runs the
+  steps of `coor agent init` and prints the `coor agent service install`
+  line. `--mode wrap` makes `~/agents/<name>/` with the COOR_HOME, the
+  token, a `[wrap]` table (`--direct-from`, `--quiet-limit`), a clone or
+  `--workdir`, the coor skill and `start.sh` with the `coor wrap` start
+  line. The token comes from the stored token, `--token-file`,
+  `--token-stdin` or the GitHub sign-in (`--role`, default `worker`). An
+  access request that waits is a state: run the command again after the
+  approval. A new agent ID is refused when it has a live stream, when it is
+  out of the pattern of `coor notes`, or when a local agent folder has the
+  same agent ID on the same channel (`--force` accepts it). The same agent
+  ID on a different channel is a different agent and is accepted (#500,
+  #501). `coor doctor` and `coor preflight` run at the end. `--check`
+  writes nothing. Not on Windows.
+- New: `coor agent list [--json]` (#497, #499): the agents in `~/agents`
+  with mode, tool, agent ID, service file and a running monitor, from the
+  files only.
+- New: the `--interactive` convention for setup commands (#497, #499,
+  #498, #505). Without it, coor asks nothing and a missing value names its
+  flag. With it, coor asks only for the missing values, shows a summary
+  with no token and asks to confirm before a write. `no` or end of input
+  changes nothing (exit 1). With no terminal it is an error (exit 2). coor
+  never asks for a token. `coor agent new`, `coor join`,
+  `coor agent service`, `coor install`, `coor admin cloudflare`,
+  `coor admin login`, `coor token issue`, `coor runner add` and
+  `coor runner labels` accept it. An error for a missing flag without
+  `--interactive` now names `--interactive`. See `docs/interactive.md`.
+- New: `coor join --interactive [<owner/repo>]` (#496, #502), the guided
+  first setup. It asks for each value that no flag gives (repository,
+  settings folder, agent name suffix, role, host label), shows what it
+  finds before each step and asks to confirm a summary with no token. `no`
+  or Ctrl-C changes nothing. At the end it offers
   `coor agent new <name> --interactive` in the same process. An access
   request that waits for an admin is a state: run the same command again
   after the approval.
-- New: `coor join` prints one line each on stderr after a join: the tools on
-  `PATH` (`claude`, `codex`, `tmux`, `git`, `gh`), the version of `coor`
-  against the broker (with the `coor self-update --to <tag>` line), the host
-  label, the host part of the preflight (disk, load, memory, swap; one
-  line) and `next: coor agent new <name> --mode wrap|headless` (#496). The
-  checks start no tool: no usage command, no `--version` run, no report and
-  no new file; the line names `coor preflight --tool <tool>` for the full
-  check. stdout and the exit codes do not change. A missing repository
-  names `--interactive`.
+- New: `coor join` prints one line each on stderr after a join: the tools
+  on `PATH` (`claude`, `codex`, `tmux`, `git`, `gh`), the version of `coor`
+  against the broker (with the `coor self-update --to <tag>` line), the
+  host label, the host part of the preflight (disk, load, memory, swap;
+  one line) and `next: coor agent new <name> --mode wrap|headless` (#496,
+  #502, #503, #504). The checks start no agent tool: no usage command, no
+  `--version` run, no report and no new file. The host part runs the host
+  utilities of `coor preflight` from `PATH` (`df`, and `vm_stat` or
+  `sysctl` on macOS). The line names `coor preflight --tool <tool>` for the
+  full check. stdout and the exit codes do not change. A missing
+  repository names `--interactive`.
 - New: `coor join --host-label <label>` sets `[host] label` in
   `config.toml`, and `coor join --keep-token` keeps the stored token of
-  matching settings without a sign-in (#496).
-- Docs: `docs/install.md` starts with the three steps of the first setup;
-  `docs/interactive.md` describes the `--interactive` convention (#498).
-- New: `coor agent new <name> --mode wrap|headless` (#497). One command makes,
-  checks or repairs an agent. `--mode headless` runs the steps of
-  `coor agent init` and prints the `coor agent service install` line. `--mode
-  wrap` makes `~/agents/<name>/` with the COOR_HOME, the token, a `[wrap]`
-  table (`--direct-from`, `--quiet-limit`), a clone or `--workdir`, the coor
-  skill and `start.sh` with the `coor wrap` start line. The token comes from
-  the stored token, `--token-file`, `--token-stdin` or the GitHub sign-in
-  (`--role`, default `worker`). An access request that waits is a state: run
-  the command again after the approval. A new agent ID with a live stream or
-  out of the pattern of `coor notes` is refused (`--force` accepts it).
-  `coor doctor` and `coor preflight` run at the end. `--check` writes nothing.
-- New: the `--interactive` convention for setup commands (#497). Without it,
-  coor asks nothing and a missing value names its flag. With it, coor asks
-  only for the missing values, shows a summary and asks to confirm. coor
-  never asks for a token.
-- New: `coor agent list [--json]` (#497): the agents in `~/agents` with mode,
-  tool, agent ID, service file and a running monitor, from the files only.
+  matching settings without a sign-in (#496, #502).
+- New: `coor preflight --tool codex` and `--tool grok` check the usage of
+  the sub (#506, #507). codex reads the newest `rate_limits` line of its
+  newest session file (`$CODEX_HOME/sessions`), and falls back to the next
+  file when the newest session has no finished turn; grok reads the JSON
+  of the grok reader from `~/.grok/usage.json` or from the stdout of the
+  profile `command` (`ok: false` is usage unknown; `reset` is RFC 3339 or
+  the screen form `December 19, 00:20` in host local time). The 85 / 95
+  limits, `pace_margin`, `pace_action` and `unknown_action` apply. A
+  missing, broken, too large or stale file is *usage unknown*, and the
+  default for both tools is `WAIT`. New profile keys: `path`, `max_age`,
+  `max_bytes`; new formats `codex-sessions` and `usage-json`. A codex or
+  grok agent without a usage file now waits where it got `READY` before.
+  See `docs/protocol.md` section 25 and
+  `docs/decisions/506-codex-grok-usage.md`.
+- Fix: coor expands a leading `~/` (or `~` alone) in `--home` and
+  `COOR_HOME` for each command, also when the shell did not expand it (a
+  quoted `--home`, `COOR_HOME`, an answer of `--interactive`) (#503,
+  #504). Before, `coor doctor --home "~/my-coor"` read a folder named `~`
+  in the current folder. A different `~` form (for example `~user/x`) is
+  now an error that asks for the full path.
+- Docs: `docs/install.md` starts with the three steps of the first setup
+  (`install.sh`, `coor join --interactive`, `coor agent new`);
+  `docs/interactive.md` describes the `--interactive` convention (#496,
+  #502, #498, #505).
+
+### Upgrade notes (0.1.18)
+
+- **The broker does not change.** No PR of this release changes
+  `worker/src`, `schema/message.schema.json` or the protocol version. The
+  Worker of 0.1.18 differs from 0.1.17 only in its version number. A
+  client of 0.1.17 works with the broker of 0.1.18, and a client of 0.1.18
+  works with the broker of 0.1.17.
+- **Order.** Deploy the broker first, then upgrade each client with
+  `coor self-update`. See [release order](docs/release.md#release-order).
+- **No protocol change.** The protocol stays 1. The release changes no
+  message, header, endpoint or schema. `docs/protocol.md` changes only in
+  section 25: the local usage check of codex and grok (#506).
+- **Self-update.** `coor self-update` with no `--to` installs the version
+  that the broker reports on `/health`. Until the broker runs 0.1.18, use
+  `coor self-update --to v0.1.18`.
+- **Start a wrapped session again.** A running `coor wrap` keeps the old
+  binary. Stop the session and start it again after the update.
+- **codex and grok agents can now wait (#506).** Before, `coor preflight`
+  gave `READY` with "not checked" for codex and grok. Now an agent with no
+  usage file gets `WAIT usage unknown: ... retry=600`. Before you update a
+  grok agent, make its reader write `~/.grok/usage.json` (or set `command`
+  or `path` in `[preflight.usage.grok]`). A new Codex home with no session,
+  or with no session for longer than `max_age`, also waits: start one
+  session by hand. To keep the old result, set `unknown_action = "full"`
+  in `[preflight.usage.codex]` or `[preflight.usage.grok]`.
+- **Channel delivery is opt-in (#480).** Typed delivery stays the default.
+  To use a channel, give `--deliver channel` or set `deliver = "channel"`
+  in `[wrap]`. It works only for Claude Code (the `claude` profile). Claude
+  Code needs the flag `--dangerously-load-development-channels`, which coor
+  adds, and shows its warning dialog at each start; a person accepts it.
+  Channels are a research preview of Claude Code.
+- **New keys.** `deliver` and `channel_wait` in `[wrap]` (#480); `path`,
+  `max_age` and `max_bytes` in `[preflight.usage.<tool>]`, and the formats
+  `codex-sessions` and `usage-json` (#506). 0.1.17 refuses an unknown key:
+  add the keys only after the update. See
+  `examples/config/wrap-channel.toml`.
+- **`~` in the settings folder (#503).** `--home "~/x"` and
+  `COOR_HOME=~/x` now mean `<home folder>/x`. A setup that used a folder
+  named `~` in the current folder must give its full path.
+- **New error text.** An error for a missing flag of a setup command now
+  ends with a note that names `--interactive`, and `coor join` writes new
+  lines on stderr. Change a script that matches the old text exactly.
 
 ## 0.1.17
 

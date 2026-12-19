@@ -660,6 +660,7 @@ Bash(coor model:*)
 Bash(coor job:*)
 Bash(coor runner:*)
 Bash(coor wrap:*)
+Bash(coor channel:*)
 ```
 
 ### codex

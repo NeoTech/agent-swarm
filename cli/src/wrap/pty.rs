@@ -244,7 +244,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         }
         while feed_open {
             match run.feed.try_recv() {
-                Ok(Feed::Action(action)) => run.deliverer.push(action),
+                Ok(Feed::Action(action) | Feed::Event(action, _)) => run.deliverer.push(action),
                 Ok(Feed::Ended(why)) => {
                     feed_open = false;
                     monitor_ended = Some(why);

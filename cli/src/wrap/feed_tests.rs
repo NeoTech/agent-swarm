@@ -16,6 +16,7 @@ fn sink(log: Log, tx: Sender<Feed>) -> Sink {
             agent_id: "alice".into(),
             ..Receiver::default()
         }),
+        envelope: false,
     }
 }
 

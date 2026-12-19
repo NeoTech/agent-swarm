@@ -1,5 +1,6 @@
-//! `coor wrap` (NeoTech/agent-swarm#446): run a tool in a pseudo-terminal of coor, run the one monitor of the agent into a log file, and type a nudge or a direct message into the input field of the tool; the options follow `coor job` (#399).
+//! `coor wrap` (NeoTech/agent-swarm#446, #480): run a tool in a pseudo-terminal of coor, run the one monitor of the agent into a log file, and type a nudge or a direct message into the input field of the tool, or send it as a Claude Code channel event; the options follow `coor job` (#399).
 
+pub mod channel;
 pub mod classify;
 pub mod config;
 pub mod deliver;
@@ -10,6 +11,7 @@ pub mod log_file;
 pub mod model;
 pub mod pace;
 pub mod pty;
+pub mod report;
 pub mod screen;
 pub mod write;
 
@@ -24,12 +26,14 @@ use crate::error::CoorError;
 use crate::settings::{self, Overrides};
 
 use classify::{nudge_text, Receiver};
+use config::Deliver;
 use deliver::{Deliverer, Timings};
 use feed::Feed;
+pub use report::{channel_line, end_lines, quiet_rule, start_line, Start};
 
 /// The usage text of `coor wrap`.
 pub const USAGE: &str = "\
-Usage: coor wrap [--tool <name>] [settings] -- <program> [args...]
+Usage: coor wrap [--tool <name>] [--deliver <type|channel>] [settings] -- <program> [args...]
 
 Run <program> (for example claude) in a pseudo-terminal of coor. The keys
 and the screen of the user pass through. coor runs the one monitor of the
@@ -47,6 +51,13 @@ is 0: no wait.
   --tool <name>   the profile of the input field (default: the file name of
                   <program>). Built in: claude. Other profiles come from
                   [wrap.tool.<name>]. With no profile, coor types nothing
+  --deliver <type|channel>
+                  how a line reaches the tool (default: 'deliver' of
+                  [wrap], else type). channel: only for the claude profile;
+                  coor adds --mcp-config <file> and
+                  --dangerously-load-development-channels server:coor to the
+                  program, and sends each line as a channel event. Accept
+                  the warning dialog of claude at each start
 
 The program gets COOR_HOME (the settings folder) and COOR_WRAP_LOG (the log
 file). The exit code is the exit code of <program> (1 after a signal). A
@@ -64,6 +75,8 @@ const START_WAIT: Duration = Duration::from_millis(1500);
 pub struct WrapArgs {
     pub overrides: Overrides,
     pub tool: Option<String>,
+    /// `--deliver`: it wins over `deliver` of `[wrap]` (#480).
+    pub deliver: Option<Deliver>,
     pub program: Vec<String>,
 }
 
@@ -92,6 +105,16 @@ pub fn parse(words: &[String]) -> Result<Option<WrapArgs>, CoorError> {
                 }
                 parsed.tool = Some(tool);
             }
+            "deliver" => {
+                let value = options.value(&name, inline)?;
+                if parsed.deliver.is_some() {
+                    return Err(CoorError::Usage("--deliver was given twice".into()));
+                }
+                parsed.deliver =
+                    Some(Deliver::from_word(&value).ok_or_else(|| {
+                        CoorError::Usage("--deliver must be type or channel".into())
+                    })?);
+            }
             _ if settings_option(&mut parsed.overrides, &mut options, &name, inline.clone())? => {}
             _ => return Err(unknown("wrap", &name)),
         }
@@ -112,15 +135,6 @@ pub fn tool_name(args: &WrapArgs) -> String {
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default()
     })
-}
-
-/// The part of the start line that tells the quiet limit (#477).
-pub fn quiet_rule(limit: Option<Duration>) -> String {
-    match limit {
-        Some(limit) if limit.is_zero() => "types a nudge like a direct message".into(),
-        Some(limit) => format!("waits at most {} s for a quiet tool", limit.as_secs()),
-        None => "waits for a quiet tool with no limit".into(),
-    }
 }
 
 /// The client kind that the stream of the wrap names (#463): the tool profile, and if nudges
@@ -188,6 +202,12 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         ))
     })?;
     let config = config::load(&settings.home)?;
+    let tool = tool_name(&args);
+    let profile = config.profile(&tool);
+    let channel = args.deliver.unwrap_or(config.deliver) == Deliver::Channel;
+    if channel {
+        channel::session::check_tool(profile.as_ref(), &tool)?;
+    }
     let token = crate::credentials::load_channel(&settings.home, &settings.channel)?;
     let home: PathBuf = std::path::absolute(&settings.home).map_err(|err| {
         CoorError::Io(format!("cannot resolve {}: {err}", settings.home.display()))
@@ -195,8 +215,6 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     let log_path = home.join("wrap").join("monitor.log");
     let log = feed::Log::open(&log_path)?;
     let log_text = log_path.display().to_string();
-    let tool = tool_name(&args);
-    let profile = config.profile(&tool);
     let timings = Timings {
         quiet_limit: config.quiet_limit,
         ..Timings::default()
@@ -211,13 +229,15 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         direct_from: config.direct_from.clone(),
     };
     let kind = client_kind(&config, profile.as_ref());
-    let rx = feed::start(settings, token, me, log.clone(), kind);
+    let rx = feed::start(settings, token, me, log.clone(), kind, channel);
+    let mut early = Vec::new();
     // A second monitor on the same cursor ends at once: refuse before the start.
     let deadline = Instant::now() + START_WAIT;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         match rx.recv_timeout(left) {
             Ok(Feed::Action(action)) => deliverer.push(action),
+            Ok(event @ Feed::Event(..)) => early.push(event),
             Ok(Feed::Ended(why)) => {
                 return Err(CoorError::Config(format!(
                     "the monitor of the agent ended before the start: {why}"
@@ -240,16 +260,36 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     } else {
         "held during a turn"
     };
-    let start = format!(
-        "coor wrap: log {log_text} · {typing} · {} direct sender(s), {busy} · {}",
-        config.direct_from.len(),
-        // A tool that loses input during a turn has no limit (#477).
-        quiet_rule(
-            config
-                .quiet_limit
-                .filter(|_| config.type_when_busy(profile.as_ref()))
-        )
+    let (mut program, mut feed, mut session) = (args.program.clone(), rx, None);
+    if channel {
+        let options = channel::route::Options {
+            nudge: config.nudge.then(|| nudge_text(&log_text)),
+            wait: config.channel_wait,
+        };
+        let note = log.clone();
+        let note = Box::new(move |line: &str| {
+            let _ = note.line(line);
+        });
+        let started = channel::session::start(&home, &program, feed, early, options, note)?;
+        let line = channel_line(&started.config, config.channel_wait);
+        let _ = log.line(&line);
+        eprintln!("{line}");
+        (program, feed, session) = (started.program, started.feed, Some(started.session));
+    }
+    // A tool that loses input during a turn has no limit (#477).
+    let quiet = quiet_rule(
+        config
+            .quiet_limit
+            .filter(|_| config.type_when_busy(profile.as_ref())),
     );
+    let start = start_line(&Start {
+        log: &log_text,
+        typing: &typing,
+        senders: config.direct_from.len(),
+        busy,
+        quiet: &quiet,
+        channel: channel.then_some(config.channel_wait),
+    });
     let _ = log.line(&start);
     eprintln!("{start}");
     let child_env = child_env(&home, &log_path, &args.overrides);
@@ -257,11 +297,11 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         let _ = log.line(line);
     };
     let run = pty::Run {
-        program: &args.program,
+        program: &program,
         env: &child_env,
         profile,
         deliverer,
-        feed: rx,
+        feed,
         note: &mut note,
         trace: env(TRACE_ENV).as_deref() == Some("1"),
         before_enter: None,
@@ -279,34 +319,17 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     let outcome = pty::run(run, terminal);
     // The terminal of the user is restored before the end lines.
     drop(raw);
-    let outcome = outcome?;
-    for line in end_lines(&outcome, &log_text) {
+    let end = session.map(channel::session::Session::finish);
+    let mut outcome = outcome?;
+    if let Some(end) = &end {
+        outcome.monitor_ended = outcome.monitor_ended.or(end.monitor_ended.clone());
+    }
+    let unread = end.and_then(|end| channel::session::end_line(&end, &log_text));
+    for line in end_lines(&outcome, &log_text).into_iter().chain(unread) {
         let _ = log.line(&line);
         eprintln!("{line}");
     }
     Ok(outcome.code)
-}
-
-/// The stderr lines after the end of the program: a monitor that ended, and
-/// the lines that were not typed or got no Enter.
-pub fn end_lines(outcome: &pty::Outcome, log: &str) -> Vec<String> {
-    let mut lines = Vec::new();
-    if let Some(why) = &outcome.monitor_ended {
-        let why: String = why
-            .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect();
-        lines.push(format!("coor wrap: the monitor ended: {why}"));
-    }
-    let (waiting, no_enter) = (outcome.waiting, outcome.no_enter);
-    if waiting + no_enter > 0 {
-        lines.push(format!(
-            "coor wrap: {} line(s) were not sent to the program: {waiting} not typed, \
-             {no_enter} typed with no Enter. The messages are in the log {log}",
-            waiting + no_enter
-        ));
-    }
-    lines
 }
 
 #[cfg(test)]

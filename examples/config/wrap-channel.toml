@@ -1,0 +1,49 @@
+# Example config.toml: coor wrap that sends each line to Claude Code as a
+# channel event, not as typed input (NeoTech/agent-swarm#480).
+#
+# Command: coor wrap -- claude
+#          (the same as: coor wrap --deliver channel -- claude)
+# coor adds two options to the program:
+#   claude --mcp-config <settings folder>/wrap/channel-<session>/mcp.json \
+#          --dangerously-load-development-channels server:coor
+# Claude Code shows a warning dialog for development channels at each start.
+# Accept it ("I am using this for local development"). coor does not answer
+# it for you. A start script must end with: exec claude ... "$@"
+#
+# Only for the claude tool profile. Channels are a research preview of Claude
+# Code and need a login with Anthropic authentication (claude.ai or a Console
+# API key). On a Team or Enterprise plan an Owner must turn on
+# channelsEnabled.
+#
+# The same checks as for typed input apply before an event goes: the
+# direct_from list, the DIRECT word, the agent id of this file and the age of
+# at most 15 minutes. A different message gives a nudge event with no
+# message text. Claude Code gives no acknowledgement: a session that did not
+# register the channel drops the events silently. The text stays in the log.
+# See docs/wrap.md, "Channel delivery".
+#
+# An unknown key or value in [wrap] is an error (exit 2).
+
+worker_url = "https://coor.example.workers.dev"
+channel = "example-org/example-repo"
+# The receiver. The sender gives this id to --to.
+agent_id = "gh-12.worker-1"
+groups = ["worker"]
+
+[wrap]
+# The trusted senders: their direct messages arrive as kind="direct" events.
+direct_from = ["gh-12.coordinator"]
+
+# "type" (the default): coor types each line into the input field.
+# "channel": coor sends each line as a channel event and types nothing.
+# The flag --deliver type|channel wins over this key.
+deliver = "channel"
+
+# Seconds from 1 to 3600. Default: 120. When no channel server is ready in
+# this time after the start (for example the dialog waits, or a start script
+# does not pass "$@"), coor types each line from then on, also the lines
+# that waited, and writes one line to the log.
+channel_wait = 120
+
+# The nudge event for the other messages to this agent. Default: true.
+nudge = true

@@ -31,6 +31,7 @@ mod fleet;
 mod fleet_filter_tests;
 mod fleet_order;
 mod github;
+mod group;
 mod help;
 mod host_view;
 mod input;
@@ -320,7 +321,14 @@ fn event_loop(
                 Update::Health(health) => model.health_read(Ok(health)),
                 Update::HealthFailed(err) => model.health_read(Err(err)),
                 Update::Sent(Err(err)) if ended::ends_session(&err) => return Err(err),
-                Update::Sent(result) => model.sent(result),
+                // A group send (#508) gives its next message: the same request as a single send.
+                Update::Sent(result) => {
+                    if let Some(options) = model.sent(result) {
+                        requests.send(Request::Send(options)).map_err(|_| {
+                            CoorError::Transport("console session ended; sign in again".into())
+                        })?;
+                    }
+                }
                 Update::Audit(result) => model.audit.loaded(result),
                 Update::Github(number, fetch) => model.github_loaded(number, fetch, Instant::now()),
                 Update::PrState(number, fetch) => {
