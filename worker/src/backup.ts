@@ -22,6 +22,8 @@ import { UPDATE_COMMAND, isAuthority, isUpdateTarget } from "./update_order.js";
 type Cell = string | number | null;
 type Row = Record<string, Cell>;
 const MESSAGE = ["seq", "ts_ms", "sender", "recipient", "body", "nonce", "kind", "extra"];
+/** A message column that a snapshot has only when it is set: a snapshot of an older broker has no kind_v (NeoTech/agent-swarm#516). */
+const MESSAGE_OPTIONAL = ["kind_v"];
 const LEASE = [
   "key",
   "kind",
@@ -122,7 +124,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
   const lastTs = whole(input["last_ts"]);
   const purged = whole(input["purged_through"]);
   if (purged > last || last >= Number.MAX_SAFE_INTEGER - 1 || lastTs > 8.64e15) return bad();
-  const messages = rows(input["messages"], MESSAGE);
+  const messages = rows(input["messages"], MESSAGE, MESSAGE_OPTIONAL);
   let previous = purged;
   let previousTime = 0;
   const nonces = new Set<string>();
@@ -142,6 +144,7 @@ function validate(value: unknown, channel: string, now: number): Snapshot {
       if (nonces.has(key)) return bad();
       nonces.add(key);
     }
+    if (row["kind_v"] !== undefined && whole(row["kind_v"]) < 1) return bad();
     const kind = row["kind"];
     if (kind === "msg" || kind === "command" || kind === "ack") {
       if (nonce === null) return bad();
@@ -311,7 +314,14 @@ export class ChannelBackup {
         last_seq: this.log.lastSeq(),
         last_ts: num("last_ts"),
         purged_through: num("purged_through"),
-        messages: this.storage.sql.exec(`SELECT ${MESSAGE.join(",")} FROM messages ORDER BY seq`).toArray() as Row[],
+        // A message with no kind_v (written before #516) has no kind_v field, so that its snapshot stays as before.
+        messages: (
+          this.storage.sql
+            .exec(`SELECT ${[...MESSAGE, ...MESSAGE_OPTIONAL].join(",")} FROM messages ORDER BY seq`)
+            .toArray() as Row[]
+        ).map((row) =>
+          Object.fromEntries(Object.entries(row).filter(([k, v]) => !MESSAGE_OPTIONAL.includes(k) || v !== null)),
+        ),
         // A lease with no branch has no branch field, so that the snapshot of a lease with no link stays as before.
         leases: (
           this.storage.sql
@@ -341,9 +351,10 @@ export class ChannelBackup {
       )
         throw new Error("restore needs an empty channel");
       for (const row of snapshot.messages) {
+        const columns = [...MESSAGE, ...MESSAGE_OPTIONAL];
         sql.exec(
-          `INSERT INTO messages (${MESSAGE.join(",")}) VALUES (${MESSAGE.map(() => "?").join(",")})`,
-          ...MESSAGE.map((k) => row[k] ?? null),
+          `INSERT INTO messages (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`,
+          ...columns.map((k) => row[k] ?? null),
         );
       }
       for (const row of snapshot.leases) {

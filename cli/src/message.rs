@@ -179,10 +179,26 @@ pub fn parse_envelope(value: &Value, channel: &Channel) -> Result<Envelope, Refu
         None => return Err("the field 'v' is not a whole number".into()),
     }
     let kind = text_field(value, "kind")?;
-    if !matches!(kind, "msg" | "lease" | "event" | "command" | "ack") {
+    let Some(known) = crate::kinds::kind_version(kind) else {
         return Err(Refusal::Unsupported(
             "it has a 'kind' that this coor does not know".into(),
         ));
+    };
+    // `kind_v` (#516): the version of the shape of the kind. An older broker
+    // sends none. An event has the version of its body; the reader of that
+    // body checks it, so a newer event version passes here.
+    match value.get("kind_v") {
+        None => {}
+        Some(field) => match field.as_u64() {
+            Some(version) if version >= 1 => {
+                if kind != "event" && version > known {
+                    return Err(Refusal::Unsupported(format!(
+                        "it has the version {version} of the kind '{kind}', and this coor reads up to version {known}; run 'coor kinds' and 'coor self-update'"
+                    )));
+                }
+            }
+            _ => return Err("the field 'kind_v' is not a whole number from 1".into()),
+        },
     }
     if kind == "ack"
         && value

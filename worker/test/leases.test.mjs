@@ -137,7 +137,7 @@ test("take, renew, list and release, with one lease message for each change", as
   );
   for (const message of log) {
     checkLease(message.lease, `message ${message.seq}`);
-    assert.deepEqual(Object.keys(message), ["v", "seq", "ts", "channel", "from", "to", "kind", "body", "lease"]);
+    assert.deepEqual(Object.keys(message), ["v", "seq", "ts", "channel", "from", "to", "kind", "body", "kind_v", "lease"]);
     assert.equal(message.channel, base.slice(base.indexOf("NeoTech")));
   }
   assert.equal(log[0].body, "m5-worker-1 took issue:7 (work)");

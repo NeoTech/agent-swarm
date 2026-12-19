@@ -79,6 +79,8 @@ export interface Envelope {
   to: string;
   kind: MessageKind;
   body: string;
+  /** The version of the shape of this kind, or of this event for kind `event` (schema/kinds.json, #516). The broker sets it. */
+  kind_v: number;
   /** Current display metadata. It grants no access and is not part of the stored identity. */
   from_display_name?: string;
   to_display_name?: string;

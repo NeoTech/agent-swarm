@@ -62,6 +62,8 @@ pub struct MonitorOptions {
     pub all: bool,
     /// Set the cursor to this sequence number before the start.
     pub from: Option<u64>,
+    /// `--max-backlog` (#516): the most messages that a start replays.
+    pub max_backlog: Option<u64>,
     pub timings: Timings,
     /// `coor agent run` (#330): a cursor that the stream refuses as too far
     /// behind jumps forward to the last page and names the skipped range. A
@@ -82,9 +84,12 @@ struct Session<'a> {
     token: &'a Token,
     client: Client,
     cursor: Cursor,
+    /// `--from` (#516): the position that the first start commits to the
+    /// cursor, after the `--max-backlog` check. `None` after the commit.
+    from: Option<u64>,
     reader: Reader,
     timings: &'a Timings,
-    skip_backlog: bool,
+    backlog: replay::Backlog,
     no_status: bool,
     client_kind: ClientKind,
     remaining: Option<u64>,
@@ -113,11 +118,9 @@ pub fn run(
     diag: &mut dyn Write,
 ) -> Result<(), CoorError> {
     let jq = options.jq.as_deref().map(Jq::compile).transpose()?;
-    let mut cursor = Cursor::open(&settings.home, &settings.channel)?;
-    if let Some(from) = options.from {
-        cursor.set(from)?;
-    }
+    let cursor = Cursor::open(&settings.home, &settings.channel)?;
     let mut session = Session {
+        from: options.from,
         jq,
         settings,
         token,
@@ -129,7 +132,7 @@ pub fn run(
             all: options.all,
         },
         timings: &options.timings,
-        skip_backlog: options.skip_backlog,
+        backlog: replay::Backlog::of(options.skip_backlog, options.max_backlog),
         no_status: options.no_status,
         client_kind: options.client_kind.clone(),
         remaining: options.limit,
@@ -227,7 +230,7 @@ impl Session<'_> {
         if let Some(note) = self.host.connect(&health, self.settings) {
             self.note(&note);
         }
-        if self.cursor.get().is_none() && self.first_position()? {
+        if self.start_position()? {
             return Ok(());
         }
         let mut stream = Stream::connect(
