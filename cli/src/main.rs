@@ -49,6 +49,7 @@ fn run_monitor(words: &[String]) -> Result<ExitCode, CoorError> {
         limit: parsed.once.then_some(1),
         all: parsed.all,
         from: parsed.from,
+        max_backlog: parsed.max_backlog,
         jq: parsed.jq,
         ..MonitorOptions::default()
     };
@@ -307,6 +308,7 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
         ),
         Subcommand::Churn => finish(name, coor::churn::run(&args, &env).map(|text| show(&text))),
         Subcommand::Digest => finish(name, coor::digest::run(&args, &env).map(|text| show(&text))),
+        Subcommand::Kinds => finish(name, coor::kinds::run(&args).map(|text| show(&text))),
         Subcommand::Doctor => finish(
             name,
             doctor::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),

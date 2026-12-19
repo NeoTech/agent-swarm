@@ -87,6 +87,9 @@ pub struct State {
     pub raw_frames: Mutex<Vec<String>>,
     /// The stream refuses a subscribe with more kept messages after it (0: no limit).
     pub max_backlog: AtomicU64,
+    /// Store this many messages to all right after the next replay answer
+    /// (the log grows between two requests of one monitor start).
+    pub grow_after_replay: AtomicU64,
     /// The lease table of the lease routes.
     pub leases: leases::Leases,
     /// More tokens, each with its agent id (see `Broker::agent_home`).

@@ -173,3 +173,93 @@ fn a_catch_up_that_cannot_move_the_cursor_stops_with_the_recovery_hint() {
     );
     assert_eq!(broker.subscribes().len(), 1, "one subscribe, no loop");
 }
+
+#[test]
+fn max_backlog_refuses_a_long_replay_and_keeps_the_cursor() {
+    // #516: a reader that must never replay a long history by accident.
+    let broker = Broker::start();
+    fill(&broker, 300);
+    let home = broker.home("m5-worker-2");
+    std::fs::write(home.join(CURSOR), "5\n").unwrap();
+    let run = coor(&home, &["monitor", "--max-backlog", "100"]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert!(
+        run.stderr.contains(
+            "295 messages wait after the position 5 (to 300), more than --max-backlog 100"
+        ),
+        "{}",
+        run.stderr
+    );
+    assert!(run.stdout.is_empty(), "{}", run.stdout);
+    assert_eq!(cursor_of(&home), Some(5), "the cursor does not move");
+    assert!(broker.subscribes().is_empty(), "no subscribe");
+    // `--from 0` is an explicit whole-log replay; the guard still counts it.
+    let run = coor(&home, &["monitor", "--from", "0", "--max-backlog", "299"]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert!(broker.subscribes().is_empty(), "no subscribe");
+    // #518 review: the refused `--from` does not move the old cursor.
+    assert_eq!(cursor_of(&home), Some(5), "--from 0 refused: cursor stays");
+}
+
+#[test]
+fn max_backlog_with_from_checks_once_so_a_growing_log_cannot_move_the_cursor_and_refuse() {
+    // #518 review: the log grows from 300 to 301 between the two replay
+    // answers of one start. The start checks once, before it commits `--from`.
+    let broker = Broker::start();
+    fill(&broker, 300);
+    let home = broker.home("m5-worker-2");
+    std::fs::write(home.join(CURSOR), "5\n").unwrap();
+    broker.state.grow_after_replay.store(1, Ordering::SeqCst);
+    let run = coor(
+        &home,
+        &["monitor", "--from", "0", "--max-backlog", "300", "--once"],
+    );
+    // Either the start passes (check saw 300) or it refuses with the old
+    // cursor kept; it never refuses with the cursor at 0.
+    if run.code == Some(2) {
+        assert_eq!(cursor_of(&home), Some(5), "{}", run.stderr);
+    } else {
+        assert_eq!(run.code, Some(0), "{}", run.stderr);
+    }
+    assert_eq!(
+        broker
+            .state
+            .request_lines
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.contains("/messages?after=0&limit=1"))
+            .count(),
+        1,
+        "one backlog check for --from"
+    );
+}
+
+#[test]
+fn max_backlog_permits_a_replay_inside_the_limit() {
+    let broker = Broker::start();
+    let head = 300;
+    fill(&broker, head);
+    let home = broker.home("m5-worker-2");
+    std::fs::write(home.join(CURSOR), "250\n").unwrap();
+    // 50 messages wait: the limit permits them, and the stream replays them.
+    let run = coor(&home, &["monitor", "--max-backlog", "50", "--once"]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(seqs_of(&run.stdout), vec![251], "{}", run.stderr);
+    assert_eq!(broker.subscribes().first(), Some(&250));
+}
+
+#[test]
+fn max_backlog_needs_a_whole_number() {
+    let broker = Broker::start();
+    let home = broker.home("m5-worker-2");
+    for bad in ["-1", "x", "1.5"] {
+        let run = coor(&home, &["monitor", "--max-backlog", bad]);
+        assert_eq!(run.code, Some(2), "{bad}: {}", run.stderr);
+        assert!(
+            run.stderr.contains("--max-backlog needs a whole number"),
+            "{}",
+            run.stderr
+        );
+    }
+}
