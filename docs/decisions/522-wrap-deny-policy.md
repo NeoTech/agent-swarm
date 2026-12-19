@@ -4,8 +4,8 @@ Issue: NeoTech/agent-swarm#522. Documentation:
 [docs/wrap.md](../wrap.md#deny-policy), [docs/doctor.md](../doctor.md),
 [docs/protocol.md](../protocol.md) section 16.
 
-The security review of the issue (item 5) is done: its findings are #523,
-#524 and #525. This record is for items 1 to 4.
+The security review of the issue (item 5) is done. Its findings are the
+issues #523, #524 and #525. This record is for items 1 to 4.
 
 ## Decisions
 
