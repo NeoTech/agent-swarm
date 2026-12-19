@@ -8,6 +8,7 @@ import { MessageLog } from "../dist/log.js";
 import { presence } from "../dist/presence.js";
 import { BASE, auth, openStream, startBroker } from "./support/broker.mjs";
 import { storage } from "./support/sqlite.mjs";
+import { issueToken, startTokenBroker } from "./support/tokens.mjs";
 
 const MIN = 60_000;
 const T0 = Date.UTC(2026, 11, 17, 9, 0, 0);
@@ -194,6 +195,34 @@ const post = (mf, agent, body) =>
     headers: { ...auth(agent), "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+
+test("a job name with the admin secret is refused and reaches no log, presence answer or console line", async (t) => {
+  // Hex in lower case fits the name rule, so only the secret check can refuse it.
+  const secret = randomBytes(32).toString("hex");
+  const broker = await startTokenBroker({ secret });
+  t.after(() => broker.mf.dispose());
+  const { token } = await issueToken(broker.mf, secret, "worker-one", "worker");
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const change = (body) =>
+    broker.mf.dispatchFetch(`${BASE}/status`, { method: "POST", headers, body: JSON.stringify(body) });
+  for (const body of [
+    { op: "job_start", name: secret, limit_min: 5 },
+    { op: "job_progress", name: secret, age_s: 0 },
+    { op: "job_end", name: secret },
+  ]) {
+    const refused = await change(body);
+    assert.equal(refused.status, 400, body.op);
+    assert.ok(!(await refused.text()).includes(secret), "the refusal does not repeat the secret");
+  }
+  assert.equal((await change({ op: "job_start", name: "gate-1", limit_min: 5 })).status, 200);
+  const who = await (await broker.mf.dispatchFetch(`${BASE}/presence`, { headers })).json();
+  assert.deepEqual(
+    who.jobs.map((job) => job.name),
+    ["gate-1"],
+  );
+  assert.ok(!broker.console().includes(secret));
+});
+
 const password = randomBytes(32).toString("hex");
 const viewer = `viewer:${createHash("sha256").update(password).digest("hex")}`;
 

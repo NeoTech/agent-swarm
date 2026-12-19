@@ -3,7 +3,9 @@
 use std::fmt::Write;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
+use crate::error::CoorError;
 use crate::job_stall::valid_name;
 use crate::message;
 
@@ -45,6 +47,18 @@ impl JobRow {
                 .as_deref()
                 .is_none_or(|r| matches!(r, "no_growth" | "over_time"))
     }
+}
+
+/// The `jobs` value of the presence answer. An older broker sends none; each other value that is not a
+/// list of valid rows is an error, so a bad answer never reads as "no running job".
+pub fn rows(value: &Value) -> Result<Vec<JobRow>, CoorError> {
+    if value.is_null() {
+        return Ok(Vec::new());
+    }
+    Vec::<JobRow>::deserialize(value)
+        .ok()
+        .filter(|jobs| jobs.iter().all(JobRow::valid))
+        .ok_or_else(|| CoorError::Protocol("the presence response has invalid job data".into()))
 }
 
 /// The jobs table of `coor who` and `coor job list`; empty text without a job.

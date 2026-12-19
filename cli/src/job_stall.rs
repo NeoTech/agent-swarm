@@ -204,7 +204,7 @@ fn record_path(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}.txt"))
 }
 
-pub use crate::job_table::{table, JobRow};
+pub use crate::job_table::{rows, table, JobRow};
 
 /// The log progress of the jobs of one monitor: one tracker for each job name.
 #[derive(Debug, Default)]
@@ -323,13 +323,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Str
         }
         Action::List => {
             let answer = client.get_json("presence")?;
-            let jobs: Vec<JobRow> =
-                serde_json::from_value(answer["jobs"].clone()).unwrap_or_default();
-            if !jobs.iter().all(JobRow::valid) {
-                return Err(CoorError::Protocol(
-                    "the presence response has invalid job data".into(),
-                ));
-            }
+            let jobs = rows(&answer["jobs"])?;
             Ok(if jobs.is_empty() {
                 "No running job.\n".into()
             } else {

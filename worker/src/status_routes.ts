@@ -38,7 +38,14 @@ export async function statusRoute(
   }
   // Issue #420: a job change has its own checks; the object checks it again.
   const job = parseJobInput(value);
-  if (job !== null) return job.ok ? command(stub, "/status", credential, value) : refusalResponse(job.refusal);
+  if (job !== null) {
+    if (!job.ok) return refusalResponse(job.refusal);
+    // The name goes into the notice in the log and into the presence answer: no secret can be in it.
+    const { name } = job.value;
+    if (containsAdminSecret(env.COOR_ADMIN_SECRET, name) || containsWebSecret(request, env, name))
+      return errorResponse(400, "bad_request", "the job name holds a secret");
+    return command(stub, "/status", credential, value);
+  }
   const input = parseStatusInput(value, Date.now());
   if (!input.ok) return refusalResponse(input.refusal);
   if (input.value.op === "set") {

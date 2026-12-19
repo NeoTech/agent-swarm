@@ -2625,8 +2625,9 @@ Three more `op` values:
   64 characters: `a` to `z`, `0` to `9`, `.`, `_`, `-`; the first is a letter
   or a digit. `stall_min` (5 to 1440) means that the job has a log that
   `coor monitor` watches. `limit_min` (1 to 10080) is a time limit. A job
-  needs one of them or both. Each other field is `400 bad_request`. An agent
-  has at most 32 running jobs (`413`).
+  needs one of them or both. Each other field is `400 bad_request`. A name
+  with the admin secret or a web console password is `400 bad_request`, for
+  each of the three values. An agent has at most 32 running jobs (`413`).
 - `{"op": "job_progress", "name": "<name>", "age_s": N}` is the age of the
   last growth of the log, as the session `progress` (#387). The broker keeps
   the later of the reported time and the start time. It applies only to a

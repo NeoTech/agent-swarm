@@ -202,6 +202,29 @@ fn row(stalled: bool, reason: Option<&str>) -> JobRow {
 }
 
 #[test]
+fn bad_job_data_is_an_error_and_not_an_empty_list() {
+    let good = serde_json::to_value(row(false, None)).unwrap();
+    assert_eq!(rows(&json!([good])).unwrap().len(), 1);
+    assert!(rows(&json!([])).unwrap().is_empty());
+    assert!(rows(&Value::Null).unwrap().is_empty(), "an older broker");
+    let mut no_mark = good.clone();
+    no_mark.as_object_mut().unwrap().remove("stalled");
+    let mut bad_name = good.clone();
+    bad_name["name"] = json!("Bad Name");
+    for bad in [
+        json!("none"),
+        json!({}),
+        json!([no_mark]),
+        json!([good, bad_name]),
+    ] {
+        assert!(
+            matches!(rows(&bad), Err(CoorError::Protocol(_))),
+            "{bad} must be refused"
+        );
+    }
+}
+
+#[test]
 fn a_stalled_job_shows_its_trigger_in_the_table() {
     assert_eq!(row(false, None).state(), "running");
     assert_eq!(row(true, Some("no_growth")).state(), "stalled (no growth)");
