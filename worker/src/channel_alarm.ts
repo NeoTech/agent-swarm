@@ -44,6 +44,13 @@ export function runAlarmWork(
     console.error("coor: the lease expiry failed:", describe(error));
   }
   try {
+    // Issue #420: one notice to the owner of each job that became stalled.
+    for (const message of consoleDesk.jobNotices(now)) publish(message);
+  } catch (error) {
+    failed = true;
+    console.error("coor: the job stall notice failed:", describe(error));
+  }
+  try {
     for (const message of queueTick(storage, log, workflow, now)) publish(message);
   } catch {
     failed = true;

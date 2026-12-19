@@ -55,6 +55,7 @@ pub enum Subcommand {
     Runner,
     Wrap,
     Channel,
+    Kinds,
 }
 
 impl Subcommand {
@@ -96,6 +97,7 @@ impl Subcommand {
         Subcommand::Runner,
         Subcommand::Wrap,
         Subcommand::Channel,
+        Subcommand::Kinds,
     ];
 
     /// The word on the command line.
@@ -137,6 +139,7 @@ impl Subcommand {
             Subcommand::Runner => "runner",
             Subcommand::Wrap => "wrap",
             Subcommand::Channel => "channel",
+            Subcommand::Kinds => "kinds",
         }
     }
 
@@ -160,6 +163,7 @@ impl Subcommand {
             Subcommand::Runner => "NeoTech/agent-swarm#304",
             Subcommand::Wrap => "NeoTech/agent-swarm#446",
             Subcommand::Channel => "NeoTech/agent-swarm#480",
+            Subcommand::Kinds => "NeoTech/agent-swarm#516",
             Subcommand::Whoami => "NeoTech/agent-swarm#424",
             Subcommand::Console | Subcommand::Inbox => "NeoTech/agent-swarm#101",
             Subcommand::Backup | Subcommand::Recovery => "NeoTech/agent-swarm#20",
@@ -209,6 +213,7 @@ impl Subcommand {
                 "print one line for each channel message; replay from the cursor"
             }
             Subcommand::Send => "post one message to the channel",
+            Subcommand::Kinds => "list the message kinds, events and verbs with their versions",
             Subcommand::Backup => "export or restore a private channel snapshot",
             Subcommand::Recovery => "begin or end an outage marker (admin)",
             Subcommand::Install => "deploy the broker to your own Cloudflare account",

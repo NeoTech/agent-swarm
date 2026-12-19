@@ -11,6 +11,17 @@
   the prompt before the next session, so the agent re-reads them before it
   takes a lease. When the broker cannot name each file, the prompt asks for a
   reload of every process document.
+- New: stalled jobs (#420). `coor job start --name <n> [--log <file>]
+  [--stall-after <min>] [--limit <min>]` registers a running job (a build, a
+  gate, a pool job); `coor job end <n>` removes it and `coor job list` lists
+  the running jobs. The broker marks a job as stalled when its log did not
+  grow for the stall limit (default 20 minutes; `coor monitor` of the owner
+  reports the growth, the path stays on the host) or when it ran past its
+  limit, with its own clock. A stalled job shows in `coor who`, in `coor job
+  list` and in the Status cell of its owner in the web console, and the owner
+  gets one `job_stalled` event message. New status ops `job_start`,
+  `job_progress` and `job_end`; `jobs` in the presence answer and on each
+  agent row of the console snapshot (docs/protocol.md, section 26).
 - Fix: the session id of the channel delivery has a random part (#513).
   The hand-off folder is now `<home>/wrap/channel-<pid>-<16 hex digits>/`.
   Before, a `coor channel` server of an earlier `coor wrap` with the same
@@ -25,6 +36,18 @@
   at its send; the result lists who got the message and who was skipped, with
   the reason. A failed send keeps its retry key, and a new send continues the
   group. The single-name send and the `all` broadcast do not change.
+- New: versioned message kinds (#516). The registry `schema/kinds.json` lists
+  each envelope kind, each broker event and each text verb with its version,
+  and docs/kinds.md describes them in one place. The broker writes the new
+  field `kind_v` on each message: the version of its kind, or of its event.
+  `coor kinds` prints the registry. `coor monitor` stops with a clear reason
+  on a kind of a newer version. A change of a kind from now on adds a line to
+  this file in the form `` `<name>` version <n> ``. All entries start at
+  version 1.
+- New: `coor monitor --max-backlog <n>` (#516) refuses to start, or to
+  reconnect, when more than `n` messages wait after its position (exit code
+  2; the cursor does not move). A new reader with no cursor still starts at
+  the newest message (#436).
 
 ## 0.1.18
 

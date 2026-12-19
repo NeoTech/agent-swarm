@@ -158,6 +158,8 @@ impl Tracker {
 #[derive(Debug, Default)]
 pub struct MonitorWatch {
     tracker: Tracker,
+    /// Issue #420: the progress of the logs of the registered jobs.
+    jobs: crate::job_stall::JobWatch,
 }
 
 impl MonitorWatch {
@@ -173,11 +175,18 @@ impl MonitorWatch {
     pub fn beat(&mut self, client: &Client, settings: &Settings) -> Option<String> {
         let agent = settings.agent_id.as_deref()?;
         let record = record_path(&settings.home, &settings.channel, agent);
-        let body = self.report(&record, SystemTime::now())?;
-        client
-            .post_json("status", &body)
-            .err()
-            .map(|err| format!("could not send the session progress: {err}"))
+        let now = SystemTime::now();
+        let session = self.report(&record, now).and_then(|body| {
+            client
+                .post_json("status", &body)
+                .err()
+                .map(|err| format!("could not send the session progress: {err}"))
+        });
+        let jobs = self.jobs.beat(client, settings, now);
+        match (session, jobs) {
+            (Some(a), Some(b)) => Some(format!("{a}; {b}")),
+            (a, b) => a.or(b),
+        }
     }
 }
 

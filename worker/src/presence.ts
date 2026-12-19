@@ -7,6 +7,7 @@ import type { Aliases } from "./aliases.js";
 import type { SocketState } from "./commands.js";
 import type { HostView } from "./host_snapshot.js";
 import type { ProcessDesk } from "./process_version.js";
+import type { JobView } from "./job_status.js";
 import { liveState, liveStreams, openSocket, streamAlive } from "./live_state.js";
 
 function isoTime(time: number | null): string | null {
@@ -34,6 +35,7 @@ export function presence(
   hosts?: () => Map<string, HostView>,
   stalled?: () => Set<string>,
   process?: ProcessDesk,
+  jobs?: () => JobView[],
 ): Response {
   const open: SocketState[] = [];
   const counts = new Map<string, number>();
@@ -72,5 +74,5 @@ export function presence(
       ? { process_read: null, process_behind: false, process_version: null }
       : process.fields(state.agent, processVersion)),
   }));
-  return Response.json({ streams }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ streams, jobs: jobs?.() ?? [] }, { headers: { "Cache-Control": "no-store" } });
 }

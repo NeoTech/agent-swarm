@@ -27,6 +27,8 @@ pub const ROUND: [Subcommand; 14] = [
     Subcommand::Council,
     // #424: read-only, so that a skill can say "run coor whoami".
     Subcommand::Whoami,
+    // #516: read-only; it reads no broker.
+    Subcommand::Kinds,
 ];
 
 /// The one `coor skill` action of a round: `show` reads the skill.

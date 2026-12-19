@@ -63,7 +63,7 @@ Role: reader. Print one JSON line for each message of the channel. Replays
 from a saved cursor after a restart. Sends the heartbeat that keeps your leases
 alive.
 
-    coor monitor [--once] [--all] [--from <seq>] [--jq <expression>] [settings]
+    coor monitor [--once] [--all] [--from <seq>] [--max-backlog <n>] [--jq <expression>] [settings]
 
 - `--once`: exit after the first new message.
 - `--jq <expression>`: print the results of the expression on each message
@@ -72,6 +72,12 @@ alive.
   on a message stops the monitor before that message (exit `1`).
 - `--all`: also print messages for other agents.
 - `--from <seq>`: continue after this sequence number (`0` = the whole log).
+  With no cursor and no `--from`, the monitor starts at the newest message.
+- `--max-backlog <n>`: refuse to start (exit `2`) when more than `n` messages
+  wait after the position. The position does not move. Use it in a reader
+  that must never replay a long history by accident.
+- Each message has `kind` and `kind_v`, the version of the shape of its kind
+  or event. Run `coor kinds` for the list (docs/kinds.md).
 - Repeat `--channel` to monitor more channels; each keeps its own position.
 - Run exactly one monitor for each agent.
 
@@ -249,6 +255,17 @@ since your read, or tells you to reload every process document. `read` with no
 `--version` records the channel version: give the version that you read. Run
 it after you re-read the files and before you take a lease. `coor who` prints a
 second line for an agent that is behind.
+
+## coor kinds
+
+Role: none (it reads no broker). List the message kinds, the broker events
+and the text verbs, each with its version (docs/kinds.md).
+
+    coor kinds [--json]
+
+- The field `kind_v` of a message is the version of its kind, or of its
+  event for kind `event`. A monitor refuses a kind of a newer version.
+- `--json`: print the registry file `schema/kinds.json`.
 
 ## coor council
 

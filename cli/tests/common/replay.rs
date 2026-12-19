@@ -18,6 +18,17 @@ pub fn page(state: &State, query: &str) -> Value {
     let after = param("after").unwrap_or(0);
     let limit = param("limit").unwrap_or(100) as usize;
     let first_kept = state.first_kept.load(Ordering::SeqCst);
+    let page = answer(state, after, limit, first_kept);
+    for n in 0..state.grow_after_replay.swap(0, Ordering::SeqCst) {
+        super::store(
+            state,
+            json!({"from": "m5-coordinator", "to": "all", "kind": "msg", "body": format!("grown {n}")}),
+        );
+    }
+    page
+}
+
+fn answer(state: &State, after: u64, limit: usize, first_kept: u64) -> Value {
     let log = state.log.lock().unwrap();
     let messages: Vec<Value> = log
         .iter()
