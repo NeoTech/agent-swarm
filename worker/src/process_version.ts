@@ -12,6 +12,10 @@ export const MAX_PROCESS_VERSION = 2_147_483_647;
 export const MAX_PROCESS_FILES = 64;
 export const MAX_PROCESS_PATH = 200;
 export const MAX_PROCESS_SUMMARY = 500;
+/** The newest versions whose file lists the broker keeps. An agent whose read is older reloads every document. */
+export const MAX_PROCESS_CHANGES = 64;
+/** The most files that the answer names as missed. Above it, the agent reloads every document. */
+export const MAX_MISSED_FILES = 256;
 
 /** The SQL part of the storage. */
 type Sql = LogStorage["sql"];
@@ -29,7 +33,8 @@ export const PROCESS_RULE = `a process version needs exactly version (an integer
 /** The 400 message of a bad read body. */
 export const READ_RULE = `a process read needs exactly version (an integer 1 to ${MAX_PROCESS_VERSION})`;
 
-const PATH_RE = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._\-/]+$/;
+// No empty, `.` or `..` part: the CLI refuses the same paths (cli/src/process_view.rs).
+const PATH_RE = /^(?!.*(?:^|\/)\.{0,2}(?:\/|$))[A-Za-z0-9._\-/]+$/;
 const COMMIT_RE = /^[0-9a-f]{7,64}$/;
 // One printable line: no control character, no separator, no format or direction character, no lone surrogate.
 const SUMMARY_BAD =
@@ -83,7 +88,26 @@ export interface ProcessView {
   set_at: string | null;
 }
 
+/** The changes that one agent did not read. */
+export interface MissedChanges {
+  /** Each file of each version above the read of the agent, the newest change first. */
+  missed_files: string[];
+  /** True when `missed_files` cannot be complete: the agent reloads every process document. */
+  missed_all: boolean;
+}
+
 const NONE: ProcessView = { version: null, commit: null, files: [], summary: "", set_at: null };
+
+/** The paths of a stored file list. */
+function storedFiles(text: unknown): string[] {
+  let files: unknown;
+  try {
+    files = JSON.parse(String(text));
+  } catch {
+    files = [];
+  }
+  return Array.isArray(files) ? files.filter((f): f is string => typeof f === "string") : [];
+}
 
 function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -98,6 +122,8 @@ export class ProcessDesk {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS process_reads (agent TEXT PRIMARY KEY, version INTEGER NOT NULL, read_ms INTEGER NOT NULL)",
     );
+    // The file list of each kept version: an agent that missed more than one version gets the files of them all.
+    sql.exec("CREATE TABLE IF NOT EXISTS process_changes (version INTEGER PRIMARY KEY, files TEXT NOT NULL)");
   }
 
   /** The current process version of the channel, or the empty view. */
@@ -106,16 +132,10 @@ export class ProcessDesk {
       .exec("SELECT version, commit_sha, files, summary, set_ms FROM process_version WHERE id = 1")
       .toArray()[0];
     if (row === undefined) return NONE;
-    let files: unknown;
-    try {
-      files = JSON.parse(String(row["files"]));
-    } catch {
-      files = [];
-    }
     return {
       version: Number(row["version"]),
       commit: typeof row["commit_sha"] === "string" ? row["commit_sha"] : null,
-      files: Array.isArray(files) ? files.filter((f): f is string => typeof f === "string") : [],
+      files: storedFiles(row["files"]),
       summary: String(row["summary"]),
       set_at: new Date(Number(row["set_ms"])).toISOString(),
     };
@@ -148,10 +168,31 @@ export class ProcessDesk {
     };
   }
 
+  /**
+   * The files of each version above the read of the agent. The list is complete only when the broker still has
+   * a version at or below that read: then no later version was dropped. An agent with no read missed everything.
+   */
+  missed(agent: string): MissedChanges {
+    const { process_read: read, process_behind: behind } = this.fields(agent);
+    if (!behind) return { missed_files: [], missed_all: false };
+    const rows = this.storage.sql.exec("SELECT version, files FROM process_changes ORDER BY version DESC").toArray();
+    const later = rows.filter((row) => read === null || Number(row["version"]) > read);
+    const files = [...new Set(later.flatMap((row) => storedFiles(row["files"])))];
+    return {
+      missed_files: files.slice(0, MAX_MISSED_FILES),
+      missed_all: read === null || later.length === rows.length || files.length > MAX_MISSED_FILES,
+    };
+  }
+
+  /** The answer of each process route: the channel version, the read of the caller and what the caller missed. */
+  private view(caller: Caller) {
+    const view = this.current();
+    return { ...view, ...this.fields(caller.agent, view.version), ...this.missed(caller.agent) };
+  }
+
   /** `GET /process`: the channel version and the read of the caller. */
   show(caller: Caller): Response {
-    const view = this.current();
-    return json({ ...view, ...this.fields(caller.agent, view.version) });
+    return json(this.view(caller));
   }
 
   /**
@@ -187,7 +228,7 @@ export class ProcessDesk {
           JSON.stringify(value.files) === JSON.stringify(old.files);
         if (same)
           return {
-            response: json({ ...old, ...this.fields(caller.agent, old.version), changed: false }),
+            response: json({ ...this.view(caller), changed: false }),
             messages: [],
           };
         return {
@@ -207,6 +248,11 @@ export class ProcessDesk {
         value.summary,
         now,
       );
+      this.storage.sql.exec("INSERT INTO process_changes VALUES (?, ?)", value.version, JSON.stringify(value.files));
+      this.storage.sql.exec(
+        "DELETE FROM process_changes WHERE version NOT IN (SELECT version FROM process_changes ORDER BY version DESC LIMIT ?)",
+        MAX_PROCESS_CHANGES,
+      );
       const auditLine = audit.record(caller.actor, "process_set", "process version", `version ${value.version}`, now);
       const message = log.append(
         {
@@ -225,9 +271,8 @@ export class ProcessDesk {
         },
         now,
       ).message;
-      const stored = this.current();
       return {
-        response: json({ ...stored, ...this.fields(caller.agent, stored.version), changed: true }),
+        response: json({ ...this.view(caller), changed: true }),
         messages: [message],
         auditLine,
       };

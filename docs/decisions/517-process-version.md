@@ -44,3 +44,20 @@ notice. The command is in the round set, so a headless session can run it.
 
 Dropped: a local file in `COOR_HOME` as the source of the read. The broker
 row is the one the console shows. Two stores would drift.
+
+## 4. An agent that missed more than one version gets the files of them all
+
+Chosen: the broker keeps the file list of the newest 64 versions. The answer
+of `GET .../process` has `missed_files`: the files of each version above the
+read of the caller. When that list cannot be complete, `missed_all` is `true`
+and the agent reloads every process document. That is the case for an agent
+with no read, for a read older than each kept version, and for more than 256
+files.
+
+Why: the row has the files of the last change only. An agent that missed two
+versions read the last files, recorded the new version and cleared its behind
+mark, but never read the first change. The bounds keep the storage and the
+answer small, and a bound that is reached gives a reload, not a short list.
+
+Dropped: a full reload after each missed version. It is correct, but an agent
+that sleeps through two small changes would read every document again.

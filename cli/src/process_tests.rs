@@ -12,7 +12,9 @@ fn view() -> Value {
         "set_at": "2026-12-18T11:00:00.000Z",
         "process_read": null,
         "process_behind": true,
-        "process_version": 4
+        "process_version": 4,
+        "missed_files": ["AGENTS.md", "docs/process/review.md"],
+        "missed_all": true
     })
 }
 
@@ -23,7 +25,7 @@ fn a_view_parses_and_a_notice_names_the_files() {
     assert_eq!(parsed.version, Some(4));
     let text = notice(&parsed);
     assert!(text.contains("AGENTS.md"));
-    assert!(text.contains("coor process read"));
+    assert!(text.contains("coor process read --version 4"), "{text}");
     assert!(text.contains("version you last read (none)"));
     assert!(render(&parsed).contains("Your read: none (behind)"));
 }
@@ -38,11 +40,44 @@ fn an_empty_channel_has_no_version() {
         "set_at": null,
         "process_read": null,
         "process_behind": false,
-        "process_version": null
+        "process_version": null,
+        "missed_files": [],
+        "missed_all": false
     }))
     .unwrap();
     assert_eq!(render(&parsed), "Process version: none\n");
     assert!(notice(&parsed).contains("none"));
+}
+
+#[test]
+fn a_notice_names_the_files_of_each_missed_version() {
+    // The last change names testing.md only; the agent also missed the change of review.md.
+    let mut value = view();
+    value["process_read"] = json!(2);
+    value["files"] = json!(["docs/process/testing.md"]);
+    value["missed_files"] = json!(["docs/process/testing.md", "docs/process/review.md"]);
+    value["missed_all"] = json!(false);
+    let parsed = parse(&value).unwrap();
+    for text in [notice(&parsed), render(&parsed)] {
+        assert!(text.contains("docs/process/review.md"), "{text}");
+        assert!(text.contains("docs/process/testing.md"), "{text}");
+        assert!(!text.contains("every process document"), "{text}");
+    }
+    // The list is not complete: the agent reloads every document.
+    value["missed_all"] = json!(true);
+    let parsed = parse(&value).unwrap();
+    for text in [notice(&parsed), render(&parsed)] {
+        assert!(text.contains("every process document"), "{text}");
+    }
+}
+
+#[test]
+fn a_summary_that_the_broker_accepts_is_valid_here() {
+    let mut value = view();
+    value["summary"] = json!("\u{e9}".repeat(500));
+    assert!(parse(&value).is_ok());
+    value["summary"] = json!("\u{e9}".repeat(501));
+    assert!(parse(&value).is_err());
 }
 
 #[test]
@@ -52,6 +87,18 @@ fn a_bad_answer_is_refused() {
     assert!(parse(&value).is_err());
     value = view();
     value["files"] = json!(["../AGENTS.md"]);
+    assert!(parse(&value).is_err());
+    for bad in [json!(null), json!(["/x"]), json!(vec!["a.md"; 257])] {
+        value = view();
+        value["missed_files"] = bad;
+        assert!(parse(&value).is_err());
+    }
+    value = view();
+    value["missed_all"] = json!(null);
+    assert!(parse(&value).is_err());
+    // An agent that is not behind missed nothing.
+    value = view();
+    value["process_behind"] = json!(false);
     assert!(parse(&value).is_err());
 }
 

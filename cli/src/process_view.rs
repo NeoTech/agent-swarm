@@ -5,7 +5,7 @@ use serde_json::Value;
 use crate::error::CoorError;
 use crate::message;
 
-use super::{MAX_FILES, MAX_PATH, MAX_SUMMARY};
+use super::{MAX_FILES, MAX_MISSED, MAX_PATH, MAX_SUMMARY};
 
 /// The process version of one channel, as `GET .../process` returns it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +17,27 @@ pub(super) struct ProcessView {
     pub set_at: Option<String>,
     pub process_read: Option<u32>,
     pub behind: bool,
+    /// The files of each version above the read of this agent, the newest change first.
+    pub missed: Vec<String>,
+    /// True when `missed` cannot be complete: this agent reloads every process document.
+    pub missed_all: bool,
+}
+
+/// What an agent that is behind reads again.
+fn reload(view: &ProcessView) -> String {
+    let files = if view.missed.is_empty() {
+        "(none)".into()
+    } else {
+        view.missed.join("\n")
+    };
+    if view.missed_all {
+        format!(
+            "Re-read AGENTS.md and every process document of the repository in full: the broker cannot \
+name each file that changed since your read. Files that it can name:\n{files}"
+        )
+    } else {
+        format!("Files that changed since your read:\n{files}")
+    }
 }
 
 /// The text that `coor agent run` adds when this agent is behind the channel version.
@@ -29,20 +50,16 @@ pub(super) fn notice(view: &ProcessView) -> String {
         .version
         .map(|n| n.to_string())
         .unwrap_or_else(|| "?".into());
-    let files = if view.files.is_empty() {
-        "(none)".into()
-    } else {
-        view.files.join("\n")
-    };
     let commit = view.commit.as_deref().unwrap_or("(none)");
     format!(
         "Process version {version} is newer than the version you last read ({read}).\n\
 Commit: {commit}\n\
-Summary: {summary}\n\
-Files:\n{files}\n\
-Re-read those files before you take a lease. Then run `coor process read`. \
+Summary of the last change: {summary}\n\
+{reload}\n\
+Re-read them before you take a lease. Then run `coor process read --version {version}`. \
 Say process version {version} in your STATUS line.",
-        summary = view.summary
+        summary = view.summary,
+        reload = reload(view),
     )
 }
 
@@ -61,8 +78,13 @@ pub(super) fn render(view: &ProcessView) -> String {
     } else {
         view.files.join(", ")
     };
+    let missed = if view.behind {
+        format!("{}\n", reload(view))
+    } else {
+        String::new()
+    };
     format!(
-        "Process version: {version}\nCommit: {commit}\nFiles: {files}\nSummary: {summary}\nSet at: {set_at}\nYour read: {read}\n",
+        "Process version: {version}\nCommit: {commit}\nFiles: {files}\nSummary: {summary}\nSet at: {set_at}\nYour read: {read}\n{missed}",
         commit = view.commit.as_deref().unwrap_or("(none)"),
         summary = view.summary,
         set_at = view.set_at.as_deref().unwrap_or("(none)"),
@@ -91,6 +113,19 @@ fn version_of(value: &Value) -> Result<Option<u32>, CoorError> {
     }
 }
 
+/// A list of at most `max` paths.
+fn paths_of(value: &Value, max: usize) -> Result<Vec<String>, CoorError> {
+    let files = value.as_array().ok_or_else(bad)?;
+    if files.len() > max {
+        return Err(bad());
+    }
+    files
+        .iter()
+        .map(|file| file.as_str().filter(|p| is_path(p)).map(str::to_owned))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(bad)
+}
+
 /// Validate the answer of the broker at the edge.
 pub(super) fn parse(value: &Value) -> Result<ProcessView, CoorError> {
     let version = version_of(&value["version"])?;
@@ -99,15 +134,7 @@ pub(super) fn parse(value: &Value) -> Result<ProcessView, CoorError> {
         Value::String(text) if is_commit(text) => Some(text.clone()),
         _ => return Err(bad()),
     };
-    let files = value["files"].as_array().ok_or_else(bad)?;
-    if files.len() > MAX_FILES {
-        return Err(bad());
-    }
-    let mut paths = Vec::with_capacity(files.len());
-    for file in files {
-        let path = file.as_str().filter(|p| is_path(p)).ok_or_else(bad)?;
-        paths.push(path.to_owned());
-    }
+    let paths = paths_of(&value["files"], MAX_FILES)?;
     let summary = value["summary"]
         .as_str()
         .filter(|s| is_summary(s))
@@ -122,6 +149,11 @@ pub(super) fn parse(value: &Value) -> Result<ProcessView, CoorError> {
     };
     let process_read = version_of(&value["process_read"])?;
     let behind = value["process_behind"].as_bool().ok_or_else(bad)?;
+    let missed = paths_of(&value["missed_files"], MAX_MISSED)?;
+    let missed_all = value["missed_all"].as_bool().ok_or_else(bad)?;
+    if !behind && (missed_all || !missed.is_empty()) {
+        return Err(bad());
+    }
     if version.is_none()
         && (commit.is_some()
             || !paths.is_empty()
@@ -139,6 +171,8 @@ pub(super) fn parse(value: &Value) -> Result<ProcessView, CoorError> {
         set_at,
         process_read,
         behind,
+        missed,
+        missed_all,
     })
 }
 
@@ -171,7 +205,8 @@ fn regex_path(text: &str) -> bool {
 }
 
 pub(super) fn is_summary(text: &str) -> bool {
-    text.len() <= MAX_SUMMARY
+    // The broker counts UTF-16 units, so a summary that it accepts is valid here too.
+    text.encode_utf16().count() <= MAX_SUMMARY
         && !text
             .chars()
             .any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}')

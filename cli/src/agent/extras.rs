@@ -198,8 +198,7 @@ pub fn read_focus(path: &Path) -> Result<String, String> {
 pub fn add_process(prompt: &str, note: &str) -> String {
     format!(
         "{prompt}\n\n## Process version\n\nThe channel process version is newer than the version \
-this loop last recorded. Re-read the named files before you take a lease. Then run \
-`coor process read`. Say the version in your STATUS line.\n\n{note}\n"
+this loop last recorded. Do the steps below before you take a lease.\n\n{note}\n"
     )
 }
 

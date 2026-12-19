@@ -51,7 +51,7 @@ settings and no network. A person reads the table in the README.
 
 1. `coor doctor`: check settings, broker and role.
 2. `coor notes`: read the channel rules and the agent id pattern.
-3. When the startup text names a process version, re-read those files and run `coor process read` before the next step.
+3. When the startup text names a process version, re-read the files that it names and run the `coor process read --version <n>` that it gives before the next step.
 4. `coor monitor`: keep one monitor running; it sends the heartbeat.
 5. `coor next` (or `coor lease take <key>`): take work.
 6. `coor send`: tell the others what is true.
@@ -243,9 +243,11 @@ admin, a channel-admin, a coordinator, or the holder of `coordinator:main`.
     coor process set --version <n> --summary "<text>" [--commit <sha>] [--file <path>]...
     coor process read [--version <n>]
 
-Show prints the channel version, the files, the summary and your read.
-`read` with no `--version` records the channel version. Run it after you
-re-read the named files and before you take a lease. `coor who` prints a
+Show prints the channel version, the files of the last change, the summary
+and your read. When you are behind, it also prints each file that changed
+since your read, or tells you to reload every process document. `read` with no
+`--version` records the channel version: give the version that you read. Run
+it after you re-read the files and before you take a lease. `coor who` prints a
 second line for an agent that is behind.
 
 ## coor council

@@ -1,7 +1,11 @@
 // The process version of a channel (NeoTech/agent-swarm#517, docs/protocol.md section 32): monotonic set, one event, a recorded read, and the behind mark. Local Miniflare. No Cloudflare account.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { AuditLog } from "../dist/audit.js";
+import { MessageLog } from "../dist/log.js";
+import { MAX_MISSED_FILES, MAX_PROCESS_CHANGES, ProcessDesk } from "../dist/process_version.js";
 import { BASE, auth, openStream, replay, startBroker, take } from "./support/broker.mjs";
+import { storage } from "./support/sqlite.mjs";
 import { fakeToken } from "./support/tokens.mjs";
 import { browser } from "./helpers/web_console_browser.mjs";
 
@@ -29,6 +33,8 @@ const EMPTY = {
   process_read: null,
   process_behind: false,
   process_version: null,
+  missed_files: [],
+  missed_all: false,
 };
 
 test("a privileged caller sets a higher version, one event, and each agent records its own read", async (t) => {
@@ -92,6 +98,65 @@ test("a privileged caller sets a higher version, one event, and each agent recor
   );
 });
 
+test("an agent that missed more than one version gets the files of each of them", async (t) => {
+  const mf = await startBroker();
+  t.after(() => mf.dispose());
+  const set = async (version, files) =>
+    assert.equal((await call(mf, "process", "PUT", { ...VALUE, version, files }, "ops:admin")).status, 200);
+  const read = async (version, who) => (await call(mf, "process/read", "POST", { version }, who)).json();
+  const show = async (who) => (await call(mf, "process", "GET", undefined, who)).json();
+  const missed = (view) => [view.process_behind, view.missed_files, view.missed_all];
+
+  await set(1, ["AGENTS.md"]);
+  await read(1, "late:worker");
+  await set(2, ["docs/process/review.md"]);
+  assert.deepEqual(missed(await show("late:worker")), [true, ["docs/process/review.md"], false]);
+  await read(2, "prompt:worker");
+  await set(5, ["docs/process/testing.md", "AGENTS.md"]);
+
+  const late = await show("late:worker");
+  assert.deepEqual(late.files, ["docs/process/testing.md", "AGENTS.md"], "the row is still the last change");
+  assert.deepEqual(missed(late), [true, ["docs/process/testing.md", "AGENTS.md", "docs/process/review.md"], false]);
+  assert.deepEqual(missed(await show("prompt:worker")), [true, ["docs/process/testing.md", "AGENTS.md"], false]);
+  // An agent with no read missed documents that no change names.
+  assert.equal((await show("new:worker")).missed_all, true);
+  // A read of an earlier version keeps the later changes; the read of the last one clears them.
+  assert.deepEqual(missed(await read(2, "late:worker")), [true, ["docs/process/testing.md", "AGENTS.md"], false]);
+  assert.deepEqual(missed(await read(5, "late:worker")), [false, [], false]);
+});
+
+test("an agent reloads every document when the broker cannot name each missed file", async () => {
+  const db = storage();
+  const log = new MessageLog(db);
+  const audit = new AuditLog(db);
+  const desk = new ProcessDesk(db);
+  const admin = { agent: "ops", role: "admin", actor: "ops" };
+  const worker = (agent) => ({ agent, role: "worker" });
+  const set = (version, files) => {
+    const value = { version, commit: null, files, summary: "x" };
+    assert.equal(desk.set(value, admin, 1000 + version, audit, log, "example/test").response.status, 200);
+  };
+  set(1, ["first.md"]);
+  assert.equal(desk.read({ version: 1 }, worker("one"), 2000).status, 200);
+  for (let version = 2; version <= MAX_PROCESS_CHANGES; version++) set(version, [`f${version}.md`]);
+  // Version 1 is still kept: the list is complete.
+  assert.equal(desk.missed("one").missed_all, false);
+  assert.equal(desk.missed("one").missed_files.length, MAX_PROCESS_CHANGES - 1);
+  set(MAX_PROCESS_CHANGES + 1, ["last.md"]);
+  assert.equal(desk.missed("one").missed_all, true, "version 1 is dropped: the broker cannot prove a complete list");
+
+  // More files than the answer can name.
+  const base = MAX_PROCESS_CHANGES + 1;
+  assert.equal(desk.read({ version: base }, worker("two"), 3000).status, 200);
+  for (let i = 1; i <= 5; i++)
+    set(
+      base + i,
+      Array.from({ length: 64 }, (_, n) => `many/${i}-${n}.md`),
+    );
+  const many = desk.missed("two");
+  assert.deepEqual([many.missed_files.length, many.missed_all], [MAX_MISSED_FILES, true]);
+});
+
 test("the broker refuses a bad process body and a body that holds a token", async (t) => {
   const mf = await startBroker();
   t.after(() => mf.dispose());
@@ -104,6 +169,9 @@ test("the broker refuses a bad process body and a body that holds a token", asyn
     { ...VALUE, commit: "ABC" },
     { ...VALUE, files: ["../AGENTS.md"] },
     { ...VALUE, files: ["/AGENTS.md"] },
+    { ...VALUE, files: ["docs//AGENTS.md"] },
+    { ...VALUE, files: ["./AGENTS.md"] },
+    { ...VALUE, files: ["docs/"] },
     { ...VALUE, files: ["AGENTS.md", "AGENTS.md"] },
     { ...VALUE, summary: "line\nbreak" },
     { ...VALUE, summary: `token ${fakeToken()}` },

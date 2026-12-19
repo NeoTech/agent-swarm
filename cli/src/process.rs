@@ -9,6 +9,8 @@ use crate::{credentials, http, settings};
 /// The largest version (`MAX_PROCESS_VERSION` of worker/src/process_version.ts).
 pub const MAX_VERSION: u32 = 2_147_483_647;
 pub(super) const MAX_FILES: usize = 64;
+/// The most files that the broker names as missed (`MAX_MISSED_FILES` of the worker).
+pub(super) const MAX_MISSED: usize = 256;
 pub(super) const MAX_PATH: usize = 200;
 pub(super) const MAX_SUMMARY: usize = 500;
 
@@ -25,7 +27,7 @@ Usage: coor process [settings]
 Show the process version of the channel, the files of the last change and the version you read.
 set stores a higher version. The caller is an admin, a channel-admin, a coordinator or the holder of coordinator:main.
 read records the version you read. With no --version, it records the channel version.
-Re-read the named files before you take a lease, then run read.
+Re-read the files that you missed before you take a lease, then run read --version with the version you read.
 ";
 
 fn bad() -> CoorError {
