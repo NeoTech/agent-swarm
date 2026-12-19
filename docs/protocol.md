@@ -2630,6 +2630,48 @@ The monitor sends the change after it moves its cursor. A failed change is
 one `coor monitor:` line on stderr. It never stops delivery. The monitor
 reports what it read. It does not obey the message.
 
+**Stalled jobs (#420).** A job that an agent or the queue starts (a build, a
+gate, a pool job) can be registered with the status route, with the same
+token rules as the status of the caller. The owner is the agent of the token.
+Three more `op` values:
+
+- `{"op": "job_start", "name": "<name>", "stall_min": N, "limit_min": M}`
+  adds a running job, or replaces the run of the same name. The name has 1 to
+  64 characters: `a` to `z`, `0` to `9`, `.`, `_`, `-`; the first is a letter
+  or a digit. `stall_min` (5 to 1440) means that the job has a log that
+  `coor monitor` watches. `limit_min` (1 to 10080) is a time limit. A job
+  needs one of them or both. Each other field is `400 bad_request`. A name
+  with the admin secret or a web console password is `400 bad_request`, for
+  each of the three values. An agent has at most 32 running jobs (`413`).
+- `{"op": "job_progress", "name": "<name>", "age_s": N}` is the age of the
+  last growth of the log, as the session `progress` (#387). The broker keeps
+  the later of the reported time and the start time. It applies only to a
+  job with `stall_min`: the answer has `applied`.
+- `{"op": "job_end", "name": "<name>"}` removes the job; the answer has
+  `ended`.
+
+The broker decides with its own clock. A job is stalled (trigger 1, `reason`
+`no_growth`) when the broker time is more than `stall_min` minutes after the
+later of the start and the last progress. It is stalled (trigger 2, `reason`
+`over_time`) when the broker time is more than `limit_min` minutes after the
+start, also while the log still grows. When both are true, the reason is the
+trigger that came first. The log path never goes to the broker.
+
+A job view has `owner`, `name`, `started_at`, `progress_at` (null without a
+log), `stall_min`, `limit_min`, `stalled` and `reason`. The presence answer
+(section 16) has `jobs`, a list of the views of each running job (empty without
+one). The console snapshot has `jobs` on each agent row, for the jobs of that
+agent. An older broker sends neither.
+
+**One notice.** When a job becomes stalled, the broker writes one `event`
+message `job_stalled` from `broker` to the owner. The body is one line with no
+path, `the job <name> of <owner> is stalled: <why>`. The mark that the job
+has its notice is stored in the same transaction as the message, so a later
+tick, a status request or a retry sends no second one. The alarm is set for
+the time of the next trigger. A new `job_start` of the same name is a new run
+with a new notice. A job that recovers after its notice (its log grows again)
+stops showing as stalled, and gets no second notice.
+
 **Preflight.** `coor preflight` (section 25) sets the status from its final
 result, after the broker answer. A `WAIT` sets `waiting` with the text
 `preflight WAIT: <reason>`. A `READY` sends `DELETE .../status?only=waiting`,

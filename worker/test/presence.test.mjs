@@ -31,7 +31,7 @@ test("each channel role can read presence only in the channel that issued the to
     const response = await presence(mf, token);
     assert.equal(response.status, 200, role);
     assert.match(response.headers.get("Cache-Control") ?? "", /\bno-store\b/);
-    assert.deepEqual(await response.json(), { streams: [] });
+    assert.deepEqual(await response.json(), { streams: [], jobs: [] });
     assert.equal((await presence(mf, token, OTHER)).status, 401, role);
     assert.equal((await presence(mf, token, BASE, { method: "POST" })).status, 405);
     assert.equal((await presence(mf, token, BASE, { query: "?extra=1" })).status, 400);

@@ -1,5 +1,6 @@
 // The agent status route of NeoTech/agent-swarm#268 (docs/protocol.md, section "Agent status"); RFC 9110 methods, validated at the Worker edge.
 import { parseStatusInput } from "./agent_status.js";
+import { parseJobInput } from "./job_status.js";
 import { containsAdminSecret } from "./auth.js";
 import { readJsonText } from "./body.js";
 import { command } from "./forward.js";
@@ -34,6 +35,16 @@ export async function statusRoute(
     value = JSON.parse(text.value);
   } catch {
     return errorResponse(400, "bad_request", "the status must be JSON");
+  }
+  // Issue #420: a job change has its own checks; the object checks it again.
+  const job = parseJobInput(value);
+  if (job !== null) {
+    if (!job.ok) return refusalResponse(job.refusal);
+    // The name goes into the notice in the log and into the presence answer: no secret can be in it.
+    const { name } = job.value;
+    if (containsAdminSecret(env.COOR_ADMIN_SECRET, name) || containsWebSecret(request, env, name))
+      return errorResponse(400, "bad_request", "the job name holds a secret");
+    return command(stub, "/status", credential, value);
   }
   const input = parseStatusInput(value, Date.now());
   if (!input.ok) return refusalResponse(input.refusal);

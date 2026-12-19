@@ -45,9 +45,15 @@ function statusClock(ms, now) {
   if (date.toDateString() !== new Date(now).toDateString()) Object.assign(options, {month: 'short', day: '2-digit'});
   return date.toLocaleString([], options);
 }
+// Issue #420: one line for each stalled job of the agent: "stalled job build-1: log did not grow for 20 min" or "... ran past its limit of 60 min".
+function jobLines(jobs) {
+  if (!Array.isArray(jobs)) return [];
+  return jobs.filter(job => job && job.stalled === true && typeof job.name === 'string').map(job =>
+    'stalled job ' + job.name + ': ' + (job.reason === 'over_time' ? 'ran past its limit of ' + job.limit_min + ' min' : 'log did not grow for ' + job.stall_min + ' min'));
+}
 function statusKey(agent) {
   const {line, result} = statusTexts(agent.status, brokerTime ?? 0, statusClock);
-  return line + '\n' + result;
+  return line + '\n' + result + '\n' + jobLines(agent.jobs).join('\n');
 }
 function statusCell(agent) {
   const cell = document.createElement('td');
@@ -57,7 +63,9 @@ function statusCell(agent) {
     cell.append(state);
   }
   if (result) { const last = text('span', result); last.className = 'agent-result'; cell.append(last); }
-  if (line || result) cell.title = [line, result].filter(Boolean).join('\n');
+  const jobs = jobLines(agent.jobs);
+  for (const job of jobs) { const row = text('span', job); row.className = 'agent-status status-stalled'; cell.append(row); }
+  if (line || result || jobs.length) cell.title = [line, result, ...jobs].filter(Boolean).join('\n');
   return cell;
 }
 `;

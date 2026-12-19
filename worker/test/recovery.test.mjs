@@ -94,7 +94,7 @@ test("an outage schedules lease expiry without external work", async () => {
     log: { oldestTs: () => null },
     desk: { nextExpiry: () => T0 + CAP },
     workflow: { nextExpiry: () => null },
-    console: { nextExpiry: () => null },
+    console: { nextExpiry: () => null, nextJobDeadline: () => null },
     runners: { nextExpiry: () => null },
     state: { storage: { getAlarm: async () => null, setAlarm: async (time) => scheduled.push(time) } },
   });

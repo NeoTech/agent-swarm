@@ -38,6 +38,8 @@ start, an error of coor gives the exit code of coor (2 for a refusal). One
 job at a time for each job id. On Unix, SIGTERM, SIGINT or SIGHUP to coor
 ends the program, and the end of coor ends each process of the job. A
 headless session of coor agent run cannot run coor job.
+
+Also: coor job start|end|list marks a job as stalled (coor job start --help).
 ";
 
 /// The roles that a job token can have: no role that manages tokens or the
@@ -159,6 +161,16 @@ fn run_child(command: &mut Command) -> Result<Option<i32>, CoorError> {
 
 /// Run `coor job` with the broker and real processes.
 pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
+    // Issue #420: `start`, `end` and `list` register a job for the stall rule; they run no command.
+    if words
+        .first()
+        .is_some_and(|word| crate::job_stall::is_verb(word))
+    {
+        let text = crate::job_stall::run(words, env)?;
+        write!(std::io::stdout(), "{text}")
+            .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))?;
+        return Ok(0);
+    }
     let io = Io {
         identity: &job_broker::identity,
         run: &run_child,
