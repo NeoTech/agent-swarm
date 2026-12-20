@@ -25,8 +25,20 @@ pub fn counted_accounts<'a>(
         .collect()
 }
 
+/// Remove an ordered-list prefix (`1.` or `1)`) from the start of a line.
+fn strip_list_marker(line: &str) -> &str {
+    let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    if rest.len() < line.len() {
+        if let Some(after) = rest.strip_prefix(['.', ')']) {
+            return after.trim_start();
+        }
+    }
+    line
+}
+
 /// True when an audit text says that the audit failed: an own line (not in
-/// a code block or a `>` quote) that starts with `BLOCKER`, or a `Verdict`
+/// a code block or a `>` quote, after a list prefix such as `-` or `1.`)
+/// that starts with `BLOCKER`, or a `Verdict`
 /// line with `fail`, `changes`, `rework` or `not clean`. A failed audit
 /// makes its review a pre-check (Camcraft review.md), so it does not clear
 /// the PR.
@@ -46,7 +58,7 @@ pub fn audit_failed(text: &str) -> bool {
             .filter(|c| !matches!(c, '*' | '_' | '`'))
             .collect::<String>()
             .to_ascii_lowercase();
-        let plain = plain.trim_start_matches(['-', '#', ' ']);
+        let plain = strip_list_marker(plain.trim_start_matches(['-', '+', '#', ' ']));
         if plain.starts_with("blocker") {
             return true;
         }

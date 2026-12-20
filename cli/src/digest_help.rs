@@ -195,12 +195,12 @@ pub fn run(
     if parsed.take {
         return run_take(parsed, &filter, gh, now, env);
     }
+    let agent = match parsed.agent.clone() {
+        Some(agent) => Some(agent),
+        None => settings::agent_id_only(&parsed.overrides, env)?,
+    };
     let caller = CallerIdentity {
-        agent: parsed.agent.clone().or_else(|| {
-            env("COOR_AGENT_ID")
-                .map(|v| v.trim().to_string())
-                .filter(|v| crate::message::is_agent_id(v))
-        }),
+        agent,
         account: parsed.account.clone(),
     };
     let (rules, source) = load_rules(parsed, gh)?;
@@ -294,10 +294,22 @@ impl LeaseBroker for Client {
     }
 }
 
+/// True when the lease list has a claim on the PR of `entry` other than the
+/// lease `own_key` itself: an `issue:<PR>` lease, a lease with `pr: <PR>`, a
+/// merge queue entry, or for a takeover a lease on a linked issue.
+fn claimed_by_other(answer: &Value, entry: &WantedEntry, own_key: &str) -> Result<bool, CoorError> {
+    let mut others = answer.clone();
+    if let Some(list) = others.get_mut("leases").and_then(Value::as_array_mut) {
+        list.retain(|lease| lease.get("key").and_then(Value::as_str) != Some(own_key));
+    }
+    Ok(BrokerClaims::parse(&others)?.blocks(entry))
+}
+
 /// Lease `file:pr/<N>` on the first free candidate. The broker checks only
-/// the new key, so for a takeover the leases are read again after the take:
-/// when a lease on a linked issue came in while GitHub was read, the PR
-/// lease goes back and the next candidate is tried.
+/// the new key, so for each kind the leases are read again after the take:
+/// when another claim on the PR (or on a linked issue of a takeover) came
+/// in while GitHub was read, the PR lease goes back and the next candidate
+/// is tried.
 pub(crate) fn take_first(
     broker: &dyn LeaseBroker,
     candidates: &[WantedEntry],
@@ -315,19 +327,20 @@ pub(crate) fn take_first(
             Err(err) => return Err(err),
         };
         check_pr_lease(&answer, &key)?;
-        if entry.kind == HelpKind::Takeover && !entry.pr.linked.is_empty() {
-            match broker.leases().and_then(|v| BrokerClaims::parse(&v)) {
-                Ok(claims) if !claims.blocks_linked(entry) => {}
-                Ok(_) => {
-                    broker.release(&key)?;
-                    continue;
+        match broker
+            .leases()
+            .and_then(|v| claimed_by_other(&v, entry, &key))
+        {
+            Ok(false) => {}
+            Ok(true) => {
+                broker.release(&key)?;
+                continue;
+            }
+            Err(err) => {
+                if let Err(release) = broker.release(&key) {
+                    eprintln!("coor digest: the lease {key} was not released: {release}");
                 }
-                Err(err) => {
-                    if let Err(release) = broker.release(&key) {
-                        eprintln!("coor digest: the lease {key} was not released: {release}");
-                    }
-                    return Err(err);
-                }
+                return Err(err);
             }
         }
         return Ok(format!("{}\n", merge_lease_json(answer, entry)));

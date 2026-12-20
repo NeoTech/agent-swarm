@@ -223,8 +223,8 @@ Each eligible PR is sorted by priority, then help kind (`audit`, `review`,
   `<!-- review-audit: <full head> -->` on its current head from an
   independent collaborator. The auditor is not the author and not a counted
   reviewer (by agent id, or by account when the PR has no `Agent:` line). An
-  audit with a `BLOCKER` line or a failed `Verdict` line does not clear the
-  PR.
+  audit with a `BLOCKER` line or a failed `Verdict` line (also after a list
+  prefix such as `-` or `1.`) does not clear the PR.
 - **`review`**: clean state (not conflicting, no `block_labels`, no open change
   request or current-head blocker) with fewer counted reviews on the current
   head than `needed`.
@@ -237,13 +237,18 @@ Each eligible PR is sorted by priority, then help kind (`audit`, `review`,
 Skip and hold rules come from `.coor/digest.toml` or the built-in profile
 (`skip_labels`, `wait_labels`, `merge_decisions`). Passing `--agent` /
 `--account` excludes the caller's own PRs and own reviews to audit (by
-account when no agent id is given). The priority shows the label of the
-rules. Passing `--take` checks live leases and queue slots on the broker and
-takes `file:pr/<N>` (`--pr <N>`) on the top free candidate (exit code 5 when
-none is free). `--take` reads the repository of the channel: a `--repo` for
-another repository is refused before any broker call. After it takes a
-takeover, it reads the leases again: when a linked issue got a lease during
-the GitHub reads, it releases the PR lease and tries the next candidate.
+account when no agent id is given). Without `--agent`, the agent id comes
+from `--agent-id`, `COOR_AGENT_ID` or `agent_id` in `config.toml`. The
+priority shows the label of the rules. Passing `--take` checks live leases
+and queue slots on the broker and takes `file:pr/<N>` (`--pr <N>`) on the
+top free candidate (exit code 5 when none is free). `--take` reads the
+repository of the channel: a `--repo` for another repository is refused
+before any broker call. After each take, of each help kind, it reads the
+leases again: when another claim on the PR (an `issue:<PR>` lease, a lease
+with that `pr`, a queue entry) or, for a takeover, a lease on a linked issue
+came in during the GitHub reads, it releases the PR lease and tries the next
+candidate. A claim that comes in after that second read is not seen: the
+broker checks only the key that it leases.
 
 ## Limits
 
