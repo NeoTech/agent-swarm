@@ -8,6 +8,7 @@ use crate::message;
 use crate::settings::{self, CONFIG_FILE};
 
 use super::deliver::QUIET_LIMIT;
+use super::deny::{self, DenyConfig};
 use super::screen::Profile;
 
 /// The settings of `coor wrap`.
@@ -30,6 +31,8 @@ pub struct WrapConfig {
     pub channel_wait: Duration,
     /// True: run `coor preflight` before the start and before each task (#541).
     pub preflight: bool,
+    /// The commands that the tool refuses (#522).
+    pub deny: DenyConfig,
 }
 
 /// `deliver` of `[wrap]` and `--deliver` (#480).
@@ -92,6 +95,7 @@ impl Default for WrapConfig {
             deliver: Deliver::Type,
             channel_wait: CHANNEL_WAIT,
             preflight: true,
+            deny: DenyConfig::default(),
         }
     }
 }
@@ -122,7 +126,7 @@ pub fn load(home: &Path) -> Result<WrapConfig, CoorError> {
     }
 }
 
-fn strings(value: &toml::Value, key: &str) -> Result<Vec<String>, String> {
+pub(super) fn strings(value: &toml::Value, key: &str) -> Result<Vec<String>, String> {
     let bad = || format!("'{key}' must be a list of strings");
     value
         .as_array()
@@ -177,6 +181,7 @@ pub fn parse(table: &toml::Table) -> Result<WrapConfig, String> {
             "preflight" => {
                 config.preflight = value.as_bool().ok_or("'preflight' must be true or false")?;
             }
+            "deny" => config.deny = deny::parse(value)?,
             "tool" => {
                 let tools = value.as_table().ok_or("'tool' must be a table")?;
                 for (name, profile) in tools {

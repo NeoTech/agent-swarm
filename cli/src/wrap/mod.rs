@@ -4,6 +4,7 @@ pub mod channel;
 pub mod classify;
 pub mod config;
 pub mod deliver;
+pub mod deny;
 pub mod feed;
 pub mod input;
 pub mod invisible;
@@ -12,6 +13,7 @@ pub mod model;
 pub mod pace;
 pub mod preflight;
 pub mod pty;
+mod raw;
 pub mod report;
 pub mod screen;
 pub mod write;
@@ -30,6 +32,7 @@ use classify::{nudge_text, Receiver};
 use config::Deliver;
 use deliver::{Deliverer, Timings};
 use feed::Feed;
+use raw::RawMode;
 pub use report::{channel_line, end_lines, quiet_rule, start_line, Start};
 
 /// The usage text of `coor wrap`.
@@ -59,6 +62,13 @@ is 0: no wait.
                   --dangerously-load-development-channels server:coor to the
                   program, and sends each line as a channel event. Accept
                   the warning dialog of claude at each start
+
+The tool gets the deny policy of [wrap.deny]: a built-in baseline (no force
+push, no push to the default branch or to upstream, no gh merge or close, no
+git reset --hard, no sudo, no curl, no ssh, rsync or other remote shell
+and file transfer) and your commands. claude gets it as
+--disallowedTools, codex as a file in $CODEX_HOME/rules. coor does not start
+a tool whose rules it cannot apply, unless 'unguarded' names the tool.
 
 The program gets COOR_HOME (the settings folder) and COOR_WRAP_LOG (the log
 file). The exit code is the exit code of <program> (1 after a signal). A
@@ -166,25 +176,6 @@ pub fn child_env(home: &Path, log: &Path, flags: &Overrides) -> Vec<(String, Str
     env
 }
 
-/// The raw mode of the terminal of the user. A drop restores it, also
-/// after an error.
-struct RawMode;
-
-impl RawMode {
-    fn on() -> Result<RawMode, CoorError> {
-        crossterm::terminal::enable_raw_mode().map_err(|err| {
-            CoorError::Io(format!("cannot set the raw mode of the terminal: {err}"))
-        })?;
-        Ok(RawMode)
-    }
-}
-
-impl Drop for RawMode {
-    fn drop(&mut self) {
-        let _ = crossterm::terminal::disable_raw_mode();
-    }
-}
-
 /// Run `coor wrap`: the exit code of the program.
 pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
     let Some(args) = parse(words)? else {
@@ -213,8 +204,13 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     let home: PathBuf = std::path::absolute(&settings.home).map_err(|err| {
         CoorError::Io(format!("cannot resolve {}: {err}", settings.home.display()))
     })?;
+    // Before the monitor: a tool whose deny rules cannot be applied does not start (#522).
+    // The rule folder changes only after the monitor started (see the commit below).
+    let guard = deny::prepare(&config.deny, &tool, &args.program, &home, env)?;
     let log_path = home.join("wrap").join("monitor.log");
     let log = feed::Log::open(&log_path)?;
+    let _ = log.line(&guard.line);
+    eprintln!("{}", guard.line);
     let log_text = log_path.display().to_string();
     let (channel_gate, pty_gate, review_only) =
         preflight::prepare(config.preflight, &tool, &home, &args.overrides, &log);
@@ -231,7 +227,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         now: 0,
         direct_from: config.direct_from.clone(),
     };
-    let kind = client_kind(&config, profile.as_ref());
+    let kind = client_kind(&config, profile.as_ref()).with_deny(guard.version);
     let rx = feed::start(settings, token, me, log.clone(), kind, channel);
     let mut early = Vec::new();
     // A second monitor on the same cursor ends at once: refuse before the start.
@@ -256,6 +252,8 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
             }
         }
     }
+    // This start holds the monitor now: only now can it change the rules of the agent.
+    guard.change.commit()?;
     if review_only {
         if channel {
             early.insert(0, Feed::Notice(preflight::REVIEW_ONLY_NOTICE.into()));
@@ -273,6 +271,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         "held during a turn"
     };
     let (mut program, mut feed, mut session) = (args.program.clone(), rx, None);
+    program.extend(guard.args);
     if channel {
         let options = channel::route::Options {
             nudge: config.nudge.then(|| nudge_text(&log_text)),

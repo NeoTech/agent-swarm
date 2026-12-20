@@ -223,6 +223,19 @@ fn a_direct_message_and_a_nudge_arrive_as_channel_events_and_nothing_is_typed() 
         serde_json::from_str::<Value>(&replies[1]).unwrap()["result"],
         json!({})
     );
+    // Issue #522: the deny rules come first, and the broker got their version.
+    assert_eq!(args[0], "--disallowedTools");
+    assert!(
+        args.contains(&"Bash(gh pr merge:*)".to_string()),
+        "{args:?}"
+    );
+    let deny = broker.state.deny_policies.lock().unwrap()[0].clone();
+    assert!(
+        run.stderr
+            .contains(&format!("coor wrap: deny policy {deny}: ")),
+        "{deny}: {}",
+        run.stderr
+    );
     let n = args.len();
     assert_eq!(args[n - 4], "--mcp-config");
     assert_eq!(
@@ -292,6 +305,41 @@ fn with_no_channel_server_the_lines_are_typed() {
         "{}",
         run.stderr
     );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+// Issue #522: no tool starts unguarded without an explicit setting, and then the broker shows `none`.
+#[test]
+fn a_tool_whose_deny_rules_cannot_be_applied_does_not_start() {
+    let (broker, home, dir) = setup("w522a", "");
+    let mark = dir.join("started");
+    let touch = ["wrap", "--", "touch", mark.to_str().unwrap()];
+    let run = finish(coor_command(&home, &touch).spawn().unwrap());
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert!(
+        run.stderr.contains("unguarded = [\"touch\"]"),
+        "{}",
+        run.stderr
+    );
+    assert!(!mark.exists(), "the tool did not start");
+    assert!(broker.subscribes().is_empty(), "no monitor started");
+
+    let config = home.join("config.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(
+        &config,
+        format!("{text}\n[wrap.deny]\nunguarded = [\"touch\"]\n"),
+    )
+    .unwrap();
+    let run = finish(coor_command(&home, &touch).spawn().unwrap());
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert!(mark.exists());
+    assert!(
+        run.stderr.contains("coor wrap: deny policy none: "),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(broker.state.deny_policies.lock().unwrap()[0], "none");
     let _ = std::fs::remove_dir_all(&home);
 }
 
