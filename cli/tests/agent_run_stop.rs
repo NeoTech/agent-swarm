@@ -198,6 +198,30 @@ mod unix {
     }
 
     #[test]
+    fn a_pause_file_that_comes_during_the_session_status_starts_no_session_and_keeps_the_inbox() {
+        let agent = Agent::new("claude", &[]);
+        let pause = agent.root().join("PAUSE");
+        let new = agent.root().join("inbox.d/new.jsonl");
+        std::fs::write(&new, "ORDER review #9\n").unwrap();
+        // The broker writes PAUSE while it answers the slow `session` status
+        // (the review at d6076c1): the tool must not run.
+        *agent.f.broker.state.file_on_session.lock().unwrap() = Some(pause.clone());
+        let mut child = agent.spawn(&["--rounds", "1"], "ok");
+        agent.wait_log("pause: the PAUSE file: pacer (", 30);
+        no_session_for(&agent, 1500);
+        assert_eq!(read(&new), "ORDER review #9\n", "{}", agent.log());
+        std::fs::remove_file(&pause).unwrap();
+        agent.wait_log("pause ended", 10);
+        let start = Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(30), "{}", agent.log());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(agent.calls().len(), 1, "{}", agent.log());
+        assert!(!new.exists(), "the next session took the inbox");
+    }
+
+    #[test]
     fn a_hold_of_the_own_issue_stops_and_a_freeze_survives_a_restart() {
         let agent = Agent::new("codex", &[]);
         std::fs::write(agent.root().join("STOP"), "x\n").unwrap();

@@ -109,6 +109,8 @@ pub struct State {
     pub presence: Mutex<Option<Value>>,
     /// #537: write `pacer` to this file while the next `GET /process` is answered.
     pub file_on_process: Mutex<Option<PathBuf>>,
+    /// #537: write `pacer` to this file while the next `session` status is answered.
+    pub file_on_session: Mutex<Option<PathBuf>>,
     stop: AtomicBool,
 }
 

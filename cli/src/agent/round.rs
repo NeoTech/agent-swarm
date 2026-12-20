@@ -221,13 +221,17 @@ impl Loop<'_> {
                 None
             }
         };
-        // #537: the broker requests above can take seconds. A pause that
-        // came in that time starts no session, and the inbox stays new.
+        let start = now();
+        let ts = stamp(start);
+        let body =
+            json!({"state": "session", "text": format!("session {ts} ({})", self.tool.name())});
+        self.set_status(body.clone());
+        // #537: the broker requests above, the session status included, can
+        // take seconds. A pause that came in that time starts no session:
+        // the check comes before the inbox moves, so the inbox stays new.
         if self.paused() {
             return Ok(None);
         }
-        let start = now();
-        let ts = stamp(start);
         let inbox = self.take_inbox(&ts);
         let clone = std::path::PathBuf::from(self.value(keys::CLONE).unwrap_or_default());
         let (template, source) = prompt::template(&clone);
@@ -285,9 +289,6 @@ impl Loop<'_> {
             model.as_deref().unwrap_or("(tool default)"),
             extras.describe()
         ));
-        let body =
-            json!({"state": "session", "text": format!("session {ts} ({})", self.tool.name())});
-        self.set_status(body.clone());
         let every = beat::interval(self.value(keys::SESSION_BEAT_S).as_deref());
         self.session_beat = Some(Beat::new(body, Instant::now(), every));
         let hide = hidden_vars();
