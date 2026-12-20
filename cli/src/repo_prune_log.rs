@@ -1,7 +1,7 @@
 //! The log of the branches that `coor repo prune` deletes (NeoTech/agent-swarm#530): one JSON object (RFC 8259) on each line, written to the disk before the delete, so that `coor repo restore` has each tip.
 
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -27,16 +27,33 @@ fn failed(what: &str, path: &Path, err: &std::io::Error) -> CoorError {
     CoorError::Io(format!("cannot {what} {}: {err}", path.display()))
 }
 
-/// Add one entry. It is on the disk when this returns.
+/// True when the file is not empty and its last byte is not a line end.
+fn needs_line_end(file: &mut std::fs::File) -> std::io::Result<bool> {
+    if file.metadata()?.len() == 0 {
+        return Ok(false);
+    }
+    let mut last = [0_u8; 1];
+    file.seek(SeekFrom::End(-1))?;
+    file.read_exact(&mut last)?;
+    Ok(last[0] != b'\n')
+}
+
+/// Add one entry. It is on the disk when this returns. A file that does not
+/// end with a line end (an edit by hand) gets one first, so that the entry is
+/// a line of its own.
 pub fn append(path: &Path, entry: &Entry) -> Result<(), CoorError> {
     let mut line = serde_json::to_string(entry)
         .map_err(|err| CoorError::Io(format!("cannot write {}: {err}", path.display())))?;
     line.push('\n');
     let mut file = std::fs::File::options()
         .create(true)
+        .read(true)
         .append(true)
         .open(path)
         .map_err(|err| failed("open", path, &err))?;
+    if needs_line_end(&mut file).map_err(|err| failed("read", path, &err))? {
+        line.insert(0, '\n');
+    }
     file.write_all(line.as_bytes())
         .and_then(|()| file.sync_all())
         .map_err(|err| failed("write", path, &err))

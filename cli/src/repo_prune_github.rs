@@ -52,6 +52,9 @@ pub struct Fork {
     pub id: String,
     pub default_branch: String,
     pub branches: Vec<Branch>,
+    /// The list of open PRs can be cut, so `Branch::is_base` can be false
+    /// for a base. Read each branch again before it is reported for delete.
+    pub bases_cut: bool,
 }
 
 /// True for a full commit id (SHA-1 or SHA-256, lower case hex).
@@ -144,6 +147,7 @@ fn head(repo: &Value, branches: Vec<Branch>) -> Result<Fork, CoorError> {
         id: text(&repo["id"], "a repository without an id")?,
         default_branch: text(&repo["defaultBranchRef"]["name"], "no default branch")?,
         branches,
+        bases_cut: false,
     })
 }
 
@@ -164,7 +168,8 @@ pub fn read_fork(fork: &str, gh: Gh<'_>) -> Result<Fork, CoorError> {
         "baseRefName",
     ]))?;
     let open: Vec<Value> = serde_json::from_str(&open).map_err(|_| bad("no PR list"))?;
-    // A cut list is not an error: each delete reads its branch again.
+    // A cut list is not an error: each branch to delete is read again.
+    let bases_cut = open.len() >= LIST_LIMIT;
     let mut bases: HashMap<&str, usize> = HashMap::new();
     for base in open.iter().filter_map(|pr| pr["baseRefName"].as_str()) {
         *bases.entry(base).or_default() += 1;
@@ -199,7 +204,9 @@ pub fn read_fork(fork: &str, gh: Gh<'_>) -> Result<Fork, CoorError> {
             None => found = Some(head(repo, branches)?),
         }
     }
-    found.ok_or_else(|| bad("no branch list"))
+    let mut read = found.ok_or_else(|| bad("no branch list"))?;
+    read.bases_cut = bases_cut;
+    Ok(read)
 }
 
 /// Read one branch again. `branches` is empty when the branch does not exist.

@@ -67,8 +67,15 @@ impl Hub {
 
     fn call(&self, args: &[String]) -> Result<String, CoorError> {
         if args[0] == "pr" {
+            // `gh pr list --limit N` gives at most N PRs.
+            let at = args.iter().position(|a| a == "--limit").unwrap();
+            let limit: usize = args[at + 1].parse().unwrap();
             let bases = self.bases.lock().unwrap();
-            let list: Vec<Value> = bases.iter().map(|b| json!({"baseRefName": b})).collect();
+            let list: Vec<Value> = bases
+                .iter()
+                .take(limit)
+                .map(|b| json!({"baseRefName": b}))
+                .collect();
             return Ok(Value::Array(list).to_string());
         }
         assert_eq!(args[..2], words(&["api", "graphql"]));
@@ -313,6 +320,40 @@ fn the_base_of_an_open_pr_in_the_fork_stays() {
     let (_, text) = go(&hub, &home, &["prune", "--apply"]);
     assert!(text.contains("the base of an open PR"), "{text}");
     assert!(hub.has("done"));
+}
+
+/// Codex review of PR 544: 1,000 open PRs fill the list, and the PR with the
+/// base `done` is not in it. The dry run must tell what `--apply` does.
+#[test]
+fn a_cut_list_of_open_prs_gives_the_same_dry_run_as_apply() {
+    let (hub, home) = (hub(), Home::new("cutbases"));
+    hub.bases
+        .lock()
+        .unwrap()
+        .extend(vec!["work".to_string(); 1000]);
+    hub.bases.lock().unwrap().push("done".into());
+    let (code, text) = go(&hub, &home, &["prune"]);
+    assert_eq!(code, Ok(0), "{text}");
+    let keep = "keep     done aaaaaaaaaaaa the base of an open PR";
+    assert!(text.contains(keep), "{text}");
+    assert!(text.contains("0 to delete, 6 kept"), "{text}");
+}
+
+/// Codex review of PR 544: a log whose last line has no line end (an edit
+/// by hand) must stay readable after the next delete.
+#[test]
+fn a_log_without_a_last_line_end_stays_readable() {
+    let (hub, home) = (hub(), Home::new("noeol"));
+    std::fs::create_dir_all(&home.0).unwrap();
+    let old = json!({"at": "2026-11-01T00:00:00Z", "repo": FORK, "branch": "old",
+        "tip": sha('e'), "reason": "the head of merged PR #8"});
+    std::fs::write(home.0.join(LOG_FILE), old.to_string()).unwrap();
+    let (code, text) = go(&hub, &home, &["prune", "--apply"]);
+    assert_eq!(code, Ok(0), "{text}");
+    assert!(!hub.has("done"));
+    let (code, text) = go(&hub, &home, &["restore"]);
+    assert_eq!(code, Ok(0), "{text}");
+    assert!(text.contains("2 to restore"), "{text}");
 }
 
 #[test]

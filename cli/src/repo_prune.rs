@@ -12,7 +12,7 @@ use crate::error::{one_line, CoorError};
 use crate::issue_source::{run_program, ENV_GH};
 use crate::merge_audit::format_time;
 use crate::repo_prune_args::{check_patterns, parse, RepoArgs, Verb, USAGE};
-use crate::repo_prune_github::{read_branch, read_fork, update_ref, Branch, NO_COMMIT};
+use crate::repo_prune_github::{read_branch, read_fork, update_ref, Branch, Fork, NO_COMMIT};
 use crate::repo_prune_log::{append, newest, Entry, LOG_FILE};
 use crate::repo_prune_plan::{decide, Choice, Rules};
 use crate::settings::{home_dir, read_config, Overrides, CONFIG_FILE};
@@ -48,6 +48,35 @@ impl Report<'_> {
     }
 }
 
+/// What a second read of one branch says.
+type Recheck = Result<(Fork, Branch, String), String>;
+
+/// Read the branch again and decide again. `Ok(Err(why))`: the branch
+/// changed, or the second read shows a reason to keep it.
+fn recheck(
+    parsed: &RepoArgs,
+    planned: &Branch,
+    rules: &Rules,
+    gh: Gh<'_>,
+    now: i64,
+) -> Result<Recheck, CoorError> {
+    let mut fork = read_branch(&parsed.fork, &planned.name, gh)?;
+    let Some(branch) = fork.branches.pop() else {
+        return Ok(Err("the branch is gone".into()));
+    };
+    if branch.tip != planned.tip {
+        return Ok(Err("the tip moved after the list".into()));
+    }
+    let rules = Rules {
+        default_branch: fork.default_branch.clone(),
+        ..rules.clone()
+    };
+    Ok(match decide(&branch, &rules, now) {
+        Choice::Delete(reason) => Ok((fork, branch, reason)),
+        Choice::Keep(why) => Err(why),
+    })
+}
+
 /// Read the branch again, write the log, then delete. `Ok(Err(why))`: the
 /// branch changed and stays.
 fn delete(
@@ -58,20 +87,9 @@ fn delete(
     gh: Gh<'_>,
     now: i64,
 ) -> Result<Result<String, String>, CoorError> {
-    let fork = read_branch(&parsed.fork, &planned.name, gh)?;
-    let Some(branch) = fork.branches.first() else {
-        return Ok(Err("the branch is gone".into()));
-    };
-    if branch.tip != planned.tip {
-        return Ok(Err("the tip moved after the list".into()));
-    }
-    let rules = Rules {
-        default_branch: fork.default_branch.clone(),
-        ..rules.clone()
-    };
-    let reason = match decide(branch, &rules, now) {
-        Choice::Delete(reason) => reason,
-        Choice::Keep(why) => return Ok(Err(why)),
+    let (fork, branch, reason) = match recheck(parsed, planned, rules, gh, now)? {
+        Ok(found) => found,
+        Err(why) => return Ok(Err(why)),
     };
     append(
         log,
@@ -115,10 +133,26 @@ fn prune(
                 kept += 1;
                 report.item("keep", name, tip, &why)?;
             }
-            Choice::Delete(why) if !parsed.apply => {
+            Choice::Delete(why) if !parsed.apply && !fork.bases_cut => {
                 gone += 1;
                 report.item("delete", name, tip, &why)?;
             }
+            // The list of open PRs was cut: read the branch again, as
+            // `--apply` does, so that the dry run tells the same.
+            Choice::Delete(_) if !parsed.apply => match recheck(parsed, branch, &rules, gh, now) {
+                Ok(Ok((_, _, why))) => {
+                    gone += 1;
+                    report.item("delete", name, tip, &why)?;
+                }
+                Ok(Err(why)) => {
+                    kept += 1;
+                    report.item("keep", name, tip, &why)?;
+                }
+                Err(err) => {
+                    report.failed += 1;
+                    report.item("failed", name, tip, &err.to_string())?;
+                }
+            },
             Choice::Delete(_) => match delete(parsed, branch, &rules, log, gh, now) {
                 Ok(Ok(why)) => {
                     gone += 1;
