@@ -31,7 +31,9 @@ overrule each entry.
   unreadable file named `PAUSE` still pauses, with no line. A first line
   that holds a token is shown as `(the first line holds a token: not
   shown)`; the check reads the whole line before the cut, so a cut cannot
-  leave a part of a token. The loop checks the pause files and holds again
+  leave a part of a token. A first line that does not end in the 4096
+  bytes is shown as `(the first line is longer than 4096 bytes: not
+  shown)`, because its unread part could hold the rest of a token. The loop checks the pause files and holds again
   after the preflight, because a preflight can take minutes. The loop log and the status show a change of the first line
   as a new pause.
 - **Why**: the issue asks that `coor status` names the file and its first
