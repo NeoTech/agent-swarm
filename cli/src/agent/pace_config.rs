@@ -69,6 +69,33 @@ fn number(value: &toml::Value) -> Option<f64> {
         .or_else(|| value.as_integer().map(|n| n as f64))
 }
 
+/// True when `line` is the table header `header`, with or without a comment.
+fn is_header(line: &str, header: &str) -> bool {
+    line.trim().strip_prefix(header).is_some_and(|rest| {
+        let rest = rest.trim_start();
+        rest.is_empty() || rest.starts_with('#')
+    })
+}
+
+/// The comment at the end of a key line, from its `#`; a `#` in a quoted
+/// text is not a comment.
+fn comment_of(line: &str) -> Option<&str> {
+    let mut quote = None;
+    let mut escaped = false;
+    for (at, c) in line.char_indices() {
+        match quote {
+            Some('"') if escaped => escaped = false,
+            Some('"') if c == '\\' => escaped = true,
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c == '#' => return Some(&line[at..]),
+            None => {}
+        }
+    }
+    None
+}
+
 /// The config text with the pace keys of `want` for `tool`, or `None` when the
 /// text has them already. Each other line stays.
 pub(super) fn with_pace(
@@ -86,42 +113,65 @@ pub(super) fn with_pace(
         .action
         .map(action_word)
         .filter(|word| has(ACTION).and_then(toml::Value::as_str) != Some(word));
-    if margin.is_none() && action.is_none() {
-        return Ok(None);
-    }
-    if want.margin.is_none() && has(MARGIN).is_none() {
+    // Before the unchanged-value return: an action that is in the file
+    // already still turns no check on without a margin.
+    if want.action.is_some() && want.margin.is_none() && has(MARGIN).is_none() {
         return Err(CoorError::Usage(
             "--pace-action needs --pace-margin: this agent has no pace_margin yet".into(),
         ));
     }
-    let mut keys = String::new();
-    if let Some(margin) = margin {
-        keys.push_str(&format!("{MARGIN} = {margin}\n"));
+    if margin.is_none() && action.is_none() {
+        return Ok(None);
     }
-    if let Some(word) = action {
-        keys.push_str(&format!("{ACTION} = \"{word}\"\n"));
-    }
+    let margin_line = margin.map(|m| format!("{MARGIN} = {m}"));
+    let action_line = action.map(|word| format!("{ACTION} = \"{word}\""));
     let header = format!("[preflight.usage.{}]", tool.name());
     let mut text = String::new();
-    if old.lines().any(|line| line.trim() == header) {
+    if old.lines().any(|line| is_header(line, &header)) {
+        // A key that the table has is replaced on its line; a new key goes
+        // below the header.
+        let mut keys = String::new();
+        for (key, line) in [(MARGIN, &margin_line), (ACTION, &action_line)] {
+            if let Some(line) = line.as_ref().filter(|_| has(key).is_none()) {
+                keys.push_str(line);
+                keys.push('\n');
+            }
+        }
         let mut inside = false;
         for line in old.lines() {
             let start = line.trim();
             if start.starts_with('[') {
-                inside = start == header;
+                inside = is_header(line, &header);
             }
             let key = line.split_once('=').map(|(key, _)| key.trim());
-            let replaced = (key == Some(MARGIN) && margin.is_some())
-                || (key == Some(ACTION) && action.is_some());
-            if !(inside && replaced) {
-                text.push_str(line);
-                text.push('\n');
+            let new = match key {
+                Some(MARGIN) => margin_line.as_ref(),
+                Some(ACTION) => action_line.as_ref(),
+                _ => None,
+            };
+            match new.filter(|_| inside) {
+                Some(new) => {
+                    let indent = &line[..line.len() - line.trim_start().len()];
+                    text.push_str(indent);
+                    text.push_str(new);
+                    if let Some(comment) = comment_of(line) {
+                        text.push(' ');
+                        text.push_str(comment);
+                    }
+                }
+                None => text.push_str(line),
             }
-            if start == header {
+            text.push('\n');
+            if start.starts_with('[') && inside {
                 text.push_str(&keys);
             }
         }
     } else {
+        let mut keys = String::new();
+        for line in [&margin_line, &action_line].into_iter().flatten() {
+            keys.push_str(line);
+            keys.push('\n');
+        }
         text.push_str(old);
         if !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');
@@ -238,82 +288,5 @@ pub(super) fn precheck(home: &Path, tool: Tool, want: &PaceWant) -> Result<(), C
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-
-    fn want(margin: Option<f64>, action: Option<PaceAction>) -> PaceWant {
-        PaceWant { margin, action }
-    }
-
-    #[test]
-    fn the_flags_are_checked() {
-        for (text, value) in [("10", 10.0), ("0", 0.0), ("2.5", 2.5), ("100", 100.0)] {
-            assert_eq!(margin(text).unwrap(), value);
-        }
-        for bad in ["", "-1", "101", "nan", "inf", "ten", "10%"] {
-            assert!(margin(bad).is_err(), "{bad}");
-        }
-        assert_eq!(action("wait").unwrap(), PaceAction::Wait);
-        assert_eq!(action("review-only").unwrap(), PaceAction::ReviewOnly);
-        assert!(action("stop").is_err());
-    }
-
-    #[test]
-    fn a_new_table_is_added_and_the_same_flags_change_nothing() {
-        let base = "worker_url = \"u\"\nchannel = \"o/r\"\n";
-        let flags = want(Some(10.0), Some(PaceAction::Wait));
-        let text = with_pace(base, Tool::Claude, &flags).unwrap().unwrap();
-        assert_eq!(
-            text,
-            format!("{base}\n[preflight.usage.claude]\npace_margin = 10\npace_action = \"wait\"\n")
-        );
-        assert_eq!(with_pace(&text, Tool::Claude, &flags).unwrap(), None);
-        assert_eq!(
-            with_pace(&text, Tool::Claude, &PaceWant::default()).unwrap(),
-            None
-        );
-        // Only the action: the margin of the file stays.
-        let action = want(None, Some(PaceAction::ReviewOnly));
-        let text = with_pace(&text, Tool::Claude, &action).unwrap().unwrap();
-        assert!(text.contains("pace_margin = 10\n"), "{text}");
-        assert!(text.contains("pace_action = \"review-only\"\n"), "{text}");
-        assert_eq!(text.matches(ACTION).count(), 1);
-    }
-
-    #[test]
-    fn other_keys_comments_and_tools_stay() {
-        let old = "channel = \"o/r\"\n\n# my limits\n[preflight]\nmin_free_gb = 5\n\n[preflight.usage.claude]\nwait_percent = 90 # hard\npace_margin = 5\n\n[preflight.usage.codex]\npace_margin = 7\n\n[wrap]\nnudge = false\n";
-        let text = with_pace(old, Tool::Claude, &want(Some(12.5), None))
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            text,
-            old.replace(
-                "[preflight.usage.claude]\nwait_percent = 90 # hard\npace_margin = 5\n",
-                "[preflight.usage.claude]\npace_margin = 12.5\nwait_percent = 90 # hard\n"
-            )
-        );
-    }
-
-    #[test]
-    fn what_coor_cannot_set_is_an_error() {
-        let margin = want(Some(10.0), None);
-        for old in [
-            "not toml [",
-            "preflight = { min_free_gb = 5 }\n",
-            "[preflight]\nusage = { claude = { pace_margin = 5 } }\n",
-            "[preflight.usage]\nclaude = { pace_margin = 5 }\n",
-            // The line with the key is a part of a text.
-            "[preflight.usage.claude]\nskip = \"\"\"\npace_margin = 3\n\"\"\"\n",
-            // A profile that preflight refuses.
-            "[preflight.usage.claude]\nwait_percent = 200\n",
-        ] {
-            assert!(with_pace(old, Tool::Claude, &margin).is_err(), "{old}");
-        }
-        // An action with no margin turns no check on.
-        let action = want(None, Some(PaceAction::Wait));
-        let err = with_pace("", Tool::Claude, &action).unwrap_err();
-        assert!(err.to_string().contains("needs --pace-margin"), "{err}");
-    }
-}
+#[path = "pace_config_tests.rs"]
+mod tests;

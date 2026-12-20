@@ -70,7 +70,12 @@ mod unix {
         }
         let mut command =
             run::coor_command(file.parent().unwrap(), &["preflight", "--tool", "claude"]);
-        command.env("PATH", path).env_remove("CLAUDECODE");
+        // The markers of the tool that runs the test must not reach preflight.
+        command
+            .env("PATH", path)
+            .env_remove("CLAUDECODE")
+            .env_remove("CODEX_SANDBOX")
+            .env_remove("CODEX_THREAD_ID");
         run::finish(command.spawn().unwrap())
     }
 
