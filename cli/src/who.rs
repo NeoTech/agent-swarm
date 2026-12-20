@@ -63,6 +63,10 @@ struct Stream {
     /// Issue #463: the tool profile and the nudge switch of a `wrap` stream.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     wrap: Option<WrapMark>,
+    /// Issue #522: the deny policy version of a `wrap` stream, or `none` for a tool with no
+    /// rules. An older client or broker sends none of the two.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    deny_policy: Option<String>,
 }
 
 /// The wrap fields of a presence stream (#463). Display only.
@@ -119,11 +123,20 @@ impl Stream {
                 "other"
             }
         });
-        crate::client_kind::label(
+        let label = crate::client_kind::label(
             self.client_kind.as_deref(),
             tool,
             wrap.and_then(|mark| mark.nudges),
-        )
+        );
+        // Issue #522: a value with a different form is never printed.
+        let deny = self
+            .deny_policy
+            .as_deref()
+            .filter(|deny| *deny == "none" || crate::client_kind::is_deny_version(deny));
+        match (deny, label.strip_suffix(')')) {
+            (Some(deny), Some(open)) => format!("{open}, deny {deny})"),
+            _ => label,
+        }
     }
     fn label(&self) -> String {
         self.display_name

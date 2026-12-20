@@ -360,5 +360,12 @@ fn wrapped(
             home.join(crate::settings::CONFIG_FILE).display()
         ))?;
     }
+    if !new_wrap::can_guard(home, tool) {
+        write(out, &format!(
+            "note: coor wrap has no deny rule format for {0}: it refuses to start it until unguarded = [\"{0}\"] is in [wrap.deny] of {1} (docs/wrap.md, \"Deny policy\")",
+            tool.name(),
+            home.join(crate::settings::CONFIG_FILE).display()
+        ))?;
+    }
     Ok(())
 }

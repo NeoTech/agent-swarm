@@ -8,6 +8,7 @@ use crate::message;
 use crate::settings::{self, CONFIG_FILE};
 
 use super::deliver::QUIET_LIMIT;
+use super::deny::{self, DenyConfig};
 use super::screen::Profile;
 
 /// The settings of `coor wrap`.
@@ -28,6 +29,8 @@ pub struct WrapConfig {
     pub deliver: Deliver,
     /// The longest wait for the channel server after the start (#480).
     pub channel_wait: Duration,
+    /// The commands that the tool refuses (#522).
+    pub deny: DenyConfig,
 }
 
 /// `deliver` of `[wrap]` and `--deliver` (#480).
@@ -89,6 +92,7 @@ impl Default for WrapConfig {
             quiet_limit: Some(QUIET_LIMIT),
             deliver: Deliver::Type,
             channel_wait: CHANNEL_WAIT,
+            deny: DenyConfig::default(),
         }
     }
 }
@@ -119,7 +123,7 @@ pub fn load(home: &Path) -> Result<WrapConfig, CoorError> {
     }
 }
 
-fn strings(value: &toml::Value, key: &str) -> Result<Vec<String>, String> {
+pub(super) fn strings(value: &toml::Value, key: &str) -> Result<Vec<String>, String> {
     let bad = || format!("'{key}' must be a list of strings");
     value
         .as_array()
@@ -171,6 +175,7 @@ pub fn parse(table: &toml::Table) -> Result<WrapConfig, String> {
                     }
                 };
             }
+            "deny" => config.deny = deny::parse(value)?,
             "tool" => {
                 let tools = value.as_table().ok_or("'tool' must be a table")?;
                 for (name, profile) in tools {

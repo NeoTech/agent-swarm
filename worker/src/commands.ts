@@ -2,8 +2,8 @@
 
 import { parseSendBody, type SendInput } from "./validate.js";
 import { DEV_AUTH_MODE } from "./auth.js";
-import { type ClientMark, storedClientKind } from "./client_kind.js";
 import { pinnedVersion } from "./client_versions.js";
+import { type ClientMark, denyPolicy, storedClientKind } from "./client_kind.js";
 import { type TakeInput, isBranch, keyFamily } from "./lease_rules.js";
 import type { LeaseTimes } from "./lease_table.js";
 import { BUILD_LIMIT_MS, LEASE_KINDS, LEASE_TTL_MS, REVIEW_LIMIT_MS } from "./protocol.js";
@@ -26,13 +26,15 @@ export interface SocketState {
   client: ClientMark | null;
   /** Issue #532: the version pin that the stream named (display only), or null. */
   pin: string | null;
+  /** Issue #522: the deny policy version that the stream named (display only), or null. */
+  deny: string | null;
 }
 
 export function socketState(ws: WebSocket): SocketState | null {
   const value: unknown = ws.deserializeAttachment();
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
-  const { agent, subscribed, role, token, expires, connectedAt, lastSeen, client, pin } = record;
+  const { agent, subscribed, role, token, expires, connectedAt, lastSeen, client, pin, deny } = record;
   if (typeof agent !== "string" || typeof subscribed !== "boolean" || !isRole(role)) return null;
   return {
     agent,
@@ -44,6 +46,7 @@ export function socketState(ws: WebSocket): SocketState | null {
     lastSeen: typeof lastSeen === "number" ? lastSeen : null,
     client: storedClientKind(client),
     pin: pinnedVersion(pin),
+    deny: denyPolicy(deny),
   };
 }
 
