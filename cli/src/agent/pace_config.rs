@@ -121,6 +121,15 @@ pub(super) fn with_pace(
         ));
     }
     if margin.is_none() && action.is_none() {
+        // The flags match the file: the file must still pass `coor preflight`
+        // (a `pace_margin = 101` is not "no change").
+        if before
+            .get("preflight")
+            .and_then(|p| p.get("usage"))
+            .is_some()
+        {
+            check_usage(&before, tool)?;
+        }
         return Ok(None);
     }
     let margin_line = margin.map(|m| format!("{MARGIN} = {m}"));
@@ -192,21 +201,7 @@ fn check(
     action: Option<&str>,
 ) -> Result<(), CoorError> {
     let mut after: toml::Table = toml::from_str(text).map_err(|_| cannot(tool))?;
-    let usage: UsageTable = after
-        .get("preflight")
-        .and_then(|p| p.get("usage"))
-        .cloned()
-        .ok_or_else(|| cannot(tool))?
-        .try_into()
-        .map_err(|err: toml::de::Error| {
-            CoorError::Config(format!(
-                "{CONFIG_FILE}: [preflight.usage]: {}",
-                err.message()
-            ))
-        })?;
-    usage
-        .check()
-        .map_err(|why| CoorError::Config(format!("{CONFIG_FILE}: [preflight.usage]: {why}")))?;
+    check_usage(&after, tool)?;
     let new = usage_of(&after, tool);
     let has = |key: &str| new.and_then(|t| t.get(key));
     if margin.is_some_and(|m| has(MARGIN).and_then(number) != Some(m))
@@ -223,6 +218,25 @@ fn check(
         return Err(cannot(tool));
     }
     Ok(())
+}
+
+/// `coor preflight` must accept the `[preflight.usage]` table of `table`.
+fn check_usage(table: &toml::Table, tool: Tool) -> Result<(), CoorError> {
+    let usage: UsageTable = table
+        .get("preflight")
+        .and_then(|p| p.get("usage"))
+        .cloned()
+        .ok_or_else(|| cannot(tool))?
+        .try_into()
+        .map_err(|err: toml::de::Error| {
+            CoorError::Config(format!(
+                "{CONFIG_FILE}: [preflight.usage]: {}",
+                err.message()
+            ))
+        })?;
+    usage
+        .check()
+        .map_err(|why| CoorError::Config(format!("{CONFIG_FILE}: [preflight.usage]: {why}")))
 }
 
 /// Remove the set keys, and then each table that is empty, so that the two

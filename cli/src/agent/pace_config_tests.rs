@@ -85,6 +85,16 @@ fn what_coor_cannot_set_is_an_error() {
 }
 
 #[test]
+fn matching_flags_do_not_skip_the_profile_check() {
+    // The flags match the file, but preflight refuses the profile.
+    let old = "[preflight.usage.claude]\npace_margin = 101\npace_action = \"wait\"\n";
+    for flags in [want(None, Some(PaceAction::Wait)), want(Some(101.0), None)] {
+        let err = with_pace(old, Tool::Claude, &flags).unwrap_err();
+        assert!(err.to_string().contains("[preflight.usage]"), "{err}");
+    }
+}
+
+#[test]
 fn a_header_with_a_comment_is_the_table() {
     let old = "[preflight.usage.claude] # weekly\npace_margin = 5\n";
     let text = with_pace(old, Tool::Claude, &want(Some(10.0), None))

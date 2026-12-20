@@ -162,6 +162,47 @@ mod unix {
     }
 
     #[test]
+    fn matching_flags_check_the_profile_before_a_write() {
+        let f = Fixture::new();
+        let path = path_with_claude(&f.tmp);
+        let made = make(&f, &path, "bot", &["--pace-margin", "10"]);
+        assert_eq!(made.code, Some(0), "{}\n{}", made.stdout, made.stderr);
+        // A hand edit that preflight refuses.
+        let file = config(&f, "bot");
+        let text = std::fs::read_to_string(&file).unwrap().replace(
+            "pace_margin = 10\n",
+            "pace_margin = 101\npace_action = \"wait\"\n",
+        );
+        std::fs::write(&file, &text).unwrap();
+        let env_file = f.root().join("agent.env");
+        let env_before = std::fs::read_to_string(&env_file).unwrap();
+        let env = [("PATH", path.as_ref())];
+
+        let check = f.init_env(&["bot", "--check", "--pace-action", "wait"], None, &env);
+        assert_ne!(check.code, Some(0), "{}\n{}", check.stdout, check.stderr);
+        assert!(
+            check.stderr.contains("[preflight.usage]"),
+            "{}",
+            check.stderr
+        );
+
+        // A changed login folder: init refuses before agent.env changes.
+        let other = f.tmp.join("login-other");
+        std::fs::create_dir_all(&other).unwrap();
+        let args = [
+            "bot",
+            "--pace-action",
+            "wait",
+            "--tool-config-dir",
+            other.to_str().unwrap(),
+        ];
+        let write = f.init_env(&args, None, &env);
+        assert_ne!(write.code, Some(0), "{}\n{}", write.stdout, write.stderr);
+        assert_eq!(std::fs::read_to_string(&env_file).unwrap(), env_before);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    }
+
+    #[test]
     fn new_sets_the_pace_of_a_wrapped_agent() {
         let f = Fixture::new();
         assert_eq!(wrap_first(&f).code, Some(0));
