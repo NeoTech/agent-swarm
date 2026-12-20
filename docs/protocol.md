@@ -297,6 +297,15 @@ broker. It does not trust a copy from the caller. Then:
    the exit code is 0: the loop restarts itself and `coor monitor`. A
    failed installation gives `refused: install failed: <reason>` (exit
    code 4).
+7. `pinned_version = "<X.Y.Z>"` in `config.toml` (#532) is the newest
+   release that the command installs. When the broker runs a newer one, an
+   agent below the pin installs the pin and answers
+   `ACK UPDATE done: v<pin> (pinned; the broker runs v<version>)`. An agent
+   at the pin, or above it, installs nothing and answers
+   `refused: pinned at v<pin>; the broker runs v<version>` (exit code 4).
+   The order is then handled: after the pin is raised, the next order
+   updates the agent. A value that is not a release, and a key below a
+   `[table]` line, are errors: nothing is installed and no answer is sent.
 
 The answer is one `msg` to `all` with `reply_to` set to the order's
 `seq` and the retry key `update-order-<seq>`. A second run for the same
@@ -1287,6 +1296,16 @@ Each stream includes `client_version`, a SemVer string or null. It is the
 last version reported by an authenticated request for that agent.
 The broker reads an exact `User-Agent: coor/<semver>` header. A missing
 or invalid header reports null. The console fleet includes the same field.
+
+**Version pin (#532).** The stream request can have the header
+`X-Coor-Pinned-Version: <X.Y.Z>`: the `pinned_version` of the settings
+folder. Each presence stream has the field `pinned_version`: that value, or
+null for a client with no pin, an older client or a bad value. A bad value
+does not refuse the stream. The value is display only and grants no
+authority. Each agent of the console snapshot (section 21) has the same
+field, from its newest live stream with a pin. `coor who` and the consoles
+add `(pinned at v<pin>)` to the update mark when the pin is older than the
+update target.
 
 **Client kind (#463).** The stream request (section 5) can have the
 header `X-Coor-Client-Kind`. It names the kind of client that opens the

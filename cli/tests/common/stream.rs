@@ -21,6 +21,9 @@ pub(super) fn serve_stream(stream: TcpStream, state: &Arc<State>, authorized: bo
             .and_then(|value| value.to_str().ok())
             .unwrap_or_default();
         state.client_kinds.lock().unwrap().push(kind.to_owned());
+        let pin = req.headers().get("x-coor-pinned-version");
+        let pin = pin.and_then(|value| value.to_str().ok());
+        state.pins.lock().unwrap().extend(pin.map(str::to_owned));
         if authorized {
             return Ok(resp);
         }

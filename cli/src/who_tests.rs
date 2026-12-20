@@ -12,6 +12,7 @@ fn stream(state: Option<&str>, stale: Option<bool>) -> Stream {
         stale,
         state: state.map(str::to_owned),
         client_version: None,
+        pinned_version: None,
         model: None,
         host: None,
         stalled: None,
@@ -202,6 +203,16 @@ fn version_column_marks_an_outdated_client() {
     );
     assert!(
         text.lines().nth(2).unwrap().ends_with("live     dev"),
+        "{text}"
+    );
+    // Issue #532: an agent that its pin holds back says so.
+    let mut pinned = stream(Some("live"), Some(false));
+    pinned.client_version = Some("0.1.0".into());
+    pinned.pinned_version = Some("0.1.0".into());
+    let text = table(&[pinned], Some("0.2.0")).unwrap();
+    assert!(
+        text.trim_end()
+            .ends_with("update: v0.1.0 → v0.2.0 (pinned at v0.1.0)"),
         "{text}"
     );
     let mut bad = stream(None, None);

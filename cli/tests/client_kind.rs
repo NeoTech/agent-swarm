@@ -17,6 +17,21 @@ fn coor_monitor_names_its_kind_in_the_stream_request() {
     let once = run::coor(&home, &["monitor", "--once", "--from", "0"]);
     assert_eq!(once.code, Some(0), "{}", once.stderr);
     assert_eq!(*broker.state.client_kinds.lock().unwrap(), ["monitor"]);
+    assert!(broker.state.pins.lock().unwrap().is_empty());
+}
+
+/// NeoTech/agent-swarm#532: the stream names the pin of the settings folder.
+#[test]
+fn the_stream_request_names_the_version_pin() {
+    let broker = Broker::start();
+    let home = broker.home("kind-pinned");
+    let config = home.join("config.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, format!("{text}pinned_version = \"v0.1.18\"\n")).unwrap();
+    broker.push("a1", "all", "one");
+    let once = run::coor(&home, &["monitor", "--once", "--from", "0"]);
+    assert_eq!(once.code, Some(0), "{}", once.stderr);
+    assert_eq!(*broker.state.pins.lock().unwrap(), ["0.1.18"]);
 }
 
 #[test]

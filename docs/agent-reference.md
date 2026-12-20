@@ -546,6 +546,9 @@ progress). Only an order that the broker marks with the authority `admin` or
   `4` refused. The agent answers `ACK UPDATE done: v<version>` or
   `ACK UPDATE refused: <reason>`.
 - `remote_update = false` in `config.toml` refuses the order.
+- `pinned_version = "<X.Y.Z>"` in `config.toml` is the newest release that
+  the order installs. At the pin, the answer is
+  `ACK UPDATE refused: pinned at v<pin>; the broker runs v<version>`.
 
 ## coor churn
 
@@ -651,6 +654,9 @@ Role: none. Install the release that the broker runs, or the selected tag,
 over this executable. It refuses a downgrade without `--force`.
 
     coor self-update [--to <vX.Y.Z>] [--force]
+
+It stops at `pinned_version` of `config.toml`. `--to` with a newer release
+is refused without `--force`.
 
 ## coor help
 

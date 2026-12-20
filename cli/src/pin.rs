@@ -1,0 +1,148 @@
+//! The version pin of one agent (NeoTech/agent-swarm#532): `pinned_version` in config.toml is the newest release that `coor self-update` and the UPDATE order install; SemVer 2.0.0 precedence from crate::install::version.
+
+use std::path::Path;
+
+use crate::error::CoorError;
+use crate::install::version;
+use crate::release::check_tag;
+use crate::settings;
+use crate::update_order::Plan;
+
+/// The key in config.toml.
+pub const KEY: &str = "pinned_version";
+/// The request header of the stream that names the pin. Display only: an
+/// older broker ignores it.
+pub const HEADER: &str = "X-Coor-Pinned-Version";
+
+/// Read the pin as a release tag (`vX.Y.Z`). No file or no key: no pin. A
+/// bad value or a misplaced key is an error, so that a pin is never ignored
+/// in silence.
+pub fn read(home: &Path) -> Result<Option<String>, CoorError> {
+    let path = home.join(settings::CONFIG_FILE);
+    let bad = |why: String| CoorError::Config(format!("{}: {why}", path.display()));
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(bad(format!("cannot read it: {err}"))),
+    };
+    let file: toml::Table =
+        toml::from_str(&text).map_err(|err| bad(format!("not valid: {}", err.message())))?;
+    // A line below a `[table]` line is part of that table (as with `remote_update`, #287).
+    if let Some((table, _)) = file
+        .iter()
+        .find(|(_, value)| value.as_table().is_some_and(|t| t.contains_key(KEY)))
+    {
+        return Err(bad(format!(
+            "{KEY} is in the [{table}] table; move it above the first [table] line"
+        )));
+    }
+    let Some(value) = file.get(KEY) else {
+        return Ok(None);
+    };
+    let tag = value
+        .as_str()
+        .map(|text| format!("v{}", text.strip_prefix('v').unwrap_or(text)))
+        .filter(|tag| check_tag(tag).is_ok())
+        .ok_or_else(|| bad(format!("{KEY} must be a release, for example \"0.1.18\"")))?;
+    Ok(Some(tag))
+}
+
+/// The pin of the default settings folder, for `coor self-update`. No home
+/// folder at all means no pin.
+pub fn of_env(env: &dyn Fn(&str) -> Option<String>) -> Result<Option<String>, CoorError> {
+    match settings::home_dir(&settings::Overrides::default(), env) {
+        Ok(home) => read(&home),
+        Err(_) if env(settings::ENV_HOME).is_none_or(|dir| dir.is_empty()) => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+/// The value of [`HEADER`]: the version with no `v`. A pin that cannot be
+/// read sends no header: the commands that use the pin report the error.
+pub fn header(home: &Path) -> Option<String> {
+    read(home).ok().flatten().map(|tag| tag[1..].to_string())
+}
+
+/// True when the release tag `a` is newer than the release tag `b`.
+fn newer(a: &str, b: &str) -> bool {
+    version::is_newer(a.trim_start_matches('v'), b.trim_start_matches('v')) == Some(true)
+}
+
+/// Apply the pin to the plan of an UPDATE order: only an install above the
+/// pin changes. The text goes after the tag in the answer.
+pub fn limit(current: &str, plan: Plan, pin: Option<&str>) -> (Plan, String) {
+    match (plan, pin) {
+        (Plan::Install(tag), Some(pin)) if newer(&tag, pin) => {
+            let why = format!("; the broker runs {tag}");
+            if newer(pin, current) {
+                (Plan::Install(pin.into()), format!(" (pinned{why})"))
+            } else {
+                (Plan::Refuse(format!("pinned at {pin}{why}")), String::new())
+            }
+        }
+        (plan, _) => (plan, String::new()),
+    }
+}
+
+/// What `coor self-update` installs with a pin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Choice {
+    /// This tag, and a note when the pin changed the target.
+    Install { tag: String, note: Option<String> },
+    /// Nothing: the pin holds this client.
+    Hold(String),
+}
+
+/// Apply the pin to the target of `coor self-update`. `asked` is true for
+/// `--to`: a tag above the pin is then an error, unless `force` is set.
+pub fn choose(
+    current: &str,
+    tag: String,
+    asked: bool,
+    force: bool,
+    pin: Option<&str>,
+) -> Result<Choice, CoorError> {
+    let Some(pin) = pin.filter(|pin| newer(&tag, pin)) else {
+        return Ok(Choice::Install { tag, note: None });
+    };
+    if asked {
+        if !force {
+            return Err(CoorError::Usage(format!(
+                "{tag} is above {KEY} {pin} in {}; raise the pin, or use --force",
+                settings::CONFIG_FILE
+            )));
+        }
+        let note = format!("{tag} is above {KEY} {pin}; --force installs it");
+        return Ok(Choice::Install {
+            tag,
+            note: Some(note),
+        });
+    }
+    if !force && !newer(pin, current) {
+        return Ok(Choice::Hold(format!(
+            "pinned at {pin}; {tag} is not installed. Raise {KEY} in {} to update",
+            settings::CONFIG_FILE
+        )));
+    }
+    Ok(Choice::Install {
+        note: Some(format!("pinned at {pin}; {tag} is not installed")),
+        tag: pin.to_string(),
+    })
+}
+
+/// The line that `coor status` adds for an agent with a pin.
+pub fn status_line(home: &Path) -> String {
+    match read(home) {
+        Ok(None) => String::new(),
+        Ok(Some(pin)) => format!(
+            "Version: v{}, pinned at {pin} ({KEY} in {})\n",
+            crate::VERSION,
+            settings::CONFIG_FILE
+        ),
+        Err(err) => format!("Version: v{}, bad pin: {err}\n", crate::VERSION),
+    }
+}
+
+#[cfg(test)]
+#[path = "pin_tests.rs"]
+mod tests;

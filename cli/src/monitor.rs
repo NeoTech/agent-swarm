@@ -106,10 +106,9 @@ struct Session<'a> {
 }
 
 /// Run the monitor. It returns `Ok` only when `limit` messages were printed.
-/// A lost connection is not an error: the monitor writes one diagnostic line
-/// and connects again. An error that a new attempt cannot repair (a refused
-/// token, a bad cursor file, a second monitor on the same cursor, a message
-/// of a newer protocol, a closed stdout) ends the monitor.
+/// A lost connection is not an error: the monitor writes one diagnostic line and connects again.
+/// An error that a new attempt cannot repair (a refused token, a bad cursor file, a second monitor
+/// on the same cursor, a message of a newer protocol, a closed stdout) ends the monitor.
 pub fn run(
     settings: &Settings,
     token: &Token,
@@ -239,6 +238,7 @@ impl Session<'_> {
             self.token,
             self.timings.connect,
             &self.client_kind,
+            crate::pin::header(&self.settings.home).as_deref(),
         )?;
         stream.send_json(&json!({"op": "subscribe", "after": self.position()}))?;
         self.flush_outbox();
