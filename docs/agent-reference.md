@@ -82,7 +82,8 @@ alive.
   sender ends it, and a HOLD ends after 4 hours) and no session watch record
   exists, the monitor releases each work lease (`issue:<N>`) and each build
   slot (`file:build/...`) of the agent before each heartbeat, with the reason
-  `hold`. It does not release the review slot or `coordinator:main`. Then
+  `hold`. Thus the release comes at most 5 minutes after the stop word; a
+  message does not release a lease, because it can be a replay. It does not release the review slot or `coordinator:main`. Then
   `coor status` shows `stopped` with `<hold>; released <n> leases`. Use it
   only when the loop that starts your sessions runs `coor status set session
   --watch <file>` at the start of each session and `coor status clear` (or a

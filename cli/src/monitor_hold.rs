@@ -1,5 +1,7 @@
 //! `coor monitor --release-on-hold` (NeoTech/agent-swarm#528): while a stopping HOLD or FREEZE is in force (the rules of `agent/holds.rs`) and no session watch record exists (#387), the monitor releases the work leases and the build slots of its agent before the heartbeat renews them; routes of docs/protocol.md (sections 7 and 26).
 
+use std::path::Path;
+
 use serde_json::{json, Value};
 
 use crate::agent::holds::{self, Effect, Hold, Holds};
@@ -22,6 +24,8 @@ pub(super) struct HoldRelease {
     holds: Holds,
     /// True while the status `stopped` of a release is the one that this monitor set.
     reported: bool,
+    /// True after the note of a session watch record that cannot be read, until a read works.
+    record_noted: bool,
 }
 
 /// The time of this host in Unix seconds.
@@ -44,8 +48,9 @@ impl HoldRelease {
         })
     }
 
-    /// Apply one message. True when it started or ended a hold, so that the
-    /// caller checks the leases now and not at the next heartbeat.
+    /// Apply one message. True when it started or ended a hold. A message
+    /// never releases a lease: it can be a replay of an old HOLD whose GO
+    /// comes one message later. Only the heartbeat releases.
     pub(super) fn see(&mut self, value: &Value, envelope: &Envelope, reader: &Reader) -> bool {
         self.see_at(value, envelope, reader, now())
     }
@@ -87,23 +92,48 @@ impl HoldRelease {
         self.holds.stopping().map(Hold::label)
     }
 
-    /// One check, before a heartbeat and after a stop word. Each failure is
-    /// a note for the diagnostic output, never an error.
+    /// True while a session runs, and the note of a record that cannot be
+    /// read. Only a missing record means "no session": with a different
+    /// read error the leases stay, and the note comes one time.
+    fn session(&mut self, record: &Path) -> (bool, Option<String>) {
+        match crate::watch::exists(record) {
+            Ok(session) => {
+                self.record_noted = false;
+                (session, None)
+            }
+            Err(kind) => {
+                let first = !std::mem::replace(&mut self.record_noted, true);
+                let note = first.then(|| {
+                    format!("could not read the session watch record ({kind}); the leases stay")
+                });
+                (true, note)
+            }
+        }
+    }
+
+    /// The holds ended: the `stopped` of a release must not stay. This
+    /// releases nothing, so it is safe after each message.
+    fn ended(&mut self, client: &Client) -> Option<String> {
+        if !self.reported || self.holds.stopping().is_some() {
+            return None;
+        }
+        self.reported = false;
+        status::apply(client, &Action::Clear(Some("stopped".into())))
+            .err()
+            .map(|err| format!("could not clear the status stopped: {err}"))
+    }
+
+    /// One check before a heartbeat of the read loop. Each failure is a
+    /// note for the diagnostic output, never an error.
     fn beat(&mut self, client: &Client, settings: &Settings) -> Vec<String> {
         let Some(agent) = settings.agent_id.as_deref().filter(|_| self.on) else {
             return Vec::new();
         };
         let record = crate::watch::record_path(&settings.home, &settings.channel, agent);
-        let session = crate::watch::load(&record).is_some();
-        let mut notes = Vec::new();
+        let (session, note) = self.session(&record);
+        let mut notes: Vec<String> = note.into_iter().collect();
         let Some(label) = self.due(session, now()) else {
-            // The holds ended: the `stopped` of the release must not stay.
-            if self.reported && self.holds.stopping().is_none() {
-                self.reported = false;
-                if let Err(err) = status::apply(client, &Action::Clear(Some("stopped".into()))) {
-                    notes.push(format!("could not clear the status stopped: {err}"));
-                }
-            }
+            notes.extend(self.ended(client));
             return notes;
         };
         let leases = match lease_release::held_retry(client, agent) {
@@ -150,6 +180,13 @@ impl super::Session<'_> {
     /// Issue #528: release the leases of a held agent with no session; a failure is a note.
     pub(super) fn hold_beat(&mut self) {
         for note in self.hold.beat(&self.client, self.settings) {
+            self.note(&note);
+        }
+    }
+
+    /// Issue #528: clear the status of a release when its hold ended; this releases nothing.
+    pub(super) fn hold_ended(&mut self) {
+        if let Some(note) = self.hold.ended(&self.client) {
             self.note(&note);
         }
     }

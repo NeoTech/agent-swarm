@@ -16,10 +16,16 @@
   agent (`coor status set session --watch <file>` makes it; a later `coor
   status set` or `coor status clear` removes it). While the record exists,
   the monitor releases nothing: the held session finishes its work with its
-  leases.
-- While a stopping hold is in force and no record exists, the monitor lists
-  the leases of its agent before each heartbeat, and also immediately after
-  the stop word arrives. It releases each work lease (kind `work`, for example
+  leases. Only a missing record file means "no session". A record that the
+  monitor cannot read for a different reason (for example no permission)
+  keeps the leases and gives one diagnostic line. An empty record file also
+  keeps the leases.
+- The release happens only at the heartbeat of the read loop, immediately
+  before the heartbeat is sent. A message never releases a lease, and no
+  release happens at the connect. Thus a release comes at most one heartbeat
+  interval (5 minutes) after the stop word. While a stopping hold is in
+  force and no record exists, the monitor lists the leases of its agent at
+  each heartbeat. It releases each work lease (kind `work`, for example
   `issue:7`) and each build slot (key `file:build/...`) with `DELETE
   leases/<key>?reason=hold`. It does not release the review slot, a different
   `file:` lease or `coordinator:main`.
@@ -60,7 +66,20 @@
   holder is a role, and a different agent cannot take the work from the lease
   list as it can for an issue.
 
+- The release waits for the heartbeat because a message can be a replay.
+  A monitor that was down while the lead sent `HOLD all` and then `GO` reads
+  the HOLD first at its start. A release at that message would free the
+  leases while no hold is in force, and a FREEZE has no age limit. The first
+  heartbeat comes one interval after the subscribe, when the replay is read.
+  The leases get no renewal in that time, so the wait keeps no lease longer
+  than the heartbeat itself does.
+
 **Dropped**:
+
+- A release immediately when the stop word arrives: see the replay case
+  above. The cost of the chosen rule is a wait of at most 5 minutes. A
+  replay that takes longer than one heartbeat interval can still meet a
+  heartbeat between an old HOLD and its GO; this is not handled.
 
 - A release by default, without the flag: an agent that runs `coor monitor`
   and does not write the session watch record would lose the leases of a

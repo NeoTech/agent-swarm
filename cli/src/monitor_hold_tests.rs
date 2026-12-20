@@ -160,3 +160,34 @@ fn a_typed_hold_command_counts_only_when_it_names_no_agent_or_this_agent() {
     assert!(command(json!([ME])));
     assert!(!command(json!(["other-agent"])));
 }
+
+#[test]
+fn a_record_that_cannot_be_read_keeps_the_leases_and_gives_one_note() {
+    let dir = std::env::temp_dir().join(format!("coor-hold-record-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let record = dir.join("watch.txt");
+    let mut hold = on();
+    assert!(see(&mut hold, 1, "lead", "all", "HOLD all", NOW));
+    assert_eq!(hold.session(&record), (false, None), "a missing record");
+    // A folder at the path of the record: the read fails, and not with NotFound.
+    std::fs::create_dir(&record).unwrap();
+    let (session, note) = hold.session(&record);
+    assert!(session, "the leases stay");
+    let note = note.unwrap();
+    assert!(
+        note.starts_with("could not read the session watch record (")
+            && note.ends_with("); the leases stay"),
+        "{note}"
+    );
+    assert!(!note.contains("watch.txt"), "the note has no path: {note}");
+    assert_eq!(hold.due(session, NOW), None);
+    assert_eq!(hold.session(&record), (true, None), "one note only");
+    // A read that works ends the state: a new failure is a new note.
+    std::fs::remove_dir(&record).unwrap();
+    assert_eq!(hold.session(&record), (false, None));
+    assert!(hold.due(false, NOW).is_some());
+    std::fs::create_dir(&record).unwrap();
+    assert!(hold.session(&record).1.is_some());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

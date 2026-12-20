@@ -371,8 +371,9 @@ impl Session<'_> {
         if let Some(note) = signal.and_then(|s| status::report(&self.client, &s)) {
             self.note(&note);
         }
+        // Issue #528: a message releases no lease (it can be a replay); only the heartbeat does.
         if held {
-            self.hold_beat();
+            self.hold_ended();
         }
         // Issue #364: answer a poll after the cursor moves.
         if let Some(note) = self.host.answer(&self.client, self.settings, seq) {
