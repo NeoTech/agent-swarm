@@ -288,6 +288,31 @@ test("web fleet sends share the console limit and nonce retries do not consume i
   assert.equal(snapshot.messages.length, 6);
 });
 
+test("web sends to one agent or a group have a limit for each login, and a retry stays free (#525)", async (t) => {
+  const { mf, call, admin } = await setup(t);
+  for (let i = 0; i < 60; i++) {
+    const to = i % 2 === 0 ? "worker-one" : "group:worker";
+    assert.equal((await call("messages", "full", { ...message(`web-direct-${i}`), to })).status, 201);
+  }
+  for (const to of ["worker-one", "worker-two", "group:worker", "all"]) {
+    const refused = await call("messages", "full", { ...message("web-direct-over"), to });
+    assert.equal(refused.status, 429, to);
+    const wait = Number(refused.headers.get("Retry-After"));
+    assert.ok(wait >= 1 && wait <= 60, `Retry-After ${wait}`);
+    assert.equal((await refused.json()).error.code, "rate_limited");
+  }
+  assert.equal((await call("messages", "full", message("web-direct-0"))).status, 200);
+  // The budget is for the login: an agent token still sends.
+  const worker = await issueToken(mf, admin, "worker-one", "worker");
+  const other = await mf.dispatchFetch(`${channel}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${worker.token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(message("agent-direct")),
+  });
+  assert.equal(other.status, 201);
+  assert.equal((await (await call("console?after=0", "view")).json()).last_seq, 61);
+});
+
 test("explicit Seen stores one ack and all console readers receive it", async (t) => {
   const { call } = await setup(t);
   const original = await call("messages", "full", { ...message("person-message-131"), to: "all" });

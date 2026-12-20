@@ -16,6 +16,16 @@
   version. `coor doctor --github` warns when the GitHub login can push to the
   default branch, can merge or is an admin. The rules are not a sandbox: see
   docs/wrap.md, "Deny policy".
+- New: the optional Pick order key `default_priority` of `coor next`
+  (#534). With `default_priority = "last"`, an issue with no priority label
+  is given after each labelled issue. With a label of `priorities`, it is
+  ranked as that label. A note counts the issues that got the default.
+  Without the key, such an issue is not given, as before.
+- Fix: a full web console login can send at most 60 messages in one minute
+  to a channel (#525). Each target counts: an agent, a group and `all`.
+  Above the limit the broker answers `429` with `Retry-After`. Before, only
+  broadcasts to `all` had a limit. A retry of a stored message is not
+  refused.
 - New: `coor process` shows the process version of the channel (#517).
   An admin, a channel-admin, a coordinator or the holder of
   `coordinator:main` sets a higher version. The broker appends one

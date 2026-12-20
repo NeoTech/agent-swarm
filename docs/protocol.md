@@ -1037,6 +1037,12 @@ The message rate counts stored messages in a window of one minute of broker
 time. A retry with a known `nonce` (section 6) stores nothing and is not
 counted.
 
+A full web console login has no token (#525). The broker limits each login
+to 60 stored messages in one minute for each channel. Each target counts: an
+agent, a group and `all`. Above the limit, a new message gets `429`,
+`rate_limited`, with `Retry-After`. A retry of a stored message still gets
+its answer. The limit of six fleet broadcasts stays.
+
 **The local test identity.** A broker for local tests has the variable
 `COOR_DEV_AUTH` = `insecure-local` and no admin secret. Only on such a
 broker, and only for a request to a loopback host (`localhost`,
@@ -1090,7 +1096,12 @@ these are true:
   claim: for that author the `claimed` label is the record;
 - it has a priority label (`P1` to `P9`). An issue with no priority is not
   triaged, and the CLI writes one note on stderr. An issue with two
-  priority labels is read by the lower number, with a note;
+  priority labels is read by the lower number, with a note. A Pick order
+  file with the optional key `default_priority` (#534) gives an issue with
+  no priority label that priority: `"last"` ranks it after each priority
+  label, a label of `priorities` ranks it as that label. The note then
+  counts the issues that got the default, and the dry run shows that value
+  as their `priority`;
 - it fits `--lane` and `--effort`, if the caller gave them.
 
 **The order (the CLI).** An issue with `enhancement` and without `bug` is in

@@ -258,5 +258,69 @@ fn a_claim_comment_removes_the_issue_and_fills_a_slot() {
     assert_eq!(taken.used.get("bug"), Some(&2));
 }
 
+/// The builtin rules with a `default_priority` line (#534).
+fn rules_with_default(value: &str) -> Result<PickRules, crate::error::CoorError> {
+    let text = crate::pick_rules::DEFAULT_RULES.replacen(
+        "priorities = [",
+        &format!("default_priority = \"{value}\"\npriorities = ["),
+        1,
+    );
+    PickRules::parse(&text)
+}
+
+#[test]
+fn a_default_priority_gives_an_issue_without_a_priority_label_and_without_it_the_issue_is_left_out()
+{
+    let issues = vec![
+        issue(1, 5, &["bug", "P9"]),
+        // The oldest issue, but it has no priority label.
+        issue(2, 1, &["bug"]),
+        issue(3, 9, &["bug", "P1"]),
+        // A skip label still wins over the default.
+        issue(4, 1, &["bug", "P?"]),
+    ];
+    let pick = |rules: &PickRules| {
+        plan(
+            rules,
+            &issues,
+            &[],
+            &Signs::new(),
+            &Filter::default(),
+            now(),
+        )
+    };
+    // Without the key: as before, the issue is left out with a note.
+    let before = pick(&PickRules::builtin().unwrap());
+    assert_eq!(numbers(&before), vec![3, 1]);
+    assert_eq!(before.notes.len(), 1, "{:?}", before.notes);
+    assert!(before.notes[0].starts_with("1 free issue(s) have no priority label and are not given"));
+    // "last": after each labelled issue, and the note counts it.
+    let last = pick(&rules_with_default("last").unwrap());
+    assert_eq!(numbers(&last), vec![3, 1, 2]);
+    assert_eq!(last.candidates[2].priority, "last");
+    assert_eq!(
+        last.notes,
+        vec!["1 free issue(s) have no priority label and got the default priority 'last'"]
+    );
+    // A label: ranked as that label.
+    let p5 = pick(&rules_with_default("P5").unwrap());
+    assert_eq!(numbers(&p5), vec![3, 2, 1]);
+    assert_eq!(p5.candidates[1].priority, "P5");
+    assert!(
+        p5.notes[0].ends_with("got the default priority 'P5'"),
+        "{:?}",
+        p5.notes
+    );
+}
+
+#[test]
+fn a_default_priority_that_is_not_last_or_a_priority_label_is_refused() {
+    for bad in ["", "P0", "Last", "bug"] {
+        let err = rules_with_default(bad).unwrap_err();
+        assert_eq!(err.exit_code(), 2, "{bad}");
+        assert!(err.to_string().contains("default_priority"), "{err}");
+    }
+}
+
 #[path = "pick_claim_tests.rs"]
 mod claims;

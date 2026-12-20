@@ -9,6 +9,7 @@ import { isCoordinator } from "./coordinator_lease.js";
 import { internalSend } from "./commands.js";
 import { type Authority, type Envelope, errorResponse, refusalResponse } from "./protocol.js";
 import { UPDATE_COMMAND, isUpdateTarget, updateAuthority } from "./update_order.js";
+import { WEB_MESSAGES_PER_MINUTE } from "./web_send_rate.js";
 
 export function sendChannel(
   command: unknown,
@@ -76,21 +77,19 @@ export function sendChannel(
   // message is in the log before the sender or a reader sees its seq.
   // The sender is the agent of the token, never a value of the client.
   const operator = desk.operator(caller);
-  if (
-    caller.role === "console" &&
-    input.to === "all" &&
-    !log.hasNonce(caller.agent, input.nonce, now, caller.legacySender)
-  ) {
-    const wait = desk.broadcastWait(now);
-    if (wait > 0) {
-      const response = errorResponse(
-        429,
-        "rate_limited",
-        "console permits six fleet broadcasts per channel per minute",
-      );
+  // A retry of a stored message stores nothing, so no console limit refuses it.
+  if (caller.role === "console" && !log.hasNonce(caller.agent, input.nonce, now, caller.legacySender)) {
+    const tooMany = (wait: number, message: string): Response => {
+      const response = errorResponse(429, "rate_limited", message);
       response.headers.set("Retry-After", String(wait));
       return response;
-    }
+    };
+    // A web login has no token, so the gate does not limit it (#525). This limit is for each target.
+    const webWait = desk.webRate.wait(caller, now);
+    if (webWait > 0)
+      return tooMany(webWait, `this web console login can send ${WEB_MESSAGES_PER_MINUTE} messages in one minute`);
+    const wait = input.to === "all" ? desk.broadcastWait(now) : 0;
+    if (wait > 0) return tooMany(wait, "console permits six fleet broadcasts per channel per minute");
   }
   const result = storage.transactionSync(() => {
     const stored = log.append(
@@ -112,6 +111,7 @@ export function sendChannel(
         now,
       );
     if (stored.created && caller.role === "console") {
+      desk.webRate.count(caller, now);
       if (input.to === "all") desk.countBroadcast(now);
       audit.record(
         operator === undefined ? caller.actor : `github:${operator.login}`,
