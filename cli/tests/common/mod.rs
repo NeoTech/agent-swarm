@@ -25,7 +25,7 @@ mod stream;
 pub mod tokens;
 
 #[allow(unused_imports)]
-pub use run::{wait_for, write_credentials};
+pub use run::{free_addr, wait_for, write_credentials};
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
@@ -122,14 +122,6 @@ impl Drop for Broker {
         self.state.stop.store(true, Ordering::SeqCst);
         let _ = TcpStream::connect(self.addr);
     }
-}
-
-/// An address on 127.0.0.1 with no listener.
-pub fn free_addr() -> SocketAddr {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
 }
 
 impl Broker {

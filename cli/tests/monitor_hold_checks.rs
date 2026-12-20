@@ -1,4 +1,4 @@
-//! The checks of `coor monitor --release-on-hold` (NeoTech/agent-swarm#528, review of PR 536) against the local mock broker: only a hold from a typed command or from the holder of `coordinator:main` releases, a token that can force a release does not force one, a hold whose end is still in the replay releases nothing, and a session that starts during the lease list keeps its leases; docs/protocol.md (sections 1, 5, 7 and 13).
+//! The checks of `coor monitor --release-on-hold` (NeoTech/agent-swarm#528, review of PR 536) against the local mock broker: only a hold from a typed command or from the holder of `coordinator:main` releases, a token that can force a release does not force one, a hold whose end is still in the replay releases nothing, a session that starts during the lease list keeps its leases, and a failed clear of the status `stopped` is tried again; docs/protocol.md (sections 1, 5, 7 and 13).
 // Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -111,4 +111,26 @@ fn a_session_that_starts_while_the_leases_are_listed_keeps_its_leases() {
     more_heartbeats(&broker, 3);
     assert_eq!(keys(&broker), ALL_KEYS);
     assert!(deletes(&broker).is_empty(), "{:?}", deletes(&broker));
+}
+
+#[test]
+fn a_failed_clear_of_the_status_stopped_is_tried_again() {
+    let broker = Broker::start();
+    let home = broker.agent_home(ME);
+    seed(&broker);
+    let (_out, diag) = start(&home, true, BEAT);
+    wait_for("the subscribe", || broker.subscribes() == vec![0]);
+    push(&broker, "lead", "all", "HOLD all");
+    wait_for("the release", || keys(&broker) == LEFT);
+    wait_for("the status", || !statuses(&broker).is_empty());
+    // The first clear after GO fails: the next heartbeat tries it again.
+    *broker.state.fail_status.lock().unwrap() = 1;
+    push(&broker, "lead", "all", "GO");
+    wait_for("the note of the failed clear", || {
+        diag.text()
+            .contains("coor monitor: could not clear the status stopped")
+    });
+    wait_for("the cleared status", || {
+        statuses(&broker).contains(&serde_json::json!({"cleared": true}))
+    });
 }

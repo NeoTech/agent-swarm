@@ -182,13 +182,15 @@ impl HoldRelease {
     }
 
     /// The holds ended: the `stopped` of a release must not stay. This
-    /// releases nothing, so it is safe after each message.
+    /// releases nothing, so it is safe after each message. A failed clear
+    /// keeps `reported`, so the next check tries the clear again.
     fn ended(&mut self, client: &Client) -> Option<String> {
         if !self.reported || self.holds.stopping().is_some() {
             return None;
         }
-        self.reported = false;
-        status::apply(client, &Action::Clear(Some("stopped".into())))
+        let result = status::apply(client, &Action::Clear(Some("stopped".into())));
+        self.reported = result.is_err();
+        result
             .err()
             .map(|err| format!("could not clear the status stopped: {err}"))
     }

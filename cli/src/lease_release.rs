@@ -65,7 +65,9 @@ pub fn listed_retry(client: &Client) -> Result<Vec<Held>, CoorError> {
     })
 }
 
-/// As [`held`], with one more try after a failure (#528).
+/// As [`held`], with one more try after a failure (#528). Only the agent
+/// runner (unix) calls it.
+#[cfg(unix)]
 pub fn held_retry(client: &Client, agent: &str) -> Result<Vec<Held>, CoorError> {
     Ok(listed_retry(client)?
         .into_iter()
