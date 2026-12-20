@@ -1,4 +1,4 @@
-//! `coor agent run` of NeoTech/agent-swarm#330: the loop of one headless agent, with its one monitor in the same process; the pause rules (STOP file, HOLD, FREEZE, DAILY_MAX, fast failures) follow the fleet loop notes of #328 and #330.
+//! `coor agent run` of NeoTech/agent-swarm#330: the loop of one headless agent, with its one monitor in the same process; the pause rules (STOP and PAUSE files (#537), HOLD, FREEZE, DAILY_MAX, fast failures) follow the fleet loop notes of #328 and #330.
 
 use std::fs::File;
 use std::path::PathBuf;
@@ -239,11 +239,11 @@ impl Loop<'_> {
         self.status(Action::Set(body));
     }
 
-    /// The reason of a pause: the STOP file or a stopping hold.
+    /// The reason of a pause: the STOP file, the PAUSE file (#537) or a
+    /// stopping hold.
     fn pause_reason(&self) -> Option<String> {
-        let stop = self.layout.stop_file();
-        if stop.exists() {
-            return Some(format!("the STOP file {}", stop.display()));
+        if let Some(why) = self.layout.file_pause() {
+            return Some(why);
         }
         self.holds.stopping().map(|hold| hold.label())
     }

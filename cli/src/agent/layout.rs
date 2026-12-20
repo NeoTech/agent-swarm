@@ -15,11 +15,19 @@ pub const RUNS_DIR: &str = "runs";
 pub const ENV_FILE: &str = "agent.env";
 /// A file that pauses the loop (#330).
 pub const STOP_FILE: &str = "STOP";
+/// A second file that pauses the loop, for a tool that is not the operator,
+/// for example a budget pacer (#537). Its first line says why.
+pub const PAUSE_FILE: &str = "PAUSE";
 /// The folder with the agent folders, under the home folder.
 pub const AGENTS_DIR: &str = "agents";
 
+/// The longest first line of the PAUSE file that the loop shows.
+const MAX_PAUSE_LINE: usize = 200;
+
 /// The names in the agent folder. A clone must not take one of them.
-const RESERVED: [&str; 5] = [COOR_DIR, INBOX_DIR, RUNS_DIR, ENV_FILE, STOP_FILE];
+const RESERVED: [&str; 6] = [
+    COOR_DIR, INBOX_DIR, RUNS_DIR, ENV_FILE, STOP_FILE, PAUSE_FILE,
+];
 
 /// The paths of one agent. Each path is a real path: no symbolic link.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +66,32 @@ impl Layout {
         self.root.join(STOP_FILE)
     }
 
+    pub fn pause_file(&self) -> PathBuf {
+        self.root.join(PAUSE_FILE)
+    }
+
+    /// The pause reason of the files: the STOP file first, then the PAUSE
+    /// file with its first line. `None` when neither exists.
+    pub fn file_pause(&self) -> Option<String> {
+        let stop = self.stop_file();
+        if stop.exists() {
+            return Some(format!("the STOP file {}", stop.display()));
+        }
+        let pause = self.pause_file();
+        if !pause.exists() {
+            return None;
+        }
+        // An unreadable file still pauses: only its line is missing.
+        let text = std::fs::read(&pause).unwrap_or_default();
+        let line = first_line(&String::from_utf8_lossy(&text));
+        // The line comes before the path: the status cuts a long text at its end.
+        Some(if line.is_empty() {
+            format!("the PAUSE file {}", pause.display())
+        } else {
+            format!("the PAUSE file: {line} ({})", pause.display())
+        })
+    }
+
     /// The clone of `owner/repo`: `<root>/<repo>`.
     pub fn clone_dir(&self, repo: &Channel) -> Result<PathBuf, CoorError> {
         let name = repo_name(repo);
@@ -68,6 +102,19 @@ impl Layout {
         }
         Ok(self.root.join(name))
     }
+}
+
+/// The first line of a text, trimmed, with a space for each control
+/// character, and cut to MAX_PAUSE_LINE characters.
+fn first_line(text: &str) -> String {
+    let line: String = text
+        .lines()
+        .next()
+        .unwrap_or("")
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    line.trim().chars().take(MAX_PAUSE_LINE).collect()
 }
 
 /// The part after the `/` of `owner/repo`.
@@ -199,6 +246,49 @@ mod tests {
     }
 
     #[test]
+    fn the_stop_file_comes_first_and_the_pause_file_shows_its_first_line() {
+        let dir = temp("pause");
+        let layout = Layout {
+            name: "bot".into(),
+            root: dir.clone(),
+        };
+        assert_eq!(layout.file_pause(), None);
+        std::fs::write(layout.pause_file(), "").unwrap();
+        assert_eq!(
+            layout.file_pause().unwrap(),
+            format!("the PAUSE file {}", layout.pause_file().display())
+        );
+        let long = "x".repeat(300);
+        std::fs::write(
+            layout.pause_file(),
+            format!("  pacer: hour budget\tused \n{long}\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            layout.file_pause().unwrap(),
+            format!(
+                "the PAUSE file: pacer: hour budget used ({})",
+                layout.pause_file().display()
+            )
+        );
+        std::fs::write(layout.pause_file(), &long).unwrap();
+        let why = layout.file_pause().unwrap();
+        assert!(
+            why.starts_with(&format!("the PAUSE file: {} (", "x".repeat(200))),
+            "{why}"
+        );
+        assert!(!why.contains(&"x".repeat(201)), "{why}");
+        std::fs::write(layout.stop_file(), "by hand\n").unwrap();
+        assert_eq!(
+            layout.file_pause().unwrap(),
+            format!("the STOP file {}", layout.stop_file().display())
+        );
+        std::fs::remove_file(layout.pause_file()).unwrap();
+        assert!(layout.file_pause().unwrap().starts_with("the STOP file"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn names_and_clone_folders_are_checked() {
         let layout = Layout {
             name: "bot".into(),
@@ -211,6 +301,7 @@ mod tests {
         );
         assert!(layout.clone_dir(&repo("o/coor")).is_err());
         assert!(layout.clone_dir(&repo("o/Runs")).is_err());
+        assert!(layout.clone_dir(&repo("o/pause")).is_err());
         let long = "a".repeat(45);
         for bad in ["", "Bot", "a/b", "..", "broker", long.as_str()] {
             assert!(check_name(bad).is_err(), "{bad}");
