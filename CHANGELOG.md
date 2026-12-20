@@ -6,13 +6,15 @@
   `coor wrap` start.** A built-in baseline refuses a force push, a push to
   the default branch or to `upstream`, `gh pr merge`, `gh pr close`, `gh
   issue close`, `gh repo delete`, `git reset --hard`, `sudo`, `su`, `doas`,
-  `curl` and `wget`. The new table `[wrap.deny]` removes entries by name
-  (`allow`), adds commands (`commands`) or turns the baseline off. Claude
-  Code gets the rules with `--disallowedTools`. Codex gets a file in
-  `$CODEX_HOME/rules`, and `codex execpolicy check` must accept it. When coor
-  cannot apply the rules, the tool does not start (exit 2). Before this
-  update, a tool with no known rule format (for example `grok` or `agy`)
-  started; now it needs `unguarded = ["<tool>"]`. `coor who` shows the policy
+  `curl`, `wget`, `ssh`, `scp`, `sftp`, `rsync`, `ftp`, `lftp`, `telnet`,
+  `nc`, `ncat` and `socat`. The new table `[wrap.deny]` removes entries by
+  name (`allow`), adds commands (`commands`) or turns the baseline off.
+  Claude Code gets the rules with `--disallowedTools`. Codex gets a file in
+  `$CODEX_HOME/rules`, and `codex execpolicy check` must refuse the first
+  command of the policy with that file. When coor cannot apply the rules,
+  the tool does not start (exit 2). Before this update, a tool with no known
+  rule format (for example `grok` or `agy`) started; now it needs
+  `unguarded = ["<tool>"]`, or a policy with no rule. `coor who` shows the policy
   version. `coor doctor --github` warns when the GitHub login can push to the
   default branch, can merge or is an admin. The rules are not a sandbox: see
   docs/wrap.md, "Deny policy".

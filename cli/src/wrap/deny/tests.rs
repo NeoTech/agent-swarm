@@ -28,8 +28,23 @@ fn the_default_policy_has_each_command_of_the_baseline() {
         "doas",
         "curl",
         "wget",
+        // Remote shell and file transfer: a comment of #522 asks for these.
+        "ssh",
+        "scp",
+        "sftp",
+        "rsync",
+        "ftp",
+        "lftp",
+        "telnet",
+        "nc",
+        "ncat",
+        "socat",
     ] {
         assert!(prefixes.iter().any(|p| p == command), "{command}");
+        // Each entry has a name that `allow` takes.
+        if !command.contains(' ') {
+            assert!(baseline::entry(command).is_some(), "{command}");
+        }
     }
     // Each word is safe in each rule format, as a word of the file is.
     assert!(policy.prefixes.iter().flatten().all(|word| is_word(word)));
@@ -138,11 +153,42 @@ mod codex_rules {
         dir
     }
 
+    /// The deny step of a start that holds the monitor: prepare, then commit.
     fn start(dir: &Path, config: &DenyConfig, home: &str) -> Result<Guard, CoorError> {
+        let mut guard = prepare_only(dir, config, home)?;
+        std::mem::take(&mut guard.change).commit()?;
+        Ok(guard)
+    }
+
+    /// The deny step of a start before its monitor check.
+    fn prepare_only(dir: &Path, config: &DenyConfig, home: &str) -> Result<Guard, CoorError> {
         let folder = dir.join("ch").display().to_string();
         let env = move |key: &str| (key == "CODEX_HOME").then(|| folder.clone());
         let program = dir.join("codex").display().to_string();
         prepare(config, "codex", &[program], Path::new(home), &env)
+    }
+
+    #[test]
+    fn a_refused_second_start_keeps_the_rules_of_the_first() {
+        let dir = setup("second", FORBIDDEN, 0);
+        let config = table("baseline = false\ncommands = [\"npm publish\"]\n").unwrap();
+        start(&dir, &config, "/h/a").unwrap();
+        let first = files(&dir);
+        assert_eq!(first.len(), 1, "{first:?}");
+        let text = std::fs::read_to_string(&first[0]).unwrap();
+        // A second start with the policy off, or with other rules, that does not get the
+        // monitor (the drop of its guard), changes no rule file and leaves no draft.
+        let off = table("baseline = false\n").unwrap();
+        let other = table("baseline = false\ncommands = [\"npm test\"]\n").unwrap();
+        for config in [&off, &other] {
+            drop(prepare_only(&dir, config, "/h/a").unwrap());
+            assert_eq!(files(&dir), first);
+            assert_eq!(std::fs::read_to_string(&first[0]).unwrap(), text);
+        }
+        // The same start that gets the monitor removes the rules at its commit.
+        start(&dir, &off, "/h/a").unwrap();
+        assert!(files(&dir).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn files(dir: &Path) -> Vec<PathBuf> {

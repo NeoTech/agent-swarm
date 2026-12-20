@@ -107,6 +107,7 @@ The baseline is on for each start. Remove an entry only by its name:
 | `reset-hard` | `git reset --hard` |
 | `sudo`, `su`, `doas` | the command of that name |
 | `curl`, `wget` | the command of that name |
+| `ssh`, `scp`, `sftp`, `rsync`, `ftp`, `lftp`, `telnet`, `nc`, `ncat`, `socat` | the command of that name |
 
 coor does not read the name of the default branch. It knows `main` and
 `master`. For a different name, add the command:

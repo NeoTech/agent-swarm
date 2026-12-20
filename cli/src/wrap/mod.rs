@@ -62,7 +62,8 @@ is 0: no wait.
 
 The tool gets the deny policy of [wrap.deny]: a built-in baseline (no force
 push, no push to the default branch or to upstream, no gh merge or close, no
-git reset --hard, no sudo, no curl) and your commands. claude gets it as
+git reset --hard, no sudo, no curl, no ssh, rsync or other remote shell
+and file transfer) and your commands. claude gets it as
 --disallowedTools, codex as a file in $CODEX_HOME/rules. coor does not start
 a tool whose rules it cannot apply, unless 'unguarded' names the tool.
 
@@ -220,6 +221,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         CoorError::Io(format!("cannot resolve {}: {err}", settings.home.display()))
     })?;
     // Before the monitor: a tool whose deny rules cannot be applied does not start (#522).
+    // The rule folder changes only after the monitor started (see the commit below).
     let guard = deny::prepare(&config.deny, &tool, &args.program, &home, env)?;
     let log_path = home.join("wrap").join("monitor.log");
     let log = feed::Log::open(&log_path)?;
@@ -262,6 +264,8 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
             }
         }
     }
+    // This start holds the monitor now: only now can it change the rules of the agent.
+    guard.change.commit()?;
     let typing = match &profile {
         Some(profile) => format!("tool profile {}", profile.name),
         None => format!("no profile for '{tool}': nothing is typed"),

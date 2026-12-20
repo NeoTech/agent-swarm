@@ -7,6 +7,8 @@ use std::path::Path;
 
 use crate::error::CoorError;
 
+pub use codex::Change;
+
 /// The `[wrap.deny]` table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DenyConfig {
@@ -41,7 +43,7 @@ pub struct Policy {
 }
 
 /// What `coor wrap` needs of the policy at the start.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Guard {
     /// The policy version, or `None` when the tool gets no rules.
     pub version: Option<String>,
@@ -49,6 +51,9 @@ pub struct Guard {
     pub args: Vec<String>,
     /// The start line for stderr and the log.
     pub line: String,
+    /// The change of the Codex rule folder. `coor wrap` commits it only after the
+    /// monitor started, so a refused second start changes no rule of the first.
+    pub change: Change,
 }
 
 /// A word of a command prefix. The characters are safe in each rule format:
@@ -193,18 +198,21 @@ pub fn prepare(
         None
     };
     if let Some(why) = off {
-        if tool == codex::TOOL {
-            codex::remove(home, env)?;
-        }
+        let change = if tool == codex::TOOL {
+            codex::remove(home, env)
+        } else {
+            Change::default()
+        };
         return Ok(Guard {
             version: None,
             args: Vec::new(),
             line: format!("coor wrap: deny policy none: {why}"),
+            change,
         });
     }
     let version = policy.version();
     let count = policy.prefixes.len();
-    let (args, how) = match tool {
+    let (args, how, change) = match tool {
         // After a bare `--`, the tool reads the added options as text.
         "claude" if program.iter().any(|word| word == "--") => {
             return Err(CoorError::Config(
@@ -215,11 +223,12 @@ pub fn prepare(
             policy.claude_args(),
             "given with --disallowedTools (a start script must pass its arguments to claude)"
                 .to_string(),
+            Change::default(),
         ),
         codex::TOOL => {
             let first = program.first().map(String::as_str).unwrap_or_default();
-            let file = codex::apply(&policy, &version, first, home, env)?;
-            (Vec::new(), format!("written to {}", file.display()))
+            let (file, change) = codex::apply(&policy, &version, first, home, env)?;
+            (Vec::new(), format!("written to {}", file.display()), change)
         }
         _ => {
             return Err(CoorError::Config(format!(
@@ -232,6 +241,7 @@ pub fn prepare(
         line: format!("coor wrap: deny policy {version}: {count} command(s), {how}"),
         version: Some(version),
         args,
+        change,
     })
 }
 

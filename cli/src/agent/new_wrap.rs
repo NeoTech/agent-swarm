@@ -270,19 +270,55 @@ pub(super) fn has_profile(home: &Path, tool: Tool) -> bool {
 }
 
 /// coor wrap starts the tool with the deny policy (#522): it knows the rule
-/// format of the tool (wrap/deny), or `[wrap.deny]` names it in `unguarded`.
+/// format of the tool (wrap/deny), `[wrap.deny]` names it in `unguarded`, or the
+/// policy has no rule. The same rules as `wrap::deny::prepare`; a bad table is false.
 pub(super) fn can_guard(home: &Path, tool: Tool) -> bool {
-    matches!(tool, Tool::Claude | Tool::Codex)
-        || wrap_table(home).is_some_and(|wrap| {
-            wrap.get("deny")
-                .and_then(|deny| deny.get("unguarded"))
-                .and_then(toml::Value::as_array)
-                .is_some_and(|names| names.iter().any(|n| n.as_str() == Some(tool.name())))
-        })
+    if matches!(tool, Tool::Claude | Tool::Codex) {
+        return true;
+    }
+    let config = match wrap_table(home).and_then(|wrap| wrap.get("deny").cloned()) {
+        Some(table) => match crate::wrap::deny::parse(&table) {
+            Ok(config) => config,
+            Err(_) => return false,
+        },
+        None => crate::wrap::deny::DenyConfig::default(),
+    };
+    config.policy().is_empty() || config.unguarded.iter().any(|name| name == tool.name())
 }
 
 /// The `[wrap]` table of config.toml.
 fn wrap_table(home: &Path) -> Option<toml::Value> {
     let text = config_file::read_text(home).ok().flatten()?;
     toml::from_str::<toml::Table>(&text).ok()?.remove("wrap")
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    /// `can_guard` gives the answer of `coor wrap` for grok and each `[wrap.deny]` (#522).
+    #[test]
+    fn can_guard_follows_the_start_rule_of_coor_wrap() {
+        let home = std::env::temp_dir().join(format!("coor-can-guard-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let file = home.join(crate::settings::CONFIG_FILE);
+        for (text, want) in [
+            ("", false),
+            ("[wrap.deny]\nunguarded = [\"grok\"]\n", true),
+            // No rule: coor wrap starts the tool with the deny policy none.
+            ("[wrap.deny]\nbaseline = false\n", true),
+            (
+                "[wrap.deny]\nbaseline = false\ncommands = [\"npm publish\"]\n",
+                false,
+            ),
+            // coor wrap refuses a bad table.
+            ("[wrap.deny]\nbaseline = false\nbasline = 1\n", false),
+        ] {
+            std::fs::write(&file, text).unwrap();
+            assert_eq!(can_guard(&home, Tool::Grok), want, "{text}");
+            assert!(can_guard(&home, Tool::Codex), "{text}");
+        }
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 }

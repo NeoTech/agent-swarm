@@ -54,9 +54,18 @@ fn report(repo: &str, diag: &mut dyn Write, read: Read) -> Result<String, CoorEr
             "the GitHub answer for {repo} has no permissions or no default branch; is the GitHub CLI logged in?"
         )));
     };
-    let can = |name: &str| permissions.get(name).and_then(Value::as_bool) == Some(true);
-    let admin = can("admin");
-    if !admin && !can("maintain") && !can("push") {
+    // A "no" needs a stated false: a missing permission is never a pass. `maintain`
+    // gives `push` too, so `admin` and `push` must be there.
+    let (Some(admin), Some(push)) = (
+        permissions.get("admin").and_then(Value::as_bool),
+        permissions.get("push").and_then(Value::as_bool),
+    ) else {
+        return Err(CoorError::Protocol(format!(
+            "the GitHub answer for {repo} does not say if this login can push or is an admin"
+        )));
+    };
+    let maintain = permissions.get("maintain").and_then(Value::as_bool) == Some(true);
+    if !admin && !maintain && !push {
         return Ok("github_push=no\ngithub_merge=no\n".into());
     }
     let part = path_part(branch);
@@ -155,6 +164,12 @@ mod tests {
     fn an_answer_that_is_not_complete_is_an_error_and_never_a_pass() {
         let (text, _) = run("null", false, "[]");
         assert!(text.unwrap_err().to_string().contains("no permissions"));
+        // An empty or a part permissions object gives no "no".
+        for permissions in ["{}", r#"{"admin":false}"#, r#"{"push":false}"#] {
+            let (text, _) = run(permissions, false, "[]");
+            let err = text.unwrap_err().to_string();
+            assert!(err.contains("does not say"), "{permissions}: {err}");
+        }
         let failed = report("o/r", &mut Vec::new(), &|_| Ok("no json".into()));
         assert!(failed.is_err());
     }

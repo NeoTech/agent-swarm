@@ -22,7 +22,8 @@ agent_id = "gh-12.worker-1"
 baseline = true
 # The baseline entries to remove. Names: force-push, push-default-branch,
 # push-upstream, pr-merge, pr-close, issue-close, repo-delete, reset-hard,
-# sudo, su, doas, curl, wget. Default: [] (each entry stays).
+# sudo, su, doas, curl, wget, ssh, scp, sftp, rsync, ftp, lftp, telnet, nc,
+# ncat, socat. Default: [] (each entry stays).
 allow = ["curl"]
 # More refused commands. Each one is a command prefix: "npm publish" also
 # refuses "npm publish --tag next". Default: [].

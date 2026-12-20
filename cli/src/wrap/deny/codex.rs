@@ -49,14 +49,63 @@ pub(super) fn rules_text(policy: &Policy, version: &str) -> String {
     text
 }
 
-/// Write the rules, let Codex check them, and only then put them in place.
+/// A change of the rule folder that waits until the start checks of `coor wrap` pass. A
+/// second start of the same agent that is refused must not touch the rules of the first.
+/// A drop with no `commit` removes the checked draft and changes nothing else.
+#[derive(Debug, Default)]
+pub struct Change {
+    /// The checked draft that replaces `file` at the commit.
+    draft: Option<PathBuf>,
+    /// The rule file: replaced by `draft`, or removed when there is no draft.
+    file: Option<PathBuf>,
+}
+
+impl Change {
+    /// Put the checked rules in place, or remove the rules of an earlier start.
+    pub fn commit(mut self) -> Result<(), CoorError> {
+        let (draft, file) = (self.draft.take(), self.file.take());
+        match (draft, file) {
+            (Some(draft), Some(file)) => std::fs::rename(&draft, &file).map_err(|err| {
+                let _ = std::fs::remove_file(&draft);
+                CoorError::Config(format!(
+                    "the deny policy cannot be applied, so codex does not start: cannot write {}: {err}",
+                    file.display()
+                ))
+            }),
+            (None, Some(file)) => match std::fs::remove_file(&file) {
+                Ok(()) => Ok(()),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(err) => Err(CoorError::Io(format!(
+                    "cannot remove the old deny rules {}: {err}",
+                    file.display()
+                ))),
+            },
+            (draft, None) => {
+                if let Some(draft) = draft {
+                    let _ = std::fs::remove_file(draft);
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl Drop for Change {
+    fn drop(&mut self) {
+        if let Some(draft) = self.draft.take() {
+            let _ = std::fs::remove_file(draft);
+        }
+    }
+}
+
+/// Write the rules and let Codex check them. The commit of the change puts them in place.
 pub(super) fn apply(
     policy: &Policy,
     version: &str,
     program: &str,
     home: &Path,
     env: &dyn Fn(&str) -> Option<String>,
-) -> Result<PathBuf, CoorError> {
+) -> Result<(PathBuf, Change), CoorError> {
     let file = rules_file(home, env)?;
     let refuse = |why: String| {
         CoorError::Config(format!(
@@ -69,18 +118,15 @@ pub(super) fn apply(
     }
     // The name does not end with `.rules`: Codex never loads the unchecked file.
     let draft = file.with_extension(format!("rules.{}.tmp", std::process::id()));
-    let written = std::fs::write(&draft, rules_text(policy, version))
+    let change = Change {
+        draft: Some(draft.clone()),
+        file: Some(file.clone()),
+    };
+    std::fs::write(&draft, rules_text(policy, version))
         .map_err(|err| format!("cannot write {}: {err}", draft.display()))
         .and_then(|()| check(policy, program, &draft))
-        .and_then(|()| {
-            std::fs::rename(&draft, &file)
-                .map_err(|err| format!("cannot write {}: {err}", file.display()))
-        });
-    if written.is_err() {
-        let _ = std::fs::remove_file(&draft);
-    }
-    written.map_err(refuse)?;
-    Ok(file)
+        .map_err(refuse)?;
+    Ok((file, change))
 }
 
 /// Codex must read the file and refuse the first command of the policy.
@@ -114,17 +160,10 @@ fn check(policy: &Policy, program: &str, file: &Path) -> Result<(), String> {
     }
 }
 
-/// Remove the file of an earlier start: the policy of this folder is off now.
-pub(super) fn remove(home: &Path, env: &dyn Fn(&str) -> Option<String>) -> Result<(), CoorError> {
-    let Ok(file) = rules_file(home, env) else {
-        return Ok(());
-    };
-    match std::fs::remove_file(&file) {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(CoorError::Io(format!(
-            "cannot remove the old deny rules {}: {err}",
-            file.display()
-        ))),
+/// The removal of the file of an earlier start: the policy of this folder is off now.
+pub(super) fn remove(home: &Path, env: &dyn Fn(&str) -> Option<String>) -> Change {
+    Change {
+        draft: None,
+        file: rules_file(home, env).ok(),
     }
 }

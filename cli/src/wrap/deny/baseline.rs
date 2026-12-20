@@ -113,6 +113,58 @@ pub const BASELINE: &[Entry] = &[
         prefixes: &["wget"],
         wildcards: &[],
     },
+    // Remote shell and file transfer (a comment of #522): each is its own entry, so that
+    // `allow` can give back one of them.
+    Entry {
+        name: "ssh",
+        prefixes: &["ssh"],
+        wildcards: &[],
+    },
+    Entry {
+        name: "scp",
+        prefixes: &["scp"],
+        wildcards: &[],
+    },
+    Entry {
+        name: "sftp",
+        prefixes: &["sftp"],
+        wildcards: &[],
+    },
+    Entry {
+        name: "rsync",
+        prefixes: &["rsync"],
+        wildcards: &[],
+    },
+    Entry {
+        name: "ftp",
+        prefixes: &["ftp"],
+        wildcards: &[],
+    },
+    Entry {
+        name: "lftp",
+        prefixes: &["lftp"],
+        wildcards: &[],
+    },
+    Entry {
+        name: "telnet",
+        prefixes: &["telnet"],
+        wildcards: &[],
+    },
+    Entry {
+        name: "nc",
+        prefixes: &["nc"],
+        wildcards: &[],
+    },
+    Entry {
+        name: "ncat",
+        prefixes: &["ncat"],
+        wildcards: &[],
+    },
+    Entry {
+        name: "socat",
+        prefixes: &["socat"],
+        wildcards: &[],
+    },
 ];
 
 /// The entry with this name.
