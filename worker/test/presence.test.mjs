@@ -74,6 +74,7 @@ test("presence counts open streams by agent and follows heartbeats, closes and r
       "client_kind",
       "client_version",
       "connected_at",
+      "deny_policy",
       "host",
       "last_seen",
       "process_behind",

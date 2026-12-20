@@ -1,0 +1,33 @@
+# Example config.toml: coor wrap with a changed deny policy.
+#
+# Command: coor wrap -- claude     (or: coor wrap -- codex)
+#
+# coor gives the tool a list of commands that it must refuse. With no
+# [wrap.deny] table, the tool gets the built-in baseline. Keep the baseline
+# and change it by name. When coor cannot apply the rules, the tool does not
+# start (exit 2).
+#
+# THESE RULES ARE NOT A SANDBOX. The real limit is at GitHub: a branch rule
+# and an account or a token with few rights. See docs/wrap.md, "Deny policy".
+#
+# An unknown key or baseline name in [wrap.deny] is an error (exit 2).
+
+worker_url = "https://coor.example.workers.dev"
+channel = "example-org/example-repo"
+# Needed by coor wrap.
+agent_id = "gh-12.worker-1"
+
+[wrap.deny]
+# Default: true. false: no entry of the built-in baseline.
+baseline = true
+# The baseline entries to remove. Names: force-push, push-default-branch,
+# push-upstream, pr-merge, pr-close, issue-close, repo-delete, reset-hard,
+# sudo, su, doas, curl, wget, ssh, scp, sftp, rsync, ftp, lftp, telnet, nc,
+# ncat, socat. Default: [] (each entry stays).
+allow = ["curl"]
+# More refused commands. Each one is a command prefix: "npm publish" also
+# refuses "npm publish --tag next". Default: [].
+commands = ["npm publish", "cargo publish"]
+# The tools that can start with no deny rules. Use it for a tool that coor
+# has no rule format for. Default: [] (such a tool does not start).
+unguarded = []
