@@ -19,6 +19,7 @@ mod new_checks;
 #[cfg(test)]
 mod new_tests;
 mod new_wrap;
+pub mod pace_config;
 pub mod run_args;
 pub mod service;
 pub mod service_args;

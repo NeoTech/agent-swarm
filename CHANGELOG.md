@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- New: `--pace-margin <points>` and `--pace-action review-only|wait` of `coor
+  agent init` and `coor agent new` (#531). They write `pace_margin` and
+  `pace_action` into `[preflight.usage.<tool>]` of the `config.toml` of the
+  agent, so each agent has its own weekly pace. A later run with other values
+  updates them; without the flags the values stay.
 - New: the optional Pick order key `default_priority` of `coor next`
   (#534). With `default_priority = "last"`, an issue with no priority label
   is given after each labelled issue. With a label of `priorities`, it is
