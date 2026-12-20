@@ -23,6 +23,10 @@ pub const AGENTS_DIR: &str = "agents";
 
 /// The longest first line of the PAUSE file that the loop shows.
 const MAX_PAUSE_LINE: usize = 200;
+/// The most bytes of the PAUSE file that the loop reads.
+const MAX_PAUSE_READ: u64 = 4096;
+/// The text in place of a first line that holds a token.
+const HIDDEN_LINE: &str = "(the first line holds a token: not shown)";
 
 /// The names in the agent folder. A clone must not take one of them.
 const RESERVED: [&str; 6] = [
@@ -81,9 +85,7 @@ impl Layout {
         if !pause.exists() {
             return None;
         }
-        // An unreadable file still pauses: only its line is missing.
-        let text = std::fs::read(&pause).unwrap_or_default();
-        let line = first_line(&String::from_utf8_lossy(&text));
+        let line = first_line(&String::from_utf8_lossy(&read_head(&pause)));
         // The line comes before the path: the status cuts a long text at its end.
         Some(if line.is_empty() {
             format!("the PAUSE file {}", pause.display())
@@ -104,8 +106,26 @@ impl Layout {
     }
 }
 
+/// The first bytes of a regular file. Anything else (a FIFO, a folder, a
+/// file that cannot be read) gives no bytes and still pauses: a FIFO must
+/// not block the loop, and a large file is not read to its end.
+fn read_head(path: &Path) -> Vec<u8> {
+    use std::io::Read;
+    if !std::fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
+        return Vec::new();
+    }
+    let mut head = Vec::new();
+    if let Ok(file) = std::fs::File::open(path) {
+        // A failed read keeps the bytes read before it.
+        let _ = file.take(MAX_PAUSE_READ).read_to_end(&mut head);
+    }
+    head
+}
+
 /// The first line of a text, trimmed, with a space for each control
-/// character, and cut to MAX_PAUSE_LINE characters.
+/// character, and cut to MAX_PAUSE_LINE characters. A line with a token is
+/// not shown: the check reads the whole line, before the cut, so that a cut
+/// cannot hide a token.
 fn first_line(text: &str) -> String {
     let line: String = text
         .lines()
@@ -114,6 +134,9 @@ fn first_line(text: &str) -> String {
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
+    if crate::message::contains_token(&line) {
+        return HIDDEN_LINE.to_string();
+    }
     line.trim().chars().take(MAX_PAUSE_LINE).collect()
 }
 
@@ -278,6 +301,19 @@ mod tests {
             "{why}"
         );
         assert!(!why.contains(&"x".repeat(201)), "{why}");
+        // A token across the cut at 200 characters is not shown, not even a part.
+        let token = format!("coor1.{}.{}", "a".repeat(16), "b".repeat(43));
+        std::fs::write(
+            layout.pause_file(),
+            format!("{} {token}\n", "x".repeat(180)),
+        )
+        .unwrap();
+        let why = layout.file_pause().unwrap();
+        assert!(
+            why.starts_with(&format!("the PAUSE file: {HIDDEN_LINE} (")),
+            "{why}"
+        );
+        assert!(!why.contains("coor1") && !why.contains("xxx"), "{why}");
         std::fs::write(layout.stop_file(), "by hand\n").unwrap();
         assert_eq!(
             layout.file_pause().unwrap(),
@@ -285,6 +321,28 @@ mod tests {
         );
         std::fs::remove_file(layout.pause_file()).unwrap();
         assert!(layout.file_pause().unwrap().starts_with("the STOP file"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_or_a_folder_named_pause_pauses_and_is_not_read() {
+        let dir = temp("fifo");
+        let layout = Layout {
+            name: "bot".into(),
+            root: dir.clone(),
+        };
+        // A read of a FIFO with no writer would block the loop.
+        let made = std::process::Command::new("mkfifo")
+            .arg(layout.pause_file())
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let plain = format!("the PAUSE file {}", layout.pause_file().display());
+        assert_eq!(layout.file_pause().unwrap(), plain);
+        std::fs::remove_file(layout.pause_file()).unwrap();
+        std::fs::create_dir(layout.pause_file()).unwrap();
+        assert_eq!(layout.file_pause().unwrap(), plain);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

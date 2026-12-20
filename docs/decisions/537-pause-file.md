@@ -26,8 +26,13 @@ overrule each entry.
   or `the PAUSE file <path>` when the first line is empty. The first line
   is trimmed, each control character becomes a space, and it is cut at 200
   characters. The line comes before the path because the status text has a
-  limit of 200 characters and a cut removes its end. An unreadable file
-  still pauses. The loop log and the status show a change of the first line
+  limit of 200 characters and a cut removes its end. The loop reads at
+  most 4096 bytes, and only of a regular file: a FIFO, a folder or an
+  unreadable file named `PAUSE` still pauses, with no line. A first line
+  that holds a token is shown as `(the first line holds a token: not
+  shown)`; the check reads the whole line before the cut, so a cut cannot
+  leave a part of a token. The loop checks the pause files and holds again
+  after the preflight, because a preflight can take minutes. The loop log and the status show a change of the first line
   as a new pause.
 - **Why**: the issue asks that `coor status` names the file and its first
   line. A token in the line is hidden as for each status and log text.

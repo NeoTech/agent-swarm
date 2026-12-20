@@ -356,6 +356,11 @@ impl Loop<'_> {
                     continue;
                 }
             };
+            // The preflight can take minutes: a pause file or a hold that
+            // came in that time starts no session.
+            if self.paused() {
+                continue;
+            }
             started += 1;
             // A round that fails (a session that cannot start, a record
             // that cannot be written) is a fast failure, not the loop end:
