@@ -67,6 +67,30 @@ mod unix {
     }
 
     #[test]
+    fn a_hold_during_a_session_names_the_leases_that_the_session_end_released() {
+        let agent = Agent::new("claude", &[]);
+        let mut child = agent.spawn(&[], "hang");
+        let (tool, sleeper) = agent.session_pids();
+        take(&agent, "7");
+        hold_all(&agent);
+        // The session ends: its end releases the lease, then the loop pauses.
+        for pid in [&tool, &sleeper] {
+            let status = std::process::Command::new("kill")
+                .args(["-TERM", pid.trim()])
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+        agent.wait_log("released the lease issue:7 after the session", 10);
+        agent.wait_log("pause: HOLD all from lead", 10);
+        wait_for("the status with the count", || {
+            stopped_texts(&agent).contains(&"HOLD all from lead; released 1 lease".to_string())
+        });
+        term(&child);
+        assert!(child.wait().unwrap().success());
+    }
+
+    #[test]
     fn a_lost_answer_of_the_lease_list_does_not_keep_the_leases_at_the_pause() {
         let agent = Agent::new("codex", &[]);
         let mut child = paused(&agent);

@@ -23,6 +23,8 @@ pub struct Leases {
     pub calls: Mutex<Vec<String>>,
     /// Do the next n lease calls of each method, but close the connection with no answer.
     pub drop_answers: AtomicUsize,
+    /// #528: run once at the next lease list, before the answer.
+    pub on_list: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Leases {
@@ -79,6 +81,12 @@ pub fn handle(state: &State, agent: &str, method: &str, rest: &str, body: &[u8])
         .lock()
         .unwrap()
         .push(format!("{method} {rest}"));
+    if (method, rest) == ("GET", "/leases") {
+        let hook = state.leases.on_list.lock().unwrap().take();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
     let mut table = state.leases.table.lock().unwrap();
     let now = "2026-11-29T10:15:02.120Z";
     match (method, rest) {

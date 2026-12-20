@@ -185,6 +185,7 @@ impl Loop<'_> {
         let start = now();
         let ts = stamp(start);
         self.release_left("before the session");
+        self.released_unshown = 0;
         let inbox = self.take_inbox(&ts);
         let clone = std::path::PathBuf::from(self.value(keys::CLONE).unwrap_or_default());
         let (template, source) = prompt::template(&clone);
@@ -300,7 +301,11 @@ impl Loop<'_> {
             "session end {ts}: exit {code}, {seconds} s, {} resumes, {shown}",
             ended.resumes
         ));
-        self.release_left("after the session");
+        let released = self.release_left("after the session");
+        // #528: a hold that came during the session pauses next; its status names these leases.
+        if self.shown_pause.is_none() && self.pause_reason().is_some() {
+            self.released_unshown += released;
+        }
         if ended.stopped {
             return Ok(Duration::ZERO);
         }

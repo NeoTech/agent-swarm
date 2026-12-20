@@ -83,7 +83,15 @@ alive.
   exists, the monitor releases each work lease (`issue:<N>`) and each build
   slot (`file:build/...`) of the agent before each heartbeat, with the reason
   `hold`. Thus the release comes at most 5 minutes after the stop word; a
-  message does not release a lease, because it can be a replay. It does not release the review slot or `coordinator:main`. Then
+  message does not release a lease, because it can be a replay. Only a hold
+  from a typed command (`hold`, `pause`, `freeze`) or from a text of the
+  holder of `coordinator:main` counts; a text HOLD of a different sender
+  gives one diagnostic line and releases nothing. No release happens before
+  the monitor has read the replay up to the `last_seq` of the stream. A
+  `coordinator` token releases with no reason, so the broker cannot force the
+  release of a lease that changed its holder; an `admin` token releases
+  nothing. The monitor reads the session watch record again before each
+  release. It does not release the review slot or `coordinator:main`. Then
   `coor status` shows `stopped` with `<hold>; released <n> leases`. Use it
   only when the loop that starts your sessions runs `coor status set session
   --watch <file>` at the start of each session and `coor status clear` (or a

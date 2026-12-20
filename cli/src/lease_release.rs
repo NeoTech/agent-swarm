@@ -15,6 +15,8 @@ pub struct Held {
     pub key: String,
     /// `work`, `review`, `file` or `coordinator`; empty when the broker gave none.
     pub kind: String,
+    /// The agent that holds the lease.
+    pub holder: String,
 }
 
 /// Why a release did not happen.
@@ -26,19 +28,19 @@ pub enum Failure {
     Refused(CoorError),
 }
 
-/// The leases that `agent` holds: one `GET leases`.
-pub fn held(client: &Client, agent: &str) -> Result<Vec<Held>, CoorError> {
+/// Each live lease of the channel: one `GET leases`.
+pub fn listed(client: &Client) -> Result<Vec<Held>, CoorError> {
     let answer = client.get_json("leases")?;
     Ok(answer["leases"]
         .as_array()
         .map(|leases| {
             leases
                 .iter()
-                .filter(|lease| lease["holder"].as_str() == Some(agent))
                 .filter_map(|lease| {
                     Some(Held {
                         key: lease["key"].as_str()?.to_string(),
                         kind: lease["kind"].as_str().unwrap_or("").to_string(),
+                        holder: lease["holder"].as_str()?.to_string(),
                     })
                 })
                 .collect()
@@ -46,13 +48,29 @@ pub fn held(client: &Client, agent: &str) -> Result<Vec<Held>, CoorError> {
         .unwrap_or_default())
 }
 
-/// As [`held`], with one more try after a failure (#528): a lost answer must
-/// not keep the leases of an agent that stopped.
-pub fn held_retry(client: &Client, agent: &str) -> Result<Vec<Held>, CoorError> {
-    held(client, agent).or_else(|_| {
+/// The leases that `agent` holds: one `GET leases`.
+pub fn held(client: &Client, agent: &str) -> Result<Vec<Held>, CoorError> {
+    Ok(listed(client)?
+        .into_iter()
+        .filter(|lease| lease.holder == agent)
+        .collect())
+}
+
+/// As [`listed`], with one more try after a failure (#528): a lost answer
+/// must not keep the leases of an agent that stopped.
+pub fn listed_retry(client: &Client) -> Result<Vec<Held>, CoorError> {
+    listed(client).or_else(|_| {
         std::thread::sleep(RETRY_PAUSE);
-        held(client, agent)
+        listed(client)
     })
+}
+
+/// As [`held`], with one more try after a failure (#528).
+pub fn held_retry(client: &Client, agent: &str) -> Result<Vec<Held>, CoorError> {
+    Ok(listed_retry(client)?
+        .into_iter()
+        .filter(|lease| lease.holder == agent)
+        .collect())
 }
 
 /// Release one lease of the caller. `reason` is the one query value of the route.
@@ -101,6 +119,7 @@ mod tests {
         Held {
             key: key.into(),
             kind: kind.into(),
+            holder: "bot".into(),
         }
     }
 

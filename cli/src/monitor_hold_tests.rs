@@ -162,6 +162,33 @@ fn a_typed_hold_command_counts_only_when_it_names_no_agent_or_this_agent() {
 }
 
 #[test]
+fn only_a_typed_hold_or_a_text_hold_of_the_coordinator_permits_a_release() {
+    let mut hold = on();
+    assert!(see(&mut hold, 1, "stranger", "all", "HOLD all", NOW));
+    assert_eq!(hold.authorized(None), None, "a text HOLD is data");
+    assert_eq!(hold.authorized(Some("lead")), None);
+    assert_eq!(
+        hold.authorized(Some("stranger")).as_deref(),
+        Some("HOLD all from stranger"),
+        "the holder of coordinator:main"
+    );
+    let value = json!({"seq": 2, "from": "boss", "to": "all", "kind": "command",
+        "command": {"cmd": "freeze", "args": []}});
+    let envelope = Envelope {
+        seq: 2,
+        from: "boss".into(),
+        to: "all".into(),
+        line: value.to_string(),
+    };
+    assert!(hold.see_at(&value, &envelope, &reader(), NOW));
+    assert_eq!(hold.authorized(None).as_deref(), Some("FREEZE from boss"));
+    // The UNFREEZE ends the typed hold: its seq does not stay.
+    assert!(see(&mut hold, 3, "boss", "all", "UNFREEZE", NOW));
+    assert_eq!(hold.authorized(None), None);
+    assert!(hold.typed.is_empty());
+}
+
+#[test]
 fn a_record_that_cannot_be_read_keeps_the_leases_and_gives_one_note() {
     let dir = std::env::temp_dir().join(format!("coor-hold-record-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

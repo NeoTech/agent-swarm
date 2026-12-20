@@ -250,6 +250,7 @@ impl Session<'_> {
             self.timings.connect,
             &self.client_kind,
         )?;
+        self.hold.connected();
         stream.send_json(&json!({"op": "subscribe", "after": self.position()}))?;
         self.flush_outbox();
         self.host_beat();
@@ -316,6 +317,8 @@ impl Session<'_> {
             if let Some(protocol) = value.get("protocol") {
                 http::check_protocol(protocol)?;
             }
+            // Issue #528: no release on hold before the replay up to `last_seq` is read.
+            self.hold.subscribed(&value);
             return Ok(false);
         }
         let Some(seq) = message::seq_of(&value) else {

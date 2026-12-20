@@ -29,6 +29,30 @@
   `issue:7`) and each build slot (key `file:build/...`) with `DELETE
   leases/<key>?reason=hold`. It does not release the review slot, a different
   `file:` lease or `coordinator:main`.
+- Only a hold whose sender the broker checked permits a release (review of
+  PR 536): a typed command (the broker accepts a command only from a sender
+  that may send one, docs/protocol.md section 4), or a text HOLD or FREEZE
+  from the agent that holds `coordinator:main` in the lease list of that
+  heartbeat. A text HOLD of a different sender still stops nothing here and
+  gives one diagnostic line. The threat model (section 1) says that a
+  message is data; a typed operation is checked.
+- The release waits until the cursor reaches the `last_seq` of the
+  `subscribed` frame of the connection. Thus a slow replay cannot meet a
+  heartbeat between an old stop word and its end. A broker that sends no
+  `last_seq` gets no release, and one diagnostic line.
+- The monitor reads its role once from `GET .../identity`. A `coordinator`
+  token releases with no reason: the broker refuses a forced release with no
+  reason from a coordinator, so a lease that changed its holder after the
+  list stays. An `admin` token can force a release with no reason, so the
+  monitor of an admin token releases nothing and gives one diagnostic line.
+  Other roles release with `?reason=hold`; the broker refuses them for a
+  lease of a different agent (`not_holder`).
+- The monitor reads the session watch record again after the lease list and
+  before each release. A session that starts while the list is read keeps
+  its leases. One local file read before each call is left as a window; no
+  broker route can tie a release to a local file.
+- `coor agent run`: a lease that the end of a held session released counts
+  in the status of the pause that follows.
 - After a release of one lease or more, the monitor sets the status `stopped`
   with the text `<hold label>; released <n> leases`. It sends no status when
   it released nothing. When the hold ends, it clears a `stopped` status that
@@ -78,8 +102,12 @@
 
 - A release immediately when the stop word arrives: see the replay case
   above. The cost of the chosen rule is a wait of at most 5 minutes. A
-  replay that takes longer than one heartbeat interval can still meet a
-  heartbeat between an old HOLD and its GO; this is not handled.
+  replay that takes longer than one heartbeat interval waits for the
+  `last_seq` of the stream (see "Chosen").
+- A text HOLD of each sender as a release order: any token that can send a
+  message could then free the leases of another agent.
+- A forced release by a coordinator or admin token with the reason `hold`:
+  the lease can change its holder between the list and the release.
 
 - A release by default, without the flag: an agent that runs `coor monitor`
   and does not write the session watch record would lose the leases of a
