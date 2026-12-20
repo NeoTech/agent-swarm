@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- New: `coor digest --help-wanted` (#529) lists the open PRs of other authors
+  that need a first review, an audit or a takeover. The skip and hold rules
+  come from the digest rules file. With `--take` it also leases the first
+  free PR (`file:pr/<N>`), so two agents do not pick the same one; it exits
+  with code 5 when no PR is free.
 - New: the optional Pick order key `default_priority` of `coor next`
   (#534). With `default_priority = "last"`, an issue with no priority label
   is given after each labelled issue. With a label of `priorities`, it is

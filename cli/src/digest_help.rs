@@ -274,3 +274,7 @@ fn run_take(
 #[cfg(test)]
 #[path = "digest_help_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "digest_help_run_tests.rs"]
+mod run_tests;

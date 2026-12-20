@@ -121,11 +121,8 @@ fn cases() -> Vec<Case> {
         (
             "digest_args.rs",
             Box::new(|_, v| {
-                ok(crate::digest::parse(&words(&[
-                    "--help-wanted",
-                    "--channel",
-                    v,
-                ])))
+                let args = words(&["--help-wanted", "--channel", v]);
+                ok(crate::digest::parse(&args))
             }),
         ),
         (
