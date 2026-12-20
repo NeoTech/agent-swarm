@@ -10,6 +10,7 @@ pub mod invisible;
 pub mod log_file;
 pub mod model;
 pub mod pace;
+pub mod preflight;
 pub mod pty;
 pub mod report;
 pub mod screen;
@@ -215,6 +216,8 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     let log_path = home.join("wrap").join("monitor.log");
     let log = feed::Log::open(&log_path)?;
     let log_text = log_path.display().to_string();
+    let (channel_gate, pty_gate, review_only) =
+        preflight::prepare(config.preflight, &tool, &home, &args.overrides, &log);
     let timings = Timings {
         quiet_limit: config.quiet_limit,
         ..Timings::default()
@@ -238,6 +241,8 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         match rx.recv_timeout(left) {
             Ok(Feed::Action(action)) => deliverer.push(action),
             Ok(event @ Feed::Event(..)) => early.push(event),
+            Ok(Feed::Notice(t)) if channel => early.push(Feed::Notice(t)),
+            Ok(Feed::Notice(t)) => deliverer.notice(t),
             Ok(Feed::Ended(why)) => {
                 return Err(CoorError::Config(format!(
                     "the monitor of the agent ended before the start: {why}"
@@ -249,6 +254,13 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
                     "the monitor of the agent ended before the start".into(),
                 ))
             }
+        }
+    }
+    if review_only {
+        if channel {
+            early.insert(0, Feed::Notice(preflight::REVIEW_ONLY_NOTICE.into()));
+        } else if profile.is_some() {
+            deliverer.notice(preflight::REVIEW_ONLY_NOTICE.into());
         }
     }
     let typing = match &profile {
@@ -270,7 +282,15 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         let note = Box::new(move |line: &str| {
             let _ = note.line(line);
         });
-        let started = channel::session::start(&home, &program, feed, early, options, note)?;
+        let started = channel::session::start_gated(
+            &home,
+            &program,
+            feed,
+            early,
+            options,
+            note,
+            channel_gate,
+        )?;
         let line = channel_line(&started.config, config.channel_wait);
         let _ = log.line(&line);
         eprintln!("{line}");
@@ -316,7 +336,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         output: Box::new(std::io::stdout()),
         size: Box::new(|| crossterm::terminal::size().ok()),
     };
-    let outcome = pty::run(run, terminal);
+    let outcome = pty::run_gated(run, terminal, pty_gate);
     // The terminal of the user is restored before the end lines.
     drop(raw);
     let end = session.map(channel::session::Session::finish);

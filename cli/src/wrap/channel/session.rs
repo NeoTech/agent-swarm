@@ -101,6 +101,20 @@ pub fn start(
     options: Options,
     note: Box<dyn FnMut(&str) + Send>,
 ) -> Result<Started, CoorError> {
+    start_gated(home, program, feed, early, options, note, None)
+}
+
+/// Make the hand-off folder and the MCP config of this process, and start
+/// the delivery thread with an optional per-task preflight gate (#541).
+pub fn start_gated(
+    home: &Path,
+    program: &[String],
+    feed: Receiver<Feed>,
+    early: Vec<Feed>,
+    options: Options,
+    note: Box<dyn FnMut(&str) + Send>,
+    gate: Option<crate::wrap::preflight::Gate>,
+) -> Result<Started, CoorError> {
     let exe = std::env::current_exe()
         .and_then(std::path::absolute)
         .map_err(|err| CoorError::Io(format!("cannot find this executable: {err}")))?;
@@ -118,7 +132,8 @@ pub fn start(
         .write_file(handoff::MCP_CONFIG, &mcp_config(&exe, home, &session)?)
         .map_err(|err| fail("MCP config", &dir.join(handoff::MCP_CONFIG), err))?;
     let stop = Arc::new(AtomicBool::new(false));
-    let (typed, handle) = route::start(writer, feed, early, options, note, Arc::clone(&stop));
+    let (typed, handle) =
+        route::start_gated(writer, feed, early, options, note, Arc::clone(&stop), gate);
     Ok(Started {
         session: Session {
             dir,

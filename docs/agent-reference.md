@@ -483,6 +483,14 @@ field of the tool. Not in a session of `coor agent run`.
 - A `[coor wrap] The coor monitor of this session ended.` line in your
   input: no new message arrives and your leases are not renewed. Tell your
   user.
+- Before the session starts and before each new nudge or direct message,
+  when `[wrap] preflight` is true (the default) and the tool is `claude`,
+  `agy`, `codex` or `grok`, coor runs `coor preflight --tool <tool>`:
+  - `WAIT`: holds the start or task, logs `coor wrap: preflight WAIT ...`,
+    and tries again after `retry`.
+  - `READY review-only`: sends `[coor wrap] Preflight level: review-only.
+    With review-only, take no new issue.` so the session takes only reviews
+    and train checks.
 - `--deliver channel` (or `deliver = "channel"` in `[wrap]`, claude only):
   the lines arrive as `<channel source="coor">` events and are not typed.
   See `coor channel`.

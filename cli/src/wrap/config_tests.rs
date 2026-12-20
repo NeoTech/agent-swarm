@@ -155,3 +155,11 @@ fn deliver_and_channel_wait() {
         assert!(read(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn preflight_defaults_to_true_and_takes_a_bool() {
+    assert!(read("").unwrap().preflight);
+    assert!(!read("preflight = false").unwrap().preflight);
+    assert!(read("preflight = true").unwrap().preflight);
+    assert!(read("preflight = \"off\"").is_err());
+}

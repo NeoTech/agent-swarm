@@ -133,7 +133,7 @@ fn setup(agent: &str, wrap: &str) -> (Broker, PathBuf, PathBuf) {
         .append(true)
         .open(home.join("config.toml"))
         .unwrap();
-    write!(config, "\n[wrap]\n{wrap}").unwrap();
+    write!(config, "\n[wrap]\npreflight = false\n{wrap}").unwrap();
     let dir = home.join("fake");
     std::fs::create_dir(&dir).unwrap();
     std::fs::write(dir.join("tool.sh"), TOOL.replace("❯ ", "❯\u{a0}")).unwrap();

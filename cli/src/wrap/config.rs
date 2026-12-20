@@ -28,6 +28,8 @@ pub struct WrapConfig {
     pub deliver: Deliver,
     /// The longest wait for the channel server after the start (#480).
     pub channel_wait: Duration,
+    /// True: run `coor preflight` before the start and before each task (#541).
+    pub preflight: bool,
 }
 
 /// `deliver` of `[wrap]` and `--deliver` (#480).
@@ -89,6 +91,7 @@ impl Default for WrapConfig {
             quiet_limit: Some(QUIET_LIMIT),
             deliver: Deliver::Type,
             channel_wait: CHANNEL_WAIT,
+            preflight: true,
         }
     }
 }
@@ -170,6 +173,9 @@ pub fn parse(table: &toml::Table) -> Result<WrapConfig, String> {
                         ))
                     }
                 };
+            }
+            "preflight" => {
+                config.preflight = value.as_bool().ok_or("'preflight' must be true or false")?;
             }
             "tool" => {
                 let tools = value.as_table().ok_or("'tool' must be a table")?;

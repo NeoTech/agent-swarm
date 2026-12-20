@@ -150,6 +150,7 @@ pub struct Deliverer {
     /// The time since which a line waits with no pause (#477). `None` when
     /// no line waits.
     waits_since: Option<Instant>,
+    hold_tasks: bool,
 }
 
 impl Deliverer {
@@ -173,6 +174,7 @@ impl Deliverer {
             paste_mark: None,
             last_enter: None,
             waits_since: None,
+            hold_tasks: false,
         }
     }
 
@@ -210,18 +212,6 @@ impl Deliverer {
             Action::Nudge => self.nudge = true,
             Action::Nothing => {}
         }
-    }
-
-    /// Queue a fixed line of coor itself, before each other waiting line.
-    pub fn notice(&mut self, text: String) {
-        self.notice = Some(text);
-    }
-
-    /// The number of lines that wait.
-    pub fn waiting(&self) -> usize {
-        self.direct.len()
-            + usize::from(self.notice.is_some())
-            + usize::from(self.nudge && self.nudge_text.is_some())
     }
 
     /// Remove the direct lines at the front that became too old while they
@@ -347,6 +337,9 @@ impl Deliverer {
         // quiet rule with no limit: its tool can lose input during a turn.
         // The lines that became too old give a nudge, which has the limit.
         self.drop_old(view.clock);
+        if self.hold_tasks {
+            return Step::Wait;
+        }
         if !quiet && !self.when_busy && !self.direct.is_empty() {
             return Step::Wait;
         }

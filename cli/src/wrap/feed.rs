@@ -21,6 +21,8 @@ pub enum Feed {
     /// The action with the envelope of its line: only for the channel
     /// delivery of #480, which names the sender, `seq` and `ts`.
     Event(Action, Envelope),
+    /// A fixed notice of coor itself (for example `review-only` from preflight, #541).
+    Notice(String),
     /// The monitor ended with this reason. It does not start again.
     Ended(String),
 }

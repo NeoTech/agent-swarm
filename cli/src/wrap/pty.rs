@@ -124,7 +124,16 @@ fn pty_size((cols, rows): (u16, u16)) -> PtySize {
 /// loop takes `shared` and `writer` one at a time, except for Enter: there
 /// it holds `writer` while it reads `shared`. Thus no thread waits for a
 /// lock while it holds the lock that the other thread waits for.
-pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
+pub fn run(run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
+    run_gated(run, terminal, None)
+}
+
+/// Run the program with an optional per-task preflight gate (#541).
+pub fn run_gated(
+    mut run: Run,
+    terminal: Terminal,
+    mut gate: Option<super::preflight::Gate>,
+) -> Result<Outcome, CoorError> {
     let Terminal {
         mut input,
         mut output,
@@ -245,6 +254,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         while feed_open {
             match run.feed.try_recv() {
                 Ok(Feed::Action(action) | Feed::Event(action, _)) => run.deliverer.push(action),
+                Ok(Feed::Notice(text)) => run.deliverer.notice(text),
                 Ok(Feed::Ended(why)) => {
                     feed_open = false;
                     monitor_ended = Some(why);
@@ -280,9 +290,16 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
             };
             let mut why_no_enter: Option<String> = None;
             let field = view.field;
+            let had_notice =
+                super::preflight::gate_pty(gate.as_mut(), &mut run.deliverer, now, run.note);
             match run.deliverer.step(now, view) {
                 Step::Wait => {}
                 Step::Type(text) => {
+                    if !had_notice {
+                        if let Some(g) = gate.as_mut() {
+                            g.task_handed();
+                        }
+                    }
                     if run.trace {
                         trace_screen(&mut *run.note, &shared, profile, "before the typed line");
                     }

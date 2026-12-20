@@ -95,4 +95,30 @@ impl Deliverer {
         self.last_enter = Some(now);
         Some(Step::LateEnter(since))
     }
+
+    /// Queue a fixed line of coor itself, before each other waiting line.
+    pub fn notice(&mut self, text: String) {
+        self.notice = Some(text);
+    }
+
+    /// The number of lines that wait.
+    pub fn waiting(&self) -> usize {
+        self.direct.len()
+            + usize::from(self.notice.is_some())
+            + usize::from(self.nudge && self.nudge_text.is_some())
+    }
+
+    pub(in crate::wrap) fn set_hold_tasks(&mut self, hold: bool) {
+        self.hold_tasks = hold;
+    }
+
+    pub(in crate::wrap) fn has_notice(&self) -> bool {
+        self.notice.is_some()
+    }
+
+    pub(in crate::wrap) fn has_waiting_task(&self) -> bool {
+        self.notice.is_none()
+            && self.typed.is_none()
+            && (!self.direct.is_empty() || (self.nudge && self.nudge_text.is_some()))
+    }
 }

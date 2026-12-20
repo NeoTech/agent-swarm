@@ -216,6 +216,7 @@ log.
 [wrap]
 direct_from = ["gh-12.coordinator"]
 nudge = true
+preflight = true     # false skips `coor preflight` before start and before each task (#541)
 when_busy = "type"   # or "hold": a direct message waits for a quiet tool (no limit)
 quiet_limit = 0      # the longest wait of a nudge for a quiet tool, or false
 ```
