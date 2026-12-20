@@ -75,6 +75,7 @@ fn run(mode: &str, until: &str) -> (Vec<String>, Vec<String>, Outcome) {
             note: &mut note,
             trace: false,
             before_enter: None,
+            on_spawn: None,
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),

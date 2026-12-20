@@ -70,6 +70,7 @@ fn a_field_with_a_different_text_gets_no_enter() {
             note: &mut note,
             trace: false,
             before_enter: None,
+            on_spawn: None,
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),

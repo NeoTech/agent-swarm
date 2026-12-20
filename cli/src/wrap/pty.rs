@@ -42,6 +42,9 @@ pub struct Run<'a> {
     /// the writer lock. coor gives `None`. A test gives a hook that presses a
     /// key in this gap, the gap that the check under the lock closes (#450).
     pub before_enter: Option<&'a mut dyn FnMut()>,
+    /// Called once after the program started. coor opens the start gate of
+    /// its monitor here (#546). A failed start drops it with no call.
+    pub on_spawn: Option<Box<dyn FnOnce() + 'a>>,
 }
 
 /// The end of one run.
@@ -150,6 +153,9 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         .slave
         .spawn_command(command)
         .map_err(|err| pty_error(&format!("start '{name}'"), err))?;
+    if let Some(started) = run.on_spawn.take() {
+        started();
+    }
     drop(pair.slave);
     let mut reader = pair
         .master

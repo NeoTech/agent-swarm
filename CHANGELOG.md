@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fix: a `coor wrap` start that fails after the monitor start does not
+  move the cursor (#546). Before, the monitor could read a message and move
+  its cursor, and then a later start step failed (the commit of the Codex
+  deny rules, the channel session or the start of the program). No tool got
+  the message, and the next start did not give it again. Now the monitor
+  holds each message line until the program runs. A failed start ends the
+  monitor before the cursor moves.
 - New: `coor wrap` gives the tool a deny policy (#522). **This changes each
   `coor wrap` start.** A built-in baseline refuses a force push, a push to
   the default branch or to `upstream`, `gh pr merge`, `gh pr close`, `gh

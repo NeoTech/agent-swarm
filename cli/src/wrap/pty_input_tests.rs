@@ -47,6 +47,7 @@ fn start(path: &std::path::Path, notes: Notes) -> Started {
             note: &mut note,
             trace: true,
             before_enter: None,
+            on_spawn: None,
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),
