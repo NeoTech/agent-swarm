@@ -240,7 +240,10 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
 - **Fail closed.** A fact that cannot be read is a failed condition: `head
   not read`, `mergeable unknown`, `reviews and comments not read`, `label
   events not read`, `file list not read`, `author agent not read`, `stacked
-  on #M (not read)`, `stacked: the parent is not read`. A PR
+  on #M (not read)`, `stacked: the parent is not read`, `a workflow run
+  that a record names was not read`. A linked issue that cannot be read
+  counts as `P1` (two reviews), but it does not replace the audit of
+  condition 5. A PR
   list, a collaborator list or an issue list that cannot be read stops the
   command with an error and exit code 1.
 - **The conditions** (NeoTech/Camcraft `docs/process/merge.md`, "Merge loop
@@ -250,9 +253,9 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
   | --- | --- |
   | `1` | it is open, is not a draft, GitHub gives `MERGEABLE`, and the head is a full commit id |
   | `2` | the counted reviews at the head are enough (`reviews`), no change request is open, no finding is open and no review audit of the head fails (see "The review audit"). The reader is that of the digest (see "Head and reviews" and "Findings"). No account other than the author edited the PR body (see "The author agent") |
-  | `3` | it has no wait label and no block label, and the label events show no void removal (see "A removed hold label") |
+  | `3` | it has no wait label and no block label, and the label events show no void removal (see "A removed hold label"). The label events are read after the PR list: a hold label whose last event is an addition fails also when the PR list does not show it (`label <name> (added after the PR list)`) |
   | `4` | a quick gate record for the head reads as green (below), and a `P1` PR has `p1_reviews` counted reviews of different agents at the head |
-  | `5` | a PR under the safety floor has a review audit at the head: a record whose first line is `<!-- review-audit: <full head> -->`, with an `Agent:` id that is not the author agent and not the agent of a counted review, and with a result that reads as a pass (see "The review audit"). A PR is under the safety floor when it is a safety PR of the digest (`safety-path`, `safety-word`, a diff that was not read) or when it changes a path of `audit_paths`. A `P1` PR with its two counted reviews needs no audit. A PR that waits for the maintainer has his `Maintainer:` line with a merge decision for the head. These PRs wait: a process PR with a `Loosened rules:` line, a change in `.github/`, an outside PR, a changed path of `word_paths`, and a PR whose hold label the maintainer account removed |
+  | `5` | a PR under the safety floor has a review audit at the head: a record whose first line is `<!-- review-audit: <full head> -->`, with an `Agent:` id that is not the author agent and not the agent of a counted review, and with a result that reads as a pass (see "The review audit"). A PR is under the safety floor when it is a safety PR of the digest (`safety-path`, `safety-word`, a diff that was not read) or when it changes a path of `audit_paths`. A `P1` PR with its two counted reviews needs no audit, when the `P1` label was read on the PR or on a linked issue. A PR that waits for the maintainer has his `Maintainer:` line with a merge decision for the head. These PRs wait: a process PR with a `Loosened rules:` line, a change in `.github/`, an outside PR, a changed path of `word_paths`, and a PR whose hold label the maintainer account removed |
   | `ride` | its base is the `base` of the rules, it is not the fix of a red main (it links no open issue with `red_main_title` in its title, and no comment of such an issue names it), and each parent of a stacked PR is merged. A body line with the word of `stacked_marker` names the parent as the first `#<number>` after the word (`stacked on #12`, `stacked on PR #12`, `Stacked on top of #12`). A line with the word and no number gives `stacked: the parent is not read` |
 
 - **Records that count.** A review, an audit, a `Maintainer:` line, a quick
@@ -318,7 +321,8 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
      A completed run of `gate_workflow` for the PR and the head with a
      different conclusion (from each branch) fails condition 4: `a quick
      gate run at head is not green`. A green run or a record of form 2 for
-     the same head does not lift it.
+     the same head does not lift it. A named run that cannot be read can be
+     a red run: it fails condition 4 also next to a green record.
   2. One result line of the author agent that names `gate_command`: in the
      PR body, or in a comment of the account of the author with the `Agent:`
      id of the PR body. The line names the full head, or the full head is
@@ -344,7 +348,10 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
      - A line with a word of `gate_intent_words` (`will`, `until`, `should`,
        `todo`) is a plan, not a result.
 
-  A quoted line and a line in a code block are not read. An outside PR has
+  A quoted line and a line in a code block are not read. A result line
+  indented by 4 columns or more (a tab is 4) can be an indented code block:
+  it is an example, not a record. A red word on such a line of the same
+  record still fails the record. An outside PR has
   no record that counts. The record of a quick gate takeover (the gate of a
   different agent) is not read: after a takeover, use form 1, or the PR is
   not a rider here.

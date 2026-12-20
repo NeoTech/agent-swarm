@@ -75,6 +75,8 @@ pub(super) fn rider() -> Facts {
         edits: Some(Edits::default()),
         events: Some(Vec::new()),
         runs: Vec::new(),
+        runs_unread: false,
+        p1_unread: false,
         parents: Vec::new(),
         stacked_unread: false,
         red_main: None,
@@ -247,14 +249,19 @@ fn condition_3_a_removal_of_needs_maintainer_counts_only_from_the_maintainer_acc
     events("NeoTech")(&mut f);
     push(&mut f, word(HEAD, "merge"));
     assert_eq!(fails(f), Vec::<String>::new());
-    // A removal that is not the last event of the label is not read.
+    // A removal that is not the last event of the label is not read. The
+    // label was set again after it: it holds, also when the PR list (read
+    // before the events) does not show it.
     let again = with(|f| {
         f.events = Some(vec![
             event("needs-maintainer", false, "mkinney", 10),
             event("needs-maintainer", true, "mkinney", 20),
         ])
     });
-    assert_eq!(again, Vec::<String>::new());
+    assert_eq!(
+        again,
+        ["3 label needs-maintainer (added after the PR list)"]
+    );
 }
 
 #[test]

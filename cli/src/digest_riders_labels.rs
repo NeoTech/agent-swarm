@@ -70,6 +70,18 @@ pub fn labels(
         fail("label events not read".into());
         return None;
     };
+    // The label events are read after the PR list. A hold label whose last
+    // event is an addition holds also when the PR list does not show it.
+    for label in rules.wait_labels.iter().chain(&rules.block_labels) {
+        let listed = f.pr.labels.iter().any(|l| l.eq_ignore_ascii_case(label));
+        let last = events
+            .iter()
+            .rev()
+            .find(|e| e.label.eq_ignore_ascii_case(label));
+        if !listed && last.is_some_and(|e| e.added) {
+            fail(format!("label {label} (added after the PR list)"));
+        }
+    }
     let maintainer = |login: &str| same_login(login, &rules.maintainer);
     let void =
         |label: &str, actor: &str| format!("removal of {label} by {} is void", one_line(actor));

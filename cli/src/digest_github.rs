@@ -217,6 +217,21 @@ pub(crate) fn read_issue_labels(
     gh: Gh<'_>,
     notes: &mut Vec<String>,
 ) -> Result<HashMap<u64, Vec<String>>, CoorError> {
+    Ok(read_issue_labels_unread(repo, prs, rules, gh, notes)?.0)
+}
+
+/// The labels of each issue, by issue number.
+pub(crate) type IssueLabels = HashMap<u64, Vec<String>>;
+
+/// [`read_issue_labels`], and the numbers of the issues that could not be
+/// read (their labels are only the P1 label of the rules).
+pub(crate) fn read_issue_labels_unread(
+    repo: &str,
+    prs: &[Pr],
+    rules: &DigestRules,
+    gh: Gh<'_>,
+    notes: &mut Vec<String>,
+) -> Result<(IssueLabels, Vec<u64>), CoorError> {
     let limit = LIST_LIMIT.to_string();
     let list = words(&[
         "issue",
@@ -256,14 +271,16 @@ pub(crate) fn read_issue_labels(
         Some(names(&item["labels"], "name"))
     });
     let p1 = rules.p1.clone().unwrap_or_default();
+    let mut unread = Vec::new();
     for (n, found) in missing.into_iter().zip(read) {
         let found = found.flatten().unwrap_or_else(|| {
             notes.push(format!("issue #{n} could not be read; it counts as {p1}"));
+            unread.push(n);
             vec![p1.clone()]
         });
         labels.insert(n, found);
     }
-    Ok(labels)
+    Ok((labels, unread))
 }
 
 /// The accounts with push access.

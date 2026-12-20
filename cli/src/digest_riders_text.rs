@@ -95,14 +95,41 @@ pub fn stacked_parents(body: &str, word: &str) -> (Vec<u64>, bool) {
 /// The lines of a text that are not in a fenced code block and not in a `>`
 /// quote: a quoted record is not a record.
 fn own_lines(text: &str) -> Vec<&str> {
+    marked_lines(text)
+        .into_iter()
+        .map(|(line, _)| line)
+        .collect()
+}
+
+/// True when a line starts with an indent of 4 columns or more (a tab is 4
+/// columns): in Markdown that can be an indented code block (CommonMark,
+/// "Indented code blocks"). In doubt, such a line is an example.
+fn indented(line: &str) -> bool {
+    let mut columns = 0;
+    for c in line.chars() {
+        match c {
+            ' ' => columns += 1,
+            '\t' => columns += 4,
+            _ => break,
+        }
+        if columns >= 4 {
+            return true;
+        }
+    }
+    false
+}
+
+/// [`own_lines`], each trimmed and with a flag that is true when the line
+/// was indented ([`indented`]).
+fn marked_lines(text: &str) -> Vec<(&str, bool)> {
     let mut fenced = false;
     let mut out = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
+    for raw in text.lines() {
+        let line = raw.trim();
         if line.starts_with("```") || line.starts_with("~~~") {
             fenced = !fenced;
         } else if !fenced && !line.starts_with('>') {
-            out.push(line);
+            out.push((line, indented(raw)));
         }
     }
     out
@@ -230,10 +257,11 @@ fn record_of<'a>(lines: &[&'a str], at: usize) -> Vec<&'a str> {
 }
 
 /// True when a PR body or a comment holds a quick gate record for this
-/// head that reads as green: one own line is a green gate line
-/// ([`gate_line_green`]); that line names the full head, or the full head
-/// is the only full commit id of the text; and no line of the same table
-/// or paragraph has a red word with no count or with a count that is not 0.
+/// head that reads as green: one own line that is not indented 4 columns or
+/// more (an indented code block) is a green gate line ([`gate_line_green`]);
+/// that line names the full head, or the full head is the only full commit
+/// id of the text; and no line of the same table or paragraph, indented or
+/// not, has a red word with no count or with a count that is not 0.
 pub fn has_gate_record(text: &str, head: &str, rules: &RiderRules) -> bool {
     if !is_sha(head) {
         return false;
@@ -241,9 +269,11 @@ pub fn has_gate_record(text: &str, head: &str, rules: &RiderRules) -> bool {
     let all = tokens(text);
     let named = all.iter().any(|word| word == head);
     let only = named && all.iter().all(|word| !is_sha(word) || word == head);
-    let lines = own_lines(text);
+    let marked = marked_lines(text);
+    let lines: Vec<&str> = marked.iter().map(|(line, _)| *line).collect();
     lines.iter().enumerate().any(|(at, line)| {
-        gate_line_green(line, head, rules)
+        marked.get(at).is_some_and(|(_, indented)| !indented)
+            && gate_line_green(line, head, rules)
             && (only || tokens(line).iter().any(|w| w == head))
             && record_of(&lines, at)
                 .iter()

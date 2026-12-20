@@ -56,6 +56,11 @@ pub struct Facts {
     pub events: Option<Vec<LabelEvent>>,
     /// The workflow runs that the records of the PR name.
     pub runs: Vec<GateRun>,
+    /// True when a workflow run that the records name was not read.
+    pub runs_unread: bool,
+    /// True when the P1 reason comes only from a linked issue that was not
+    /// read: it asks for two reviews, but it does not replace the audit.
+    pub p1_unread: bool,
     /// Each parent of a stacked PR with its state (`None`: not read).
     pub parents: Vec<(u64, Option<String>)>,
     /// True when the PR body says "stacked" and names no parent there.
@@ -289,6 +294,13 @@ pub fn check(f: &Facts, ctx: &Ctx<'_>) -> Vec<Fail> {
         // A red run of the gate workflow for the head wins against each
         // green record, also against a green run of the same head.
         fail(&mut out, "4", "a quick gate run at head is not green");
+    } else if f.runs_unread {
+        // A run that was not read can be a red run of the head.
+        fail(
+            &mut out,
+            "4",
+            "a workflow run that a record names was not read",
+        );
     } else if !gate_green(f, &clean, author_agent, ctx) {
         fail(&mut out, "4", "no quick gate record read as green at head");
     }
@@ -310,7 +322,10 @@ pub fn check(f: &Facts, ctx: &Ctx<'_>) -> Vec<Fail> {
                 .iter()
                 .any(|prefix| file.starts_with(prefix.as_str()))
         });
-    if floor && !(p1 && two) && !audited(f, &entry, &clean, author_agent, ctx) {
+    // Two reviews of a P1 PR replace the audit only when the P1 label was
+    // read: an issue that was not read counts as P1 only in doubt.
+    let p1_read = p1 && !f.p1_unread;
+    if floor && !(p1_read && two) && !audited(f, &entry, &clean, author_agent, ctx) {
         fail(&mut out, "5", "safety floor: no review audit at head");
     }
     let mut why: Vec<String> = f

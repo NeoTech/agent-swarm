@@ -168,8 +168,8 @@ fn read_files(repo: &str, pr: &Pr, gh: Gh<'_>) -> Option<Vec<String>> {
 }
 
 /// The workflow runs that the PR body and the comments of collaborators
-/// name, when no different account edited them. A run that cannot be read
-/// is not in the answer.
+/// name, when no different account edited them, and `true` when a named run
+/// could not be read (it is not in the list).
 fn read_runs(
     pr: &Pr,
     notes: &[Note],
@@ -177,7 +177,7 @@ fn read_runs(
     ctx: &Ctx<'_>,
     repo: &str,
     gh: Gh<'_>,
-) -> Vec<GateRun> {
+) -> (Vec<GateRun>, bool) {
     let mut ids = Vec::new();
     if !edits.body_by_other {
         ids.extend(run_ids(&pr.body, repo));
@@ -193,10 +193,12 @@ fn read_runs(
             newest.push(id);
         }
     }
-    newest
+    let read: Vec<Option<GateRun>> = newest
         .into_iter()
-        .filter_map(|id| read_run(repo, id, gh))
-        .collect()
+        .map(|id| read_run(repo, id, gh))
+        .collect();
+    let unread = read.iter().any(Option::is_none);
+    (read.into_iter().flatten().collect(), unread)
 }
 
 /// One PR of the list, with what `parse_prs` does not keep.
@@ -271,6 +273,8 @@ pub(crate) fn unread(listed: &Listed) -> Facts {
         edits: None,
         events: None,
         runs: Vec::new(),
+        runs_unread: false,
+        p1_unread: false,
         parents: Vec::new(),
         stacked_unread: false,
         red_main: None,
@@ -306,7 +310,7 @@ pub(crate) fn read_one(
         .and_then(|text| parse_events(&text))
         .ok();
     if let (Some(notes), Some(edits)) = (&facts.notes, &facts.edits) {
-        facts.runs = read_runs(pr, notes, edits, ctx, repo, gh);
+        (facts.runs, facts.runs_unread) = read_runs(pr, notes, edits, ctx, repo, gh);
     }
     let marker = ctx.riders.stacked_marker.as_deref().unwrap_or("");
     let (parents, stacked_unread) = stacked_parents(&pr.body, marker);

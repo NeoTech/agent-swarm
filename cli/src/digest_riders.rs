@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use crate::digest::{bad, is_login, words, Gh};
-use crate::digest_eval::{self, DiffCheck, Pr};
+use crate::digest_eval::{self, DiffCheck, Pr, Reason};
 use crate::digest_github::{self as github, parallel, LIST_LIMIT};
 use crate::digest_riders_eval::{check, Ctx, Fail};
 use crate::digest_riders_github::{read_one, read_red_main, text_of, unread, Listed};
@@ -88,6 +88,26 @@ fn list(repo: &str, author: &str, gh: Gh<'_>) -> Result<Vec<Listed>, CoorError> 
     Ok(listed.collect())
 }
 
+/// True when the P1 label of the rules was read: on the PR, or on a linked
+/// issue that was read. An issue that was not read counts as P1 only in
+/// doubt (crate::digest_github `read_issue_labels`).
+fn p1_read(
+    pr: &Pr,
+    rules: &DigestRules,
+    labels: &HashMap<u64, Vec<String>>,
+    unread: &[u64],
+) -> bool {
+    let Some(p1) = rules.p1.as_deref() else {
+        return false;
+    };
+    let is_p1 = |names: &[String]| names.iter().any(|l| l.eq_ignore_ascii_case(p1));
+    is_p1(&pr.labels)
+        || pr
+            .linked
+            .iter()
+            .any(|n| !unread.contains(n) && labels.get(n).is_some_and(|names| is_p1(names)))
+}
+
 /// Run `coor digest --riders` for this repository and author (`None`: the
 /// login of the GitHub CLI). It writes nothing.
 pub fn run_with(
@@ -119,7 +139,8 @@ pub fn run_with(
     }
     let collaborators = github::read_collaborators(repo, gh)?;
     let prs: Vec<Pr> = listed.iter().map(|item| item.pr.clone()).collect();
-    let issue_labels = github::read_issue_labels(repo, &prs, rules, gh, &mut notes)?;
+    let (issue_labels, issues_unread) =
+        github::read_issue_labels_unread(repo, &prs, rules, gh, &mut notes)?;
     let red = match riders.red_main_title.as_deref() {
         Some(title) if !listed.is_empty() => read_red_main(repo, title, gh)?,
         _ => Vec::new(),
@@ -140,6 +161,8 @@ pub fn run_with(
         // A read thread that stopped read nothing: each fact is "not read".
         let (mut facts, diff) = facts.unwrap_or_else(|| (unread(item), DiffCheck::Failed));
         facts.reasons = digest_eval::reasons(&facts.pr, rules, &issue_labels, &collaborators, diff);
+        facts.p1_unread = facts.reasons.contains(&Reason::P1)
+            && !p1_read(&facts.pr, rules, &issue_labels, &issues_unread);
         let fails = check(&facts, &ctx);
         results.push((facts.pr, fails));
     }
@@ -154,3 +177,7 @@ pub fn run_with(
 #[cfg(test)]
 #[path = "digest_riders_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "digest_riders_reads_tests.rs"]
+mod reads_tests;

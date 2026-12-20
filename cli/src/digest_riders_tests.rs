@@ -9,12 +9,12 @@ use crate::digest::{parse, run_with as digest};
 use crate::digest_riders_github::{names_pr, parse_edits, parse_events, parse_files, parse_run};
 use crate::digest_rules::CAMCRAFT_RULES;
 
-const HEAD: &str = "c0bc61782fc91c55a11a77ee46ed5677c60872e4";
+pub(super) const HEAD: &str = "c0bc61782fc91c55a11a77ee46ed5677c60872e4";
 const OTHER: &str = "4ebf175a35401abf12ab6e18f33db3a894ecf3af";
 /// 2026-12-06T12:00:00Z
-const NOW: i64 = 1_796_558_400;
+pub(super) const NOW: i64 = 1_796_558_400;
 
-fn s(items: &[&str]) -> Vec<String> {
+pub(super) fn s(items: &[&str]) -> Vec<String> {
     items.iter().map(|w| w.to_string()).collect()
 }
 
@@ -122,7 +122,7 @@ fn the_answers_of_github_are_parsed_or_refused() {
     assert!(parse_edits("").is_err());
 }
 
-fn pr_json(number: u64, base: &str, extra: &str) -> Value {
+pub(super) fn pr_json(number: u64, base: &str, extra: &str) -> Value {
     json!({
         "number": number, "title": format!("fix: pr {number}"), "author": {"login": "mkinney"},
         "isDraft": false, "headRefOid": HEAD, "mergeable": "MERGEABLE", "labels": [],
@@ -135,7 +135,7 @@ fn pr_json(number: u64, base: &str, extra: &str) -> Value {
 /// A fake GitHub with six PRs of `mkinney`: #30 and #34 (stacked on the
 /// merged #5) are riders, #31 is a draft, #32 has no review, the comments of
 /// #33 cannot be read, #35 has a side branch as its base.
-fn fake<'a>(
+pub(super) fn fake<'a>(
     calls: &'a Mutex<Vec<String>>,
     rules: Option<String>,
 ) -> impl Fn(&[String]) -> Result<String, CoorError> + Sync + 'a {
