@@ -20,8 +20,10 @@ to monitor multiple channels. Each channel keeps its own position.
                   position; the position does not move. With no cursor the
                   monitor starts at the newest message
   --release-on-hold
-                  while a HOLD all or a FREEZE for this agent is in force
-                  (a typed command only; a text HOLD is data) and no
+                  while a typed hold, pause or freeze command for this
+                  agent is in force (the web console 'pause <agent>', or a
+                  command of an admin or coordinator token; a text HOLD
+                  line stops the agent but releases nothing) and no
                   session watch record exists
                   (coor status set session --watch), after the replay,
                   release the work leases and the build slots of

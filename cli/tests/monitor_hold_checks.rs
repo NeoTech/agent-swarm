@@ -225,3 +225,67 @@ fn a_failed_status_set_after_a_release_is_sent_again() {
         statuses(&broker).contains(&stopped)
     });
 }
+
+#[test]
+fn a_typed_hold_that_ends_while_the_replay_is_not_read_clears_the_status_stopped() {
+    let broker = Broker::start();
+    let home = broker.agent_home(ME);
+    seed(&broker);
+    let (_out, _diag) = start(&home, true, BEAT);
+    wait_for("the subscribe", || broker.subscribes() == vec![0]);
+    // A typed HOLD whose 4 hours end 3 seconds after now.
+    let ts = jiff::Timestamp::now() - jiff::SignedDuration::from_secs(4 * 3600 - 3);
+    broker.push_raw(serde_json::json!({
+        "v": 1, "channel": CHANNEL, "ts": ts.to_string(), "kind": "command",
+        "from": "lead", "to": "all", "body": "hold", "command": {"cmd": "hold", "args": []}
+    }));
+    wait_for("the release", || keys(&broker) == LEFT);
+    let stopped =
+        serde_json::json!({"state": "stopped", "text": "HOLD all from lead; released 2 leases"});
+    wait_for("the status", || statuses(&broker).contains(&stopped));
+    // A text HOLD of a different agent stays in force, and the replay of
+    // the next connection never ends: one of its messages is not sent.
+    push(&broker, "worker-2", "all", "HOLD all");
+    let late = push(&broker, "a1", ME, "STATUS late");
+    broker.state.hidden.lock().unwrap().insert(late);
+    broker.drop_streams();
+    wait_for("the new subscribe", || broker.subscribes().len() == 2);
+    let before = statuses(&broker).len();
+    wait_for("the cleared status", || {
+        statuses(&broker)[before..].contains(&serde_json::json!({"cleared": true}))
+    });
+}
+
+#[test]
+fn a_status_that_failed_after_a_release_is_sent_also_when_the_lease_list_fails() {
+    let broker = Broker::start();
+    let home = broker.agent_home(ME);
+    seed(&broker);
+    let path = record(&home);
+    std::fs::write(&path, home.join("session.log").to_string_lossy().as_bytes()).unwrap();
+    let (_out, diag) = start(&home, true, BEAT);
+    wait_for("the subscribe", || broker.subscribes() == vec![0]);
+    push_command(&broker, "lead", "hold");
+    let signal = serde_json::json!({"state": "stopped", "text": "HOLD from lead"});
+    wait_for("the status of the command", || {
+        statuses(&broker).contains(&signal)
+    });
+    // At the list of the release: the status of this heartbeat fails, and
+    // each later lease list fails.
+    let state = std::sync::Arc::clone(&broker.state);
+    *broker.state.leases.on_list.lock().unwrap() = Some(Box::new(move || {
+        *state.fail_status.lock().unwrap() = 1;
+        state.leases.refuse_lists.store(true, Ordering::SeqCst);
+    }));
+    std::fs::remove_file(&path).unwrap();
+    wait_for("the release", || keys(&broker) == LEFT);
+    wait_for("the note of the failed list", || {
+        diag.text()
+            .contains("could not list the leases to release them")
+    });
+    let stopped =
+        serde_json::json!({"state": "stopped", "text": "HOLD all from lead; released 2 leases"});
+    wait_for("the status sent again", || {
+        statuses(&broker).contains(&stopped)
+    });
+}

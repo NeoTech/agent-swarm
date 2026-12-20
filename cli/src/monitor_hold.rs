@@ -247,11 +247,16 @@ impl HoldRelease {
         match self.live_at {
             Some(last) if position >= last => {}
             // The replay of this connection is not read yet: a later message can end the hold.
-            Some(_) => return notes,
+            // A `stopped` of a typed hold that ended must not stay meanwhile.
+            Some(_) => {
+                notes.extend(self.ended(client));
+                return notes;
+            }
             None => {
                 let text =
                     format!("the stream named no last message (last_seq): no release ({first})");
                 self.refuse(&mut notes, text);
+                notes.extend(self.ended(client));
                 return notes;
             }
         }
@@ -284,6 +289,8 @@ impl HoldRelease {
                 notes.push(format!(
                     "could not list the leases to release them ({label}): {err}"
                 ));
+                // A release of an earlier heartbeat still gets its status.
+                notes.extend(self.report(client, &label));
                 return notes;
             }
         };
@@ -312,22 +319,30 @@ impl HoldRelease {
                 }
             }
         }
-        // A failed status keeps the count: the next heartbeat sends it again.
-        if self.unreported > 0 {
-            let text = lease_release::stopped_text(&label, self.unreported);
-            let text = status::one_line("text", &text).unwrap_or_else(|_| "hold".into());
-            match status::apply(
-                client,
-                &Action::Set(json!({"state": "stopped", "text": text})),
-            ) {
-                Ok(_) => {
-                    self.reported = true;
-                    self.unreported = 0;
-                }
-                Err(err) => notes.push(format!("could not set the status stopped ({text}): {err}")),
-            }
-        }
+        notes.extend(self.report(client, &label));
         notes
+    }
+
+    /// Set the status `stopped` for the released leases that it does not
+    /// name yet. A failed status keeps the count: the next heartbeat sends
+    /// it again, also when its lease list fails.
+    fn report(&mut self, client: &Client, label: &str) -> Option<String> {
+        if self.unreported == 0 {
+            return None;
+        }
+        let text = lease_release::stopped_text(label, self.unreported);
+        let text = status::one_line("text", &text).unwrap_or_else(|_| "hold".into());
+        match status::apply(
+            client,
+            &Action::Set(json!({"state": "stopped", "text": text})),
+        ) {
+            Ok(_) => {
+                self.reported = true;
+                self.unreported = 0;
+                None
+            }
+            Err(err) => Some(format!("could not set the status stopped ({text}): {err}")),
+        }
     }
 }
 

@@ -85,9 +85,14 @@ alive.
   `hold`. Thus the release comes at most 5 minutes after the stop word; a
   message does not release a lease, because it can be a replay. Only a hold
   from a typed command (`hold`, `pause`, `freeze`) counts: the broker checks
-  the sender of a command. A text HOLD is data, also from the agent id of the
+  the sender of a command. Today a typed command comes from the web console
+  (`pause <agent id>`, see [console.md](console.md)), or from a request with
+  `"kind": "command"` of an `admin` or `coordinator` token or of the holder
+  of `coordinator:main`. `coor send` sends text only; an option of `coor
+  send` for a typed hold is a separate follow-up. A text `HOLD` line still
+  stops the agent, but it releases no lease, also from the agent id of the
   coordinator (a token of a different role can have that id); it gives one
-  diagnostic line and releases nothing. No release happens before the
+  diagnostic line. No release happens before the
   monitor has read the replay up to the `last_seq` of the stream. When the
   broker deleted messages that the monitor did not read (a `gap`), the
   monitor drops the holds that it saw, because the end of a hold can be
