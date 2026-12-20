@@ -6,7 +6,9 @@
   release that `coor self-update` and the UPDATE order install for an agent.
   An order to a newer broker version updates up to the pin, or answers
   `ACK UPDATE refused: pinned at v<pin>; the broker runs v<version>`.
-  `coor self-update --to` goes above the pin only with `--force`.
+  `coor self-update --to` goes above the pin only with `--force`. With no
+  `--to`, the pin is never a downgrade. A `pinned_version` line in any
+  `[table]` (also a nested one) is an error.
   `coor status`, `coor who` and the consoles show the pin. An older `coor`
   does not know the key and refuses the file: update the agent first.
 - New: the optional Pick order key `default_priority` of `coor next`

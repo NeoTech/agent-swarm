@@ -27,11 +27,9 @@ pub fn read(home: &Path) -> Result<Option<String>, CoorError> {
     };
     let file: toml::Table =
         toml::from_str(&text).map_err(|err| bad(format!("not valid: {}", err.message())))?;
-    // A line below a `[table]` line is part of that table (as with `remote_update`, #287).
-    if let Some((table, _)) = file
-        .iter()
-        .find(|(_, value)| value.as_table().is_some_and(|t| t.contains_key(KEY)))
-    {
+    // A line below a `[table]` line is part of that table (as with `remote_update`, #287),
+    // at each depth: `[a.b.c]` and `[[a]]` too.
+    if let Some(table) = file.iter().find_map(|(name, value)| nested(name, value)) {
         return Err(bad(format!(
             "{KEY} is in the [{table}] table; move it above the first [table] line"
         )));
@@ -45,6 +43,18 @@ pub fn read(home: &Path) -> Result<Option<String>, CoorError> {
         .filter(|tag| check_tag(tag).is_ok())
         .ok_or_else(|| bad(format!("{KEY} must be a release, for example \"0.1.18\"")))?;
     Ok(Some(tag))
+}
+
+/// The dotted name of the first table at or below `value` that has [`KEY`].
+fn nested(name: &str, value: &toml::Value) -> Option<String> {
+    match value {
+        toml::Value::Table(table) if table.contains_key(KEY) => Some(name.to_string()),
+        toml::Value::Table(table) => table
+            .iter()
+            .find_map(|(key, value)| nested(&format!("{name}.{key}"), value)),
+        toml::Value::Array(items) => items.iter().find_map(|item| nested(name, item)),
+        _ => None,
+    }
 }
 
 /// The pin of the default settings folder, for `coor self-update`. No home
@@ -118,7 +128,8 @@ pub fn choose(
             note: Some(note),
         });
     }
-    if !force && !newer(pin, current) {
+    // With no --to, the pin is never a downgrade; --force only installs the pin again.
+    if newer(current, pin) || (!force && !newer(pin, current)) {
         return Ok(Choice::Hold(format!(
             "pinned at {pin}; {tag} is not installed. Raise {KEY} in {} to update",
             settings::CONFIG_FILE

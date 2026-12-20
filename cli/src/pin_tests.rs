@@ -41,6 +41,10 @@ fn the_pin_is_a_release_above_the_first_table() {
         "pinned_version = 1\n",
         "[preflight]\npinned_version = \"0.1.18\"\n",
         "[wrap]\npinned_version = \"0.1.18\"\n",
+        // A nested table or an array of tables hides the pin too.
+        "[preflight.usage.claude]\npinned_version = \"0.1.18\"\n",
+        "[[agents]]\nname = \"a\"\n[[agents]]\npinned_version = \"0.1.18\"\n",
+        "[a]\nb = [{ pinned_version = \"0.1.18\" }]\n",
         "pinned_version = ",
     ]
     .iter()
@@ -51,6 +55,9 @@ fn the_pin_is_a_release_above_the_first_table() {
         assert_eq!(err.exit_code(), 2, "{config}");
         assert_eq!(header(&home.0), None, "{config}");
         assert!(status_line(&home.0).contains("bad pin"), "{config}");
+        if config.starts_with('[') {
+            assert!(err.to_string().contains("move it above"), "{config}: {err}");
+        }
     }
     assert_eq!(read(Path::new("/nonexistent/coor-532")).unwrap(), None);
 }
@@ -111,8 +118,13 @@ fn self_update_stops_at_the_pin() {
         let held = run(current, false, false).unwrap();
         assert!(matches!(held, Choice::Hold(why) if why.contains("pinned at v0.1.18")));
     }
-    // --force with no --to still does not pass the pin.
+    // --force with no --to still does not pass the pin, and the pin is never a
+    // downgrade: --force only installs the pin again.
     let forced = run("0.1.19", false, true).unwrap();
+    assert!(matches!(forced, Choice::Hold(why) if why.contains("pinned at v0.1.18")));
+    let forced = run("0.1.18", false, true).unwrap();
+    assert!(matches!(forced, Choice::Install { tag, .. } if tag == "v0.1.18"));
+    let forced = run("0.1.17", false, true).unwrap();
     assert!(matches!(forced, Choice::Install { tag, .. } if tag == "v0.1.18"));
     let err = run("0.1.18", true, false).unwrap_err();
     assert!(err.to_string().contains("raise the pin"), "{err}");
