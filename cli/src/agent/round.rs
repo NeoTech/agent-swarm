@@ -362,17 +362,6 @@ impl Loop<'_> {
 }
 
 impl Loop<'_> {
-    /// Send the session status again when its interval passed since the last send (#357).
-    pub fn beat_session(&mut self) {
-        if let Some(body) = self
-            .session_beat
-            .as_mut()
-            .and_then(|b| b.due(Instant::now()))
-        {
-            self.set_status(body);
-        }
-    }
-
     /// Count one fast failure (a session or a round that failed at once).
     /// True when it was the last one allowed: STOP is written.
     pub fn fast_failure(&mut self, detail: &str) -> bool {
