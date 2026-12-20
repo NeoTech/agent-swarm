@@ -83,6 +83,18 @@ pub fn gh_args(repo: &str) -> Vec<String> {
 /// give its stdout. The child gets no stdin, and coor adds nothing to its
 /// environment.
 pub fn run_program(program: &str, args: &[String], timeout: Duration) -> Result<String, CoorError> {
+    let hint = "install the GitHub CLI or use --issues <file>";
+    run_with_hint(program, args, timeout, hint)
+}
+
+/// [`run_program`] for a different program: `hint` tells the user what to do
+/// when the program cannot start.
+pub fn run_with_hint(
+    program: &str,
+    args: &[String],
+    timeout: Duration,
+    hint: &str,
+) -> Result<String, CoorError> {
     let failed = |text: String| {
         CoorError::Transport(format!(
             "the call of '{}' failed: {text}",
@@ -95,11 +107,7 @@ pub fn run_program(program: &str, args: &[String], timeout: Duration) -> Result<
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|err| {
-            failed(format!(
-                "cannot start it ({err}); install the GitHub CLI or use --issues <file>"
-            ))
-        })?;
+        .map_err(|err| failed(format!("cannot start it ({err}); {hint}")))?;
     // Read the two pipes on threads, so that a full pipe cannot stop the child.
     let stdout = child
         .stdout

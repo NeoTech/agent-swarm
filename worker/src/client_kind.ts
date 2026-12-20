@@ -47,6 +47,17 @@ export function storedClientKind(value: unknown): ClientMark | null {
   return clientKind(clientKindHeader({ kind, tool: typeof tool === "string" ? tool : null, nudges: nudges === true }));
 }
 
+/** The request header of a `coor wrap` stream with the version of its deny policy (#522). */
+export const DENY_POLICY_HEADER = "X-Coor-Deny-Policy";
+
+/**
+ * Read the deny policy of a stream (#522): 8 hexadecimal digits, or `none` for a tool with no
+ * rules. Each other value gives null. Display only, as the client kind is.
+ */
+export function denyPolicy(value: unknown): string | null {
+  return typeof value === "string" && /^(?:[0-9a-f]{8}|none)$/.test(value) ? value : null;
+}
+
 /** The fields of one stream in the presence answer: `client_kind`, and `wrap` for a wrap stream. */
 export function presenceFields(mark: ClientMark | null): {
   client_kind: ClientKind | null;
