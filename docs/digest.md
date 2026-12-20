@@ -204,6 +204,40 @@ coor digest --mine of NeoTech/Camcraft for NeoTech at 2026-12-12T01:22:31Z (sinc
   diff are not listed (their review is). A PR that was opened and closed
   between two runs is not listed.
 
+## `--help-wanted`: PRs of other authors needing help
+
+An agent asks which open, non-draft PRs of other authors need help
+(NeoTech/agent-swarm#529):
+
+```text
+coor digest --help-wanted --agent uma-agy
+coor digest --help-wanted --kind takeover --idle-min 1 --idle-max 48 --json
+coor digest --help-wanted --take
+```
+
+Each eligible PR is sorted by priority, then help kind (`audit`, `review`,
+`takeover`), then age:
+
+- **`audit`**: has the needed counted reviews (`p1_reviews` or `reviews`), is
+  not a `P1` with two counted reviews, and has no valid
+  `<!-- review-audit: <full head> -->` on its current head from an
+  independent collaborator.
+- **`review`**: clean state (not conflicting, no `block_labels`, no open change
+  request or current-head blocker) with fewer counted reviews on the current
+  head than `needed`.
+- **`takeover`**: `CONFLICTING` or carries a `block_labels` label, not on a
+  `release/*` branch, and author activity (latest commit or author comment)
+  has been idle between `N` and `M` hours (`--idle-min` / rules
+  `takeover_idle_min_hours`, default `1`, and `--idle-max` /
+  `takeover_idle_max_hours`).
+
+Skip and hold rules come from `.coor/digest.toml` or the built-in profile
+(`skip_labels`, `wait_labels`, `merge_decisions`). Passing `--agent` /
+`--account` excludes the caller's own PRs and own reviews to audit. Passing
+`--take` checks live leases and queue slots on the broker and takes
+`file:pr/<N>` (`--pr <N>`) on the top free candidate (exit code 5 when none
+is free).
+
 ## Limits
 
 The digest is a help for the maintainer, not the merge check. The merger
