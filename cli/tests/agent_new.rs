@@ -152,6 +152,12 @@ mod unix {
             run.stdout
         );
         assert_eq!(std::fs::read_to_string(&skill).unwrap(), "my own skill\n");
+        // Issue #522: coor wrap would refuse this tool, so the note gives the line for it.
+        assert!(
+            run.stdout.contains("unguarded = [\"grok\"]"),
+            "{}",
+            run.stdout
+        );
         // --workdir: no clone in the agent folder.
         assert!(!f.root().join("Camcraft").exists());
         let forced = agent(&f, &["new", "bot", "--force"]);

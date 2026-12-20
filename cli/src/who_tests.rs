@@ -20,6 +20,7 @@ fn stream(state: Option<&str>, stale: Option<bool>) -> Stream {
         process_version: None,
         client_kind: None,
         wrap: None,
+        deny_policy: None,
     }
 }
 
@@ -97,6 +98,27 @@ fn client_column_shows_each_kind_and_unknown() {
     )
     .unwrap();
     assert_eq!(parsed.streams[0].client(), "wrap (no tool, nudges off)");
+}
+
+// Issue #522: the CLIENT column has the deny policy of a wrap; a value with another form is not printed.
+#[test]
+fn client_column_shows_the_deny_policy_of_a_wrap() {
+    let wrap = |deny: Option<&str>| {
+        let mut row = client(Some("wrap"), Some((Some("claude"), true)));
+        row.deny_policy = deny.map(str::to_owned);
+        assert!(row.valid());
+        client_cell(row)
+    };
+    assert_eq!(
+        wrap(Some("0123abcd")),
+        "wrap (claude, nudges on, deny 0123abcd)"
+    );
+    assert_eq!(wrap(Some("none")), "wrap (claude, nudges on, deny none)");
+    assert_eq!(wrap(None), "wrap (claude, nudges on)");
+    assert_eq!(wrap(Some("\u{1b}[2J")), "wrap (claude, nudges on)");
+    let mut plain = client(Some("monitor"), None);
+    plain.deny_policy = Some("none".into());
+    assert_eq!(client_cell(plain), "monitor");
 }
 
 // Issue #387: a stalled session reads `stalled` in the STATE column; an older broker sends no field.
