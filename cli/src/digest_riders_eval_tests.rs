@@ -1,0 +1,297 @@
+//! Tests of the conditions of `coor digest --riders` (NeoTech/agent-swarm#535): merge loop conditions 1 to 3, pass and fail, the records that a different account edited, and each fact that was not read. Conditions 4 and 5 are in digest_riders_kind_tests.rs.
+
+use super::*;
+use crate::digest_eval::Ci;
+use crate::digest_rules;
+
+pub(super) const HEAD: &str = "c0bc61782fc91c55a11a77ee46ed5677c60872e4";
+pub(super) const OTHER: &str = "4ebf175a35401abf12ab6e18f33db3a894ecf3af";
+
+pub(super) fn gate_line(head: &str) -> String {
+    format!("Quick gate: `cargo xtask gate quick --base origin/main` on head {head}: 12 steps, 0 failed")
+}
+
+pub(super) fn note(author: &str, body: String, url: &str, at: i64) -> Note {
+    Note {
+        author: author.into(),
+        body,
+        url: url.into(),
+        state: "COMMENTED".into(),
+        at,
+    }
+}
+
+pub(super) fn review(head: &str, agent: &str, at: i64) -> Note {
+    let body = format!("<!-- pr-reviewer: {head} -->\nAgent: {agent} · mkinney\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT");
+    note("mkinney", body, &format!("u/{agent}"), at)
+}
+
+pub(super) fn word(head: &str, decision: &str) -> Note {
+    let body = format!("Maintainer: #20 · {head} · {decision} · \"ok\" · 2026-12-06");
+    note("NeoTech", body, "u/word", 900)
+}
+
+fn event(label: &str, added: bool, actor: &str, at: i64) -> LabelEvent {
+    LabelEvent {
+        label: label.into(),
+        added,
+        actor: actor.into(),
+        at,
+    }
+}
+
+/// A PR that passes each condition: one clean review of the head, and a
+/// green quick gate line for the head in the PR body.
+pub(super) fn rider() -> Facts {
+    Facts {
+        pr: Pr {
+            number: 20,
+            title: "fix: a".into(),
+            author: "mkinney".into(),
+            draft: false,
+            head: HEAD.into(),
+            mergeable: "MERGEABLE".into(),
+            labels: Vec::new(),
+            created_at: 0,
+            body: format!("Agent: w1 · mkinney\n{}", gate_line(HEAD)),
+            files: vec!["docs/a.md".into()],
+            ci: Ci::Unknown,
+            linked: Vec::new(),
+        },
+        state: "OPEN".into(),
+        base: "main".into(),
+        reasons: Vec::new(),
+        files_read: true,
+        notes: Some(vec![review(HEAD, "r1", 100)]),
+        edits: Some(Edits::default()),
+        events: Some(Vec::new()),
+        runs: Vec::new(),
+        parents: Vec::new(),
+        red_main: None,
+    }
+}
+
+/// The failed conditions as `<condition> <reason>` lines. Each note counts
+/// as listed by GitHub, unless the test gave its own edit facts.
+pub(super) fn fails(mut f: Facts) -> Vec<String> {
+    let rules = digest_rules::camcraft().expect("profile");
+    let riders = rules.riders.clone().expect("riders table");
+    if let (Some(notes), Some(edits)) = (&f.notes, &mut f.edits) {
+        if edits.known.is_empty() {
+            edits.known = notes.iter().map(|n| n.url.clone()).collect();
+        }
+    }
+    let collaborators = vec!["mkinney".to_string(), "NeoTech".to_string()];
+    let ctx = Ctx {
+        rules: &rules,
+        riders: &riders,
+        collaborators: &collaborators,
+    };
+    check(&f, &ctx)
+        .into_iter()
+        .map(|fail| format!("{} {}", fail.condition, fail.reason))
+        .collect()
+}
+
+pub(super) fn with(change: impl FnOnce(&mut Facts)) -> Vec<String> {
+    let mut f = rider();
+    change(&mut f);
+    fails(f)
+}
+
+pub(super) fn push(f: &mut Facts, note: Note) {
+    f.notes.get_or_insert_with(Vec::new).push(note);
+}
+
+const NEEDS_WORD: &str =
+    "5 no Maintainer: merge line for the head (hold label removed by the maintainer account)";
+
+#[test]
+fn a_pr_that_passes_each_condition_is_a_rider() {
+    assert_eq!(fails(rider()), Vec::<String>::new());
+}
+
+#[test]
+fn condition_1_open_not_a_draft_mergeable() {
+    assert_eq!(with(|f| f.pr.draft = true), ["1 draft"]);
+    assert_eq!(with(|f| f.state = "CLOSED".into()), ["1 not open"]);
+    assert_eq!(with(|f| f.state = String::new()), ["1 not open"]);
+    assert_eq!(
+        with(|f| f.pr.mergeable = "CONFLICTING".into()),
+        ["1 conflicting"]
+    );
+    assert_eq!(
+        with(|f| f.pr.mergeable = "UNKNOWN".into()),
+        ["1 mergeable unknown"]
+    );
+    assert_eq!(with(|f| f.pr.head = "abc".into())[0], "1 head not read");
+}
+
+#[test]
+fn condition_2_a_counted_clean_review_of_the_head() {
+    let none = with(|f| f.notes = Some(Vec::new()));
+    assert_eq!(none, ["2 reviews 0/1 at head"]);
+    let old = with(|f| f.notes = Some(vec![review(OTHER, "r1", 100)]));
+    assert_eq!(old, ["2 reviews 0/1 at head (reviewed at 4ebf175a3540)"]);
+    // The author agent's own review does not count.
+    let own = with(|f| f.notes = Some(vec![review(HEAD, "w1", 100)]));
+    assert_eq!(own, ["2 reviews 0/1 at head"]);
+    let request = with(|f| {
+        let mut change = note("NeoTech", "no".into(), "u/cr", 200);
+        change.state = "CHANGES_REQUESTED".into();
+        push(f, change);
+    });
+    assert_eq!(request, ["2 change request open"]);
+    let finding = with(|f| {
+        let body = format!("<!-- pr-reviewer: {HEAD} -->\nAgent: r2 · mkinney\nFindings: 1 BLOCKER, 0 SHOULD-FIX, 0 NIT");
+        push(f, note("mkinney", body, "u/r2", 200));
+    });
+    assert_eq!(
+        finding,
+        ["2 findings open at c0bc61782fc9: 1 BLOCKER, 0 SHOULD-FIX u/r2"]
+    );
+}
+
+#[test]
+fn a_record_that_a_different_account_edited_or_that_github_did_not_list_does_not_count() {
+    let edited = with(|f| {
+        let edits = f.edits.get_or_insert_with(Edits::default);
+        edits.known.insert("u/r1".into());
+        edits.by_other.insert("u/r1".into());
+    });
+    assert_eq!(edited, ["2 reviews 0/1 at head"]);
+    let unlisted = with(|f| {
+        f.edits
+            .get_or_insert_with(Edits::default)
+            .known
+            .insert("u/else".into());
+    });
+    assert_eq!(unlisted, ["2 reviews 0/1 at head"]);
+    // An edited finding still holds.
+    let finding = with(|f| {
+        let body = format!("<!-- pr-reviewer: {HEAD} -->\nAgent: r2 · mkinney\nFindings: 1 BLOCKER, 0 SHOULD-FIX, 0 NIT");
+        push(f, note("mkinney", body, "u/r2", 200));
+        let edits = f.edits.get_or_insert_with(Edits::default);
+        edits.known = ["u/r1", "u/r2"].iter().map(|u| u.to_string()).collect();
+        edits.by_other.insert("u/r2".into());
+    });
+    assert_eq!(
+        finding,
+        ["2 findings open at c0bc61782fc9: 1 BLOCKER, 0 SHOULD-FIX u/r2"]
+    );
+    let body = with(|f| f.edits.get_or_insert_with(Edits::default).body_by_other = true);
+    assert_eq!(body, ["4 no quick gate record read as green at head"]);
+}
+
+#[test]
+fn facts_that_were_not_read_fail_closed() {
+    let unread = ["2 reviews and comments not read"];
+    assert_eq!(with(|f| f.notes = None), unread);
+    assert_eq!(with(|f| f.edits = None), unread);
+    assert_eq!(with(|f| f.events = None), ["3 label events not read"]);
+    assert_eq!(with(|f| f.files_read = false), ["5 file list not read"]);
+    let both = with(|f| {
+        f.notes = None;
+        f.base = "side/x".into();
+    });
+    assert_eq!(
+        both,
+        [
+            "2 reviews and comments not read",
+            "ride base side/x is not main"
+        ]
+    );
+}
+
+#[test]
+fn condition_3_no_hold_label() {
+    for label in [
+        "needs-rework",
+        "needs-maintainer",
+        "held-for-merge",
+        "conflicts",
+    ] {
+        let got = with(|f| f.pr.labels = vec![label.to_string()]);
+        assert_eq!(got, [format!("3 label {label}")]);
+    }
+    assert_eq!(
+        with(|f| f.pr.labels = vec!["clean-head".into()]),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn condition_3_a_removal_of_needs_maintainer_counts_only_from_the_maintainer_account() {
+    let events = |actor: &'static str| {
+        move |f: &mut Facts| {
+            f.events = Some(vec![
+                event("needs-maintainer", true, "mkinney", 10),
+                event("needs-maintainer", false, actor, 20),
+            ])
+        }
+    };
+    assert_eq!(
+        with(events("mkinney")),
+        ["3 removal of needs-maintainer by mkinney is void"]
+    );
+    assert_eq!(with(events("NeoTech")), [NEEDS_WORD]);
+    let mut f = rider();
+    events("NeoTech")(&mut f);
+    push(&mut f, word(HEAD, "merge"));
+    assert_eq!(fails(f), Vec::<String>::new());
+    // A removal that is not the last event of the label is not read.
+    let again = with(|f| {
+        f.events = Some(vec![
+            event("needs-maintainer", false, "mkinney", 10),
+            event("needs-maintainer", true, "mkinney", 20),
+        ])
+    });
+    assert_eq!(again, Vec::<String>::new());
+}
+
+#[test]
+fn condition_3_a_removal_of_held_for_merge_needs_its_setter_or_the_maintainer() {
+    let held = |setter: &'static str, remover: &'static str| {
+        move |f: &mut Facts| {
+            f.events = Some(vec![
+                event("held-for-merge", true, setter, 150),
+                event("held-for-merge", false, remover, 300),
+            ])
+        }
+    };
+    let void = "3 removal of held-for-merge has no Agent: comment of its setter and no Maintainer: line for the head";
+    assert_eq!(with(held("mkinney", "mkinney")), [void]);
+    let release = |agent: &str, at: i64| {
+        note(
+            "mkinney",
+            format!("Agent: {agent} · mkinney\nI remove held-for-merge: each PR has its review."),
+            "u/rel",
+            at,
+        )
+    };
+    let mut f = rider();
+    held("mkinney", "mkinney")(&mut f);
+    push(&mut f, release("w1", 290));
+    assert_eq!(fails(f), Vec::<String>::new());
+    // A comment of a different agent, or from before the label was set.
+    for (agent, at) in [("w2", 290), ("w1", 140)] {
+        let mut f = rider();
+        held("mkinney", "mkinney")(&mut f);
+        push(&mut f, release(agent, at));
+        assert_eq!(fails(f), [void], "{agent} {at}");
+    }
+    // The maintainer set it: the comment of the author agent is not enough.
+    let mut f = rider();
+    held("NeoTech", "mkinney")(&mut f);
+    push(&mut f, release("w1", 290));
+    assert_eq!(fails(f), [void]);
+    // No event that set it was read.
+    let unset = with(|f| f.events = Some(vec![event("held-for-merge", false, "mkinney", 300)]));
+    assert_eq!(unset, [void]);
+    // The maintainer account removed it: his line for the head is needed.
+    assert_eq!(with(held("mkinney", "NeoTech")), [NEEDS_WORD]);
+    let mut f = rider();
+    held("NeoTech", "mkinney")(&mut f);
+    push(&mut f, word(HEAD, "merge"));
+    assert_eq!(fails(f), Vec::<String>::new());
+}

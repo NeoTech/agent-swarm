@@ -11,9 +11,9 @@ use crate::error::CoorError;
 use crate::pick_issue::parse_time;
 
 /// The limit of each list. A list of this size can be cut.
-const LIST_LIMIT: usize = 1000;
+pub(crate) const LIST_LIMIT: usize = 1000;
 /// gh gives at most this many files for each PR; then the name list is read.
-const FILES_LIMIT: usize = 100;
+pub(crate) const FILES_LIMIT: usize = 100;
 /// GitHub calls at the same time.
 const PARALLEL: usize = 8;
 
@@ -158,7 +158,10 @@ pub fn parse_notes(text: &str) -> Result<Vec<Note>, CoorError> {
 
 /// Run `f` on each item, at most `PARALLEL` at a time, in order. A thread
 /// that stops gives `None` in its place, so the order stays.
-fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<Option<R>> {
+pub(crate) fn parallel<T: Sync, R: Send>(
+    items: &[T],
+    f: impl Fn(&T) -> R + Sync,
+) -> Vec<Option<R>> {
     let mut out = Vec::with_capacity(items.len());
     for chunk in items.chunks(PARALLEL) {
         std::thread::scope(|scope| {
@@ -169,7 +172,7 @@ fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<Op
     out
 }
 
-fn diff_check(pr: &Pr, rules: &DigestRules, repo: &str, gh: Gh<'_>) -> DiffCheck {
+pub(crate) fn diff_check(pr: &Pr, rules: &DigestRules, repo: &str, gh: Gh<'_>) -> DiffCheck {
     if rules.safety_words.is_empty() || digest_eval::safety_path_hit(pr, rules) {
         return DiffCheck::Skipped;
     }
@@ -181,7 +184,7 @@ fn diff_check(pr: &Pr, rules: &DigestRules, repo: &str, gh: Gh<'_>) -> DiffCheck
     }
 }
 
-fn read_notes(repo: &str, number: u64, gh: Gh<'_>) -> Result<Vec<Note>, CoorError> {
+pub(crate) fn read_notes(repo: &str, number: u64, gh: Gh<'_>) -> Result<Vec<Note>, CoorError> {
     let jq =
         ".[] | {a: (.user.login // \"\"), b: (.body // \"\"), u: .html_url, s: (.state // \"\"), t: (.submitted_at // .created_at // \"\")}";
     let mut notes = Vec::new();
@@ -207,7 +210,7 @@ fn read_notes(repo: &str, number: u64, gh: Gh<'_>) -> Result<Vec<Note>, CoorErro
 /// The labels of the open issues, and of each issue that a PR links and the
 /// open list does not hold (a closed issue). An issue that cannot be read
 /// counts as P1: in doubt, it waits.
-fn read_issue_labels(
+pub(crate) fn read_issue_labels(
     repo: &str,
     prs: &[Pr],
     rules: &DigestRules,
@@ -263,6 +266,17 @@ fn read_issue_labels(
     Ok(labels)
 }
 
+/// The accounts with push access.
+pub(crate) fn read_collaborators(repo: &str, gh: Gh<'_>) -> Result<Vec<String>, CoorError> {
+    let path = format!("repos/{repo}/collaborators");
+    let jq = ".[] | select(.permissions.push) | .login";
+    Ok(gh(&words(&["api", "--paginate", &path, "--jq", jq]))?
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect())
+}
+
 /// The digest entries and the count of PRs that have his merge decision
 /// for their head.
 pub fn collect(
@@ -284,13 +298,7 @@ pub fn collect(
         ));
     }
     let mut prs: Vec<Pr> = listed.into_iter().filter(|p| !p.draft).collect();
-    let collab_path = format!("repos/{repo}/collaborators");
-    let jq = ".[] | select(.permissions.push) | .login";
-    let collaborators: Vec<String> = gh(&words(&["api", "--paginate", &collab_path, "--jq", jq]))?
-        .lines()
-        .map(|l| l.trim().to_string())
-        .filter(|l| !l.is_empty())
-        .collect();
+    let collaborators = read_collaborators(repo, gh)?;
     let issue_labels = read_issue_labels(repo, &prs, rules, gh, &mut notes_out)?;
     let mut unread: Vec<u64> = Vec::new();
     for pr in prs.iter_mut().filter(|p| p.files.len() >= FILES_LIMIT) {

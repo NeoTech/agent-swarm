@@ -15,6 +15,7 @@ use crate::settings::{home_dir, Overrides};
 pub const USAGE: &str = "\
 Usage: coor digest [--repo <owner/repo>] [--rules <file>] [--post <issue>]
        coor digest --mine [--author <login>] [--repo <owner/repo>] [--home <folder>]
+       coor digest --riders [--author <login>] [--repo <owner/repo>] [--rules <file>]
 
 List each open PR that waits for the maintainer's word, REVIEWED PRs first,
 then by priority and age. For each PR: the reasons that it waits, the full
@@ -43,6 +44,16 @@ The time of the run is stored in the settings folder (digest-mine.json).
   --home <folder>      the settings folder of the agent (default: COOR_HOME,
                        then ~/.coor)
 
+--riders lists each open PR of one author (default: the login of the GitHub
+CLI) with the first merge loop condition (1 to 5) that fails on its exact
+head, or `RIDER <PR> <full head>` when none fails. It also reads the \"do
+not ride\" list and the stacked rule. A fact that cannot be read is a failed
+condition. The last line has a set key of the riders for `coor send --nonce
+<key>`; the broker keeps a key for 14 days. It is not the merge check, and
+it writes nothing on GitHub or the broker.
+
+  --riders             the riders among the PRs of the author
+
 The data comes from the GitHub CLI (`gh`, or the program in COOR_GH) with its
 own login.
 ";
@@ -64,6 +75,8 @@ pub struct DigestArgs {
     pub author: Option<String>,
     /// `--home <folder>`: the settings folder that stores the last run.
     pub home: Option<String>,
+    /// `--riders` (#535): the PRs of one author that can ride a train.
+    pub riders: bool,
     pub help: bool,
 }
 
@@ -76,6 +89,7 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
         mine: false,
         author: None,
         home: None,
+        riders: false,
         help: false,
     };
     let mut seen: Vec<String> = Vec::new();
@@ -119,12 +133,25 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
                     return Err(CoorError::Usage("--author needs a GitHub login".into()));
                 }
                 parsed.author = Some(login);
-                parsed.mine = true;
+            }
+            "riders" => {
+                no_value(&name, &inline)?;
+                parsed.riders = true;
             }
             "home" => parsed.home = Some(words.value(&name, inline)?),
             _ => return Err(unknown("digest", &name)),
         }
     }
+    if parsed.riders {
+        if parsed.mine || parsed.post.is_some() || parsed.home.is_some() {
+            return Err(CoorError::Usage(
+                "--riders takes no --mine, no --post and no --home".into(),
+            ));
+        }
+        return Ok(parsed);
+    }
+    // `--author` without `--riders` implies `--mine`.
+    parsed.mine |= parsed.author.is_some();
     if parsed.mine && (parsed.rules.is_some() || parsed.post.is_some()) {
         return Err(CoorError::Usage(
             "--mine and --author take no --rules and no --post".into(),
@@ -266,6 +293,10 @@ pub fn run_env(
         return digest_mine::run_with(&parsed.repo, parsed.author.as_deref(), &home, gh, now);
     }
     let (rules, source) = load_rules(&parsed, gh)?;
+    if parsed.riders {
+        let (author, label) = (parsed.author.as_deref(), source.label());
+        return crate::digest_riders::run_with(&parsed.repo, author, &rules, &label, gh, now);
+    }
     let (entries, with_word, mut notes) = collect(&parsed.repo, &rules, gh)?;
     if source != RulesSource::BuiltIn && parsed.repo.eq_ignore_ascii_case(DEFAULT_REPO) {
         let dropped = digest_rules::dropped_holds(&rules, &digest_rules::camcraft()?);

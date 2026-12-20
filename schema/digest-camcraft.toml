@@ -55,3 +55,57 @@ process_marker = "Loosened rules:"
 
 # A PR from an author without push access waits (outside PR).
 outside_waits = true
+
+# The data of `coor digest --riders` (NeoTech/agent-swarm#535): which open
+# PRs of one author pass merge loop conditions 1 to 5 on their exact head
+# (docs/process/merge.md, "Merge loop conditions" and "Train riders").
+[riders]
+
+# A train merges to this branch. A PR with a different base does not ride
+# (a sub-PR of a side branch, a PR on the branch of its parent).
+base = "main"
+
+# A stacked PR names its parent with this text and the PR number. It rides
+# only when each parent is merged.
+stacked_marker = "stacked on #"
+
+# An open issue with this text in its title says that `main` is red. A PR
+# that links such an issue, or that a comment on it names, is read as its
+# fix: the fix of a red main does not ride.
+red_main_title = "main is red"
+
+# Condition 3, the label events. Only the maintainer account removes these
+# labels; a removal by a different account is void. After his removal the PR
+# needs his `Maintainer:` line for the head.
+maintainer_removes = ["needs-maintainer"]
+
+# The setter or the maintainer removes these labels. A removal counts with
+# the maintainer's merge line for the head, or with a comment of the author
+# agent (the `Agent:` id of the PR body) that names the label.
+setter_removes = ["held-for-merge"]
+
+# Condition 5: the first line of a review audit is
+# `<!-- review-audit: <full head> -->` (docs/process/review.md, "Audit marker").
+audit_marker = "review-audit"
+
+# Condition 4: the quick gate record (docs/process/review.md, "A review runs
+# each test one time"). Form 1: the link of a green run of this workflow,
+# whose title names the PR and the full head.
+gate_workflow = ".github/workflows/pr-test.yml"
+
+# Form 2: one line that names this command and its result, in a text that
+# has the full head. The line is green with a green word, or with a red word
+# after the count 0 (`0 failed`). A red word with a different count or with
+# no count makes the line not green.
+gate_command = "cargo xtask gate quick"
+gate_green_words = ["ok", "green", "pass", "passed"]
+gate_red_words = [
+    "fail", "failed", "failure", "failures", "red", "skip", "skipped",
+    "stalled", "void", "refused", "exit", "error", "errors", "timeout",
+    "not", "no",
+]
+
+# Condition 5: a new dependency, a `build.rs`, a `.cargo/` directory, a
+# toolchain file or a scripts change waits for the maintainer. The file list
+# cannot show a new dependency; each change of `Cargo.lock` counts as one.
+word_paths = ["Cargo.lock", "build.rs", ".cargo/", "rust-toolchain", "scripts/"]

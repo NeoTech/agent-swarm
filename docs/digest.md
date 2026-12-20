@@ -11,6 +11,8 @@ coor digest                                 # NeoTech/Camcraft, built-in rules
 coor digest --repo owner/repo               # a different repository
 coor digest --rules digest.toml             # local rules file
 coor digest --post 681                      # also write it as one comment on #681
+coor digest --mine                          # what changed on my PRs (below)
+coor digest --riders                        # which of my PRs can ride a train (below)
 ```
 
 The data comes from the GitHub CLI (`gh`, or the program in `COOR_GH`) with
@@ -140,7 +142,8 @@ The rules come from, in this order:
    conditions 3 to 5), `docs/process/review.md` ("A safety PR is read from
    the diff") and the merge-ready skill, step 3.
 
-A rules file has the same keys as the built-in profile. A read error other
+A rules file has the same keys as the built-in profile. The `[riders]` table
+is optional; only `--riders` reads it. A read error other
 than "not found" stops the command; it does not fall back to the profile.
 For NeoTech/Camcraft, a rules file that drops a built-in hold (a safety
 path or word, a maintainer path, a wait or block label, a weaker P1, review,
@@ -204,10 +207,140 @@ coor digest --mine of NeoTech/Camcraft for NeoTech at 2026-12-12T01:22:31Z (sinc
   diff are not listed (their review is). A PR that was opened and closed
   between two runs is not listed.
 
+## `--riders`: which of my PRs can ride the next train
+
+A contributor agent tells the merge session which PRs of its account can
+ride the next train, with the exact heads (NeoTech/agent-swarm#535).
+`--riders` reads this at GitHub. It writes nothing on GitHub and nothing on
+the broker. It is not the merge check: the merger reads each condition
+again before a merge.
+
+```text
+coor digest --riders                        # the PRs of the gh login
+coor digest --riders --author qsmits        # the PRs of this login
+coor digest --riders --repo owner/repo --rules digest.toml
+```
+
+`--riders` with `--mine`, `--post` or `--home` is a usage error.
+
+```text
+coor digest --riders of NeoTech/Camcraft for mkinney at 2026-12-20T18:00:00Z (rules: built-in Camcraft profile; read-only)
+Not the merge check: the merger reads each condition again. Read: merge loop conditions 1 to 5, the "do not ride" list and the stacked rule, on each exact head. Not read: condition 6.
+RIDER 5831 c0bc61782fc91c55a11a77ee46ed5677c60872e4
+#5840 4ebf175a3540 2 reviews 0/1 at head (also fails: 4)
+#5852 9a1f0c3b77d2 ride base side/kernel is not main
+riders: 1 · set riders-3f0c9a1e5b7d2c44
+```
+
+- **One line for each open PR of the author**, drafts too, in the order of
+  the PR number. A rider has `RIDER <PR> <full head>`. Each other PR has its
+  number, the first 12 characters of its head, the first condition that
+  fails (`1` to `5`, or `ride` for a train rule) and the reason. `(also
+  fails: ...)` names the other conditions that fail.
+- **Fail closed.** A fact that cannot be read is a failed condition: `head
+  not read`, `mergeable unknown`, `reviews and comments not read`, `label
+  events not read`, `file list not read`, `stacked on #M (not read)`. A PR
+  list, a collaborator list or an issue list that cannot be read stops the
+  command with an error and exit code 1.
+- **The conditions** (NeoTech/Camcraft `docs/process/merge.md`, "Merge loop
+  conditions" and "Train riders"):
+
+  | Condition | The PR passes when |
+  | --- | --- |
+  | `1` | it is open, is not a draft, GitHub gives `MERGEABLE`, and the head is a full commit id |
+  | `2` | the counted reviews at the head are enough (`reviews`), no change request is open and no finding is open. The reader is that of the digest (see "Head and reviews" and "Findings") |
+  | `3` | it has no wait label and no block label, and the label events show no void removal. A removal of a `maintainer_removes` label by an account other than the maintainer account is void. A removal of a `setter_removes` label needs the maintainer's merge line for the head, or a comment that names the label, after the label was set, with the `Agent:` id of the PR body. The comment counts only when an account other than the maintainer account set the label and the PR has no `Maintainer:` line |
+  | `4` | a quick gate record for the head reads as green (below), and a `P1` PR has `p1_reviews` counted reviews of different agents at the head |
+  | `5` | a safety PR has a review audit at the head: a record whose first line is `<!-- review-audit: <full head> -->`, with an `Agent:` id that is not the author agent and not the agent of a counted review. A `P1` PR with its two counted reviews needs no audit. A PR that waits for the maintainer has his `Maintainer:` line with a merge decision for the head. These PRs wait: a process PR with a `Loosened rules:` line, a change in `.github/`, an outside PR, a changed path of `word_paths`, and a PR whose hold label the maintainer account removed |
+  | `ride` | its base is the `base` of the rules, it is not the fix of a red main (it links no open issue with `red_main_title` in its title, and no comment of such an issue names it), and each PR that its body names after `stacked_marker` is merged |
+
+- **Records that count.** A review, an audit, a `Maintainer:` line, a quick
+  gate record and a removal comment count only when GitHub lists them and no
+  account other than their author edited them (GraphQL `editor`). A finding
+  and a change request hold a PR also when they were edited.
+- **The quick gate record.** It has one of two forms.
+  1. The link of a workflow run in the PR body or in a comment of a
+     collaborator. The run counts when its workflow file is `gate_workflow`,
+     its title names `#<PR>` and the full head, and it is completed with the
+     conclusion `success`.
+  2. One line that names `gate_command` and the result, in the PR body or in
+     a comment with an `Agent:` line. The line or the text names the full
+     head. The line is green when it has a word of `gate_green_words`, or a
+     word of `gate_red_words` after the count 0 (`0 failed`). A red word
+     with a different count or with no count makes the line not green. An
+     example:
+
+     ```text
+     Quick gate: `cargo xtask gate quick --base origin/main` on head <full head>: 148 steps, 0 failed, 0 stalled
+     ```
+
+  The PR body counts only with an `Agent:` line. A comment counts only from
+  a collaborator, with an `Agent:` id that has no counted review of the head.
+  A quoted line and a line in a code block are not read. An outside PR has no
+  record that counts.
+- **The set key.** The last line is `riders: <n> · set riders-<key>`. The
+  key is the first 16 hex digits of the SHA-256 of the lines `<PR>:<full
+  head>` (each with a line feed, in the order of the PR number). The order of
+  the PRs does not change the key. A new head, a new rider or a lost rider
+  gives a new key. With no rider the line is `riders: 0 · no set key`.
+- **Send the set one time.** Send the ASK with the key as the retry key:
+
+  ```text
+  coor send --to <merge session> --nonce riders-<key> "ASK: riders <N>@<head> ... | recommend: ... | why"
+  ```
+
+  The broker stores a message one time for each pair of sender and retry
+  key. A second send with the same key and the same text stores nothing. A
+  second send with the same key and a different text is refused by `coor
+  send` and is not stored. Thus keep the text the same for one set.
+- **How long the broker keeps the key.** Not for good. The broker keeps the
+  pair of sender and key while the message is in its log, and the log keeps
+  a message for 14 days (`RETENTION_MS`, `worker/src/protocol.ts`; the
+  lookup in `worker/src/log.ts`, `nonceRow`; `docs/protocol.md`, section 6).
+  The pair is for one sender id on one channel. After 14 days, from a new
+  agent id or on a different channel, the same key stores a new message.
+  An agent that must not send a set two times after that keeps its own
+  record of the keys that it sent.
+
+The data of `--riders` is the `[riders]` table of the rules
+([`schema/digest-camcraft.toml`](../schema/digest-camcraft.toml)). Rules
+without that table cannot answer `--riders`: the command stops with an
+error. The command gives no `note:` line for a `[riders]` value that is
+weaker than the built-in value.
+
 ## Limits
 
 The digest is a help for the maintainer, not the merge check. The merger
 still reads each merge loop condition at GitHub before a merge.
+
+Limits of `--riders`. Each one makes the command stricter than the merger,
+or is a part that the merger reads and the command does not:
+
+- The quick gate record has no fixed format in Camcraft. The command reads
+  only the two forms above. A record in a different form (the command and
+  the result on different lines, a table with no line that names the
+  command, a record with no full head) gives `4 no quick gate record read as
+  green at head`. A record line is read by its words: a step that a
+  different line reports as skipped or failed is not seen.
+- A head that follows a reviewed or gated head in class SAME, MECHANICAL or
+  DELTA is not read as that head. Each record counts only for the exact
+  head.
+- The diff of a `.github/` change is not read: each such PR needs the
+  maintainer's line. A new dependency cannot be read from the file list:
+  each change of `Cargo.lock` needs his line.
+- A removal of a hold label by the maintainer account needs his line for
+  the current head, also when he removed the label before the head moved.
+- A stacked PR is a rider only when each parent is merged. The case "the
+  parent rides before it in the same train" is for the merger.
+- The `PROCESS_VERSION` PR of a batch (no review, no quick gate) is not a
+  rider here.
+- The agent of a hold label is read from the PR body and the comments. A
+  label event shows only an account.
+- Not read: condition 6 (red main, post-merge runs, the batch size), the
+  review level rows, the targeted heavy step of a `P1` PR, the caps of a
+  train, the review slot holder of the broker, and `Fixes` lines in commit
+  messages.
+- The command makes about 6 GitHub calls for each open PR of the author.
 
 - It does not check the quick gate of the author, the review level rows, the
   review audit, the label events (who removed a hold label) or the broker's
