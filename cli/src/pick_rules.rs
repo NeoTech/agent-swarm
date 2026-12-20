@@ -8,6 +8,9 @@ use crate::error::CoorError;
 pub const DEFAULT_RULES: &str = include_str!("../../schema/pick-order.toml");
 /// The format version that this build reads.
 pub const RULES_VERSION: u32 = 1;
+/// The value of `default_priority` that ranks an issue with no priority
+/// label after each priority label (#534).
+pub const DEFAULT_LAST: &str = "last";
 /// The largest lane limit (the same as the broker, docs/protocol.md section 14).
 pub const MAX_LANE_LIMIT: u32 = 1000;
 
@@ -64,6 +67,11 @@ pub struct PickRules {
     pub version: u32,
     pub skip_labels: Vec<String>,
     pub priorities: Vec<String>,
+    /// The priority of an issue with no priority label (#534): `"last"`
+    /// ranks it after each priority label, a label of `priorities` ranks it
+    /// as that label. Without the key, such an issue is not given.
+    #[serde(default)]
+    pub default_priority: Option<String>,
     #[serde(default)]
     pub slot_labels: Vec<String>,
     pub agent_label: String,
@@ -110,6 +118,13 @@ impl PickRules {
         }
         if self.priorities.is_empty() || self.lanes.is_empty() {
             return Err(bad("'priorities' and 'lanes' must not be empty"));
+        }
+        if let Some(default) = &self.default_priority {
+            if default != DEFAULT_LAST && !self.priorities.contains(default) {
+                return Err(bad(format!(
+                    "'default_priority' must be \"{DEFAULT_LAST}\" or a label of 'priorities'"
+                )));
+            }
         }
         if self.claims.live_hours == 0 || self.claims.live_hours > 24 * 366 {
             return Err(bad("'claims.live_hours' must be from 1 to 8784"));
@@ -190,6 +205,17 @@ impl PickRules {
             .map(|(i, _)| i)
             .collect();
         (found.first().copied(), found.len())
+    }
+
+    /// The rank of an issue with no priority label, and its priority text:
+    /// `None` without `default_priority` (the issue is not given).
+    pub fn default_rank(&self) -> Option<(usize, &str)> {
+        let default = self.default_priority.as_deref()?;
+        if default == DEFAULT_LAST {
+            return Some((self.priorities.len(), default));
+        }
+        let rank = self.priorities.iter().position(|p| p == default)?;
+        Some((rank, default))
     }
 }
 
