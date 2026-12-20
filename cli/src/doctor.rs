@@ -17,7 +17,7 @@ pub(crate) const SECRET_FILES: [&str; 3] = [
 const REPAIR_USAGE: &str =
     "\n  --fix-permissions  Set owner-only access on the settings folder's credential files.\n";
 
-const USAGE: &str = "Usage: coor doctor [settings]\n\nCheck settings, credentials, broker reachability, protocol and token role.\n";
+const USAGE: &str = "Usage: coor doctor [settings]\n\nCheck settings, credentials, broker reachability, protocol and token role.\n\n  --github           Also read with the GitHub CLI (gh, or the program in COOR_GH) if its\n                     login can push to the default branch or merge, and warn if it can.\n";
 
 /// Check local settings before contacting the broker. Return stable output on success.
 pub fn run(
@@ -27,6 +27,7 @@ pub fn run(
 ) -> Result<String, CoorError> {
     let mut flags = settings::Overrides::default();
     let mut help = false;
+    let mut github = false;
     #[cfg(windows)]
     let mut repair = false;
     let mut words = Words::new(args);
@@ -40,6 +41,10 @@ pub fn run(
             "help" => {
                 no_value(&name, &inline)?;
                 help = true;
+            }
+            "github" => {
+                no_value(&name, &inline)?;
+                github = true;
             }
             #[cfg(windows)]
             "fix-permissions" => {
@@ -126,6 +131,14 @@ pub fn run(
                 Err(down) => format!("endpoint=down {endpoint} {}\n", down.word()),
             });
         }
+    }
+    // Issue #522: the limits at GitHub are the real ones; the deny policy of `coor wrap` is not.
+    if github {
+        text.push_str(&crate::doctor_github::check(
+            settings.channel.as_str(),
+            env,
+            diag,
+        )?);
     }
     Ok(text)
 }

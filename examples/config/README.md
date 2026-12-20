@@ -21,6 +21,7 @@ changes.
 | [`wrap-nudges-off.toml`](wrap-nudges-off.toml) | `coor wrap` with no nudge line. | `coor wrap -- claude` |
 | [`wrap-channel.toml`](wrap-channel.toml) | `coor wrap` that sends each line to Claude Code as a channel event, not as typed input. | `coor wrap -- claude` |
 | [`wrap-other-tool.toml`](wrap-other-tool.toml) | `coor wrap` with a screen profile for a different tool. The profile values are placeholders: record them first. | `coor wrap -- codex` |
+| [`wrap-deny.toml`](wrap-deny.toml) | `coor wrap` with a changed deny policy (`[wrap.deny]`): the commands that the tool refuses. | `coor wrap -- claude` |
 | [`preflight-limits.toml`](preflight-limits.toml) | The host limits of `coor preflight` and the usage check of the tool. | `coor preflight` |
 | [`fleet-host.toml`](fleet-host.toml) | A shared build host: the host snapshot, the stall limit of the session watch, remote updates off. | `coor monitor`, `coor status set session --watch`, `coor update-order` |
 | [`local-model-agent.toml`](local-model-agent.toml) | An agent with a model on its own hardware (`[model]`). | `coor model check`, `coor preflight` |

@@ -30,7 +30,12 @@ fn the_loop_and_the_wrap_name_their_kinds() {
     };
     let settings = settings::load(&flags, &|_| None).unwrap();
     let token = coor::credentials::load(&settings.home).unwrap();
-    for kind in [ClientKind::AgentRun, ClientKind::wrap(Some("claude"), true)] {
+    let wrap = ClientKind::wrap(Some("claude"), true);
+    for kind in [
+        ClientKind::AgentRun,
+        wrap.clone(),
+        wrap.with_deny(Some("0123abcd".into())),
+    ] {
         let options = MonitorOptions {
             limit: Some(1),
             from: Some(0),
@@ -40,12 +45,18 @@ fn the_loop_and_the_wrap_name_their_kinds() {
         let (mut out, mut diag) = (Vec::new(), Vec::new());
         monitor::run(&settings, &token, &options, &mut out, &mut diag).unwrap();
     }
-    wait_for("two stream requests", || {
-        broker.state.client_kinds.lock().unwrap().len() == 2
+    wait_for("three stream requests", || {
+        broker.state.client_kinds.lock().unwrap().len() == 3
     });
+    let wrap = "wrap; tool=claude; nudges=on";
     assert_eq!(
         *broker.state.client_kinds.lock().unwrap(),
-        ["agent-run", "wrap; tool=claude; nudges=on"]
+        ["agent-run", wrap, wrap]
+    );
+    // Issue #522: only a wrap names its deny policy, in a header of its own.
+    assert_eq!(
+        *broker.state.deny_policies.lock().unwrap(),
+        ["", "none", "0123abcd"]
     );
 }
 
