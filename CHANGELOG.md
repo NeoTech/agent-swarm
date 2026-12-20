@@ -11,6 +11,11 @@
   agent whose loop had stopped. The flag is off by default. `coor agent run`
   now names the number of released leases in its pause status, and tries the
   lease list one more time after a failed call.
+- New: the optional Pick order key `default_priority` of `coor next`
+  (#534). With `default_priority = "last"`, an issue with no priority label
+  is given after each labelled issue. With a label of `priorities`, it is
+  ranked as that label. A note counts the issues that got the default.
+  Without the key, such an issue is not given, as before.
 - Fix: a full web console login can send at most 60 messages in one minute
   to a channel (#525). Each target counts: an agent, a group and `all`.
   Above the limit the broker answers `429` with `Retry-After`. Before, only
