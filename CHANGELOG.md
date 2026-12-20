@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- New: `coor repo prune --fork <owner/repo>` lists the branches of a fork
+  that their PRs do not need, and deletes them with `--apply` (#530). A
+  branch goes only when its tip is exactly the head of a merged PR and no
+  open PR uses it. `--closed-days <n>` adds the branches of PRs that closed
+  without a merge. Each delete is in a log first, and `coor repo restore`
+  brings the branches back. `[repo_prune] protect` in `config.toml` and
+  `--protect` keep branches by name.
 - New: the optional Pick order key `default_priority` of `coor next`
   (#534). With `default_priority = "last"`, an issue with no priority label
   is given after each labelled issue. With a label of `priorities`, it is

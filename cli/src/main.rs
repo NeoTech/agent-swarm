@@ -313,6 +313,10 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
         Subcommand::Churn => finish(name, coor::churn::run(&args, &env).map(|text| show(&text))),
         Subcommand::Digest => finish(name, coor::digest::run(&args, &env).map(|text| show(&text))),
         Subcommand::Kinds => finish(name, coor::kinds::run(&args).map(|text| show(&text))),
+        Subcommand::Repo => finish(
+            name,
+            with_io(|_, o, _| coor::repo_prune::run(&args, &env, o)),
+        ),
         Subcommand::Doctor => finish(
             name,
             doctor::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),

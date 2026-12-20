@@ -1,0 +1,69 @@
+//! The log of the branches that `coor repo prune` deletes (NeoTech/agent-swarm#530): one JSON object (RFC 8259) on each line, written to the disk before the delete, so that `coor repo restore` has each tip.
+
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::CoorError;
+use crate::repo_prune_github::is_commit;
+
+/// The file in the settings folder.
+pub const LOG_FILE: &str = "repo-prune.jsonl";
+
+/// One branch that a run was about to delete.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    /// The time, RFC 3339 in UTC.
+    pub at: String,
+    pub repo: String,
+    pub branch: String,
+    pub tip: String,
+    pub reason: String,
+}
+
+fn failed(what: &str, path: &Path, err: &std::io::Error) -> CoorError {
+    CoorError::Io(format!("cannot {what} {}: {err}", path.display()))
+}
+
+/// Add one entry. It is on the disk when this returns.
+pub fn append(path: &Path, entry: &Entry) -> Result<(), CoorError> {
+    let mut line = serde_json::to_string(entry)
+        .map_err(|err| CoorError::Io(format!("cannot write {}: {err}", path.display())))?;
+    line.push('\n');
+    let mut file = std::fs::File::options()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|err| failed("open", path, &err))?;
+    file.write_all(line.as_bytes())
+        .and_then(|()| file.sync_all())
+        .map_err(|err| failed("write", path, &err))
+}
+
+/// The newest entry of each branch of the fork. A line that cannot be read
+/// is an error: a restore must not use a log that it does not understand.
+pub fn newest(path: &Path, fork: &str) -> Result<BTreeMap<String, Entry>, CoorError> {
+    let text = std::fs::read_to_string(path).map_err(|err| failed("read", path, &err))?;
+    let mut found = BTreeMap::new();
+    for (index, line) in text.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let entry = serde_json::from_str::<Entry>(line)
+            .ok()
+            .filter(|entry| is_commit(&entry.tip) && !entry.branch.is_empty())
+            .ok_or_else(|| {
+                CoorError::Config(format!(
+                    "{}: line {} is not a log entry",
+                    path.display(),
+                    index + 1
+                ))
+            })?;
+        if entry.repo.eq_ignore_ascii_case(fork) {
+            found.insert(entry.branch.clone(), entry);
+        }
+    }
+    Ok(found)
+}

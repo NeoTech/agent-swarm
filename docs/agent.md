@@ -663,6 +663,7 @@ Bash(coor job:*)
 Bash(coor runner:*)
 Bash(coor wrap:*)
 Bash(coor channel:*)
+Bash(coor repo:*)
 ```
 
 ### codex
