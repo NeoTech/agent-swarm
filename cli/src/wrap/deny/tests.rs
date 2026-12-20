@@ -235,6 +235,43 @@ mod codex_rules {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// A folder at the name of the rule file stops the start before the monitor,
+    /// with the policy on or off, and not at the commit after it (#522).
+    #[test]
+    fn a_folder_at_the_rule_file_stops_the_start_before_the_monitor() {
+        let dir = setup("folder", FORBIDDEN, 0);
+        let config = table("baseline = false\ncommands = [\"npm publish\"]\n").unwrap();
+        start(&dir, &config, "/h/a").unwrap();
+        let file = files(&dir).remove(0);
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let off = table("baseline = false\n").unwrap();
+        for config in [&config, &off] {
+            let err = prepare_only(&dir, config, "/h/a").unwrap_err();
+            assert_eq!(err.exit_code(), 2, "{err}");
+            assert!(err.to_string().contains("is a folder"), "{err}");
+        }
+        assert_eq!(files(&dir), vec![file]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A symlink to the settings folder finds the rule file of the real folder (#522).
+    #[test]
+    fn a_symlink_to_the_settings_folder_finds_the_same_rule_file() {
+        let dir = setup("link", FORBIDDEN, 0);
+        let real = dir.join("home");
+        std::fs::create_dir(&real).unwrap();
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let config = table("baseline = false\ncommands = [\"npm publish\"]\n").unwrap();
+        start(&dir, &config, &real.display().to_string()).unwrap();
+        assert_eq!(files(&dir).len(), 1);
+        let off = table("baseline = false\n").unwrap();
+        start(&dir, &off, &link.display().to_string()).unwrap();
+        assert!(files(&dir).is_empty(), "{:?}", files(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn rules_that_codex_does_not_accept_stop_the_start() {
         for (name, answer, code) in [

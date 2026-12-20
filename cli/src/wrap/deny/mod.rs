@@ -199,7 +199,7 @@ pub fn prepare(
     };
     if let Some(why) = off {
         let change = if tool == codex::TOOL {
-            codex::remove(home, env)
+            codex::remove(home, env)?
         } else {
             Change::default()
         };

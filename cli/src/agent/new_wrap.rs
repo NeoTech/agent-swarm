@@ -272,6 +272,7 @@ pub(super) fn has_profile(home: &Path, tool: Tool) -> bool {
 /// coor wrap starts the tool with the deny policy (#522): it knows the rule
 /// format of the tool (wrap/deny), `[wrap.deny]` names it in `unguarded`, or the
 /// policy has no rule. The same rules as `wrap::deny::prepare`; a bad table is false.
+#[cfg(feature = "wrap")]
 pub(super) fn can_guard(home: &Path, tool: Tool) -> bool {
     if matches!(tool, Tool::Claude | Tool::Codex) {
         return true;
@@ -286,13 +287,19 @@ pub(super) fn can_guard(home: &Path, tool: Tool) -> bool {
     config.policy().is_empty() || config.unguarded.iter().any(|name| name == tool.name())
 }
 
+/// A build with no `wrap` feature has no `coor wrap`, so no deny rule stops a start.
+#[cfg(not(feature = "wrap"))]
+pub(super) fn can_guard(_home: &Path, _tool: Tool) -> bool {
+    true
+}
+
 /// The `[wrap]` table of config.toml.
 fn wrap_table(home: &Path) -> Option<toml::Value> {
     let text = config_file::read_text(home).ok().flatten()?;
     toml::from_str::<toml::Table>(&text).ok()?.remove("wrap")
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "wrap"))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;

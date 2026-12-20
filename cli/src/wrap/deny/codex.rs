@@ -29,8 +29,23 @@ fn rules_file(home: &Path, env: &dyn Fn(&str) -> Option<String>) -> Result<PathB
                 )
             })?,
     };
+    // The real path: a symlink to the same settings folder gives the same file.
+    let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
     let id = super::hex(&home.to_string_lossy(), 16);
     Ok(folder.join("rules").join(format!("coor-deny-{id}.rules")))
+}
+
+/// The commit after the monitor start can replace or remove the rule file:
+/// no folder has its name. Checked before the monitor start, so a start that
+/// cannot change the rules moves no cursor.
+fn check_target(file: &Path) -> Result<(), String> {
+    match std::fs::symlink_metadata(file) {
+        Ok(meta) if meta.is_dir() => Err(format!(
+            "{} is a folder, not a rule file: remove it",
+            file.display()
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// The text of the rule file. The words have only safe characters
@@ -112,6 +127,7 @@ pub(super) fn apply(
             "the deny policy cannot be applied, so codex does not start: {why}"
         ))
     };
+    check_target(&file).map_err(refuse)?;
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)
             .map_err(|err| refuse(format!("cannot make {}: {err}", folder.display())))?;
@@ -161,9 +177,18 @@ fn check(policy: &Policy, program: &str, file: &Path) -> Result<(), String> {
 }
 
 /// The removal of the file of an earlier start: the policy of this folder is off now.
-pub(super) fn remove(home: &Path, env: &dyn Fn(&str) -> Option<String>) -> Change {
-    Change {
-        draft: None,
-        file: rules_file(home, env).ok(),
+/// A folder at the name of the file stops the start before the monitor.
+pub(super) fn remove(
+    home: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Change, CoorError> {
+    let file = rules_file(home, env).ok();
+    if let Some(file) = &file {
+        check_target(file).map_err(|why| {
+            CoorError::Config(format!(
+                "the old deny rules cannot be removed, so codex does not start: {why}"
+            ))
+        })?;
     }
+    Ok(Change { draft: None, file })
 }
