@@ -131,6 +131,21 @@ fn a_tool_with_no_rule_format_does_not_start_unless_it_is_named() {
     }
 }
 
+#[test]
+fn only_the_codex_binary_name_runs_the_rule_check() {
+    for program in ["codex", "/usr/local/bin/codex"] {
+        assert_eq!(codex::check_program(program, false), program);
+        assert_eq!(codex::check_program(program, true), program);
+    }
+    for script in ["./codex.sh", "codex.sh", "codex.py", "my-codex", ""] {
+        assert_eq!(codex::check_program(script, false), "codex", "{script}");
+        assert_eq!(codex::check_program(script, true), "codex", "{script}");
+    }
+    assert_eq!(codex::check_program("codex.exe", false), "codex");
+    assert_eq!(codex::check_program("codex.exe", true), "codex.exe");
+    assert_eq!(codex::check_program("CODEX.EXE", true), "CODEX.EXE");
+}
+
 #[cfg(unix)]
 mod codex_rules {
     use super::*;
@@ -309,6 +324,34 @@ mod codex_rules {
         )
         .unwrap_err();
         assert!(err.to_string().contains("CODEX_HOME"), "{err}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A start script named `codex.sh` (or `codex.py`) has stem `codex` but is
+    /// not the `codex` binary: it must never run for the rule check (#547).
+    #[test]
+    fn a_start_script_named_codex_sh_is_not_run_for_the_rule_check() {
+        let dir = setup("script", FORBIDDEN, 0);
+        let script = dir.join("codex.sh");
+        let ran = dir.join("script-ran");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\ntouch '{}'\nprintf '%s' '{FORBIDDEN}'\n",
+                ran.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let folder = dir.join("ch").display().to_string();
+        let env = move |key: &str| (key == "CODEX_HOME").then(|| folder.clone());
+        let config = table("baseline = false\ncommands = [\"npm publish\"]\n").unwrap();
+        let program = script.display().to_string();
+        let _ = prepare(&config, "codex", &[program], Path::new("/h/a"), &env);
+        assert!(
+            !ran.exists(),
+            "the start script codex.sh must not run for execpolicy check"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
