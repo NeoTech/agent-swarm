@@ -15,12 +15,17 @@ use super::{error_body, State};
 #[allow(clippy::result_large_err)]
 pub(super) fn serve_stream(stream: TcpStream, state: &Arc<State>, authorized: bool) {
     let check = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
-        let kind = req
-            .headers()
-            .get("x-coor-client-kind")
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or_default();
-        state.client_kinds.lock().unwrap().push(kind.to_owned());
+        let header = |name: &str| {
+            req.headers()
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let deny = header("x-coor-deny-policy");
+        state.deny_policies.lock().unwrap().push(deny);
+        let kind = header("x-coor-client-kind");
+        state.client_kinds.lock().unwrap().push(kind);
         if authorized {
             return Ok(resp);
         }
