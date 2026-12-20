@@ -66,6 +66,7 @@ fn broker_claims_filter_leased_prs_and_linked_issues() {
         pr: pr_item(14, "qsmits", Some("q1-w")),
         kind: HelpKind::Takeover,
         priority: Some(2),
+        priority_label: Some("P3".into()),
         counted: vec![],
         needed: 1,
         idle_secs: 7200,

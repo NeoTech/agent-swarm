@@ -17,8 +17,9 @@ use crate::digest_help_eval::{
 };
 use crate::digest_help_render::{merge_lease_json, render_text, to_json};
 use crate::digest_rules::DigestRules;
-use crate::error::CoorError;
+use crate::error::{one_line, CoorError};
 use crate::http::Client;
+use crate::lease_key::percent_encode;
 use crate::settings;
 
 /// Retry budget for broker lease calls, matching `coor next` / `coor lease`.
@@ -105,13 +106,17 @@ impl BrokerClaims {
     }
 
     pub fn blocks(&self, entry: &WantedEntry) -> bool {
-        self.taken_prs.contains(&entry.pr.number)
-            || (entry.kind == HelpKind::Takeover
-                && entry
-                    .pr
-                    .linked
-                    .iter()
-                    .any(|issue| self.taken_issues.contains(issue)))
+        self.taken_prs.contains(&entry.pr.number) || self.blocks_linked(entry)
+    }
+
+    /// True for a takeover whose linked issue has a lease.
+    pub fn blocks_linked(&self, entry: &WantedEntry) -> bool {
+        entry.kind == HelpKind::Takeover
+            && entry
+                .pr
+                .linked
+                .iter()
+                .any(|issue| self.taken_issues.contains(issue))
     }
 }
 
@@ -224,16 +229,14 @@ fn run_take(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<String, CoorError> {
     let settings = settings::load(&parsed.overrides, env)?;
+    let mut effective = parsed.clone();
+    effective.repo = take_repo(parsed, settings.channel.as_str())?;
     let token = credentials::load_channel(&settings.home, &settings.channel)?;
     let client = Client::new(&settings.endpoint, &settings.channel, &token);
     // Query the broker first so a broker failure avoids GitHub reads.
-    let leases_answer = with_retries(|| client.get_json("leases"))?;
+    let leases_answer = LeaseBroker::leases(&client)?;
     let claims = BrokerClaims::parse(&leases_answer)?;
 
-    let mut effective = parsed.clone();
-    if !parsed.repo_explicit && parsed.repo == DEFAULT_REPO {
-        effective.repo = settings.channel.as_str().to_string();
-    }
     let caller = CallerIdentity {
         agent: parsed.agent.clone().or_else(|| settings.agent_id.clone()),
         account: parsed.account.clone(),
@@ -249,25 +252,89 @@ fn run_take(
             "no PR needs help: each eligible PR is leased, held or handled".into(),
         ));
     }
-    let total = candidates.len();
-    for entry in &candidates {
+    take_first(&client, &candidates)
+}
+
+/// The repository that `--take` reads: the channel of the leases. An
+/// explicit `--repo` for another repository is refused before any broker
+/// call: its PRs would be leased in the wrong channel
+/// (`file:pr/<N>` of the channel names a PR of the channel's repository).
+pub(crate) fn take_repo(parsed: &DigestArgs, channel: &str) -> Result<String, CoorError> {
+    if !parsed.repo_explicit && parsed.repo == DEFAULT_REPO {
+        return Ok(channel.to_string());
+    }
+    if parsed.repo.eq_ignore_ascii_case(channel) {
+        return Ok(parsed.repo.clone());
+    }
+    Err(CoorError::Usage(format!(
+        "--take leases PRs in the channel {}, but --repo is {}; give --channel {} or no --repo",
+        one_line(channel),
+        one_line(&parsed.repo),
+        one_line(&parsed.repo)
+    )))
+}
+
+/// The broker calls of `--take`, so a test can drive the lease loop.
+pub(crate) trait LeaseBroker {
+    fn leases(&self) -> Result<Value, CoorError>;
+    fn take(&self, payload: &Value) -> Result<Value, CoorError>;
+    fn release(&self, key: &str) -> Result<Value, CoorError>;
+}
+
+impl LeaseBroker for Client {
+    fn leases(&self) -> Result<Value, CoorError> {
+        with_retries(|| self.get_json("leases"))
+    }
+    fn take(&self, payload: &Value) -> Result<Value, CoorError> {
+        with_retries(|| self.post_json("leases", payload))
+    }
+    fn release(&self, key: &str) -> Result<Value, CoorError> {
+        let tail = format!("leases/{}", percent_encode(key));
+        with_retries(|| self.delete_json(&tail))
+    }
+}
+
+/// Lease `file:pr/<N>` on the first free candidate. The broker checks only
+/// the new key, so for a takeover the leases are read again after the take:
+/// when a lease on a linked issue came in while GitHub was read, the PR
+/// lease goes back and the next candidate is tried.
+pub(crate) fn take_first(
+    broker: &dyn LeaseBroker,
+    candidates: &[WantedEntry],
+) -> Result<String, CoorError> {
+    for entry in candidates {
         let key = format!("file:pr/{}", entry.pr.number);
         let payload = json!({
             "key": key,
             "kind": "file",
             "pr": entry.pr.number,
         });
-        match with_retries(|| client.post_json("leases", &payload)) {
-            Ok(answer) => {
-                check_pr_lease(&answer, &key)?;
-                return Ok(format!("{}\n", merge_lease_json(answer, entry)));
-            }
+        let answer = match broker.take(&payload) {
+            Ok(answer) => answer,
             Err(err) if is_lease_held(&err) => continue,
             Err(err) => return Err(err),
+        };
+        check_pr_lease(&answer, &key)?;
+        if entry.kind == HelpKind::Takeover && !entry.pr.linked.is_empty() {
+            match broker.leases().and_then(|v| BrokerClaims::parse(&v)) {
+                Ok(claims) if !claims.blocks_linked(entry) => {}
+                Ok(_) => {
+                    broker.release(&key)?;
+                    continue;
+                }
+                Err(err) => {
+                    if let Err(release) = broker.release(&key) {
+                        eprintln!("coor digest: the lease {key} was not released: {release}");
+                    }
+                    return Err(err);
+                }
+            }
         }
+        return Ok(format!("{}\n", merge_lease_json(answer, entry)));
     }
     Err(CoorError::NoWork(format!(
-        "no PR is free: each of the {total} candidate(s) got a lease in this moment"
+        "no PR is free: each of the {} candidate(s) got a lease in this moment",
+        candidates.len()
     )))
 }
 
@@ -278,3 +345,7 @@ mod tests;
 #[cfg(test)]
 #[path = "digest_help_run_tests.rs"]
 mod run_tests;
+
+#[cfg(test)]
+#[path = "digest_help_review_fix_tests.rs"]
+mod review_fix_tests;

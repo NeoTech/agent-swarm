@@ -221,7 +221,10 @@ Each eligible PR is sorted by priority, then help kind (`audit`, `review`,
 - **`audit`**: has the needed counted reviews (`p1_reviews` or `reviews`), is
   not a `P1` with two counted reviews, and has no valid
   `<!-- review-audit: <full head> -->` on its current head from an
-  independent collaborator.
+  independent collaborator. The auditor is not the author and not a counted
+  reviewer (by agent id, or by account when the PR has no `Agent:` line). An
+  audit with a `BLOCKER` line or a failed `Verdict` line does not clear the
+  PR.
 - **`review`**: clean state (not conflicting, no `block_labels`, no open change
   request or current-head blocker) with fewer counted reviews on the current
   head than `needed`.
@@ -233,10 +236,14 @@ Each eligible PR is sorted by priority, then help kind (`audit`, `review`,
 
 Skip and hold rules come from `.coor/digest.toml` or the built-in profile
 (`skip_labels`, `wait_labels`, `merge_decisions`). Passing `--agent` /
-`--account` excludes the caller's own PRs and own reviews to audit. Passing
-`--take` checks live leases and queue slots on the broker and takes
-`file:pr/<N>` (`--pr <N>`) on the top free candidate (exit code 5 when none
-is free).
+`--account` excludes the caller's own PRs and own reviews to audit (by
+account when no agent id is given). The priority shows the label of the
+rules. Passing `--take` checks live leases and queue slots on the broker and
+takes `file:pr/<N>` (`--pr <N>`) on the top free candidate (exit code 5 when
+none is free). `--take` reads the repository of the channel: a `--repo` for
+another repository is refused before any broker call. After it takes a
+takeover, it reads the leases again: when a linked issue got a lease during
+the GitHub reads, it releases the PR lease and tries the next candidate.
 
 ## Limits
 

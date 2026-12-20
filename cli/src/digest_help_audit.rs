@@ -1,0 +1,115 @@
+//! Audit and reviewer independence for `coor digest --help-wanted` (NeoTech/agent-swarm#529): the `<!-- review-audit: <sha> -->` marker of NeoTech/Camcraft docs/process/review.md (Audit marker), its failed verdict, and the counted reviewers by agent id or GitHub account.
+
+use crate::digest_eval::{same_login, Counted, Note, Pr};
+use crate::digest_help_eval::CallerIdentity;
+use crate::digest_text::{agent_id, audit_marker, has_blocker, reviewer_marker};
+
+/// The GitHub accounts that wrote the counted reviews at `head`: a clean
+/// collaborator review whose agent id is one of `counted`.
+pub fn counted_accounts<'a>(
+    notes: &'a [Note],
+    collaborators: &[String],
+    head: &str,
+    counted: &[Counted],
+) -> Vec<&'a str> {
+    notes
+        .iter()
+        .filter(|n| {
+            reviewer_marker(&n.body).as_deref() == Some(head)
+                && collaborators.iter().any(|c| same_login(c, &n.author))
+                && n.state != "CHANGES_REQUESTED"
+                && !has_blocker(&n.body)
+                && agent_id(&n.body).is_some_and(|a| counted.iter().any(|c| c.agent == a))
+        })
+        .map(|n| n.author.as_str())
+        .collect()
+}
+
+/// True when an audit text says that the audit failed: an own line (not in
+/// a code block or a `>` quote) that starts with `BLOCKER`, or a `Verdict`
+/// line with `fail`, `changes`, `rework` or `not clean`. A failed audit
+/// makes its review a pre-check (Camcraft review.md), so it does not clear
+/// the PR.
+pub fn audit_failed(text: &str) -> bool {
+    let mut fenced = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with("```") || line.starts_with("~~~") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced || line.starts_with('>') {
+            continue;
+        }
+        let plain: String = line
+            .chars()
+            .filter(|c| !matches!(c, '*' | '_' | '`'))
+            .collect::<String>()
+            .to_ascii_lowercase();
+        let plain = plain.trim_start_matches(['-', '#', ' ']);
+        if plain.starts_with("blocker") {
+            return true;
+        }
+        if plain.starts_with("verdict")
+            && ["fail", "changes", "rework", "not clean"]
+                .iter()
+                .any(|word| plain.contains(word))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// True when an independent collaborator wrote a passing audit for `head`.
+/// The auditor is not the author and not a counted reviewer: by agent id
+/// when the audit has an `Agent:` line, and by GitHub account when the PR
+/// or the audit has no agent id.
+pub fn has_valid_audit(
+    pr: &Pr,
+    notes: &[Note],
+    collaborators: &[String],
+    head: &str,
+    counted: &[Counted],
+) -> bool {
+    let author_agent = agent_id(&pr.body);
+    let accounts = counted_accounts(notes, collaborators, head, counted);
+    notes.iter().any(|note| {
+        if audit_marker(&note.body).as_deref() != Some(head) || audit_failed(&note.body) {
+            return false;
+        }
+        if !collaborators.iter().any(|c| same_login(c, &note.author)) {
+            return false;
+        }
+        // Without an Agent: line on the PR, the author's account is the
+        // author: its audit is a self-audit for each agent id.
+        if author_agent.is_none() && same_login(&note.author, &pr.author) {
+            return false;
+        }
+        if let Some(auditor) = agent_id(&note.body) {
+            author_agent.as_deref() != Some(auditor.as_str())
+                && !counted.iter().any(|c| c.agent == auditor)
+        } else {
+            author_agent.is_none() && !accounts.iter().any(|acc| same_login(acc, &note.author))
+        }
+    })
+}
+
+/// True when the caller wrote one of the counted reviews at `head`: by agent
+/// id, or by GitHub account when the caller has no agent id.
+pub fn caller_in_counted(
+    caller: &CallerIdentity,
+    notes: &[Note],
+    collaborators: &[String],
+    head: &str,
+    counted: &[Counted],
+) -> bool {
+    if let Some(me) = caller.agent.as_deref() {
+        return counted.iter().any(|c| c.agent == me);
+    }
+    caller.account.as_deref().is_some_and(|login| {
+        counted_accounts(notes, collaborators, head, counted)
+            .iter()
+            .any(|acc| same_login(acc, login))
+    })
+}

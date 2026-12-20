@@ -7,8 +7,10 @@ use crate::digest_text::agent_id;
 use crate::error::one_line;
 use crate::merge_audit::format_time;
 
-fn priority_word(priority: Option<usize>) -> String {
-    priority.map_or_else(|| "P-".to_string(), |i| format!("P{}", i + 1))
+/// The priority label of the rules (`priorities = ["P1", "P3"]` shows `P3`,
+/// not the position), or `P-` without one.
+fn priority_word(label: Option<&str>) -> String {
+    label.map_or_else(|| "P-".to_string(), one_line)
 }
 
 /// JSON summary for `coor digest --help-wanted --json`.
@@ -19,7 +21,7 @@ pub fn to_json(entries: &[WantedEntry]) -> Value {
             json!({
                 "pr": e.pr.number,
                 "kind": e.kind.word(),
-                "priority": priority_word(e.priority),
+                "priority": priority_word(e.priority_label.as_deref()),
                 "author": e.pr.author,
                 "author_agent": agent_id(&e.pr.body),
                 "head": e.pr.head,
@@ -48,7 +50,10 @@ pub fn merge_lease_json(lease: Value, entry: &WantedEntry) -> Value {
     };
     map.insert("pr".into(), json!(entry.pr.number));
     map.insert("action".into(), json!(entry.kind.word()));
-    map.insert("priority".into(), json!(priority_word(entry.priority)));
+    map.insert(
+        "priority".into(),
+        json!(priority_word(entry.priority_label.as_deref())),
+    );
     map.insert("author".into(), json!(entry.pr.author));
     map.insert("head".into(), json!(entry.pr.head));
     map.insert("idle_hours".into(), json!(entry.idle_secs / 3600));
@@ -83,7 +88,7 @@ pub fn render_text(
         out.push_str(&format!("note: {}\n", one_line(note)));
     }
     for e in entries {
-        let pri = priority_word(e.priority);
+        let pri = priority_word(e.priority_label.as_deref());
         let title = one_line(&e.pr.title);
         let short = e.pr.head.get(..12).unwrap_or(&e.pr.head);
         out.push_str(&format!(

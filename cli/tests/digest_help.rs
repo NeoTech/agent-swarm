@@ -69,6 +69,24 @@ mod unix {
             )
         };
 
+        // A --repo that is not the channel is refused before any lease.
+        let other = finish(
+            coor_command(
+                &a1,
+                &["digest", "--help-wanted", "--take", "--repo", "Other/Repo"],
+            )
+            .env("COOR_GH", &script)
+            .spawn()
+            .unwrap(),
+        );
+        assert_ne!(other.code, Some(0), "{}", other.stdout);
+        assert!(
+            other.stderr.contains("--repo is Other/Repo"),
+            "{}",
+            other.stderr
+        );
+        assert_eq!(other.stdout, "");
+
         let r1 = run_take(&a1);
         assert_eq!(r1.code, Some(0), "{}", r1.stderr);
         let j1: Value = serde_json::from_str(r1.stdout.trim()).unwrap();

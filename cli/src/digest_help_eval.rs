@@ -6,6 +6,7 @@ use crate::digest_eval::{
     best_priority, collect_reviews, has_label, maintainer_word, open_change_request, same_login,
     Counted, Note, Pr, Word,
 };
+use crate::digest_help_audit::{caller_in_counted, has_valid_audit};
 use crate::digest_rules::DigestRules;
 use crate::digest_text::{agent_id, audit_marker, has_blocker, reviewer_marker};
 use crate::error::{one_line, CoorError};
@@ -98,7 +99,10 @@ impl WantedFilter {
 pub struct WantedEntry {
     pub pr: Pr,
     pub kind: HelpKind,
+    /// The index of the priority label in the rules (0 is highest), to sort.
     pub priority: Option<usize>,
+    /// The priority label of the rules at that index (`P3`), to show.
+    pub priority_label: Option<String>,
     pub counted: Vec<Counted>,
     pub needed: u32,
     pub idle_secs: i64,
@@ -187,50 +191,6 @@ fn current_head_blocker(notes: &[Note], collaborators: &[String], head: &str) ->
     })
 }
 
-fn has_valid_audit(
-    pr: &Pr,
-    notes: &[Note],
-    collaborators: &[String],
-    head: &str,
-    counted: &[Counted],
-) -> bool {
-    let author_agent = agent_id(&pr.body);
-    let counted_accounts: Vec<&str> = notes
-        .iter()
-        .filter(|n| {
-            reviewer_marker(&n.body).as_deref() == Some(head)
-                && n.state != "CHANGES_REQUESTED"
-                && !has_blocker(&n.body)
-        })
-        .map(|n| n.author.as_str())
-        .collect();
-    notes.iter().any(|note| {
-        if audit_marker(&note.body).as_deref() != Some(head) {
-            return false;
-        }
-        if !collaborators.iter().any(|c| same_login(c, &note.author)) {
-            return false;
-        }
-        if let Some(auditor) = agent_id(&note.body) {
-            author_agent.as_deref() != Some(auditor.as_str())
-                && !counted.iter().any(|c| c.agent == auditor)
-        } else {
-            author_agent.is_none()
-                && !same_login(&note.author, &pr.author)
-                && !counted_accounts
-                    .iter()
-                    .any(|acc| same_login(acc, &note.author))
-        }
-    })
-}
-
-fn caller_in_counted(caller: &CallerIdentity, counted: &[Counted]) -> bool {
-    caller
-        .agent
-        .as_deref()
-        .is_some_and(|me| counted.iter().any(|c| c.agent == me))
-}
-
 fn is_p1_pr(pr: &Pr, rules: &DigestRules, issue_labels: &HashMap<u64, Vec<String>>) -> bool {
     let Some(p1) = rules.p1.as_deref() else {
         return false;
@@ -270,6 +230,7 @@ pub fn evaluate_candidate(
         }
     }
     let priority = best_priority(&labels, rules);
+    let priority_label = priority.and_then(|i| rules.priorities.get(i).cloned());
     let p1 = is_p1_pr(&pr, rules, issue_labels);
     let needed = if p1 { rules.p1_reviews } else { rules.reviews };
     let (counted, _) = collect_reviews(&pr, notes, collaborators);
@@ -302,6 +263,7 @@ pub fn evaluate_candidate(
             pr,
             kind: HelpKind::Takeover,
             priority,
+            priority_label,
             counted,
             needed,
             idle_secs,
@@ -315,8 +277,9 @@ pub fn evaluate_candidate(
         return Ok(None);
     }
 
+    let caller_reviewed = caller_in_counted(caller, notes, collaborators, &head, &counted);
     if (counted.len() as u32) < needed {
-        if !filter.includes(HelpKind::Review) || caller_in_counted(caller, &counted) {
+        if !filter.includes(HelpKind::Review) || caller_reviewed {
             return Ok(None);
         }
         let have = counted.len();
@@ -324,6 +287,7 @@ pub fn evaluate_candidate(
             pr,
             kind: HelpKind::Review,
             priority,
+            priority_label,
             counted,
             needed,
             idle_secs,
@@ -335,7 +299,7 @@ pub fn evaluate_candidate(
         || (p1 && counted.len() >= 2)
         || (rules.audit_safety_only && !is_safety)
         || has_valid_audit(&pr, notes, collaborators, &head, &counted)
-        || caller_in_counted(caller, &counted)
+        || caller_reviewed
     {
         return Ok(None);
     }
@@ -347,6 +311,7 @@ pub fn evaluate_candidate(
         pr,
         kind: HelpKind::Audit,
         priority,
+        priority_label,
         counted: counted.clone(),
         needed,
         idle_secs,
