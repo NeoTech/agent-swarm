@@ -65,9 +65,11 @@ outside_waits = true
 # (a sub-PR of a side branch, a PR on the branch of its parent).
 base = "main"
 
-# A stacked PR names its parent with this text and the PR number. It rides
-# only when each parent is merged.
-stacked_marker = "stacked on #"
+# A PR body with this word is the body of a stacked PR. The first `#<n>`
+# after the word on the same line is its parent (`stacked on #12`, `stacked
+# on PR #12`, `stacked on top of #12`). The PR rides only when each parent
+# is merged. A line with the word and no parent is "not read".
+stacked_marker = "stacked"
 
 # An open issue with this text in its title says that `main` is red. A PR
 # that links such an issue, or that a comment on it names, is read as its
@@ -79,33 +81,59 @@ red_main_title = "main is red"
 # needs his `Maintainer:` line for the head.
 maintainer_removes = ["needs-maintainer"]
 
-# The setter or the maintainer removes these labels. A removal counts with
-# the maintainer's merge line for the head, or with a comment of the author
-# agent (the `Agent:` id of the PR body) that names the label.
+# The setter or the maintainer removes these labels. A removal by the
+# maintainer account counts with his merge line for the head, newer than the
+# label. A removal by the account that set the label counts with a comment
+# of that account, after the removal, that names the label and has the
+# `Agent:` id of the PR body. Each other removal is void.
 setter_removes = ["held-for-merge"]
 
 # Condition 5: the first line of a review audit is
 # `<!-- review-audit: <full head> -->` (docs/process/review.md, "Audit marker").
 audit_marker = "review-audit"
 
+# A PR that changes a path with one of these prefixes is under the safety
+# floor (docs/process/review.md, "The class follows the diff") and merges
+# only after its review audit, also when the two tests of the safety rule
+# above (`safety_paths`, `safety_words`) have no hit.
+audit_paths = [
+    "crates/motion/src",
+    "crates/pathkernel/src",
+    "crates/sim/src",
+    "crates/post/src",
+    "crates/cl/src",
+    "crates/geometry/src",
+    "assets/posts/",
+]
+
 # Condition 4: the quick gate record (docs/process/review.md, "A review runs
 # each test one time"). Form 1: the link of a green run of this workflow,
 # whose title names the PR and the full head.
 gate_workflow = ".github/workflows/pr-test.yml"
 
-# Form 2: one line that names this command and its result, in a text that
-# has the full head. The line is green with a green word, or with a red word
-# after the count 0 (`0 failed`). A red word with a different count or with
-# no count makes the line not green.
+# Form 2: one result line that names this command, in a text of the author
+# agent that has the full head. The line needs a green word. A count is the
+# number next to a word: `<n> <word>`, `<word> <n>` or `<word>: <n>`. A green
+# word whose count is 0 is not green. A red word is permitted only with a
+# count, and only with the count 0 (`0 failed`, `failed: 0`). A red word with
+# a different count or with no count, in the line or in a line of the same
+# paragraph or table, makes the record not green. A line with an intent word
+# is a plan, not a result.
 gate_command = "cargo xtask gate quick"
 gate_green_words = ["ok", "green", "pass", "passed"]
 gate_red_words = [
-    "fail", "failed", "failure", "failures", "red", "skip", "skipped",
+    "fail", "fails", "failed", "failure", "failures", "red", "skip", "skipped",
     "stalled", "void", "refused", "exit", "error", "errors", "timeout",
-    "not", "no",
+    "missing", "not", "no",
+]
+gate_intent_words = [
+    "will", "shall", "would", "should", "must", "until", "todo", "plan",
+    "plans", "pending", "later", "if", "when", "once", "need", "needs", "want",
 ]
 
 # Condition 5: a new dependency, a `build.rs`, a `.cargo/` directory, a
 # toolchain file or a scripts change waits for the maintainer. The file list
-# cannot show a new dependency; each change of `Cargo.lock` counts as one.
-word_paths = ["Cargo.lock", "build.rs", ".cargo/", "rust-toolchain", "scripts/"]
+# cannot show a new dependency; each change of `Cargo.lock` and of a
+# `Cargo.toml` (a dependency edit with no lock change) counts as one. A
+# value matches each path that contains it.
+word_paths = ["Cargo.lock", "Cargo.toml", "build.rs", ".cargo/", "rust-toolchain", "scripts/"]

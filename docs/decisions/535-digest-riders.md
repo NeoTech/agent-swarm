@@ -53,21 +53,33 @@ broker keeps a `--nonce` key.
 - **The rules data is in the rules file.** The new optional table
   `[riders]` holds: `base`, `stacked_marker`, `red_main_title`,
   `maintainer_removes`, `setter_removes`, `audit_marker`, `gate_workflow`,
-  `gate_command`, `gate_green_words`, `gate_red_words` and `word_paths`.
+  `gate_command`, `gate_green_words`, `gate_red_words`,
+  `gate_intent_words`, `audit_paths` and `word_paths`.
   The built-in Camcraft profile has the Camcraft values. Rules without the
   table cannot answer `--riders`: the command stops with an error.
+- **The author agent.** It is the `Agent:` id of the PR body. When an
+  account other than the author edited the body, no author agent is known.
+  Then condition 2 fails (the counted reviews are read against that id),
+  and no quick gate record, no audit and no removal comment counts.
 - **Condition 3, the label events.** The events come from
-  `repos/<repo>/issues/<n>/events`. For a label of `maintainer_removes`
-  (`needs-maintainer`), a last event that is a removal by an account other
-  than the maintainer account is void: condition 3 fails. A removal by the
-  maintainer account makes the PR need his merge line for the head
-  (condition 5). For a label of `setter_removes` (`held-for-merge`), a
-  removal counts with his merge line for the head. Without that line it
-  counts only when: an account other than the maintainer account set the
-  label, the PR has no `Maintainer:` line, and a comment after the set event
-  names the label and has the `Agent:` id of the PR body. Reason: the
-  Camcraft label table says that the maintainer or the author agent sets
-  this label, and a label event shows only an account.
+  `repos/<repo>/issues/<n>/events`. Only the last event of a label is read.
+  For a label of `maintainer_removes` (`needs-maintainer`), a removal by an
+  account other than the maintainer account is void: condition 3 fails. For
+  a label of `setter_removes` (`held-for-merge`), a removal by an account
+  other than the maintainer account counts only when all of these are true:
+  the same account set the label (Camcraft merge.md: a removal by a
+  different account is void), that account is not the maintainer account,
+  the PR has no `Maintainer:` line, and a comment of that account, not
+  older than the removal event, names the label and has the `Agent:` id of
+  the PR body. The comment that the setter writes when it sets the label
+  ("why and until when") is older than the removal, so it is not the
+  removal record. Reason for the `Agent:` id of the PR body: the Camcraft
+  label table says that the maintainer or the author agent sets this label,
+  and a label event shows only an account. A removal of one of these labels
+  by the maintainer account makes the PR need his merge line for the head
+  that is newer than the event that set the label (condition 5). A line
+  that is older than the hold lifts nothing. No `Maintainer:` line makes a
+  removal by a different account valid.
 - **Condition 4, the quick gate record.** Camcraft gives the record two
   forms and no fixed text (`docs/process/review.md`, "A review runs each
   test one time"). The command reads:
@@ -75,36 +87,98 @@ broker keeps a `--nonce` key.
      a collaborator. The run is read at GitHub (`repos/<repo>/actions/runs/<id>`).
      It counts when the workflow file is the same, the title names `#<PR>`
      and the full head (Camcraft `pr-test.yml` sets `run-name: pr-test #<pr>
-     <sha>`), the status is `completed` and the conclusion is `success`.
-     At most the 8 newest links are read.
-  2. one line that names `gate_command` and its result, outside a quote and
-     a code block, in the PR body (with its `Agent:` line) or in a comment
-     of a collaborator with an `Agent:` id that has no counted review of
-     the head (a quick gate takeover has such a line). The line names the
+     <sha>`), `head_branch` is `base`, the event is `workflow_dispatch`
+     (the one trigger of Camcraft `pr-test.yml`), the status is `completed`
+     and the conclusion is `success`. The title is an input of the person
+     who starts the run, and a run that is started from a branch uses the
+     workflow file of that branch; thus a run from a different branch is
+     not a record. At most the 8 newest links are read.
+     A completed run of the workflow for the PR and the head with a
+     conclusion other than `success` fails condition 4, from each branch
+     and each event. Chosen: each such run, not only the newest one, and
+     also against a green record of form 2. Dropped: only the newest
+     completed run decides. That is looser, and the order of the links in
+     the texts is not the order of the runs.
+  2. one result line that names `gate_command`, outside a quote and a code
+     block, in the PR body or in a comment of the account of the author
+     with the `Agent:` id of the PR body. Camcraft review.md accepts the
+     table only with the `Agent:` line of the author, or from a quick gate
+     takeover with its takeover record. The takeover record is not read, so
+     the record of a different agent does not count. The line names the
      full head, or the full head is the only full commit id of the text.
-     The line is green with a green word, or with a red word after the
-     count 0. A red word with a different count or with no count makes it
-     not green.
+     - The line needs a green word. `0 failed` alone is not a result.
+     - A count belongs to the word next to it: `<n> <word>` (only spaces
+       between) or `<word> <n>`, `<word>: <n>`, `<word>=<n>`. Thus `passed
+       0, failed 3` has `failed` with the count 3. A green word with the
+       count 0 is not green.
+     - A red word is permitted only with a count, and only when each count
+       next to it is 0. With a number on each side that is not 0 on both
+       sides, the record is not green.
+     - A red word with a different count or with no count in a line of the
+       same record (the rows of the same table, or the lines of the same
+       paragraph) makes the record not green.
+     - A line with an intent word (`will`, `until`, `should`, `todo`) is a
+       plan and not a result.
   Real records of open Camcraft PRs were read on 2026-12-20 to choose the
   words. A record in a different form is not read, and the PR is not a
   rider. This is a reading by words: see "Risks".
-- **Condition 5.** A safety PR (the two tests of the digest) needs a record
+- **Condition 5.** A PR under the safety floor needs a record
   whose first line is `<!-- review-audit: <full head> -->`, from a
   collaborator, with an `Agent:` id that is not the author agent and not
-  the agent of a counted review. A `P1` PR with its two counted reviews
+  the agent of a counted review, and with a result that reads as a pass.
+  The result is read with the findings reader of the reviews
+  (`digest_text::findings`): a pass is exactly one findings line with 0
+  `BLOCKER` and 0 `SHOULD-FIX`. An audit with a finding, with a verdict
+  that asks for changes or with no findings line that can be read is not
+  an audit. Camcraft review.md ("Review audit") says that a review that
+  fails its audit is a pre-check. The marker names the head and not the
+  review, so the command cannot tell which review failed. Chosen, the
+  stricter reading: condition 2 fails for that head (`review audit not
+  read as a pass`); the count of the reviews is not changed. An audit with
+  clean findings and a verdict line (`Verdict`, `Result`, `Status`,
+  `Conclusion`, `Outcome`) that has `fail` or `pre-check` in it, in any
+  case, is a failed audit too. A later audit
+  that passes does not end it, and an audit that a different account
+  edited still holds. Dropped: only "no audit" for condition 5, which
+  leaves the failed review counted on a PR of the normal level.
+  A PR is under the safety floor when it is
+  a safety PR (the two tests of the digest), or when it changes a path of
+  `audit_paths`: `crates/{motion,pathkernel,sim,post,cl,geometry}/src` and
+  `assets/posts/` (Camcraft review.md, "The class follows the diff";
+  merge.md, condition 5: "A PR under the safety floor merges only after its
+  Review audit"). `audit_paths` is a list of its own, because
+  `safety_paths` is the path test of a safety PR and also decides the
+  `safety-path` wait reason of the digest: `crates/geometry/src` is under
+  the safety floor and is not a safety PR. A review can say why a file is
+  not under the safety floor; that text is not read, so each such PR needs
+  the audit here. A `P1` PR with its two counted reviews
   needs none. A PR that waits for the maintainer needs his `Maintainer:`
   line with a merge decision for the exact head: a `Loosened rules:` line,
   a change in `.github/` (the diff is not read, so each such change
   waits), an outside PR, a path of `word_paths`, a hold label that the
-  maintainer account removed. `word_paths` has `Cargo.lock`, because the
-  file list cannot show a new dependency.
+  maintainer account removed. `word_paths` has `Cargo.lock` and
+  `Cargo.toml` (each path that contains the name), because the file list
+  cannot show a new dependency, and a dependency edit can come with no
+  lock change.
+- **The file list.** `gh pr list` gives at most 100 files, and it and `gh
+  pr diff --name-only` give only the new path of a renamed file. A file
+  that moves out of `crates/motion/src` or `scripts/` would pass each path
+  check. The command reads `repos/<repo>/pulls/<n>/files` for each PR (a
+  GET, each page) and checks the new and the old path
+  (`previous_filename`). When the read fails, a path of the PR list is not
+  in the answer, or the answer has 3000 files (GitHub cuts the list
+  there), condition 5 fails (`file list not read`) and the diff counts as
+  not read.
 - **The train rules.** A PR whose base is not `base` does not ride (a
   sub-PR of a side branch, a PR on the branch of its parent). A PR that
   links an open issue with `red_main_title` in its title, or that a comment
   of such an issue names, is read as the fix of a red main and does not
-  ride. A PR whose body has `stacked on #M` rides only when `gh pr view M`
-  gives `MERGED`. An open red-main issue also gives one `note:` line,
-  because condition 6 is not read.
+  ride. A body line with the word `stacked` names the parent as the first
+  `#<number>` after the word (`stacked on #M`, `stacked on PR #M`, `stacked
+  on top of #M`). The PR rides only when `gh pr view M` gives `MERGED`. A
+  line with the word and no number fails the PR: the parent is not read.
+  An open red-main issue also gives one `note:` line, because condition 6
+  is not read.
 - **The set key.** `riders-` and the first 16 hex digits of the SHA-256 of
   the lines `<PR>:<full head in lower case>\n`, sorted by the PR number.
   The key has 23 characters of `a-z 0-9 -`, which is a valid `--nonce`
@@ -154,25 +228,54 @@ broker keeps a `--nonce` key.
 ## Risks
 
 - The quick gate line is read by its words, because Camcraft gives the
-  record no format. A line that reads as green while a different line of
-  the same record reports a skipped or failed step gives a wrong `RIDER`.
-  The effect is small: the merger reads condition 4 again before the build
-  of the train. A fixed record format in Camcraft would remove the risk;
-  that is a Camcraft process change and is not made here.
+  record no format. The reading fails closed: a red word with a count other
+  than 0 or with no count in the same table or paragraph, a green word with
+  the count 0, and an intent word each make the record not green. A record
+  that reports a failed step with a word that is not in `gate_red_words`,
+  or in a different paragraph, still gives a wrong `RIDER`. The merger
+  reads condition 4 again before the build of the train. A fixed record
+  format in Camcraft would remove the risk; that is a Camcraft process
+  change and is not made here.
+- A correct record in a form that is not read (a takeover record, a result
+  with a word that is in `gate_intent_words`, such as "all ok when run on
+  the runner") gives no `RIDER`. This is the safe direction.
 - `safety_paths` of the built-in profile has `crates/gcode/` and not
-  `crates/geometry/`, which Camcraft `docs/process/review.md` ("The class
-  follows the diff") names. That list is from #351 and is not changed here.
-  A PR that changes only `crates/geometry/` is not read as a safety PR by
-  the path test.
+  `crates/geometry/`. That list is from #351 and is not changed here: the
+  digest without `--riders` does not read a PR that changes only
+  `crates/geometry/` as a safety PR by the path test. `--riders` reads the
+  audit rule from `audit_paths`, which has `crates/geometry/src`.
+- The `P1` status comes from the labels of today: the PR, and the issues
+  that the PR body or GitHub's closing references link (the digest, #351).
+  A `P1` label that was added later is seen. Two cases are not seen: an
+  issue that had `P1` when the PR opened and lost it later, and an issue
+  that only a `Fixes` or `Refs` line of a commit message names. Such a PR
+  is read with one review, not two. `docs/digest.md` lists this with the
+  other cases where `--riders` can be looser than the merger.
+- An audit is read with the reader of the reviews. An audit that passes
+  with no `Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT` line is read as
+  failed, and it fails condition 2 for that head. Camcraft gives the audit
+  no fixed result line. This is the safe direction; a real audit in a
+  different form gives no `RIDER` until the head moves.
+- A red run of the gate workflow for the head holds the PR also after a
+  green run of the same head (a cancelled run that was started again).
+  This is the safe direction.
 
 ## Tests
 
 `cli/src/digest_riders_eval_tests.rs` and `digest_riders_kind_tests.rs`:
 each condition, pass and fail, the edited records and each fact that was not
-read. `cli/src/digest_riders_tests.rs`: the options, the gate line, the
-markers, the parsers, the set key (a pinned value from `sha256sum`, the
-order, a changed head) and whole runs with a fake GitHub CLI that check that
-no call writes.
+read, with the removal of a hold label (by a different account, with only
+the comment of the set time, by the maintainer with an old line), the audit
+for a path of `audit_paths`, an audit that is not read as a pass, a run from
+a different branch or event, a red run next to a green record, a
+`Cargo.toml` change, and a PR body that a different account edited.
+`cli/src/digest_riders_text_tests.rs`: the gate line (the counts on each
+side of a word, a red line in the same table or paragraph, a plan), the
+markers and the forms of the stacked line. `cli/src/digest_riders_tests.rs`:
+the options, the parsers, the set key (a pinned value from `sha256sum`, the
+order, a changed head), the file list (the old path of a renamed file, a
+list that is not whole), the branch and the event of a run, and whole runs
+with a fake GitHub CLI that check that no call writes.
 
 Not exercised: a run against the real GitHub. The link forms of the REST
 and GraphQL answers were compared by hand on one Camcraft PR

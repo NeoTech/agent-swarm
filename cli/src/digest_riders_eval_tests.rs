@@ -8,7 +8,7 @@ pub(super) const HEAD: &str = "c0bc61782fc91c55a11a77ee46ed5677c60872e4";
 pub(super) const OTHER: &str = "4ebf175a35401abf12ab6e18f33db3a894ecf3af";
 
 pub(super) fn gate_line(head: &str) -> String {
-    format!("Quick gate: `cargo xtask gate quick --base origin/main` on head {head}: 12 steps, 0 failed")
+    format!("Quick gate: `cargo xtask gate quick --base origin/main` on head {head}: 12 steps ok, 0 failed")
 }
 
 pub(super) fn note(author: &str, body: String, url: &str, at: i64) -> Note {
@@ -24,6 +24,15 @@ pub(super) fn note(author: &str, body: String, url: &str, at: i64) -> Note {
 pub(super) fn review(head: &str, agent: &str, at: i64) -> Note {
     let body = format!("<!-- pr-reviewer: {head} -->\nAgent: {agent} · mkinney\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT");
     note("mkinney", body, &format!("u/{agent}"), at)
+}
+
+/// The findings line of an audit that passes.
+pub(super) const PASS: &str = "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT";
+
+/// An audit of a head by an agent of `mkinney`, with its result text.
+pub(super) fn audit(head: &str, agent: &str, result: &str) -> Note {
+    let body = format!("<!-- review-audit: {head} -->\nAgent: {agent} · mkinney\n{result}");
+    note("mkinney", body, "u/audit", 200)
 }
 
 pub(super) fn word(head: &str, decision: &str) -> Note {
@@ -67,6 +76,7 @@ pub(super) fn rider() -> Facts {
         events: Some(Vec::new()),
         runs: Vec::new(),
         parents: Vec::new(),
+        stacked_unread: false,
         red_main: None,
     }
 }
@@ -179,8 +189,6 @@ fn a_record_that_a_different_account_edited_or_that_github_did_not_list_does_not
         finding,
         ["2 findings open at c0bc61782fc9: 1 BLOCKER, 0 SHOULD-FIX u/r2"]
     );
-    let body = with(|f| f.edits.get_or_insert_with(Edits::default).body_by_other = true);
-    assert_eq!(body, ["4 no quick gate record read as green at head"]);
 }
 
 #[test]
@@ -259,39 +267,110 @@ fn condition_3_a_removal_of_held_for_merge_needs_its_setter_or_the_maintainer() 
             ])
         }
     };
-    let void = "3 removal of held-for-merge has no Agent: comment of its setter and no Maintainer: line for the head";
+    let void = "3 removal of held-for-merge by mkinney is void";
     assert_eq!(with(held("mkinney", "mkinney")), [void]);
-    let release = |agent: &str, at: i64| {
+    let release = |account: &str, agent: &str, at: i64| {
         note(
-            "mkinney",
-            format!("Agent: {agent} · mkinney\nI remove held-for-merge: each PR has its review."),
+            account,
+            format!("Agent: {agent} · mkinney\nheld-for-merge: each PR has its review."),
             "u/rel",
             at,
         )
     };
     let mut f = rider();
     held("mkinney", "mkinney")(&mut f);
-    push(&mut f, release("w1", 290));
+    push(&mut f, release("mkinney", "w1", 310));
     assert_eq!(fails(f), Vec::<String>::new());
-    // A comment of a different agent, or from before the label was set.
-    for (agent, at) in [("w2", 290), ("w1", 140)] {
+    // A comment of a different agent or account, or from before the removal:
+    // the comment that set the label (at 155) is not its removal record.
+    for (account, agent, at) in [
+        ("mkinney", "w2", 310),
+        ("NeoTech", "w1", 310),
+        ("mkinney", "w1", 155),
+        ("mkinney", "w1", 299),
+    ] {
         let mut f = rider();
         held("mkinney", "mkinney")(&mut f);
-        push(&mut f, release(agent, at));
-        assert_eq!(fails(f), [void], "{agent} {at}");
+        push(&mut f, release(account, agent, at));
+        assert_eq!(fails(f), [void], "{account} {agent} {at}");
     }
-    // The maintainer set it: the comment of the author agent is not enough.
+    // An account that did not set the label removed it.
+    let mut f = rider();
+    held("mkinney", "qsmits")(&mut f);
+    push(&mut f, release("mkinney", "w1", 155));
+    push(&mut f, release("mkinney", "w1", 310));
+    assert_eq!(fails(f), ["3 removal of held-for-merge by qsmits is void"]);
+    // The maintainer set it: the comment of the author agent is not enough,
+    // also with his merge line for the head.
     let mut f = rider();
     held("NeoTech", "mkinney")(&mut f);
-    push(&mut f, release("w1", 290));
+    push(&mut f, release("mkinney", "w1", 310));
+    push(&mut f, word(HEAD, "merge"));
     assert_eq!(fails(f), [void]);
     // No event that set it was read.
     let unset = with(|f| f.events = Some(vec![event("held-for-merge", false, "mkinney", 300)]));
     assert_eq!(unset, [void]);
-    // The maintainer account removed it: his line for the head is needed.
+}
+
+#[test]
+fn condition_3_a_removal_by_the_maintainer_needs_his_line_newer_than_the_hold() {
+    let held = |setter: &'static str, remover: &'static str| {
+        move |f: &mut Facts| {
+            f.events = Some(vec![
+                event("held-for-merge", true, setter, 150),
+                event("held-for-merge", false, remover, 300),
+            ])
+        }
+    };
     assert_eq!(with(held("mkinney", "NeoTech")), [NEEDS_WORD]);
+    for (setter, at, want) in [
+        ("NeoTech", 900, None),
+        ("mkinney", 900, None),
+        ("NeoTech", 100, Some(NEEDS_WORD)),
+    ] {
+        let mut f = rider();
+        held(setter, "NeoTech")(&mut f);
+        let mut line = word(HEAD, "merge");
+        line.at = at;
+        push(&mut f, line);
+        assert_eq!(fails(f), want.into_iter().collect::<Vec<_>>(), "{at}");
+    }
+    // A merge line that is older than the hold lifts no removal of a
+    // different account.
     let mut f = rider();
-    held("NeoTech", "mkinney")(&mut f);
-    push(&mut f, word(HEAD, "merge"));
-    assert_eq!(fails(f), Vec::<String>::new());
+    held("mkinney", "mkinney")(&mut f);
+    let mut line = word(HEAD, "merge");
+    line.at = 100;
+    push(&mut f, line);
+    assert_eq!(fails(f), ["3 removal of held-for-merge by mkinney is void"]);
+}
+
+#[test]
+fn a_pr_body_that_a_different_account_edited_gives_no_author_agent() {
+    let edited = |f: &mut Facts| f.edits.get_or_insert_with(Edits::default).body_by_other = true;
+    let got = with(edited);
+    assert_eq!(
+        got,
+        [
+            "2 author agent not read: a different account edited the PR body",
+            "4 no quick gate record read as green at head"
+        ]
+    );
+    // The audit and the removal record need the author agent too.
+    let got = with(|f| {
+        edited(f);
+        f.reasons = vec![Reason::SafetyPath];
+        push(f, audit(HEAD, "a1", PASS));
+        f.events = Some(vec![
+            event("held-for-merge", true, "mkinney", 150),
+            event("held-for-merge", false, "mkinney", 300),
+        ]);
+        let text = "Agent: w1 · mkinney\nheld-for-merge: each PR has its review.";
+        push(f, note("mkinney", text.into(), "u/rel", 310));
+    });
+    assert!(
+        got.contains(&"3 removal of held-for-merge by mkinney is void".to_string())
+            && got.contains(&"5 safety floor: no review audit at head".to_string()),
+        "{got:?}"
+    );
 }

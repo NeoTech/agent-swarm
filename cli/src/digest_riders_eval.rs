@@ -6,7 +6,10 @@ use crate::digest_eval::{
     agent_id, evaluate, is_sha, open_change_request, open_findings, reviewer_marker, same_login,
     Entry, Note, Pr, Reason, Word,
 };
-use crate::digest_riders_text::{has_gate_record, marker_head, run_green, GateRun};
+use crate::digest_riders_labels::{labels, merge_line_after};
+use crate::digest_riders_text::{
+    audit_not_passed, has_gate_record, marker_head, run_green, run_red, GateRun,
+};
 use crate::digest_rules::{DigestRules, RiderRules};
 use crate::error::one_line;
 
@@ -55,6 +58,8 @@ pub struct Facts {
     pub runs: Vec<GateRun>,
     /// Each parent of a stacked PR with its state (`None`: not read).
     pub parents: Vec<(u64, Option<String>)>,
+    /// True when the PR body says "stacked" and names no parent there.
+    pub stacked_unread: bool,
     /// The open red-main issue that this PR links or that names this PR.
     pub red_main: Option<u64>,
 }
@@ -73,132 +78,8 @@ fn fail(out: &mut Vec<Fail>, condition: &'static str, reason: impl Into<String>)
     });
 }
 
-fn has_label(pr: &Pr, name: &str) -> bool {
-    pr.labels.iter().any(|l| l.eq_ignore_ascii_case(name))
-}
-
 fn short(sha: &str) -> &str {
     sha.get(..12).unwrap_or(sha)
-}
-
-/// The last event of a label when it is a removal, with the event that set
-/// the label before it.
-fn removal<'a>(
-    events: &'a [LabelEvent],
-    label: &str,
-) -> Option<(&'a LabelEvent, Option<&'a LabelEvent>)> {
-    let mut of_label = events
-        .iter()
-        .filter(|e| e.label.eq_ignore_ascii_case(label))
-        .rev();
-    let last = of_label.next().filter(|e| !e.added)?;
-    Some((last, of_label.find(|e| e.added)))
-}
-
-/// Condition 3: no hold label, and no void removal of one. The answer is
-/// true when a removal by the maintainer account needs his line for the head.
-fn labels(f: &Facts, entry: &Entry, clean: &[Note], ctx: &Ctx<'_>, out: &mut Vec<Fail>) -> bool {
-    let (rules, rr) = (ctx.rules, ctx.riders);
-    for label in rules.wait_labels.iter().chain(&rules.block_labels) {
-        if has_label(&f.pr, label) {
-            fail(out, "3", format!("label {label}"));
-        }
-    }
-    let Some(events) = &f.events else {
-        fail(out, "3", "label events not read");
-        return false;
-    };
-    let mut needs_word = false;
-    for label in &rr.maintainer_removes {
-        match removal(events, label) {
-            Some((last, _)) if same_login(&last.actor, &rules.maintainer) => needs_word = true,
-            Some((last, _)) => fail(
-                out,
-                "3",
-                format!("removal of {label} by {} is void", one_line(&last.actor)),
-            ),
-            None => {}
-        }
-    }
-    let author_agent = agent_id(&f.pr.body);
-    for label in &rr.setter_removes {
-        let Some((last, set)) = removal(events, label) else {
-            continue;
-        };
-        if entry.word == Word::Merge {
-            continue;
-        }
-        if same_login(&last.actor, &rules.maintainer) {
-            needs_word = true;
-            continue;
-        }
-        // The setter is the maintainer or the author agent. With no line of
-        // the maintainer on the PR, a comment of the author agent that
-        // names the label, after the label was set, is its removal record.
-        let by_setter = set.is_some_and(|set| {
-            !same_login(&set.actor, &rules.maintainer)
-                && entry.word == Word::None
-                && author_agent.is_some()
-                && clean.iter().any(|note| {
-                    note.at >= set.at
-                        && ctx.collaborator(&note.author)
-                        && reviewer_marker(&note.body).is_none()
-                        && agent_id(&note.body) == author_agent
-                        && note
-                            .body
-                            .to_ascii_lowercase()
-                            .contains(&label.to_ascii_lowercase())
-                })
-        });
-        if !by_setter {
-            fail(
-                out,
-                "3",
-                format!("removal of {label} has no Agent: comment of its setter and no Maintainer: line for the head"),
-            );
-        }
-    }
-    needs_word
-}
-
-/// Condition 4, the quick gate: a green run of the gate workflow for the
-/// head, or a record line in the PR body or in a comment with an `Agent:`
-/// line of an agent that has no counted review of the head.
-fn gate_green(f: &Facts, entry: &Entry, clean: &[Note], edits: &Edits, ctx: &Ctx<'_>) -> bool {
-    let (rr, head) = (ctx.riders, f.pr.head.to_ascii_lowercase());
-    if f.runs
-        .iter()
-        .any(|run| run_green(run, f.pr.number, &head, rr))
-    {
-        return true;
-    }
-    let body = !edits.body_by_other
-        && agent_id(&f.pr.body).is_some()
-        && has_gate_record(&f.pr.body, &head, rr);
-    body || clean.iter().any(|note| {
-        ctx.collaborator(&note.author)
-            && reviewer_marker(&note.body).is_none()
-            && marker_head(&note.body, &rr.audit_marker).is_none()
-            && agent_id(&note.body)
-                .is_some_and(|agent| !entry.counted.iter().any(|c| c.agent == agent))
-            && has_gate_record(&note.body, &head, rr)
-    })
-}
-
-/// Condition 5, a safety PR: an audit of the head by an agent that is not
-/// the author agent and has no counted review of the head.
-fn audited(f: &Facts, entry: &Entry, clean: &[Note], ctx: &Ctx<'_>) -> bool {
-    let head = f.pr.head.to_ascii_lowercase();
-    let author_agent = agent_id(&f.pr.body);
-    clean.iter().any(|note| {
-        ctx.collaborator(&note.author)
-            && marker_head(&note.body, &ctx.riders.audit_marker).as_deref() == Some(head.as_str())
-            && !(author_agent.is_none() && same_login(&note.author, &f.pr.author))
-            && agent_id(&note.body).is_some_and(|agent| {
-                author_agent.as_deref() != Some(agent.as_str())
-                    && !entry.counted.iter().any(|c| c.agent == agent)
-            })
-    })
 }
 
 /// The rules and the accounts with push access.
@@ -215,6 +96,85 @@ impl Ctx<'_> {
     }
 }
 
+/// Condition 4, the quick gate, when no run for the head is red (`check`
+/// reads that first): a green run of the gate workflow for the head, or a
+/// record of the author agent: in the PR body, or in a comment
+/// of the account of the author with the `Agent:` id of the PR body. The
+/// record of a quick gate takeover (a different agent) is not read.
+fn gate_green(f: &Facts, clean: &[Note], author_agent: Option<&str>, ctx: &Ctx<'_>) -> bool {
+    let (rr, head) = (ctx.riders, f.pr.head.to_ascii_lowercase());
+    if f.runs
+        .iter()
+        .any(|run| run_green(run, f.pr.number, &head, rr))
+    {
+        return true;
+    }
+    let Some(author_agent) = author_agent else {
+        return false;
+    };
+    has_gate_record(&f.pr.body, &head, rr)
+        || clean.iter().any(|note| {
+            same_login(&note.author, &f.pr.author)
+                && ctx.collaborator(&note.author)
+                && reviewer_marker(&note.body).is_none()
+                && marker_head(&note.body, &rr.audit_marker).is_none()
+                && agent_id(&note.body).as_deref() == Some(author_agent)
+                && has_gate_record(&note.body, &head, rr)
+        })
+}
+
+/// True when a record is an audit of this head by a collaborator.
+fn is_audit(note: &Note, head: &str, ctx: &Ctx<'_>) -> bool {
+    ctx.collaborator(&note.author)
+        && marker_head(&note.body, &ctx.riders.audit_marker).as_deref() == Some(head)
+}
+
+/// The audits of the head that are not read as a pass, one text each: an
+/// audit with a `BLOCKER` or a `SHOULD-FIX` finding, with a verdict that
+/// asks for changes or says fail or pre-check, or with no findings line
+/// that can be read (crate::digest_riders_text `audit_not_passed`). A
+/// review that fails its audit is a pre-check (Camcraft review.md, "Review
+/// audit"). The marker names the head and not the review, so condition 2
+/// fails for the head; the count of the reviews is not changed. A later
+/// audit that passes does not end it, and an audit that a different
+/// account edited still holds.
+fn failed_audits(notes: &[Note], head: &str, ctx: &Ctx<'_>) -> Vec<String> {
+    let audits = notes.iter().filter(|note| is_audit(note, head, ctx));
+    audits
+        .filter_map(|note| {
+            let what = audit_not_passed(&note.body)?;
+            Some(format!(
+                "review audit not read as a pass: {what} {}",
+                note.url
+            ))
+        })
+        .collect()
+}
+
+/// Condition 5, a PR under the safety floor: an audit of the head that is
+/// read as a pass (crate::digest_riders_text `audit_not_passed`), by an
+/// agent that is not the author agent and has no counted review of the
+/// head. Without a known author agent no audit counts.
+fn audited(
+    f: &Facts,
+    entry: &Entry,
+    clean: &[Note],
+    author_agent: Option<&str>,
+    ctx: &Ctx<'_>,
+) -> bool {
+    let head = f.pr.head.to_ascii_lowercase();
+    let Some(author_agent) = author_agent else {
+        return false;
+    };
+    clean.iter().any(|note| {
+        is_audit(note, &head, ctx)
+            && audit_not_passed(&note.body).is_none()
+            && agent_id(&note.body).is_some_and(|agent| {
+                agent != author_agent && !entry.counted.iter().any(|c| c.agent == agent)
+            })
+    })
+}
+
 /// The train rules: the base, the fix of a red main and a stacked PR.
 fn ride(f: &Facts, rr: &RiderRules, out: &mut Vec<Fail>) {
     if f.base != rr.base {
@@ -223,6 +183,9 @@ fn ride(f: &Facts, rr: &RiderRules, out: &mut Vec<Fail>) {
     }
     if let Some(issue) = f.red_main {
         fail(out, "ride", format!("fix of a red main (#{issue})"));
+    }
+    if f.stacked_unread {
+        fail(out, "ride", "stacked: the parent is not read");
     }
     for (parent, state) in &f.parents {
         match state.as_deref() {
@@ -236,31 +199,49 @@ fn ride(f: &Facts, rr: &RiderRules, out: &mut Vec<Fail>) {
     }
 }
 
+/// Condition 1: open, not a draft, a full head, `MERGEABLE`.
+fn open_and_mergeable(f: &Facts, out: &mut Vec<Fail>) {
+    if f.state != "OPEN" {
+        fail(out, "1", "not open");
+    }
+    if f.pr.draft {
+        fail(out, "1", "draft");
+    }
+    if !is_sha(&f.pr.head) {
+        fail(out, "1", "head not read");
+    }
+    match f.pr.mergeable.as_str() {
+        "MERGEABLE" => {}
+        "CONFLICTING" => fail(out, "1", "conflicting"),
+        _ => fail(out, "1", "mergeable unknown"),
+    }
+}
+
 /// Each failed condition of one PR, in the order 1 to 5, then the train
 /// rules. An empty list means: the PR is a rider.
 pub fn check(f: &Facts, ctx: &Ctx<'_>) -> Vec<Fail> {
     let (rules, rr) = (ctx.rules, ctx.riders);
     let mut out = Vec::new();
     let head = f.pr.head.to_ascii_lowercase();
-    if f.state != "OPEN" {
-        fail(&mut out, "1", "not open");
-    }
-    if f.pr.draft {
-        fail(&mut out, "1", "draft");
-    }
-    if !is_sha(&head) {
-        fail(&mut out, "1", "head not read");
-    }
-    match f.pr.mergeable.as_str() {
-        "MERGEABLE" => {}
-        "CONFLICTING" => fail(&mut out, "1", "conflicting"),
-        _ => fail(&mut out, "1", "mergeable unknown"),
-    }
+    open_and_mergeable(f, &mut out);
     let (Some(notes), Some(edits)) = (&f.notes, &f.edits) else {
         fail(&mut out, "2", "reviews and comments not read");
         ride(f, rr, &mut out);
         return out;
     };
+    // The author agent is the `Agent:` id of the PR body. A body that a
+    // different account edited names no author agent that can be trusted.
+    let author_agent = if edits.body_by_other {
+        fail(
+            &mut out,
+            "2",
+            "author agent not read: a different account edited the PR body",
+        );
+        None
+    } else {
+        agent_id(&f.pr.body)
+    };
+    let author_agent = author_agent.as_deref();
     // A record counts only when no different account edited it. A finding
     // or a change request holds also when it was edited.
     let clean: Vec<Note> = notes
@@ -292,12 +273,23 @@ pub fn check(f: &Facts, ctx: &Ctx<'_>) -> Vec<Fail> {
     for finding in open_findings(notes, ctx.collaborators, &head, &entry.counted) {
         fail(&mut out, "2", one_line(&finding));
     }
-    let needs_word = labels(f, &entry, &clean, ctx, &mut out);
+    for audit in failed_audits(notes, &head, ctx) {
+        fail(&mut out, "2", one_line(&audit));
+    }
+    let line_newer_than = labels(f, &entry, &clean, author_agent, ctx, &mut out);
     let p1 = f.reasons.contains(&Reason::P1);
     let two = reviews >= u64::from(rules.p1_reviews);
     if !ctx.collaborator(&f.pr.author) {
         fail(&mut out, "4", "outside PR: no quick gate record counts");
-    } else if !gate_green(f, &entry, &clean, edits, ctx) {
+    } else if f
+        .runs
+        .iter()
+        .any(|run| run_red(run, f.pr.number, &head, rr))
+    {
+        // A red run of the gate workflow for the head wins against each
+        // green record, also against a green run of the same head.
+        fail(&mut out, "4", "a quick gate run at head is not green");
+    } else if !gate_green(f, &clean, author_agent, ctx) {
         fail(&mut out, "4", "no quick gate record read as green at head");
     }
     if p1 && !two {
@@ -312,11 +304,14 @@ pub fn check(f: &Facts, ctx: &Ctx<'_>) -> Vec<Fail> {
         fail(&mut out, "5", "file list not read");
     }
     let safety = [Reason::SafetyPath, Reason::SafetyWord, Reason::SafetyUnread];
-    if f.reasons.iter().any(|r| safety.contains(r))
-        && !(p1 && two)
-        && !audited(f, &entry, &clean, ctx)
-    {
-        fail(&mut out, "5", "safety PR: no review audit at head");
+    let floor = f.reasons.iter().any(|r| safety.contains(r))
+        || f.pr.files.iter().any(|file| {
+            rr.audit_paths
+                .iter()
+                .any(|prefix| file.starts_with(prefix.as_str()))
+        });
+    if floor && !(p1 && two) && !audited(f, &entry, &clean, author_agent, ctx) {
+        fail(&mut out, "5", "safety floor: no review audit at head");
     }
     let mut why: Vec<String> = f
         .reasons
@@ -336,10 +331,14 @@ pub fn check(f: &Facts, ctx: &Ctx<'_>) -> Vec<Fail> {
     {
         why.push(format!("path {path}"));
     }
-    if needs_word {
+    if line_newer_than.is_some() {
         why.push("hold label removed by the maintainer account".into());
     }
-    if !why.is_empty() && entry.word != Word::Merge {
+    // His newest line for the head is a merge decision, and it is newer
+    // than a hold label that his account removed.
+    let has_line = entry.word == Word::Merge
+        && line_newer_than.is_none_or(|time| merge_line_after(&clean, f, ctx, time));
+    if !why.is_empty() && !has_line {
         let old = match &entry.word {
             Word::OldHead(sha) => format!("; his line is for old head {}", short(sha)),
             _ => String::new(),

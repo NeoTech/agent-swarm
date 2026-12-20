@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::digest::{bad, is_login, words, Gh};
 use crate::digest_eval::{self, DiffCheck, Pr};
-use crate::digest_github::{self as github, parallel, FILES_LIMIT, LIST_LIMIT};
+use crate::digest_github::{self as github, parallel, LIST_LIMIT};
 use crate::digest_riders_eval::{check, Ctx, Fail};
 use crate::digest_riders_github::{read_one, read_red_main, text_of, unread, Listed};
 use crate::digest_riders_text::set_key;
@@ -60,7 +60,8 @@ pub fn render(header: &str, results: &[(Pr, Vec<Fail>)], notes: &[String]) -> St
 }
 
 /// The open PRs of the author, in the order of the PR number, each with
-/// its state, its base and its whole file list.
+/// its state and its base. The whole file list of each PR is read later
+/// (crate::digest_riders_github, `read_files`).
 fn list(repo: &str, author: &str, gh: Gh<'_>) -> Result<Vec<Listed>, CoorError> {
     let limit = LIST_LIMIT.to_string();
     let call = words(&[
@@ -80,23 +81,9 @@ fn list(repo: &str, author: &str, gh: Gh<'_>) -> Result<Vec<Listed>, CoorError> 
         .collect();
     let mut prs = github::parse_prs(&answer, repo)?;
     prs.sort_by_key(|pr| pr.number);
-    let listed = prs.into_iter().map(|mut pr| {
-        let mut files_read = true;
-        if pr.files.len() >= FILES_LIMIT {
-            let number = pr.number.to_string();
-            let names = words(&["pr", "diff", &number, "--repo", repo, "--name-only"]);
-            match gh(&names) {
-                Ok(text) => pr.files = text.lines().map(str::to_string).collect(),
-                Err(_) => files_read = false,
-            }
-        }
+    let listed = prs.into_iter().map(|pr| {
         let (state, base) = meta.get(&pr.number).cloned().unwrap_or_default();
-        Listed {
-            pr,
-            state,
-            base,
-            files_read,
-        }
+        Listed { pr, state, base }
     });
     Ok(listed.collect())
 }

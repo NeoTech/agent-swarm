@@ -1,4 +1,4 @@
-//! The GitHub reads of `coor digest --riders` (NeoTech/agent-swarm#535): the label events, the editors, the workflow runs, the parents and the red-main issues of each PR; GitHub CLI manual (`gh api`, `gh api graphql --paginate`, `gh pr view`, `gh issue list`) and the GitHub REST and GraphQL API docs (issue events, workflow runs, `editor`).
+//! The GitHub reads of `coor digest --riders` (NeoTech/agent-swarm#535): the file list with the old path of each renamed file, the label events, the editors, the workflow runs, the parents and the red-main issues of each PR; GitHub CLI manual (`gh api`, `gh api graphql --paginate`, `gh pr view`, `gh issue list`) and the GitHub REST and GraphQL API docs (issue events, workflow runs, `editor`).
 
 use serde_json::Value;
 
@@ -13,7 +13,11 @@ use crate::pick_issue::parse_time;
 /// At most this many workflow runs are read for one PR, the newest names.
 const RUNS_LIMIT: usize = 8;
 const EVENTS_JQ: &str = ".[] | select(.event == \"labeled\" or .event == \"unlabeled\") | {e: .event, l: (.label.name // \"\"), a: (.actor.login // \"\"), t: (.created_at // \"\")}";
-const RUN_JQ: &str = "{p: (.path // \"\"), t: (.display_title // \"\"), s: (.status // \"\"), c: (.conclusion // \"\")}";
+const RUN_JQ: &str = "{p: (.path // \"\"), t: (.display_title // \"\"), s: (.status // \"\"), c: (.conclusion // \"\"), b: (.head_branch // \"\"), e: (.event // \"\")}";
+/// GitHub lists at most this many files of one PR ("List pull requests
+/// files", GitHub REST API docs). A list of this length can be cut.
+const FILES_MAX: usize = 3000;
+const FILES_JQ: &str = ".[] | {f: (.filename // \"\"), p: (.previous_filename // \"\")}";
 
 fn lines(text: &str, what: &str) -> Result<Vec<Value>, CoorError> {
     text.lines()
@@ -110,16 +114,57 @@ fn read_edits(repo: &str, number: u64, gh: Gh<'_>) -> Result<Edits, CoorError> {
     parse_edits(&text)
 }
 
-fn read_run(repo: &str, id: u64, gh: Gh<'_>) -> Option<GateRun> {
-    let path = format!("repos/{repo}/actions/runs/{id}");
-    let text = gh(&words(&["api", &path, "--jq", RUN_JQ])).ok()?;
+/// Read one JSON line `{"p": workflow file, "t": title, "s": status, "c":
+/// conclusion, "b": head branch, "e": event}` of a workflow run.
+pub fn parse_run(text: &str) -> Option<GateRun> {
     let item: Value = serde_json::from_str(text.trim()).ok()?;
-    Some(GateRun {
+    item.is_object().then(|| GateRun {
         path: text_of(&item, "p"),
         title: text_of(&item, "t"),
         status: text_of(&item, "s"),
         conclusion: text_of(&item, "c"),
+        branch: text_of(&item, "b"),
+        event: text_of(&item, "e"),
     })
+}
+
+fn read_run(repo: &str, id: u64, gh: Gh<'_>) -> Option<GateRun> {
+    let path = format!("repos/{repo}/actions/runs/{id}");
+    parse_run(&gh(&words(&["api", &path, "--jq", RUN_JQ])).ok()?)
+}
+
+/// Read the JSON lines `{"f": path, "p": path before a rename}` of the
+/// files of a PR: each path, and for a renamed file also its old path.
+/// `None` when the list is not whole: a bad line, a file with no path, a
+/// list of the length at which GitHub cuts it, or a path of `listed` (the
+/// paths of the PR list) that is not in it.
+pub fn parse_files(text: &str, listed: &[String]) -> Option<Vec<String>> {
+    let items = lines(text, "a bad file line").ok()?;
+    if items.len() >= FILES_MAX {
+        return None;
+    }
+    let mut files = Vec::new();
+    for item in &items {
+        let (path, old) = (text_of(item, "f"), text_of(item, "p"));
+        if path.is_empty() {
+            return None;
+        }
+        files.push(path);
+        if !old.is_empty() {
+            files.push(old);
+        }
+    }
+    let whole = listed.iter().all(|path| files.contains(path));
+    whole.then_some(files)
+}
+
+/// The whole file list of a PR with the old path of each renamed file, from
+/// `repos/<repo>/pulls/<n>/files` (a GET). `gh pr list` and `gh pr diff
+/// --name-only` give only the new path of a renamed file.
+fn read_files(repo: &str, pr: &Pr, gh: Gh<'_>) -> Option<Vec<String>> {
+    let path = format!("repos/{repo}/pulls/{}/files?per_page=100", pr.number);
+    let text = gh(&words(&["api", "--paginate", &path, "--jq", FILES_JQ])).ok()?;
+    parse_files(&text, &pr.files)
 }
 
 /// The workflow runs that the PR body and the comments of collaborators
@@ -160,8 +205,6 @@ pub(crate) struct Listed {
     pub pr: Pr,
     pub state: String,
     pub base: String,
-    /// False when the file list is not complete.
-    pub files_read: bool,
 }
 
 /// The open issues that say that the base is red, each with the text of
@@ -229,6 +272,7 @@ pub(crate) fn unread(listed: &Listed) -> Facts {
         events: None,
         runs: Vec::new(),
         parents: Vec::new(),
+        stacked_unread: false,
         red_main: None,
     }
 }
@@ -242,14 +286,19 @@ pub(crate) fn read_one(
     repo: &str,
     gh: Gh<'_>,
 ) -> (Facts, DiffCheck) {
-    let pr = &listed.pr;
-    let diff = if listed.files_read {
+    let mut facts = unread(listed);
+    // The path checks read the new and the old path of each file. Without
+    // the whole list the paths of the PR list stay, and condition 5 fails.
+    if let Some(files) = read_files(repo, &listed.pr, gh) {
+        facts.pr.files = files;
+        facts.files_read = true;
+    }
+    let pr = &facts.pr.clone();
+    let diff = if facts.files_read {
         github::diff_check(pr, ctx.rules, repo, gh)
     } else {
         DiffCheck::Failed
     };
-    let mut facts = unread(listed);
-    facts.files_read = listed.files_read;
     facts.notes = github::read_notes(repo, pr.number, gh).ok();
     facts.edits = read_edits(repo, pr.number, gh).ok();
     let path = format!("repos/{repo}/issues/{}/events", pr.number);
@@ -260,7 +309,9 @@ pub(crate) fn read_one(
         facts.runs = read_runs(pr, notes, edits, ctx, repo, gh);
     }
     let marker = ctx.riders.stacked_marker.as_deref().unwrap_or("");
-    facts.parents = stacked_parents(&pr.body, marker)
+    let (parents, stacked_unread) = stacked_parents(&pr.body, marker);
+    facts.stacked_unread = stacked_unread;
+    facts.parents = parents
         .into_iter()
         .map(|parent| {
             let number = parent.to_string();

@@ -1,6 +1,6 @@
 //! The text readers of `coor digest --riders` (NeoTech/agent-swarm#535): the quick gate record and the `pr-test.yml` run of NeoTech/Camcraft docs/process/review.md ("A review runs each test one time"), the audit marker ("Audit marker"), the "stacked on #M" line of docs/process/issues.md and the set key of the riders (SHA-256, FIPS 180-4).
 
-use crate::digest_eval::is_sha;
+use crate::digest_eval::{findings, is_sha};
 use crate::digest_rules::RiderRules;
 
 /// One workflow run that a PR names, as GitHub gives it ("Get a workflow
@@ -13,7 +13,15 @@ pub struct GateRun {
     pub title: String,
     pub status: String,
     pub conclusion: String,
+    /// The branch whose workflow file the run used (`head_branch`).
+    pub branch: String,
+    /// The event that started the run.
+    pub event: String,
 }
+
+/// The one event that starts the gate workflow (NeoTech/Camcraft
+/// `.github/workflows/pr-test.yml`: `workflow_dispatch` only).
+const GATE_EVENT: &str = "workflow_dispatch";
 
 /// The head of a `<!-- <name>: <sha> -->` marker. It counts only as the
 /// first line that is not empty.
@@ -25,24 +33,63 @@ pub fn marker_head(text: &str, name: &str) -> Option<String> {
     is_sha(sha).then(|| sha.to_ascii_lowercase())
 }
 
-/// The PR numbers after each stacked marker (`stacked on #M`) of a PR body,
-/// in any case.
-pub fn stacked_parents(body: &str, marker: &str) -> Vec<u64> {
-    let (body, marker) = (body.to_ascii_lowercase(), marker.to_ascii_lowercase());
-    let mut found = Vec::new();
-    if marker.is_empty() {
-        return found;
+/// The words that start a verdict line of an audit, and the words that
+/// make that verdict a fail (NeoTech/Camcraft docs/process/review.md,
+/// "Review audit": a review that fails its audit is a pre-check).
+const VERDICT_LABELS: [&str; 5] = ["verdict", "result", "status", "conclusion", "outcome"];
+const VERDICT_FAILS: [&str; 3] = ["fail", "pre-check", "precheck"];
+
+/// True for an own line of an audit (outside a quote and a code block)
+/// that starts with a verdict label, after list, heading and emphasis
+/// marks, and has `fail` or `pre-check` in it, in any case (`Verdict:
+/// FAIL`, `**Result:** the review is a pre-check`, `Status: failed`).
+fn verdict_fails(line: &str) -> bool {
+    let line = line
+        .trim_start_matches(['-', '*', '_', '#', '`', ' '])
+        .to_ascii_lowercase();
+    VERDICT_LABELS.iter().any(|label| line.starts_with(label))
+        && VERDICT_FAILS.iter().any(|word| line.contains(word))
+}
+
+/// Why an audit text is not read as a pass; `None` for a pass. A pass has
+/// exactly one findings line with no blocker and no should-fix finding
+/// (the reader of the reviews, crate::digest_text `findings`), and no
+/// verdict line that says fail or pre-check ([`verdict_fails`]).
+pub fn audit_not_passed(text: &str) -> Option<String> {
+    let found = findings(text);
+    if found.any() {
+        return Some(found.describe());
     }
-    for (at, _) in body.match_indices(&marker) {
-        let rest = body.get(at + marker.len()..).unwrap_or("");
-        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-        if let Ok(number) = digits.parse::<u64>() {
-            if !found.contains(&number) {
-                found.push(number);
+    let fails = own_lines(text).iter().any(|line| verdict_fails(line));
+    fails.then(|| "verdict fail or pre-check".to_string())
+}
+
+/// The parents of a stacked PR: for each stacked word of a PR body (in any
+/// case), the first `#<number>` after it on the same line (`stacked on #12`,
+/// `stacked on PR #12`, `Stacked on top of #12`). The flag is true when a
+/// line has the word and no such number after it: the parent is not read.
+pub fn stacked_parents(body: &str, word: &str) -> (Vec<u64>, bool) {
+    let word = word.to_ascii_lowercase();
+    let (mut found, mut unread) = (Vec::new(), false);
+    if word.is_empty() {
+        return (found, unread);
+    }
+    for line in body.lines() {
+        let line = line.to_ascii_lowercase();
+        for (at, _) in line.match_indices(&word) {
+            let rest = line.get(at + word.len()..).unwrap_or("");
+            let parent = rest.split('#').skip(1).find_map(|after| {
+                let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+                digits.parse::<u64>().ok()
+            });
+            match parent {
+                Some(number) if !found.contains(&number) => found.push(number),
+                Some(_) => {}
+                None => unread = true,
             }
         }
     }
-    found
+    (found, unread)
 }
 
 /// The lines of a text that are not in a fenced code block and not in a `>`
@@ -68,11 +115,85 @@ fn tokens(line: &str) -> Vec<String> {
         .collect()
 }
 
+/// The words of a line in lower case, each with its place in the line.
+fn spans(line: &str) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for (at, c) in line.char_indices().chain([(line.len(), ' ')]) {
+        match (c.is_ascii_alphanumeric(), start) {
+            (true, None) => start = Some(at),
+            (false, Some(from)) => {
+                let word = line.get(from..at).unwrap_or("").to_ascii_lowercase();
+                out.push((from, at, word));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The counts next to the word `at`: the number before it with only spaces
+/// between (`3 failed`), and the number after it with only spaces, `:` and
+/// `=` between (`failed 3`, `failed: 3`). `None` is a number that is too
+/// long to read. A number after a comma or a bar is the count of a
+/// different word.
+fn counts(line: &str, words: &[(usize, usize, String)], at: usize) -> Vec<Option<u64>> {
+    let number = |word: &str| word.bytes().all(|b| b.is_ascii_digit());
+    let gap = |from: usize, to: usize, allowed: &[char]| {
+        let between = line.get(from..to).unwrap_or("x");
+        !between.is_empty() && between.chars().all(|c| allowed.contains(&c))
+    };
+    let mut out = Vec::new();
+    let Some((start, end, _)) = words.get(at) else {
+        return out;
+    };
+    if let Some((_, before_end, before)) = at.checked_sub(1).and_then(|i| words.get(i)) {
+        if number(before) && gap(*before_end, *start, &[' ']) {
+            out.push(before.parse().ok());
+        }
+    }
+    if let Some((after_start, _, after)) = words.get(at + 1) {
+        if number(after) && gap(*end, *after_start, &[' ', ':', '=']) {
+            out.push(after.parse().ok());
+        }
+    }
+    out
+}
+
+/// What the words of one line say about a result.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Marks {
+    /// A green word whose count is not 0.
+    green: bool,
+    /// A red word with no count, or with a count that is not 0.
+    red: bool,
+    intent: bool,
+}
+
+fn marks(line: &str, rules: &RiderRules) -> Marks {
+    let listed = |list: &[String], word: &str| list.iter().any(|w| w.eq_ignore_ascii_case(word));
+    let words = spans(line);
+    let mut out = Marks::default();
+    for (at, (_, _, word)) in words.iter().enumerate() {
+        let near = counts(line, &words, at);
+        let zero = !near.is_empty() && near.iter().all(|count| *count == Some(0));
+        if listed(&rules.gate_red_words, word) {
+            out.red |= !zero;
+        } else if listed(&rules.gate_green_words, word) {
+            out.green |= !zero;
+        } else if listed(&rules.gate_intent_words, word) {
+            out.intent = true;
+        }
+    }
+    out
+}
+
 /// True when one line is a green quick gate result: it names the gate
-/// command of the rules, it has a green word of the rules (or a red word
-/// with the count 0, as in `0 failed`), it has no red word of the rules
-/// with a different count or with no count, and it names no commit other
-/// than `head`.
+/// command of the rules, it has a green word whose count is not 0, each red
+/// word of the line has a count and that count is 0 (`0 failed`, `failed:
+/// 0`), it has no intent word (`will`, `until`), and it names no commit
+/// other than `head`.
 pub fn gate_line_green(line: &str, head: &str, rules: &RiderRules) -> bool {
     let Some(command) = rules.gate_command.as_deref() else {
         return false;
@@ -83,30 +204,36 @@ pub fn gate_line_green(line: &str, head: &str, rules: &RiderRules) -> bool {
     {
         return false;
     }
-    let words = tokens(line);
-    if words.iter().any(|word| is_sha(word) && word != head) {
+    if tokens(line).iter().any(|word| is_sha(word) && word != head) {
         return false;
     }
-    let listed = |list: &[String], word: &String| list.iter().any(|w| w.eq_ignore_ascii_case(word));
-    let mut green = false;
-    for (at, word) in words.iter().enumerate() {
-        if listed(&rules.gate_red_words, word) {
-            let zero = at > 0 && words.get(at - 1).is_some_and(|before| before == "0");
-            if !zero {
-                return false;
-            }
-            green = true;
-        } else if listed(&rules.gate_green_words, word) {
-            green = true;
-        }
-    }
-    green
+    let found = marks(line, rules);
+    found.green && !found.red && !found.intent
+}
+
+/// The lines of the record of the line `at`: the rows of its table, or the
+/// lines of its paragraph (up to an empty line).
+fn record_of<'a>(lines: &[&'a str], at: usize) -> Vec<&'a str> {
+    let row = lines.get(at).is_some_and(|line| line.starts_with('|'));
+    let part = |line: &&str| !line.is_empty() && line.starts_with('|') == row;
+    let from = (0..at)
+        .rev()
+        .take_while(|i| lines.get(*i).is_some_and(part))
+        .last()
+        .unwrap_or(at);
+    lines
+        .iter()
+        .skip(from)
+        .take_while(|line| part(line))
+        .copied()
+        .collect()
 }
 
 /// True when a PR body or a comment holds a quick gate record for this
 /// head that reads as green: one own line is a green gate line
-/// ([`gate_line_green`]), and that line names the full head, or the full
-/// head is the only full commit id of the text.
+/// ([`gate_line_green`]); that line names the full head, or the full head
+/// is the only full commit id of the text; and no line of the same table
+/// or paragraph has a red word with no count or with a count that is not 0.
 pub fn has_gate_record(text: &str, head: &str, rules: &RiderRules) -> bool {
     if !is_sha(head) {
         return false;
@@ -114,8 +241,13 @@ pub fn has_gate_record(text: &str, head: &str, rules: &RiderRules) -> bool {
     let all = tokens(text);
     let named = all.iter().any(|word| word == head);
     let only = named && all.iter().all(|word| !is_sha(word) || word == head);
-    own_lines(text).iter().any(|line| {
-        gate_line_green(line, head, rules) && (only || tokens(line).iter().any(|w| w == head))
+    let lines = own_lines(text);
+    lines.iter().enumerate().any(|(at, line)| {
+        gate_line_green(line, head, rules)
+            && (only || tokens(line).iter().any(|w| w == head))
+            && record_of(&lines, at)
+                .iter()
+                .all(|other| !marks(other, rules).red)
     })
 }
 
@@ -137,10 +269,10 @@ pub fn run_ids(text: &str, repo: &str) -> Vec<u64> {
     found
 }
 
-/// True when a run is a green run of the gate workflow of the rules for
-/// this PR and this head: the workflow file, a title that names `#<PR>` and
-/// the full head, completed, with the conclusion `success`.
-pub fn run_green(run: &GateRun, pr: u64, head: &str, rules: &RiderRules) -> bool {
+/// True when a run is a run of the gate workflow of the rules for this PR
+/// and this head: the workflow file, and a title that names `#<PR>` and the
+/// full head.
+fn run_names(run: &GateRun, pr: u64, head: &str, rules: &RiderRules) -> bool {
     let Some(workflow) = rules.gate_workflow.as_deref() else {
         return false;
     };
@@ -149,8 +281,28 @@ pub fn run_green(run: &GateRun, pr: u64, head: &str, rules: &RiderRules) -> bool
         && run.path == workflow
         && title.contains(&pr.to_string())
         && title.iter().any(|word| word == head)
+}
+
+/// True when a run is a green run of the gate workflow for this PR and this
+/// head ([`run_names`]): it used the workflow file of the base branch of the
+/// rules (`head_branch`), the event `workflow_dispatch` started it, and it
+/// is completed with the conclusion `success`. A run that was started from
+/// a different branch can use a changed workflow file: it is not a record.
+pub fn run_green(run: &GateRun, pr: u64, head: &str, rules: &RiderRules) -> bool {
+    run_names(run, pr, head, rules)
+        && run.branch == rules.base
+        && run.event == GATE_EVENT
         && run.status.eq_ignore_ascii_case("completed")
         && run.conclusion.eq_ignore_ascii_case("success")
+}
+
+/// True when a run of the gate workflow for this PR and this head
+/// ([`run_names`]) is completed with a conclusion other than `success`, from
+/// each branch and each event: in doubt, a red run is red.
+pub fn run_red(run: &GateRun, pr: u64, head: &str, rules: &RiderRules) -> bool {
+    run_names(run, pr, head, rules)
+        && run.status.eq_ignore_ascii_case("completed")
+        && !run.conclusion.eq_ignore_ascii_case("success")
 }
 
 /// The set key of the riders: `riders-` and the first 16 hex digits of the
@@ -180,3 +332,7 @@ pub fn set_key(riders: &[(u64, String)]) -> Option<String> {
         .collect();
     Some(format!("riders-{hex}"))
 }
+
+#[cfg(test)]
+#[path = "digest_riders_text_tests.rs"]
+mod tests;

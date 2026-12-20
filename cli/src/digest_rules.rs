@@ -57,7 +57,8 @@ pub struct DigestRules {
 pub struct RiderRules {
     /// The base branch of a train. A PR with a different base does not ride.
     pub base: String,
-    /// The text before the parent number of a stacked PR (`stacked on #`).
+    /// The word that makes a PR body the body of a stacked PR (`stacked`).
+    /// The first `#<number>` after it on the same line is the parent.
     pub stacked_marker: Option<String>,
     /// The title text of an open issue that says that the base is red.
     pub red_main_title: Option<String>,
@@ -77,6 +78,13 @@ pub struct RiderRules {
     pub gate_green_words: Vec<String>,
     #[serde(default)]
     pub gate_red_words: Vec<String>,
+    /// Words of a plan, not of a result. A line with one is not a record.
+    #[serde(default)]
+    pub gate_intent_words: Vec<String>,
+    /// A changed path with one of these prefixes is under the safety floor:
+    /// the PR needs a review audit of its head.
+    #[serde(default)]
+    pub audit_paths: Vec<String>,
     /// A changed path with one of these texts waits for the maintainer.
     #[serde(default)]
     pub word_paths: Vec<String>,
@@ -146,6 +154,8 @@ pub fn parse(text: &str, what: &str) -> Result<DigestRules, CoorError> {
             &riders.setter_removes,
             &riders.gate_green_words,
             &riders.gate_red_words,
+            &riders.gate_intent_words,
+            &riders.audit_paths,
             &riders.word_paths,
         ];
         let blank = |text: &Option<String>| text.as_ref().is_some_and(|t| t.trim().is_empty());

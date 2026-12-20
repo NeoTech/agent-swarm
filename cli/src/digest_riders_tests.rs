@@ -6,11 +6,8 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::digest::{parse, run_with as digest};
-use crate::digest_riders_github::{names_pr, parse_edits, parse_events};
-use crate::digest_riders_text::{
-    gate_line_green, has_gate_record, marker_head, run_ids, stacked_parents,
-};
-use crate::digest_rules::{self, RiderRules, CAMCRAFT_RULES};
+use crate::digest_riders_github::{names_pr, parse_edits, parse_events, parse_files, parse_run};
+use crate::digest_rules::CAMCRAFT_RULES;
 
 const HEAD: &str = "c0bc61782fc91c55a11a77ee46ed5677c60872e4";
 const OTHER: &str = "4ebf175a35401abf12ab6e18f33db3a894ecf3af";
@@ -19,13 +16,6 @@ const NOW: i64 = 1_796_558_400;
 
 fn s(items: &[&str]) -> Vec<String> {
     items.iter().map(|w| w.to_string()).collect()
-}
-
-fn riders() -> RiderRules {
-    digest_rules::camcraft()
-        .expect("profile")
-        .riders
-        .expect("riders table")
 }
 
 #[test]
@@ -92,85 +82,7 @@ fn the_set_key_is_stable_and_names_each_rider_with_its_head() {
 }
 
 #[test]
-fn a_gate_line_is_green_only_with_the_command_a_result_and_no_red_word() {
-    let rules = riders();
-    let green = |line: &str| gate_line_green(line, HEAD, &rules);
-    let cmd = "`cargo xtask gate quick --base origin/main`";
-    assert!(green(&format!(
-        "| {cmd} | 148 / 148 ok (19.3 min) | 0 failed, 0 stalled |"
-    )));
-    assert!(green(&format!(
-        "- Quick gate: {cmd} on head {HEAD}: **green**"
-    )));
-    for red in [
-        format!("{cmd}: 12 steps"),
-        format!("{cmd}: 12 steps, 2 failed"),
-        format!("{cmd}: failed"),
-        format!("{cmd}: 43 of 43 planned steps ok, 0 failed. Exit 2: one step was not planned"),
-        format!("{cmd}: 441 ok, 0 failed. Site tests: SKIPPED"),
-        format!("{cmd} on head {OTHER}: 12 steps, 0 failed"),
-        "all steps ok, 0 failed".to_string(),
-        format!("Not run locally: {cmd}, ok"),
-    ] {
-        assert!(!green(&red), "{red}");
-    }
-    // The text names the head, or it is not a record of the head.
-    let line = format!("{cmd}: 12 steps, 0 failed");
-    assert!(!has_gate_record(&line, HEAD, &rules));
-    assert!(has_gate_record(
-        &format!("head {HEAD}\n\n{line}"),
-        HEAD,
-        &rules
-    ));
-    assert!(has_gate_record(
-        &format!("old {OTHER}\n{cmd} on {HEAD}: 0 failed"),
-        HEAD,
-        &rules
-    ));
-    assert!(!has_gate_record(
-        &format!("heads {HEAD} {OTHER}\n{line}"),
-        HEAD,
-        &rules
-    ));
-    assert!(!has_gate_record(
-        &format!("head {HEAD}\n```\n{line}\n```"),
-        HEAD,
-        &rules
-    ));
-    let no_command = RiderRules {
-        gate_command: None,
-        ..rules
-    };
-    assert!(!has_gate_record(
-        &format!("head {HEAD}\n{line}"),
-        HEAD,
-        &no_command
-    ));
-}
-
-#[test]
-fn markers_parents_and_run_links_are_read_strictly() {
-    let audit = format!("\n<!-- review-audit: {HEAD} -->\ntable");
-    assert_eq!(marker_head(&audit, "review-audit").as_deref(), Some(HEAD));
-    assert_eq!(marker_head(&audit, "pr-reviewer"), None);
-    assert_eq!(marker_head(&format!("text\n{audit}"), "review-audit"), None);
-    assert_eq!(
-        marker_head("<!-- review-audit: abc -->", "review-audit"),
-        None
-    );
-    assert_eq!(
-        stacked_parents(
-            "Stacked on #12, and stacked on #7.\nstacked on #12",
-            "stacked on #"
-        ),
-        [12, 7]
-    );
-    assert_eq!(
-        stacked_parents("stacked on main", "stacked on #"),
-        Vec::<u64>::new()
-    );
-    let text = "https://github.com/NeoTech/Camcraft/actions/runs/77/job/1 https://github.com/x/y/actions/runs/5";
-    assert_eq!(run_ids(text, "NeoTech/Camcraft"), [77]);
+fn a_pr_number_is_read_whole() {
     assert!(names_pr("the fix is #30.", 30) && !names_pr("see #300", 30));
 }
 
@@ -215,7 +127,7 @@ fn pr_json(number: u64, base: &str, extra: &str) -> Value {
         "number": number, "title": format!("fix: pr {number}"), "author": {"login": "mkinney"},
         "isDraft": false, "headRefOid": HEAD, "mergeable": "MERGEABLE", "labels": [],
         "createdAt": "2026-12-01T00:00:00Z", "state": "OPEN", "baseRefName": base,
-        "body": format!("Agent: w1 · mkinney\n`cargo xtask gate quick --base origin/main` on head {HEAD}: 9 steps, 0 failed\n{extra}"),
+        "body": format!("Agent: w1 · mkinney\n`cargo xtask gate quick --base origin/main` on head {HEAD}: 9 steps ok, 0 failed\n{extra}"),
         "files": [{"path": "docs/a.md"}], "statusCheckRollup": [], "closingIssuesReferences": [],
     })
 }
@@ -237,7 +149,7 @@ fn fake<'a>(
         draft["isDraft"] = json!(true);
         let list = Value::Array(vec![
             pr_json(35, "side/x", ""),
-            pr_json(34, "main", "stacked on #5"),
+            pr_json(34, "main", "Stacked on top of PR #5."),
             pr_json(33, "main", ""),
             pr_json(32, "main", ""),
             draft,
@@ -252,6 +164,7 @@ fn fake<'a>(
             j if j.starts_with("pr list") && j.contains("--author mkinney") => list.to_string(),
             j if j.contains("/collaborators") => "mkinney\nNeoTech\n".into(),
             j if j.starts_with("issue list") => "[]".into(),
+            j if j.contains("/files") => "{\"f\":\"docs/a.md\",\"p\":\"\"}\n".into(),
             j if j.starts_with("pr diff") => "+ok\n".into(),
             j if j.starts_with("pr view 5 ") => "MERGED\n".into(),
             j if j.contains("issues/33/comments") => return fail("HTTP 502"),
@@ -310,9 +223,76 @@ fn a_run_lists_each_pr_of_the_author_and_writes_nothing() {
     );
     assert!(
         log.iter()
+            .any(|c| c.starts_with("api --paginate repos/NeoTech/Camcraft/pulls/30/files")),
+        "the file list is read with the old paths: {log:?}"
+    );
+    assert!(
+        log.iter()
             .any(|c| c.contains("--search main is red in:title")),
         "{log:?}"
     );
+}
+
+#[test]
+fn the_old_path_of_a_renamed_file_is_checked_and_a_list_that_is_not_whole_fails() {
+    let listed = s(&["docs/a.md"]);
+    let moved = "{\"f\":\"docs/a.md\",\"p\":\"\"}\n{\"f\":\"docs/moved.rs\",\"p\":\"crates/motion/src/a.rs\"}\n";
+    assert_eq!(
+        parse_files(moved, &listed),
+        Some(s(&["docs/a.md", "docs/moved.rs", "crates/motion/src/a.rs"]))
+    );
+    // Not whole: a path of the PR list is missing, a bad line, a file with
+    // no path, and a list of the length at which GitHub cuts it.
+    let cut = "{\"f\":\"docs/b.md\",\"p\":\"\"}\n";
+    let long = "{\"f\":\"docs/a.md\",\"p\":\"\"}\n".repeat(3000);
+    for bad in [cut, "", "x\n", "{\"f\":\"\",\"p\":\"docs/a.md\"}\n", &long] {
+        assert_eq!(parse_files(bad, &listed), None, "{}", bad.len());
+    }
+    let calls = Mutex::new(Vec::new());
+    let base = fake(&calls, None);
+    let run = |files: Result<&'static str, ()>| {
+        let gh = |args: &[String]| -> Result<String, CoorError> {
+            if args.join(" ").contains("pulls/30/files") {
+                return files
+                    .map(str::to_string)
+                    .map_err(|()| CoorError::Transport("HTTP 502".into()));
+            }
+            base(args)
+        };
+        digest(&s(&["--riders"]), &gh, NOW).expect("riders")
+    };
+    // A file that was moved out of a path under the safety floor.
+    let text = run(Ok(moved));
+    assert!(
+        text.contains("#30 c0bc61782fc9 5 safety floor: no review audit at head\n"),
+        "{text}"
+    );
+    for files in [Err(()), Ok(cut)] {
+        let text = run(files);
+        assert!(
+            text.contains("#30 c0bc61782fc9 5 file list not read\n"),
+            "{text}"
+        );
+        assert!(text.contains(&format!("RIDER 34 {HEAD}\n")), "{text}");
+    }
+}
+
+#[test]
+fn a_workflow_run_is_read_with_its_branch_and_its_event() {
+    let run = parse_run(
+        "{\"p\":\".github/workflows/pr-test.yml\",\"t\":\"pr-test #30 x\",\"s\":\"completed\",\"c\":\"success\",\"b\":\"main\",\"e\":\"workflow_dispatch\"}\n",
+    )
+    .expect("run");
+    assert_eq!(
+        (run.branch.as_str(), run.event.as_str()),
+        ("main", "workflow_dispatch")
+    );
+    // An answer without the two fields gives a run that is not green.
+    let old =
+        parse_run("{\"p\":\"a\",\"t\":\"b\",\"s\":\"completed\",\"c\":\"success\"}").expect("run");
+    assert_eq!((old.branch.as_str(), old.event.as_str()), ("", ""));
+    assert_eq!(parse_run("x"), None);
+    assert_eq!(parse_run("[]"), None);
 }
 
 #[test]

@@ -37,6 +37,7 @@ pub mod digest_review;
 pub mod digest_riders;
 pub mod digest_riders_eval;
 pub mod digest_riders_github;
+pub mod digest_riders_labels;
 pub mod digest_riders_text;
 pub mod digest_rules;
 pub mod digest_text;

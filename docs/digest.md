@@ -217,14 +217,14 @@ again before a merge.
 
 ```text
 coor digest --riders                        # the PRs of the gh login
-coor digest --riders --author qsmits        # the PRs of this login
+coor digest --riders --author <login>       # the PRs of this login
 coor digest --riders --repo owner/repo --rules digest.toml
 ```
 
 `--riders` with `--mine`, `--post` or `--home` is a usage error.
 
 ```text
-coor digest --riders of NeoTech/Camcraft for mkinney at 2026-12-20T18:00:00Z (rules: built-in Camcraft profile; read-only)
+coor digest --riders of NeoTech/Camcraft for <login> at 2026-12-20T18:00:00Z (rules: built-in Camcraft profile; read-only)
 Not the merge check: the merger reads each condition again. Read: merge loop conditions 1 to 5, the "do not ride" list and the stacked rule, on each exact head. Not read: condition 6.
 RIDER 5831 c0bc61782fc91c55a11a77ee46ed5677c60872e4
 #5840 4ebf175a3540 2 reviews 0/1 at head (also fails: 4)
@@ -239,7 +239,8 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
   fails: ...)` names the other conditions that fail.
 - **Fail closed.** A fact that cannot be read is a failed condition: `head
   not read`, `mergeable unknown`, `reviews and comments not read`, `label
-  events not read`, `file list not read`, `stacked on #M (not read)`. A PR
+  events not read`, `file list not read`, `author agent not read`, `stacked
+  on #M (not read)`, `stacked: the parent is not read`. A PR
   list, a collaborator list or an issue list that cannot be read stops the
   command with an error and exit code 1.
 - **The conditions** (NeoTech/Camcraft `docs/process/merge.md`, "Merge loop
@@ -248,36 +249,105 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
   | Condition | The PR passes when |
   | --- | --- |
   | `1` | it is open, is not a draft, GitHub gives `MERGEABLE`, and the head is a full commit id |
-  | `2` | the counted reviews at the head are enough (`reviews`), no change request is open and no finding is open. The reader is that of the digest (see "Head and reviews" and "Findings") |
-  | `3` | it has no wait label and no block label, and the label events show no void removal. A removal of a `maintainer_removes` label by an account other than the maintainer account is void. A removal of a `setter_removes` label needs the maintainer's merge line for the head, or a comment that names the label, after the label was set, with the `Agent:` id of the PR body. The comment counts only when an account other than the maintainer account set the label and the PR has no `Maintainer:` line |
+  | `2` | the counted reviews at the head are enough (`reviews`), no change request is open, no finding is open and no review audit of the head fails (see "The review audit"). The reader is that of the digest (see "Head and reviews" and "Findings"). No account other than the author edited the PR body (see "The author agent") |
+  | `3` | it has no wait label and no block label, and the label events show no void removal (see "A removed hold label") |
   | `4` | a quick gate record for the head reads as green (below), and a `P1` PR has `p1_reviews` counted reviews of different agents at the head |
-  | `5` | a safety PR has a review audit at the head: a record whose first line is `<!-- review-audit: <full head> -->`, with an `Agent:` id that is not the author agent and not the agent of a counted review. A `P1` PR with its two counted reviews needs no audit. A PR that waits for the maintainer has his `Maintainer:` line with a merge decision for the head. These PRs wait: a process PR with a `Loosened rules:` line, a change in `.github/`, an outside PR, a changed path of `word_paths`, and a PR whose hold label the maintainer account removed |
-  | `ride` | its base is the `base` of the rules, it is not the fix of a red main (it links no open issue with `red_main_title` in its title, and no comment of such an issue names it), and each PR that its body names after `stacked_marker` is merged |
+  | `5` | a PR under the safety floor has a review audit at the head: a record whose first line is `<!-- review-audit: <full head> -->`, with an `Agent:` id that is not the author agent and not the agent of a counted review, and with a result that reads as a pass (see "The review audit"). A PR is under the safety floor when it is a safety PR of the digest (`safety-path`, `safety-word`, a diff that was not read) or when it changes a path of `audit_paths`. A `P1` PR with its two counted reviews needs no audit. A PR that waits for the maintainer has his `Maintainer:` line with a merge decision for the head. These PRs wait: a process PR with a `Loosened rules:` line, a change in `.github/`, an outside PR, a changed path of `word_paths`, and a PR whose hold label the maintainer account removed |
+  | `ride` | its base is the `base` of the rules, it is not the fix of a red main (it links no open issue with `red_main_title` in its title, and no comment of such an issue names it), and each parent of a stacked PR is merged. A body line with the word of `stacked_marker` names the parent as the first `#<number>` after the word (`stacked on #12`, `stacked on PR #12`, `Stacked on top of #12`). A line with the word and no number gives `stacked: the parent is not read` |
 
 - **Records that count.** A review, an audit, a `Maintainer:` line, a quick
   gate record and a removal comment count only when GitHub lists them and no
   account other than their author edited them (GraphQL `editor`). A finding
   and a change request hold a PR also when they were edited.
+- **The author agent.** It is the `Agent:` id of the PR body. When an account
+  other than the author edited the PR body, no author agent is known:
+  condition 2 fails (`author agent not read`), and no quick gate record, no
+  audit and no removal comment counts.
+- **The review audit.** An audit is a review or a comment of a collaborator
+  whose first line is `<!-- review-audit: <full head> -->`. Its result is
+  read with the findings reader of the reviews (see "Findings"). It is a
+  pass only with exactly one findings line with no blocker and no
+  should-fix finding:
+
+  ```text
+  Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT
+  ```
+
+  Each other audit of the head is not a pass: a `BLOCKER` or a `SHOULD-FIX`
+  finding, a verdict that asks for changes, no findings line that can be
+  read, or a verdict line that says fail or pre-check. That is a line
+  outside a quote and a code block that starts with `Verdict`, `Result`,
+  `Status`, `Conclusion` or `Outcome` (after list, heading and emphasis
+  marks) and has `fail` or `pre-check` in it, in any case: `Verdict: FAIL`,
+  `Result: the review is a pre-check`. Such an audit is no audit for
+  condition 5. A review that fails its audit is a pre-check, and the marker
+  names the head, not the review. Thus condition 2 fails for that head:
+  `review audit not read as a pass: <why> <link>`. The count of the reviews
+  (`reviews n/m`) is not changed. A later audit that
+  passes does not end this, and an audit that a different account edited
+  still holds. Only a new head ends it.
+- **The file list.** The files of each PR come from
+  `repos/<repo>/pulls/<n>/files` (a GET, each page). A renamed file is read
+  with its new path and its old path, and each path check reads both. When
+  that list cannot be read, is not whole (a path of the PR list is not in
+  it) or has 3000 files (GitHub cuts it there), condition 5 fails: `file
+  list not read`.
+- **A removed hold label.** The command reads the last label event of each
+  hold label. When that event is a removal:
+  - A `maintainer_removes` label (`needs-maintainer`): a removal by an
+    account other than the maintainer account is void. After a removal by
+    the maintainer account, the PR needs his merge line for the head, newer
+    than the label (condition 5).
+  - A `setter_removes` label (`held-for-merge`): after a removal by the
+    maintainer account, the PR needs his merge line for the head, newer
+    than the label. A removal by a different account counts only when all
+    of these are true: the same account set the label, that account is not
+    the maintainer account, the PR has no `Maintainer:` line, and a comment
+    of that account names the label, is not older than the removal event,
+    and has the `Agent:` id of the PR body. The comment that set the label
+    is older than the removal and does not count. Each other removal is
+    void (`removal of held-for-merge by <login> is void`). Thus write the
+    removal comment after you remove the label.
 - **The quick gate record.** It has one of two forms.
   1. The link of a workflow run in the PR body or in a comment of a
      collaborator. The run counts when its workflow file is `gate_workflow`,
-     its title names `#<PR>` and the full head, and it is completed with the
-     conclusion `success`.
-  2. One line that names `gate_command` and the result, in the PR body or in
-     a comment with an `Agent:` line. The line or the text names the full
-     head. The line is green when it has a word of `gate_green_words`, or a
-     word of `gate_red_words` after the count 0 (`0 failed`). A red word
-     with a different count or with no count makes the line not green. An
-     example:
+     its title names `#<PR>` and the full head, its branch (`head_branch`)
+     is the `base` of the rules, its event is `workflow_dispatch`, and it is
+     completed with the conclusion `success`. A run that was started from a
+     different branch can use a changed workflow file and does not count.
+     A completed run of `gate_workflow` for the PR and the head with a
+     different conclusion (from each branch) fails condition 4: `a quick
+     gate run at head is not green`. A green run or a record of form 2 for
+     the same head does not lift it.
+  2. One result line of the author agent that names `gate_command`: in the
+     PR body, or in a comment of the account of the author with the `Agent:`
+     id of the PR body. The line names the full head, or the full head is
+     the only full commit id of the text. An example:
 
      ```text
-     Quick gate: `cargo xtask gate quick --base origin/main` on head <full head>: 148 steps, 0 failed, 0 stalled
+     Quick gate: `cargo xtask gate quick --base origin/main` on head <full head>: 148 steps ok, 0 failed, 0 stalled
      ```
 
-  The PR body counts only with an `Agent:` line. A comment counts only from
-  a collaborator, with an `Agent:` id that has no counted review of the head.
-  A quoted line and a line in a code block are not read. An outside PR has no
-  record that counts.
+     - The line needs a word of `gate_green_words` (`ok`, `green`, `pass`,
+       `passed`). `0 failed` alone is not a result.
+     - A count is the number next to a word: `<n> <word>` with only spaces
+       between, or `<word> <n>`, `<word>: <n>`, `<word>=<n>`. A number after
+       a comma or a table bar is the count of a different word. In `passed
+       0, failed 3` the count of `failed` is 3.
+     - A green word whose count is 0 (`passed 0`) is not green.
+     - A word of `gate_red_words` is permitted only with a count, and only
+       when each count next to it is 0 (`0 failed`, `failed: 0`). A red word
+       with a different count or with no count makes the record not green.
+       This is read in the result line and in each line of the same record:
+       the rows of the same table, or the lines of the same paragraph (up
+       to an empty line). A `FAIL` row below an `ok` row fails the record.
+     - A line with a word of `gate_intent_words` (`will`, `until`, `should`,
+       `todo`) is a plan, not a result.
+
+  A quoted line and a line in a code block are not read. An outside PR has
+  no record that counts. The record of a quick gate takeover (the gate of a
+  different agent) is not read: after a takeover, use form 1, or the PR is
+  not a rider here.
 - **The set key.** The last line is `riders: <n> · set riders-<key>`. The
   key is the first 16 hex digits of the SHA-256 of the lines `<PR>:<full
   head>` (each with a line feed, in the order of the PR number). The order of
@@ -313,34 +383,11 @@ weaker than the built-in value.
 The digest is a help for the maintainer, not the merge check. The merger
 still reads each merge loop condition at GitHub before a merge.
 
-Limits of `--riders`. Each one makes the command stricter than the merger,
-or is a part that the merger reads and the command does not:
+### Limits of the digest without `--riders`
 
-- The quick gate record has no fixed format in Camcraft. The command reads
-  only the two forms above. A record in a different form (the command and
-  the result on different lines, a table with no line that names the
-  command, a record with no full head) gives `4 no quick gate record read as
-  green at head`. A record line is read by its words: a step that a
-  different line reports as skipped or failed is not seen.
-- A head that follows a reviewed or gated head in class SAME, MECHANICAL or
-  DELTA is not read as that head. Each record counts only for the exact
-  head.
-- The diff of a `.github/` change is not read: each such PR needs the
-  maintainer's line. A new dependency cannot be read from the file list:
-  each change of `Cargo.lock` needs his line.
-- A removal of a hold label by the maintainer account needs his line for
-  the current head, also when he removed the label before the head moved.
-- A stacked PR is a rider only when each parent is merged. The case "the
-  parent rides before it in the same train" is for the merger.
-- The `PROCESS_VERSION` PR of a batch (no review, no quick gate) is not a
-  rider here.
-- The agent of a hold label is read from the PR body and the comments. A
-  label event shows only an account.
-- Not read: condition 6 (red main, post-merge runs, the batch size), the
-  review level rows, the targeted heavy step of a `P1` PR, the caps of a
-  train, the review slot holder of the broker, and `Fixes` lines in commit
-  messages.
-- The command makes about 6 GitHub calls for each open PR of the author.
+These limits are for `coor digest` and its `REVIEWED` mark. `--riders` reads
+the quick gate record, the review audit and the label events (see above);
+its limits are in the next section.
 
 - It does not check the quick gate of the author, the review level rows, the
   review audit, the label events (who removed a hold label) or the broker's
@@ -357,3 +404,63 @@ or is a part that the merger reads and the command does not:
   body and GitHub's closing references are.
 - A breaking PR waits for the cut, not for his word. The digest does not
   list it for that reason.
+
+### Limits of `--riders`
+
+**Where `--riders` can be looser than the merger.** A `RIDER` line can be
+wrong in these cases. The merger reads each condition again:
+
+- `P1` is read from the labels of today (the PR, and the issues that the PR
+  body or GitHub's closing references link). An issue that had `P1` when the
+  PR opened and lost it later is not seen, and `Fixes` and `Refs` lines in
+  commit messages are not read. Such a PR is read with one review, not two.
+- A process PR that the review found to loosen a rule, with no `Loosened
+  rules:` line in its body, is not seen as a PR that waits.
+- The quick gate record has no fixed format in Camcraft. The record line is
+  read by its words. A failed or skipped step that the author reports in a
+  different paragraph or a different table is not seen. A red word that is
+  not in `gate_red_words` is not seen.
+- A stacked PR whose body does not have the word of `stacked_marker` is not
+  seen as stacked.
+- The agent that set or removed a label is read from the PR body and the
+  comments. A label event shows only an account.
+- Not read: the review level rows (the evidence table of a review), the
+  targeted heavy step of a `P1` PR, the review slot holder of the broker.
+- Not read: condition 6 (a red main, the post-merge runs, the batch size)
+  and the caps of a train. A rider is not a PR that can merge now.
+
+**Where `--riders` is stricter than the merger.** A PR that the merger
+accepts can fail here:
+
+- A quick gate record in a different form gives `4 no quick gate record
+  read as green at head`: the command and the result on different lines, a
+  table with no row that names the command, a record with no full head, a
+  record in the same paragraph as a line with a red word, the record of a
+  quick gate takeover.
+- A head that follows a reviewed or gated head in class SAME, MECHANICAL or
+  DELTA is not read as that head. Each record counts only for the exact
+  head.
+- Each PR that changes a path of `audit_paths` needs the audit, also when
+  its review says why the change is not under the safety floor.
+- The diff of a `.github/` change is not read: each such PR needs the
+  maintainer's line. A new dependency cannot be read from the file list:
+  each change of `Cargo.lock` or of a `Cargo.toml` needs his line.
+- An audit passes only with the findings line of a review (`Findings: 0
+  BLOCKER, 0 SHOULD-FIX, 0 NIT`). An audit that passes in a different form
+  is read as failed, and it fails condition 2 for that head.
+- A red `pr-test.yml` run for the head fails condition 4 also when a later
+  run of the same head is green (a run that was cancelled and started
+  again). At most the 8 newest run links are read.
+- A renamed file counts with its old path: a file that moves out of a path
+  of `audit_paths`, `safety_paths` or `word_paths` still needs the audit or
+  his line.
+- A removal of a hold label by the maintainer account needs his line for
+  the current head, also when he removed the label before the head moved.
+- A removal comment that is older than its removal event does not count.
+- A PR body that a different account edited makes the PR fail.
+- A stacked PR is a rider only when each parent is merged. The case "the
+  parent rides before it in the same train" is for the merger.
+- The `PROCESS_VERSION` PR of a batch (no review, no quick gate) is not a
+  rider here.
+
+The command makes about 6 GitHub calls for each open PR of the author.
