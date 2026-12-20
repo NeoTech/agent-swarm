@@ -20,7 +20,21 @@ pub enum ClientKind {
         tool: Option<String>,
         /// True when the wrap types nudge lines.
         nudges: bool,
+        /// The version of the deny policy of the tool (#522). `None`: the tool has no rules.
+        deny: Option<String>,
     },
+}
+
+/// The request header of a `coor wrap` stream with its deny policy (#522). It is a header of
+/// its own: an older broker refuses a longer client kind but ignores an unknown header.
+pub const DENY_HEADER: &str = "X-Coor-Deny-Policy";
+
+/// The form of a deny policy version: 8 hexadecimal digits (`worker/src/client_kind.ts`).
+pub fn is_deny_version(text: &str) -> bool {
+    text.len() == 8
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// The form of a tool profile name that the broker keeps (`worker/src/client_kind.ts`).
@@ -46,7 +60,28 @@ impl ClientKind {
                 "other".to_owned()
             }
         });
-        ClientKind::Wrap { tool, nudges }
+        ClientKind::Wrap {
+            tool,
+            nudges,
+            deny: None,
+        }
+    }
+
+    /// The same kind with the deny policy of the tool (#522). Only a wrap has one.
+    pub fn with_deny(mut self, version: Option<String>) -> ClientKind {
+        if let ClientKind::Wrap { deny, .. } = &mut self {
+            *deny = version;
+        }
+        self
+    }
+
+    /// The value of [`DENY_HEADER`]: the version, or `none` for a wrap with no rules. A client
+    /// that is not a wrap sends no header.
+    pub fn deny_header(&self) -> Option<&str> {
+        match self {
+            ClientKind::Wrap { deny, .. } => Some(deny.as_deref().unwrap_or("none")),
+            ClientKind::Monitor | ClientKind::AgentRun => None,
+        }
     }
 
     /// The value of the header.
@@ -54,7 +89,7 @@ impl ClientKind {
         match self {
             ClientKind::Monitor => "monitor".into(),
             ClientKind::AgentRun => "agent-run".into(),
-            ClientKind::Wrap { tool, nudges } => format!(
+            ClientKind::Wrap { tool, nudges, .. } => format!(
                 "wrap; tool={}; nudges={}",
                 tool.as_deref().unwrap_or("none"),
                 if *nudges { "on" } else { "off" }
@@ -170,6 +205,22 @@ mod tests {
             ClientKind::wrap(Some("codex-2.1_b"), false).header(),
             "wrap; tool=codex-2.1_b; nudges=off"
         );
+    }
+
+    // Issue #522: the deny policy has its own header, and the kind header does not change.
+    #[test]
+    fn only_a_wrap_names_its_deny_policy() {
+        assert_eq!(ClientKind::Monitor.deny_header(), None);
+        let loop_kind = ClientKind::AgentRun.with_deny(Some("0123abcd".into()));
+        assert_eq!(loop_kind.deny_header(), None);
+        let wrap = ClientKind::wrap(Some("claude"), true);
+        assert_eq!(wrap.deny_header(), Some("none"));
+        let wrap = wrap.with_deny(Some("0123abcd".into()));
+        assert_eq!(wrap.deny_header(), Some("0123abcd"));
+        assert_eq!(wrap.header(), "wrap; tool=claude; nudges=on");
+        for bad in ["", "none", "0123ABCD", "0123abc", "0123abcde", "0123abcg"] {
+            assert!(!is_deny_version(bad), "{bad}");
+        }
     }
 
     #[test]

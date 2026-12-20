@@ -153,6 +153,9 @@ impl Stream {
         if let Ok(kind) = HeaderValue::from_str(&client.header()) {
             request.headers_mut().insert(client_kind::HEADER, kind);
         }
+        if let Some(Ok(deny)) = client.deny_header().map(HeaderValue::from_str) {
+            request.headers_mut().insert(client_kind::DENY_HEADER, deny);
+        }
         let config = WebSocketConfig::default()
             .max_message_size(Some(MAX_FRAME_BYTES))
             .max_frame_size(Some(MAX_FRAME_BYTES));

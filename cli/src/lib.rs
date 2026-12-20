@@ -42,6 +42,7 @@ pub mod digest_riders_text;
 pub mod digest_rules;
 pub mod digest_text;
 pub mod doctor;
+mod doctor_github;
 pub mod endpoint;
 pub mod error;
 pub mod features;
