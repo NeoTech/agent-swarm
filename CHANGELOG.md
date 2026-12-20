@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- New: `coor monitor --release-on-hold` (#528). While a stopping HOLD or
+  FREEZE for the agent is in force and no session watch record exists
+  (`coor status set session --watch <file>`), the monitor releases the work
+  leases and the build slots of the agent before each heartbeat, with the
+  reason `hold`, and sets the status `stopped` with `<hold>; released <n>
+  leases`. Before, the heartbeat of the monitor kept the leases of a held
+  agent whose loop had stopped. The flag is off by default. `coor agent run`
+  now names the number of released leases in its pause status, and tries the
+  lease list one more time after a failed call.
 - Fix: a full web console login can send at most 60 messages in one minute
   to a channel (#525). Each target counts: an agent, a group and `all`.
   Above the limit the broker answers `429` with `Retry-After`. Before, only

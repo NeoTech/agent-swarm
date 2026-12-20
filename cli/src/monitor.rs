@@ -17,6 +17,10 @@ use crate::settings::Settings;
 use crate::status;
 use crate::stream::{Incoming, Stream};
 
+#[path = "monitor_error.rs"]
+mod error_frame;
+#[path = "monitor_hold.rs"]
+mod hold;
 #[path = "monitor_jitter.rs"]
 mod jitter;
 #[path = "monitor_print.rs"]
@@ -76,6 +80,9 @@ pub struct MonitorOptions {
     pub jq: Option<String>,
     /// The kind of client that the stream names (#463): `coor monitor` by default.
     pub client_kind: ClientKind,
+    /// `--release-on-hold` (#528): release the work leases and the build slots while a
+    /// stopping hold is in force and no session watch record exists.
+    pub release_on_hold: bool,
 }
 
 struct Session<'a> {
@@ -101,6 +108,8 @@ struct Session<'a> {
     host: host_poll::MonitorHost,
     /// Issue #387: the progress of the watch file of the session, at each heartbeat.
     watch: crate::watch::MonitorWatch,
+    /// Issue #528: the stopping holds of `--release-on-hold`.
+    hold: hold::HoldRelease,
     out: &'a mut dyn Write,
     diag: &'a mut dyn Write,
 }
@@ -139,6 +148,7 @@ pub fn run(
         healthy: false,
         host: host_poll::MonitorHost::default(),
         watch: crate::watch::MonitorWatch::default(),
+        hold: hold::HoldRelease::new(options.release_on_hold, settings)?,
         out,
         diag,
     };
@@ -250,6 +260,8 @@ impl Session<'_> {
         loop {
             let now = Instant::now();
             if now >= next_heartbeat {
+                // Issue #528: before the heartbeat, which renews each lease that is left.
+                self.hold_beat();
                 stream.send_json(&json!({"op": "heartbeat"}))?;
                 stream.ping()?;
                 self.flush_outbox();
@@ -297,7 +309,7 @@ impl Session<'_> {
             }
         };
         if let Some(error) = value.get("error") {
-            return Err(stream_error(error, self.token));
+            return Err(error_frame::stream_error(error, self.token));
         }
         if value["op"] == "subscribed" {
             // Older v1 brokers omit the field. Their health check still applies.
@@ -332,13 +344,14 @@ impl Session<'_> {
     /// can read stops the monitor and does not move the cursor, so the
     /// newer coor gets it after the update.
     fn deliver(&mut self, seq: u64, value: &Value) -> Result<bool, CoorError> {
-        let (mut printed, mut signal) = (false, None);
+        let (mut printed, mut signal, mut held) = (false, None, false);
         match message::parse_envelope(value, &self.settings.channel) {
             Ok(envelope) => {
                 if !self.no_status {
                     signal = status::signal(value, &envelope, &self.reader);
                 }
                 self.host.see(value, &envelope, &self.reader);
+                held = self.hold.see(value, &envelope, &self.reader);
                 if self.reader.wants(&envelope) {
                     printed = self.print(value, envelope)?;
                 }
@@ -358,6 +371,9 @@ impl Session<'_> {
         if let Some(note) = signal.and_then(|s| status::report(&self.client, &s)) {
             self.note(&note);
         }
+        if held {
+            self.hold_beat();
+        }
         // Issue #364: answer a poll after the cursor moves.
         if let Some(note) = self.host.answer(&self.client, self.settings, seq) {
             self.note(&note);
@@ -369,32 +385,5 @@ impl Session<'_> {
             }
         }
         Ok(false)
-    }
-}
-
-/// Turn an error frame of the stream into an error. The code of the frame
-/// selects the HTTP status of docs/protocol.md ("Errors").
-fn stream_error(error: &Value, token: &Token) -> CoorError {
-    let field = |key: &str| {
-        error
-            .get(key)
-            .and_then(Value::as_str)
-            .map(|text| token.scrub(text))
-    };
-    let code = field("code").unwrap_or_else(|| "unknown".into());
-    let status = match code.as_str() {
-        "bad_request" | "bad_channel" => 400,
-        "unauthorized" => 401,
-        "forbidden" => 403,
-        "not_found" => 404,
-        "too_large" => 413,
-        "rate_limited" => 429,
-        "not_implemented" => 501,
-        _ => 500,
-    };
-    CoorError::Refused {
-        status,
-        code,
-        message: field("message").unwrap_or_else(|| "no error text".into()),
     }
 }

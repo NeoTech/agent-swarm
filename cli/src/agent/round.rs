@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use crate::error::CoorError;
-use crate::lease_key::LeaseKey;
 use crate::preflight::{self, Outcome};
 use crate::preflight_tool::Tool;
 use crate::status;
@@ -160,27 +159,6 @@ impl Loop<'_> {
                 self.log
                     .line(&format!("preflight WAIT {reason}: next try in {wait} s"));
                 Err(wait)
-            }
-        }
-    }
-
-    /// Release each lease of this agent: no session runs now, so a lease
-    /// that is left would get the monitor heartbeat for ever.
-    pub fn release_left(&mut self, when: &str) {
-        for key in self.my_leases() {
-            let Ok(parsed) = LeaseKey::parse(&key) else {
-                self.log
-                    .line(&format!("lease {key:?} has a key that coor cannot release"));
-                continue;
-            };
-            match self
-                .client
-                .delete_json(&format!("leases/{}", parsed.path_part()))
-            {
-                Ok(_) => self.log.line(&format!("released the lease {key} {when}")),
-                Err(err) => self
-                    .log
-                    .line(&format!("cannot release the lease {key}: {err}")),
             }
         }
     }

@@ -256,9 +256,11 @@ impl Loop<'_> {
             match &reason {
                 Some(why) => {
                     self.log.line(&format!("pause: {why}"));
-                    let text = status::one_line("text", why).unwrap_or_else(|_| "paused".into());
+                    // Issue #528: the status names the number of leases that the pause released.
+                    let released = self.release_left("at the pause");
+                    let why = crate::lease_release::stopped_text(why, released);
+                    let text = status::one_line("text", &why).unwrap_or_else(|_| "paused".into());
                     self.set_status(json!({"state": "stopped", "text": text}));
-                    self.release_left("at the pause");
                 }
                 None => {
                     self.log.line("pause ended: rounds start again");

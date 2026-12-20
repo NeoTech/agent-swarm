@@ -7,7 +7,7 @@ use crate::settings::Overrides;
 
 /// The usage text of `coor monitor`.
 pub const MONITOR_USAGE: &str = "\
-Usage: coor monitor [--once] [--all] [--from <seq>] [--max-backlog <n>] [--jq <expression>] [settings]
+Usage: coor monitor [--once] [--all] [--from <seq>] [--max-backlog <n>] [--jq <expression>] [--release-on-hold] [settings]
 
 Print one line of JSON for each message, with its channel. Repeat --channel
 to monitor multiple channels. Each channel keeps its own position.
@@ -19,6 +19,11 @@ to monitor multiple channels. Each channel keeps its own position.
                   refuse to start when more than n messages wait after the
                   position; the position does not move. With no cursor the
                   monitor starts at the newest message
+  --release-on-hold
+                  while a HOLD all or a FREEZE for this agent is in force and
+                  no session watch record exists (coor status set session
+                  --watch), release the work leases and the build slots of
+                  this agent before each heartbeat
 ";
 
 /// The usage text of `coor send`.
@@ -66,6 +71,8 @@ pub struct MonitorArgs {
     pub max_backlog: Option<u64>,
     /// `--jq` (#393): the filter of each printed message.
     pub jq: Option<String>,
+    /// `--release-on-hold` (#528): a held agent with no session gives its work leases back.
+    pub release_on_hold: bool,
     pub help: bool,
 }
 
@@ -210,6 +217,10 @@ pub fn parse_monitor(args: &[String]) -> Result<MonitorArgs, CoorError> {
             "all" => {
                 no_value(&name, &inline)?;
                 parsed.all = true;
+            }
+            "release-on-hold" => {
+                no_value(&name, &inline)?;
+                parsed.release_on_hold = true;
             }
             "from" => {
                 let text = words.value(&name, inline)?;

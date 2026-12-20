@@ -37,8 +37,10 @@ pub mod wrap_files;
 // The loop of #330 runs on Unix only: it needs process groups and SIGTERM.
 #[cfg(unix)]
 mod beat;
-#[cfg(unix)]
+// The stop word rules have no system call: `coor monitor --release-on-hold` (#528) uses them on each system.
 pub mod holds;
+#[cfg(unix)]
+mod leases;
 #[cfg(unix)]
 mod listen;
 #[cfg(unix)]
