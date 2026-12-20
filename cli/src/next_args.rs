@@ -32,6 +32,8 @@ one line of JSON: 'key' is issue:<N>.
 Without --issues, coor runs 'gh issue list' for the channel. The program name
 comes from COOR_GH (default: gh). The broker never gets a GitHub token.
 With no --lane, the lanes are merged: the lower priority number comes first.
+An issue with no priority label is not given, unless the Pick order file sets
+default_priority (\"last\" or a priority label).
 
 A claim comment of a contributor with no comment in the last 48 hours is
 checked with 'gh pr list' and 'gh api graphql': an open pull request or a
