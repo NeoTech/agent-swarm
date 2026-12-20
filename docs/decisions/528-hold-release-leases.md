@@ -29,13 +29,27 @@
   `issue:7`) and each build slot (key `file:build/...`) with `DELETE
   leases/<key>?reason=hold`. It does not release the review slot, a different
   `file:` lease or `coordinator:main`.
-- Only a hold whose sender the broker checked permits a release (review of
-  PR 536): a typed command (the broker accepts a command only from a sender
-  that may send one, docs/protocol.md section 4), or a text HOLD or FREEZE
-  from the agent that holds `coordinator:main` in the lease list of that
-  heartbeat. A text HOLD of a different sender still stops nothing here and
-  gives one diagnostic line. The threat model (section 1) says that a
-  message is data; a typed operation is checked.
+- Only a hold whose sender the broker checked permits a release (reviews of
+  PR 536): a typed command. The broker accepts a command only from a sender
+  that may send one (docs/protocol.md section 4); for the holder of
+  `coordinator:main` it also checks that the token role can hold a lease. A
+  text HOLD or FREEZE releases nothing and gives one diagnostic line, also
+  when its `from` is the holder of `coordinator:main`: `from` is only the
+  agent id of the token, and a `sender` token can have the agent id of the
+  coordinator. The threat model (section 1) says that a message is data; a
+  typed operation is checked.
+- When the broker deleted messages that the monitor did not read, the
+  monitor drops each hold that it saw (Codex review of PR 536). A deleted
+  message can be the GO or UNFREEZE of such a hold, and a FREEZE has no age
+  limit. The signs are the `gap` of the `subscribed` frame or of a replay
+  page, a `first_seq` of the `subscribed` frame past `after` + 1, a replay
+  that does not reach the target, and the backlog jump of `coor agent run`.
+  One diagnostic line names the dropped holds. A new stop word is necessary
+  for a release.
+- The status `stopped` of a release stays only while a typed hold is in
+  force. A text hold does not keep it. A failed status set after a release
+  keeps the count of released leases, and the next heartbeat sends the
+  status again.
 - The release waits until the cursor reaches the `last_seq` of the
   `subscribed` frame of the connection. Thus a slow replay cannot meet a
   heartbeat between an old stop word and its end. A broker that sends no
@@ -106,6 +120,12 @@
   `last_seq` of the stream (see "Chosen").
 - A text HOLD of each sender as a release order: any token that can send a
   message could then free the leases of another agent.
+- A text HOLD of the holder of `coordinator:main` as a release order (the
+  first fix of the review): a token of the role `sender` with the agent id of
+  the coordinator could free the leases, and no field of a text message shows
+  the token role. A broker field that names the verified role of a text
+  sender would be a protocol change; it is left for a separate issue.
+- A hold kept through a gap of deleted messages: its end can be among them.
 - A forced release by a coordinator or admin token with the reason `hold`:
   the lease can change its holder between the list and the release.
 

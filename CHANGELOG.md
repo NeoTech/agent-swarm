@@ -3,7 +3,8 @@
 ## Unreleased
 
 - New: `coor monitor --release-on-hold` (#528). While a stopping HOLD or
-  FREEZE for the agent is in force and no session watch record exists
+  FREEZE from a typed command for the agent is in force (a text HOLD is
+  data) and no session watch record exists
   (`coor status set session --watch <file>`), the monitor releases the work
   leases and the build slots of the agent before each heartbeat, with the
   reason `hold`, and sets the status `stopped` with `<hold>; released <n>

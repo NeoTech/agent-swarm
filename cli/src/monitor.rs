@@ -318,7 +318,9 @@ impl Session<'_> {
                 http::check_protocol(protocol)?;
             }
             // Issue #528: no release on hold before the replay up to `last_seq` is read.
-            self.hold.subscribed(&value);
+            if let Some(note) = self.hold.subscribed(&value) {
+                self.note(&note);
+            }
             return Ok(false);
         }
         let Some(seq) = message::seq_of(&value) else {

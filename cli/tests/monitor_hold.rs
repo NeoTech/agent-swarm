@@ -24,7 +24,7 @@ fn a_held_agent_with_no_session_releases_its_work_leases_and_build_slots_only() 
     wait_for("the scoped hold", || seqs_of(&out.text()) == vec![seq]);
     more_heartbeats(&broker, 3);
     assert_eq!(keys(&broker), ALL_KEYS);
-    push(&broker, "lead", "all", "HOLD all: the week is used up");
+    push_command(&broker, "lead", "hold");
     wait_for("the release", || keys(&broker) == LEFT);
     let lines = broker.state.request_lines.lock().unwrap().clone();
     for key in ["issue%3A7", "file%3Abuild%2Fx%2F1"] {
@@ -113,7 +113,7 @@ fn a_lost_answer_of_the_lease_list_is_tried_one_more_time() {
     let (_out, diag) = start(&home, true, BEAT);
     wait_for("the subscribe", || broker.subscribes() == vec![0]);
     broker.state.leases.drop_answers.store(1, Ordering::SeqCst);
-    push(&broker, "lead", "all", "HOLD all");
+    push_command(&broker, "lead", "hold");
     wait_for("the release", || keys(&broker) == LEFT);
     // The same heartbeat listed the leases two times: no note, and no wait for the next heartbeat.
     let calls = lease_calls(&broker);
@@ -129,7 +129,7 @@ fn a_lease_list_that_fails_two_times_is_one_note_and_the_monitor_continues() {
     let (out, diag) = start(&home, true, BEAT);
     wait_for("the subscribe", || broker.subscribes() == vec![0]);
     broker.state.leases.drop_answers.store(2, Ordering::SeqCst);
-    push(&broker, "lead", "all", "HOLD all");
+    push_command(&broker, "lead", "hold");
     wait_for("the note", || {
         diag.text().contains(
             "coor monitor: could not list the leases to release them (HOLD all from lead)",
@@ -150,8 +150,8 @@ fn a_replayed_hold_whose_go_follows_releases_nothing() {
     let broker = Broker::start();
     let home = broker.agent_home(ME);
     seed(&broker);
-    push(&broker, "lead", "all", "HOLD all: the week is used up");
-    push(&broker, "lead", "all", "FREEZE");
+    push_command(&broker, "lead", "hold");
+    push_command(&broker, "lead", "freeze");
     push(&broker, "lead", "all", "GO");
     let last = push(&broker, "lead", "all", "UNFREEZE");
     let (out, diag) = start_from(&home, true, BEAT, Some(0));
@@ -163,7 +163,11 @@ fn a_replayed_hold_whose_go_follows_releases_nothing() {
         "{:?}",
         lease_calls(&broker)
     );
-    assert!(statuses(&broker).is_empty(), "{:?}", statuses(&broker));
+    // The typed commands set their own status at the message; no release status comes.
+    let released = statuses(&broker)
+        .iter()
+        .any(|status| status.to_string().contains("released"));
+    assert!(!released, "{:?}", statuses(&broker));
     assert_eq!(diag.text(), "");
 }
 

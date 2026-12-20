@@ -162,16 +162,13 @@ fn a_typed_hold_command_counts_only_when_it_names_no_agent_or_this_agent() {
 }
 
 #[test]
-fn only_a_typed_hold_or_a_text_hold_of_the_coordinator_permits_a_release() {
+fn only_a_typed_hold_permits_a_release() {
     let mut hold = on();
-    assert!(see(&mut hold, 1, "stranger", "all", "HOLD all", NOW));
-    assert_eq!(hold.authorized(None), None, "a text HOLD is data");
-    assert_eq!(hold.authorized(Some("lead")), None);
-    assert_eq!(
-        hold.authorized(Some("stranger")).as_deref(),
-        Some("HOLD all from stranger"),
-        "the holder of coordinator:main"
-    );
+    // The `from` of a text is the agent id of the token: a `sender` token can
+    // have the agent id of the holder of coordinator:main. The text is data.
+    assert!(see(&mut hold, 1, "lead", "all", "HOLD all", NOW));
+    assert!(hold.due(false, NOW).is_some(), "the hold stops the agent");
+    assert_eq!(hold.authorized(), None, "a text HOLD permits no release");
     let value = json!({"seq": 2, "from": "boss", "to": "all", "kind": "command",
         "command": {"cmd": "freeze", "args": []}});
     let envelope = Envelope {
@@ -181,11 +178,55 @@ fn only_a_typed_hold_or_a_text_hold_of_the_coordinator_permits_a_release() {
         line: value.to_string(),
     };
     assert!(hold.see_at(&value, &envelope, &reader(), NOW));
-    assert_eq!(hold.authorized(None).as_deref(), Some("FREEZE from boss"));
+    assert_eq!(hold.authorized().as_deref(), Some("FREEZE from boss"));
     // The UNFREEZE ends the typed hold: its seq does not stay.
     assert!(see(&mut hold, 3, "boss", "all", "UNFREEZE", NOW));
-    assert_eq!(hold.authorized(None), None);
+    assert_eq!(hold.authorized(), None);
     assert!(hold.typed.is_empty());
+}
+
+/// A typed FREEZE of `boss` with the seq `seq`.
+fn typed_freeze(hold: &mut HoldRelease, seq: u64) {
+    let value = json!({"seq": seq, "from": "boss", "to": "all", "kind": "command",
+        "command": {"cmd": "freeze", "args": []}});
+    let envelope = Envelope {
+        seq,
+        from: "boss".into(),
+        to: "all".into(),
+        line: value.to_string(),
+    };
+    assert!(hold.see_at(&value, &envelope, &reader(), NOW));
+}
+
+#[test]
+fn a_subscribe_after_deleted_messages_drops_the_holds() {
+    // A FREEZE, then the stream is lost; its UNFREEZE leaves the broker log
+    // before the monitor connects again.
+    for frame in [
+        json!({"op": "subscribed", "after": 4, "first_seq": 9, "last_seq": 12}),
+        json!({"op": "subscribed", "after": 4, "first_seq": 5, "last_seq": 12,
+            "gap": {"from": 5, "to": 8}}),
+    ] {
+        let mut hold = on();
+        typed_freeze(&mut hold, 4);
+        let note = hold.subscribed(&frame).expect("a note");
+        assert!(note.contains("dropped FREEZE from boss"), "{note}");
+        assert_eq!(hold.due(false, NOW), None, "{frame}");
+        assert_eq!(hold.authorized(), None);
+        assert!(hold.typed.is_empty());
+        assert_eq!(hold.live_at, Some(12));
+        // Nothing more to drop: no second note.
+        assert_eq!(hold.deleted(), None);
+    }
+    // A subscribe with no deleted message keeps the hold.
+    let mut hold = on();
+    typed_freeze(&mut hold, 4);
+    let frame = json!({"op": "subscribed", "after": 4, "first_seq": 1, "last_seq": 12});
+    assert_eq!(hold.subscribed(&frame), None);
+    assert_eq!(hold.authorized().as_deref(), Some("FREEZE from boss"));
+    // A gap of the replay route drops it too.
+    assert!(hold.deleted().is_some());
+    assert_eq!(hold.due(false, NOW), None);
 }
 
 #[test]

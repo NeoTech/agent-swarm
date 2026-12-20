@@ -1,30 +1,34 @@
-//! The checks of `coor monitor --release-on-hold` (NeoTech/agent-swarm#528, review of PR 536) against the local mock broker: only a hold from a typed command or from the holder of `coordinator:main` releases, a token that can force a release does not force one, a hold whose end is still in the replay releases nothing, a session that starts during the lease list keeps its leases, and a failed clear of the status `stopped` is tried again; docs/protocol.md (sections 1, 5, 7 and 13).
+//! The checks of `coor monitor --release-on-hold` (NeoTech/agent-swarm#528, reviews of PR 536) against the local mock broker: only a hold from a typed command releases, a token that can force a release does not force one, a hold whose end is still in the replay or was deleted from the log releases nothing, a session that starts during the lease list keeps its leases, a text hold does not keep the status `stopped`, and a failed status set or clear is tried again; docs/protocol.md (sections 1, 5, 7 and 13).
 // Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
+
+use std::sync::atomic::Ordering;
 
 use common::monitor_hold::*;
 use common::run::seqs_of;
 use common::{wait_for, Broker, CHANNEL};
 
 #[test]
-fn a_text_hold_of_a_sender_that_does_not_hold_coordinator_main_releases_nothing() {
+fn a_text_hold_releases_nothing_also_with_the_agent_id_of_the_coordinator() {
+    // A `sender` token can have the agent id of the holder of
+    // coordinator:main; the broker refuses it a command, not a text.
     let broker = Broker::start();
     let home = broker.agent_home(ME);
     seed(&broker);
     let (out, diag) = start(&home, true, BEAT);
     wait_for("the subscribe", || broker.subscribes() == vec![0]);
-    let seq = push(&broker, "stranger", "all", "HOLD all");
+    let seq = push(&broker, "lead", "all", "HOLD all");
     wait_for("the hold", || seqs_of(&out.text()).contains(&seq));
-    let note = "coor monitor: HOLD all from stranger is not a typed command and its sender does not hold coordinator:main: no release";
+    let note = "coor monitor: HOLD all from lead is not a typed command, so the broker did not check its sender: no release";
     wait_for("the note", || diag.text().contains(note));
     more_heartbeats(&broker, 3);
     assert_eq!(keys(&broker), ALL_KEYS);
     assert!(deletes(&broker).is_empty(), "{:?}", deletes(&broker));
     assert_eq!(diag.text().matches(note).count(), 1, "{}", diag.text());
-    // The lead holds coordinator:main: its text HOLD counts.
-    push(&broker, "lead", "all", "HOLD all");
+    // A typed command of the lead counts.
+    push_command(&broker, "lead", "hold");
     wait_for("the release", || keys(&broker) == LEFT);
 }
 
@@ -36,7 +40,7 @@ fn a_coordinator_token_sends_no_reason_so_the_broker_cannot_force_a_release() {
     seed(&broker);
     let (_out, _diag) = start(&home, true, BEAT);
     wait_for("the subscribe", || broker.subscribes() == vec![0]);
-    push(&broker, "lead", "all", "HOLD all");
+    push_command(&broker, "lead", "hold");
     wait_for("the release", || keys(&broker) == LEFT);
     let mut lines = deletes(&broker);
     lines.sort();
@@ -55,7 +59,7 @@ fn an_admin_token_releases_nothing() {
     seed(&broker);
     let (_out, diag) = start(&home, true, BEAT);
     wait_for("the subscribe", || broker.subscribes() == vec![0]);
-    push(&broker, "lead", "all", "HOLD all");
+    push_command(&broker, "lead", "hold");
     wait_for("the note", || {
         diag.text()
             .contains("coor monitor: the token has the role admin, which can release the lease of a different agent: no release (HOLD all from lead)")
@@ -73,7 +77,7 @@ fn a_hold_whose_end_is_still_in_the_replay_releases_nothing() {
     let broker = Broker::start();
     let home = broker.agent_home(ME);
     seed(&broker);
-    let freeze = push(&broker, "lead", "all", "FREEZE");
+    let freeze = push_command(&broker, "lead", "freeze");
     let end = push(&broker, "lead", "all", "UNFREEZE");
     broker.state.hidden.lock().unwrap().insert(end);
     let (out, diag) = start_from(&home, true, BEAT, Some(0));
@@ -87,8 +91,43 @@ fn a_hold_whose_end_is_still_in_the_replay_releases_nothing() {
     });
     more_heartbeats(&broker, 3);
     assert_eq!(keys(&broker), ALL_KEYS);
-    assert!(statuses(&broker).is_empty(), "{:?}", statuses(&broker));
+    assert!(deletes(&broker).is_empty(), "{:?}", deletes(&broker));
     assert_eq!(diag.text(), "");
+}
+
+#[test]
+fn a_freeze_whose_unfreeze_left_the_log_while_the_stream_was_down_releases_nothing() {
+    let broker = Broker::start();
+    let home = broker.agent_home(ME);
+    seed(&broker);
+    // A session runs: the FREEZE releases nothing yet.
+    let path = record(&home);
+    std::fs::write(&path, home.join("session.log").to_string_lossy().as_bytes()).unwrap();
+    let (out, diag) = start(&home, true, BEAT);
+    wait_for("the subscribe", || broker.subscribes() == vec![0]);
+    let freeze = push_command(&broker, "lead", "freeze");
+    wait_for("the freeze", || seqs_of(&out.text()).contains(&freeze));
+    // The UNFREEZE does not reach the monitor, and the broker deletes it
+    // before the monitor connects again.
+    let end = push(&broker, "lead", "all", "UNFREEZE");
+    broker.state.hidden.lock().unwrap().insert(end);
+    broker.state.first_kept.store(end + 1, Ordering::SeqCst);
+    broker.drop_streams();
+    wait_for("the new subscribe", || {
+        broker.subscribes() == vec![0, freeze]
+    });
+    wait_for("the note", || {
+        diag.text()
+            .contains("dropped FREEZE from lead; no release until a new stop word")
+    });
+    let later = push(&broker, "a1", ME, "STATUS a newer message");
+    wait_for("the newer message", || {
+        seqs_of(&out.text()).contains(&later)
+    });
+    std::fs::remove_file(&path).unwrap();
+    more_heartbeats(&broker, 3);
+    assert_eq!(keys(&broker), ALL_KEYS);
+    assert!(deletes(&broker).is_empty(), "{:?}", deletes(&broker));
 }
 
 #[test]
@@ -104,7 +143,7 @@ fn a_session_that_starts_while_the_leases_are_listed_keeps_its_leases() {
     }));
     let (_out, _diag) = start(&home, true, BEAT);
     wait_for("the subscribe", || broker.subscribes() == vec![0]);
-    push(&broker, "lead", "all", "HOLD all");
+    push_command(&broker, "lead", "hold");
     wait_for("the lease list", || {
         lease_calls(&broker).contains(&"GET /leases".to_string())
     });
@@ -120,9 +159,11 @@ fn a_failed_clear_of_the_status_stopped_is_tried_again() {
     seed(&broker);
     let (_out, diag) = start(&home, true, BEAT);
     wait_for("the subscribe", || broker.subscribes() == vec![0]);
-    push(&broker, "lead", "all", "HOLD all");
+    push_command(&broker, "lead", "hold");
     wait_for("the release", || keys(&broker) == LEFT);
-    wait_for("the status", || !statuses(&broker).is_empty());
+    let stopped =
+        serde_json::json!({"state": "stopped", "text": "HOLD all from lead; released 2 leases"});
+    wait_for("the status", || statuses(&broker).contains(&stopped));
     // The first clear after GO fails: the next heartbeat tries it again.
     *broker.state.fail_status.lock().unwrap() = 1;
     push(&broker, "lead", "all", "GO");
@@ -132,5 +173,55 @@ fn a_failed_clear_of_the_status_stopped_is_tried_again() {
     });
     wait_for("the cleared status", || {
         statuses(&broker).contains(&serde_json::json!({"cleared": true}))
+    });
+}
+
+#[test]
+fn a_text_freeze_of_a_different_agent_does_not_keep_the_status_stopped() {
+    let broker = Broker::start();
+    let home = broker.agent_home(ME);
+    seed(&broker);
+    let (_out, _diag) = start(&home, true, BEAT);
+    wait_for("the subscribe", || broker.subscribes() == vec![0]);
+    push_command(&broker, "lead", "hold");
+    wait_for("the release", || keys(&broker) == LEFT);
+    let stopped =
+        serde_json::json!({"state": "stopped", "text": "HOLD all from lead; released 2 leases"});
+    wait_for("the status", || statuses(&broker).contains(&stopped));
+    push(&broker, "worker-2", "all", "FREEZE");
+    let before = statuses(&broker).len();
+    push(&broker, "lead", "all", "GO");
+    wait_for("the cleared status", || {
+        statuses(&broker)[before..].contains(&serde_json::json!({"cleared": true}))
+    });
+}
+
+#[test]
+fn a_failed_status_set_after_a_release_is_sent_again() {
+    let broker = Broker::start();
+    let home = broker.agent_home(ME);
+    seed(&broker);
+    // A session runs while the HOLD arrives, so its own status call comes first.
+    let path = record(&home);
+    std::fs::write(&path, home.join("session.log").to_string_lossy().as_bytes()).unwrap();
+    let (_out, diag) = start(&home, true, BEAT);
+    wait_for("the subscribe", || broker.subscribes() == vec![0]);
+    push_command(&broker, "lead", "hold");
+    let signal = serde_json::json!({"state": "stopped", "text": "HOLD from lead"});
+    wait_for("the status of the command", || {
+        statuses(&broker).contains(&signal)
+    });
+    // The session ends; the status after the release fails one time.
+    *broker.state.fail_status.lock().unwrap() = 1;
+    std::fs::remove_file(&path).unwrap();
+    wait_for("the release", || keys(&broker) == LEFT);
+    wait_for("the note of the failed status", || {
+        diag.text()
+            .contains("coor monitor: could not set the status stopped (HOLD all from lead; released 2 leases)")
+    });
+    let stopped =
+        serde_json::json!({"state": "stopped", "text": "HOLD all from lead; released 2 leases"});
+    wait_for("the status sent again", || {
+        statuses(&broker).contains(&stopped)
     });
 }

@@ -1,4 +1,4 @@
-//! `coor monitor --release-on-hold` (NeoTech/agent-swarm#528): while a stopping HOLD or FREEZE is in force (the rules of `agent/holds.rs`), from a typed command or the holder of `coordinator:main`, after the replay, and no session watch record exists (#387), the monitor releases the work leases and the build slots of its agent before the heartbeat renews them; routes of docs/protocol.md (sections 1, 5, 7 and 26).
+//! `coor monitor --release-on-hold` (NeoTech/agent-swarm#528): while a stopping HOLD or FREEZE from a typed command is in force (the rules of `agent/holds.rs`), after the replay with no deleted messages, and no session watch record exists (#387), the monitor releases the work leases and the build slots of its agent before the heartbeat renews them; routes of docs/protocol.md (sections 1, 5, 7 and 26).
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -15,8 +15,6 @@ use crate::status::{self, Action};
 
 /// The reason of each release, in the `lease` message of the broker.
 const REASON: &str = "hold";
-/// The one coordinator key of a channel: its holder can stop agents with a text HOLD.
-const COORDINATOR_KEY: &str = "coordinator:main";
 
 /// The stopping holds that one monitor saw. They are not kept in a file: a
 /// monitor that starts again releases nothing until a new HOLD arrives.
@@ -39,6 +37,9 @@ pub(super) struct HoldRelease {
     role: Option<String>,
     /// The last note of a release that did not happen: the same note comes one time.
     refused: Option<String>,
+    /// The leases that this monitor released and whose status `stopped` the
+    /// broker did not take yet: the next heartbeat sends it again.
+    unreported: usize,
 }
 
 /// The time of this host in Unix seconds.
@@ -102,22 +103,49 @@ impl HoldRelease {
     }
 
     /// The `subscribed` frame of the stream. A broker that gives no
-    /// `last_seq` gets no release: the monitor cannot see the replay end.
-    pub(super) fn subscribed(&mut self, frame: &Value) {
+    /// `last_seq` gets no release: the monitor cannot see the replay end. A
+    /// frame that names deleted messages after the cursor (`gap`, or a
+    /// `first_seq` past `after` + 1) drops the holds: see [`Self::deleted`].
+    pub(super) fn subscribed(&mut self, frame: &Value) -> Option<String> {
         self.live_at = frame.get("last_seq").and_then(Value::as_u64);
+        let after = frame.get("after").and_then(Value::as_u64);
+        let first = frame.get("first_seq").and_then(Value::as_u64);
+        let past =
+            matches!((after, first), (Some(after), Some(first)) if first > after.saturating_add(1));
+        if frame.get("gap").is_some_and(Value::is_object) || past {
+            return self.deleted();
+        }
+        None
+    }
+
+    /// The broker deleted messages that this monitor did not read: one of
+    /// them can be the GO or UNFREEZE of a hold that it saw. Drop each hold,
+    /// so no release happens until a new stop word comes. This is the safe
+    /// side: the leases stay. The note comes only when a hold was dropped.
+    pub(super) fn deleted(&mut self) -> Option<String> {
+        if !self.on || self.holds.list.is_empty() {
+            return None;
+        }
+        let labels: Vec<String> = self.holds.list.iter().map(Hold::label).collect();
+        self.holds = Holds::default();
+        self.typed.clear();
+        Some(format!(
+            "the broker deleted messages that this monitor did not read, so the end of a hold can be lost: dropped {}; no release until a new stop word",
+            labels.join(", ")
+        ))
     }
 
     /// The label of the first stopping hold whose sender the broker checked:
-    /// a typed command, or a text from the holder of `coordinator:main`. A
-    /// text HOLD of a different sender is data (threat model, section 1).
-    fn authorized(&self, coordinator: Option<&str>) -> Option<String> {
+    /// a typed command (the broker refuses a command of a token that may not
+    /// send one). A text HOLD is data (threat model, section 1): its `from`
+    /// is the agent id of the token, and a token of a different role can
+    /// have the same agent id as the coordinator.
+    fn authorized(&self) -> Option<String> {
         self.holds
             .list
             .iter()
             .filter(|hold| hold.stop)
-            .find(|hold| {
-                self.typed.contains(&hold.seq) || coordinator == Some(hold.sender.as_str())
-            })
+            .find(|hold| self.typed.contains(&hold.seq))
             .map(Hold::label)
     }
 
@@ -181,11 +209,17 @@ impl HoldRelease {
         }
     }
 
-    /// The holds ended: the `stopped` of a release must not stay. This
-    /// releases nothing, so it is safe after each message. A failed clear
-    /// keeps `reported`, so the next check tries the clear again.
+    /// The holds that permit a release ended: the `stopped` of a release
+    /// must not stay. A text hold that permits no release does not keep it.
+    /// This releases nothing, so it is safe after each message. A failed
+    /// clear keeps `reported`, so the next check tries the clear again.
     fn ended(&mut self, client: &Client) -> Option<String> {
-        if !self.reported || self.holds.stopping().is_some() {
+        if self.authorized().is_some() {
+            return None;
+        }
+        // No hold permits a release: a report that did not go out is old.
+        self.unreported = 0;
+        if !self.reported {
             return None;
         }
         let result = status::apply(client, &Action::Clear(Some("stopped".into())));
@@ -221,11 +255,18 @@ impl HoldRelease {
                 return notes;
             }
         }
+        let Some(label) = self.authorized() else {
+            let text = format!("{first} is not a typed command, so the broker did not check its sender: no release");
+            self.refuse(&mut notes, text);
+            // A `stopped` of an earlier typed hold must not stay for this one.
+            notes.extend(self.ended(client));
+            return notes;
+        };
         // A token that can release the lease of a different agent must not
         // send a forced release: a lease can change its holder after the list.
         let reason = match self.role(client, agent) {
             Ok(role) if role == "admin" => {
-                let text = format!("the token has the role admin, which can release the lease of a different agent: no release ({first})");
+                let text = format!("the token has the role admin, which can release the lease of a different agent: no release ({label})");
                 self.refuse(&mut notes, text);
                 return notes;
             }
@@ -233,7 +274,7 @@ impl HoldRelease {
             Ok(role) if role == "coordinator" => None,
             Ok(_) => Some(REASON),
             Err(text) => {
-                self.refuse(&mut notes, format!("{text}: no release ({first})"));
+                self.refuse(&mut notes, format!("{text}: no release ({label})"));
                 return notes;
             }
         };
@@ -241,22 +282,12 @@ impl HoldRelease {
             Ok(leases) => leases,
             Err(err) => {
                 notes.push(format!(
-                    "could not list the leases to release them ({first}): {err}"
+                    "could not list the leases to release them ({label}): {err}"
                 ));
                 return notes;
             }
         };
-        let coordinator = leases
-            .iter()
-            .find(|lease| lease.key == COORDINATOR_KEY)
-            .map(|lease| lease.holder.as_str());
-        let Some(label) = self.authorized(coordinator) else {
-            let text = format!("{first} is not a typed command and its sender does not hold {COORDINATOR_KEY}: no release");
-            self.refuse(&mut notes, text);
-            return notes;
-        };
         self.refused = None;
-        let mut released = 0;
         let mine = leases
             .iter()
             .filter(|l| l.holder == agent && lease_release::work_or_build(l));
@@ -270,7 +301,7 @@ impl HoldRelease {
             let key = &lease.key;
             match lease_release::release(client, key, reason) {
                 Ok(()) => {
-                    released += 1;
+                    self.unreported += 1;
                     notes.push(format!("released the lease {key}: {label}, no session"));
                 }
                 Err(Failure::BadKey) => notes.push(format!(
@@ -281,14 +312,18 @@ impl HoldRelease {
                 }
             }
         }
-        if released > 0 {
-            let text = lease_release::stopped_text(&label, released);
+        // A failed status keeps the count: the next heartbeat sends it again.
+        if self.unreported > 0 {
+            let text = lease_release::stopped_text(&label, self.unreported);
             let text = status::one_line("text", &text).unwrap_or_else(|_| "hold".into());
             match status::apply(
                 client,
                 &Action::Set(json!({"state": "stopped", "text": text})),
             ) {
-                Ok(_) => self.reported = true,
+                Ok(_) => {
+                    self.reported = true;
+                    self.unreported = 0;
+                }
                 Err(err) => notes.push(format!("could not set the status stopped ({text}): {err}")),
             }
         }
@@ -301,6 +336,13 @@ impl super::Session<'_> {
     pub(super) fn hold_beat(&mut self) {
         let position = self.position();
         for note in self.hold.beat(&self.client, self.settings, position) {
+            self.note(&note);
+        }
+    }
+
+    /// Issue #528: messages that the monitor did not read are gone; drop the holds.
+    pub(super) fn hold_deleted(&mut self) {
+        if let Some(note) = self.hold.deleted() {
             self.note(&note);
         }
     }

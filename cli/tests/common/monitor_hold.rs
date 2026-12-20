@@ -79,7 +79,7 @@ pub fn start_from(
 
 /// The leases of the test: a work lease, a build slot and the review slot of
 /// this agent, a work lease of a different agent, and `coordinator:main` of
-/// the lead (a text HOLD of the lead counts).
+/// the lead (its text HOLD still permits no release: only a typed command does).
 pub fn seed(broker: &Broker) {
     let mut table = broker.state.leases.table.lock().unwrap();
     for (key, kind, holder) in [
@@ -126,6 +126,16 @@ pub fn push(broker: &Broker, from: &str, to: &str, body: &str) -> u64 {
     broker.push_raw(json!({
         "v": 1, "channel": CHANNEL, "ts": "2099-01-01T00:00:00.000Z",
         "kind": "msg", "from": from, "to": to, "body": body
+    }))
+}
+
+/// Store a typed command to all with no arguments (`hold`, `freeze`, ...),
+/// with a broker time in the future as `push`. The broker accepts a command
+/// only from a sender that may send one.
+pub fn push_command(broker: &Broker, from: &str, cmd: &str) -> u64 {
+    broker.push_raw(json!({
+        "v": 1, "channel": CHANNEL, "ts": "2099-01-01T00:00:00.000Z", "kind": "command",
+        "from": from, "to": "all", "body": cmd, "command": {"cmd": cmd, "args": []}
     }))
 }
 

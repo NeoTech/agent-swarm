@@ -153,6 +153,8 @@ impl Session<'_> {
                 start + 1,
                 keep_from + 1
             ));
+            // Issue #528: the skipped messages can hold the end of a hold.
+            self.hold_deleted();
         } else {
             self.note(&format!(
                 "the cursor {start} is too far behind for the stream; this monitor reads the messages {} to {head} with replay pages",
@@ -183,6 +185,7 @@ impl Session<'_> {
                 self.note(&format!(
                     "the broker deleted the messages {from} to {to} before this monitor read them"
                 ));
+                self.hold_deleted();
             }
             for value in &page.messages {
                 match message::seq_of(value) {
@@ -201,6 +204,7 @@ impl Session<'_> {
                     before + 1,
                     target - 1
                 ));
+                self.hold_deleted();
                 break;
             }
         }
