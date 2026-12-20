@@ -12,6 +12,10 @@ skip_labels = ["claimed", "blocked", "in-review", "needs-research", "P?"]
 # The priority labels, the first one is picked first. An issue with none of
 # them is not triaged: `coor next` does not give it.
 priorities = ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9"]
+# Optional (#534): the priority of an issue with none of the labels above.
+# "last" ranks it after each priority label; a label of `priorities` ranks
+# it as that label. Without the key, such an issue is not given.
+# default_priority = "last"
 
 # An open issue with one of these labels holds a slot of its lane
 # ("from the claim until its PR is open").

@@ -1096,7 +1096,12 @@ these are true:
   claim: for that author the `claimed` label is the record;
 - it has a priority label (`P1` to `P9`). An issue with no priority is not
   triaged, and the CLI writes one note on stderr. An issue with two
-  priority labels is read by the lower number, with a note;
+  priority labels is read by the lower number, with a note. A Pick order
+  file with the optional key `default_priority` (#534) gives an issue with
+  no priority label that priority: `"last"` ranks it after each priority
+  label, a label of `priorities` ranks it as that label. The note then
+  counts the issues that got the default, and the dry run shows that value
+  as their `priority`;
 - it fits `--lane` and `--effort`, if the caller gave them.
 
 **The order (the CLI).** An issue with `enhancement` and without `bug` is in

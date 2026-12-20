@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::claim::{claim_state, ClaimState, Sign, Signs};
 use crate::pick_issue::Issue;
-use crate::pick_rules::{OrderKey, PickRules};
+use crate::pick_rules::{OrderKey, PickRules, DEFAULT_LAST};
 
 /// One live lease of the channel, as the lease list shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,6 +138,7 @@ pub fn plan(
     let mut plan = Plan::default();
     let mut by_lane: BTreeMap<&str, Vec<Ranked<'_>>> = BTreeMap::new();
     let (mut no_lane, mut no_priority, mut two_priorities, mut no_sign) = (0u32, 0u32, 0u32, 0u32);
+    let mut defaulted = 0u32;
     for issue in issues {
         let has = |label: &String| issue.labels.contains(label);
         let Some(lane) = rules.lane_of(&issue.labels) else {
@@ -173,9 +174,16 @@ pub fn plan(
             continue;
         }
         let (priority, count) = rules.priority_of(&issue.labels);
-        let Some(priority) = priority else {
-            no_priority += 1;
-            continue;
+        let priority = match (priority, rules.default_rank()) {
+            (Some(priority), _) => priority,
+            (None, Some((rank, _))) => {
+                defaulted += 1;
+                rank
+            }
+            (None, None) => {
+                no_priority += 1;
+                continue;
+            }
         };
         two_priorities += u32::from(count > 1);
         let agent_filed = has(&rules.agent_label);
@@ -191,9 +199,18 @@ pub fn plan(
         .map(|(issue, priority, lane)| Candidate {
             issue: issue.number,
             lane,
-            priority: rules.priorities.get(priority).cloned().unwrap_or_default(),
+            // The rank after the last label is the default "last" (#534).
+            priority: rules
+                .priorities
+                .get(priority)
+                .map_or(DEFAULT_LAST, String::as_str)
+                .to_string(),
         })
         .collect();
+    let default_note = format!(
+        "free issue(s) have no priority label and got the default priority '{}'",
+        rules.default_rank().map_or("", |(_, text)| text)
+    );
     let mut note = |count: u32, text: &str| {
         if count > 0 {
             plan.notes.push(format!("{count} {text}"));
@@ -203,6 +220,7 @@ pub fn plan(
         no_priority,
         "free issue(s) have no priority label and are not given: set the priority first",
     );
+    note(defaulted, &default_note);
     note(two_priorities, "free issue(s) have two priority labels and are read by the lower number: report them to the maintainer");
     note(no_sign, "issue(s) have a claim comment older than the live window, and their pull requests and branches were not read: they are held and not given");
     note(no_lane, "issue(s) fit no lane of the Pick order file");
