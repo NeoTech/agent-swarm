@@ -83,14 +83,21 @@ fn the_settings_accept_the_key() {
 fn an_order_installs_up_to_the_pin_and_never_above_it() {
     let install = || Plan::Install("v0.1.20".into());
     let pin = Some("v0.1.18");
-    let held = Plan::Refuse("pinned at v0.1.18; the broker runs v0.1.20".into());
-    // At the pin, and above it already (no downgrade).
-    for current in ["0.1.18", "0.1.19"] {
-        assert_eq!(
-            limit(current, install(), pin),
-            (held.clone(), String::new())
-        );
-    }
+    // At the pin: no change, answered done. A retry of an order that installed
+    // the pin (its first answer was lost) gives done again, not refused.
+    assert_eq!(
+        limit("0.1.18", install(), pin),
+        (
+            Plan::Current("v0.1.18".into()),
+            " (pinned; the broker runs v0.1.20)".into()
+        )
+    );
+    // Above the pin already (a shared executable): refused, no downgrade, and
+    // the answer names the version of this executable.
+    let held = Plan::Refuse(
+        "pinned at v0.1.18, but this executable runs v0.1.19; the broker runs v0.1.20".into(),
+    );
+    assert_eq!(limit("0.1.19", install(), pin), (held, String::new()));
     let (plan, note) = limit("0.1.17", install(), pin);
     assert_eq!(plan, Plan::Install("v0.1.18".into()));
     assert_eq!(note, " (pinned; the broker runs v0.1.20)");
@@ -103,6 +110,26 @@ fn an_order_installs_up_to_the_pin_and_never_above_it() {
         limit("0.1.20", current.clone(), pin),
         (current, String::new())
     );
+}
+
+/// Agents with other pins can share one executable: an update of one agent
+/// replaces the release of all. The agent above its pin says so.
+#[test]
+fn an_executable_above_the_pin_gives_a_warning() {
+    let warning = above("0.1.20", Some("v0.1.18")).unwrap();
+    assert!(
+        warning.contains("v0.1.20, above pinned_version v0.1.18"),
+        "{warning}"
+    );
+    assert!(warning.contains("own executable"), "{warning}");
+    let quiet = [
+        ("0.1.18", Some("v0.1.18")),
+        ("0.1.17", Some("v0.1.18")),
+        ("0.1.20", None),
+    ];
+    for (current, pin) in quiet {
+        assert_eq!(above(current, pin), None);
+    }
 }
 
 #[test]
@@ -121,7 +148,7 @@ fn self_update_stops_at_the_pin() {
     // --force with no --to still does not pass the pin, and the pin is never a
     // downgrade: --force only installs the pin again.
     let forced = run("0.1.19", false, true).unwrap();
-    assert!(matches!(forced, Choice::Hold(why) if why.contains("pinned at v0.1.18")));
+    assert!(matches!(forced, Choice::Hold(why) if why.contains("own executable")));
     let forced = run("0.1.18", false, true).unwrap();
     assert!(matches!(forced, Choice::Install { tag, .. } if tag == "v0.1.18"));
     let forced = run("0.1.17", false, true).unwrap();

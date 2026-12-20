@@ -118,9 +118,11 @@ fn a_pin_holds_the_agent_and_raising_it_lets_the_next_order_proceed() {
     let (code, installed) = order_run(&home, seq, Ok(()));
     assert_eq!(code, EXIT_REFUSED);
     assert!(installed.is_empty(), "the pin is not above this client");
-    assert_eq!(
-        answers(&broker)[0]["body"],
-        "ACK UPDATE refused: pinned at v0.0.1; the broker runs v99.0.0"
+    let held = answers(&broker)[0]["body"].as_str().unwrap().to_string();
+    assert!(
+        held.starts_with("ACK UPDATE refused: pinned at v0.0.1, but this executable runs v")
+            && held.ends_with("; the broker runs v99.0.0"),
+        "{held}"
     );
     // A pin between the two: up to the pin, and the answer says why.
     set_pin(&home, "98.0.0");

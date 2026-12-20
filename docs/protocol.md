@@ -301,9 +301,12 @@ broker. It does not trust a copy from the caller. Then:
    release that the command installs. When the broker runs a newer one, an
    agent below the pin installs the pin and answers
    `ACK UPDATE done: v<pin> (pinned; the broker runs v<version>)`. An agent
-   at the pin, or above it, installs nothing and answers
-   `refused: pinned at v<pin>; the broker runs v<version>` (exit code 4).
-   The order is then handled: after the pin is raised, the next order
+   at the pin installs nothing and gives the same answer (exit code 3), so
+   a retry of an order that installed the pin gives the same answer. An
+   agent above the pin (an executable that other agents share) installs
+   nothing and answers `refused: pinned at v<pin>, but this executable runs
+   v<current>; the broker runs v<version>` (exit code 4). The order is then
+   handled: after the pin is raised, the next order
    updates the agent. A value that is not a release, and a key below a
    `[table]` line, are errors: nothing is installed and no answer is sent.
 

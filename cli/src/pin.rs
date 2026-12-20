@@ -80,18 +80,37 @@ fn newer(a: &str, b: &str) -> bool {
 
 /// Apply the pin to the plan of an UPDATE order: only an install above the
 /// pin changes. The text goes after the tag in the answer.
+///
+/// Below the pin: install the pin. At the pin: no change, answered `done`,
+/// so that a retry of an order that installed the pin gives the same answer.
+/// Above the pin (one executable that agents with other pins share): refuse,
+/// and name the version of this executable.
 pub fn limit(current: &str, plan: Plan, pin: Option<&str>) -> (Plan, String) {
     match (plan, pin) {
         (Plan::Install(tag), Some(pin)) if newer(&tag, pin) => {
             let why = format!("; the broker runs {tag}");
             if newer(pin, current) {
                 (Plan::Install(pin.into()), format!(" (pinned{why})"))
+            } else if newer(&format!("v{current}"), pin) {
+                let reason = format!("pinned at {pin}, but this executable runs v{current}{why}");
+                (Plan::Refuse(reason), String::new())
             } else {
-                (Plan::Refuse(format!("pinned at {pin}{why}")), String::new())
+                (Plan::Current(pin.into()), format!(" (pinned{why})"))
             }
         }
         (plan, _) => (plan, String::new()),
     }
+}
+
+/// A warning when this executable runs a release above the pin. This occurs
+/// when agents with different pins share one executable: an update of one
+/// agent replaces the release of all of them.
+pub fn above(current: &str, pin: Option<&str>) -> Option<String> {
+    let pin = pin.filter(|pin| newer(&format!("v{current}"), pin))?;
+    Some(format!(
+        "this executable runs v{current}, above {KEY} {pin}. An agent that shares \
+         this executable updated it; give each pinned agent its own executable"
+    ))
 }
 
 /// What `coor self-update` installs with a pin.
@@ -129,7 +148,12 @@ pub fn choose(
         });
     }
     // With no --to, the pin is never a downgrade; --force only installs the pin again.
-    if newer(current, pin) || (!force && !newer(pin, current)) {
+    if let Some(warning) = above(current, Some(pin)) {
+        return Ok(Choice::Hold(format!(
+            "pinned at {pin}; {tag} is not installed. Warning: {warning}"
+        )));
+    }
+    if !force && !newer(pin, current) {
         return Ok(Choice::Hold(format!(
             "pinned at {pin}; {tag} is not installed. Raise {KEY} in {} to update",
             settings::CONFIG_FILE
@@ -145,11 +169,17 @@ pub fn choose(
 pub fn status_line(home: &Path) -> String {
     match read(home) {
         Ok(None) => String::new(),
-        Ok(Some(pin)) => format!(
-            "Version: v{}, pinned at {pin} ({KEY} in {})\n",
-            crate::VERSION,
-            settings::CONFIG_FILE
-        ),
+        Ok(Some(pin)) => {
+            let line = format!(
+                "Version: v{}, pinned at {pin} ({KEY} in {})\n",
+                crate::VERSION,
+                settings::CONFIG_FILE
+            );
+            match above(crate::VERSION, Some(&pin)) {
+                Some(warning) => format!("{line}Warning: {warning}\n"),
+                None => line,
+            }
+        }
         Err(err) => format!("Version: v{}, bad pin: {err}\n", crate::VERSION),
     }
 }

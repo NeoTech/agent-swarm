@@ -332,7 +332,7 @@ pub fn run(
                 Plan::Refuse(reason) => (refused(seq, from, &reason), EXIT_REFUSED),
                 Plan::Current(tag) => {
                     log(&format!("order {seq} from {from}: already at {tag}"));
-                    (format!("ACK UPDATE done: {tag}"), EXIT_NO_CHANGE)
+                    (format!("ACK UPDATE done: {tag}{pinned}"), EXIT_NO_CHANGE)
                 }
                 Plan::Install(tag) => {
                     log(&format!(

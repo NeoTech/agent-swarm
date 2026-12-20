@@ -9,10 +9,13 @@ Status: taken by an agent for issue #532. Not an owner decision.
    `v` is accepted too.
 2. **The pin is a maximum.** The target is the lower of the broker version
    and the pin. A pin never causes a downgrade.
-3. **An order that the pin stops is refused, not done.** At the pin, the
-   answer is `ACK UPDATE refused: pinned at v<pin>; the broker runs
-   v<version>`. Below the pin, the agent updates to the pin, and the answer
-   `done` names the pin and the broker version.
+3. **An order at the pin is done with no change.** At the pin, the answer
+   is `ACK UPDATE done: v<pin> (pinned; the broker runs v<version>)` with
+   exit 3. Thus a retry of an order that installed the pin, whose first
+   answer was not stored, gives the same answer. Below the pin, the agent
+   updates to the pin (exit 0), and the answer names the pin and the broker
+   version. Above the pin, the order is refused and names the version of
+   this executable: a pin never causes a downgrade.
 4. **`coor self-update --to` above the pin needs `--force`.** The plain
    command stops at the pin with a note, also with `--force`.
 5. **A bad pin stops the update.** This is a value that is not a release, a
@@ -36,6 +39,14 @@ Status: taken by an agent for issue #532. Not an owner decision.
   shell of the same agent.
 
 ## Limit
+
+The pin is in the settings folder, but the release is in the executable.
+Agents that share one executable share one release: an update of one agent
+replaces the release of the others, also above their pins. coor cannot find
+the other agents of an executable, so it does not refuse this. It shows it:
+`coor status`, `coor self-update` and the refused UPDATE answer of an agent
+above its pin say that the executable runs a release above the pin. Give
+each pinned agent its own executable.
 
 An older `coor` refuses a `config.toml` with a key that it does not know. Set
 the pin after the agent runs a release with this change.

@@ -548,7 +548,10 @@ progress). Only an order that the broker marks with the authority `admin` or
 - `remote_update = false` in `config.toml` refuses the order.
 - `pinned_version = "<X.Y.Z>"` in `config.toml` is the newest release that
   the order installs. At the pin, the answer is
-  `ACK UPDATE refused: pinned at v<pin>; the broker runs v<version>`.
+  `ACK UPDATE done: v<pin> (pinned; the broker runs v<version>)`.
+  Agents that share one executable share one release: give each pinned
+  agent its own executable. `coor status` warns when the executable runs a
+  release above the pin.
 
 ## coor churn
 
