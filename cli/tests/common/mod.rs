@@ -106,6 +106,8 @@ pub struct State {
     pub live_ts: AtomicBool,
     /// #413: the streams of the presence route (default: one stale reader).
     pub presence: Mutex<Option<Value>>,
+    /// #537: write `pacer` to this file while the next `GET /process` is answered.
+    pub file_on_process: Mutex<Option<PathBuf>>,
     stop: AtomicBool,
 }
 
@@ -387,6 +389,11 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
     }
     if rest == "/status" {
         return status::route(&mut stream, state, method, &body);
+    }
+    if rest == "/process" && method == "GET" {
+        if let Some(file) = state.file_on_process.lock().unwrap().take() {
+            std::fs::write(file, "pacer\n").unwrap();
+        }
     }
     if path != format!("{base}/messages") {
         return answer(&mut stream, 404, &error_body("not_found", "unknown route"));

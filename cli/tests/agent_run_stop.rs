@@ -178,6 +178,26 @@ mod unix {
     }
 
     #[test]
+    fn a_pause_file_that_comes_during_the_process_request_starts_no_session() {
+        let agent = Agent::new("claude", &[]);
+        let pause = agent.root().join("PAUSE");
+        // The broker writes PAUSE while it answers `GET /process`, the last
+        // broker request of the round before the session (review round 4).
+        *agent.f.broker.state.file_on_process.lock().unwrap() = Some(pause.clone());
+        let mut child = agent.spawn(&["--rounds", "1"], "ok");
+        agent.wait_log("pause: the PAUSE file: pacer (", 30);
+        no_session_for(&agent, 1500);
+        std::fs::remove_file(&pause).unwrap();
+        agent.wait_log("pause ended", 10);
+        let start = Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(30), "{}", agent.log());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(agent.calls().len(), 1, "{}", agent.log());
+    }
+
+    #[test]
     fn a_hold_of_the_own_issue_stops_and_a_freeze_survives_a_restart() {
         let agent = Agent::new("codex", &[]);
         std::fs::write(agent.root().join("STOP"), "x\n").unwrap();

@@ -22,7 +22,8 @@ impl Layout {
             return Some(format!("the STOP file {}", stop.display()));
         }
         let pause = self.pause_file();
-        if !pause.exists() {
+        // Any entry named PAUSE pauses, also a symbolic link to nothing.
+        if std::fs::symlink_metadata(&pause).is_err() {
             return None;
         }
         let line = pause_line(&read_head(&pause));
@@ -35,20 +36,29 @@ impl Layout {
     }
 }
 
-/// The first bytes of a regular file. Anything else (a FIFO, a folder, a
-/// file that cannot be read) gives no bytes and still pauses: a FIFO must
-/// not block the loop, and a large file is not read to its end.
+/// The first bytes of a regular file. Anything else (a symbolic link, a
+/// FIFO, a folder, a file that cannot be read) gives no bytes and still
+/// pauses: a link could show the text of a different file, a FIFO must not
+/// block the loop, and a large file is not read to its end.
 fn read_head(path: &Path) -> Vec<u8> {
     use std::io::Read;
-    if !std::fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
+    use std::os::unix::fs::OpenOptionsExt;
+    // O_NOFOLLOW refuses a link; O_NONBLOCK keeps the open of a FIFO that
+    // replaced the file from blocking. The check of the open file follows.
+    let opened = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path);
+    let Ok(file) = opened else {
+        return Vec::new();
+    };
+    if !file.metadata().is_ok_and(|meta| meta.is_file()) {
         return Vec::new();
     }
     let mut head = Vec::new();
-    if let Ok(file) = std::fs::File::open(path) {
-        // A failed read keeps the bytes read before it. One byte more than
-        // the limit tells a first line that does not end in it.
-        let _ = file.take(MAX_PAUSE_READ + 1).read_to_end(&mut head);
-    }
+    // A failed read keeps the bytes read before it. One byte more than the
+    // limit tells a first line that does not end in it.
+    let _ = file.take(MAX_PAUSE_READ + 1).read_to_end(&mut head);
     head
 }
 
@@ -150,6 +160,20 @@ mod tests {
         assert_eq!(layout.file_pause().unwrap(), plain);
         std::fs::remove_file(layout.pause_file()).unwrap();
         std::fs::create_dir(layout.pause_file()).unwrap();
+        assert_eq!(layout.file_pause().unwrap(), plain);
+        std::fs::remove_dir_all(&layout.root).unwrap();
+    }
+
+    #[test]
+    fn a_symbolic_link_named_pause_pauses_and_its_target_is_not_read() {
+        let layout = temp("link");
+        let target = layout.root.join("private");
+        std::fs::write(&target, "private marker\n").unwrap();
+        std::os::unix::fs::symlink(&target, layout.pause_file()).unwrap();
+        let plain = format!("the PAUSE file {}", layout.pause_file().display());
+        assert_eq!(layout.file_pause().unwrap(), plain);
+        // A link to nothing also pauses.
+        std::fs::remove_file(&target).unwrap();
         assert_eq!(layout.file_pause().unwrap(), plain);
         std::fs::remove_dir_all(&layout.root).unwrap();
     }

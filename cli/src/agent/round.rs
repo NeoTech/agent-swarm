@@ -202,11 +202,32 @@ impl Loop<'_> {
         }
     }
 
-    /// One session. The answer is the sleep before the next round.
-    pub fn round(&mut self, level: &str, extras: &Extras) -> Result<Duration, CoorError> {
+    /// One session. The answer is the sleep before the next round, or
+    /// `None` when a pause came before the session start: no session ran.
+    pub fn round(&mut self, level: &str, extras: &Extras) -> Result<Option<Duration>, CoorError> {
+        self.release_left("before the session");
+        // Issue #517: a newer process version is named before the session, so the agent reads it before a lease.
+        let process_note = match crate::process::round_notice(&self.client) {
+            Ok(Some(note)) => {
+                self.log.line(
+                    "process version is newer: the prompt names the files to re-read before the next lease",
+                );
+                Some(note)
+            }
+            Ok(None) => None,
+            Err(err) => {
+                self.log
+                    .line(&format!("cannot read the process version: {err}"));
+                None
+            }
+        };
+        // #537: the broker requests above can take seconds. A pause that
+        // came in that time starts no session, and the inbox stays new.
+        if self.paused() {
+            return Ok(None);
+        }
         let start = now();
         let ts = stamp(start);
-        self.release_left("before the session");
         let inbox = self.take_inbox(&ts);
         let clone = std::path::PathBuf::from(self.value(keys::CLONE).unwrap_or_default());
         let (template, source) = prompt::template(&clone);
@@ -227,20 +248,9 @@ impl Loop<'_> {
             Some(focus) => extras::add_focus(&text, focus),
             None => text,
         };
-        // Issue #517: a newer process version is named before the session, so the agent reads it before a lease.
-        let text = match crate::process::round_notice(&self.client) {
-            Ok(Some(note)) => {
-                self.log.line(
-                    "process version is newer: the prompt names the files to re-read before the next lease",
-                );
-                extras::add_process(&text, &note)
-            }
-            Ok(None) => text,
-            Err(err) => {
-                self.log
-                    .line(&format!("cannot read the process version: {err}"));
-                text
-            }
+        let text = match &process_note {
+            Some(note) => extras::add_process(&text, note),
+            None => text,
         };
         let runs = self.layout.runs();
         let files = Files {
@@ -324,12 +334,12 @@ impl Loop<'_> {
         ));
         self.release_left("after the session");
         if ended.stopped {
-            return Ok(Duration::ZERO);
+            return Ok(Some(Duration::ZERO));
         }
         if seconds < FAST_SECONDS && result.is_none() && !ended.timed_out {
             let detail = format!("see {}", files.log.display());
             if self.fast_failure(&detail) {
-                return Ok(Duration::ZERO);
+                return Ok(Some(Duration::ZERO));
             }
         } else {
             self.fast_failures = 0;
@@ -347,7 +357,7 @@ impl Loop<'_> {
             body["last_result"] = json!(r);
         }
         self.set_status(body);
-        Ok(Duration::from_secs(sleep))
+        Ok(Some(Duration::from_secs(sleep)))
     }
 }
 

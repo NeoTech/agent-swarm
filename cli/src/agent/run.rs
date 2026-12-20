@@ -250,7 +250,7 @@ impl Loop<'_> {
 
     /// True while the loop must start no round. A change is logged and
     /// reported once.
-    fn paused(&mut self) -> bool {
+    pub fn paused(&mut self) -> bool {
         let reason = self.pause_reason();
         if reason != self.shown_pause {
             match &reason {
@@ -361,13 +361,18 @@ impl Loop<'_> {
             if self.paused() {
                 continue;
             }
-            started += 1;
             // A round that fails (a session that cannot start, a record
             // that cannot be written) is a fast failure, not the loop end:
             // a restart would only fail again.
             let sleep = match self.round(&level, &extras) {
-                Ok(sleep) => sleep,
+                // A pause came just before the session start: no session.
+                Ok(None) => continue,
+                Ok(Some(sleep)) => {
+                    started += 1;
+                    sleep
+                }
                 Err(err) => {
+                    started += 1;
                     // The `session` status of the failed round must not stay (#357).
                     let sleep = self.limit(keys::IDLE_SLEEP_S);
                     let until = record::rfc3339(record::now() + sleep as i64);
