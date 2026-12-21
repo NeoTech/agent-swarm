@@ -157,3 +157,23 @@ fn the_monitor_reports_an_age_and_never_the_path() {
     let body = watch.report(&record, SystemTime::now()).unwrap();
     assert!(body["age_s"].as_u64().unwrap() <= 1, "{body}");
 }
+
+#[test]
+fn only_a_missing_record_means_no_session() {
+    // Issue #528: a record that cannot be read is not "no session".
+    let home = scratch("exists");
+    let record = home.join("watch-record.txt");
+    assert_eq!(exists(&record), Ok(false), "missing");
+    save(&record, "/tmp/session.log").unwrap();
+    assert_eq!(exists(&record), Ok(true));
+    std::fs::write(&record, "").unwrap();
+    assert_eq!(
+        exists(&record),
+        Ok(true),
+        "an empty record is still a record"
+    );
+    forget(&record).unwrap();
+    // A folder at the path: the read fails on each system, and not with NotFound.
+    std::fs::create_dir(&record).unwrap();
+    assert!(exists(&record).is_err(), "{:?}", exists(&record));
+}

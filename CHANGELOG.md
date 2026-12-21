@@ -2,13 +2,16 @@
 
 ## Unreleased
 
-- Fix: a `coor wrap` start that fails after the monitor start does not
-  move the cursor (#546). Before, the monitor could read a message and move
-  its cursor, and then a later start step failed (the commit of the Codex
-  deny rules, the channel session or the start of the program). No tool got
-  the message, and the next start did not give it again. Now the monitor
-  holds each message line until the program runs. A failed start ends the
-  monitor before the cursor moves.
+- New: `coor monitor --release-on-hold` (#528). While a stopping HOLD or
+  FREEZE from a typed command for the agent is in force (a text HOLD is
+  data) and no session watch record exists
+  (`coor status set session --watch <file>`), the monitor releases the work
+  leases and the build slots of the agent before each heartbeat, with the
+  reason `hold`, and sets the status `stopped` with `<hold>; released <n>
+  leases`. Before, the heartbeat of the monitor kept the leases of a held
+  agent whose loop had stopped. The flag is off by default. `coor agent run`
+  now names the number of released leases in its pause status, and tries the
+  lease list one more time after a failed call.
 - New: `--pace-margin <points>` and `--pace-action review-only|wait` of `coor
   agent init` and `coor agent new` (#531). They write `pace_margin` and
   `pace_action` into `[preflight.usage.<tool>]` of the `config.toml` of the
@@ -60,6 +63,13 @@
   gets one `job_stalled` event message. New status ops `job_start`,
   `job_progress` and `job_end`; `jobs` in the presence answer and on each
   agent row of the console snapshot (docs/protocol.md, section 26).
+- Fix: a `coor wrap` start that fails after the monitor start does not
+  move the cursor (#546). Before, the monitor could read a message and move
+  its cursor, and then a later start step failed (the commit of the Codex
+  deny rules, the channel session or the start of the program). No tool got
+  the message, and the next start did not give it again. Now the monitor
+  holds each message line until the program runs. A failed start ends the
+  monitor before the cursor moves.
 - Fix: the session id of the channel delivery has a random part (#513).
   The hand-off folder is now `<home>/wrap/channel-<pid>-<16 hex digits>/`.
   Before, a `coor channel` server of an earlier `coor wrap` with the same
