@@ -55,3 +55,9 @@ process_marker = "Loosened rules:"
 
 # A PR from an author without push access waits (outside PR).
 outside_waits = true
+
+# Labels that skip a PR in `coor digest --help-wanted`.
+skip_labels = ["blocked", "P?"]
+
+# Idle hours before a conflicting or rework PR qualifies for takeover.
+takeover_idle_min_hours = 1

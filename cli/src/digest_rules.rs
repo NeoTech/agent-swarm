@@ -43,6 +43,19 @@ pub struct DigestRules {
     pub process_marker: Option<String>,
     #[serde(default)]
     pub outside_waits: bool,
+    /// Labels that skip a PR in `coor digest --help-wanted`.
+    #[serde(default)]
+    pub skip_labels: Vec<String>,
+    /// Minimum idle hours before a conflicting or rework PR qualifies for
+    /// takeover (default: 1 when unset).
+    #[serde(default)]
+    pub takeover_idle_min_hours: Option<u32>,
+    /// Maximum idle hours for a takeover candidate (`None`: unbounded).
+    #[serde(default)]
+    pub takeover_idle_max_hours: Option<u32>,
+    /// When true, only safety-floor PRs need an audit after review.
+    #[serde(default)]
+    pub audit_safety_only: bool,
 }
 
 /// Where the rules came from, for the head line of the digest.
@@ -98,10 +111,18 @@ pub fn parse(text: &str, what: &str) -> Result<DigestRules, CoorError> {
         || empty(&rules.maintainer_paths)
         || empty(&rules.priorities)
         || empty(&rules.merge_decisions)
+        || empty(&rules.skip_labels)
     {
         return Err(CoorError::Config(format!(
             "the digest rules ({what}) have an empty path, word, label or decision"
         )));
+    }
+    if let (Some(min), Some(max)) = (rules.takeover_idle_min_hours, rules.takeover_idle_max_hours) {
+        if min > max {
+            return Err(CoorError::Config(format!(
+                "the digest rules ({what}) have takeover_idle_min_hours ({min}) greater than takeover_idle_max_hours ({max})"
+            )));
+        }
     }
     Ok(rules)
 }

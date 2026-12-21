@@ -148,6 +148,26 @@ pub fn load(
     resolve(home, flags, env, file, channel.as_deref())
 }
 
+/// The agent id alone, for a read-only command that needs no channel or
+/// broker address: `--agent-id`, then `COOR_AGENT_ID`, then `agent_id` of
+/// the config file. No home folder gives the flag or environment value.
+pub fn agent_id_only(
+    flags: &Overrides,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<String>, CoorError> {
+    let from_file = match home_dir(flags, env) {
+        Ok(home) => read_config(&home.join(CONFIG_FILE))?.agent_id,
+        Err(_) => None,
+    };
+    Ok(flags
+        .agent_id
+        .clone()
+        .or_else(|| env(ENV_AGENT_ID))
+        .or(from_file)
+        .map(|v| v.trim().to_string())
+        .filter(|v| message::is_agent_id(v)))
+}
+
 /// Resolve monitor channels in flag, environment, or file order.
 pub fn load_monitors(
     flags: &Overrides,
