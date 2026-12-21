@@ -308,18 +308,34 @@ enum Recheck {
     Lost,
 }
 
-/// Compare the lease list with `own`, the answer of the take. The own lease
-/// is the one with the same key and the same `lease_id`: the key alone also
-/// matches a lease that another agent took after a forced release.
+/// The own lease is the one with the same key and the same `lease_id`: the key
+/// alone also matches a lease that another agent took after a forced release.
+fn is_own(lease: &Value, own: &Value) -> bool {
+    ["key", "lease_id"]
+        .iter()
+        .all(|field| lease.get(field) == own.get(field))
+}
+
+/// Release the own lease only if a new read of the leases still shows it: the
+/// broker deletes by key, and an admin token can delete the lease of another.
+fn release_own(broker: &dyn LeaseBroker, key: &str, own: &Value) -> Result<(), CoorError> {
+    let answer = broker.leases()?;
+    let leases = answer.get("leases").and_then(Value::as_array);
+    if leases.is_some_and(|list| list.iter().any(|lease| is_own(lease, own))) {
+        broker.release(key)?;
+    }
+    Ok(())
+}
+
+/// Compare the lease list with `own`, the answer of the take.
 fn recheck(answer: &Value, entry: &WantedEntry, own: &Value) -> Result<Recheck, CoorError> {
     let mut others = answer.clone();
     let mut live = false;
     if let Some(list) = others.get_mut("leases").and_then(Value::as_array_mut) {
-        let same = |lease: &Value, field: &str| lease.get(field) == own.get(field);
         list.retain(|lease| {
-            let is_own = same(lease, "key") && same(lease, "lease_id");
-            live |= is_own;
-            !is_own
+            let mine = is_own(lease, own);
+            live |= mine;
+            !mine
         });
     }
     let claims = BrokerClaims::parse(&others)?;
@@ -357,11 +373,11 @@ pub(crate) fn take_first(
             Ok(Recheck::Held) => {}
             Ok(Recheck::Lost) => continue,
             Ok(Recheck::Contested) => {
-                broker.release(&key)?;
+                release_own(broker, &key, &answer)?;
                 continue;
             }
             Err(err) => {
-                if let Err(release) = broker.release(&key) {
+                if let Err(release) = release_own(broker, &key, &answer) {
                     eprintln!("coor digest: the lease {key} was not released: {release}");
                 }
                 return Err(err);

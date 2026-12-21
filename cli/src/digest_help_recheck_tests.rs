@@ -148,3 +148,49 @@ fn a_negated_word_in_a_passing_verdict_does_not_fail_the_audit() {
     let pr = pr_item(33, "mkinney", Some("m3-writer"));
     assert_eq!(eval(pr, &[review, audit]), None, "the audit clears the PR");
 }
+
+/// A broker where another agent gets the contested key after the recheck: the
+/// first read shows the own lease and a claim, each later read the new lease.
+struct ReplacedLease {
+    reads: RefCell<u32>,
+    released: RefCell<Vec<String>>,
+}
+
+impl LeaseBroker for ReplacedLease {
+    fn leases(&self) -> Result<Value, CoorError> {
+        *self.reads.borrow_mut() += 1;
+        let id = if *self.reads.borrow() == 1 {
+            "own-30"
+        } else {
+            "new-30"
+        };
+        Ok(json!({"leases": [
+            {"key": "file:pr/30", "pr": 30, "lease_id": id},
+            {"key": "issue:30", "kind": "review"}
+        ]}))
+    }
+    fn take(&self, payload: &Value) -> Result<Value, CoorError> {
+        Ok(json!({
+            "key": payload["key"], "pr": payload["pr"], "lease_id": "own-30",
+            "expires_at": "2026-12-20T13:00:00Z"
+        }))
+    }
+    fn release(&self, key: &str) -> Result<Value, CoorError> {
+        self.released.borrow_mut().push(key.to_string());
+        Ok(json!({"released": key}))
+    }
+}
+
+#[test]
+fn cleanup_does_not_release_a_lease_that_replaced_the_contested_one() {
+    let broker = ReplacedLease {
+        reads: RefCell::new(0),
+        released: RefCell::new(Vec::new()),
+    };
+    let candidates = [eval(conflicting(30), &[]).expect("takeover")];
+    assert!(matches!(
+        take_first(&broker, &candidates),
+        Err(CoorError::NoWork(_))
+    ));
+    assert!(broker.released.borrow().is_empty());
+}
