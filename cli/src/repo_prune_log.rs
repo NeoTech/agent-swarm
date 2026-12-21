@@ -59,11 +59,33 @@ pub fn append(path: &Path, entry: &Entry) -> Result<(), CoorError> {
         .map_err(|err| failed("write", path, &err))
 }
 
-/// The newest entry of each branch of the fork. A line that cannot be read
-/// is an error: a restore must not use a log that it does not understand.
+/// Check that `newest` can read the log, before a run adds to it: a branch in
+/// a log that `restore` refuses cannot come back. A log that does not exist
+/// is good.
+pub fn check(path: &Path) -> Result<(), CoorError> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => entries(path, &text).map(|_| ()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(failed("read", path, &err)),
+    }
+}
+
+/// The newest entry of each branch of the fork.
 pub fn newest(path: &Path, fork: &str) -> Result<BTreeMap<String, Entry>, CoorError> {
     let text = std::fs::read_to_string(path).map_err(|err| failed("read", path, &err))?;
     let mut found = BTreeMap::new();
+    for entry in entries(path, &text)? {
+        if entry.repo.eq_ignore_ascii_case(fork) {
+            found.insert(entry.branch.clone(), entry);
+        }
+    }
+    Ok(found)
+}
+
+/// Each entry of the log text. A line that cannot be read is an error: a
+/// restore must not use a log that it does not understand.
+fn entries(path: &Path, text: &str) -> Result<Vec<Entry>, CoorError> {
+    let mut found = Vec::new();
     for (index, line) in text.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
@@ -78,9 +100,7 @@ pub fn newest(path: &Path, fork: &str) -> Result<BTreeMap<String, Entry>, CoorEr
                     index + 1
                 ))
             })?;
-        if entry.repo.eq_ignore_ascii_case(fork) {
-            found.insert(entry.branch.clone(), entry);
-        }
+        found.push(entry);
     }
     Ok(found)
 }

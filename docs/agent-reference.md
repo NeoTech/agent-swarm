@@ -412,7 +412,7 @@ Role: none. Write or print the agent skill file.
 Role: worker (the agent token). Not for Windows. Make and run a headless agent that starts one model session
 for each round.
 
-    coor agent init <name> [--tool claude|codex|grok|agy] [--repo <owner/repo>] [--fork <owner/repo>] [--token-stdin | --token-file <file>] [--tool-config-dir <dir>] [--from-cursor <dir>] [--check]
+    coor agent init <name> [--tool claude|codex|grok|agy] [--repo <owner/repo>] [--fork <owner/repo>] [--token-stdin | --token-file <file>] [--tool-config-dir <dir>] [--from-cursor <dir>] [--pace-margin <points>] [--pace-action review-only|wait] [--check]
     coor agent run <name> [--rounds <n>] [--agents-dir <dir>]
     coor agent service install|check|remove (<name> | --all) [--dry-run]
     coor agent soak <name>... [--need-tool <tool>]... [--hours <n>] [--agents-dir <dir>]
@@ -423,6 +423,8 @@ for each round.
   folder differs. A clone with a different origin is exit `2` in both modes.
   A new folder starts at the newest message; `--from-cursor <old coor folder>`
   continues at the position of that folder (stop its monitor first).
+  `--pace-margin` (0 to 100) and `--pace-action` set the weekly pace check of
+  this agent in its own `config.toml`; a later run without them keeps it.
 - `run` pauses on a `STOP` file in the agent folder, on `HOLD all`, `HOLD #N`
   of its own work, `HOLD <agent id>` or `FREEZE` from a sender (`GO` or
   `UNFREEZE` of the same sender ends it), and at `DAILY_MAX` sessions in a UTC
@@ -587,6 +589,8 @@ fork, and restore them. A headless session cannot run it.
 - `--apply` reads each branch again, writes it to the log
   (`repo-prune.jsonl` in the settings folder), then deletes it. GitHub
   refuses the delete when the tip moved.
+- `prune` refuses a log that `restore` cannot read, before the first delete.
+  Repair the line that it names, or give a different file with `--log`.
 - `restore` makes a branch of the log again at its logged commit. A branch
   that exists stays as it is.
 - Exit `0` done. `1` one or more branches failed, or an error. `2` usage.

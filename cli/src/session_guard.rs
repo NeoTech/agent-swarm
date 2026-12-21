@@ -74,7 +74,7 @@ fn same_folder(a: &Path, b: &Path) -> bool {
 
 /// The refusal of a subcommand in a headless session, or `None`. A command
 /// that uses a different settings folder (a test with its own COOR_HOME, a
-/// `coor job run` folder) is not refused. When coor cannot find the folder
+/// `coor job run` folder) is not refused, except `coor repo`. When coor cannot find the folder
 /// of the command, it refuses.
 pub fn refusal(
     sub: Subcommand,
@@ -84,6 +84,15 @@ pub fn refusal(
     let session = env(ENV_SESSION_HOME).filter(|v| !v.is_empty())?;
     if allowed(sub, args) {
         return None;
+    }
+    // #530: `coor repo` deletes branches with the login of the GitHub CLI, so
+    // a different settings folder does not make it safe.
+    if sub == Subcommand::Repo {
+        return Some(
+            "a headless session of coor agent run cannot run 'coor repo', with any settings folder: \
+             it changes branches with the GitHub login (docs/agent.md, 'coor in a session')"
+                .into(),
+        );
     }
     let session = Path::new(&session);
     let flags = home_flags(args);

@@ -13,7 +13,7 @@ use crate::issue_source::{run_program, ENV_GH};
 use crate::merge_audit::format_time;
 use crate::repo_prune_args::{check_patterns, parse, RepoArgs, Verb, USAGE};
 use crate::repo_prune_github::{read_branch, read_fork, update_ref, Branch, Fork, NO_COMMIT};
-use crate::repo_prune_log::{append, newest, Entry, LOG_FILE};
+use crate::repo_prune_log::{append, check, newest, Entry, LOG_FILE};
 use crate::repo_prune_plan::{decide, Choice, Rules};
 use crate::settings::{home_dir, read_config, Overrides, CONFIG_FILE};
 
@@ -277,6 +277,9 @@ pub fn run_with(
             })?;
             check_patterns(&file.protect)?;
             let protect = [parsed.protect.clone(), file.protect].concat();
+            // Before the first GitHub call: no branch goes into a log that
+            // `restore` cannot read. A dry run tells the same.
+            check(&log)?;
             if parsed.apply && parsed.log.is_none() {
                 create_private_dir(&home)?;
             }

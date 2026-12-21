@@ -260,6 +260,7 @@ pub(crate) fn run_with(
     let settings = broker::settings(&layout.coor_home(), &worker, &channel)?;
     // A bad old folder and a bad token are refused before init writes anything.
     let carried = steps::carried(args.from_cursor.as_deref(), &settings, args.check)?;
+    super::pace_config::precheck(&layout.coor_home(), tool, &args.pace)?;
     let tokens = (args.token_stdin, args.token_file.as_deref());
     let new_token = steps::new_token(tokens, &settings, stdin)?;
 
@@ -305,6 +306,7 @@ pub(crate) fn run_with(
         &mut report,
         diag,
     )?;
+    super::pace_config::ensure(&layout.coor_home(), tool, &args.pace, &mut report)?;
     start::ensure(&settings, carried.as_ref(), &mut report, diag)?;
     ensure_env(&layout.env_file(), old_env.as_ref(), &set, &mut report)?;
     steps::ensure_clone(&clone, &remotes, &mut report)?;

@@ -7,8 +7,15 @@
   branch goes only when its tip is exactly the head of a merged PR and no
   open PR uses it. `--closed-days <n>` adds the branches of PRs that closed
   without a merge. Each delete is in a log first, and `coor repo restore`
-  brings the branches back. `[repo_prune] protect` in `config.toml` and
-  `--protect` keep branches by name.
+  brings the branches back. A log that `restore` cannot read stops `prune`
+  before the first delete. `[repo_prune] protect` in `config.toml` and
+  `--protect` keep branches by name. A headless session cannot run
+  `coor repo`, with any settings folder.
+- New: `--pace-margin <points>` and `--pace-action review-only|wait` of `coor
+  agent init` and `coor agent new` (#531). They write `pace_margin` and
+  `pace_action` into `[preflight.usage.<tool>]` of the `config.toml` of the
+  agent, so each agent has its own weekly pace. A later run with other values
+  updates them; without the flags the values stay.
 - New: `coor wrap` gives the tool a deny policy (#522). **This changes each
   `coor wrap` start.** A built-in baseline refuses a force push, a push to
   the default branch or to `upstream`, `gh pr merge`, `gh pr close`, `gh

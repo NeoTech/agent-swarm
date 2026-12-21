@@ -23,6 +23,8 @@ Status: taken by an agent for issue #530. Not an owner decision.
 6. **The log comes before the delete.** The entry is on the disk first. If
    the log cannot be written, the run stops. After a failed delete the log
    has an entry too many; `restore` does not touch a branch that exists.
+   `prune` reads the log before the first GitHub call and refuses one that
+   `restore` cannot read. The user repairs it or names another with `--log`.
 7. **Only a fork.** A repository that is not a fork is refused: its branches
    can belong to other people.
 8. **Protected patterns** come from `--protect`, from `[repo_prune] protect`
@@ -31,7 +33,9 @@ Status: taken by an agent for issue #530. Not an owner decision.
 ## Dropped
 
 - A delete with `git push --force-with-lease`: it needs a clone of the fork.
-- A run in a headless session: the session guard refuses the command, as it
-  refuses each command that is not part of a round.
+- A run in a headless session: the session guard refuses the command with any
+  settings folder. The other refused commands are refused only with the
+  folder of the agent, but `coor repo` works with the GitHub login, which
+  `--home` does not change.
 - A branch with no PR: the command cannot know if it holds work, so it
   stays.
