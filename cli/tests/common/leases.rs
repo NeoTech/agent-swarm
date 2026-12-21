@@ -1,7 +1,7 @@
 //! The lease routes of the mock broker: take, renew, release, list and heartbeat by docs/protocol.md (sections 7, 8 and 11). The expiry is the work of the real broker and is not here.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
@@ -23,6 +23,10 @@ pub struct Leases {
     pub calls: Mutex<Vec<String>>,
     /// Do the next n lease calls of each method, but close the connection with no answer.
     pub drop_answers: AtomicUsize,
+    /// #528: run once at the next lease list, before the answer.
+    pub on_list: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// #528: while true, each lease list gets `503` (checked before `on_list`).
+    pub refuse_lists: AtomicBool,
 }
 
 impl Leases {
@@ -79,6 +83,15 @@ pub fn handle(state: &State, agent: &str, method: &str, rest: &str, body: &[u8])
         .lock()
         .unwrap()
         .push(format!("{method} {rest}"));
+    if (method, rest) == ("GET", "/leases") {
+        if state.leases.refuse_lists.load(Ordering::SeqCst) {
+            return (503, error_body("unavailable", "lease list refused"));
+        }
+        let hook = state.leases.on_list.lock().unwrap().take();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
     let mut table = state.leases.table.lock().unwrap();
     let now = "2026-11-29T10:15:02.120Z";
     match (method, rest) {

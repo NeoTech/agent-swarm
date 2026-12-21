@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use crate::error::CoorError;
-use crate::lease_key::LeaseKey;
 use crate::preflight::{self, Outcome};
 use crate::preflight_tool::Tool;
 use crate::status;
@@ -164,27 +163,6 @@ impl Loop<'_> {
         }
     }
 
-    /// Release each lease of this agent: no session runs now, so a lease
-    /// that is left would get the monitor heartbeat for ever.
-    pub fn release_left(&mut self, when: &str) {
-        for key in self.my_leases() {
-            let Ok(parsed) = LeaseKey::parse(&key) else {
-                self.log
-                    .line(&format!("lease {key:?} has a key that coor cannot release"));
-                continue;
-            };
-            match self
-                .client
-                .delete_json(&format!("leases/{}", parsed.path_part()))
-            {
-                Ok(_) => self.log.line(&format!("released the lease {key} {when}")),
-                Err(err) => self
-                    .log
-                    .line(&format!("cannot release the lease {key}: {err}")),
-            }
-        }
-    }
-
     /// Move the new inbox lines to `inbox.d/<stamp>.jsonl` for the session.
     fn take_inbox(&self, stamp: &str) -> String {
         let new = self.layout.inbox().join(NEW_INBOX);
@@ -207,6 +185,7 @@ impl Loop<'_> {
         let start = now();
         let ts = stamp(start);
         self.release_left("before the session");
+        self.released_unshown = 0;
         let inbox = self.take_inbox(&ts);
         let clone = std::path::PathBuf::from(self.value(keys::CLONE).unwrap_or_default());
         let (template, source) = prompt::template(&clone);
@@ -322,7 +301,11 @@ impl Loop<'_> {
             "session end {ts}: exit {code}, {seconds} s, {} resumes, {shown}",
             ended.resumes
         ));
-        self.release_left("after the session");
+        let released = self.release_left("after the session");
+        // #528: a hold that came during the session pauses next; its status names these leases.
+        if self.shown_pause.is_none() && self.pause_reason().is_some() {
+            self.released_unshown += released;
+        }
         if ended.stopped {
             return Ok(Duration::ZERO);
         }

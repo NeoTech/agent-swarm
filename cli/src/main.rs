@@ -51,6 +51,7 @@ fn run_monitor(words: &[String]) -> Result<ExitCode, CoorError> {
         from: parsed.from,
         max_backlog: parsed.max_backlog,
         jq: parsed.jq,
+        release_on_hold: parsed.release_on_hold,
         ..MonitorOptions::default()
     };
     if settings.len() == 1 {

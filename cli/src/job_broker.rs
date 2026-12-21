@@ -7,7 +7,7 @@ use serde_json::json;
 use crate::credentials::Token;
 use crate::error::CoorError;
 use crate::http::Client;
-use crate::lease_key::LeaseKey;
+use crate::lease_release::{self, Failure};
 use crate::settings::Settings;
 
 use super::Identity;
@@ -46,24 +46,15 @@ pub(super) fn release(
 ) {
     let client = Client::new(&settings.endpoint, &settings.channel, token);
     let scrub = |err: CoorError| token.scrub(&err.to_string());
-    match client.get_json("leases") {
-        Ok(answer) => {
-            let leases = answer["leases"].as_array().cloned().unwrap_or_default();
-            for key in leases
-                .iter()
-                .filter(|l| l["holder"].as_str() == Some(agent))
-                .filter_map(|l| l["key"].as_str())
-            {
-                let line = match LeaseKey::parse(key) {
-                    Ok(parsed) => {
-                        match client.delete_json(&format!("leases/{}", parsed.path_part())) {
-                            Ok(_) => format!("coor job: released the lease {key} of {agent}"),
-                            Err(err) => {
-                                format!("coor job: cannot release the lease {key}: {}", scrub(err))
-                            }
-                        }
+    match lease_release::held(&client, agent) {
+        Ok(leases) => {
+            for key in leases.iter().map(|lease| lease.key.as_str()) {
+                let line = match lease_release::release(&client, key, None) {
+                    Ok(()) => format!("coor job: released the lease {key} of {agent}"),
+                    Err(Failure::Refused(err)) => {
+                        format!("coor job: cannot release the lease {key}: {}", scrub(err))
                     }
-                    Err(_) => {
+                    Err(Failure::BadKey) => {
                         format!("coor job: the lease {key:?} has a key that coor cannot release")
                     }
                 };
