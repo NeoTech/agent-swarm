@@ -5,6 +5,8 @@ use crate::channel::Channel;
 use crate::error::CoorError;
 use crate::preflight_tool::Tool;
 
+use super::pace_config::{self, PaceWant};
+
 pub const NEW_USAGE: &str = "\
 Usage: coor agent new <name> [--mode wrap|headless] [--tool claude|codex|grok|agy]
                       [--role reader|sender|worker] [--token-file <file> | --token-stdin]
@@ -12,6 +14,7 @@ Usage: coor agent new <name> [--mode wrap|headless] [--tool claude|codex|grok|ag
                       [--workdir <dir>] [--home <dir>] [--direct-from <agent id>]...
                       [--quiet-limit <seconds>] [--skip-permissions]
                       [--tool-config-dir <dir>] [--from-cursor <dir>]
+                      [--pace-margin <points>] [--pace-action review-only|wait]
                       [--worker-url <url>] [--channel <owner/repo>] [--agents-dir <dir>]
                       [--force] [--check] [--interactive] [-- <tool args>...]
 
@@ -49,6 +52,8 @@ A second run changes nothing that is correct and repairs the file modes.
   -- <tool args>      wrap: more words for the tool in the start line.
   --tool-config-dir, --from-cursor
                       As coor agent init (--from-cursor also for wrap).
+  --pace-margin, --pace-action
+                      The weekly pace of this agent, as coor agent init.
   --worker-url, --channel
                       The broker. Default: the settings of your own coor
                       folder, else the .coor.toml of --channel (coor join).
@@ -87,7 +92,7 @@ impl Mode {
 }
 
 /// The parsed options of `coor agent new`.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct NewArgs {
     pub help: bool,
     pub name: String,
@@ -107,6 +112,7 @@ pub struct NewArgs {
     pub skip_permissions: bool,
     pub tool_config_dir: Option<String>,
     pub from_cursor: Option<String>,
+    pub pace: PaceWant,
     pub worker_url: Option<String>,
     pub channel: Option<Channel>,
     pub agents_dir: Option<String>,
@@ -165,6 +171,8 @@ fn flag(
         "home" => args.home = Some(value(words)?),
         "tool-config-dir" => args.tool_config_dir = Some(value(words)?),
         "from-cursor" => args.from_cursor = Some(value(words)?),
+        "pace-margin" => args.pace.margin = Some(pace_config::margin(&value(words)?)?),
+        "pace-action" => args.pace.action = Some(pace_config::action(&value(words)?)?),
         "worker-url" => args.worker_url = Some(value(words)?),
         "agents-dir" => args.agents_dir = Some(value(words)?),
         "quiet-limit" => {
@@ -364,6 +372,7 @@ mod tests {
             &["a", "--mode", "wrap", "--tool-config-dir", "/c"],
             &["a", "--mode", "wrap", "--mode", "wrap"],
             &["a", "--home", ""],
+            &["a", "--pace-margin", "-1"],
             &["a", "--frob"],
         ] {
             assert!(parse_new(&words(bad)).is_err(), "{bad:?}");

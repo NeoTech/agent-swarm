@@ -1,4 +1,4 @@
-//! End-to-end test of #546 with the mock broker of tests/common: a `coor wrap` start that fails after the monitor start (a read-only Codex rules folder) does not move the cursor past a message that no tool got, so the next start replays it. Unix only, no network.
+//! End-to-end test of #546 with the mock broker of tests/common: a `coor wrap` start that fails after the monitor start (a plain file in place of the Codex rules folder) does not move the cursor past a message that no tool got, so the next start replays it. Unix only, no network.
 // Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
 #![cfg(all(unix, feature = "wrap"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -48,17 +48,21 @@ fn a_start_that_fails_after_the_monitor_start_moves_no_cursor_and_the_next_start
     assert_eq!(first.code, Some(0), "{}", first.stderr);
     assert_eq!(std::fs::read_dir(&rules).unwrap().count(), 1);
 
-    // 2. No rule now, and the rules folder is read-only: the commit cannot
-    //    remove the old rule file, after the monitor start.
+    // 2. No rule now, and a plain file has the place of the rules folder: the
+    //    commit cannot remove the old rule file, after the monitor start. This
+    //    fails for root also, which a read-only folder does not stop.
     std::fs::write(
         home.join("config.toml"),
         format!("{config}\n[wrap.deny]\nbaseline = false\n"),
     )
     .unwrap();
-    std::fs::set_permissions(&rules, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let kept = codex_home.join("rules-kept");
+    std::fs::rename(&rules, &kept).unwrap();
+    std::fs::write(&rules, "").unwrap();
     let seq = broker.push("boss", "w546", "hello 546");
     let failed = wrap(&home, &bin, &codex_home, "1");
-    std::fs::set_permissions(&rules, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::remove_file(&rules).unwrap();
+    std::fs::rename(&kept, &rules).unwrap();
     assert_ne!(failed.code, Some(0), "{}", failed.stderr);
     assert!(
         failed.stderr.contains("cannot remove the old deny rules"),
