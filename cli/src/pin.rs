@@ -53,7 +53,7 @@ pub fn read(home: &Path) -> Result<Option<String>, CoorError> {
 
 /// True for a symbolic link whose target does not exist.
 fn broken_link(path: &Path) -> bool {
-    path.symlink_metadata().is_ok() &&matches!(path.try_exists(), Ok(false))
+    path.symlink_metadata().is_ok() && matches!(path.try_exists(), Ok(false))
 }
 
 /// The dotted name of the first table at or below `value` that has [`KEY`].
