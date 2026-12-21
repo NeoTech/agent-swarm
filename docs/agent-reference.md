@@ -616,7 +616,9 @@ fork, and restore them. A headless session cannot run it.
   without a merge more than n days ago, at the same tip.
 - These branches stay: the default branch, a branch that GitHub or a
   pattern protects, the head of an open PR in any repository, and the base
-  of an open PR in the fork. `*` in a pattern is any text.
+  of an open PR in the fork. `*` in a pattern is any text. GitHub protects a
+  branch with a branch protection rule or with an active ruleset of the
+  repository or its organization, whatever the ruleset blocks.
   `config.toml` can hold patterns: `[repo_prune]`, then
   `protect = ["release/*"]`.
 - `--apply` reads each branch again, writes it to the log

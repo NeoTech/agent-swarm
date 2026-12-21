@@ -1,4 +1,4 @@
-//! The GitHub calls of `coor repo prune` and `restore` (NeoTech/agent-swarm#530): the branches of a fork with the PRs that each one is the head of, and a ref update that GitHub does only when the branch is at the expected commit; GitHub GraphQL API (`Ref.associatedPullRequests`, `updateRefs` with `beforeOid`) through `gh api graphql`.
+//! The GitHub calls of `coor repo prune` and `restore` (NeoTech/agent-swarm#530): the branches of a fork with the PRs that each one is the head of, and a ref update that GitHub does only when the branch is at the expected commit; GitHub GraphQL API (`Ref.associatedPullRequests`, `Ref.rules`, `updateRefs` with `beforeOid`) through `gh api graphql`.
 
 use std::collections::HashMap;
 
@@ -14,7 +14,7 @@ pub const NO_COMMIT: &str = "0000000000000000000000000000000000000000";
 const LIST_LIMIT: usize = 1000;
 
 /// The fields of one branch, for the two queries.
-const REF_FIELDS: &str = "name target { oid } branchProtectionRule { pattern } associatedPullRequests(first: 50, orderBy: {field: CREATED_AT, direction: DESC}) { totalCount nodes { number state closedAt headRefOid headRefName headRepository { nameWithOwner } } }";
+const REF_FIELDS: &str = "name target { oid } branchProtectionRule { pattern } rules(first: 1) { totalCount } associatedPullRequests(first: 50, orderBy: {field: CREATED_AT, direction: DESC}) { totalCount nodes { number state closedAt headRefOid headRefName headRepository { nameWithOwner } } }";
 const REPO_FIELDS: &str = "id nameWithOwner isFork defaultBranchRef { name }";
 
 /// One PR that has the branch as its head, in the fork or in another repository.
@@ -37,6 +37,8 @@ pub struct Branch {
     pub tip: String,
     /// A branch protection rule of GitHub matches the name.
     pub protected: bool,
+    /// A rule of an active repository or organization ruleset applies to it.
+    pub in_ruleset: bool,
     /// An open PR in the fork has the branch as its base.
     pub is_base: bool,
     /// The PRs, newest first.
@@ -109,6 +111,10 @@ fn branch(node: &Value, fork: &str, is_base: bool) -> Result<Branch, CoorError> 
     Ok(Branch {
         tip: commit(&node["target"]["oid"])?,
         protected: !node["branchProtectionRule"].is_null(),
+        in_ruleset: node["rules"]["totalCount"]
+            .as_u64()
+            .ok_or_else(|| bad("no ruleset count"))?
+            > 0,
         is_base,
         prs: nodes
             .iter()

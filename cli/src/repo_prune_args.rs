@@ -13,8 +13,8 @@ Usage: coor repo prune --fork <owner/repo> [--apply] [--closed-days <n>]
 prune lists the branches of a fork that it can delete, and why. It deletes
 them only with --apply. A branch can go when its tip is exactly the head of a
 merged PR from that branch. These branches always stay: the default branch, a
-protected branch, the head of an open PR in any repository, and the base of
-an open PR in the fork.
+protected branch, a branch in an active ruleset, the head of an open PR in any
+repository, and the base of an open PR in the fork.
 
   --fork <owner/repo>  the fork. A repository that is not a fork is refused
   --apply              do it. Each branch is read again first, and GitHub
