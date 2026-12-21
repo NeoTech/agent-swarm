@@ -1,8 +1,17 @@
 //! Helpers that run the coor binary in a test, with a clean environment and a time limit.
 
+use std::net::{SocketAddr, TcpListener};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+
+/// An address on 127.0.0.1 with no listener.
+pub fn free_addr() -> SocketAddr {
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+}
 
 /// The result of one run of the coor binary.
 pub struct Run {

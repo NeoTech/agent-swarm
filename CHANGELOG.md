@@ -2,16 +2,16 @@
 
 ## Unreleased
 
-- New: `coor digest --riders [--author <login>]` (#535). It lists each open
-  PR of one author (default: the login of the GitHub CLI) with the first
-  merge loop condition (1 to 5) that fails on its exact head, or `RIDER <PR>
-  <full head>`. It also reads the "do not ride" list and the stacked rule. A
-  fact that cannot be read is a failed condition. The last line has a set
-  key of the riders (`riders-<16 hex digits>`) for `coor send --nonce`. The
-  command writes nothing on GitHub or the broker, and it is not the merge
-  check. The digest rules have a new optional `[riders]` table. See
-  [docs/digest.md](docs/digest.md) and
-  `docs/decisions/535-digest-riders.md`.
+- New: `coor monitor --release-on-hold` (#528). While a stopping HOLD or
+  FREEZE from a typed command for the agent is in force (a text HOLD is
+  data) and no session watch record exists
+  (`coor status set session --watch <file>`), the monitor releases the work
+  leases and the build slots of the agent before each heartbeat, with the
+  reason `hold`, and sets the status `stopped` with `<hold>; released <n>
+  leases`. Before, the heartbeat of the monitor kept the leases of a held
+  agent whose loop had stopped. The flag is off by default. `coor agent run`
+  now names the number of released leases in its pause status, and tries the
+  lease list one more time after a failed call.
 - New: `--pace-margin <points>` and `--pace-action review-only|wait` of `coor
   agent init` and `coor agent new` (#531). They write `pace_margin` and
   `pace_action` into `[preflight.usage.<tool>]` of the `config.toml` of the
@@ -43,6 +43,16 @@
   Above the limit the broker answers `429` with `Retry-After`. Before, only
   broadcasts to `all` had a limit. A retry of a stored message is not
   refused.
+- New: `coor digest --riders [--author <login>]` (#535). It lists each open
+  PR of one author (default: the login of the GitHub CLI) with the first
+  merge loop condition (1 to 5) that fails on its exact head, or `RIDER <PR>
+  <full head>`. It also reads the "do not ride" list and the stacked rule. A
+  fact that cannot be read is a failed condition. The last line has a set
+  key of the riders (`riders-<16 hex digits>`) for `coor send --nonce`. The
+  command writes nothing on GitHub or the broker, and it is not the merge
+  check. The digest rules have a new optional `[riders]` table. See
+  [docs/digest.md](docs/digest.md) and
+  `docs/decisions/535-digest-riders.md`.
 - New: `coor process` shows the process version of the channel (#517).
   An admin, a channel-admin, a coordinator or the holder of
   `coordinator:main` sets a higher version. The broker appends one
