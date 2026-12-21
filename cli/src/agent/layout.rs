@@ -15,11 +15,16 @@ pub const RUNS_DIR: &str = "runs";
 pub const ENV_FILE: &str = "agent.env";
 /// A file that pauses the loop (#330).
 pub const STOP_FILE: &str = "STOP";
+/// A second file that pauses the loop, for a tool that is not the operator,
+/// for example a budget pacer (#537). Its first line says why.
+pub const PAUSE_FILE: &str = "PAUSE";
 /// The folder with the agent folders, under the home folder.
 pub const AGENTS_DIR: &str = "agents";
 
 /// The names in the agent folder. A clone must not take one of them.
-const RESERVED: [&str; 5] = [COOR_DIR, INBOX_DIR, RUNS_DIR, ENV_FILE, STOP_FILE];
+const RESERVED: [&str; 6] = [
+    COOR_DIR, INBOX_DIR, RUNS_DIR, ENV_FILE, STOP_FILE, PAUSE_FILE,
+];
 
 /// The paths of one agent. Each path is a real path: no symbolic link.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +61,10 @@ impl Layout {
 
     pub fn stop_file(&self) -> PathBuf {
         self.root.join(STOP_FILE)
+    }
+
+    pub fn pause_file(&self) -> PathBuf {
+        self.root.join(PAUSE_FILE)
     }
 
     /// The clone of `owner/repo`: `<root>/<repo>`.
@@ -211,6 +220,7 @@ mod tests {
         );
         assert!(layout.clone_dir(&repo("o/coor")).is_err());
         assert!(layout.clone_dir(&repo("o/Runs")).is_err());
+        assert!(layout.clone_dir(&repo("o/pause")).is_err());
         let long = "a".repeat(45);
         for bad in ["", "Bot", "a/b", "..", "broker", long.as_str()] {
             assert!(check_name(bad).is_err(), "{bad}");
