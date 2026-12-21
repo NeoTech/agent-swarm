@@ -8,14 +8,15 @@ use crate::digest::{bad, is_login, words, Gh};
 use crate::digest_eval::{self, DiffCheck, Pr, Reason};
 use crate::digest_github::{self as github, parallel, LIST_LIMIT};
 use crate::digest_riders_eval::{check, Ctx, Fail};
-use crate::digest_riders_github::{read_one, read_red_main, text_of, unread, Listed};
+use crate::digest_riders_github::{read_one, text_of, unread, Listed};
+use crate::digest_riders_red::read_red_main;
 use crate::digest_riders_text::set_key;
 use crate::digest_rules::DigestRules;
 use crate::error::{one_line, CoorError};
 use crate::merge_audit::format_time;
 
 /// The fields of the PR list.
-const PR_FIELDS: &str = "number,title,author,isDraft,headRefOid,mergeable,labels,createdAt,body,files,statusCheckRollup,closingIssuesReferences,baseRefName,state";
+const PR_FIELDS: &str = "number,title,author,isDraft,headRefOid,mergeable,labels,createdAt,body,files,statusCheckRollup,closingIssuesReferences,baseRefName,state,updatedAt";
 /// What the command reads, and that it is not the merge check.
 pub const READS: &str = "Not the merge check: the merger reads each condition again. Read: merge loop conditions 1 to 5, the \"do not ride\" list and the stacked rule, on each exact head. Not read: condition 6.";
 
@@ -70,22 +71,66 @@ fn list(repo: &str, author: &str, gh: Gh<'_>) -> Result<Vec<Listed>, CoorError> 
     ]);
     let answer = gh(&call)?;
     let raw: Vec<Value> = serde_json::from_str(&answer).map_err(|_| bad("no PR list"))?;
-    let meta: HashMap<u64, (String, String)> = raw
+    let meta: HashMap<u64, [String; 3]> = raw
         .iter()
         .filter_map(|item| {
+            let field = |key: &str| text_of(item, key);
             Some((
                 item["number"].as_u64()?,
-                (text_of(item, "state"), text_of(item, "baseRefName")),
+                [field("state"), field("baseRefName"), field("updatedAt")],
             ))
         })
         .collect();
     let mut prs = github::parse_prs(&answer, repo)?;
     prs.sort_by_key(|pr| pr.number);
     let listed = prs.into_iter().map(|pr| {
-        let (state, base) = meta.get(&pr.number).cloned().unwrap_or_default();
-        Listed { pr, state, base }
+        let [state, base, updated] = meta.get(&pr.number).cloned().unwrap_or_default();
+        Listed {
+            pr,
+            state,
+            base,
+            updated,
+        }
     });
     Ok(listed.collect())
+}
+
+/// What changed on a PR between the first and the last PR list. The other
+/// facts are read between the two, and they can belong to a different head
+/// or priority. The CI state is not a condition and is not compared.
+fn changed(old: &Listed, new: Option<&Listed>) -> Option<Fail> {
+    let fail = |reason: String| {
+        Some(Fail {
+            condition: "1",
+            reason,
+        })
+    };
+    let Some(new) = new else {
+        return fail("not in the PR list any more".into());
+    };
+    let labels = |item: &Listed| {
+        let mut names = item.pr.labels.clone();
+        names.sort();
+        names
+    };
+    let (a, b) = (&old.pr, &new.pr);
+    let parts = [
+        ("head", a.head != b.head),
+        ("state", old.state != new.state || a.draft != b.draft),
+        ("mergeable", a.mergeable != b.mergeable),
+        ("base", old.base != new.base),
+        ("labels", labels(old) != labels(new)),
+        ("body", a.body != b.body || a.linked != b.linked),
+        ("activity", old.updated != new.updated),
+    ];
+    let what: Vec<&str> = parts.iter().filter(|p| p.1).map(|p| p.0).collect();
+    if what.is_empty() {
+        return None;
+    }
+    fail(format!(
+        "changed during the read ({}); run the command again",
+        what.join(", ")
+    ))
 }
 
 /// True when the P1 label of the rules was read: on the PR, or on a linked
@@ -156,6 +201,12 @@ pub fn run_with(
         collaborators: &collaborators,
     };
     let read = parallel(&listed, |item| read_one(item, &red, &ctx, repo, gh));
+    // The last read: a PR that changed since the first list is no rider.
+    let again = if listed.is_empty() {
+        Vec::new()
+    } else {
+        list(repo, &author, gh)?
+    };
     let mut results = Vec::new();
     for (item, facts) in listed.iter().zip(read) {
         // A read thread that stopped read nothing: each fact is "not read".
@@ -163,7 +214,9 @@ pub fn run_with(
         facts.reasons = digest_eval::reasons(&facts.pr, rules, &issue_labels, &collaborators, diff);
         facts.p1_unread = facts.reasons.contains(&Reason::P1)
             && !p1_read(&facts.pr, rules, &issue_labels, &issues_unread);
-        let fails = check(&facts, &ctx);
+        let last = again.iter().find(|new| new.pr.number == item.pr.number);
+        let mut fails: Vec<Fail> = changed(item, last).into_iter().collect();
+        fails.extend(check(&facts, &ctx));
         results.push((facts.pr, fails));
     }
     let header = format!(

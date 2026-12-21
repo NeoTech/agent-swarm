@@ -111,6 +111,93 @@ fn a_named_workflow_run_that_is_not_read_fails_condition_4() {
 }
 
 #[test]
+fn a_red_run_among_many_named_runs_fails_condition_4() {
+    let text = |count: u64| {
+        let links: String = (1..=count)
+            .map(|id| format!("https://github.com/NeoTech/Camcraft/actions/runs/{id}\n"))
+            .collect();
+        run(&format!("{}\n\n{links}", gate(HEAD)), json!({}), |joined| {
+            let (_, rest) = joined.split_once("actions/runs/")?;
+            // The first named run is red, each other run is green.
+            let result = if rest.starts_with("1 ") {
+                "failure"
+            } else {
+                "success"
+            };
+            let run = json!({"p": ".github/workflows/pr-test.yml", "t": format!("pr-test #30 {HEAD}"), "s": "completed", "c": result, "b": "main", "e": "workflow_dispatch"});
+            Some(Ok(run.to_string()))
+        })
+    };
+    for count in [8, 9, 30] {
+        let text = text(count);
+        assert!(
+            text.contains("#30 c0bc61782fc9 4 a quick gate run at head is not green\n"),
+            "{count}: {text}"
+        );
+    }
+    // More runs than are read: the red run is not seen, and that is a fail.
+    let text = text(31);
+    assert!(
+        text.contains("#30 c0bc61782fc9 4 a workflow run that a record names was not read\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_pr_that_changes_during_the_read_is_not_a_rider() {
+    let text = |change: Value| {
+        let calls = Mutex::new(Vec::new());
+        let base = fake(&calls, None);
+        let lists = Mutex::new(0);
+        let gh = |args: &[String]| -> Result<String, CoorError> {
+            if !args.join(" ").starts_with("pr list") {
+                return base(args);
+            }
+            let mut count = lists.lock().expect("count");
+            *count += 1;
+            let mut pr = pr_json(30, "main", "");
+            pr["updatedAt"] = json!("2026-12-02T00:00:00Z");
+            if *count > 1 {
+                if change.is_null() {
+                    return Ok("[]".into());
+                }
+                if let (Some(pr), Some(change)) = (pr.as_object_mut(), change.as_object()) {
+                    pr.extend(change.clone());
+                }
+            }
+            Ok(Value::Array(vec![pr]).to_string())
+        };
+        digest(&s(&["--riders"]), &gh, NOW).expect("riders")
+    };
+    let same = text(json!({}));
+    assert!(same.contains(&format!("RIDER 30 {HEAD}\n")), "{same}");
+    let new_head = "4ebf175a35401abf12ab6e18f33db3a894ecf3af";
+    for (change, what) in [
+        (json!({"headRefOid": new_head}), "head"),
+        (json!({"labels": [{"name": "P1"}]}), "labels"),
+        (json!({"isDraft": true}), "state"),
+        (json!({"mergeable": "CONFLICTING"}), "mergeable"),
+        (json!({"baseRefName": "side/x"}), "base"),
+        (json!({"body": "Agent: w1 · mkinney"}), "body"),
+        (json!({"updatedAt": "2026-12-06T11:59:59Z"}), "activity"),
+    ] {
+        let text = text(change);
+        assert!(
+            text.contains(&format!(
+                "#30 c0bc61782fc9 1 changed during the read ({what}); run the command again\n"
+            )),
+            "{text}"
+        );
+        assert!(text.ends_with("riders: 0 · no set key\n"), "{text}");
+    }
+    let gone = text(Value::Null);
+    assert!(
+        gone.contains("#30 c0bc61782fc9 1 not in the PR list any more\n"),
+        "{gone}"
+    );
+}
+
+#[test]
 fn a_hold_label_added_after_the_pr_list_holds() {
     let events = |lines: &'static str| {
         move |joined: &str| -> Answer {

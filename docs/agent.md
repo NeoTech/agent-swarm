@@ -85,6 +85,7 @@ coor agent new <name> [--mode wrap|headless] [--tool claude|codex|grok|agy]
                       [--workdir <dir>] [--home <dir>] [--direct-from <agent id>]...
                       [--quiet-limit <seconds>] [--skip-permissions]
                       [--tool-config-dir <dir>] [--from-cursor <dir>]
+                      [--pace-margin <points>] [--pace-action review-only|wait]
                       [--worker-url <url>] [--channel <owner/repo>] [--agents-dir <dir>]
                       [--force] [--check] [--interactive] [-- <tool args>...]
 ```
@@ -251,6 +252,7 @@ coor does not read the process list. `list` works on each system.
 coor agent init <name> [--tool claude|codex|grok|agy] [--repo <owner/repo>]
                        [--fork <owner/repo>] [--token-stdin | --token-file <file>]
                        [--tool-config-dir <dir>] [--from-cursor <dir>] [--check]
+                       [--pace-margin <points>] [--pace-action review-only|wait]
                        [--agents-dir <dir>] [--git-base <url>]
                        [--worker-url <url>] [--channel <owner/repo>]
 ```
@@ -365,6 +367,26 @@ environment of your shell.
 
 A `--tool` that differs from `TOOL` in `agent.env` changes the tool. `init`
 then also sets `TOOL_CONFIG_DIR` to the folder of the new tool.
+
+### The weekly pace of an agent
+
+`--pace-margin <points>` (0 to 100) and `--pace-action review-only|wait` set
+the pace check of this agent (#531). `init` and `coor agent new` write
+`pace_margin` and `pace_action` into `[preflight.usage.<tool>]` of
+`coor/config.toml`. Each agent has its own file, so two agents of one tool on
+different logins can have different values:
+
+```bash
+coor agent init day --tool claude --tool-config-dir ~/.claude-a --pace-margin 10
+coor agent init night --tool claude --tool-config-dir ~/.claude-b \
+  --pace-margin 0 --pace-action wait
+```
+
+`coor preflight` in the folder of the agent applies them. The rule is in
+[the protocol](protocol.md), section 25, "Pace check". A later run with
+other values updates the file. A run without the flags keeps the values.
+`--pace-action` needs a `pace_margin`: from the flag or from the file. To
+turn the check off, delete the two keys.
 
 ### --check
 

@@ -35,6 +35,17 @@ broker keeps a `--nonce` key.
   parent whose state cannot be read. A read that the whole run needs (the
   PR list, the collaborators, the issue list, the red-main issues) stops
   the command with an error.
+- **The PR list is read two times.** The other reads come after the first
+  list. A push, a `P1` label or a review during them would mix the facts of
+  two states. The last read is the same list again, one call for all PRs. A
+  PR that is not the same (head, state, mergeable state, base, labels, body,
+  `updatedAt`) fails condition 1 and the command says to run it again.
+  Dropped: `P1` from the label events, which covers one label only; one more
+  read for each PR, which costs more calls and is less near to the output.
+- **Fenced code blocks follow CommonMark** (`cli/src/digest_fence.rs`): a
+  block ends only at a fence of the same character that is at least as long
+  and has no text after it. The findings reader of the digest uses the same
+  code, so an example in a review is not read as its result.
 - **The readers of the digest are used again.** The counted reviews at the
   head, the findings, the change request, the `Maintainer:` line, the wait
   reasons (`P1`, safety, `.github/`, process, outside) and the labels come
@@ -92,7 +103,8 @@ broker keeps a `--nonce` key.
      and the conclusion is `success`. The title is an input of the person
      who starts the run, and a run that is started from a branch uses the
      workflow file of that branch; thus a run from a different branch is
-     not a record. At most the 8 newest links are read.
+     not a record. At most 30 links are read. When the records name more,
+     one of the others can be a red run, so condition 4 fails.
      A completed run of the workflow for the PR and the head with a
      conclusion other than `success` fails condition 4, from each branch
      and each event. Chosen: each such run, not only the newest one, and
@@ -173,7 +185,10 @@ broker keeps a `--nonce` key.
   sub-PR of a side branch, a PR on the branch of its parent). A PR that
   links an open issue with `red_main_title` in its title, or that a comment
   of such an issue names, is read as the fix of a red main and does not
-  ride. A body line with the word `stacked` names the parent as the first
+  ride. A comment that says next to the number that the PR is not the fix
+  (`unrelated to #M`, `the fix is not #M`, `#M is not the fix`) does not
+  name it. Dropped: only a PR next to the word `fix`. A comment such as
+  `New PR: #M` also names a fix, and in doubt the PR must not ride. A body line with the word `stacked` names the parent as the first
   `#<number>` after the word (`stacked on #M`, `stacked on PR #M`, `stacked
   on top of #M`). The PR rides only when `gh pr view M` gives `MERGED`. A
   line with the word and no number fails the PR: the parent is not read.

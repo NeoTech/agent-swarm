@@ -1,6 +1,7 @@
 //! The text readers of `coor digest --riders` (NeoTech/agent-swarm#535): the quick gate record and the `pr-test.yml` run of NeoTech/Camcraft docs/process/review.md ("A review runs each test one time"), the audit marker ("Audit marker"), the "stacked on #M" line of docs/process/issues.md and the set key of the riders (SHA-256, FIPS 180-4).
 
 use crate::digest_eval::{findings, is_sha};
+use crate::digest_fence::{columns, unfenced};
 use crate::digest_rules::RiderRules;
 
 /// One workflow run that a PR names, as GitHub gives it ("Get a workflow
@@ -105,34 +106,17 @@ fn own_lines(text: &str) -> Vec<&str> {
 /// columns): in Markdown that can be an indented code block (CommonMark,
 /// "Indented code blocks"). In doubt, such a line is an example.
 fn indented(line: &str) -> bool {
-    let mut columns = 0;
-    for c in line.chars() {
-        match c {
-            ' ' => columns += 1,
-            '\t' => columns += 4,
-            _ => break,
-        }
-        if columns >= 4 {
-            return true;
-        }
-    }
-    false
+    columns(line) >= 4
 }
 
 /// [`own_lines`], each trimmed and with a flag that is true when the line
 /// was indented ([`indented`]).
 fn marked_lines(text: &str) -> Vec<(&str, bool)> {
-    let mut fenced = false;
-    let mut out = Vec::new();
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.starts_with("```") || line.starts_with("~~~") {
-            fenced = !fenced;
-        } else if !fenced && !line.starts_with('>') {
-            out.push((line, indented(raw)));
-        }
-    }
-    out
+    unfenced(text)
+        .into_iter()
+        .map(|raw| (raw.trim(), indented(raw)))
+        .filter(|(line, _)| !line.starts_with('>'))
+        .collect()
 }
 
 fn tokens(line: &str) -> Vec<String> {

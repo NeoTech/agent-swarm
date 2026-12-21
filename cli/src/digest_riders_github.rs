@@ -6,12 +6,14 @@ use crate::digest::{bad, words, Gh};
 use crate::digest_eval::{self, DiffCheck, Note, Pr};
 use crate::digest_github as github;
 use crate::digest_riders_eval::{Ctx, Edits, Facts, LabelEvent};
+use crate::digest_riders_red::names_fix;
 use crate::digest_riders_text::{run_ids, stacked_parents, GateRun};
 use crate::error::CoorError;
 use crate::pick_issue::parse_time;
 
-/// At most this many workflow runs are read for one PR, the newest names.
-const RUNS_LIMIT: usize = 8;
+/// At most this many workflow runs are read for one PR, the newest names. A
+/// PR that names more has a run that was not read: condition 4 fails.
+const RUNS_LIMIT: usize = 30;
 const EVENTS_JQ: &str = ".[] | select(.event == \"labeled\" or .event == \"unlabeled\") | {e: .event, l: (.label.name // \"\"), a: (.actor.login // \"\"), t: (.created_at // \"\")}";
 const RUN_JQ: &str = "{p: (.path // \"\"), t: (.display_title // \"\"), s: (.status // \"\"), c: (.conclusion // \"\"), b: (.head_branch // \"\"), e: (.event // \"\")}";
 /// GitHub lists at most this many files of one PR ("List pull requests
@@ -169,7 +171,7 @@ fn read_files(repo: &str, pr: &Pr, gh: Gh<'_>) -> Option<Vec<String>> {
 
 /// The workflow runs that the PR body and the comments of collaborators
 /// name, when no different account edited them, and `true` when a named run
-/// could not be read (it is not in the list).
+/// was not read: its read failed, or more than `RUNS_LIMIT` are named.
 fn read_runs(
     pr: &Pr,
     notes: &[Note],
@@ -189,15 +191,17 @@ fn read_runs(
     }
     let mut newest: Vec<u64> = Vec::new();
     for id in ids.into_iter().rev() {
-        if !newest.contains(&id) && newest.len() < RUNS_LIMIT {
+        if !newest.contains(&id) {
             newest.push(id);
         }
     }
+    let cut = newest.len() > RUNS_LIMIT;
     let read: Vec<Option<GateRun>> = newest
         .into_iter()
+        .take(RUNS_LIMIT)
         .map(|id| read_run(repo, id, gh))
         .collect();
-    let unread = read.iter().any(Option::is_none);
+    let unread = cut || read.iter().any(Option::is_none);
     (read.into_iter().flatten().collect(), unread)
 }
 
@@ -207,58 +211,9 @@ pub(crate) struct Listed {
     pub pr: Pr,
     pub state: String,
     pub base: String,
-}
-
-/// The open issues that say that the base is red, each with the text of
-/// its comments.
-pub(crate) fn read_red_main(
-    repo: &str,
-    title: &str,
-    gh: Gh<'_>,
-) -> Result<Vec<(u64, String)>, CoorError> {
-    let search = format!("{title} in:title");
-    let list = words(&[
-        "issue",
-        "list",
-        "--repo",
-        repo,
-        "--state",
-        "open",
-        "--search",
-        &search,
-        "--limit",
-        "20",
-        "--json",
-        "number,title",
-    ]);
-    let issues: Vec<Value> = serde_json::from_str(&gh(&list)?).map_err(|_| bad("no issue list"))?;
-    let mut out = Vec::new();
-    for issue in &issues {
-        let named = text_of(issue, "title")
-            .to_ascii_lowercase()
-            .contains(&title.to_ascii_lowercase());
-        let Some(number) = issue["number"].as_u64().filter(|_| named) else {
-            continue;
-        };
-        let path = format!("repos/{repo}/issues/{number}/comments");
-        let jq = ".[] | (.body // \"\")";
-        out.push((
-            number,
-            gh(&words(&["api", "--paginate", &path, "--jq", jq]))?,
-        ));
-    }
-    Ok(out)
-}
-
-/// True when a text names `#<number>` and no longer number.
-pub(crate) fn names_pr(text: &str, number: u64) -> bool {
-    let key = format!("#{number}");
-    text.match_indices(&key).any(|(at, _)| {
-        !text
-            .get(at + key.len()..)
-            .and_then(|rest| rest.chars().next())
-            .is_some_and(|c| c.is_ascii_digit())
-    })
+    /// The time of the last activity (`updatedAt`): a push, a label, a
+    /// comment, a review or an edit moves it.
+    pub updated: String,
 }
 
 /// The facts of a PR when nothing was read.
@@ -328,7 +283,7 @@ pub(crate) fn read_one(
         .collect();
     facts.red_main = red
         .iter()
-        .find(|(issue, text)| pr.linked.contains(issue) || names_pr(text, pr.number))
+        .find(|(issue, text)| pr.linked.contains(issue) || names_fix(text, pr.number))
         .map(|(issue, _)| *issue);
     (facts, diff)
 }

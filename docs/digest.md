@@ -241,7 +241,10 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
   not read`, `mergeable unknown`, `reviews and comments not read`, `label
   events not read`, `file list not read`, `author agent not read`, `stacked
   on #M (not read)`, `stacked: the parent is not read`, `a workflow run
-  that a record names was not read`. A linked issue that cannot be read
+  that a record names was not read`. The PR list is read again as the last
+  read. A PR whose head, state, mergeable state, base, labels, body or last
+  activity is not the same as in the first list fails condition 1: `changed
+  during the read (<what>); run the command again`. A linked issue that cannot be read
   counts as `P1` (two reviews), but it does not replace the audit of
   condition 5. A PR
   list, a collaborator list or an issue list that cannot be read stops the
@@ -256,7 +259,7 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
   | `3` | it has no wait label and no block label, and the label events show no void removal (see "A removed hold label"). The label events are read after the PR list: a hold label whose last event is an addition fails also when the PR list does not show it (`label <name> (added after the PR list)`) |
   | `4` | a quick gate record for the head reads as green (below), and a `P1` PR has `p1_reviews` counted reviews of different agents at the head |
   | `5` | a PR under the safety floor has a review audit at the head: a record whose first line is `<!-- review-audit: <full head> -->`, with an `Agent:` id that is not the author agent and not the agent of a counted review, and with a result that reads as a pass (see "The review audit"). A PR is under the safety floor when it is a safety PR of the digest (`safety-path`, `safety-word`, a diff that was not read) or when it changes a path of `audit_paths`. A `P1` PR with its two counted reviews needs no audit, when the `P1` label was read on the PR or on a linked issue. A PR that waits for the maintainer has his `Maintainer:` line with a merge decision for the head. These PRs wait: a process PR with a `Loosened rules:` line, a change in `.github/`, an outside PR, a changed path of `word_paths`, and a PR whose hold label the maintainer account removed |
-  | `ride` | its base is the `base` of the rules, it is not the fix of a red main (it links no open issue with `red_main_title` in its title, and no comment of such an issue names it), and each parent of a stacked PR is merged. A body line with the word of `stacked_marker` names the parent as the first `#<number>` after the word (`stacked on #12`, `stacked on PR #12`, `Stacked on top of #12`). A line with the word and no number gives `stacked: the parent is not read` |
+  | `ride` | its base is the `base` of the rules, it is not the fix of a red main (it links no open issue with `red_main_title` in its title, and no comment of such an issue names it; a comment that says that it is not the fix, such as `unrelated to #12` or `#12 is not the fix`, does not count), and each parent of a stacked PR is merged. A body line with the word of `stacked_marker` names the parent as the first `#<number>` after the word (`stacked on #12`, `stacked on PR #12`, `Stacked on top of #12`). A line with the word and no number gives `stacked: the parent is not read` |
 
 - **Records that count.** A review, an audit, a `Maintainer:` line, a quick
   gate record and a removal comment count only when GitHub lists them and no
@@ -431,6 +434,8 @@ wrong in these cases. The merger reads each condition again:
   seen as stacked.
 - The agent that set or removed a label is read from the PR body and the
   comments. A label event shows only an account.
+- The labels of a linked issue and the comments of a red-main issue are read
+  one time. A change of them during the command is not seen.
 - Not read: the review level rows (the evidence table of a review), the
   targeted heavy step of a `P1` PR, the review slot holder of the broker.
 - Not read: condition 6 (a red main, the post-merge runs, the batch size)
@@ -457,7 +462,12 @@ accepts can fail here:
   is read as failed, and it fails condition 2 for that head.
 - A red `pr-test.yml` run for the head fails condition 4 also when a later
   run of the same head is green (a run that was cancelled and started
-  again). At most the 8 newest run links are read.
+  again). At most 30 run links are read. A PR that names more fails
+  condition 4.
+- A PR with activity during the command (a comment, a new label) is not a
+  rider in that run. Run the command again.
+- A comment of a red-main issue that names a PR for a different reason,
+  and does not say that the PR is not the fix, still holds that PR.
 - A renamed file counts with its old path: a file that moves out of a path
   of `audit_paths`, `safety_paths` or `word_paths` still needs the audit or
   his line.

@@ -120,6 +120,14 @@ fn a_record_names_the_head() {
     assert!(!has_gate_record(&heads, HEAD, &rules));
     let fenced = format!("head {HEAD}\n```\n{line}\n```");
     assert!(!has_gate_record(&fenced, HEAD, &rules));
+    // The inner fences do not end the outer block.
+    for (outer, inner) in [("~~~", "```"), ("````", "```"), ("```", "~~~")] {
+        let nested =
+            format!("head {HEAD}\n\n{outer}\n{inner}\nx\n{inner}\n\n{line}\n{inner}\n{outer}");
+        assert!(!has_gate_record(&nested, HEAD, &rules), "{nested}");
+        let after = format!("{nested}\n\n{line}");
+        assert!(has_gate_record(&after, HEAD, &rules), "{after}");
+    }
     let quoted = format!("head {HEAD}\n\n> {line}");
     assert!(!has_gate_record(&quoted, HEAD, &rules));
     let no_command = RiderRules {
@@ -186,6 +194,12 @@ fn an_audit_passes_only_with_clean_findings_and_no_failed_verdict() {
     }
     assert_eq!(
         audit_not_passed("Verdict: pass").as_deref(),
+        Some("findings unreadable")
+    );
+    // The findings line of an example with inner fences is not a result.
+    let example = format!("~~~\n```\nx\n```\n{clean}\n~~~");
+    assert_eq!(
+        audit_not_passed(&example).as_deref(),
         Some("findings unreadable")
     );
 }

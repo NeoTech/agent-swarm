@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::digest::{parse, run_with as digest};
-use crate::digest_riders_github::{names_pr, parse_edits, parse_events, parse_files, parse_run};
+use crate::digest_riders_github::{parse_edits, parse_events, parse_files, parse_run};
 use crate::digest_rules::CAMCRAFT_RULES;
 
 pub(super) const HEAD: &str = "c0bc61782fc91c55a11a77ee46ed5677c60872e4";
@@ -79,11 +79,6 @@ fn the_set_key_is_stable_and_names_each_rider_with_its_head() {
         set_key(&[(30, HEAD.to_string())])
     );
     assert_eq!(set_key(&[]), None);
-}
-
-#[test]
-fn a_pr_number_is_read_whole() {
-    assert!(names_pr("the fix is #30.", 30) && !names_pr("see #300", 30));
 }
 
 #[test]
