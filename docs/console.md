@@ -1393,6 +1393,12 @@ installs the broker version. `coor who` shows the same mark in its
 (patch) or red (major or minor), and the agent detail shows the whole line.
 The indicator does not change protocol permissions.
 
+An agent with `pinned_version` in its `config.toml` (#532) does not go above
+that release. When the pin is older than the target, the mark ends with
+`(pinned at v<pin>)`, for example
+`update: v0.1.18 → v0.1.19 (pinned at v0.1.18)`. Raise the pin on the machine
+of the agent to update it.
+
 ## Client kinds
 
 Issue #463. Only an agent under `coor wrap` with a tool profile gets a

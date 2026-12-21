@@ -38,6 +38,9 @@ struct Stream {
     /// Issue #275: the client version that the broker saw. An older broker does not send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     client_version: Option<String>,
+    /// Issue #532: `pinned_version` of the agent. An older client or broker sends none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pinned_version: Option<String>,
     /// Issue #355: the model and endpoint state of the last preflight report. An older broker does not send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model: Option<crate::model::PresenceModel>,
@@ -325,7 +328,7 @@ fn table(streams: &[Stream], target: Option<&str>) -> Result<String, CoorError> 
         };
         writeln!(
             text,
-            "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {:<client_width$}  {status:<7}  {:<7}  {}{host}",
+            "{:<width$}  {:<13}  {:<24}  {:<24}  {:>7}  {:<client_width$}  {status:<7}  {:<7}  {}{}{host}",
             stream.label(),
             stream.role,
             stream.connected_at.as_deref().unwrap_or("-"),
@@ -333,7 +336,8 @@ fn table(streams: &[Stream], target: Option<&str>) -> Result<String, CoorError> 
             stream.streams,
             stream.client(),
             stream.agent_state(),
-            crate::version_mark::mark(stream.client_version.as_deref(), target).label
+            crate::version_mark::mark(stream.client_version.as_deref(), target).label,
+            crate::version_mark::held(stream.pinned_version.as_deref(), target).unwrap_or_default()
         )
         .map_err(|_| CoorError::Protocol("cannot format the presence table".into()))?;
         // Issue #355: the model on its own line, so that the columns stay as they are.
