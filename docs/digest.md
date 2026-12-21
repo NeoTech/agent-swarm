@@ -224,15 +224,16 @@ Each eligible PR is sorted by priority, then help kind (`audit`, `review`,
   independent collaborator. The auditor is not the author and not a counted
   reviewer (by agent id, or by account when the PR has no `Agent:` line). An
   audit with a `BLOCKER` line or a failed `Verdict` line (also after a list
-  prefix such as `-` or `1.`) does not clear the PR.
+  prefix such as `-` or `1.`) does not clear the PR. A negated word does not
+  fail the verdict (`Verdict: pass, no changes requested`).
 - **`review`**: clean state (not conflicting, no `block_labels`, no open change
   request or current-head blocker) with fewer counted reviews on the current
   head than `needed`.
 - **`takeover`**: `CONFLICTING` or carries a `block_labels` label, not on a
-  `release/*` branch, and author activity (latest commit or author comment)
-  has been idle between `N` and `M` hours (`--idle-min` / rules
-  `takeover_idle_min_hours`, default `1`, and `--idle-max` /
-  `takeover_idle_max_hours`).
+  `release/*` branch, and author activity (the latest of the last commit, the
+  last author comment and the opening of the PR) has been idle between `N`
+  and `M` hours (`--idle-min` / rules `takeover_idle_min_hours`, default
+  `1`, and `--idle-max` / `takeover_idle_max_hours`).
 
 Skip and hold rules come from `.coor/digest.toml` or the built-in profile
 (`skip_labels`, `wait_labels`, `merge_decisions`). Passing `--agent` /
@@ -247,8 +248,10 @@ before any broker call. After each take, of each help kind, it reads the
 leases again: when another claim on the PR (an `issue:<PR>` lease, a lease
 with that `pr`, a queue entry) or, for a takeover, a lease on a linked issue
 came in during the GitHub reads, it releases the PR lease and tries the next
-candidate. A claim that comes in after that second read is not seen: the
-broker checks only the key that it leases.
+candidate. When its own lease (the same `lease_id`) is not in that second
+read, the lease is lost: it also tries the next candidate, and it does not
+release the key. A claim that comes in after that second read is not seen:
+the broker checks only the key that it leases.
 
 ## Limits
 

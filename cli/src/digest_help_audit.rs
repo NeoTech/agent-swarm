@@ -36,12 +36,49 @@ fn strip_list_marker(line: &str) -> &str {
     line
 }
 
+/// The words of a verdict in lower case. An empty word is a clause break
+/// (punctuation), so a negation does not reach over it.
+fn clause_words(text: &str) -> Vec<&str> {
+    text.split_whitespace()
+        .flat_map(|part| part.split(|c: char| !c.is_ascii_alphanumeric()))
+        .collect()
+}
+
+/// True when the verdict (the text after the word `verdict`) fails the
+/// audit: `fail...`, `rework...` or `changes` without a negation in front
+/// (`no changes requested`, `0 failed`, `no more changes`), a negated pass
+/// (`not clean`, `not passed`), or a `no` alone (`Clean? No.`). In doubt the
+/// audit failed: the PR then stays in the list for one more audit.
+fn verdict_failed(verdict: &str) -> bool {
+    const NEGATION: [&str; 5] = ["no", "not", "without", "0", "zero"];
+    const FILLER: [&str; 7] = ["any", "code", "further", "more", "other", "test", "tests"];
+    const PASS: [&str; 8] = [
+        "approved", "built", "clean", "ok", "pass", "passed", "passing", "ready",
+    ];
+    let words = clause_words(verdict);
+    words.iter().enumerate().any(|(at, word)| {
+        let next = words.get(at + 1).copied().unwrap_or("");
+        match *word {
+            "no" if next.is_empty() || PASS.contains(&next) => true,
+            "not" => PASS.contains(&next),
+            _ if *word == "changes" || word.starts_with("fail") || word.starts_with("rework") => {
+                let before = words
+                    .get(..at)
+                    .unwrap_or_default()
+                    .iter()
+                    .rfind(|w| !FILLER.contains(w));
+                !before.is_some_and(|w| NEGATION.contains(w))
+            }
+            _ => false,
+        }
+    })
+}
+
 /// True when an audit text says that the audit failed: an own line (not in
 /// a code block or a `>` quote, after a list prefix such as `-` or `1.`)
-/// that starts with `BLOCKER`, or a `Verdict`
-/// line with `fail`, `changes`, `rework` or `not clean`. A failed audit
-/// makes its review a pre-check (Camcraft review.md), so it does not clear
-/// the PR.
+/// that starts with `BLOCKER`, or a `Verdict` line that fails the audit
+/// ([`verdict_failed`]). A failed audit makes its review a pre-check
+/// (Camcraft review.md), so it does not clear the PR.
 pub fn audit_failed(text: &str) -> bool {
     let mut fenced = false;
     for raw in text.lines() {
@@ -62,11 +99,7 @@ pub fn audit_failed(text: &str) -> bool {
         if plain.starts_with("blocker") {
             return true;
         }
-        if plain.starts_with("verdict")
-            && ["fail", "changes", "rework", "not clean"]
-                .iter()
-                .any(|word| plain.contains(word))
-        {
+        if plain.strip_prefix("verdict").is_some_and(verdict_failed) {
             return true;
         }
     }

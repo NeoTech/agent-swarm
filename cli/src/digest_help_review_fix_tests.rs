@@ -80,15 +80,24 @@ fn take_refuses_a_repo_that_is_not_the_channel() {
 /// the first read.
 struct FakeBroker {
     leases: Value,
+    taken: RefCell<Vec<Value>>,
     released: RefCell<Vec<String>>,
 }
 
 impl LeaseBroker for FakeBroker {
     fn leases(&self) -> Result<Value, CoorError> {
-        Ok(self.leases.clone())
+        let mut answer = self.leases.clone();
+        if let Some(list) = answer["leases"].as_array_mut() {
+            list.extend(self.taken.borrow().iter().cloned());
+        }
+        Ok(answer)
     }
     fn take(&self, payload: &Value) -> Result<Value, CoorError> {
-        Ok(json!({"key": payload["key"], "expires_at": "2026-12-20T13:00:00Z"}))
+        let mut lease = payload.clone();
+        lease["lease_id"] = json!(format!("own-{}", payload["pr"]));
+        lease["expires_at"] = json!("2026-12-20T13:00:00Z");
+        self.taken.borrow_mut().push(lease.clone());
+        Ok(lease)
     }
     fn release(&self, key: &str) -> Result<Value, CoorError> {
         self.released.borrow_mut().push(key.to_string());
@@ -114,6 +123,7 @@ fn take_gives_back_a_takeover_when_its_linked_issue_got_a_lease() {
     };
     let broker = FakeBroker {
         leases: json!({"leases": [{"key": "issue:500", "kind": "work"}]}),
+        taken: RefCell::new(Vec::new()),
         released: RefCell::new(Vec::new()),
     };
     let candidates = [
@@ -229,12 +239,10 @@ fn take_rechecks_pr_claims_for_every_kind() {
     // that came in while GitHub was read.
     let broker = FakeBroker {
         leases: json!({"leases": [
-            {"key": "file:pr/20", "kind": "file", "pr": 20},
-            {"key": "file:pr/21", "kind": "file", "pr": 21},
-            {"key": "file:pr/22", "kind": "file", "pr": 22},
             {"key": "issue:20", "kind": "review"},
             {"key": "issue:900", "kind": "work", "pr": 22}
         ]}),
+        taken: RefCell::new(Vec::new()),
         released: RefCell::new(Vec::new()),
     };
     let candidates = [

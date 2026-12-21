@@ -47,8 +47,8 @@ fn is_lease_held(err: &CoorError) -> bool {
 
 fn check_pr_lease(answer: &Value, expected_key: &str) -> Result<(), CoorError> {
     let key = answer.get("key").and_then(Value::as_str);
-    let has_expiry = answer.get("expires_at").is_some_and(Value::is_string);
-    if key == Some(expected_key) && has_expiry {
+    let has_text = |field: &str| answer.get(field).is_some_and(Value::is_string);
+    if key == Some(expected_key) && has_text("expires_at") && has_text("lease_id") {
         Ok(())
     } else {
         Err(CoorError::Protocol(
@@ -294,22 +294,48 @@ impl LeaseBroker for Client {
     }
 }
 
-/// True when the lease list has a claim on the PR of `entry` other than the
-/// lease `own_key` itself: an `issue:<PR>` lease, a lease with `pr: <PR>`, a
-/// merge queue entry, or for a takeover a lease on a linked issue.
-fn claimed_by_other(answer: &Value, entry: &WantedEntry, own_key: &str) -> Result<bool, CoorError> {
+/// What the second read of the leases says about a PR lease of this run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Recheck {
+    /// The lease is live and no other claim is on the PR.
+    Held,
+    /// The lease is live, but another claim is on the PR: an `issue:<PR>`
+    /// lease, a lease with `pr: <PR>`, a queue entry, or for a takeover a
+    /// lease on a linked issue.
+    Contested,
+    /// The lease is not in the list. It was released, and the key can now
+    /// belong to another agent.
+    Lost,
+}
+
+/// Compare the lease list with `own`, the answer of the take. The own lease
+/// is the one with the same key and the same `lease_id`: the key alone also
+/// matches a lease that another agent took after a forced release.
+fn recheck(answer: &Value, entry: &WantedEntry, own: &Value) -> Result<Recheck, CoorError> {
     let mut others = answer.clone();
+    let mut live = false;
     if let Some(list) = others.get_mut("leases").and_then(Value::as_array_mut) {
-        list.retain(|lease| lease.get("key").and_then(Value::as_str) != Some(own_key));
+        let same = |lease: &Value, field: &str| lease.get(field) == own.get(field);
+        list.retain(|lease| {
+            let is_own = same(lease, "key") && same(lease, "lease_id");
+            live |= is_own;
+            !is_own
+        });
     }
-    Ok(BrokerClaims::parse(&others)?.blocks(entry))
+    let claims = BrokerClaims::parse(&others)?;
+    Ok(match (live, claims.blocks(entry)) {
+        (false, _) => Recheck::Lost,
+        (true, true) => Recheck::Contested,
+        (true, false) => Recheck::Held,
+    })
 }
 
 /// Lease `file:pr/<N>` on the first free candidate. The broker checks only
 /// the new key, so for each kind the leases are read again after the take:
 /// when another claim on the PR (or on a linked issue of a takeover) came
 /// in while GitHub was read, the PR lease goes back and the next candidate
-/// is tried.
+/// is tried. A lease that is lost at that read is not released: the key can
+/// belong to another agent.
 pub(crate) fn take_first(
     broker: &dyn LeaseBroker,
     candidates: &[WantedEntry],
@@ -327,12 +353,10 @@ pub(crate) fn take_first(
             Err(err) => return Err(err),
         };
         check_pr_lease(&answer, &key)?;
-        match broker
-            .leases()
-            .and_then(|v| claimed_by_other(&v, entry, &key))
-        {
-            Ok(false) => {}
-            Ok(true) => {
+        match broker.leases().and_then(|v| recheck(&v, entry, &answer)) {
+            Ok(Recheck::Held) => {}
+            Ok(Recheck::Lost) => continue,
+            Ok(Recheck::Contested) => {
                 broker.release(&key)?;
                 continue;
             }
@@ -362,3 +386,7 @@ mod run_tests;
 #[cfg(test)]
 #[path = "digest_help_review_fix_tests.rs"]
 mod review_fix_tests;
+
+#[cfg(test)]
+#[path = "digest_help_recheck_tests.rs"]
+mod recheck_tests;

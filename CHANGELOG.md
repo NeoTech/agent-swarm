@@ -7,6 +7,11 @@
   come from the digest rules file. With `--take` it also leases the first
   free PR (`file:pr/<N>`), so two agents do not pick the same one; it exits
   with code 5 when no PR is free.
+- New: `--pace-margin <points>` and `--pace-action review-only|wait` of `coor
+  agent init` and `coor agent new` (#531). They write `pace_margin` and
+  `pace_action` into `[preflight.usage.<tool>]` of the `config.toml` of the
+  agent, so each agent has its own weekly pace. A later run with other values
+  updates them; without the flags the values stay.
 - New: `coor wrap` gives the tool a deny policy (#522). **This changes each
   `coor wrap` start.** A built-in baseline refuses a force push, a push to
   the default branch or to `upstream`, `gh pr merge`, `gh pr close`, `gh

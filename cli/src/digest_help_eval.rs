@@ -141,6 +141,8 @@ pub fn pre_skip(pr: &Pr, rules: &DigestRules, caller: &CallerIdentity) -> bool {
         || is_own_pr(pr, caller)
 }
 
+/// The latest of the last commit, the last author comment and the opening of
+/// the PR: a PR that was opened now from an old commit is not idle.
 fn last_author_activity(pr: &Pr, notes: &[Note]) -> i64 {
     let author_agent = agent_id(&pr.body);
     let author_note = notes
@@ -180,7 +182,7 @@ fn last_author_activity(pr: &Pr, notes: &[Note]) -> i64 {
             }
         }
     };
-    base.max(0)
+    base.max(pr.created_at).max(0)
 }
 
 fn current_head_blocker(notes: &[Note], collaborators: &[String], head: &str) -> bool {

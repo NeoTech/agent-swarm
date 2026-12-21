@@ -37,7 +37,8 @@
      collaborator on the current head, and the caller is not one of the
      counted reviewers.
 4. **Idle window measurement.** Idle seconds come from `now` minus the latest
-   PR commit (`committedDate` / `authoredDate`) or author comment/review
+   of the opening of the PR (`createdAt`), the last PR commit
+   (`committedDate` / `authoredDate`) and the last author comment/review
    (excluding comments tagged with a different `Agent:` id on shared
    accounts), falling back to `updatedAt` (then `createdAt`) when the PR
    payload carries no commits.
