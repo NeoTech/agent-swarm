@@ -19,6 +19,13 @@ fn monitor_options() {
     assert!(args.once && args.all);
     assert_eq!(args.from, Some(12));
     assert_eq!(args.channels, ["a/b"]);
+    assert!(!args.release_on_hold);
+    // Issue #528: the flag takes no value.
+    let args = parse_monitor(&words(&["--release-on-hold"])).unwrap();
+    assert!(args.release_on_hold);
+    let err = parse_monitor(&words(&["--release-on-hold=yes"])).unwrap_err();
+    assert_eq!(err.exit_code(), 2);
+    assert!(MONITOR_USAGE.contains("--release-on-hold"));
     assert_eq!(parse_monitor(&[]).unwrap(), MonitorArgs::default());
     assert!(parse_monitor(&words(&["--help"])).unwrap().help);
 }

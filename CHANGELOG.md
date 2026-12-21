@@ -2,16 +2,26 @@
 
 ## Unreleased
 
-- New: `coor digest --help-wanted` (#529) lists the open PRs of other authors
-  that need a first review, an audit or a takeover. The skip and hold rules
-  come from the digest rules file. With `--take` it also leases the first
-  free PR (`file:pr/<N>`), so two agents do not pick the same one; it exits
-  with code 5 when no PR is free.
+- New: `coor monitor --release-on-hold` (#528). While a stopping HOLD or
+  FREEZE from a typed command for the agent is in force (a text HOLD is
+  data) and no session watch record exists
+  (`coor status set session --watch <file>`), the monitor releases the work
+  leases and the build slots of the agent before each heartbeat, with the
+  reason `hold`, and sets the status `stopped` with `<hold>; released <n>
+  leases`. Before, the heartbeat of the monitor kept the leases of a held
+  agent whose loop had stopped. The flag is off by default. `coor agent run`
+  now names the number of released leases in its pause status, and tries the
+  lease list one more time after a failed call.
 - New: `--pace-margin <points>` and `--pace-action review-only|wait` of `coor
   agent init` and `coor agent new` (#531). They write `pace_margin` and
   `pace_action` into `[preflight.usage.<tool>]` of the `config.toml` of the
   agent, so each agent has its own weekly pace. A later run with other values
   updates them; without the flags the values stay.
+- New: `coor digest --help-wanted` (#529) lists the open PRs of other authors
+  that need a first review, an audit or a takeover. The skip and hold rules
+  come from the digest rules file. With `--take` it also leases the first
+  free PR (`file:pr/<N>`), so two agents do not pick the same one; it exits
+  with code 5 when no PR is free.
 - New: `coor wrap` gives the tool a deny policy (#522). **This changes each
   `coor wrap` start.** A built-in baseline refuses a force push, a push to
   the default branch or to `upstream`, `gh pr merge`, `gh pr close`, `gh
