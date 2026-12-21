@@ -2,20 +2,16 @@
 
 ## Unreleased
 
-- New: `pinned_version = "<X.Y.Z>"` in `config.toml` (#532) is the newest
-  release that `coor self-update` and the UPDATE order install for an agent.
-  An order to a newer broker version updates up to the pin. Below the pin and
-  at the pin, the agent answers
-  `ACK UPDATE done: v<pin> (pinned; the broker runs v<version>)`. An agent
-  above the pin installs nothing and answers `ACK UPDATE refused: pinned at
-  v<pin>, but this executable runs v<current>; the broker runs v<version>`,
-  also when the broker runs the same release.
-  `coor self-update --to` goes above the pin only with `--force`. With no
-  `--to`, the pin is never a downgrade. A `pinned_version` line in any
-  `[table]` (also a nested one) is an error, and so is a `config.toml` that
-  is a broken link.
-  `coor status`, `coor who` and the consoles show the pin. An older `coor`
-  does not know the key and refuses the file: update the agent first.
+- New: `coor monitor --release-on-hold` (#528). While a stopping HOLD or
+  FREEZE from a typed command for the agent is in force (a text HOLD is
+  data) and no session watch record exists
+  (`coor status set session --watch <file>`), the monitor releases the work
+  leases and the build slots of the agent before each heartbeat, with the
+  reason `hold`, and sets the status `stopped` with `<hold>; released <n>
+  leases`. Before, the heartbeat of the monitor kept the leases of a held
+  agent whose loop had stopped. The flag is off by default. `coor agent run`
+  now names the number of released leases in its pause status, and tries the
+  lease list one more time after a failed call.
 - New: `--pace-margin <points>` and `--pace-action review-only|wait` of `coor
   agent init` and `coor agent new` (#531). They write `pace_margin` and
   `pace_action` into `[preflight.usage.<tool>]` of the `config.toml` of the
@@ -37,6 +33,20 @@
   version. `coor doctor --github` warns when the GitHub login can push to the
   default branch, can merge or is an admin. The rules are not a sandbox: see
   docs/wrap.md, "Deny policy".
+- New: `pinned_version = "<X.Y.Z>"` in `config.toml` (#532) is the newest
+  release that `coor self-update` and the UPDATE order install for an agent.
+  An order to a newer broker version updates up to the pin. Below the pin and
+  at the pin, the agent answers
+  `ACK UPDATE done: v<pin> (pinned; the broker runs v<version>)`. An agent
+  above the pin installs nothing and answers `ACK UPDATE refused: pinned at
+  v<pin>, but this executable runs v<current>; the broker runs v<version>`,
+  also when the broker runs the same release.
+  `coor self-update --to` goes above the pin only with `--force`. With no
+  `--to`, the pin is never a downgrade. A `pinned_version` line in any
+  `[table]` (also a nested one) is an error, and so is a `config.toml` that
+  is a broken link.
+  `coor status`, `coor who` and the consoles show the pin. An older `coor`
+  does not know the key and refuses the file: update the agent first.
 - New: the optional Pick order key `default_priority` of `coor next`
   (#534). With `default_priority = "last"`, an issue with no priority label
   is given after each labelled issue. With a label of `priorities`, it is

@@ -58,6 +58,7 @@ pub mod kinds;
 pub mod lease;
 pub mod lease_args;
 pub mod lease_key;
+mod lease_release;
 pub mod login;
 mod login_config;
 mod login_device;
