@@ -59,9 +59,10 @@ pub fn append(path: &Path, entry: &Entry) -> Result<(), CoorError> {
         .map_err(|err| failed("write", path, &err))
 }
 
-/// Check that `newest` can read the log, before a run adds to it: a branch in
-/// a log that `restore` refuses cannot come back. A log that does not exist
-/// is good.
+/// Check that each line of the log is an entry, before a run adds to it: a
+/// branch in a log that `restore` refuses cannot come back. A cut last line
+/// is refused too, because the next entry would put it inside the log. A log
+/// that does not exist is good.
 pub fn check(path: &Path) -> Result<(), CoorError> {
     match std::fs::read_to_string(path) {
         Ok(text) => entries(path, &text).map(|_| ()),
@@ -70,16 +71,51 @@ pub fn check(path: &Path) -> Result<(), CoorError> {
     }
 }
 
-/// The newest entry of each branch of the fork.
-pub fn newest(path: &Path, fork: &str) -> Result<BTreeMap<String, Entry>, CoorError> {
-    let text = std::fs::read_to_string(path).map_err(|err| failed("read", path, &err))?;
-    let mut found = BTreeMap::new();
-    for entry in entries(path, &text)? {
+/// What `restore` reads from the log.
+pub struct Newest {
+    /// The newest entry of each branch of the fork.
+    pub branches: BTreeMap<String, Entry>,
+    /// The number of the last line, when a write stopped in the middle of it.
+    pub cut_line: Option<usize>,
+}
+
+/// The newest entry of each branch of the fork. A cut last line is left out
+/// and reported: `append` failed there, so its branch was not deleted, and
+/// the branches before it must still come back.
+pub fn newest(path: &Path, fork: &str) -> Result<Newest, CoorError> {
+    let bytes = std::fs::read(path).map_err(|err| failed("read", path, &err))?;
+    // The cut can be inside a character, so look at it before the UTF-8 check.
+    let start = bytes
+        .iter()
+        .rposition(|b| *b == b'\n')
+        .map_or(0, |at| at + 1);
+    let (lines, last) = bytes.split_at(start);
+    let is_cut = !last.trim_ascii().is_empty()
+        && !std::str::from_utf8(last).is_ok_and(|line| entry(line).is_some());
+    let (kept, cut_line) = if is_cut {
+        let before = lines.iter().filter(|b| **b == b'\n').count();
+        (lines, Some(before + 1))
+    } else {
+        (&bytes[..], None)
+    };
+    let text = std::str::from_utf8(kept).map_err(|err| {
+        let err = std::io::Error::new(std::io::ErrorKind::InvalidData, err);
+        failed("read", path, &err)
+    })?;
+    let mut branches = BTreeMap::new();
+    for entry in entries(path, text)? {
         if entry.repo.eq_ignore_ascii_case(fork) {
-            found.insert(entry.branch.clone(), entry);
+            branches.insert(entry.branch.clone(), entry);
         }
     }
-    Ok(found)
+    Ok(Newest { branches, cut_line })
+}
+
+/// The entry of one line.
+fn entry(line: &str) -> Option<Entry> {
+    serde_json::from_str::<Entry>(line)
+        .ok()
+        .filter(|entry| is_commit(&entry.tip) && !entry.branch.is_empty())
 }
 
 /// Each entry of the log text. A line that cannot be read is an error: a
@@ -90,17 +126,13 @@ fn entries(path: &Path, text: &str) -> Result<Vec<Entry>, CoorError> {
         if line.trim().is_empty() {
             continue;
         }
-        let entry = serde_json::from_str::<Entry>(line)
-            .ok()
-            .filter(|entry| is_commit(&entry.tip) && !entry.branch.is_empty())
-            .ok_or_else(|| {
-                CoorError::Config(format!(
-                    "{}: line {} is not a log entry",
-                    path.display(),
-                    index + 1
-                ))
-            })?;
-        found.push(entry);
+        found.push(entry(line).ok_or_else(|| {
+            CoorError::Config(format!(
+                "{}: line {} is not a log entry",
+                path.display(),
+                index + 1
+            ))
+        })?);
     }
     Ok(found)
 }

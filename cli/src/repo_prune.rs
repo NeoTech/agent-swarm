@@ -185,7 +185,13 @@ fn restore(
     gh: Gh<'_>,
     report: &mut Report<'_>,
 ) -> Result<(), CoorError> {
-    let mut entries = newest(log, &parsed.fork)?;
+    let found = newest(log, &parsed.fork)?;
+    if let Some(line) = found.cut_line {
+        report.line(&format!(
+            "note: line {line} of the log is cut and is not used; if a failed write cut it, its branch was not deleted"
+        ))?;
+    }
+    let mut entries = found.branches;
     if let Some(name) = parsed.branches.iter().find(|b| !entries.contains_key(*b)) {
         // A token pasted as a branch name does not go into the output.
         let shown = if contains_token(name) {

@@ -50,6 +50,27 @@ fn a_log_that_restore_cannot_read_stops_the_prune_before_a_delete() {
     assert_eq!(hub.updates(), 0);
 }
 
+/// NeoTech/agent-swarm#564: a cut last line does not block the entries before
+/// it, also when the cut is inside a character. A bad line inside the log does.
+#[test]
+fn restore_uses_the_entries_before_a_cut_last_line() {
+    let (hub, home) = (hub(), Home::new("cutline"));
+    let (code, text) = go(&hub, &home, &["prune", "--apply"]);
+    assert_eq!(code, Ok(0), "{text}");
+    let log = home.0.join(LOG_FILE);
+    let good = std::fs::read(&log).unwrap();
+    for cut in [&b"{"[..], b"{\"at\":\"2026", b"{\"branch\":\"\xc3"] {
+        std::fs::write(&log, [&good[..], cut].concat()).unwrap();
+        let (code, text) = go(&hub, &home, &["restore"]);
+        assert_eq!(code, Ok(0), "{text}");
+        assert!(text.contains("note: line 2 of the log is cut"), "{text}");
+        assert!(text.contains("1 to restore"), "{text}");
+        // The same bytes with a line end are not a cut write.
+        std::fs::write(&log, [&good[..], cut, b"\n"].concat()).unwrap();
+        assert!(go(&hub, &home, &["restore"]).0.is_err());
+    }
+}
+
 #[test]
 fn a_bad_log_or_a_bad_answer_is_a_clean_error() {
     let (hub, home) = (hub(), Home::new("bad"));

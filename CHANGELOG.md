@@ -44,9 +44,10 @@
   open PR uses it. `--closed-days <n>` adds the branches of PRs that closed
   without a merge. Each delete is in a log first, and `coor repo restore`
   brings the branches back. A log that `restore` cannot read stops `prune`
-  before the first delete. `[repo_prune] protect` in `config.toml` and
-  `--protect` keep branches by name. A headless session cannot run
-  `coor repo`, with any settings folder.
+  before the first delete. After a log write that failed in the middle of a
+  line, `restore` uses the lines before it (#564). `[repo_prune] protect`
+  in `config.toml` and `--protect` keep branches by name. A headless
+  session cannot run `coor repo`, with any settings folder.
 - Fix: a full web console login can send at most 60 messages in one minute
   to a channel (#525). Each target counts: an agent, a group and `all`.
   Above the limit the broker answers `429` with `Retry-After`. Before, only
