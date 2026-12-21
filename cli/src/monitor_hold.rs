@@ -1,6 +1,5 @@
 //! `coor monitor --release-on-hold` (NeoTech/agent-swarm#528): while a stopping HOLD or FREEZE from a typed command is in force (the rules of `agent/holds.rs`), after the replay with no deleted messages, and no session watch record exists (#387), the monitor releases the work leases and the build slots of its agent before the heartbeat renews them; routes of docs/protocol.md (sections 1, 5, 7 and 26).
 
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use serde_json::{json, Value};
@@ -23,13 +22,14 @@ pub(super) struct HoldRelease {
     /// False without `--release-on-hold`: nothing is read and nothing is sent.
     on: bool,
     holds: Holds,
-    /// True while the status `stopped` of a release is the one that this monitor set.
-    reported: bool,
+    /// The label and the lease count of the status `stopped` that this monitor set for a release.
+    reported: Option<(String, usize)>,
     /// True after the note of a session watch record that cannot be read, until a read works.
     record_noted: bool,
-    /// The `seq` of each stopping hold that came as a typed command: the
-    /// broker accepts a command only from a sender that may send one.
-    typed: BTreeSet<u64>,
+    /// The holds that came as a typed command: the broker accepts a command
+    /// only from a sender that may send one. A text stop word does not touch
+    /// this list: it neither replaces a typed hold nor makes it last longer.
+    typed: Holds,
     /// The `last_seq` of the `subscribed` frame of this connection. A release
     /// waits until the cursor reaches it: the replay can hold the end of a hold.
     live_at: Option<u64>,
@@ -89,11 +89,10 @@ impl HoldRelease {
         };
         // The monitor does not know the issue of a `HOLD #N` to all: it does not stop for it.
         let effect = self.holds.apply(me, &msg, &|_| false, now);
-        if msg.typed && matches!(effect, Effect::Stop(_)) {
-            self.typed.insert(msg.seq);
+        // A text GO or UNFREEZE ends a typed hold too: the leases stay, the safe side.
+        if msg.typed || matches!(effect, Effect::Ended(_)) {
+            self.typed.apply(me, &msg, &|_| false, now);
         }
-        let kept: BTreeSet<u64> = self.holds.list.iter().map(|h| h.seq).collect();
-        self.typed.retain(|seq| kept.contains(seq));
         matches!(effect, Effect::Stop(_) | Effect::Ended(_))
     }
 
@@ -128,7 +127,7 @@ impl HoldRelease {
         }
         let labels: Vec<String> = self.holds.list.iter().map(Hold::label).collect();
         self.holds = Holds::default();
-        self.typed.clear();
+        self.typed = Holds::default();
         Some(format!(
             "the broker deleted messages that this monitor did not read, so the end of a hold can be lost: dropped {}; no release until a new stop word",
             labels.join(", ")
@@ -141,12 +140,13 @@ impl HoldRelease {
     /// is the agent id of the token, and a token of a different role can
     /// have the same agent id as the coordinator.
     fn authorized(&self) -> Option<String> {
-        self.holds
-            .list
-            .iter()
-            .filter(|hold| hold.stop)
-            .find(|hold| self.typed.contains(&hold.seq))
-            .map(Hold::label)
+        self.typed.stopping().map(Hold::label)
+    }
+
+    /// True while a typed hold keeps the status `stopped` of a release: a
+    /// stop word or a GO of a different sender must not change that status.
+    pub(super) fn owns_status(&self) -> bool {
+        self.reported.is_some() && self.authorized().is_some()
     }
 
     /// Add a note of a release that did not happen, unless it is the last one.
@@ -184,6 +184,7 @@ impl HoldRelease {
             return None;
         }
         self.holds.expire(now);
+        self.typed.expire(now);
         if session {
             return None;
         }
@@ -219,14 +220,14 @@ impl HoldRelease {
         }
         // No hold permits a release: a report that did not go out is old.
         self.unreported = 0;
-        if !self.reported {
-            return None;
+        self.reported.as_ref()?;
+        match status::apply(client, &Action::Clear(Some("stopped".into()))) {
+            Ok(_) => {
+                self.reported = None;
+                None
+            }
+            Err(err) => Some(format!("could not clear the status stopped: {err}")),
         }
-        let result = status::apply(client, &Action::Clear(Some("stopped".into())));
-        self.reported = result.is_err();
-        result
-            .err()
-            .map(|err| format!("could not clear the status stopped: {err}"))
     }
 
     /// One check before a heartbeat of the read loop. Each failure is a
@@ -325,19 +326,22 @@ impl HoldRelease {
 
     /// Set the status `stopped` for the released leases that it does not
     /// name yet. A failed status keeps the count: the next heartbeat sends
-    /// it again, also when its lease list fails.
+    /// it again, also when its lease list fails. When the named hold ended
+    /// and a different typed hold is in force, the status names that one.
     fn report(&mut self, client: &Client, label: &str) -> Option<String> {
-        if self.unreported == 0 {
-            return None;
-        }
-        let text = lease_release::stopped_text(label, self.unreported);
+        let count = match &self.reported {
+            _ if self.unreported > 0 => self.unreported,
+            Some((named, count)) if named != label => *count,
+            _ => return None,
+        };
+        let text = lease_release::stopped_text(label, count);
         let text = status::one_line("text", &text).unwrap_or_else(|_| "hold".into());
         match status::apply(
             client,
             &Action::Set(json!({"state": "stopped", "text": text})),
         ) {
             Ok(_) => {
-                self.reported = true;
+                self.reported = Some((label.to_string(), count));
                 self.unreported = 0;
                 None
             }

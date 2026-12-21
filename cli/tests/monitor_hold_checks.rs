@@ -197,6 +197,68 @@ fn a_text_freeze_of_a_different_agent_does_not_keep_the_status_stopped() {
 }
 
 #[test]
+fn a_text_freeze_after_a_typed_freeze_of_the_same_sender_still_releases() {
+    let broker = Broker::start();
+    let home = broker.agent_home(ME);
+    seed(&broker);
+    // A session keeps the leases until the monitor read the two messages.
+    let path = record(&home);
+    std::fs::write(&path, home.join("session.log").to_string_lossy().as_bytes()).unwrap();
+    let (out, _diag) = start(&home, true, BEAT);
+    wait_for("the subscribe", || broker.subscribes() == vec![0]);
+    push_command(&broker, "lead", "freeze");
+    let text = push(&broker, "lead", "all", "FREEZE");
+    wait_for("the text", || seqs_of(&out.text()).contains(&text));
+    std::fs::remove_file(&path).unwrap();
+    wait_for("the release", || keys(&broker) == LEFT);
+}
+
+#[test]
+fn a_stop_or_a_resume_of_a_different_sender_keeps_the_status_of_a_release() {
+    let broker = Broker::start();
+    let home = broker.agent_home(ME);
+    seed(&broker);
+    let (out, _diag) = start(&home, true, BEAT);
+    wait_for("the subscribe", || broker.subscribes() == vec![0]);
+    push_command(&broker, "lead", "hold");
+    let stopped =
+        serde_json::json!({"state": "stopped", "text": "HOLD all from lead; released 2 leases"});
+    wait_for("the status", || statuses(&broker).contains(&stopped));
+    let before = statuses(&broker).len();
+    push_command(&broker, "boss", "resume");
+    push(&broker, "worker-2", ME, "HOLD merges");
+    let last = push(&broker, "worker-2", ME, "GO");
+    wait_for("the messages", || seqs_of(&out.text()).contains(&last));
+    more_heartbeats(&broker, 3);
+    let after = statuses(&broker)[before..].to_vec();
+    assert!(after.is_empty(), "{after:?}");
+    // The resume of the sender ends the hold and clears the status.
+    push_command(&broker, "lead", "resume");
+    wait_for("the cleared status", || {
+        statuses(&broker)[before..].contains(&serde_json::json!({"cleared": true}))
+    });
+}
+
+#[test]
+fn the_status_of_a_release_names_the_typed_hold_that_is_still_in_force() {
+    let broker = Broker::start();
+    let home = broker.agent_home(ME);
+    seed(&broker);
+    let (_out, _diag) = start(&home, true, BEAT);
+    wait_for("the subscribe", || broker.subscribes() == vec![0]);
+    push_command(&broker, "lead", "hold");
+    let first =
+        serde_json::json!({"state": "stopped", "text": "HOLD all from lead; released 2 leases"});
+    wait_for("the status", || statuses(&broker).contains(&first));
+    push_command(&broker, "boss", "freeze");
+    push_command(&broker, "lead", "go");
+    let second =
+        serde_json::json!({"state": "stopped", "text": "FREEZE from boss; released 2 leases"});
+    wait_for("the new label", || statuses(&broker).contains(&second));
+    assert!(!statuses(&broker).contains(&serde_json::json!({"cleared": true})));
+}
+
+#[test]
 fn a_failed_status_set_after_a_release_is_sent_again() {
     let broker = Broker::start();
     let home = broker.agent_home(ME);

@@ -182,7 +182,7 @@ fn only_a_typed_hold_permits_a_release() {
     // The UNFREEZE ends the typed hold: its seq does not stay.
     assert!(see(&mut hold, 3, "boss", "all", "UNFREEZE", NOW));
     assert_eq!(hold.authorized(), None);
-    assert!(hold.typed.is_empty());
+    assert!(hold.typed.list.is_empty());
 }
 
 /// A typed FREEZE of `boss` with the seq `seq`.
@@ -196,6 +196,38 @@ fn typed_freeze(hold: &mut HoldRelease, seq: u64) {
         line: value.to_string(),
     };
     assert!(hold.see_at(&value, &envelope, &reader(), NOW));
+}
+
+#[test]
+fn a_text_stop_of_the_same_sender_does_not_replace_a_typed_hold() {
+    let mut hold = on();
+    typed_freeze(&mut hold, 1);
+    assert!(see(&mut hold, 2, "boss", "all", "FREEZE", NOW));
+    assert_eq!(hold.authorized().as_deref(), Some("FREEZE from boss"));
+    // A text UNFREEZE of the sender still ends the two.
+    assert!(see(&mut hold, 3, "boss", "all", "UNFREEZE", NOW));
+    assert_eq!(hold.authorized(), None);
+    assert_eq!(hold.due(false, NOW), None);
+}
+
+#[test]
+fn a_text_hold_does_not_make_a_typed_hold_last_longer() {
+    let mut hold = on();
+    let value = json!({"seq": 1, "from": "lead", "to": "all", "kind": "command",
+        "command": {"cmd": "hold", "args": []}});
+    let envelope = Envelope {
+        seq: 1,
+        from: "lead".into(),
+        to: "all".into(),
+        line: value.to_string(),
+    };
+    assert!(hold.see_at(&value, &envelope, &reader(), NOW));
+    assert!(see(&mut hold, 2, "lead", "all", "HOLD all", NOW + 3600));
+    assert!(hold.due(false, NOW + HOLD_TTL - 1).is_some());
+    assert_eq!(hold.authorized().as_deref(), Some("HOLD all from lead"));
+    // The text HOLD is still in force, but the typed one had its 4 hours.
+    assert!(hold.due(false, NOW + HOLD_TTL).is_some());
+    assert_eq!(hold.authorized(), None);
 }
 
 #[test]
@@ -213,7 +245,7 @@ fn a_subscribe_after_deleted_messages_drops_the_holds() {
         assert!(note.contains("dropped FREEZE from boss"), "{note}");
         assert_eq!(hold.due(false, NOW), None, "{frame}");
         assert_eq!(hold.authorized(), None);
-        assert!(hold.typed.is_empty());
+        assert!(hold.typed.list.is_empty());
         assert_eq!(hold.live_at, Some(12));
         // Nothing more to drop: no second note.
         assert_eq!(hold.deleted(), None);

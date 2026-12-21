@@ -138,6 +138,7 @@ pub(super) fn run(
         set.extend(spec.keys());
     }
     let remotes = clone.as_ref().map(CloneSpec::remotes);
+    super::pace_config::precheck(&plan.home, tool, &args.pace)?;
     let env_text = files::render(&files::env_of(&set, &plan.tool_args)?)?;
     let want = WrapWant {
         direct_from: args.direct_from.clone(),
@@ -176,6 +177,7 @@ pub(super) fn run(
         }
     }
     ensure_wrap(&plan.home, &want, &mut report)?;
+    super::pace_config::ensure(&plan.home, tool, &args.pace, &mut report)?;
     // wrap.env marks the mode, also while an access request waits: a run
     // with only the name then continues.
     files::ensure_file(&layout.root.join(WRAP_ENV), &env_text, 0o600, &mut report)?;

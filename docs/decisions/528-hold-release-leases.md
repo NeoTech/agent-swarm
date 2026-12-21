@@ -47,9 +47,16 @@
   One diagnostic line names the dropped holds. A new stop word is necessary
   for a release.
 - The status `stopped` of a release stays only while a typed hold is in
-  force. A text hold does not keep it. A failed status set after a release
-  keeps the count of released leases, and the next heartbeat sends the
-  status again.
+  force. A text hold does not keep it. While it stays, the monitor sends no
+  status change for a stop word or a GO of a different sender (Codex review
+  of PR 536): the first hold is still in force. When that hold ends and a
+  different typed hold is in force, the next heartbeat names the other hold.
+  A failed status set after a release keeps the count of released leases,
+  and the next heartbeat sends the status again.
+- The monitor keeps the typed holds in their own list. A text stop word of
+  the same sender does not replace a typed hold and does not make it last
+  longer than its 4 hours. A text GO or UNFREEZE of the sender ends a typed
+  hold: the leases stay, which is the safe side.
 - The release waits until the cursor reaches the `last_seq` of the
   `subscribed` frame of the connection. Thus a slow replay cannot meet a
   heartbeat between an old stop word and its end. A broker that sends no

@@ -357,6 +357,8 @@ impl Session<'_> {
                 }
                 self.host.see(value, &envelope, &self.reader);
                 held = self.hold.see(value, &envelope, &self.reader);
+                // Issue #528: the status of a release stays while its typed hold is in force.
+                signal = signal.filter(|_| !self.hold.owns_status());
                 if self.reader.wants(&envelope) {
                     printed = self.print(value, envelope)?;
                 }
