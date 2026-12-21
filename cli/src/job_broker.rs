@@ -48,8 +48,9 @@ pub(super) fn release(
     let scrub = |err: CoorError| token.scrub(&err.to_string());
     match lease_release::held(&client, agent) {
         Ok(leases) => {
-            for key in leases.iter().map(|lease| lease.key.as_str()) {
-                let line = match lease_release::release(&client, key, None) {
+            for lease in &leases {
+                let key = &lease.key;
+                let line = match lease_release::release(&client, lease, None) {
                     Ok(()) => format!("coor job: released the lease {key} of {agent}"),
                     Err(Failure::Refused(err)) => {
                         format!("coor job: cannot release the lease {key}: {}", scrub(err))

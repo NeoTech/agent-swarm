@@ -56,7 +56,7 @@ impl LeaseBroker for LostLease {
             "expires_at": "2026-12-20T13:00:00Z"
         }))
     }
-    fn release(&self, key: &str) -> Result<Value, CoorError> {
+    fn release(&self, key: &str, _lease_id: &str) -> Result<Value, CoorError> {
         self.released.borrow_mut().push(key.to_string());
         Ok(json!({"released": key}))
     }
@@ -175,7 +175,15 @@ impl LeaseBroker for ReplacedLease {
             "expires_at": "2026-12-20T13:00:00Z"
         }))
     }
-    fn release(&self, key: &str) -> Result<Value, CoorError> {
+    fn release(&self, key: &str, lease_id: &str) -> Result<Value, CoorError> {
+        // The broker of #566: a release of a different lease deletes nothing.
+        if lease_id != "new-30" {
+            return Err(CoorError::Refused {
+                status: 409,
+                code: "lease_changed".into(),
+                message: "a different lease has the key".into(),
+            });
+        }
         self.released.borrow_mut().push(key.to_string());
         Ok(json!({"released": key}))
     }

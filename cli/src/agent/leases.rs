@@ -1,15 +1,20 @@
 //! The leases of the agent of `coor agent run` (NeoTech/agent-swarm#330, #528): the list of its keys and the release of each lease that no session holds; the calls are in `lease_release` (docs/protocol.md, section 7).
 
-use crate::lease_release::{self, Failure};
+use crate::lease_release::{self, Failure, Held};
 
 use super::run::Loop;
 
 impl Loop<'_> {
-    /// The keys of the leases that this agent holds. The call is tried one
-    /// more time after a failure (#528); then a failed call is an empty list.
+    /// The keys of the leases that this agent holds.
     pub fn my_leases(&self) -> Vec<String> {
+        self.my_held().into_iter().map(|lease| lease.key).collect()
+    }
+
+    /// The leases that this agent holds. The call is tried one more time
+    /// after a failure (#528); then a failed call is an empty list.
+    fn my_held(&self) -> Vec<Held> {
         match lease_release::held_retry(&self.client, &self.me) {
-            Ok(leases) => leases.into_iter().map(|lease| lease.key).collect(),
+            Ok(leases) => leases,
             Err(err) => {
                 self.log.line(&format!("cannot list the leases: {err}"));
                 Vec::new()
@@ -22,8 +27,9 @@ impl Loop<'_> {
     /// the number of released leases.
     pub fn release_left(&mut self, when: &str) -> usize {
         let mut released = 0;
-        for key in self.my_leases() {
-            match lease_release::release(&self.client, &key, None) {
+        for lease in self.my_held() {
+            let key = &lease.key;
+            match lease_release::release(&self.client, &lease, None) {
                 Ok(()) => {
                     released += 1;
                     self.log.line(&format!("released the lease {key} {when}"));

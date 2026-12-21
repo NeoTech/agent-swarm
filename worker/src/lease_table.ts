@@ -67,6 +67,8 @@ export type ReleaseOutcome = { expired: LeaseRow[] } & (
   | { status: "not_found" }
   | { status: "not_holder"; lease: LeaseRow }
   | { status: "needs_reason"; lease: LeaseRow }
+  /** The live lease of the key is not the one that the caller named (NeoTech/agent-swarm#566). */
+  | { status: "changed"; lease: LeaseRow }
 );
 
 /** How a release can end the lease of a different agent: not at all, always, or only with a reason (and the caller gave none). */
@@ -286,12 +288,24 @@ export class LeaseTable {
     });
   }
 
-  /** Release a lease. Only its holder can do this. */
-  release(key: string, caller: string, now: number, force: Force = false): ReleaseOutcome {
+  /**
+   * Release a lease. Only its holder can do this. With `leaseId`, only the
+   * lease with that id is deleted: the comparison and the DELETE are one
+   * transaction, so a late or repeated release cannot end a newer lease of
+   * the key, whatever the role of the caller (NeoTech/agent-swarm#566).
+   */
+  release(
+    key: string,
+    caller: string,
+    now: number,
+    force: Force = false,
+    leaseId: string | null = null,
+  ): ReleaseOutcome {
     return this.storage.transactionSync((): ReleaseOutcome => {
       const expired = this.expire(now);
       const lease = this.rows("SELECT * FROM leases WHERE key = ?", key)[0];
       if (lease === undefined) return { expired, status: "not_found" };
+      if (leaseId !== null && lease.lease_id !== leaseId) return { expired, status: "changed", lease };
       // `force` is the forced release of a coordinator or an admin (docs/protocol.md, section 7).
       if (lease.holder !== caller && !force) return { expired, status: "not_holder", lease };
       // The lease stays: a coordinator must say why it ends the lease of a different agent.

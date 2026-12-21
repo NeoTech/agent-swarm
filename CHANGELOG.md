@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Fix: a lease release can name the lease that it means (#566): `DELETE
+  .../leases/<key>?lease_id=<id>`. The broker compares the id and deletes in
+  one step. If a different lease has the key now, nothing is deleted and the
+  answer is `409`, `lease_changed`, also for an admin token. Before, a late or
+  repeated release of an admin token could end the lease that another agent
+  had just taken. `coor digest --help-wanted --take`, `coor agent run`,
+  `coor job run` and `coor monitor --release-on-hold` send the id. With an
+  older broker, `coor` reads the leases again and then releases by key.
 - New: `coor agent run` also pauses on a `PAUSE` file in the agent folder
   (#537). It has the same effect as `STOP`, but a tool that is not the
   operator (for example a budget pacer) owns it, so the operator's `STOP`

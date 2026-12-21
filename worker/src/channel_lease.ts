@@ -83,7 +83,16 @@ export function leaseAnswer(
       ? { actor: caller.actor, reason: command.reason, needsReason: !permits(caller.role, "admin") }
       : null;
     // Issue #264: the holder can say why it releases its own lease; an old client sends no reason.
-    answer = desk.release(command.channel, caller.agent, command.key, now, force, undefined, command.reason);
+    answer = desk.release(
+      command.channel,
+      caller.agent,
+      command.key,
+      now,
+      force,
+      undefined,
+      command.reason,
+      command.leaseId,
+    );
   } else if (path === "/lease/heartbeat") {
     answer = desk.heartbeat(command.channel, caller.agent, now);
     workflow.heartbeat(caller.agent, now);

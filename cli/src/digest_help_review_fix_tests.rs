@@ -99,7 +99,8 @@ impl LeaseBroker for FakeBroker {
         self.taken.borrow_mut().push(lease.clone());
         Ok(lease)
     }
-    fn release(&self, key: &str) -> Result<Value, CoorError> {
+    fn release(&self, key: &str, lease_id: &str) -> Result<Value, CoorError> {
+        assert!(lease_id.starts_with("own-"), "{lease_id}");
         self.released.borrow_mut().push(key.to_string());
         Ok(json!({"released": key}))
     }
