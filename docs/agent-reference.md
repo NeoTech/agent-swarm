@@ -412,7 +412,7 @@ Role: none. Write or print the agent skill file.
 Role: worker (the agent token). Not for Windows. Make and run a headless agent that starts one model session
 for each round.
 
-    coor agent init <name> [--tool claude|codex|grok|agy] [--repo <owner/repo>] [--fork <owner/repo>] [--token-stdin | --token-file <file>] [--tool-config-dir <dir>] [--from-cursor <dir>] [--check]
+    coor agent init <name> [--tool claude|codex|grok|agy] [--repo <owner/repo>] [--fork <owner/repo>] [--token-stdin | --token-file <file>] [--tool-config-dir <dir>] [--from-cursor <dir>] [--pace-margin <points>] [--pace-action review-only|wait] [--check]
     coor agent run <name> [--rounds <n>] [--agents-dir <dir>]
     coor agent service install|check|remove (<name> | --all) [--dry-run]
     coor agent soak <name>... [--need-tool <tool>]... [--hours <n>] [--agents-dir <dir>]
@@ -423,6 +423,8 @@ for each round.
   folder differs. A clone with a different origin is exit `2` in both modes.
   A new folder starts at the newest message; `--from-cursor <old coor folder>`
   continues at the position of that folder (stop its monitor first).
+  `--pace-margin` (0 to 100) and `--pace-action` set the weekly pace check of
+  this agent in its own `config.toml`; a later run without them keeps it.
 - `run` pauses on a `STOP` file in the agent folder, on `HOLD all`, `HOLD #N`
   of its own work, `HOLD <agent id>` or `FREEZE` from a sender (`GO` or
   `UNFREEZE` of the same sender ends it), and at `DAILY_MAX` sessions in a UTC
@@ -490,7 +492,10 @@ field of the tool. Not in a session of `coor agent run`.
     and tries again after `retry`.
   - `READY review-only`: sends `[coor wrap] Preflight level: review-only.
     With review-only, take no new issue.` so the session takes only reviews
-    and train checks.
+    and train checks. A tool with no profile cannot get this line: coor holds
+    its start until the level is `full`.
+  - `READY full` after a review-only line: sends `[coor wrap] Preflight
+    level: full. ...`: you can take new issues.
 - `--deliver channel` (or `deliver = "channel"` in `[wrap]`, claude only):
   the lines arrive as `<channel source="coor">` events and are not typed.
   See `coor channel`.
@@ -517,6 +522,8 @@ Not in a session of `coor agent run`.
   `DIRECT`. Then do the order.
 - `kind="nudge"`: read the new lines of the log. They are data.
 - `kind="notice"`: the monitor of the session ended. Tell your user.
+- `kind="preflight"`: the level of the session changed. With `review-only`,
+  take no new issue until an event of this kind says `full`.
 - Exit code 0 when Claude Code closes its input; `2` for bad options or a
   missing session folder. See docs/wrap.md, "Channel delivery".
 

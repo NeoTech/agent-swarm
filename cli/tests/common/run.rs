@@ -38,6 +38,10 @@ pub fn coor_command(home: &std::path::Path, args: &[&str]) -> std::process::Comm
         .env_remove("COOR_WORKER_URL")
         .env_remove("COOR_CHANNEL")
         .env_remove("COOR_AGENT_ID")
+        // The markers of the tool that runs the tests: preflight reads them.
+        .env_remove("CLAUDECODE")
+        .env_remove("CODEX_SANDBOX")
+        .env_remove("CODEX_THREAD_ID")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());

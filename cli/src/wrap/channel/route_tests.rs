@@ -4,7 +4,9 @@
 use std::sync::Mutex;
 
 use super::*;
+use crate::preflight::{Level, Outcome};
 use crate::wrap::channel::handoff::tests::temp;
+use crate::wrap::preflight::{FULL_NOTICE, REVIEW_ONLY_NOTICE};
 
 fn envelope(from: &str, seq: u64) -> Envelope {
     Envelope {
@@ -65,6 +67,10 @@ struct Running {
 }
 
 fn run(name: &str, wait: Duration, early: Vec<Feed>) -> Running {
+    run_gated(name, wait, early, None)
+}
+
+fn run_gated(name: &str, wait: Duration, early: Vec<Feed>, gate: Option<Gate>) -> Running {
     let dir = temp(name);
     let writer = Writer::create(&dir).unwrap();
     let (feed, rx) = mpsc::channel();
@@ -76,7 +82,7 @@ fn run(name: &str, wait: Duration, early: Vec<Feed>) -> Running {
         nudge: Some("NUDGE".into()),
         wait,
     };
-    let (typed, handle) = start(writer, rx, early, options, note, Arc::clone(&stop));
+    let (typed, handle) = start_gated(writer, rx, early, options, note, Arc::clone(&stop), gate);
     Running {
         feed,
         typed,
@@ -177,6 +183,70 @@ fn a_line_that_the_server_read_is_not_typed_after_the_change() {
         .is_err());
     let (end, _) = running.end();
     assert!(end.typed);
+}
+
+/// #541: a gated task that waits when the monitor ended still gets to the
+/// typed delivery, before the end of the monitor.
+#[test]
+fn a_gated_task_goes_to_the_typed_delivery_before_the_end_of_the_monitor() {
+    let now = jiff::Timestamp::now().as_second();
+    let gate = Gate::new(Level::Full, Arc::new(|| Outcome::Ready(Level::Full)));
+    let early = vec![
+        event(direct("one", now), "boss", 1),
+        Feed::Ended("refused".into()),
+    ];
+    let running = run_gated(
+        "route-gated-end",
+        Duration::from_millis(200),
+        early,
+        Some(gate),
+    );
+    let first = running.typed.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(first, event(direct("one", now), "boss", 1));
+    let second = running.typed.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert_eq!(second, Feed::Ended("refused".into()));
+    let (end, _) = running.end();
+    assert_eq!(end.monitor_ended.as_deref(), Some("refused"));
+}
+
+/// #541: a level goes as its own kind, not as the end of the monitor, and
+/// before the task that its check permits.
+#[test]
+fn a_changed_level_is_a_preflight_event_before_its_task() {
+    let now = jiff::Timestamp::now().as_second();
+    let gate = Gate::new(Level::ReviewOnly, Arc::new(|| Outcome::Ready(Level::Full)));
+    let early = vec![
+        Feed::Notice(REVIEW_ONLY_NOTICE.into()),
+        event(direct("one", now), "boss", 1),
+    ];
+    let running = run_gated("route-level", Duration::from_secs(30), early, Some(gate));
+    handoff::mark_ready(&running.dir, now).unwrap();
+    let start = Instant::now();
+    let lines = loop {
+        let lines = handoff::read(&running.dir, 0).unwrap();
+        if lines.len() == 3 {
+            break lines;
+        }
+        assert!(start.elapsed() < Duration::from_secs(8), "{lines:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let records: Vec<Record> = lines
+        .iter()
+        .map(|line| serde_json::from_slice(line.bytes.as_ref().unwrap()).unwrap())
+        .collect();
+    let seen: Vec<_> = records
+        .iter()
+        .map(|r| (r.kind, r.content.as_str()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (Kind::Preflight, REVIEW_ONLY_NOTICE),
+            (Kind::Preflight, FULL_NOTICE),
+            (Kind::Direct, "one"),
+        ]
+    );
+    running.end();
 }
 
 #[test]

@@ -29,10 +29,13 @@ Codex or Claude reviewers) never ran it, so nothing in coor paced them.
 3. **Review-only notice matching the loop.** When startup preflight returns
    `READY review-only`, `coor wrap` logs the state and delivers the fixed
    notice `[coor wrap] Preflight level: review-only. With review-only, take no
-   new issue.` ahead of tasks (via `Kind::Notice` in channel mode or
+   new issue.` ahead of tasks (via `Kind::Preflight` in channel mode or
    `Deliverer::notice` in typed mode). When a task-time check transitions into
    `review-only` (from `full` or after a `WAIT`), the notice goes once before
-   the waiting task.
+   the waiting task. When a later check gives `READY full`, a second fixed
+   line says that the limit ended; else the agent keeps the instruction for
+   the rest of the session. Channel events have their own kind, because the
+   model reads `kind="notice"` as the end of the monitor.
 4. **Non-blocking per-task gate (`wrap::preflight::Gate`).** While the wrapped
    program runs, both typed (`pty.rs`) and channel (`channel/route.rs`)
    delivery run `coor preflight` on a background thread when a task (`Direct`
@@ -40,10 +43,23 @@ Codex or Claude reviewers) never ran it, so nothing in coor paced them.
    an ended monitor or the `review-only` notice itself) are not held. On
    `WAIT`, tasks stay queued until the retry time expires and the next check
    returns `READY`. If a `Direct` message ages past 15 minutes while waiting,
-   the existing age check turns it into a nudge.
+   the existing age check turns it into a nudge. A `READY` permits the one
+   task that it was run for, for at most 60 s. A nudge that waits for its gap
+   runs no check, so it leaves no `READY` that a later direct message can use.
+5. **No profile and review-only: hold the start.** coor types nothing into a
+   tool with no profile (`codex`, `agy` and `grok` have none built in), so
+   the session would start with no limit. coor holds the start as for `WAIT`,
+   and the log line names the two ways out: a `[wrap.tool.<name>]` profile or
+   `preflight = false`.
+6. **Diagnostics.** The token check reads the whole stderr text before the
+   line is cut to 300 characters. When bytes are missing (over 64 KiB, or a
+   failed read), the text is not shown: a cut token has no form to find.
 
 ## Dropped
 
+- Giving a tool with no profile the limit as a start argument (for example a
+  configuration option of codex): it can replace a setting of the user, and
+  no such option was tested on the build machine.
 - Running preflight inside the `coor wrap` PTY loop thread synchronously: a
   slow `claude -p /usage` check (up to 30 s) would freeze key passthrough,
   window resizes and screen reads.

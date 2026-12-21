@@ -766,6 +766,8 @@ The model gets an event as data from the channel, not as text of the user:
   message of an other sender, or one that is too old, gives a nudge only.
   Nudges in a row give one event.
 - `kind="notice"`: the fixed line of an ended monitor.
+- `kind="preflight"`: the fixed line of a changed preflight level (#541):
+  `review-only`, or `full` when the limit ended.
 - `from_agent`, `seq` and `ts` come from the envelope of the broker, never
   from the body. A notice has no sender.
 - `nudge = false` in `[wrap]` also turns off the nudge events.
@@ -951,9 +953,12 @@ name of the profile is `--tool`, else the file name of the program.
 | `codex`, `agy`, `pi`, `opencode` | None. These tools were not installed on the build machine, so no profile is verified. |
 
 Without a profile, `coor wrap` passes the keys and the screen through and
-writes the log, but it types nothing. Write a profile in `config.toml` to
-use a different tool. A profile in the file replaces the built-in profile of
-the same name:
+writes the log, but it types nothing. Thus it cannot give the tool the
+review-only line of `coor preflight` (#541): with `[wrap] preflight` on and
+the level `review-only`, it holds the start and tries again each 300 s.
+
+Write a profile in `config.toml` to use a different tool. A profile in the
+file replaces the built-in profile of the same name:
 
 ```toml
 [wrap.tool.codex]

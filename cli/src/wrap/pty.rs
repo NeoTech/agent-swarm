@@ -291,7 +291,7 @@ pub fn run_gated(
             let mut why_no_enter: Option<String> = None;
             let field = view.field;
             let had_notice =
-                super::preflight::gate_pty(gate.as_mut(), &mut run.deliverer, now, run.note);
+                super::preflight::gate_pty(gate.as_mut(), &mut run.deliverer, now, &view, run.note);
             match run.deliverer.step(now, view) {
                 Step::Wait => {}
                 Step::Type(text) => {

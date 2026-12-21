@@ -12,6 +12,7 @@ pub mod log_file;
 pub mod model;
 pub mod pace;
 pub mod preflight;
+mod preflight_run;
 pub mod pty;
 mod raw;
 pub mod report;
@@ -212,8 +213,9 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     let _ = log.line(&guard.line);
     eprintln!("{}", guard.line);
     let log_text = log_path.display().to_string();
+    let (on, can_tell) = (config.preflight, profile.is_some());
     let (channel_gate, pty_gate, review_only) =
-        preflight::prepare(config.preflight, &tool, &home, &args.overrides, &log);
+        preflight::prepare(on, &tool, can_tell, &home, &args.overrides, &log);
     let timings = Timings {
         quiet_limit: config.quiet_limit,
         ..Timings::default()
@@ -257,7 +259,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
     if review_only {
         if channel {
             early.insert(0, Feed::Notice(preflight::REVIEW_ONLY_NOTICE.into()));
-        } else if profile.is_some() {
+        } else {
             deliverer.notice(preflight::REVIEW_ONLY_NOTICE.into());
         }
     }

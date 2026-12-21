@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::wrap::classify::{self, Action, Envelope};
 use crate::wrap::feed::Feed;
-use crate::wrap::preflight::{Decision, Gate, REVIEW_ONLY_NOTICE};
+use crate::wrap::preflight::{Gate, Task};
 use crate::wrap::pty::MONITOR_ENDED;
 
 use super::handoff::{self, Kind, Record, Writer};
@@ -66,6 +66,8 @@ struct Router {
     /// Each unread line with the byte position after its event.
     unread: VecDeque<(u64, Pending)>,
     pending_tasks: VecDeque<(Action, Envelope)>,
+    /// The number of tasks that left `pending_tasks`.
+    handed: u64,
     gate: Option<Gate>,
     state: State,
     monitor_ended: Option<String>,
@@ -107,10 +109,10 @@ pub fn record(
     }
 }
 
-/// A fixed coor notice record (`Kind::Notice`).
-pub fn notice_of(text: &str) -> Record {
+/// The record of a fixed line of coor itself.
+fn fixed(kind: Kind, text: &str) -> Record {
     Record {
-        kind: Kind::Notice,
+        kind,
         content: text.to_string(),
         from_agent: None,
         seq: None,
@@ -122,7 +124,13 @@ pub fn notice_of(text: &str) -> Record {
 
 /// The fixed notice of an ended monitor. It has no reason and no message text.
 pub fn notice() -> Record {
-    notice_of(MONITOR_ENDED)
+    fixed(Kind::Notice, MONITOR_ENDED)
+}
+
+/// The fixed notice of a preflight level (#541). It has its own kind: the
+/// model reads `notice` as the end of the monitor.
+pub fn level(text: &str) -> Record {
+    fixed(Kind::Preflight, text)
 }
 
 impl Router {
@@ -138,7 +146,7 @@ impl Router {
                 if self.state == State::Typed {
                     let _ = self.out.send(Feed::Notice(text));
                 } else {
-                    self.append(&notice_of(&text), Pending::Notice(text));
+                    self.append(&level(&text), Pending::Notice(text));
                 }
                 return;
             }
@@ -221,26 +229,26 @@ impl Router {
     }
 
     fn check_gated_tasks(&mut self, now: Instant) {
-        let has_task = !self.pending_tasks.is_empty();
-        let decision = match self.gate.as_mut() {
-            Some(gate) => gate.poll(now, has_task, &mut *self.note),
-            None => return,
+        let Some(gate) = self.gate.as_mut() else {
+            return;
         };
-        if let Decision::Allow { review_notice } = decision {
-            if let Some((action, envelope)) = self.pending_tasks.pop_front() {
-                if review_notice {
-                    self.append(
-                        &notice_of(REVIEW_ONLY_NOTICE),
-                        Pending::Notice(REVIEW_ONLY_NOTICE.into()),
-                    );
-                }
-                let nudge = self.options.nudge.as_deref();
-                if let Some(record) = record(&action, &envelope, now_s(), nudge) {
-                    self.append(&record, Pending::Action(action));
-                }
-                if let Some(gate) = self.gate.as_mut() {
-                    gate.task_handed();
-                }
+        let task = (!self.pending_tasks.is_empty()).then_some(Task::Queued(self.handed));
+        let decision = gate.poll(now, task, &mut *self.note);
+        if !decision.hold {
+            gate.task_handed();
+        }
+        if let Some(text) = decision.notice {
+            self.append(&level(text), Pending::Notice(text.into()));
+        }
+        // After a failed append the tasks are in the typed delivery.
+        if decision.hold || self.state != State::Live {
+            return;
+        }
+        if let Some((action, envelope)) = self.pending_tasks.pop_front() {
+            self.handed = self.handed.wrapping_add(1);
+            let nudge = self.options.nudge.as_deref();
+            if let Some(record) = record(&action, &envelope, now_s(), nudge) {
+                self.append(&record, Pending::Action(action));
             }
         }
     }
@@ -255,15 +263,24 @@ impl Router {
         (self.note)(&format!(
             "coor wrap: {why}: typed delivery from now on; {count} waiting line(s) go to it"
         ));
+        // The end of the monitor goes last: the pseudo-terminal loop reads no
+        // line after it.
+        let mut ended = None;
         for (_, pending) in self.unread.drain(..) {
             let _ = self.out.send(match pending {
                 Pending::Action(action) => Feed::Action(action),
                 Pending::Notice(text) => Feed::Notice(text),
-                Pending::Ended(why) => Feed::Ended(why),
+                Pending::Ended(why) => {
+                    ended = Some(why);
+                    continue;
+                }
             });
         }
         for (action, envelope) in self.pending_tasks.drain(..) {
             let _ = self.out.send(Feed::Event(action, envelope));
+        }
+        if let Some(why) = ended {
+            let _ = self.out.send(Feed::Ended(why));
         }
         self.state = State::Typed;
     }
@@ -311,6 +328,7 @@ pub fn start_gated(
             options,
             unread: VecDeque::new(),
             pending_tasks: VecDeque::new(),
+            handed: 0,
             gate,
             state: State::Waiting(Instant::now()),
             monitor_ended: None,

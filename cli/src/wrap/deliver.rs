@@ -121,10 +121,12 @@ pub const MAX_WAITING: usize = 50;
 pub struct Deliverer {
     timings: Timings,
     nudge_text: Option<String>,
-    /// A line of coor itself. It goes before each other waiting line.
-    notice: Option<String>,
+    /// The lines of coor itself. They go before each other waiting line.
+    notice: VecDeque<String>,
     /// The direct lines, each with the broker time of its message.
     direct: VecDeque<(String, i64)>,
+    /// The number of direct lines that left the queue (#541).
+    left: u64,
     nudge: bool,
     /// True: a direct line is typed also while the tool works on a turn.
     when_busy: bool,
@@ -161,8 +163,9 @@ impl Deliverer {
             queued_hint: None,
             timings,
             nudge_text,
-            notice: None,
+            notice: VecDeque::new(),
             direct: VecDeque::new(),
+            left: 0,
             nudge: false,
             when_busy: false,
             typed: None,
@@ -205,7 +208,7 @@ impl Deliverer {
             Action::Direct { line, sent } => {
                 self.direct.push_back((line, sent));
                 if self.direct.len() > MAX_WAITING {
-                    self.direct.pop_front();
+                    self.take_direct();
                     self.nudge = true;
                 }
             }
@@ -221,7 +224,7 @@ impl Deliverer {
             if classify::recent(*sent, clock) {
                 return;
             }
-            self.direct.pop_front();
+            self.take_direct();
             self.nudge = true;
         }
     }
@@ -325,11 +328,10 @@ impl Deliverer {
                     .zip(since(self.waits_since))
                     .is_some_and(|(limit, waited)| waited >= limit);
         // The notice goes first. A direct line never goes before it.
-        if self.notice.is_some() {
-            if !released {
-                return Step::Wait;
-            }
-            let text = self.notice.take().unwrap_or_default();
+        if self.has_notice() && !released {
+            return Step::Wait;
+        }
+        if let Some(text) = self.notice.pop_front() {
             return self.type_line(now, text);
         }
         // A direct line goes during a turn only with `when_busy`
@@ -343,7 +345,7 @@ impl Deliverer {
         if !quiet && !self.when_busy && !self.direct.is_empty() {
             return Step::Wait;
         }
-        if let Some((text, _)) = self.direct.pop_front() {
+        if let Some((text, _)) = self.take_direct() {
             return self.type_line(now, text);
         }
         if !released {

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- New: `coor wrap` runs `coor preflight --tool <tool>` before the start and
+  before each nudge or direct message (#541). **This changes each `coor wrap`
+  start** of `claude`, `codex`, `agy` and `grok`. `WAIT` holds the start or
+  the message, with the reason in the log, and coor tries again. `READY
+  review-only` gives the tool a line that says to take no new issue, and a
+  later `READY full` gives a line that the limit ended. A tool with no
+  profile cannot get the line, so review-only holds its start. Turn it off
+  with `preflight = false` in `[wrap]`. In channel delivery the line is an
+  event with `kind="preflight"`.
+- New: `--pace-margin <points>` and `--pace-action review-only|wait` of `coor
+  agent init` and `coor agent new` (#531). They write `pace_margin` and
+  `pace_action` into `[preflight.usage.<tool>]` of the `config.toml` of the
+  agent, so each agent has its own weekly pace. A later run with other values
+  updates them; without the flags the values stay.
 - New: `coor wrap` gives the tool a deny policy (#522). **This changes each
   `coor wrap` start.** A built-in baseline refuses a force push, a push to
   the default branch or to `upstream`, `gh pr merge`, `gh pr close`, `gh

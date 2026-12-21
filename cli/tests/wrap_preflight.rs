@@ -179,6 +179,42 @@ fn task_gate_holds_on_wait_then_delivers_review_only_notice_and_task() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// A tool with no profile gets no typed line, so review-only holds its start.
+#[test]
+fn review_only_holds_the_start_of_a_tool_with_no_profile() {
+    let (broker, home, dir) = setup("w541d", "88");
+    let config = home.join("config.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    // coor has no deny rules for agy: without this key it refuses the tool.
+    let text =
+        text.replace("usage.claude]", "usage.agy]") + "\n[wrap.deny]\nunguarded = [\"agy\"]\n";
+    std::fs::write(&config, text).unwrap();
+    // The form of agy: the percent is the remaining part, so 88 % is used.
+    let usage = "printf 'Gemini Models\\tCurrent session\\t12%%\\t2030-01-01T00:00:00Z\\n'\n";
+    std::fs::write(dir.join("usage.sh"), usage).unwrap();
+    let script = dir.join("start_tool.sh");
+    let words = ["wrap", "--tool", "agy", "--", "sh"];
+    let paths = [script.to_str().unwrap(), dir.to_str().unwrap()];
+    let mut wrap = coor_command(&home, &[&words[..], &paths[..]].concat())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let log = home.join("wrap").join("monitor.log");
+    let read = || std::fs::read_to_string(&log).unwrap_or_default();
+    wait("the start is held", || read().contains("preflight "));
+    std::thread::sleep(Duration::from_millis(300));
+    let _ = wrap.kill();
+    let _ = wrap.wait();
+    let text = read();
+    assert!(
+        text.contains("READY review-only: the tool has no profile"),
+        "{text}"
+    );
+    assert!(!dir.join("started").exists(), "the tool started");
+    assert!(broker.subscribes().is_empty());
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 const FAKE_CHANNEL_CLAUDE: &str = r#"#!/bin/sh
 dir="$1"; shift
 printf '%s\n' "$@" > "$dir/args"

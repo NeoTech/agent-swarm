@@ -3,6 +3,8 @@
 use std::time::{Duration, Instant};
 
 use super::{Deliverer, Step, View, OTHER_TEXT, SILENT_TOOL, STILL_EMPTY};
+use crate::wrap::pace;
+use crate::wrap::preflight::Task;
 use crate::wrap::screen::{self, Field, Typed};
 
 impl Deliverer {
@@ -96,16 +98,22 @@ impl Deliverer {
         Some(Step::LateEnter(since))
     }
 
-    /// Queue a fixed line of coor itself, before each other waiting line.
+    /// Queue a fixed line of coor itself, before each other waiting line. A
+    /// notice that waits stays: an ended monitor does not hide a level.
     pub fn notice(&mut self, text: String) {
-        self.notice = Some(text);
+        self.notice.push_back(text);
     }
 
     /// The number of lines that wait.
     pub fn waiting(&self) -> usize {
-        self.direct.len()
-            + usize::from(self.notice.is_some())
-            + usize::from(self.nudge && self.nudge_text.is_some())
+        self.direct.len() + self.notice.len() + usize::from(self.nudge && self.nudge_text.is_some())
+    }
+
+    /// Take the first direct line, and count it.
+    pub(super) fn take_direct(&mut self) -> Option<(String, i64)> {
+        let line = self.direct.pop_front()?;
+        self.left = self.left.wrapping_add(1);
+        Some(line)
     }
 
     pub(in crate::wrap) fn set_hold_tasks(&mut self, hold: bool) {
@@ -113,12 +121,25 @@ impl Deliverer {
     }
 
     pub(in crate::wrap) fn has_notice(&self) -> bool {
-        self.notice.is_some()
+        !self.notice.is_empty()
     }
 
-    pub(in crate::wrap) fn has_waiting_task(&self) -> bool {
-        self.notice.is_none()
-            && self.typed.is_none()
-            && (!self.direct.is_empty() || (self.nudge && self.nudge_text.is_some()))
+    /// The task that [`Deliverer::step`] types next (#541). `None`: no task
+    /// waits, or it cannot go now: a notice goes first, a typed line is not
+    /// done, or the nudge is in its gap or behind a queued line.
+    pub(in crate::wrap) fn next_task(&mut self, now: Instant, view: &View) -> Option<Task> {
+        if self.has_notice() || self.typed.is_some() {
+            return None;
+        }
+        self.drop_old(view.clock);
+        if !self.direct.is_empty() {
+            return Some(Task::Queued(self.left));
+        }
+        let quiet = view.quiet >= self.timings.quiet;
+        let nudge = self.nudge
+            && self.nudge_text.is_some()
+            && !pace::queued(&view.text, self.queued_hint.as_deref())
+            && self.pace.ready(now, view.keys_idle, quiet);
+        nudge.then_some(Task::Nudge)
     }
 }
