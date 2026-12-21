@@ -297,3 +297,47 @@ test("leases survive a broker restart", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("file:pr/<N> conflicts with issue:<N> and any lease with pr <N> of another holder in both directions (#556)", async () => {
+  const base = channel();
+  // Direction 1: issue:<N> of another holder blocks file:pr/<N>.
+  assert.equal((await take(mf, "agent-a", work(42), { base })).status, 201);
+  const blockedPr = await take(mf, "agent-b", { key: "file:pr/42", kind: "file", pr: 42 }, { base });
+  assert.equal(blockedPr.status, 409);
+  assert.equal(blockedPr.body.error.code, "lease_held");
+  assert.equal(blockedPr.body.lease.key, "issue:42");
+  assert.equal(blockedPr.body.lease.holder, "agent-a");
+  assert.equal((await take(mf, "agent-b", { key: "file:pr/42", kind: "file" }, { base })).status, 409);
+  // Same holder can take both.
+  assert.equal((await take(mf, "agent-a", { key: "file:pr/42", kind: "file", pr: 42 }, { base })).status, 201);
+  assert.equal((await release(mf, "agent-a", "issue:42", { base })).status, 200);
+  // Direction 2: file:pr/<N> of another holder blocks issue:<N>.
+  const blockedIssue = await take(mf, "agent-b", work(42), { base });
+  assert.equal(blockedIssue.status, 409);
+  assert.equal(blockedIssue.body.error.code, "lease_held");
+  assert.equal(blockedIssue.body.lease.key, "file:pr/42");
+  assert.equal(blockedIssue.body.lease.holder, "agent-a");
+  assert.equal((await release(mf, "agent-a", "file:pr/42", { base })).status, 200);
+  assert.equal((await take(mf, "agent-b", work(42), { base })).status, 201);
+  // Direction 1b: any lease with pr: <N> of another holder blocks file:pr/<N>.
+  assert.equal((await take(mf, "agent-b", { key: "issue:7", kind: "work", pr: 99 }, { base })).status, 201);
+  const blockedByPrLink = await take(mf, "agent-a", { key: "file:pr/99", kind: "file" }, { base });
+  assert.equal(blockedByPrLink.status, 409);
+  assert.equal(blockedByPrLink.body.error.code, "lease_held");
+  assert.equal(blockedByPrLink.body.lease.key, "issue:7");
+  assert.equal(blockedByPrLink.body.lease.holder, "agent-b");
+
+  // Concurrent race between issue:<N> and file:pr/<N>: at most one succeeds.
+  for (let round = 1; round <= 10; round++) {
+    const raceBase = channel();
+    const n = 500 + round;
+    const answers = await Promise.all([
+      take(mf, "agent-a", work(n), { base: raceBase }),
+      take(mf, "agent-b", { key: "file:pr/" + n, kind: "file", pr: n }, { base: raceBase }),
+    ]);
+    assert.deepEqual(answers.map((a) => a.status).sort(), [201, 409], `round ${round}`);
+    assert.equal(answers.find((a) => a.status === 409).body.error.code, "lease_held");
+    assert.equal((await listLeases(mf, "agent-a", { base: raceBase })).body.leases.length, 1);
+    assert.equal((await replay(mf, "", { base: raceBase })).body.messages.length, 1);
+  }
+});

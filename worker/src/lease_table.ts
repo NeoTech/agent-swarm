@@ -3,7 +3,7 @@
 import { parseSlotKey } from "./build_rules.js";
 import { Metrics } from "./metrics.js";
 import type { LogStorage } from "./log.js";
-import { overlappingModules } from "./lease_rules.js";
+import { filePrNumber, issueNumber, overlappingModules } from "./lease_rules.js";
 import { LEASE_COLUMNS, type LeaseRow, createLeaseTable, toLease, whole, wholeOrNull } from "./lease_row.js";
 import { BUILD_LIMIT_MS, type LeaseKind, MAX_LEASES } from "./protocol.js";
 
@@ -177,6 +177,11 @@ export class LeaseTable {
         this.metrics.count("lease.renew", now);
         return { expired, status: linked ? "linked" : "renewed", lease };
       }
+      const conflict = this.conflict(request);
+      if (conflict !== undefined) {
+        this.metrics.count("lease.refused", now);
+        return { expired, status: "held", lease: conflict };
+      }
       const count = sql.exec("SELECT COUNT(*) AS n FROM leases").toArray()[0];
       if (count === undefined || whole(count, "n") >= MAX_LEASES) return { expired, status: "full" };
       const hard = this.hardLimit(request.key, now);
@@ -206,6 +211,31 @@ export class LeaseTable {
       this.metrics.count("lease.take", now);
       return { expired, status: "taken", lease, overlap };
     });
+  }
+
+  /**
+   * Mutual exclusion between a PR driver lease (`file:pr/<N>`) and an issue
+   * lease (`issue:<N>`) or any lease linked to pull request `<N>` of another holder.
+   */
+  private conflict(request: TakeRequest): LeaseRow | undefined {
+    const pr = filePrNumber(request.key);
+    if (pr !== null) {
+      return this.rows(
+        "SELECT * FROM leases WHERE holder <> ? AND (key = ? OR pr = ?) ORDER BY key LIMIT 1",
+        request.holder,
+        `issue:${pr}`,
+        pr,
+      )[0];
+    }
+    const issue = issueNumber(request.key);
+    if (issue !== null) {
+      return this.rows(
+        "SELECT * FROM leases WHERE holder <> ? AND key = ? LIMIT 1",
+        request.holder,
+        `file:pr/${issue}`,
+      )[0];
+    }
+    return undefined;
   }
 
   /** A plain INSERT: if a lease of this key were in the table, the primary key refuses the write. */
@@ -242,15 +272,19 @@ export class LeaseTable {
       if (repeat !== undefined) return { expired, status: "repeat", lease: repeat };
       const live = this.rows("SELECT * FROM leases");
       const taken = new Set(live.map((lease) => lease.key));
+      const prHolders = new Map<number, string>();
       const inLane = new Map<string, number>();
       for (const lease of live) {
         if (lease.lane !== null) inLane.set(lease.lane, (inLane.get(lease.lane) ?? 0) + 1);
+        const pr = filePrNumber(lease.key);
+        if (pr !== null) prHolders.set(pr, lease.holder);
       }
       const leased: number[] = [];
       const laneFull: number[] = [];
       for (const candidate of request.candidates) {
         const key = `issue:${candidate.issue}`;
-        if (taken.has(key)) {
+        const prHolder = prHolders.get(candidate.issue);
+        if (taken.has(key) || (prHolder !== undefined && prHolder !== request.holder)) {
           leased.push(candidate.issue);
           continue;
         }

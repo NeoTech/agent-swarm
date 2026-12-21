@@ -479,7 +479,11 @@ does not change GitHub claims.
 - If a different agent holds the key, the broker answers `409`, code
   `lease_held`. The text names the holder and the expiry time. The answer
   also has the lease object of the holder in the field `lease`, next to
-  `error`. No message is written.
+  `error`. No message is written. The same refusal applies when a caller
+  takes `file:pr/<N>` while another holder holds `issue:<N>` or any lease
+  with `pr` `<N>`, and when a caller takes `issue:<N>` while another holder
+  holds `file:pr/<N>` (`NeoTech/agent-swarm#556`). In that case, `lease`
+  is the conflicting lease of the other holder.
 - Two takes of one key cannot both succeed. A Durable Object does not give
   this by itself: its input gate holds other requests only while the code
   waits for storage. Thus the broker reads the lease, checks it and writes

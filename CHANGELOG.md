@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Changed: the broker now refuses `file:pr/<N>` with `409 lease_held` when
+  another holder holds `issue:<N>` or any lease linked to `pr: <N>`, and
+  refuses `issue:<N>` when another holder holds `file:pr/<N>` (#556).
 - New: `coor wrap` gives the tool a deny policy (#522). **This changes each
   `coor wrap` start.** A built-in baseline refuses a force push, a push to
   the default branch or to `upstream`, `gh pr merge`, `gh pr close`, `gh

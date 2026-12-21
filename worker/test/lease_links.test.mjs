@@ -220,3 +220,32 @@ test("the chain joins a linked lease to its review slot and merge entry", () => 
   ]);
   assert.equal(withLinks(undefined, queue), undefined);
 });
+
+test("file:pr/<N> conflicts with issue:<N> and pr <N> of another holder, and expires cleanly (#556)", () => {
+  const leases = table();
+  // issue:<N> blocks file:pr/<N> of another holder, but not issue:<N>0 or file:pr/<N>0.
+  assert.equal(leases.take(work({ key: "issue:12", holder: "agent-a" }), T0).status, "taken");
+  const heldIssue = leases.take({ key: "file:pr/12", kind: "file", holder: "agent-b", modules: [], pr: 12 }, T0 + 1);
+  assert.deepEqual([heldIssue.status, heldIssue.lease.key], ["held", "issue:12"]);
+  assert.equal(leases.take({ key: "file:pr/120", kind: "file", holder: "agent-b", modules: [], pr: 120 }, T0 + 1).status, "taken");
+  // Once expired, agent-b can take file:pr/12.
+  const afterExpiry = leases.take(
+    { key: "file:pr/12", kind: "file", holder: "agent-b", modules: [], pr: null },
+    T0 + TIMES.ttlMs + 1,
+  );
+  assert.equal(afterExpiry.status, "taken");
+  assert.equal(afterExpiry.expired.length, 2);
+  // file:pr/12 of agent-b blocks issue:12 and skips it in next() for agent-a.
+  const heldFile = leases.take(work({ key: "issue:12", holder: "agent-a" }), T0 + TIMES.ttlMs + 2);
+  assert.deepEqual([heldFile.status, heldFile.lease.key], ["held", "file:pr/12"]);
+  const nextOutcome = leases.next(
+    { holder: "agent-a", candidates: [{ issue: 12, lane: "bug" }, { issue: 13, lane: "bug" }], limits: {}, used: {}, nonce: "n1" },
+    T0 + TIMES.ttlMs + 3,
+  );
+  assert.equal(nextOutcome.status, "taken");
+  assert.equal(nextOutcome.lease.key, "issue:13");
+  // A review lock or file lease with pr: 55 blocks file:pr/55 of another holder.
+  assert.equal(leases.take({ key: "review", kind: "review", holder: "agent-a", modules: [], pr: 55 }, T0 + TIMES.ttlMs + 4).status, "taken");
+  const heldReview = leases.take({ key: "file:pr/55", kind: "file", holder: "agent-b", modules: [], pr: 55 }, T0 + TIMES.ttlMs + 5);
+  assert.deepEqual([heldReview.status, heldReview.lease.key], ["held", "review"]);
+});
