@@ -305,10 +305,11 @@ broker. It does not trust a copy from the caller. Then:
    a retry of an order that installed the pin gives the same answer. An
    agent above the pin (an executable that other agents share) installs
    nothing and answers `refused: pinned at v<pin>, but this executable runs
-   v<current>; the broker runs v<version>` (exit code 4). The order is then
-   handled: after the pin is raised, the next order
-   updates the agent. A value that is not a release, and a key below a
-   `[table]` line, are errors: nothing is installed and no answer is sent.
+   v<current>; the broker runs v<version>` (exit code 4), also when the
+   broker runs the same release as the agent. The order is then handled:
+   after the pin is raised, the next order updates the agent. A value that
+   is not a release, a key below a `[table]` line, and a `config.toml` that
+   is a broken link, are errors: nothing is installed and no answer is sent.
 
 The answer is one `msg` to `all` with `reply_to` set to the order's
 `seq` and the retry key `update-order-<seq>`. A second run for the same

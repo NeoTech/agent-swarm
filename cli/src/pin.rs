@@ -22,7 +22,13 @@ pub fn read(home: &Path) -> Result<Option<String>, CoorError> {
     let bad = |why: String| CoorError::Config(format!("{}: {why}", path.display()));
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            // A broken link is not a missing file: its target can hold a pin.
+            return match [home, &path].into_iter().find(|link| broken_link(link)) {
+                Some(link) => Err(bad(format!("{} is a broken link", link.display()))),
+                None => Ok(None),
+            };
+        }
         Err(err) => return Err(bad(format!("cannot read it: {err}"))),
     };
     let file: toml::Table =
@@ -43,6 +49,11 @@ pub fn read(home: &Path) -> Result<Option<String>, CoorError> {
         .filter(|tag| check_tag(tag).is_ok())
         .ok_or_else(|| bad(format!("{KEY} must be a release, for example \"0.1.18\"")))?;
     Ok(Some(tag))
+}
+
+/// True for a symbolic link whose target does not exist.
+fn broken_link(path: &Path) -> bool {
+    path.symlink_metadata().is_ok() &&matches!(path.try_exists(), Ok(false))
 }
 
 /// The dotted name of the first table at or below `value` that has [`KEY`].
@@ -78,16 +89,17 @@ fn newer(a: &str, b: &str) -> bool {
     version::is_newer(a.trim_start_matches('v'), b.trim_start_matches('v')) == Some(true)
 }
 
-/// Apply the pin to the plan of an UPDATE order: only an install above the
-/// pin changes. The text goes after the tag in the answer.
+/// Apply the pin to the plan of an UPDATE order: only a plan with a broker
+/// release above the pin changes. The text goes after the tag in the answer.
 ///
 /// Below the pin: install the pin. At the pin: no change, answered `done`,
 /// so that a retry of an order that installed the pin gives the same answer.
 /// Above the pin (one executable that agents with other pins share): refuse,
-/// and name the version of this executable.
+/// and name the version of this executable, also when the broker runs the same
+/// release (`Plan::Current`, #549).
 pub fn limit(current: &str, plan: Plan, pin: Option<&str>) -> (Plan, String) {
     match (plan, pin) {
-        (Plan::Install(tag), Some(pin)) if newer(&tag, pin) => {
+        (Plan::Install(tag) | Plan::Current(tag), Some(pin)) if newer(&tag, pin) => {
             let why = format!("; the broker runs {tag}");
             if newer(pin, current) {
                 (Plan::Install(pin.into()), format!(" (pinned{why})"))

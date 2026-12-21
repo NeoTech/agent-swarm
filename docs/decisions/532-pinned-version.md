@@ -15,11 +15,13 @@ Status: taken by an agent for issue #532. Not an owner decision.
    answer was not stored, gives the same answer. Below the pin, the agent
    updates to the pin (exit 0), and the answer names the pin and the broker
    version. Above the pin, the order is refused and names the version of
-   this executable: a pin never causes a downgrade.
+   this executable, also when the broker runs the same release: a pin never
+   causes a downgrade.
 4. **`coor self-update --to` above the pin needs `--force`.** The plain
    command stops at the pin with a note, also with `--force`.
 5. **A bad pin stops the update.** This is a value that is not a release, a
-   key below a `[table]` line, or a file that coor cannot read. A pin that
+   key below a `[table]` line, or a file that coor cannot read (a
+   `config.toml` that is a broken link too, not a missing file). A pin that
    is ignored in silence is worse than no update. To go on with a bad file,
    the user must fix it.
 6. **The consoles get the pin from the stream.** `coor monitor`, `coor wrap`

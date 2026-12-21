@@ -105,11 +105,43 @@ fn an_order_installs_up_to_the_pin_and_never_above_it() {
     for pin in [Some("v0.1.20"), Some("v0.2.0"), None] {
         assert_eq!(limit("0.1.18", install(), pin), (install(), String::new()));
     }
-    let current = Plan::Current("v0.1.20".into());
-    assert_eq!(
-        limit("0.1.20", current.clone(), pin),
-        (current, String::new())
+    // The broker runs the release of this executable, above the pin: refused too (#549).
+    let current = || Plan::Current("v0.1.20".into());
+    let held = Plan::Refuse(
+        "pinned at v0.1.18, but this executable runs v0.1.20; the broker runs v0.1.20".into(),
     );
+    assert_eq!(limit("0.1.20", current(), pin), (held, String::new()));
+    for pin in [Some("v0.1.20"), Some("v0.2.0"), None] {
+        assert_eq!(limit("0.1.20", current(), pin), (current(), String::new()));
+    }
+}
+
+/// A broken link can hide a pin: it is an error, not "no pin".
+#[cfg(unix)]
+#[test]
+fn a_broken_config_link_is_an_error() {
+    let home = Home::new("link", "");
+    let config = home.0.join(settings::CONFIG_FILE);
+    let target = home.0.join("shared.toml");
+    std::fs::write(&target, "pinned_version = \"0.1.18\"\n").unwrap();
+    std::fs::remove_file(&config).unwrap();
+    std::os::unix::fs::symlink(&target, &config).unwrap();
+    assert_eq!(read(&home.0).unwrap().as_deref(), Some("v0.1.18"));
+    std::fs::rename(&target, home.0.join("moved.toml")).unwrap();
+    let err = read(&home.0).unwrap_err();
+    assert_eq!(err.exit_code(), 2);
+    assert!(err.to_string().contains("broken link"), "{err}");
+    assert!(status_line(&home.0).contains("bad pin"));
+    // The settings folder itself can be the broken link.
+    let folder = home.0.join("folder");
+    std::os::unix::fs::symlink(home.0.join("absent"), &folder).unwrap();
+    assert!(read(&folder)
+        .unwrap_err()
+        .to_string()
+        .contains("broken link"));
+    // A folder with no config.toml still has no pin.
+    std::fs::remove_file(&config).unwrap();
+    assert_eq!(read(&home.0).unwrap(), None);
 }
 
 /// Agents with other pins can share one executable: an update of one agent

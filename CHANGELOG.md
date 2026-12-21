@@ -4,13 +4,23 @@
 
 - New: `pinned_version = "<X.Y.Z>"` in `config.toml` (#532) is the newest
   release that `coor self-update` and the UPDATE order install for an agent.
-  An order to a newer broker version updates up to the pin, or answers
-  `ACK UPDATE refused: pinned at v<pin>; the broker runs v<version>`.
+  An order to a newer broker version updates up to the pin. Below the pin and
+  at the pin, the agent answers
+  `ACK UPDATE done: v<pin> (pinned; the broker runs v<version>)`. An agent
+  above the pin installs nothing and answers `ACK UPDATE refused: pinned at
+  v<pin>, but this executable runs v<current>; the broker runs v<version>`,
+  also when the broker runs the same release.
   `coor self-update --to` goes above the pin only with `--force`. With no
   `--to`, the pin is never a downgrade. A `pinned_version` line in any
-  `[table]` (also a nested one) is an error.
+  `[table]` (also a nested one) is an error, and so is a `config.toml` that
+  is a broken link.
   `coor status`, `coor who` and the consoles show the pin. An older `coor`
   does not know the key and refuses the file: update the agent first.
+- New: `--pace-margin <points>` and `--pace-action review-only|wait` of `coor
+  agent init` and `coor agent new` (#531). They write `pace_margin` and
+  `pace_action` into `[preflight.usage.<tool>]` of the `config.toml` of the
+  agent, so each agent has its own weekly pace. A later run with other values
+  updates them; without the flags the values stay.
 - New: `coor wrap` gives the tool a deny policy (#522). **This changes each
   `coor wrap` start.** A built-in baseline refuses a force push, a push to
   the default branch or to `upstream`, `gh pr merge`, `gh pr close`, `gh
