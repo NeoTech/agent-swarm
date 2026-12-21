@@ -72,6 +72,14 @@ pub(super) fn serve_stream(stream: TcpStream, state: &Arc<State>, authorized: bo
         let _ = ws.send(Message::text(refusal.to_string()));
         return;
     }
+    // The answer of a good subscribe (docs/protocol.md, section 5). It has no
+    // `protocol`, as on an older v1 broker, so that tests of the health check stay as they are.
+    let last_seq = state.log.lock().unwrap().len() as u64;
+    let subscribed =
+        json!({"op": "subscribed", "after": after, "first_seq": first_kept, "last_seq": last_seq});
+    if ws.send(Message::text(subscribed.to_string())).is_err() {
+        return;
+    }
     let _ = ws
         .get_ref()
         .set_read_timeout(Some(Duration::from_millis(5)));

@@ -11,6 +11,7 @@ pub mod cloudflare;
 pub mod cloudflare_wire;
 pub mod install;
 pub mod leases;
+pub mod monitor_hold;
 pub mod next;
 pub mod next_fixtures;
 mod post;
@@ -24,7 +25,7 @@ mod stream;
 pub mod tokens;
 
 #[allow(unused_imports)]
-pub use run::{wait_for, write_credentials};
+pub use run::{free_addr, wait_for, write_credentials};
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
@@ -107,6 +108,8 @@ pub struct State {
     pub live_ts: AtomicBool,
     /// #413: the streams of the presence route (default: one stale reader).
     pub presence: Mutex<Option<Value>>,
+    /// #528: the role of the identity answer (default: `worker`).
+    pub identity_role: Mutex<Option<&'static str>>,
     stop: AtomicBool,
 }
 
@@ -120,14 +123,6 @@ impl Drop for Broker {
         self.state.stop.store(true, Ordering::SeqCst);
         let _ = TcpStream::connect(self.addr);
     }
-}
-
-/// An address on 127.0.0.1 with no listener.
-pub fn free_addr() -> SocketAddr {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
 }
 
 impl Broker {
@@ -368,10 +363,11 @@ fn handle(mut stream: TcpStream, state: &Arc<State>) {
         return answer(&mut stream, 200, &post::presence(state));
     }
     if rest == "/identity" && method == "GET" {
+        let role = state.identity_role.lock().unwrap().unwrap_or("worker");
         return answer(
             &mut stream,
             200,
-            &json!({"role": "worker", "agent": caller.clone().unwrap_or_default()}),
+            &json!({"role": role, "agent": caller.clone().unwrap_or_default()}),
         );
     }
     if rest.starts_with("/tokens") {
