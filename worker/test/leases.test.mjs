@@ -319,13 +319,27 @@ test("file:pr/<N> conflicts with issue:<N> and any lease with pr <N> of another 
   assert.equal(blockedIssue.body.lease.holder, "agent-a");
   assert.equal((await release(mf, "agent-a", "file:pr/42", { base })).status, 200);
   assert.equal((await take(mf, "agent-b", work(42), { base })).status, 201);
-  // Direction 1b: any lease with pr: <N> of another holder blocks file:pr/<N>.
+  // Direction 1b: any lease with pr: <N> of another holder blocks file:pr/<N>, and the reverse on take and renew.
   assert.equal((await take(mf, "agent-b", { key: "issue:7", kind: "work", pr: 99 }, { base })).status, 201);
   const blockedByPrLink = await take(mf, "agent-a", { key: "file:pr/99", kind: "file" }, { base });
   assert.equal(blockedByPrLink.status, 409);
   assert.equal(blockedByPrLink.body.error.code, "lease_held");
   assert.equal(blockedByPrLink.body.lease.key, "issue:7");
   assert.equal(blockedByPrLink.body.lease.holder, "agent-b");
+  assert.equal((await release(mf, "agent-b", "issue:7", { base })).status, 200);
+  // Reverse: A takes file:pr/99, then B tries to take issue:7 with pr: 99, or renew issue:7 with pr: 99.
+  assert.equal((await take(mf, "agent-a", { key: "file:pr/99", kind: "file", pr: 99 }, { base })).status, 201);
+  const blockedReverseTake = await take(mf, "agent-b", { key: "issue:7", kind: "work", pr: 99 }, { base });
+  assert.equal(blockedReverseTake.status, 409);
+  assert.equal(blockedReverseTake.body.error.code, "lease_held");
+  assert.equal(blockedReverseTake.body.lease.key, "file:pr/99");
+  assert.equal((await take(mf, "agent-b", { key: "issue:7", kind: "work" }, { base })).status, 201);
+  const blockedReverseRenew = await take(mf, "agent-b", { key: "issue:7", kind: "work", pr: 99 }, { base });
+  assert.equal(blockedReverseRenew.status, 409);
+  assert.equal(blockedReverseRenew.body.error.code, "lease_held");
+  assert.equal(blockedReverseRenew.body.lease.key, "file:pr/99");
+  const issue7 = (await listLeases(mf, "agent-b", { base })).body.leases.find((item) => item.key === "issue:7");
+  assert.equal(issue7.pr, undefined);
 
   // Concurrent race between issue:<N> and file:pr/<N>: at most one succeeds.
   for (let round = 1; round <= 10; round++) {
@@ -339,5 +353,16 @@ test("file:pr/<N> conflicts with issue:<N> and any lease with pr <N> of another 
     assert.equal(answers.find((a) => a.status === 409).body.error.code, "lease_held");
     assert.equal((await listLeases(mf, "agent-a", { base: raceBase })).body.leases.length, 1);
     assert.equal((await replay(mf, "", { base: raceBase })).body.messages.length, 1);
+  }
+  // Concurrent race between issue:<M> { pr: <N> } and file:pr/<N>: at most one succeeds.
+  for (let round = 1; round <= 5; round++) {
+    const raceBase = channel();
+    const n = 600 + round;
+    const answers = await Promise.all([
+      take(mf, "agent-a", { key: `issue:${n + 100}`, kind: "work", pr: n }, { base: raceBase }),
+      take(mf, "agent-b", { key: `file:pr/${n}`, kind: "file", pr: n }, { base: raceBase }),
+    ]);
+    assert.deepEqual(answers.map((a) => a.status).sort(), [201, 409], `pr-link race ${round}`);
+    assert.equal(answers.find((a) => a.status === 409).body.error.code, "lease_held");
   }
 });

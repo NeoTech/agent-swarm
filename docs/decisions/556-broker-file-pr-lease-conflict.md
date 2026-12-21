@@ -10,16 +10,20 @@ while another held `issue:<N>` or a lease linked to `pr: <N>`, and the reverse.
 
 ## Chosen
 
-- **Check in `LeaseTable.take` inside `transactionSync`.** After `expire(now)`
-  and the exact-key check, `take` looks up any live lease of another holder
-  (`holder <> request.holder`) that conflicts:
-  - Taking `file:pr/<N>` (1 to 10 digits without leading zero) checks
+- **Check in `LeaseTable.take` inside `transactionSync` on both acquisition and renewal.**
+  After `expire(now)` and validating ownership/kind/modules on any existing lease,
+  `take` computes the resulting `pr` link and checks for any live lease of another
+  holder (`holder <> request.holder`) that conflicts:
+  - Taking or renewing `file:pr/<N>` (1 to 10 digits without leading zero) checks
     `key = 'issue:<N>' OR pr = <N>` (`ORDER BY key LIMIT 1`).
-  - Taking `issue:<N>` checks `key = 'file:pr/<N>'`.
+  - Taking or renewing `issue:<N>` checks `key = 'file:pr/<N>'`.
+  - Taking or renewing any lease whose resulting `pr` is `<N>` checks
+    `key = 'file:pr/<N>'`.
   If found, `take` increments `lease.refused` and returns `status: "held"` with
-  the conflicting `LeaseRow`, which `LeaseDesk.take` maps to `409 lease_held`.
-  Because `LeaseDesk.take` and `LeaseTable.take` run inside one
-  `storage.transactionSync` with no `await`, the check and write are atomic.
+  the conflicting `LeaseRow` without updating the existing lease, which
+  `LeaseDesk.take` maps to `409 lease_held`. Because `LeaseDesk.take` and
+  `LeaseTable.take` run inside one `storage.transactionSync` with no `await`,
+  the check and write are atomic.
 - **Skip `file:pr/<N>` in `LeaseTable.next`.** `next` treats a candidate `N`
   as leased when `file:pr/<N>` is held by another holder, so `coor next` does
   not select an issue whose `take` would be refused.
@@ -29,7 +33,8 @@ while another held `issue:<N>` or a lease linked to `pr: <N>`, and the reverse.
 
 ## Dropped
 
-- **Refusing `file:pr/<N>` against `issue:<M>` when `M` differs and only
-  `request.pr` matches `file:pr/<N>`.** Kept strictly to the `file:pr/<N>` <->
-  `issue:<N>` / `pr: <N>` pair specified in #556, so other `file:` leases or
-  links are not blocked unexpectedly.
+- **Checking only one direction for `pr` links (`file:pr/<N>` rejecting `pr: <N>`,
+  while allowing a lease with `pr: <N>` while `file:pr/<N>` is live).**
+  That asymmetric rule allowed a second holder to acquire or renew `issue:<M>`
+  with `pr: <N>` while another holder already held `file:pr/<N>`. Checking
+  `file:pr/<pr>` on both acquisition and renewal keeps the exclusion symmetric.

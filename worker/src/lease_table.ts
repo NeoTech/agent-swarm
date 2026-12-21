@@ -165,6 +165,11 @@ export class LeaseTable {
         const exact = request.exactLink === true;
         const branch = exact ? (request.branch ?? null) : (request.branch ?? held.branch);
         const pr = held.key === "review" ? held.pr : exact ? request.pr : (request.pr ?? held.pr);
+        const conflict = this.conflict(request.holder, request.key, pr);
+        if (conflict !== undefined) {
+          this.metrics.count("lease.refused", now);
+          return { expired, status: "held", lease: conflict };
+        }
         const lease = { ...held, branch, pr, expires_ms: this.renewed(held, now) };
         const linked = branch !== held.branch || pr !== held.pr;
         sql.exec(
@@ -177,7 +182,7 @@ export class LeaseTable {
         this.metrics.count("lease.renew", now);
         return { expired, status: linked ? "linked" : "renewed", lease };
       }
-      const conflict = this.conflict(request);
+      const conflict = this.conflict(request.holder, request.key, request.pr);
       if (conflict !== undefined) {
         this.metrics.count("lease.refused", now);
         return { expired, status: "held", lease: conflict };
@@ -217,23 +222,28 @@ export class LeaseTable {
    * Mutual exclusion between a PR driver lease (`file:pr/<N>`) and an issue
    * lease (`issue:<N>`) or any lease linked to pull request `<N>` of another holder.
    */
-  private conflict(request: TakeRequest): LeaseRow | undefined {
-    const pr = filePrNumber(request.key);
-    if (pr !== null) {
-      return this.rows(
+  private conflict(holder: string, key: string, pr: number | null): LeaseRow | undefined {
+    const filePr = filePrNumber(key);
+    if (filePr !== null) {
+      const hit = this.rows(
         "SELECT * FROM leases WHERE holder <> ? AND (key = ? OR pr = ?) ORDER BY key LIMIT 1",
-        request.holder,
-        `issue:${pr}`,
-        pr,
+        holder,
+        `issue:${filePr}`,
+        filePr,
       )[0];
+      if (hit !== undefined) return hit;
     }
-    const issue = issueNumber(request.key);
+    const issue = issueNumber(key);
     if (issue !== null) {
-      return this.rows(
+      const hit = this.rows(
         "SELECT * FROM leases WHERE holder <> ? AND key = ? LIMIT 1",
-        request.holder,
+        holder,
         `file:pr/${issue}`,
       )[0];
+      if (hit !== undefined) return hit;
+    }
+    if (pr !== null && pr !== filePr) {
+      return this.rows("SELECT * FROM leases WHERE holder <> ? AND key = ? LIMIT 1", holder, `file:pr/${pr}`)[0];
     }
     return undefined;
   }

@@ -248,4 +248,22 @@ test("file:pr/<N> conflicts with issue:<N> and pr <N> of another holder, and exp
   assert.equal(leases.take({ key: "review", kind: "review", holder: "agent-a", modules: [], pr: 55 }, T0 + TIMES.ttlMs + 4).status, "taken");
   const heldReview = leases.take({ key: "file:pr/55", kind: "file", holder: "agent-b", modules: [], pr: 55 }, T0 + TIMES.ttlMs + 5);
   assert.deepEqual([heldReview.status, heldReview.lease.key], ["held", "review"]);
+  assert.equal(leases.release("review", "agent-a", T0 + TIMES.ttlMs + 5).status, "released");
+  // Reverse direction: file:pr/99 of agent-a blocks any take or renewal with pr: 99 by agent-b.
+  assert.equal(leases.take({ key: "file:pr/99", kind: "file", holder: "agent-a", modules: [], pr: 99 }, T0 + TIMES.ttlMs + 6).status, "taken");
+  const heldTakeIssuePr = leases.take(work({ key: "issue:7", holder: "agent-b", pr: 99 }), T0 + TIMES.ttlMs + 7);
+  assert.deepEqual([heldTakeIssuePr.status, heldTakeIssuePr.lease.key], ["held", "file:pr/99"]);
+  const heldTakeFilePr = leases.take({ key: "file:other", kind: "file", holder: "agent-b", modules: [], pr: 99 }, T0 + TIMES.ttlMs + 7);
+  assert.deepEqual([heldTakeFilePr.status, heldTakeFilePr.lease.key], ["held", "file:pr/99"]);
+  const heldTakeReviewPr = leases.take({ key: "review", kind: "review", holder: "agent-b", modules: [], pr: 99 }, T0 + TIMES.ttlMs + 7);
+  assert.deepEqual([heldTakeReviewPr.status, heldTakeReviewPr.lease.key], ["held", "file:pr/99"]);
+  // agent-b takes issue:7 without pr, then tries to renew/link it to pr: 99 -> refused, lease unchanged.
+  assert.equal(leases.take(work({ key: "issue:7", holder: "agent-b" }), T0 + TIMES.ttlMs + 8).status, "taken");
+  const heldRenewIssuePr = leases.take(work({ key: "issue:7", holder: "agent-b", pr: 99 }), T0 + TIMES.ttlMs + 9);
+  assert.deepEqual([heldRenewIssuePr.status, heldRenewIssuePr.lease.key], ["held", "file:pr/99"]);
+  const issue7 = leases.list(T0 + TIMES.ttlMs + 10).leases.find((l) => l.key === "issue:7");
+  assert.equal(issue7.pr, null);
+  assert.equal(issue7.expires_ms, T0 + TIMES.ttlMs + 8 + TIMES.ttlMs);
+  // Same holder (agent-a) can take and renew issue:8 with pr: 99 while holding file:pr/99.
+  assert.equal(leases.take(work({ key: "issue:8", holder: "agent-a", pr: 99 }), T0 + TIMES.ttlMs + 11).status, "taken");
 });
