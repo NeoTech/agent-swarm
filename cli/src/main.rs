@@ -15,8 +15,8 @@ use coor::pick_rules::PickRules;
 use coor::send::SendOptions;
 use coor::skill::{Installed, SkillAction};
 use coor::{
-    args, credentials, doctor, install, join, lease, login, monitor, next, next_args, send,
-    settings, skill, who,
+    args, credentials, doctor, install, join, lease, login, monitor, next, next_args, repo_prune,
+    send, settings, skill, who,
 };
 
 mod multi_monitor;
@@ -51,6 +51,7 @@ fn run_monitor(words: &[String]) -> Result<ExitCode, CoorError> {
         from: parsed.from,
         max_backlog: parsed.max_backlog,
         jq: parsed.jq,
+        release_on_hold: parsed.release_on_hold,
         ..MonitorOptions::default()
     };
     if settings.len() == 1 {
@@ -313,10 +314,7 @@ fn run_sub(name: Subcommand, args: Vec<String>) -> ExitCode {
         Subcommand::Churn => finish(name, coor::churn::run(&args, &env).map(|text| show(&text))),
         Subcommand::Digest => finish(name, coor::digest::run(&args, &env).map(|text| show(&text))),
         Subcommand::Kinds => finish(name, coor::kinds::run(&args).map(|text| show(&text))),
-        Subcommand::Repo => finish(
-            name,
-            with_io(|_, o, _| coor::repo_prune::run(&args, &env, o)),
-        ),
+        Subcommand::Repo => finish(name, with_io(|_, o, _| repo_prune::run(&args, &env, o))),
         Subcommand::Doctor => finish(
             name,
             doctor::run(&args, &env, &mut std::io::stderr()).map(|text| show(&text)),

@@ -2,15 +2,16 @@
 
 ## Unreleased
 
-- New: `coor repo prune --fork <owner/repo>` lists the branches of a fork
-  that their PRs do not need, and deletes them with `--apply` (#530). A
-  branch goes only when its tip is exactly the head of a merged PR and no
-  open PR uses it. `--closed-days <n>` adds the branches of PRs that closed
-  without a merge. Each delete is in a log first, and `coor repo restore`
-  brings the branches back. A log that `restore` cannot read stops `prune`
-  before the first delete. `[repo_prune] protect` in `config.toml` and
-  `--protect` keep branches by name. A headless session cannot run
-  `coor repo`, with any settings folder.
+- New: `coor monitor --release-on-hold` (#528). While a stopping HOLD or
+  FREEZE from a typed command for the agent is in force (a text HOLD is
+  data) and no session watch record exists
+  (`coor status set session --watch <file>`), the monitor releases the work
+  leases and the build slots of the agent before each heartbeat, with the
+  reason `hold`, and sets the status `stopped` with `<hold>; released <n>
+  leases`. Before, the heartbeat of the monitor kept the leases of a held
+  agent whose loop had stopped. The flag is off by default. `coor agent run`
+  now names the number of released leases in its pause status, and tries the
+  lease list one more time after a failed call.
 - New: `--pace-margin <points>` and `--pace-action review-only|wait` of `coor
   agent init` and `coor agent new` (#531). They write `pace_margin` and
   `pace_action` into `[preflight.usage.<tool>]` of the `config.toml` of the
@@ -37,6 +38,15 @@
   is given after each labelled issue. With a label of `priorities`, it is
   ranked as that label. A note counts the issues that got the default.
   Without the key, such an issue is not given, as before.
+- New: `coor repo prune --fork <owner/repo>` lists the branches of a fork
+  that their PRs do not need, and deletes them with `--apply` (#530). A
+  branch goes only when its tip is exactly the head of a merged PR and no
+  open PR uses it. `--closed-days <n>` adds the branches of PRs that closed
+  without a merge. Each delete is in a log first, and `coor repo restore`
+  brings the branches back. A log that `restore` cannot read stops `prune`
+  before the first delete. `[repo_prune] protect` in `config.toml` and
+  `--protect` keep branches by name. A headless session cannot run
+  `coor repo`, with any settings folder.
 - Fix: a full web console login can send at most 60 messages in one minute
   to a channel (#525). Each target counts: an agent, a group and `all`.
   Above the limit the broker answers `429` with `Retry-After`. Before, only

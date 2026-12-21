@@ -110,6 +110,16 @@ pub fn load(record: &Path) -> Option<PathBuf> {
     (!line.is_empty() && !line.chars().any(char::is_control)).then(|| PathBuf::from(line))
 }
 
+/// True when the record exists (a session runs), false when it is missing. A different read error is
+/// its kind, with no path: the caller must not read it as "no session" (#528).
+pub fn exists(record: &Path) -> Result<bool, std::io::ErrorKind> {
+    match std::fs::read(record) {
+        Ok(_) => Ok(true),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err.kind()),
+    }
+}
+
 /// The size and the mtime of the watched file. `None` when it is missing or not a file.
 pub fn read(path: &Path) -> Option<(u64, Option<SystemTime>)> {
     let meta = std::fs::metadata(path).ok()?;
