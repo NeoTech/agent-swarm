@@ -226,27 +226,6 @@ impl Loop<'_> {
         self.my_leases().iter().any(|key| key_names(key, n))
     }
 
-    /// The keys of the leases that this agent holds. A failed call is an empty list.
-    pub fn my_leases(&self) -> Vec<String> {
-        let answer = match self.client.get_json("leases") {
-            Ok(answer) => answer,
-            Err(err) => {
-                self.log.line(&format!("cannot list the leases: {err}"));
-                return Vec::new();
-            }
-        };
-        answer["leases"]
-            .as_array()
-            .map(|leases| {
-                leases
-                    .iter()
-                    .filter(|l| l["holder"].as_str() == Some(self.me.as_str()))
-                    .filter_map(|l| l["key"].as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
     fn add_inbox(&self, line: &str) {
         let path = self.layout.inbox().join(NEW_INBOX);
         let mut options = std::fs::OpenOptions::new();

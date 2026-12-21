@@ -9,6 +9,16 @@
   `the PAUSE file: <first line> (<path>)`. Remove the file to resume.
   `STOP` does not change and wins when both files exist. A repository
   named `pause` cannot be the clone folder of an agent now.
+- New: `coor monitor --release-on-hold` (#528). While a stopping HOLD or
+  FREEZE from a typed command for the agent is in force (a text HOLD is
+  data) and no session watch record exists
+  (`coor status set session --watch <file>`), the monitor releases the work
+  leases and the build slots of the agent before each heartbeat, with the
+  reason `hold`, and sets the status `stopped` with `<hold>; released <n>
+  leases`. Before, the heartbeat of the monitor kept the leases of a held
+  agent whose loop had stopped. The flag is off by default. `coor agent run`
+  now names the number of released leases in its pause status, and tries the
+  lease list one more time after a failed call.
 - New: `--pace-margin <points>` and `--pace-action review-only|wait` of `coor
   agent init` and `coor agent new` (#531). They write `pace_margin` and
   `pace_action` into `[preflight.usage.<tool>]` of the `config.toml` of the

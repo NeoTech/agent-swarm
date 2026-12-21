@@ -59,6 +59,8 @@ pub struct Loop<'a> {
     pub shown_env_error: bool,
     pub status_failed: bool,
     pub fast_failures: u32,
+    /// #528: the leases that the end of a held session released; the next pause status names them.
+    pub released_unshown: usize,
     /// The session status and the time of its last send (#357); `None` outside a session.
     pub session_beat: Option<super::beat::Beat>,
 }
@@ -174,6 +176,7 @@ pub fn run(args: &RunArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<u8, C
         status_failed: false,
         session_beat: None,
         fast_failures: 0,
+        released_unshown: 0,
     };
     agent.log.line(&format!(
         "start: agent {} ({}) tool {} pid {}",
@@ -241,7 +244,7 @@ impl Loop<'_> {
 
     /// The reason of a pause: the STOP file, the PAUSE file (#537) or a
     /// stopping hold.
-    fn pause_reason(&self) -> Option<String> {
+    pub(super) fn pause_reason(&self) -> Option<String> {
         if let Some(why) = self.layout.file_pause() {
             return Some(why);
         }
@@ -256,9 +259,12 @@ impl Loop<'_> {
             match &reason {
                 Some(why) => {
                     self.log.line(&format!("pause: {why}"));
-                    let text = status::one_line("text", why).unwrap_or_else(|_| "paused".into());
+                    // Issue #528: the status names the number of leases that the pause released.
+                    let released = self.release_left("at the pause")
+                        + std::mem::take(&mut self.released_unshown);
+                    let why = crate::lease_release::stopped_text(why, released);
+                    let text = status::one_line("text", &why).unwrap_or_else(|_| "paused".into());
                     self.set_status(json!({"state": "stopped", "text": text}));
-                    self.release_left("at the pause");
                 }
                 None => {
                     self.log.line("pause ended: rounds start again");

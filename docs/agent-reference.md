@@ -63,7 +63,7 @@ Role: reader. Print one JSON line for each message of the channel. Replays
 from a saved cursor after a restart. Sends the heartbeat that keeps your leases
 alive.
 
-    coor monitor [--once] [--all] [--from <seq>] [--max-backlog <n>] [--jq <expression>] [settings]
+    coor monitor [--once] [--all] [--from <seq>] [--max-backlog <n>] [--jq <expression>] [--release-on-hold] [settings]
 
 - `--once`: exit after the first new message.
 - `--jq <expression>`: print the results of the expression on each message
@@ -76,6 +76,39 @@ alive.
 - `--max-backlog <n>`: refuse to start (exit `2`) when more than `n` messages
   wait after the position. The position does not move. Use it in a reader
   that must never replay a long history by accident.
+- `--release-on-hold`: give the work back when the agent is held and no
+  session runs. While a stopping hold is in force (`HOLD all`, `HOLD <your
+  agent id>`, a direct `HOLD #N`, or `FREEZE`; a `GO` or `UNFREEZE` of the
+  sender ends it, and a HOLD ends after 4 hours) and no session watch record
+  exists, the monitor releases each work lease (`issue:<N>`) and each build
+  slot (`file:build/...`) of the agent before each heartbeat, with the reason
+  `hold`. Thus the release comes at most 5 minutes after the stop word; a
+  message does not release a lease, because it can be a replay. Only a hold
+  from a typed command (`hold`, `pause`, `freeze`) counts: the broker checks
+  the sender of a command. Today a typed command comes from the web console
+  (`pause <agent id>`, see [console.md](console.md)), or from a request with
+  `"kind": "command"` of an `admin` or `coordinator` token or of the holder
+  of `coordinator:main`. `coor send` sends text only; an option of `coor
+  send` for a typed hold is a separate follow-up. A text `HOLD` line still
+  stops the agent, but it releases no lease, also from the agent id of the
+  coordinator (a token of a different role can have that id); it gives one
+  diagnostic line. No release happens before the
+  monitor has read the replay up to the `last_seq` of the stream. When the
+  broker deleted messages that the monitor did not read (a `gap`), the
+  monitor drops the holds that it saw, because the end of a hold can be
+  lost; a new stop word is necessary. A
+  `coordinator` token releases with no reason, so the broker cannot force the
+  release of a lease that changed its holder; an `admin` token releases
+  nothing. The monitor reads the session watch record again before each
+  release. It does not release the review slot or `coordinator:main`. Then
+  `coor status` shows `stopped` with `<hold>; released <n> leases`. Use it
+  only when the loop that starts your sessions runs `coor status set session
+  --watch <file>` at the start of each session and `coor status clear` (or a
+  new `coor status set`) at its end: the watch record is how the monitor
+  knows that a session runs. Without the record, a HOLD releases the leases
+  of a session that still works. The monitor needs an agent id. The holds
+  are not kept across a restart of the monitor. `coor agent run` needs no
+  flag: it releases each lease after each session and at a pause.
 - Each message has `kind` and `kind_v`, the version of the shape of its kind
   or event. Run `coor kinds` for the list (docs/kinds.md).
 - Repeat `--channel` to monitor more channels; each keeps its own position.
