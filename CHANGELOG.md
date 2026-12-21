@@ -6,6 +6,13 @@
   another holder holds `issue:<N>` or any lease linked to `pr: <N>`, and
   refuses taking or renewing `issue:<N>` or any lease linked to `pr: <N>` when
   another holder holds `file:pr/<N>` (#556).
+- New: `coor agent run` also pauses on a `PAUSE` file in the agent folder
+  (#537). It has the same effect as `STOP`, but a tool that is not the
+  operator (for example a budget pacer) owns it, so the operator's `STOP`
+  stays untouched. The status text names the file and its first line:
+  `the PAUSE file: <first line> (<path>)`. Remove the file to resume.
+  `STOP` does not change and wins when both files exist. A repository
+  named `pause` cannot be the clone folder of an agent now.
 - New: `coor monitor --release-on-hold` (#528). While a stopping HOLD or
   FREEZE from a typed command for the agent is in force (a text HOLD is
   data) and no session watch record exists
