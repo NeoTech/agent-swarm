@@ -25,14 +25,24 @@ pub fn is_sha(text: &str) -> bool {
     text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+fn head_marker(text: &str, prefix: &str) -> Option<String> {
+    let first = text.lines().find(|line| !line.trim().is_empty())?.trim();
+    let rest = first.strip_prefix(prefix)?;
+    let sha = rest.strip_suffix("-->")?.trim();
+    is_sha(sha).then(|| sha.to_ascii_lowercase())
+}
+
 /// The head of the `<!-- pr-reviewer: <sha> -->` marker. It counts only as
 /// the first line that is not empty (Camcraft review.md, Review law item
 /// 2): a record that quotes the marker further down is not a review.
 pub fn reviewer_marker(text: &str) -> Option<String> {
-    let first = text.lines().find(|line| !line.trim().is_empty())?.trim();
-    let rest = first.strip_prefix("<!-- pr-reviewer:")?;
-    let sha = rest.strip_suffix("-->")?.trim();
-    is_sha(sha).then(|| sha.to_ascii_lowercase())
+    head_marker(text, "<!-- pr-reviewer:")
+}
+
+/// The head of the `<!-- review-audit: <sha> -->` marker on its first
+/// non-empty line (Camcraft review.md, Audit marker).
+pub fn audit_marker(text: &str) -> Option<String> {
+    head_marker(text, "<!-- review-audit:")
 }
 
 /// The open findings of a review text that hold the reviewed mark.
