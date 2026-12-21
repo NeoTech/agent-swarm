@@ -371,6 +371,19 @@ fn a_repository_that_is_not_a_fork_is_refused() {
 #[path = "repo_prune_error_tests.rs"]
 mod errors;
 
+#[test]
+fn restore_does_not_print_a_token_shaped_branch() {
+    let (hub, home) = (hub(), Home::new("tokenbranch"));
+    let token = format!("ghp_{}", "x".repeat(36));
+    std::fs::create_dir_all(&home.0).unwrap();
+    std::fs::write(home.0.join(LOG_FILE), "").unwrap();
+    let (code, text) = go(&hub, &home, &["restore", "--branch", &token]);
+    let err = code.unwrap_err();
+    assert_eq!(err.exit_code(), 2);
+    assert!(err.to_string().contains("<redacted>"), "{err}");
+    assert!(!format!("{err}{text}").contains(&token));
+}
+
 /// The case of repo_option_tests.rs (#251) for `--fork`.
 #[allow(clippy::type_complexity)]
 pub(crate) fn repo_option_case() -> (

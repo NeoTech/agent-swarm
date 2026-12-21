@@ -11,6 +11,7 @@ use crate::digest::Gh;
 use crate::error::{one_line, CoorError};
 use crate::issue_source::{run_program, ENV_GH};
 use crate::merge_audit::format_time;
+use crate::message::contains_token;
 use crate::repo_prune_args::{check_patterns, parse, RepoArgs, Verb, USAGE};
 use crate::repo_prune_github::{read_branch, read_fork, update_ref, Branch, Fork, NO_COMMIT};
 use crate::repo_prune_log::{append, check, newest, Entry, LOG_FILE};
@@ -186,9 +187,14 @@ fn restore(
 ) -> Result<(), CoorError> {
     let mut entries = newest(log, &parsed.fork)?;
     if let Some(name) = parsed.branches.iter().find(|b| !entries.contains_key(*b)) {
+        // A token pasted as a branch name does not go into the output.
+        let shown = if contains_token(name) {
+            "<redacted>".into()
+        } else {
+            one_line(name)
+        };
         return Err(CoorError::Usage(format!(
-            "the log has no branch '{}' of {}",
-            one_line(name),
+            "the log has no branch '{shown}' of {}",
             parsed.fork
         )));
     }
