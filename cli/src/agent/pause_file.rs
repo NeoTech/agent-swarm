@@ -55,11 +55,18 @@ fn read_head(path: &Path) -> Vec<u8> {
     if !file.metadata().is_ok_and(|meta| meta.is_file()) {
         return Vec::new();
     }
+    // One byte more than the limit tells a first line that does not end in it.
+    read_whole(file.take(MAX_PAUSE_READ + 1))
+}
+
+/// All bytes of the reader, or none after a failed read: the bytes before
+/// the failure can hold a part of a token that the token check cannot see.
+fn read_whole(mut reader: impl std::io::Read) -> Vec<u8> {
     let mut head = Vec::new();
-    // A failed read keeps the bytes read before it. One byte more than the
-    // limit tells a first line that does not end in it.
-    let _ = file.take(MAX_PAUSE_READ + 1).read_to_end(&mut head);
-    head
+    match reader.read_to_end(&mut head) {
+        Ok(_) => head,
+        Err(_) => Vec::new(),
+    }
 }
 
 /// The shown first line of the PAUSE file bytes. A first line that does not
@@ -144,6 +151,19 @@ mod tests {
         std::fs::remove_file(layout.pause_file()).unwrap();
         assert_eq!(layout.file_pause().unwrap(), stop);
         std::fs::remove_dir_all(&layout.root).unwrap();
+    }
+
+    #[test]
+    fn a_failed_read_gives_no_bytes() {
+        use std::io::Read;
+        struct Fails;
+        impl Read for Fails {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("injected"))
+            }
+        }
+        assert!(read_whole(b"coor1.part".chain(Fails)).is_empty());
+        assert_eq!(read_whole(&b"whole"[..]), b"whole");
     }
 
     #[cfg(unix)]
