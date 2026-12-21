@@ -2,15 +2,16 @@
 
 ## Unreleased
 
-- New: `coor wrap` runs `coor preflight --tool <tool>` before the start and
-  before each nudge or direct message (#541). **This changes each `coor wrap`
-  start** of `claude`, `codex`, `agy` and `grok`. `WAIT` holds the start or
-  the message, with the reason in the log, and coor tries again. `READY
-  review-only` gives the tool a line that says to take no new issue, and a
-  later `READY full` gives a line that the limit ended. A tool with no
-  profile cannot get the line, so review-only holds its start. Turn it off
-  with `preflight = false` in `[wrap]`. In channel delivery the line is an
-  event with `kind="preflight"`.
+- New: `coor monitor --release-on-hold` (#528). While a stopping HOLD or
+  FREEZE from a typed command for the agent is in force (a text HOLD is
+  data) and no session watch record exists
+  (`coor status set session --watch <file>`), the monitor releases the work
+  leases and the build slots of the agent before each heartbeat, with the
+  reason `hold`, and sets the status `stopped` with `<hold>; released <n>
+  leases`. Before, the heartbeat of the monitor kept the leases of a held
+  agent whose loop had stopped. The flag is off by default. `coor agent run`
+  now names the number of released leases in its pause status, and tries the
+  lease list one more time after a failed call.
 - New: `--pace-margin <points>` and `--pace-action review-only|wait` of `coor
   agent init` and `coor agent new` (#531). They write `pace_margin` and
   `pace_action` into `[preflight.usage.<tool>]` of the `config.toml` of the
@@ -51,6 +52,15 @@
   the prompt before the next session, so the agent re-reads them before it
   takes a lease. When the broker cannot name each file, the prompt asks for a
   reload of every process document.
+- New: `coor wrap` runs `coor preflight --tool <tool>` before the start and
+  before each nudge or direct message (#541). **This changes each `coor wrap`
+  start** of `claude`, `codex`, `agy` and `grok`. `WAIT` holds the start or
+  the message, with the reason in the log, and coor tries again. `READY
+  review-only` gives the tool a line that says to take no new issue, and a
+  later `READY full` gives a line that the limit ended. A tool with no
+  profile cannot get the line, so review-only holds its start. Turn it off
+  with `preflight = false` in `[wrap]`. In channel delivery the line is an
+  event with `kind="preflight"`.
 - New: stalled jobs (#420). `coor job start --name <n> [--log <file>]
   [--stall-after <min>] [--limit <min>]` registers a running job (a build, a
   gate, a pool job); `coor job end <n>` removes it and `coor job list` lists
