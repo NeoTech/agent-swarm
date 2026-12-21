@@ -223,7 +223,11 @@ export function isLeaseId(value: unknown): value is string {
 export function parseReleaseQuery(params: URLSearchParams): Result<ReleaseQuery> {
   const names = [...params.keys()];
   if (new Set(names).size !== names.length || names.some((name) => name !== "reason" && name !== "lease_id"))
-    return refuse(400, "bad_request", 'a release takes only the query parameters "reason" and "lease_id", each one time');
+    return refuse(
+      400,
+      "bad_request",
+      'a release takes only the query parameters "reason" and "lease_id", each one time',
+    );
   const reason = params.get("reason");
   const leaseId = params.get("lease_id");
   if (leaseId !== null && !isLeaseId(leaseId))
