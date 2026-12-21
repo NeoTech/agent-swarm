@@ -458,9 +458,10 @@ for each round.
   continues at the position of that folder (stop its monitor first).
   `--pace-margin` (0 to 100) and `--pace-action` set the weekly pace check of
   this agent in its own `config.toml`; a later run without them keeps it.
-- `run` pauses on a `STOP` file in the agent folder, on `HOLD all`, `HOLD #N`
-  of its own work, `HOLD <agent id>` or `FREEZE` from a sender (`GO` or
-  `UNFREEZE` of the same sender ends it), and at `DAILY_MAX` sessions in a UTC
+- `run` pauses on a `STOP` file or a `PAUSE` file (its first line goes to the
+  status, #537) in the agent folder, on `HOLD all`, `HOLD #N` of its own
+  work, `HOLD <agent id>` or `FREEZE` from a sender (`GO` or `UNFREEZE` of
+  the same sender ends it), and at `DAILY_MAX` sessions in a UTC
   day. A `HOLD` without a scope and `HOLD merges` go to the next session. After
   5 fast failures in a row it writes the reason to `STOP`. Option:
   `--agents-dir <dir>`.

@@ -1,4 +1,4 @@
-//! `coor agent run` of NeoTech/agent-swarm#330: the STOP file, the HOLD scopes, FREEZE, the inbox of a session, SIGTERM, and the jump of a monitor that is more than 1000 messages behind.
+//! `coor agent run` of NeoTech/agent-swarm#330: the STOP file, the PAUSE file (#537), the HOLD scopes, FREEZE, the inbox of a session, SIGTERM, and the jump of a monitor that is more than 1000 messages behind.
 // Integration tests: AGENTS.md permits unwrap, expect and panic in tests.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -101,6 +101,124 @@ mod unix {
         assert!(!lines.contains("HOLD all"), "{lines}");
         assert!(agent.calls()[0].contains(inbox));
         agent.assert_no_token(&[]);
+    }
+
+    #[test]
+    fn the_pause_file_pauses_rounds_names_itself_in_the_status_and_its_removal_resumes() {
+        let agent = Agent::new("claude", &[]);
+        let pause = agent.root().join("PAUSE");
+        std::fs::write(&pause, "pacer: hour budget used\nsecond line\n").unwrap();
+        let mut child = agent.spawn(&["--rounds", "1"], "ok");
+        agent.wait_log("pause: the PAUSE file: pacer: hour budget used (", 10);
+        no_session_for(&agent, 1500);
+        // The status of the agent names the file and its first line.
+        let texts: Vec<String> = agent
+            .f
+            .broker
+            .state
+            .statuses
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|v| v["state"] == "stopped")
+            .filter_map(|v| v["text"].as_str().map(str::to_string))
+            .collect();
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.starts_with("the PAUSE file: pacer: hour budget used (")),
+            "{texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|t| t.contains("second line")),
+            "{texts:?}"
+        );
+        assert!(!agent.root().join("STOP").exists());
+        std::fs::remove_file(&pause).unwrap();
+        agent.wait_log("pause ended", 10);
+        let start = Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(15), "{}", agent.log());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(agent.calls().len(), 1, "{}", agent.log());
+    }
+
+    #[test]
+    fn a_pause_file_that_comes_during_the_preflight_starts_no_session() {
+        let agent = Agent::new("claude", &[("PREFLIGHT", "on")]);
+        let pause = agent.root().join("PAUSE");
+        let once = agent.f.tmp.join("usage-ran");
+        // The usage command of the first preflight writes PAUSE (a pacer
+        // that acts while the preflight runs); unreadable usage is "full",
+        // so the preflight itself passes.
+        let script = format!(
+            "[ -e '{once}' ] || {{ : > '{once}'; echo pacer > '{pause}'; }}",
+            once = once.display(),
+            pause = pause.display()
+        );
+        let config = agent.root().join("coor/config.toml");
+        let mut text = std::fs::read_to_string(&config).unwrap();
+        text.push_str(&format!(
+            "\n[preflight.usage.claude]\nformat = \"used-lines\"\nunknown_action = \"full\"\ncommand = [\"/bin/sh\", \"-c\", {}]\n",
+            serde_json::to_string(&script).unwrap()
+        ));
+        std::fs::write(&config, text).unwrap();
+        let mut child = agent.spawn(&["--rounds", "1"], "ok");
+        agent.wait_log("pause: the PAUSE file: pacer (", 30);
+        no_session_for(&agent, 1500);
+        std::fs::remove_file(&pause).unwrap();
+        agent.wait_log("pause ended", 10);
+        let start = Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(30), "{}", agent.log());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(agent.calls().len(), 1, "{}", agent.log());
+    }
+
+    #[test]
+    fn a_pause_file_that_comes_during_the_process_request_starts_no_session() {
+        let agent = Agent::new("claude", &[]);
+        let pause = agent.root().join("PAUSE");
+        // The broker writes PAUSE while it answers `GET /process`, the last
+        // broker request of the round before the session (review round 4).
+        *agent.f.broker.state.file_on_process.lock().unwrap() = Some(pause.clone());
+        let mut child = agent.spawn(&["--rounds", "1"], "ok");
+        agent.wait_log("pause: the PAUSE file: pacer (", 30);
+        no_session_for(&agent, 1500);
+        std::fs::remove_file(&pause).unwrap();
+        agent.wait_log("pause ended", 10);
+        let start = Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(30), "{}", agent.log());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(agent.calls().len(), 1, "{}", agent.log());
+    }
+
+    #[test]
+    fn a_pause_file_that_comes_during_the_session_status_starts_no_session_and_keeps_the_inbox() {
+        let agent = Agent::new("claude", &[]);
+        let pause = agent.root().join("PAUSE");
+        let new = agent.root().join("inbox.d/new.jsonl");
+        std::fs::write(&new, "ORDER review #9\n").unwrap();
+        // The broker writes PAUSE while it answers the slow `session` status
+        // (the review at d6076c1): the tool must not run.
+        *agent.f.broker.state.file_on_session.lock().unwrap() = Some(pause.clone());
+        let mut child = agent.spawn(&["--rounds", "1"], "ok");
+        agent.wait_log("pause: the PAUSE file: pacer (", 30);
+        no_session_for(&agent, 1500);
+        assert_eq!(read(&new), "ORDER review #9\n", "{}", agent.log());
+        std::fs::remove_file(&pause).unwrap();
+        agent.wait_log("pause ended", 10);
+        let start = Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(30), "{}", agent.log());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(agent.calls().len(), 1, "{}", agent.log());
+        assert!(!new.exists(), "the next session took the inbox");
     }
 
     #[test]

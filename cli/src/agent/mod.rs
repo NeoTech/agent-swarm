@@ -45,6 +45,8 @@ mod leases;
 #[cfg(unix)]
 mod listen;
 #[cfg(unix)]
+mod pause_file;
+#[cfg(unix)]
 pub mod prompt;
 #[cfg(unix)]
 pub mod record;
