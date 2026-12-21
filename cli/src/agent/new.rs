@@ -270,6 +270,7 @@ fn headless(
         token_file: args.token_file.clone(),
         tool_config_dir: args.tool_config_dir.clone(),
         from_cursor: args.from_cursor.clone(),
+        pace: args.pace,
         check: args.check,
         agents_dir: args.agents_dir.clone(),
         git_base: args.git_base.clone(),

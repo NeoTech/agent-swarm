@@ -5,10 +5,13 @@ use crate::channel::Channel;
 use crate::error::CoorError;
 use crate::preflight_tool::Tool;
 
+use super::pace_config::{self, PaceWant};
+
 pub const INIT_USAGE: &str = "\
 Usage: coor agent init <name> [--tool claude|codex|grok|agy] [--repo <owner/repo>]
                        [--fork <owner/repo>] [--token-stdin | --token-file <file>]
                        [--tool-config-dir <dir>] [--from-cursor <dir>] [--check]
+                       [--pace-margin <points>] [--pace-action review-only|wait]
                        [--agents-dir <dir>] [--git-base <url>]
                        [--worker-url <url>] [--channel <owner/repo>]
 
@@ -39,6 +42,11 @@ repository. Then run coor preflight --tool <tool> and print its result.
                       Stop its monitor first. Default: a new folder starts at
                       the newest message; coor inbox has the older unread
                       ones. A folder that has a position keeps it.
+  --pace-margin <points>, --pace-action review-only|wait
+                      The weekly pace of this agent: pace_margin (0 to 100)
+                      and pace_action of [preflight.usage.<tool>] in its
+                      config.toml. coor preflight of the agent applies them.
+                      A later run without them keeps the values.
   --check             Compare the folder with the expected state. Write
                       nothing. Exit 1 when something differs. A clone with a
                       different origin is an error (exit 2) in both modes.
@@ -66,7 +74,7 @@ link). coor agent is not supported on Windows.
 ";
 
 /// The parsed options of `coor agent init`.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct InitArgs {
     pub help: bool,
     pub name: String,
@@ -77,6 +85,7 @@ pub struct InitArgs {
     pub token_file: Option<String>,
     pub tool_config_dir: Option<String>,
     pub from_cursor: Option<String>,
+    pub pace: PaceWant,
     pub check: bool,
     pub agents_dir: Option<String>,
     pub git_base: Option<String>,
@@ -127,6 +136,12 @@ pub fn parse_init(words: &[String]) -> Result<InitArgs, CoorError> {
             "token-file" => args.token_file = Some(words.value(&name, inline)?),
             "tool-config-dir" => args.tool_config_dir = Some(words.value(&name, inline)?),
             "from-cursor" => args.from_cursor = Some(words.value(&name, inline)?),
+            "pace-margin" => {
+                args.pace.margin = Some(pace_config::margin(&words.value(&name, inline)?)?)
+            }
+            "pace-action" => {
+                args.pace.action = Some(pace_config::action(&words.value(&name, inline)?)?)
+            }
             "tool" => args.tool = Some(Tool::from_flag(&words.value(&name, inline)?)?),
             "repo" => args.repo = Some(repo(&name, &words.value(&name, inline)?)?),
             "fork" => args.fork = Some(repo(&name, &words.value(&name, inline)?)?),
@@ -269,6 +284,8 @@ mod tests {
             &["a", "--tool-config-dir", ""],
             &["a", "--from-cursor", ""],
             &["a", "--from-cursor"],
+            &["a", "--pace-margin", "101"],
+            &["a", "--pace-action", "stop"],
             &["a", "--git-base", "http://plain.test"],
             &["a", "--git-base", "https://user:pw@example.test"],
             &["a", "--git-base", "https://x-token@example.test"],
