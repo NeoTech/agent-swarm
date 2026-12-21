@@ -18,7 +18,8 @@
   agent, so each agent has its own weekly pace. A later run with other values
   updates them; without the flags the values stay.
 - New: `coor digest --help-wanted` (#529) lists the open PRs of other authors
-  that need a first review, an audit or a takeover. The skip and hold rules
+  that need a first review, an audit or a takeover. A failed audit does not
+  clear a PR, also with `Verdict: rejected` (#563). The skip and hold rules
   come from the digest rules file. With `--take` it also leases the first
   free PR (`file:pr/<N>`), so two agents do not pick the same one; it exits
   with code 5 when no PR is free.

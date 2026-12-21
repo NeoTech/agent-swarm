@@ -45,11 +45,15 @@ fn clause_words(text: &str) -> Vec<&str> {
 }
 
 /// True when the verdict (the text after the word `verdict`) fails the
-/// audit: `fail...`, `rework...` or `changes` without a negation in front
-/// (`no changes requested`, `0 failed`, `no more changes`), a negated pass
-/// (`not clean`, `not passed`), or a `no` alone (`Clean? No.`). In doubt the
-/// audit failed: the PR then stays in the list for one more audit.
+/// audit: `fail...`, `reject...`, `rework...` or `changes` without a negation
+/// in front (`no changes requested`, `0 failed`, `no more changes`), a negated
+/// pass (`not clean`, `not a pass`, `not yet clean`), or a `no` alone
+/// (`Clean? No.`). In doubt the audit failed: the PR then stays in the list
+/// for one more audit.
 fn verdict_failed(verdict: &str) -> bool {
+    const FAIL: [&str; 3] = ["fail", "reject", "rework"];
+    // Words that can stand between `not` and the pass word.
+    const BETWEEN: [&str; 6] = ["a", "an", "the", "yet", "fully", "quite"];
     const NEGATION: [&str; 5] = ["no", "not", "without", "0", "zero"];
     const FILLER: [&str; 7] = ["any", "code", "further", "more", "other", "test", "tests"];
     const PASS: [&str; 8] = [
@@ -60,8 +64,12 @@ fn verdict_failed(verdict: &str) -> bool {
         let next = words.get(at + 1).copied().unwrap_or("");
         match *word {
             "no" if next.is_empty() || PASS.contains(&next) => true,
-            "not" => PASS.contains(&next),
-            _ if *word == "changes" || word.starts_with("fail") || word.starts_with("rework") => {
+            "not" => words
+                .iter()
+                .skip(at + 1)
+                .find(|w| !BETWEEN.contains(w))
+                .is_some_and(|w| PASS.contains(w)),
+            _ if *word == "changes" || FAIL.iter().any(|f| word.starts_with(f)) => {
                 let before = words
                     .get(..at)
                     .unwrap_or_default()
