@@ -139,6 +139,11 @@ fn a_broken_config_link_is_an_error() {
         .unwrap_err()
         .to_string()
         .contains("broken link"));
+    // A trailing slash (COOR_HOME=link/) does not hide the broken link.
+    assert!(read(&folder.join(""))
+        .unwrap_err()
+        .to_string()
+        .contains("broken link"));
     // A folder with no config.toml still has no pin.
     std::fs::remove_file(&config).unwrap();
     assert_eq!(read(&home.0).unwrap(), None);

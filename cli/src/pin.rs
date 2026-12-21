@@ -53,6 +53,8 @@ pub fn read(home: &Path) -> Result<Option<String>, CoorError> {
 
 /// True for a symbolic link whose target does not exist.
 fn broken_link(path: &Path) -> bool {
+    // `link/` asks for the target, not the link: drop the trailing slash.
+    let path: std::path::PathBuf = path.components().collect();
     path.symlink_metadata().is_ok() && matches!(path.try_exists(), Ok(false))
 }
 
