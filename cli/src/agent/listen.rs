@@ -2,7 +2,7 @@
 
 use std::io::Write;
 use std::sync::mpsc::{self, Receiver, SyncSender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -125,10 +125,27 @@ pub(super) trait Drain {
         }
         self.beat();
     }
+
+    /// Handle events until `quiet` passes with none, or for `max` in total.
+    fn drain_quiet(&mut self, quiet: Duration, max: Duration) {
+        let end = Instant::now() + max;
+        while Instant::now() < end {
+            let Ok(event) = self.events().recv_timeout(quiet) else {
+                break;
+            };
+            self.handle(event);
+            self.beat();
+        }
+    }
 }
 
 /// The most events that one [`Drain::drain`] takes.
 pub(super) const DRAIN_MAX: usize = 256;
+
+/// The quiet time that ends [`Loop::settle`].
+const SETTLE: Duration = Duration::from_millis(250);
+/// The longest [`Loop::settle`]: a stream with no pause must not stop a session.
+const SETTLE_MAX: Duration = Duration::from_secs(5);
 
 impl Drain for Loop<'_> {
     fn events(&self) -> &Receiver<Event> {
@@ -166,6 +183,15 @@ impl Loop<'_> {
                 .line(&format!("ended after 4 h: {}", expired.join(", ")));
             self.save_holds();
         }
+    }
+
+    /// [`Loop::pump`] for the last pause check before a session (#561): the
+    /// monitor keeps its cursor on the disk between two lines, so a hold can
+    /// come some time after the line before it. This waits up to [`SETTLE`]
+    /// for each next line, and [`SETTLE_MAX`] in total.
+    pub fn settle(&mut self) {
+        self.drain_quiet(SETTLE, SETTLE_MAX);
+        self.pump();
     }
 
     fn save_holds(&self) {
@@ -243,6 +269,10 @@ impl Loop<'_> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "listen_settle_tests.rs"]
+mod settle_tests;
 
 #[cfg(test)]
 mod tests {

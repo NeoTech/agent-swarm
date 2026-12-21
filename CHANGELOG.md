@@ -45,6 +45,11 @@
   is given after each labelled issue. With a label of `priorities`, it is
   ranked as that label. A note counts the issues that got the default.
   Without the key, such an issue is not given, as before.
+- Fix: a pause that comes while `coor agent run` reads the prompt file of
+  the clone starts no session (#561). The loop now reads the prompt first,
+  takes the monitor lines until 250 ms pass with no line (5 s at most), and
+  then checks the pause files and the holds one last time. The inbox stays
+  for the next session.
 - Fix: a full web console login can send at most 60 messages in one minute
   to a channel (#525). Each target counts: an agent, a group and `all`.
   Above the limit the broker answers `429` with `Retry-After`. Before, only
