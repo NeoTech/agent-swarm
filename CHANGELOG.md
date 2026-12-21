@@ -21,7 +21,9 @@
   that need a first review, an audit or a takeover. The skip and hold rules
   come from the digest rules file. With `--take` it also leases the first
   free PR (`file:pr/<N>`), so two agents do not pick the same one; it exits
-  with code 5 when no PR is free.
+  with code 5 when no PR is free. With no configured agent id and no
+  `--account`, `--take` asks the broker for the agent id of the token, so it
+  does not lease a PR of the caller (#562).
 - New: `coor wrap` gives the tool a deny policy (#522). **This changes each
   `coor wrap` start.** A built-in baseline refuses a force push, a push to
   the default branch or to `upstream`, `gh pr merge`, `gh pr close`, `gh
