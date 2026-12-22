@@ -7,10 +7,10 @@ use serde_json::{json, Value};
 
 use crate::credentials;
 use crate::digest::{load_rules, DigestArgs, Gh, DEFAULT_REPO};
-use crate::digest_eval::{safety_path_hit, DiffCheck, Note};
+use crate::digest_eval::{has_label, safety_path_hit, DiffCheck, Note, Pr};
 use crate::digest_github::{
-    diff_check, list_open_prs, parallel, read_collaborators, read_issue_labels, read_notes,
-    resolve_overflow_files,
+    diff_check, list_open_prs, parallel, read_collaborators, read_issue_labels, read_last_commit,
+    read_notes, resolve_overflow_files,
 };
 use crate::digest_help_caller::take_caller;
 use crate::digest_help_eval::{
@@ -137,6 +137,24 @@ pub fn collect(
     let collaborators = read_collaborators(repo, gh)?;
     let issue_labels = read_issue_labels(repo, &prs, rules, gh, &mut notes_out)?;
     prs.retain(|pr| !pre_skip(pr, rules, caller));
+    // #592: the PR list has no commits. Only a PR that can be a takeover
+    // needs the time of its last commit: one small read for each.
+    if filter.includes(HelpKind::Takeover) {
+        let late = |pr: &Pr| {
+            pr.mergeable.eq_ignore_ascii_case("CONFLICTING")
+                || rules.block_labels.iter().any(|label| has_label(pr, label))
+        };
+        let times = parallel(&prs, |pr| {
+            late(pr)
+                .then(|| read_last_commit(repo, pr.number, gh))
+                .flatten()
+        });
+        for (pr, time) in prs.iter_mut().zip(times) {
+            if let Some(at) = time.flatten() {
+                pr.last_commit_at = Some(at);
+            }
+        }
+    }
     let unread = if rules.audit_safety_only {
         resolve_overflow_files(repo, &mut prs, gh)
     } else {

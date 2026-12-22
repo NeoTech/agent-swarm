@@ -124,3 +124,93 @@ fn only_a_failed_rules_read_is_an_error_not_the_profile() {
     });
     assert!(matches!(result, Err(CoorError::Transport(_))), "{result:?}");
 }
+
+#[test]
+fn no_pr_list_of_the_digest_asks_for_a_list_in_a_list() {
+    // #592: with `commits`, GitHub refuses the query of `gh pr list`. A
+    // mock of `gh` accepts each field, so the fields are checked here.
+    let lists = [
+        ("digest", super::LIST_FIELDS),
+        ("riders", crate::digest_riders::PR_FIELDS),
+        ("mine", crate::digest_mine_github::PR_FIELDS),
+    ];
+    for (name, fields) in lists {
+        for field in fields.split(',') {
+            assert!(
+                !super::NESTED_LIST_FIELDS.contains(&field.trim()),
+                "the PR list of {name} asks for {field}"
+            );
+        }
+    }
+    // The call itself: the fields that go to `gh`.
+    let calls = std::sync::Mutex::new(Vec::new());
+    let gh = |args: &[String]| -> Result<String, CoorError> {
+        calls.lock().expect("lock").push(args.to_vec());
+        Ok("[]".into())
+    };
+    let mut notes = Vec::new();
+    super::list_open_prs("a/b", &gh, &mut notes).expect("list");
+    let calls = calls.lock().expect("lock");
+    let json_at = calls[0].iter().position(|w| w == "--json").expect("--json");
+    assert_eq!(calls[0][json_at + 1], super::LIST_FIELDS);
+    assert!(!calls[0][json_at + 1].split(',').any(|f| f == "commits"));
+}
+
+#[test]
+fn the_last_commit_of_a_takeover_comes_from_its_own_read() {
+    let dates = "2026-12-05T08:00:00Z\n2026-12-06T09:00:00Z\n\n2026-12-04T10:00:00Z\n";
+    let gh = |args: &[String]| -> Result<String, CoorError> {
+        let joined = args.join(" ");
+        if joined.contains("pulls/40/commits") {
+            Ok(dates.to_string())
+        } else {
+            Err(CoorError::Transport("HTTP 502".into()))
+        }
+    };
+    // The newest date counts. NOW is 2026-12-06T12:00:00Z.
+    assert_eq!(
+        super::read_last_commit("a/b", 40, &gh),
+        Some(NOW - 3 * 3600)
+    );
+    // A failed read is "not read", not an error.
+    assert_eq!(super::read_last_commit("a/b", 41, &gh), None);
+
+    // A run: only the conflicting PR 40 gets the read; its idle time is
+    // the time since that commit, not since the opening of the PR.
+    let calls = std::sync::Mutex::new(Vec::new());
+    let mut conflicting = pr_json(40, &["docs/a.md"]);
+    conflicting["mergeable"] = json!("CONFLICTING");
+    let list = Value::Array(vec![conflicting, pr_json(41, &["docs/b.md"])]).to_string();
+    let gh = |args: &[String]| -> Result<String, CoorError> {
+        let joined = args.join(" ");
+        calls.lock().expect("lock").push(joined.clone());
+        Ok(match joined.as_str() {
+            j if j.contains("digest.toml") => {
+                return Err(CoorError::Transport("gh: Not Found (HTTP 404)".into()))
+            }
+            j if j.starts_with("pr list") => list.clone(),
+            j if j.contains("/collaborators") => "mkinney\nNeoTech\nqsmits\n".into(),
+            j if j.starts_with("issue list") => "[]".into(),
+            j if j.contains("pulls/40/commits") => dates.to_string(),
+            _ => String::new(),
+        })
+    };
+    let args: Vec<String> = [
+        "--help-wanted",
+        "--kind",
+        "takeover",
+        "--agent",
+        "x1",
+        "--json",
+    ]
+    .iter()
+    .map(|w| w.to_string())
+    .collect();
+    let out: Value =
+        serde_json::from_str(run_with(&args, &gh, NOW).expect("run").trim()).expect("json");
+    assert_eq!(out["candidates"][0]["pr"], json!(40), "{out}");
+    assert_eq!(out["candidates"][0]["idle_hours"], json!(3), "{out}");
+    let calls = calls.lock().expect("lock");
+    assert!(calls.iter().any(|c| c.contains("pulls/40/commits")));
+    assert!(!calls.iter().any(|c| c.contains("pulls/41/commits")));
+}
