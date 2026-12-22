@@ -9,6 +9,7 @@ use super::tests::{pr_item, rules_all_audits, HEAD, NOW};
 use super::*;
 use crate::digest::parse;
 use crate::digest_eval::{Note, Pr};
+use crate::digest_help_eval::evaluate_candidate;
 use crate::digest_help_render::{render_text, to_json};
 
 fn s(items: &[&str]) -> Vec<String> {

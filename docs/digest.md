@@ -431,6 +431,31 @@ review. The kinds are:
 - **`review`**: clean state (not conflicting, no `block_labels`, no open change
   request or current-head blocker) with fewer counted reviews on the current
   head than `needed`.
+
+Two settings of the rules file change what counts as a review (#601). Both
+are `false` when the file does not have them: the list is then as before.
+The built-in Camcraft profile has both `true`, because they are rules of
+that repository.
+
+- **`outside_reviews = true`**: a record with the review marker of an
+  account without push access (a contributor) is read as the record of a
+  collaborator. Its clean review counts, and its blocker or change request
+  holds the PR (the PR is then not a `review` entry). Such a record is read
+  only when each of these is true: its account is not the account of the PR
+  author; GitHub lists it and no different account edited it; and its
+  findings line can be read. Each other such record is not read, as before.
+  The editors need one more read (GraphQL `editor`), only for a PR that has
+  such a record; it is tried two times, and a read that fails means that the
+  records of contributors on that PR are not read. An audit counts only from
+  a collaborator, with or without this setting.
+- **`failed_audit_voids_review = true`**: when the newest audit of the head
+  failed, each counted review of the head that is not newer than that audit
+  does not count. The PR is then a `review` entry, and its reason ends with
+  `a review failed its audit: a new counted review is needed`. An audit that
+  passes later ends the failed one. Without the setting, such a PR is an
+  `audit` entry (`counted review by <agent> without audit`).
+
+`coor digest --riders` does not read these two settings.
 - **`takeover`**: `CONFLICTING` or carries a `block_labels` label, not on a
   `release/*` branch, and author activity (the latest of the last commit, the
   last author comment and the opening of the PR) has been idle between `N`

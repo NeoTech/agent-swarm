@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::digest_eval::{Ci, Note, Pr};
+use crate::digest_help_eval::evaluate_candidate;
 use crate::digest_rules::camcraft;
 
 pub(super) const HEAD: &str = "c0bc61782fc91c55a11a77ee46ed5677c60872e4";
