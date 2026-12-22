@@ -3,6 +3,7 @@
 use super::*;
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::sync::Arc;
 
 /// The answers of the issue #454 report, as GitHub sent them (only the read
 /// headers and the body). 2026-12-12T21:00:00Z is `NOW`.
@@ -214,27 +215,74 @@ fn only_a_valid_tag_of_this_repository_counts() {
     assert!(tag_from_api(&bad_tag, NOW).is_err());
 }
 
-/// One loopback server that sends one recorded answer and closes.
-fn serve(raw: &'static str) -> String {
-    serve_at(move |_| raw.to_string())
+/// One loopback server that sends one recorded answer and closes. It waits for
+/// its client until this value is dropped, not for a fixed time: the first
+/// start of PowerShell on a Windows runner can take more than 10 s (issue #575).
+struct Server {
+    base: String,
+    client_can_connect: Arc<()>,
+    thread: std::thread::JoinHandle<bool>,
 }
 
-/// `serve` with an answer that can name the address of the server.
-fn serve_at(make: impl FnOnce(&str) -> String) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let raw = make(&base);
-    std::thread::spawn(move || {
-        let mut stream = crate::test_accept::accept_within_limit(&listener);
-        let mut request = Vec::new();
-        let mut byte = [0];
-        while !request.ends_with(b"\r\n\r\n") {
-            stream.read_exact(&mut byte).unwrap();
-            request.push(byte[0]);
+impl Server {
+    fn start(raw: &'static str) -> Self {
+        Self::start_at(move |_| raw.to_string())
+    }
+
+    /// `start` with an answer that can name the address of the server.
+    fn start_at(make: impl FnOnce(&str) -> String) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let raw = make(&base);
+        let client_can_connect = Arc::new(());
+        let client = Arc::downgrade(&client_can_connect);
+        let thread = std::thread::spawn(move || {
+            let ended = || client.strong_count() == 0;
+            let Some(mut stream) = crate::test_accept::accept_until(&listener, ended) else {
+                return false;
+            };
+            let mut request = Vec::new();
+            let mut byte = [0];
+            while !request.ends_with(b"\r\n\r\n") {
+                stream.read_exact(&mut byte).unwrap();
+                request.push(byte[0]);
+            }
+            stream.write_all(raw.as_bytes()).unwrap();
+            true
+        });
+        Self {
+            base,
+            client_can_connect,
+            thread,
         }
-        stream.write_all(raw.as_bytes()).unwrap();
+    }
+
+    /// Stop the server after its client ended. True when it sent its answer.
+    fn answered(self) -> bool {
+        drop(self.client_can_connect);
+        self.thread.join().unwrap()
+    }
+}
+
+/// The wait for a client has no clock: it ends only with a client or when no
+/// client comes any more (issue #575).
+#[test]
+fn a_server_waits_until_its_client_connects_or_ends() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (mut polls, mut late) = (0, None);
+    let stream = crate::test_accept::accept_until(&listener, || {
+        polls += 1;
+        if polls == 3 {
+            late = Some(std::net::TcpStream::connect(address).unwrap());
+        }
+        false
     });
-    base
+    assert!(stream.is_some() && late.is_some());
+    assert!(crate::test_accept::accept_until(&listener, || true).is_none());
+
+    let server = Server::start(API_OK);
+    assert!(!server.answered(), "no client connected");
 }
 
 /// The real request reads the same fields from the wire: it follows no
@@ -242,9 +290,10 @@ fn serve_at(make: impl FnOnce(&str) -> String) -> String {
 #[test]
 fn the_wire_answers_match_the_recorded_answers() {
     for raw in [REDIRECT, RATE_LIMITED, TOO_MANY, API_OK, NOT_FOUND] {
-        let base = serve(raw);
-        let answer = fetch(&format!("{base}/NeoTech/agent-swarm/releases/latest")).unwrap();
-        assert_eq!(answer, recorded(raw), "{raw}");
+        let server = Server::start(raw);
+        let url = format!("{}/NeoTech/agent-swarm/releases/latest", server.base);
+        assert_eq!(fetch(&url).unwrap(), recorded(raw), "{raw}");
+        assert!(server.answered());
     }
 }
 
@@ -291,22 +340,32 @@ fn the_windows_installer_reads_the_same_recorded_answers() {
     };
     let releases = "/NeoTech/agent-swarm/releases/";
     // Port 9 has no server: the API must not be asked after a good redirect.
-    let page = serve_at(move |base| {
+    let page = Server::start_at(move |base| {
         format!("HTTP/1.1 302 Found\r\nLocation: {base}{releases}tag/v0.1.14\r\nConnection: close\r\n\r\n")
     });
-    let (ok, out, err) = run(&format!("{page}{releases}"), "http://127.0.0.1:9/latest");
+    let (ok, out, err) = run(
+        &format!("{}{releases}", page.base),
+        "http://127.0.0.1:9/latest",
+    );
     assert!(ok && out == "v0.1.14", "{out} {err}");
+    assert!(page.answered());
 
-    let (page, api) = (serve(NOT_FOUND), serve(API_OK));
-    let (ok, out, err) = run(&format!("{page}{releases}"), &format!("{api}/latest"));
+    let run_both = |page: Server, api: Server| {
+        let result = run(
+            &format!("{}{releases}", page.base),
+            &format!("{}/latest", api.base),
+        );
+        assert!(page.answered() && api.answered(), "{result:?}");
+        result
+    };
+    let (ok, out, err) = run_both(Server::start(NOT_FOUND), Server::start(API_OK));
     assert!(ok && out == "v0.1.14", "{out} {err}");
     assert!(
         err.contains("Note: the release page gave no release tag (HTTP 404)"),
         "{err}"
     );
 
-    let (page, api) = (serve(NOT_FOUND), serve(RATE_LIMITED));
-    let (ok, _, err) = run(&format!("{page}{releases}"), &format!("{api}/latest"));
+    let (ok, _, err) = run_both(Server::start(NOT_FOUND), Server::start(RATE_LIMITED));
     assert!(!ok, "{err}");
     assert!(err.contains("rate limit is reached (HTTP 403"), "{err}");
     assert!(err.contains("It resets at 2026-12-12T21:24:00Z."), "{err}");
