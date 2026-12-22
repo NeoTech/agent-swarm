@@ -111,9 +111,9 @@ fn trace_screen(note: &mut dyn FnMut(&str), shared: &Mutex<Shared>, profile: &Pr
 ///
 /// The lock order is `writer`, then `shared`. The reader thread takes only
 /// `shared`. The key thread releases `shared` before it takes `writer`. The
-/// loop takes `shared` and `writer` one at a time, except for Enter: there
-/// it holds `writer` while it reads `shared`. Thus no thread waits for a
-/// lock while it holds the lock that the other thread waits for.
+/// loop takes `shared` and `writer` one at a time, except for a typed line
+/// and Enter: there it holds `writer` while it reads `shared`. Thus no thread
+/// waits for a lock while it holds the lock that the other thread waits for.
 pub fn run(run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
     run_gated(run, terminal, None)
 }
@@ -254,7 +254,7 @@ pub fn run_gated(
         }
         if let Some(profile) = &run.profile {
             let now = Instant::now();
-            let (field, text, quiet, keys_idle, as_paste) = {
+            let (field, text, quiet, keys_idle) = {
                 let shared = lock(&shared);
                 let (field, text) = shared.model.read(profile);
                 (
@@ -262,7 +262,6 @@ pub fn run_gated(
                     text,
                     now.saturating_duration_since(shared.last_output),
                     now.saturating_duration_since(shared.last_key),
-                    profile.bracketed_paste && shared.model.bracketed_paste(),
                 )
             };
             let view = View {
@@ -287,6 +286,10 @@ pub fn run_gated(
                     if run.trace {
                         trace_screen(&mut *run.note, &shared, profile, "before the typed line");
                     }
+                    // Read under the writer lock, just before the write: the
+                    // tool can change the mode after the step above (#585).
+                    let as_paste =
+                        || profile.bracketed_paste && lock(&shared).model.bracketed_paste();
                     let d = &mut run.deliverer;
                     typed_at = write::type_step(&writer, d, &text, as_paste, now, run.note);
                     no_enter += usize::from(typed_at.is_none());

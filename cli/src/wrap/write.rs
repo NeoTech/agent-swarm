@@ -18,13 +18,13 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The Type step of the wrapper loop: write the line that the deliverer
 /// gave at `now`. The result is the time of the typed line for the Enter
 /// step. `None`: the write failed, the deliverer forgets the line, and it
-/// gets no Enter. `as_paste`: the tool has mode 2004 on and its profile
-/// allows a bracketed paste (#585).
+/// gets no Enter. `as_paste`: the tool has mode 2004 on now and its profile
+/// allows a bracketed paste (#585). It is called under the writer lock.
 pub fn type_step(
     writer: &Writer,
     deliverer: &mut Deliverer,
     line: &str,
-    as_paste: bool,
+    as_paste: impl FnOnce() -> bool,
     now: Instant,
     note: &mut dyn FnMut(&str),
 ) -> Option<Instant> {
@@ -36,14 +36,21 @@ pub fn type_step(
     }
 }
 
-/// Write the line without Enter and log it. A paste goes with its start and
-/// its end in one write under the lock, so no key of the user gets into it.
+/// Write the line without Enter and log it. The writer is locked first, then
+/// `as_paste` reads the mode: a wait for the lock cannot make it old. A paste
+/// goes with its start and its end in one write under the lock, so no key of
+/// the user gets into it.
 /// A failed write logs a `coor wrap:` line that says so, and no `typed:`
 /// line. `false`: the write failed.
-fn type_line(writer: &Writer, line: &str, as_paste: bool, note: &mut dyn FnMut(&str)) -> bool {
-    let bytes = paste::bytes(line, as_paste);
+fn type_line(
+    writer: &Writer,
+    line: &str,
+    as_paste: impl FnOnce() -> bool,
+    note: &mut dyn FnMut(&str),
+) -> bool {
     let written = {
         let mut tool = lock(writer);
+        let bytes = paste::bytes(line, as_paste());
         tool.write_all(&bytes).and_then(|()| tool.flush())
     };
     match written {

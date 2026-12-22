@@ -2,23 +2,31 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::classify::{classify, Action, Receiver};
+use super::deliver::Deliverer;
 use super::feed::Feed;
 use super::paste::{END, START};
-use super::pty_tests::{dir, direct, start_as, Dir, Notes, Started};
+use super::pty::{self, Run, Terminal};
+use super::pty_tests::{dir, direct, start_as, timings, Dir, NoKeys, Notes, Output, Started};
 use super::screen::Profile;
 
 /// A fake tool in raw mode. Each byte that it gets goes to the file `raw`.
 /// With `on`, it switches on mode 2004. A text of more than 800 bytes shows
 /// as Claude Code shows it: a paste as the mark alone, fast keys as the mark
-/// with old text behind it.
+/// with old text behind it. The file `off` or `on` switches the mode later,
+/// with no new drawing.
 const TOOL: &str = r#"#!/bin/sh
 LC_ALL=C; export LC_ALL
 dir="$1"
 ( while [ ! -e "$dir/stop" ]; do sleep 0.05; done; kill -9 $$ ) &
+( while [ ! -e "$dir/stop" ]; do
+    [ -e "$dir/off" ] && printf '\033[?2004l' && break
+    [ -e "$dir/on" ] && printf '\033[?2004h' && break
+    sleep 0.05
+  done ) &
 stty raw -echo
 frame='──────────────────────────────'
 esc=$(printf '\033'); cr=$(printf '\r')
@@ -158,5 +166,65 @@ fn a_tool_without_mode_2004_or_a_profile_without_paste_gets_keys() {
         assert_eq!(raw(&dir.0, both.len()), both, "{name}: no Enter");
         std::fs::write(dir.0.join("stop"), "").unwrap();
         assert_eq!(handle.join().unwrap().unwrap().no_enter, 1);
+    }
+}
+
+/// The tool changes the mode after the step of the deliverer and before the
+/// write (review of PR #586). The trace line comes in this gap: its hook
+/// waits until the wrapper has the change. The mode at the write counts.
+#[test]
+fn a_mode_change_just_before_the_write_counts() {
+    for (mode, change, sequence, want) in [
+        ("on", "off", "\x1b[?2004l", "hello\r".to_string()),
+        ("off", "on", "\x1b[?2004h", format!("{START}hello{END}\r")),
+    ] {
+        let dir = dir(&format!("paste-late-{change}"));
+        std::fs::write(dir.0.join("tool.sh"), TOOL).unwrap();
+        std::fs::write(dir.0.join("raw"), "").unwrap();
+        let path = |name: &str| dir.0.join(name).display().to_string();
+        let program = [
+            "sh".into(),
+            path("tool.sh"),
+            dir.0.display().to_string(),
+            mode.into(),
+        ];
+        let (feed, feed_rx) = mpsc::channel();
+        let (_keys, keys_rx) = mpsc::channel();
+        let output = Output::default();
+        let to_test = output.clone();
+        let (flag, notes) = (dir.0.join(change), Arc::new(Mutex::new(Vec::new())));
+        let seen = Arc::clone(&notes);
+        let handle = std::thread::spawn(move || {
+            let mut note = |line: &str| {
+                if line.contains("trace before the typed line") {
+                    std::fs::write(&flag, "").unwrap();
+                    assert!(to_test.shows(sequence), "the tool changes the mode");
+                    // The user gets the output just before the screen model.
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+                seen.lock().unwrap().push(line.to_string());
+            };
+            let run = Run {
+                program: &program,
+                env: &[],
+                profile: Profile::built_in("claude"),
+                deliverer: Deliverer::new(timings(), None),
+                feed: feed_rx,
+                note: &mut note,
+                trace: true,
+                before_enter: None,
+                on_spawn: None,
+            };
+            let terminal = Terminal {
+                input: Box::new(NoKeys(keys_rx)),
+                output: Box::new(output),
+                size: Box::new(|| Some((160, 24))),
+            };
+            pty::run(run, terminal)
+        });
+        feed.send(direct("hello")).unwrap();
+        assert_eq!(raw(&dir.0, want.len()), want, "{:?}", notes.lock());
+        std::fs::write(dir.0.join("stop"), "").unwrap();
+        assert_eq!(handle.join().unwrap().unwrap().no_enter, 0);
     }
 }

@@ -432,8 +432,10 @@ characters (also U+009B). Thus the text of a message cannot end the paste,
 press a control key or send Enter. A part such as `[201~` stays as visible text. The
 log has the line in the same form.
 
-coor knows the mode only from the output of the tool. A resize of the window
-does not change the mode, also when it comes in the middle of a mode change.
+coor knows the mode only from the output of the tool. It reads the mode
+immediately before the write, not at the check of the field. A resize of the
+window does not change the mode, also when it comes in the middle of a mode
+change.
 
 ### A prompt suggestion
 

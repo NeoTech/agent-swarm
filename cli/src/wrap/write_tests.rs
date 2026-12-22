@@ -108,7 +108,7 @@ fn a_key_thread_that_waits_for_the_writer_comes_after_enter() {
 fn a_typed_line_is_logged_as_typed() {
     let tool = Tool::default();
     let mut notes = Vec::new();
-    assert!(type_line(&writer(tool.clone()), "D1", false, &mut |n| {
+    assert!(type_line(&writer(tool.clone()), "D1", || false, &mut |n| {
         notes.push(n.to_string())
     }));
     assert_eq!(notes, ["coor wrap: typed: D1"]);
@@ -116,9 +116,19 @@ fn a_typed_line_is_logged_as_typed() {
 }
 
 #[test]
+fn the_paste_mode_is_read_while_the_writer_is_locked() {
+    let w = writer(Tool::default());
+    let mode = || {
+        assert!(w.try_lock().is_err(), "the writer must be locked first");
+        true
+    };
+    assert!(type_line(&w, "D1", mode, &mut |_| {}));
+}
+
+#[test]
 fn a_failed_write_of_the_line_says_so_and_has_no_typed_line() {
     let mut notes = Vec::new();
-    assert!(!type_line(&writer(Gone), "D1", true, &mut |n| notes
+    assert!(!type_line(&writer(Gone), "D1", || true, &mut |n| notes
         .push(n.to_string())));
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].starts_with("coor wrap: "), "{notes:?}");
@@ -148,7 +158,7 @@ fn a_failed_type_step_gives_no_enter_for_a_line_that_shows() {
     let mut notes = Vec::new();
     let mut note = |n: &str| notes.push(n.to_string());
     assert_eq!(
-        type_step(&writer(Gone), &mut d, "D1", true, t0, &mut note),
+        type_step(&writer(Gone), &mut d, "D1", || true, t0, &mut note),
         None
     );
     // A part of the line in the field (or all of it) gets no Enter.
@@ -157,7 +167,7 @@ fn a_failed_type_step_gives_no_enter_for_a_line_that_shows() {
     // A good write gives the time for the Enter step.
     let tool = Tool::default();
     assert_eq!(
-        type_step(&writer(tool), &mut d, "D2", true, later, &mut note),
+        type_step(&writer(tool), &mut d, "D2", || true, later, &mut note),
         Some(later)
     );
     assert!(

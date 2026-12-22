@@ -17,8 +17,9 @@ bracketed paste, the field shows only the mark.
 1. **A bracketed paste when two conditions are true.** The tool has mode 2004
    on (`ESC [ ? 2004 h`), and the profile has `bracketed_paste = true`. Then
    coor writes `ESC [ 200 ~`, the line and `ESC [ 201 ~` in one write, under
-   the lock of the writer. No key of the user can go between them. coor reads
-   the mode from the output of the tool, at the same moment as the input field.
+   the lock of the writer. No key of the user can go between them. coor knows
+   the mode from the output of the tool. It reads the mode under that lock,
+   immediately before the write.
    Else coor writes the line as keys, as before.
 2. **Each line, not only a long line.** The length at which Claude Code
    changes a text to a mark is not documented. One way for all lines needs no
@@ -53,6 +54,9 @@ bracketed paste, the field shows only the mark.
 - **A copy of the mode to the new screen model.** It lost a mode change that
   was not complete at the resize. coor then sent a paste to a tool that had
   turned the mode off (review of PR #586).
+- **The mode from the moment of the field check.** The tool can turn the mode
+  off after that check. coor then sent a paste to a tool that had turned the
+  mode off (second review of PR #586).
 - **`true` as the default for each profile.** See item 5.
 
 ## Known limits
@@ -61,8 +65,9 @@ bracketed paste, the field shows only the mark.
   nothing until a resize, and then keys until the tool sets the mode again.
 - A resize can still cut a different sequence for the screen model, as before
   #585. Its last part can then show as text until the tool draws again.
-- A tool can turn the mode off between the check and the write. The time is
-  less than one tick of the loop (50 ms), as for a dialog that opens there.
+- coor can only know a mode change that it has read. If the tool turns the
+  mode off and coor has not yet read that output at the write, the line still
+  goes as a paste.
 
 ## Tests
 
@@ -71,7 +76,9 @@ bracketed paste, the field shows only the mark.
 - `pty_paste_tests.rs`: a fake tool in a pseudo-terminal keeps each byte. A
   long line gets its Enter and does not hold the next line. Hostile text
   gives no key. A tool without mode 2004, and a profile without the key, get
-  keys, and the text behind the mark still stops the Enter.
+  keys, and the text behind the mark still stops the Enter. A mode that
+  changes between the check of the field and the write counts at the write.
+- `write_tests.rs`: coor reads the mode while it holds the writer lock.
 - `model_tests.rs`: the mode goes on and off, and a resize keeps it,
   also at each point in the middle of a mode change.
 - Not run by the worker: `scripts/wrap-live-test.sh` with Claude Code.
