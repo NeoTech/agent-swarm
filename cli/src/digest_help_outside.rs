@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::digest::Gh;
-use crate::digest_eval::{findings, same_login, Counted, Note, Pr};
+use crate::digest_eval::{collect_reviews, findings, same_login, Counted, Note, Pr};
 use crate::digest_github::read_notes;
 use crate::digest_help_audit::audit_failed;
 use crate::digest_help_eval::{evaluate_with, CallerIdentity, WantedEntry, WantedFilter};
@@ -97,20 +97,22 @@ pub(crate) fn evaluate(
     )
 }
 
-/// Removes each counted review that is not newer than the newest audit of
-/// `head`, when that audit failed, and says if it removed one. An audit is
-/// a record of a collaborator with the audit marker of `head`; it failed
-/// when crate::digest_help_audit `audit_failed` reads it so. The audit of
-/// the author agent (or, with no `Agent:` line on the PR, of the account of
-/// the author) is not an audit. A later audit that passes ends the failed
-/// one: the review that it audits counts again. The marker names the head
-/// and not the review, so each review of the head before a failed audit
-/// is dropped.
+/// Drops each review of `head` that is not newer than the newest audit of
+/// `head`, when that audit failed, and says if a counted review was dropped.
+/// An audit is a record of a collaborator with the audit marker of `head`;
+/// it failed when crate::digest_help_audit `audit_failed` reads it so. The
+/// audit of the author agent (or, with no `Agent:` line on the PR, of the
+/// account of the author) is not an audit. A later audit that passes ends
+/// the failed one: the review that it audits counts again. The marker names
+/// the head and not the review, so each review of the head before a failed
+/// audit is dropped. The reviews are counted again without the dropped
+/// records, so a newer review counts also from an agent whose older review
+/// failed the audit (#604).
 pub(crate) fn void_by_failed_audit(
     counted: &mut Vec<Counted>,
     pr: &Pr,
     notes: &[Note],
-    collaborators: &[String],
+    (collaborators, reviewers): (&[String], &[String]),
     head: &str,
 ) -> bool {
     let author_agent = agent_id(&pr.body);
@@ -130,9 +132,17 @@ pub(crate) fn void_by_failed_audit(
     let Some(failed) = newest.filter(|note| audit_failed(&note.body)) else {
         return false;
     };
-    let before = counted.len();
-    counted.retain(|review| review.at > failed.at);
-    counted.len() < before
+    let dropped =
+        |note: &Note| note.at <= failed.at && reviewer_marker(&note.body).as_deref() == Some(head);
+    let kept: Vec<Note> = notes.iter().filter(|n| !dropped(n)).cloned().collect();
+    let (fresh, _) = collect_reviews(pr, &kept, reviewers);
+    // `counted` has one record of each agent, not always its newest: a
+    // review was voided when an agent of before has no review left.
+    let voided = counted
+        .iter()
+        .any(|old| !fresh.iter().any(|new| new.agent == old.agent));
+    *counted = fresh;
+    voided
 }
 
 /// The end of the reason of a `review` entry after [`void_by_failed_audit`].

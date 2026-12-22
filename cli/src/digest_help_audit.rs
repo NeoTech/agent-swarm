@@ -62,7 +62,8 @@ fn clause_words(text: &str) -> Vec<&str> {
 /// audit: `fail...`, `reject...`, `rework...` or `changes` without a negation
 /// in front (`no changes requested`, `0 failed`, `not a rejection`), a negated
 /// pass (`not clean`, `not a pass`, `not yet clean`), or a `no` alone
-/// (`Clean? No.`). In doubt the audit failed: the PR then stays in the list
+/// (`Clean? No.`). `changes` with a negation right after it is no failure
+/// (`changes no label`, `changes nothing`). In doubt the audit failed: the PR then stays in the list
 /// for one more audit. Only the verb `rejects` after a pass word at the start
 /// is no failure (`pass, the parser rejects bad input`).
 fn verdict_failed(verdict: &str) -> bool {
@@ -76,6 +77,8 @@ fn verdict_failed(verdict: &str) -> bool {
     const PASS: [&str; 8] = [
         "approved", "built", "clean", "ok", "pass", "passed", "passing", "ready",
     ];
+    // A negation right after `changes`.
+    const AFTER: [&str; 2] = ["no", "nothing"];
     let words = clause_words(verdict);
     let starts_with_pass = words
         .iter()
@@ -91,6 +94,8 @@ fn verdict_failed(verdict: &str) -> bool {
                 .find(|w| !BETWEEN.contains(w))
                 .is_some_and(|w| PASS.contains(w)),
             "rejects" if starts_with_pass => false,
+            // #603: `this audit changes no label`.
+            "changes" if AFTER.contains(&next) => false,
             _ if *word == "changes" || FAIL.iter().any(|f| word.starts_with(f)) => {
                 let before = words
                     .get(..at)
