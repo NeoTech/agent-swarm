@@ -16,7 +16,7 @@ use crate::error::{one_line, CoorError};
 use crate::merge_audit::format_time;
 
 /// The fields of the PR list.
-const PR_FIELDS: &str = "number,title,author,isDraft,headRefOid,mergeable,labels,createdAt,body,files,statusCheckRollup,closingIssuesReferences,baseRefName,state,updatedAt";
+pub(crate) const PR_FIELDS: &str = "number,title,author,isDraft,headRefOid,mergeable,labels,createdAt,body,files,statusCheckRollup,closingIssuesReferences,baseRefName,state,updatedAt";
 /// What the command reads, and that it is not the merge check.
 pub const READS: &str = "Not the merge check: the merger reads each condition again. Read: merge loop conditions 1 to 5, the \"do not ride\" list and the stacked rule, on each exact head. Not read: condition 6.";
 
