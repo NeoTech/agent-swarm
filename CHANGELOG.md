@@ -226,9 +226,11 @@ policy.
   update of each agent that reads it.
 - **Start a wrapped session again.** A running `coor wrap` keeps the old
   binary. Stop the session and start it again after the update.
-- **Lease conflicts (#556).** One agent that drives a PR and a different agent
-  that holds the linked issue now exclude each other. The second one gets
-  `409 lease_held`.
+- **Lease conflicts (#556).** One agent that holds `file:pr/<N>` and a
+  different agent that holds `issue:<N>`, or a lease with `pr: <N>`, now
+  exclude each other. The second one gets `409 lease_held`. The broker does not
+  read the links of GitHub: an issue lease with a different number and no `pr`
+  field does not conflict.
 - **Backups (#516).** A snapshot of the new broker can have the field
   `kind_v`. A broker of 0.1.18 refuses to restore such a snapshot. Keep a
   snapshot from before the deploy if you could go back.
