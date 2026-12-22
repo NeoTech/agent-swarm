@@ -12,8 +12,19 @@ use crate::preflight_checks::kill_tree;
 use crate::preflight_tool::Tool;
 use crate::settings::Overrides;
 
-/// Longest run of `coor preflight` before it counts as a timeout.
-pub const PREFLIGHT_LIMIT: Duration = Duration::from_secs(120);
+/// The time of one `coor preflight` run for all checks but the usage command.
+const OTHER_CHECKS: Duration = Duration::from_secs(90);
+
+/// Longest run of `coor preflight` before it counts as a timeout: the
+/// `timeout` of `[preflight.usage.<tool>]` (default 30 s, at most 3600 s) and
+/// the time of the other checks. A config that cannot be read gives the
+/// default: `coor preflight` then reports the error itself.
+pub fn run_limit(tool: Tool, home: &Path) -> Duration {
+    let usage = preflight::load_config(home)
+        .map(|limits| limits.usage)
+        .unwrap_or_default();
+    OTHER_CHECKS.saturating_add(Duration::from_secs(usage.profile(tool).timeout))
+}
 
 /// The most bytes that are kept of one output stream.
 const MAX_OUTPUT: usize = 64 * 1024;
@@ -166,7 +177,8 @@ pub fn run_cli(tool: Tool, home: &Path, overrides: &Overrides, note: &dyn Fn(&st
             return Outcome::wait("cannot run preflight", None);
         }
     };
-    match wait_bounded(child, PREFLIGHT_LIMIT) {
+    let limit = run_limit(tool, home);
+    match wait_bounded(child, limit) {
         Ok(Some((status, stdout, stderr))) => {
             let (outcome, diag) = parse_result(status.code(), &stdout.text, &stderr);
             if let Some(line) = diag {
@@ -175,7 +187,7 @@ pub fn run_cli(tool: Tool, home: &Path, overrides: &Overrides, note: &dyn Fn(&st
             outcome
         }
         Ok(None) => Outcome::wait(
-            &format!("preflight timeout after {} s", PREFLIGHT_LIMIT.as_secs()),
+            &format!("preflight timeout after {} s", limit.as_secs()),
             None,
         ),
         Err(err) => {

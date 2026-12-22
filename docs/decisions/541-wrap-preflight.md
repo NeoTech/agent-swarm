@@ -35,7 +35,10 @@ Codex or Claude reviewers) never ran it, so nothing in coor paced them.
    the waiting task. When a later check gives `READY full`, a second fixed
    line says that the limit ended; else the agent keeps the instruction for
    the rest of the session. Channel events have their own kind, because the
-   model reads `kind="notice"` as the end of the monitor.
+   model reads `kind="notice"` as the end of the monitor. A typed level line
+   that gets no Enter (the user cleared it, or a write failed) goes back to
+   the front of the queue. No task goes before it, so the tool can get the
+   line two times, but never a task without it.
 4. **Non-blocking per-task gate (`wrap::preflight::Gate`).** While the wrapped
    program runs, both typed (`pty.rs`) and channel (`channel/route.rs`)
    delivery run `coor preflight` on a background thread when a task (`Direct`
@@ -46,6 +49,10 @@ Codex or Claude reviewers) never ran it, so nothing in coor paced them.
    the existing age check turns it into a nudge. A `READY` permits the one
    task that it was run for, for at most 60 s. A nudge that waits for its gap
    runs no check, so it leaves no `READY` that a later direct message can use.
+   A task that gives no event (a nudge with `nudge = false`) runs no check.
+   The gates of the two deliveries share the level that was told and the
+   retry time, so a change to the typed delivery does not ask again early.
+   One run can last 90 s more than the `timeout` of the usage command.
 5. **No profile and review-only: hold the start.** coor types nothing into a
    tool with no profile (`codex`, `agy` and `grok` have none built in), so
    the session would start with no limit. coor holds the start as for `WAIT`,

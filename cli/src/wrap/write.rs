@@ -90,6 +90,21 @@ pub fn enter(
     }
 }
 
+/// [`enter`] for the line of the deliverer: with no Enter, the deliverer
+/// types a preflight level line again (#541).
+pub fn submit(
+    writer: &Writer,
+    deliverer: &mut Deliverer,
+    typed_at: Option<Instant>,
+    last_key: impl FnOnce() -> (Instant, Kind),
+) -> Enter {
+    let result = enter(writer, typed_at, last_key);
+    if result != Enter::Sent {
+        deliverer.not_entered();
+    }
+    result
+}
+
 #[cfg(test)]
 #[path = "write_tests.rs"]
 mod tests;

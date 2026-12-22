@@ -153,6 +153,8 @@ pub struct Deliverer {
     /// no line waits.
     waits_since: Option<Instant>,
     hold_tasks: bool,
+    /// The preflight level line that is typed and has no sent Enter (#541).
+    level: Option<String>,
 }
 
 impl Deliverer {
@@ -178,6 +180,7 @@ impl Deliverer {
             last_enter: None,
             waits_since: None,
             hold_tasks: false,
+            level: None,
         }
     }
 
@@ -229,33 +232,6 @@ impl Deliverer {
         }
     }
 
-    /// The write of the typed line failed (#453): no Enter for it. The line
-    /// is not typed again; it stays in the monitor log.
-    pub fn write_failed(&mut self) {
-        self.done();
-    }
-
-    /// Type this line now. When no other line waits, the clock of the quiet
-    /// limit stops: a line that arrives before the Enter gets a new clock.
-    fn type_line(&mut self, now: Instant, text: String) -> Step {
-        self.done();
-        self.lost = None;
-        self.typed = Some((now, screen::visible(&text)));
-        if self.waiting() == 0 {
-            self.waits_since = None;
-        }
-        Step::Type(text)
-    }
-
-    /// The line is done: entered, given to the user or lost.
-    fn done(&mut self) {
-        self.typed = None;
-        self.owed = false;
-        self.silent_noted = false;
-        self.first_output = None;
-        self.empty_since = None;
-    }
-
     /// Decide the next step. Call it again after each step.
     pub fn step(&mut self, now: Instant, view: View) -> Step {
         if let Some(at) = self.typed.as_ref().map(|(at, _)| *at) {
@@ -269,7 +245,7 @@ impl Deliverer {
             let typed = screen::compare(&view.text, line, self.paste_mark.as_deref());
             if view.keys_idle < since {
                 let owed = self.owed;
-                self.done();
+                self.not_entered();
                 if owed {
                     return Step::Lost(KEY_AFTER_TEXT.into());
                 }
@@ -289,7 +265,7 @@ impl Deliverer {
                 // Other text: the line stays with the user. Else the text can
                 // still show late, after a stall: the Enter is owed (#476).
                 if view.field == Field::Text && typed == Typed::Other {
-                    self.done();
+                    self.not_entered();
                     return Step::GiveUp(OTHER_TEXT.into());
                 }
                 self.owed = true;

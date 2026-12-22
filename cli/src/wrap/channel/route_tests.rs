@@ -71,6 +71,11 @@ fn run(name: &str, wait: Duration, early: Vec<Feed>) -> Running {
 }
 
 fn run_gated(name: &str, wait: Duration, early: Vec<Feed>, gate: Option<Gate>) -> Running {
+    let nudge = Some("NUDGE".into());
+    run_options(name, Options { nudge, wait }, early, gate)
+}
+
+fn run_options(name: &str, options: Options, early: Vec<Feed>, gate: Option<Gate>) -> Running {
     let dir = temp(name);
     let writer = Writer::create(&dir).unwrap();
     let (feed, rx) = mpsc::channel();
@@ -78,10 +83,6 @@ fn run_gated(name: &str, wait: Duration, early: Vec<Feed>, gate: Option<Gate>) -
     let sink = Arc::clone(&notes);
     let note = Box::new(move |line: &str| sink.lock().unwrap().push(line.to_string()));
     let stop = Arc::new(AtomicBool::new(false));
-    let options = Options {
-        nudge: Some("NUDGE".into()),
-        wait,
-    };
     let (typed, handle) = start_gated(writer, rx, early, options, note, Arc::clone(&stop), gate);
     Running {
         feed,
@@ -207,6 +208,38 @@ fn a_gated_task_goes_to_the_typed_delivery_before_the_end_of_the_monitor() {
     assert_eq!(second, Feed::Ended("refused".into()));
     let (end, _) = running.end();
     assert_eq!(end.monitor_ended.as_deref(), Some("refused"));
+}
+
+/// Review of PR 557: with `nudge = false`, a nudge and a direct message that
+/// is too old give no event, so they run no preflight check.
+#[test]
+fn a_task_with_no_event_runs_no_check() {
+    let now = jiff::Timestamp::now().as_second();
+    let checks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = Arc::clone(&checks);
+    let gate = Gate::new(
+        Level::Full,
+        Arc::new(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+            Outcome::Ready(Level::Full)
+        }),
+    );
+    let early = vec![
+        event(Action::Nudge, "eve", 1),
+        event(direct("old", now - 3600), "boss", 2),
+        event(direct("one", now), "boss", 3),
+    ];
+    let wait = Duration::from_secs(30);
+    let options = Options { nudge: None, wait };
+    let running = run_options("route-no-nudge", options, early, Some(gate));
+    handoff::mark_ready(&running.dir, now).unwrap();
+    let start = Instant::now();
+    while handoff::read(&running.dir, 0).unwrap().is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(8));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(checks.load(Ordering::SeqCst), 1, "only for the direct task");
+    running.end();
 }
 
 /// #541: a level goes as its own kind, not as the end of the monitor, and

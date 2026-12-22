@@ -61,6 +61,23 @@ fn command_args_and_parse_result() {
     );
 }
 
+/// Review of PR 557: a usage command with a longer `timeout` was stopped
+/// after 120 s, and the wrap waited with no end.
+#[test]
+fn the_run_limit_follows_the_usage_timeout_of_the_tool() {
+    let home = std::env::temp_dir().join(format!("coor-541-limit-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let limit = |tool| run_limit(tool, &home).as_secs();
+    assert_eq!(limit(Tool::Claude), 120, "no config file");
+    let config = "[preflight.usage.claude]\ntimeout = 180\n";
+    std::fs::write(home.join("config.toml"), config).unwrap();
+    assert_eq!(limit(Tool::Claude), 270);
+    assert_eq!(limit(Tool::Codex), 120, "a different tool");
+    std::fs::write(home.join("config.toml"), "[preflight").unwrap();
+    assert_eq!(limit(Tool::Claude), 120, "a bad config file");
+    std::fs::remove_dir_all(home).unwrap();
+}
+
 #[test]
 fn a_token_that_the_length_limit_cuts_is_not_shown() {
     let token = token();

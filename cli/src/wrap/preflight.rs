@@ -1,9 +1,8 @@
 //! Preflight pace checks of `coor wrap` (NeoTech/agent-swarm#541): run `coor preflight --tool` before starting and before each task handed to the tool, wait on `WAIT`, and tell the tool when the level changes to or from `review-only`; format and exit codes from docs/protocol.md, section 25.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::preflight::{Level, Outcome};
@@ -22,6 +21,11 @@ pub const REVIEW_ONLY_NOTICE: &str =
 /// Fixed notice when the level is `full` again after a review-only notice.
 pub const FULL_NOTICE: &str =
     "[coor wrap] Preflight level: full. The review-only limit ended: you can take new issues.";
+
+/// True for the fixed line of a level: the tool must get it before a task.
+pub fn is_level(text: &str) -> bool {
+    text == REVIEW_ONLY_NOTICE || text == FULL_NOTICE
+}
 
 /// Default retry wait in seconds when `WAIT` omits `retry=<s>`.
 pub const DEFAULT_RETRY_S: u64 = 300;
@@ -56,20 +60,25 @@ pub struct Decision {
 enum GateState {
     Idle,
     Checking(Task, Receiver<Outcome>),
-    WaitingUntil(Instant),
     Ready(Task, Instant),
+}
+
+/// What the gates of the two deliveries share: a change to the typed delivery
+/// keeps what the channel told and the retry time of its last `WAIT`.
+struct Shared {
+    /// True while the last level for the tool is review-only.
+    told_review: bool,
+    /// True after a `WAIT`: a review-only level is then told again.
+    waited: bool,
+    /// No check runs before this time.
+    until: Option<Instant>,
 }
 
 /// Asynchronous per-task preflight gate shared by typed and channel delivery.
 pub struct Gate {
     checker: Checker,
     state: GateState,
-    /// True while the last level that the tool was told is review-only. The
-    /// gates of the two deliveries share it: a change to the typed delivery
-    /// keeps what the channel told.
-    told_review: Arc<AtomicBool>,
-    /// True after a `WAIT`: a review-only level is then told again.
-    waited: bool,
+    shared: Arc<Mutex<Shared>>,
 }
 
 impl Gate {
@@ -78,8 +87,11 @@ impl Gate {
         Gate {
             checker,
             state: GateState::Idle,
-            told_review: Arc::new(AtomicBool::new(initial == Level::ReviewOnly)),
-            waited: false,
+            shared: Arc::new(Mutex::new(Shared {
+                told_review: initial == Level::ReviewOnly,
+                waited: false,
+                until: None,
+            })),
         }
     }
 
@@ -88,9 +100,12 @@ impl Gate {
         Gate {
             checker: Arc::clone(&self.checker),
             state: GateState::Idle,
-            told_review: Arc::clone(&self.told_review),
-            waited: false,
+            shared: Arc::clone(&self.shared),
         }
+    }
+
+    fn shared(&self) -> MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Poll whether `task`, the next task, may be handed to the tool now.
@@ -113,7 +128,7 @@ impl Gate {
             };
             decision.notice = self.finish(now, checked, outcome, note);
         }
-        if matches!(self.state, GateState::WaitingUntil(until) if now < until) {
+        if self.shared().until.is_some_and(|until| now < until) {
             return decision;
         }
         let Some(task) = task else {
@@ -146,8 +161,11 @@ impl Gate {
             Outcome::Ready(level) => {
                 self.state = GateState::Ready(task, now);
                 let review = level == Level::ReviewOnly;
-                let told = self.told_review.swap(review, Ordering::SeqCst);
-                let waited = std::mem::take(&mut self.waited);
+                let mut shared = self.shared();
+                let told = std::mem::replace(&mut shared.told_review, review);
+                let waited = std::mem::take(&mut shared.waited);
+                shared.until = None;
+                drop(shared);
                 if review && (!told || waited) {
                     note("coor wrap: preflight READY review-only");
                     Some(REVIEW_ONLY_NOTICE)
@@ -163,8 +181,10 @@ impl Gate {
                 note(&format!(
                     "coor wrap: preflight WAIT {reason}: next try in {wait_s} s"
                 ));
-                self.waited = true;
-                self.state = GateState::WaitingUntil(now + Duration::from_secs(wait_s));
+                self.state = GateState::Idle;
+                let mut shared = self.shared();
+                shared.waited = true;
+                shared.until = Some(now + Duration::from_secs(wait_s));
                 None
             }
         }

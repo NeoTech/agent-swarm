@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::{Deliverer, Step, View, OTHER_TEXT, SILENT_TOOL, STILL_EMPTY};
 use crate::wrap::pace;
-use crate::wrap::preflight::Task;
+use crate::wrap::preflight::{is_level, Task};
 use crate::wrap::screen::{self, Field, Typed};
 
 impl Deliverer {
@@ -40,7 +40,7 @@ impl Deliverer {
                 Step::LateEnter(since)
             }
             (Field::Text, Typed::Other) => {
-                self.done();
+                self.not_entered();
                 Step::Lost(OTHER_TEXT.into())
             }
             _ if since <= t.owed => Step::Wait,
@@ -62,7 +62,7 @@ impl Deliverer {
                 let (owed, settle) = (t.owed.as_secs(), t.owed_settle.as_secs());
                 // The line can still show alone later: then it gets its Enter.
                 self.lost = self.typed.take();
-                self.done();
+                self.not_entered();
                 Step::Lost(format!(
                     "{STILL_EMPTY} in {owed} s and for {settle} s after output of the tool: \
                      the line counts as lost"
@@ -96,6 +96,44 @@ impl Deliverer {
         self.lost = None;
         self.last_enter = Some(now);
         Some(Step::LateEnter(since))
+    }
+
+    /// Type this line now. When no other line waits, the clock of the quiet
+    /// limit stops: a line that arrives before the Enter gets a new clock.
+    pub(super) fn type_line(&mut self, now: Instant, text: String) -> Step {
+        self.done();
+        self.lost = None;
+        self.level = is_level(&text).then(|| text.clone());
+        self.typed = Some((now, screen::visible(&text)));
+        if self.waiting() == 0 {
+            self.waits_since = None;
+        }
+        Step::Type(text)
+    }
+
+    /// The line is done: entered, given to the user or lost.
+    pub(super) fn done(&mut self) {
+        self.typed = None;
+        self.owed = false;
+        self.silent_noted = false;
+        self.first_output = None;
+        self.empty_since = None;
+    }
+
+    /// The typed line ends with no Enter. A preflight level line goes back to
+    /// the front: the tool was not told the level, and each task waits for
+    /// that (#541). Each other line is not typed again.
+    pub(in crate::wrap) fn not_entered(&mut self) {
+        self.done();
+        if let Some(text) = self.level.take() {
+            self.notice.push_front(text);
+        }
+    }
+
+    /// The write of the typed line failed (#453): no Enter for it. It stays in
+    /// the monitor log, and only a level line is typed again.
+    pub fn write_failed(&mut self) {
+        self.not_entered();
     }
 
     /// Queue a fixed line of coor itself, before each other waiting line. A

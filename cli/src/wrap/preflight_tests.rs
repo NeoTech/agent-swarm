@@ -197,6 +197,26 @@ fn a_twin_gate_knows_what_the_other_gate_told() {
     assert_eq!(second, allow(FULL_NOTICE));
 }
 
+/// Review of PR 557: the typed gate asked again at once after the fallback.
+#[test]
+fn a_twin_gate_keeps_the_retry_time_and_the_wait_of_the_other_gate() {
+    let wait = Outcome::wait("usage: 96%", Some(300));
+    let mut channel = Gate::new(Level::ReviewOnly, seq_checker(vec![wait, REVIEW]));
+    let mut typed = channel.twin();
+    let (mut notes, t0) = (Vec::new(), Instant::now());
+    let task = Some(Task::Queued(0));
+    assert_eq!(poll_until(&mut channel, t0, task, &mut notes), HOLD);
+    for at in [1, 299] {
+        assert_eq!(
+            typed.poll(t0 + secs(at), task, &mut |s| notes.push(s.into())),
+            HOLD
+        );
+        assert!(matches!(typed.state, GateState::Idle), "no check at {at} s");
+    }
+    let after = poll_until(&mut typed, t0 + secs(300), task, &mut notes);
+    assert_eq!(after, allow(REVIEW_ONLY_NOTICE), "told again after a WAIT");
+}
+
 /// An empty field of a quiet tool, with no key for a long time.
 fn view(clock: i64) -> View {
     View {
@@ -244,7 +264,21 @@ fn a_nudge_in_its_gap_leaves_no_ready_for_a_later_direct_task() {
     let line = "[coor direct · from boss · seq 3 · t] do it".to_string();
     deliverer.push(Action::Direct { line, sent: 1_000 });
     assert_eq!(tick(&mut gate, &mut deliverer, 11), Step::Wait);
-    assert!(matches!(gate.state, GateState::WaitingUntil(_)));
+    assert_eq!(gate.shared().until, Some(t0 + secs(16)));
+}
+
+/// The field shows this text, and the user pressed a key `idle` seconds ago.
+fn shows(text: &str, idle: u64) -> View {
+    View {
+        field: if text.is_empty() {
+            Field::Empty
+        } else {
+            Field::Text
+        },
+        text: crate::wrap::screen::visible(text),
+        keys_idle: secs(idle),
+        ..view(1_000)
+    }
 }
 
 #[test]
@@ -256,7 +290,51 @@ fn a_level_notice_stays_when_the_monitor_ends() {
     for (at, text) in [(0, REVIEW_ONLY_NOTICE), (10, "ENDED")] {
         let step = deliverer.step(t0 + secs(at), view(0));
         assert_eq!(step, Step::Type(text.into()));
-        deliverer.write_failed();
+        let enter = deliverer.step(t0 + secs(at + 1), shows(text, 100));
+        assert_eq!(enter, Step::Enter);
     }
     assert_eq!(deliverer.waiting(), 0);
+}
+
+/// Review of PR 557: the user cleared the typed level line before the Enter,
+/// and the task went without it.
+#[test]
+fn a_level_line_with_no_enter_is_typed_again_before_the_task() {
+    let line = "[coor direct · from boss · seq 3 · t] do it".to_string();
+    // How the typed line ends with no Enter, at 1 s after it was typed.
+    type End = fn(&mut Deliverer, Instant);
+    let ends: [(&str, End); 4] = [
+        ("cleared by the user", |d, at| {
+            let step = d.step(at, shows("", 0));
+            assert!(matches!(step, Step::GiveUp(_)), "{step:?}");
+        }),
+        ("other text", |d, at| {
+            let step = d.step(at + secs(5), shows("mine", 100));
+            assert!(matches!(step, Step::GiveUp(_)), "{step:?}");
+        }),
+        ("a failed write", |d, _| d.write_failed()),
+        ("a key just before the Enter", |d, at| {
+            assert_eq!(d.step(at, shows(REVIEW_ONLY_NOTICE, 100)), Step::Enter);
+            d.not_entered();
+        }),
+    ];
+    for (name, end) in ends {
+        let mut d = Deliverer::new(Timings::default(), None);
+        d.push(Action::Direct {
+            line: line.clone(),
+            sent: 1_000,
+        });
+        d.notice(REVIEW_ONLY_NOTICE.into());
+        let t0 = Instant::now();
+        let level = Step::Type(REVIEW_ONLY_NOTICE.into());
+        assert_eq!(d.step(t0, view(1_000)), level, "{name}");
+        end(&mut d, t0 + secs(1));
+        // No task is next while the level waits, so no check runs for one.
+        assert_eq!(d.next_task(t0 + secs(20), &view(1_000)), None, "{name}");
+        assert_eq!(d.step(t0 + secs(20), view(1_000)), level, "{name}");
+        let enter = d.step(t0 + secs(21), shows(REVIEW_ONLY_NOTICE, 100));
+        assert_eq!(enter, Step::Enter, "{name}");
+        let task = d.step(t0 + secs(30), view(1_000));
+        assert_eq!(task, Step::Type(line.clone()), "{name}");
+    }
 }
