@@ -131,16 +131,29 @@ test("the key in a release path is one URL-encoded part", () => {
   }
 });
 
-test("a release takes no query, or one reason", () => {
+test("a release takes at most one reason and one lease_id", () => {
   const query = (text) => parseReleaseQuery(new URLSearchParams(text));
-  assert.deepEqual(query(""), { ok: true, value: null });
-  assert.deepEqual(query("reason=the%20worker%20session%20ended"), { ok: true, value: "the worker session ended" });
+  const good = (text, reason, leaseId) =>
+    assert.deepEqual(query(text), { ok: true, value: { reason, leaseId } }, text);
+  good("", null, null);
+  good("reason=the%20worker%20session%20ended", "the worker session ended", null);
+  good("lease_id=q3V9x0aT2bK7mN4p", null, "q3V9x0aT2bK7mN4p");
+  good("reason=hold&lease_id=_-aZ09", "hold", "_-aZ09");
+  good("lease_id=_-aZ09&reason=hold", "hold", "_-aZ09");
   for (const bad of [
     "reason=",
     "reason=%20",
     "reason=a&reason=b",
     "reason=a&force=1",
     "force=1",
+    "lease_id=",
+    "lease_id=a&lease_id=a",
+    "lease_id=a&force=1",
+    "lease_id=a%20b",
+    "lease_id=a.b",
+    "leaseId=a",
+    `lease_id=${"x".repeat(101)}`,
+    `lease_id=${fakeToken()}`,
     `reason=${"x".repeat(201)}`,
     "reason=two%0Alines",
     `reason=${fakeToken()}`,

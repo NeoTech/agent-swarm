@@ -1,5 +1,7 @@
 //! The text markers that `coor digest` reads (NeoTech/agent-swarm#351): the `Agent:` line, the `<!-- pr-reviewer: <sha> -->` marker and the findings of NeoTech/Camcraft docs/process/review.md, the `Maintainer:` line of its AGENTS.md ("The maintainer's word"), and the word test of "A safety PR is read from the diff".
 
+use crate::digest_fence::unfenced;
+
 /// Test 2 of the safety rule: a word in a changed line, a file name or a
 /// hunk header (a line that starts with `+`, `-` or `@@`), in any case.
 pub fn diff_hits(diff: &str, words: &[String]) -> bool {
@@ -87,15 +89,10 @@ impl Findings {
 /// Each line is given without its leading list, quote and emphasis marks
 /// and without a number list mark (`1.`, `2)`).
 fn own_lines(text: &str) -> Vec<&str> {
-    let mut fenced = false;
     let mut out = Vec::new();
-    for line in text.lines() {
+    for line in unfenced(text) {
         let line = line.trim();
-        if line.starts_with("```") || line.starts_with("~~~") {
-            fenced = !fenced;
-            continue;
-        }
-        if fenced || line.starts_with('>') {
+        if line.starts_with('>') {
             continue;
         }
         let line = line.trim_start_matches(['-', '*', '_', '#', '>', ' ']);

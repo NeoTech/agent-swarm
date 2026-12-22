@@ -1,4 +1,4 @@
-//! Command-line options of `coor digest` (NeoTech/agent-swarm#351, #421, #529): digest rules, `--mine` watch mode, and `--help-wanted` discovery/lease mode.
+//! Command-line options of `coor digest` (NeoTech/agent-swarm#351, #421, #529, #535): digest rules, `--mine` watch mode, `--riders` and `--help-wanted` discovery/lease mode.
 
 use crate::args::{no_value, settings_option, unknown, Word, Words};
 use crate::channel::Channel;
@@ -13,6 +13,7 @@ pub const DEFAULT_REPO: &str = "NeoTech/Camcraft";
 pub const USAGE: &str = "\
 Usage: coor digest [--repo <owner/repo>] [--rules <file>] [--post <issue>]
        coor digest --mine [--author <login>] [--repo <owner/repo>] [--home <folder>]
+       coor digest --riders [--author <login>] [--repo <owner/repo>] [--rules <file>]
        coor digest --help-wanted [--kind <review|audit|takeover>] [--idle-min <h>]
                    [--idle-max <h>] [--agent <id>] [--account <login>]
                    [--repo <owner/repo>] [--rules <file>]
@@ -44,6 +45,16 @@ The time of the run is stored in the settings folder (digest-mine.json).
   --author <login>     the PRs of this login (implies --mine)
   --home <folder>      the settings folder of the agent (default: COOR_HOME,
                        then ~/.coor)
+
+--riders lists each open PR of one author (default: the login of the GitHub
+CLI) with the first merge loop condition (1 to 5) that fails on its exact
+head, or `RIDER <PR> <full head>` when none fails. It also reads the \"do
+not ride\" list and the stacked rule. A fact that cannot be read is a failed
+condition. The last line has a set key of the riders for `coor send --nonce
+<key>`; the broker keeps a key for 14 days. It is not the merge check, and
+it writes nothing on GitHub or the broker.
+
+  --riders             the riders among the PRs of the author
 
 The data comes from the GitHub CLI (`gh`, or the program in COOR_GH) with its
 own login.
@@ -77,6 +88,8 @@ pub struct DigestArgs {
     pub author: Option<String>,
     /// `--home <folder>`: the settings folder that stores the last run.
     pub home: Option<String>,
+    /// `--riders` (#535): the PRs of one author that can ride a train.
+    pub riders: bool,
     /// `--help-wanted` (#529): PRs of other authors needing review, audit or takeover.
     pub help_wanted: bool,
     pub take: bool,
@@ -109,6 +122,7 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
         mine: false,
         author: None,
         home: None,
+        riders: false,
         help_wanted: false,
         take: false,
         kinds: Vec::new(),
@@ -163,7 +177,10 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
                     return Err(CoorError::Usage("--author needs a GitHub login".into()));
                 }
                 parsed.author = Some(login);
-                parsed.mine = true;
+            }
+            "riders" => {
+                no_value(&name, &inline)?;
+                parsed.riders = true;
             }
             "home" => {
                 let value = words.value(&name, inline)?;
@@ -213,6 +230,17 @@ pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
                 }
             }
         }
+    }
+    if parsed.riders {
+        let other_mode = parsed.mine || parsed.help_wanted;
+        if other_mode || parsed.post.is_some() || parsed.home.is_some() {
+            return Err(CoorError::Usage(
+                "--riders takes no --mine, no --help-wanted, no --post and no --home".into(),
+            ));
+        }
+    } else {
+        // `--author` without `--riders` implies `--mine`.
+        parsed.mine |= parsed.author.is_some();
     }
     validate_args(&parsed)?;
     Ok(parsed)

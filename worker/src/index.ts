@@ -19,6 +19,7 @@ import { rememberChannel, webChannels } from "./channel_directory.js";
 import { parseChannel } from "./channel.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { parseHeartbeatBody, parseKeyPath, parseReleaseQuery, parseTakeBody } from "./lease_rules.js";
+import { releaseCommand } from "./lease_release.js";
 import { type LoginEnv } from "./github_login.js";
 import { accessRoute, consoleAllowRoute, loginRoute } from "./login_routes.js";
 import { buildRoute } from "./build_routes.js";
@@ -102,7 +103,7 @@ async function leases(
 ): Promise<Response> {
   const method = request.method;
   const wrongMethod = errorResponse(405, "method_not_allowed", "this route does not take this method");
-  // Only the release has a query: the reason of a forced release.
+  // Only the release has a query: the reason and the id of the lease.
   const isRelease = rest[0] === "leases" && rest.length > 1 && method === "DELETE";
   if (url.search !== "" && !isRelease) return errorResponse(400, "bad_request", "this route takes no query parameter");
   if (rest[0] === "heartbeat") {
@@ -127,10 +128,11 @@ async function leases(
   const key = parseKeyPath(rest.slice(1));
   if (!key.ok) return refusalResponse(key.refusal);
   if (method !== "DELETE") return wrongMethod;
-  const reason = parseReleaseQuery(url.searchParams);
-  if (!reason.ok) return refusalResponse(reason.refusal);
-  if (holdsToken(key.value) || containsAdminSecret(adminSecret, key.value, reason.value)) return tokenInText();
-  return command(stub, "/lease/release", credential, { channel, key: key.value, reason: reason.value });
+  const query = parseReleaseQuery(url.searchParams);
+  if (!query.ok) return refusalResponse(query.refusal);
+  const { reason, leaseId } = query.value;
+  if (holdsToken(key.value) || containsAdminSecret(adminSecret, key.value, reason, leaseId)) return tokenInText();
+  return releaseCommand(stub, credential, { channel, key: key.value, reason }, leaseId);
 }
 
 /** The dispatcher route of docs/protocol.md (section 14). The candidate list is data from the client; the channel object takes the holder from the credential. */
