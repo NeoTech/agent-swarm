@@ -292,7 +292,7 @@ pub fn evaluate_candidate(
         let have = counted.len();
         // #588: a clean review of an older head can still be valid, or the
         // later commits can need only a delta review.
-        let old = old_reviews.first().map_or_else(String::new, |sha| {
+        let old = old_reviews.last().map_or_else(String::new, |sha| {
             format!(
                 "; clean review at old head {}: classify the later commits first",
                 sha.get(..12).unwrap_or(sha)

@@ -405,9 +405,11 @@ kind (`audit`, `review`, `takeover`), then age. The front classes are, in
 this order (#588): the fix of a red main (a comment of an open issue with
 the `red_main_title` of the rules names the PR; a `Fixes #N` line in the PR
 is not enough), then the release list (the PR, or an open issue that it
-links, has a label of `release_labels`; who set the label is not read). The
+links, has a label of `release_labels`; who set the label is not read). A
+closed issue with the label does not count, and an issue whose state was
+not read does not count. The
 reason of such an entry starts with `fix of a red main;` or `release list;`.
-The reason of a `review` entry names the old head of a clean review
+The reason of a `review` entry names the newest old head with a clean review
 (`clean review at old head <sha>: classify the later commits first`): the
 review can still be valid, or the later commits can need only a delta
 review. The kinds are:
@@ -423,7 +425,9 @@ review. The kinds are:
   fail the verdict (`Verdict: pass, no changes requested`).
   With `audit_safety_only = true` in the rules (the built-in profile has
   it, #588), only a PR under the safety floor is listed: a hit of
-  `safety_paths` or `safety_words`, or a diff that could not be read.
+  `safety_paths`, of `safety_words` or of `audit_paths` of `[riders]`, or a
+  diff that could not be read. The diffs are read only when the kinds
+  include `audit`.
 - **`review`**: clean state (not conflicting, no `block_labels`, no open change
   request or current-head blocker) with fewer counted reviews on the current
   head than `needed`.

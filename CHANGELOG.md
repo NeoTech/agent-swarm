@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- `coor digest --help-wanted` lists the urgent work first (#588). The order
+  is: the fix of a red `main`, then a PR of the release list, then the
+  priority, the kind (audit, review, takeover) and the age. The reason of
+  such a line starts with `fix of a red main;` or `release list;`.
+  - A PR is on the release list when it, or an open issue that it links,
+    has a label of the new rules field `release_labels`. The built-in
+    Camcraft profile names `cutlist`. A rules file without the field reads
+    as before.
+  - A PR whose only clean review is for an older head says so in its
+    reason: `clean review at old head <id>: classify the later commits
+    first`.
+  - The built-in Camcraft profile now has `audit_safety_only = true`:
+    `--help-wanted` lists an audit only for a PR under the safety floor (a
+    path of `safety_paths` or of `audit_paths`, or a safety word in the
+    diff). Your own rules file keeps its value.
 - Fix: `coor wrap` sends a line to Claude Code as a bracketed paste (#585).
   Before, a long line went as fast keys, Claude Code left old text behind its
   paste mark, the line got no Enter, and it held each later line. coor

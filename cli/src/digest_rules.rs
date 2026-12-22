@@ -162,6 +162,7 @@ pub fn parse(text: &str, what: &str) -> Result<DigestRules, CoorError> {
         || empty(&rules.priorities)
         || empty(&rules.merge_decisions)
         || empty(&rules.skip_labels)
+        || empty(&rules.release_labels)
     {
         return Err(CoorError::Config(format!(
             "the digest rules ({what}) have an empty path, word, label or decision"

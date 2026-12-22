@@ -1,6 +1,6 @@
 //! The front of the order of `coor digest --help-wanted` (NeoTech/agent-swarm#588): the fix of a red main, then the release list, before the priority; rules from NeoTech/Camcraft docs/process/merge.md ("Red main hold") and docs/process/release.md ("The cut list").
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::digest_eval::{has_label, Pr};
 use crate::digest_riders_red::names_fix;
@@ -32,11 +32,14 @@ impl Front {
 /// The front class of a PR. `red` has the open red-main issues, each with
 /// the text of its comments. Only a comment that names the PR makes it the
 /// fix: a `Fixes #N` line in the PR body does not (Camcraft, "Red main
-/// hold"). `issue_labels` has the labels of the open issues.
+/// hold"). `issue_labels` has the labels of each issue that was read, open
+/// or closed; `open` has the numbers of the open ones. Only an open issue
+/// puts its PR on the release list.
 pub fn front(
     pr: &Pr,
     rules: &DigestRules,
     issue_labels: &HashMap<u64, Vec<String>>,
+    open: &HashSet<u64>,
     red: &[(u64, String)],
 ) -> Front {
     if red.iter().any(|(_, text)| names_fix(text, pr.number)) {
@@ -44,7 +47,7 @@ pub fn front(
     }
     let on_list = rules.release_labels.iter().any(|label| {
         has_label(pr, label)
-            || pr.linked.iter().any(|issue| {
+            || pr.linked.iter().filter(|n| open.contains(n)).any(|issue| {
                 issue_labels
                     .get(issue)
                     .is_some_and(|names| names.iter().any(|name| name.eq_ignore_ascii_case(label)))
@@ -68,6 +71,7 @@ mod tests {
 
     const HEAD: &str = "c0bc61782fc91c55a11a77ee46ed5677c60872e4";
     const OLD: &str = "85a1a6c7ed4bb7e9a3a7b6e1c3c87e3fbd11a0d2";
+    const OLDER: &str = "06e3339cc0c84bb7e9a3a7b6e1c3c87e3fbd11a0";
     const NOW: i64 = 1_797_768_000;
 
     fn pr(number: u64, labels: &[&str], linked: &[u64], created_at: i64) -> Pr {
@@ -107,31 +111,38 @@ mod tests {
     #[test]
     fn the_built_in_profile_names_the_release_list_label() {
         let rules = camcraft().expect("built-in profile");
-        assert_eq!(rules.release_labels, vec!["cut-list".to_string()]);
+        assert_eq!(rules.release_labels, vec!["cutlist".to_string()]);
     }
 
     #[test]
     fn a_comment_of_a_red_main_issue_makes_the_fix() {
         let rules = camcraft().expect("built-in profile");
         let labels = HashMap::new();
+        let open = HashSet::new();
         let red = vec![(900, "The fix is #30.\nUnrelated to #31.".to_string())];
         assert_eq!(
-            front(&pr(30, &["P3"], &[], NOW), &rules, &labels, &red),
+            front(&pr(30, &["P3"], &[], NOW), &rules, &labels, &open, &red),
             Front::RedMainFix
         );
         // A comment that says "unrelated" does not make the fix.
         assert_eq!(
-            front(&pr(31, &["P3"], &[], NOW), &rules, &labels, &red),
+            front(&pr(31, &["P3"], &[], NOW), &rules, &labels, &open, &red),
             Front::None
         );
         // A link to the red-main issue in the PR is not enough.
         assert_eq!(
-            front(&pr(32, &["P3"], &[900], NOW), &rules, &labels, &red),
+            front(&pr(32, &["P3"], &[900], NOW), &rules, &labels, &open, &red),
             Front::None
         );
         // The fix wins over the release list.
         assert_eq!(
-            front(&pr(30, &["cut-list"], &[], NOW), &rules, &labels, &red),
+            front(
+                &pr(30, &["cutlist"], &[], NOW),
+                &rules,
+                &labels,
+                &open,
+                &red
+            ),
             Front::RedMainFix
         );
     }
@@ -140,19 +151,33 @@ mod tests {
     fn a_release_label_on_the_pr_or_on_a_linked_issue_is_the_release_list() {
         let rules = camcraft().expect("built-in profile");
         let labels = HashMap::from([
-            (7, vec!["P2".to_string(), "Cut-List".to_string()]),
+            (7, vec!["P2".to_string(), "CutList".to_string()]),
             (8, vec!["P2".to_string()]),
         ]);
-        let on_pr = pr(40, &["P3", "cut-list"], &[], NOW);
-        assert_eq!(front(&on_pr, &rules, &labels, &[]), Front::ReleaseList);
+        let open = HashSet::from([7, 8]);
+        let on_pr = pr(40, &["P3", "cutlist"], &[], NOW);
+        assert_eq!(
+            front(&on_pr, &rules, &labels, &open, &[]),
+            Front::ReleaseList
+        );
         let on_issue = pr(41, &["P3"], &[8, 7], NOW);
-        assert_eq!(front(&on_issue, &rules, &labels, &[]), Front::ReleaseList);
+        assert_eq!(
+            front(&on_issue, &rules, &labels, &open, &[]),
+            Front::ReleaseList
+        );
         let neither = pr(42, &["P3"], &[8, 9], NOW);
-        assert_eq!(front(&neither, &rules, &labels, &[]), Front::None);
+        assert_eq!(front(&neither, &rules, &labels, &open, &[]), Front::None);
+        // A closed issue with the label puts no PR in front.
+        let closed = HashSet::from([8]);
+        assert_eq!(front(&on_issue, &rules, &labels, &closed, &[]), Front::None);
+        assert_eq!(
+            front(&on_pr, &rules, &labels, &closed, &[]),
+            Front::ReleaseList
+        );
         // Rules with no release label put no PR in front.
         let mut none = rules.clone();
         none.release_labels.clear();
-        assert_eq!(front(&on_pr, &none, &labels, &[]), Front::None);
+        assert_eq!(front(&on_pr, &none, &labels, &open, &[]), Front::None);
     }
 
     #[test]
@@ -220,6 +245,13 @@ mod tests {
                 "reviews 0/1 at current head; clean review at old head 85a1a6c7ed4b: classify the later commits first".to_string()
             ))
         );
+        // Two old heads: the reason names the newest reviewed head
+        // (NeoTech/Camcraft#7997 had reviews of two old heads).
+        let newest = |notes: &[Note]| reason(notes).map(|(_, text)| text).unwrap_or_default();
+        let at = |sha: &str| format!("clean review at old head {}:", sha.get(..12).unwrap_or(sha));
+        assert!(newest(&[review(OLD), review(OLDER)]).contains(&at(OLDER)));
+        assert!(newest(&[review(OLDER), review(OLD)]).contains(&at(OLD)));
+        assert!(newest(&[review(OLD), review(OLDER), review(OLD)]).contains(&at(OLD)));
         assert_eq!(
             reason(&[]),
             Some((HelpKind::Review, "reviews 0/1 at current head".to_string()))
@@ -261,3 +293,7 @@ mod tests {
         assert_eq!(kind(false), None);
     }
 }
+
+#[cfg(test)]
+#[path = "digest_help_order_run_tests.rs"]
+mod run_tests;

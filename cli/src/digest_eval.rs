@@ -269,9 +269,9 @@ pub(crate) fn collect_reviews(
             continue;
         }
         if sha != head {
-            if !old_reviews.contains(&sha) {
-                old_reviews.push(sha);
-            }
+            // The newest reviewed head is the last one.
+            old_reviews.retain(|old| old != &sha);
+            old_reviews.push(sha);
         } else if !counted.iter().any(|c| c.agent == agent) {
             counted.push(Counted {
                 agent,

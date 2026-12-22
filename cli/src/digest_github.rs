@@ -6,7 +6,9 @@ use serde_json::Value;
 
 use crate::digest::{bad, words, Gh};
 use crate::digest_eval::{self, Ci, DiffCheck, Entry, Note, Pr};
-pub(crate) use crate::digest_issue_labels::{read_issue_labels, read_issue_labels_unread};
+pub(crate) use crate::digest_issue_labels::{
+    read_issue_labels, read_issue_labels_open, read_issue_labels_unread,
+};
 use crate::digest_rules::DigestRules;
 use crate::error::CoorError;
 use crate::pick_issue::parse_time;

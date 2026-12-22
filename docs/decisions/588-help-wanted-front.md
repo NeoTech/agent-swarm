@@ -16,8 +16,12 @@ two classes in front of the priority.
    the fix). The account of the comment is not checked: the order gives no
    permission.
 3. **The release list is a label of the rules: `release_labels`.** The
-   built-in profile has `cut-list`. The label is read on the PR and on each
-   open issue that it links. Camcraft counts only a label that the
+   built-in profile has `cutlist`, the label that NeoTech/Camcraft has (its
+   documents wrote `cut-list`; the review of PR #591 found that this label
+   does not exist). The label is read on the PR and on each open issue that
+   it links. A closed issue keeps its labels, so the state of each linked
+   issue outside the open list is read with its labels, and only an open
+   issue counts. Camcraft counts only a label that the
    maintainer set. The label event is not read here: one more call for each
    PR, for an order that gives no permission. A rules file without the key
    puts no PR in this class.
@@ -32,8 +36,11 @@ two classes in front of the priority.
    merge only under the safety floor. Without the key, `--take` gave an
    audit for each reviewed PR of the normal level, before the reviews of
    the same priority. The safety test is that of `coor digest`
-   (`safety_paths`, `safety_words`); `audit_paths` of `--riders` is not
-   read here (#590). Cost: one `gh pr diff` for each PR with no hit of
+   (`safety_paths`, `safety_words`) and the path list `audit_paths` of
+   `--riders`: `crates/geometry/src` is only there, and a PR that changes
+   only that path needs its audit. The two lists together are the paths
+   of Camcraft docs/process/review.md ("The class follows the diff", "A
+   safety PR is read from the diff"); a test pins each path. Cost: one `gh pr diff` for each PR with no hit of
    `safety_paths`.
 
 Not in this change (see the issues that #588 names): a take that ends when
