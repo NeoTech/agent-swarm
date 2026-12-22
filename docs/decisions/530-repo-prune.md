@@ -33,10 +33,18 @@ Status: taken by an agent for issue #530. Not an owner decision.
    end: an older tip must not take its place. `prune` still refuses a cut
    log. It does not remove the cut line itself: a second run can write to the
    same log at the same time, and a shorter file can lose its entry.
+   A tip with no end is also a wrong value when its first part cannot start a
+   commit id.
+   Two runs can use the same log. Each write holds a lock on the file, and
+   the run reads the log again behind that lock. If another run damaged the
+   log after the first check, the run stops before the delete.
 7. **Only a fork.** A repository that is not a fork is refused: its branches
    can belong to other people.
 8. **Protected patterns** come from `--protect`, from `[repo_prune] protect`
    in `config.toml` and from the branch protection of GitHub.
+9. **A branch with a token in its name stays.** A token must not go into the
+   log or the output. Without the name, the log cannot bring the branch back.
+   The output shows `<redacted>` for the name.
 
 ## Dropped
 

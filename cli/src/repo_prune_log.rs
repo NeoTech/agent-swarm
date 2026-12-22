@@ -41,20 +41,22 @@ fn failed(what: &str, path: &Path, err: &std::io::Error) -> CoorError {
     CoorError::Io(format!("cannot {what} {}: {err}", path.display()))
 }
 
-/// True when the file is not empty and its last byte is not a line end.
-fn needs_line_end(file: &mut std::fs::File) -> std::io::Result<bool> {
-    if file.metadata()?.len() == 0 {
-        return Ok(false);
-    }
-    let mut last = [0_u8; 1];
-    file.seek(SeekFrom::End(-1))?;
-    file.read_exact(&mut last)?;
-    Ok(last[0] != b'\n')
+/// The text of the open log.
+fn read_all(file: &mut std::fs::File) -> std::io::Result<String> {
+    let mut text = String::new();
+    file.seek(SeekFrom::Start(0))?;
+    file.read_to_string(&mut text)?;
+    Ok(text)
 }
 
 /// Add one entry. It is on the disk when this returns. A file that does not
 /// end with a line end (an edit by hand) gets one first, so that the entry is
 /// a line of its own.
+///
+/// Two runs can use one log. The file lock lets one of them write at a time,
+/// and the log is checked again behind the lock: a write of the other run can
+/// have stopped in the middle of a line after `check`. Each error here is
+/// `Io`, which stops the run before the delete.
 pub fn append(path: &Path, entry: &Entry) -> Result<(), CoorError> {
     let mut line = serde_json::to_string(entry)
         .map_err(|err| CoorError::Io(format!("cannot write {}: {err}", path.display())))?;
@@ -65,7 +67,11 @@ pub fn append(path: &Path, entry: &Entry) -> Result<(), CoorError> {
         .append(true)
         .open(path)
         .map_err(|err| failed("open", path, &err))?;
-    if needs_line_end(&mut file).map_err(|err| failed("read", path, &err))? {
+    // The lock goes when the file closes, also when the process stops.
+    file.lock().map_err(|err| failed("lock", path, &err))?;
+    let text = read_all(&mut file).map_err(|err| failed("read", path, &err))?;
+    entries(path, &text).map_err(|err| CoorError::Io(err.to_string()))?;
+    if !text.is_empty() && !text.ends_with('\n') {
         line.insert(0, '\n');
     }
     file.write_all(line.as_bytes())
@@ -133,6 +139,26 @@ fn is_cut(line: &[u8]) -> bool {
     };
     !line.trim_ascii().is_empty()
         && serde_json::from_slice::<Entry>(whole).is_err_and(|err| err.is_eof())
+        && tip_can_be_cut(whole)
+}
+
+/// False when the line stops inside a tip that is already not the start of a
+/// commit id. The check of `Entry` sees a tip only when its text has an end,
+/// so this gives the text an end first.
+fn tip_can_be_cut(line: &[u8]) -> bool {
+    // The line can stop after a backslash or inside `\u0000`.
+    ["\"}", "\\\"}", "0\"}", "00\"}", "000\"}", "0000\"}"]
+        .iter()
+        .find_map(|end| {
+            let whole = [line, end.as_bytes()].concat();
+            serde_json::from_slice::<BTreeMap<String, serde_json::Value>>(&whole).ok()
+        })
+        .and_then(|fields| fields.get("tip").cloned())
+        .is_none_or(|tip| {
+            tip.as_str().is_some_and(|tip| {
+                tip.len() <= 64 && tip.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            })
+        })
 }
 
 /// Each entry of the log text. A line that cannot be read is an error: a

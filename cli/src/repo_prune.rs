@@ -26,6 +26,15 @@ struct PruneFile {
     protect: Vec<String>,
 }
 
+/// The text for the output. A text with a token does not go there.
+fn shown(text: &str) -> String {
+    if contains_token(text) {
+        "<redacted>".into()
+    } else {
+        one_line(text)
+    }
+}
+
 /// The output of one run and its failures.
 struct Report<'a> {
     out: &'a mut dyn Write,
@@ -41,11 +50,7 @@ impl Report<'_> {
 
     fn item(&mut self, verb: &str, name: &str, tip: &str, why: &str) -> Result<(), CoorError> {
         let tip = tip.get(..12).unwrap_or(tip);
-        self.line(&format!(
-            "{verb:<8} {} {tip} {}",
-            one_line(name),
-            one_line(why)
-        ))
+        self.line(&format!("{verb:<8} {} {tip} {}", shown(name), shown(why)))
     }
 }
 
@@ -194,13 +199,9 @@ fn restore(
     let mut entries = found.branches;
     if let Some(name) = parsed.branches.iter().find(|b| !entries.contains_key(*b)) {
         // A token pasted as a branch name does not go into the output.
-        let shown = if contains_token(name) {
-            "<redacted>".into()
-        } else {
-            one_line(name)
-        };
         return Err(CoorError::Usage(format!(
-            "the log has no branch '{shown}' of {}",
+            "the log has no branch '{}' of {}",
+            shown(name),
             parsed.fork
         )));
     }

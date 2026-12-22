@@ -1,5 +1,6 @@
 //! Which branches `coor repo prune` deletes (NeoTech/agent-swarm#530); the rules of the issue, recorded in docs/decisions/530-repo-prune.md.
 
+use crate::message::contains_token;
 use crate::repo_prune_github::Branch;
 
 /// Seconds in one day.
@@ -45,6 +46,11 @@ pub fn matches(pattern: &str, name: &str) -> bool {
 /// Decide for one branch. Each doubt keeps the branch.
 pub fn decide(branch: &Branch, rules: &Rules, now: i64) -> Choice {
     let keep = |why: String| Choice::Keep(why);
+    // No token goes into the log, and without its name the log cannot bring
+    // the branch back.
+    if contains_token(&branch.name) {
+        return keep("its name looks like a token".into());
+    }
     if branch.name == rules.default_branch {
         return keep("the default branch".into());
     }
