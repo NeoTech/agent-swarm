@@ -29,8 +29,7 @@ fn wrap(home: &Path, bin: &Path, codex_home: &Path, seconds: &str) -> Run {
 }
 
 /// A settings folder with no preflight at the start (#541). These tests check
-/// the steps after it, and their Codex folder has no session file: that is a
-/// `WAIT usage unknown`, which holds the start.
+/// the steps after it, so a busy build host must not hold their start.
 fn home_of(broker: &Broker, agent: &str) -> PathBuf {
     let home = broker.home(agent);
     let config = home.join("config.toml");

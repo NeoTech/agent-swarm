@@ -2526,6 +2526,14 @@ reading does not give a WAIT that never ends. The 85 / 95 limits,
 for longer than `max_age`, waits: start one session by hand or set
 `unknown_action`.
 
+**No session file yet (#541).** `coor wrap` runs `coor preflight` with the
+option `--allow-no-session`. With it, a `codex-sessions` folder that does not
+exist, or that has no session file, gives no `WAIT`: the usage check is
+`READY full` (or the level of `unknown_action`), and stdout gets the line
+`USAGE no-session-yet` before the result line. The result line stays the last
+line. Each other unknown usage stays as above. Without the option, the output
+does not change.
+
 Each field of a profile can change in `[preflight.usage.<tool>]` of
 `config.toml`:
 

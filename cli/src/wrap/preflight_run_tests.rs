@@ -41,6 +41,7 @@ fn command_args_and_parse_result() {
             "codex",
             "--home",
             "/h",
+            "--allow-no-session",
             "--worker-url",
             "https://w.test",
             "--channel",

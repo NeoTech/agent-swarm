@@ -529,6 +529,10 @@ field of the tool. Not in a session of `coor agent run`.
     than the stop order then comes as a nudge: read the log in the order of
     `seq`. With `nudge = false`, only the start has this check: each direct
     message comes at once, in the order of `seq`.
+  - `codex` with no session file yet: no `WAIT`. The log gets `coor wrap: the
+    usage of codex is not known yet ...`, and the start or the task goes on.
+    From the first session file on, a usage that coor cannot read is a
+    `WAIT`.
   - `READY review-only`: sends `[coor wrap] Preflight level: review-only.
     With review-only, take no new issue.` so the session takes only reviews
     and train checks. A tool with no profile cannot get this line: coor holds

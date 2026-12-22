@@ -219,6 +219,15 @@ pub fn gate_pty(
     deliverer.has_notice()
 }
 
+/// The line of a check that passed with no session file of the tool.
+fn not_known_yet(tool: Tool) -> String {
+    format!(
+        "coor wrap: the usage of {} is not known yet, because the tool has not run in this \
+         folder: preflight goes on with no usage check",
+        tool.name()
+    )
+}
+
 /// Which checks run in a session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Checks {
@@ -247,12 +256,20 @@ pub fn prepare(
     let overrides = overrides.clone();
     let home = home.to_path_buf();
     let note_log = log.clone();
-    let checker: Checker = Arc::new(move || {
-        let note_log = note_log.clone();
-        run_cli(known, &home, &overrides, &move |line| {
+    let check = move |on_terminal: bool| {
+        let note = |line: &str| {
             let _ = note_log.line(line);
-        })
-    });
+        };
+        let checked = run_cli(known, &home, &overrides, &note);
+        if checked.no_session_yet {
+            let line = not_known_yet(known);
+            note(&line);
+            if on_terminal {
+                eprintln!("{line}");
+            }
+        }
+        checked.outcome
+    };
     let mut tell = |line: &str| {
         let _ = log.line(line);
         eprintln!("{line}");
@@ -262,14 +279,14 @@ pub fn prepare(
         "coor wrap: preflight runs before the start of {}",
         known.name()
     ));
-    let initial = wait_before_start(&*checker, checks.can_tell, &mut tell, &mut |d| {
+    let initial = wait_before_start(&|| check(true), checks.can_tell, &mut tell, &mut |d| {
         std::thread::sleep(d)
     });
     let review_only = initial == Level::ReviewOnly;
     if !checks.tasks {
         return (None, None, review_only);
     }
-    let gate = Gate::new(initial, checker);
+    let gate = Gate::new(initial, Arc::new(move || check(false)));
     (Some(gate.twin()), Some(gate), review_only)
 }
 

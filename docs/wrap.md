@@ -44,6 +44,9 @@ work folder, skill and a start script) in one step, use
   the start waits: coor writes `coor wrap: preflight WAIT broker unreachable`
   and tries again each 60 s until the broker answers. Else the program starts
   and the monitor connects again, as `coor monitor` does.
+- A new Codex folder with no session file does not hold the start (#541). The
+  file cannot exist before the tool runs once. coor writes one line to the
+  log and to stderr: the usage is not known yet.
 - coor exits with `1` when it cannot start the program (for example an
   unknown program name), open the pseudo-terminal or open the log file.
 - A headless session of `coor agent run` cannot run `coor wrap`.
@@ -341,6 +344,14 @@ quiet_limit = 0      # the longest wait of a nudge for a quiet tool, or false
 `coor preflight` gives `WAIT`. With `nudge = false`, only the start has this
 check: each direct message goes to the tool at once, in the order of its
 `seq`, and a review-only line of the start stays valid for the whole session.
+
+While the session folder of `codex` has no session file or does not exist, the
+usage is not known yet. This holds neither the start nor a task: the usage
+check counts as `full`, and the log gets a line for each such check. Each
+other check still applies. From the first session file on, the normal rule
+applies. A session file that coor cannot read, one with no usage, and old data
+give `WAIT usage unknown`. If you set `unknown_action = "review-only"`, the
+level is review-only also with no session file.
 
 `direct_from` takes agent ids and web console senders
 (`web-console-<user>`). `all` and `group:<name>` are refused. Use the long id

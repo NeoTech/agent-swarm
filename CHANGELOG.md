@@ -133,7 +133,9 @@
   older held message comes after it only as a nudge. With `nudge = false`,
   only the start has the check, and direct messages go at once as before. A
   broker that cannot be reached now also holds the start: a line names the
-  reason, the next try and the ways out. `READY review-only` gives the tool
+  reason, the next try and the ways out. A new Codex folder with no session
+  file does not hold the start or a task: one line says that the usage is not
+  known yet. `READY review-only` gives the tool
   a line that says to take no new issue, and a later `READY full` gives a
   line that the limit ended. A tool with no
   profile cannot get the line, so review-only holds its start. Turn it off

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crate::message::contains_token;
 use crate::preflight::{self, Outcome};
 use crate::preflight_checks::kill_tree;
+use crate::preflight_first_run;
 use crate::preflight_tool::Tool;
 use crate::settings::Overrides;
 
@@ -40,6 +41,8 @@ pub struct Captured {
 }
 
 /// Build the CLI arguments for `coor preflight --tool <tool> --home <home>`.
+/// The tool must run once before its first session file can exist, so a
+/// missing file must not hold the start or a task.
 pub fn command_args(tool: Tool, home: &Path, overrides: &Overrides) -> Vec<String> {
     let mut args = vec![
         "preflight".into(),
@@ -47,6 +50,7 @@ pub fn command_args(tool: Tool, home: &Path, overrides: &Overrides) -> Vec<Strin
         tool.name().into(),
         "--home".into(),
         home.display().to_string(),
+        format!("--{}", preflight_first_run::OPTION),
     ];
     if let Some(url) = &overrides.worker_url {
         args.extend(["--worker-url".into(), url.clone()]);
@@ -153,13 +157,30 @@ fn wait_bounded(
     }
 }
 
+/// The result of one run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checked {
+    pub outcome: Outcome,
+    /// `READY` with no usage reading: the tool has no session file yet.
+    pub no_session_yet: bool,
+}
+
+impl From<Outcome> for Checked {
+    fn from(outcome: Outcome) -> Checked {
+        Checked {
+            outcome,
+            no_session_yet: false,
+        }
+    }
+}
+
 /// Run the current executable with `coor preflight --tool <tool> --home <home>`.
-pub fn run_cli(tool: Tool, home: &Path, overrides: &Overrides, note: &dyn Fn(&str)) -> Outcome {
+pub fn run_cli(tool: Tool, home: &Path, overrides: &Overrides, note: &dyn Fn(&str)) -> Checked {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(err) => {
             note(&format!("coor wrap: preflight: cannot find coor: {err}"));
-            return Outcome::wait("cannot find coor", None);
+            return Outcome::wait("cannot find coor", None).into();
         }
     };
     let mut command = Command::new(exe);
@@ -174,7 +195,7 @@ pub fn run_cli(tool: Tool, home: &Path, overrides: &Overrides, note: &dyn Fn(&st
         Ok(child) => child,
         Err(err) => {
             note(&format!("coor wrap: preflight: cannot run: {err}"));
-            return Outcome::wait("cannot run preflight", None);
+            return Outcome::wait("cannot run preflight", None).into();
         }
     };
     let limit = run_limit(tool, home);
@@ -184,15 +205,20 @@ pub fn run_cli(tool: Tool, home: &Path, overrides: &Overrides, note: &dyn Fn(&st
             if let Some(line) = diag {
                 note(&line);
             }
-            outcome
+            let ready = matches!(outcome, Outcome::Ready(_));
+            Checked {
+                no_session_yet: ready && preflight_first_run::is_marked(&stdout.text),
+                outcome,
+            }
         }
         Ok(None) => Outcome::wait(
             &format!("preflight timeout after {} s", limit.as_secs()),
             None,
-        ),
+        )
+        .into(),
         Err(err) => {
             note(&format!("coor wrap: preflight wait failed: {err}"));
-            Outcome::wait("preflight wait failed", None)
+            Outcome::wait("preflight wait failed", None).into()
         }
     }
 }

@@ -33,7 +33,8 @@ Codex or Claude reviewers) never ran it, so nothing in coor paced them.
    that does not answer in 30 s is `WAIT broker unreachable retry=60`, as in
    `coor preflight`: the start waits, with one line for each try, until the
    broker answers. A usage that coor cannot read holds the start in the same
-   way. An example is a new Codex folder with no session file (#506).
+   way. Examples are a broken session file and old data (#506). The one
+   exception is item 7.
 3. **Review-only notice matching the loop.** When startup preflight returns
    `READY review-only`, `coor wrap` logs the state and delivers the fixed
    notice `[coor wrap] Preflight level: review-only. With review-only, take no
@@ -89,9 +90,43 @@ Codex or Claude reviewers) never ran it, so nothing in coor paced them.
 6. **Diagnostics.** The token check reads the whole stderr text before the
    line is cut to 300 characters. When bytes are missing (over 64 KiB, or a
    failed read), the text is not shown: a cut token has no form to find.
+7. **No session file yet: the start goes on.** A Codex folder with no session
+   file cannot get one before the tool runs. Thus `usage unknown: no codex
+   session file` must not hold the start
+   ([decision 2 of the coordinator](https://github.com/NeoTech/agent-swarm/pull/557#issuecomment-7954884022)).
+   - **The start.** One line in the log and on stderr says that the usage is
+     not known yet, because the tool has not run in this folder. The usage
+     check then counts as `full`. Each other check stays: a different `WAIT`
+     holds the start, and a different review-only gives review-only.
+   - **The check before each task.** While no session file exists, it has the
+     same rule: the task goes to the tool, with the same line in the log.
+     Else the first task waits for a file that only a task can make. From the
+     first session file on, the normal rule applies.
+   - **Only this case.** The session folder does not exist, or coor read all
+     of it and found no session file. A folder that coor cannot read, a link
+     in it, a session file in an unknown place, a file with no usage, a
+     broken file and old data keep the `WAIT`.
+   - **A typed reason.** The usage check marks the case with
+     `Unknown::NoSessionYet`. `coor wrap` gives `coor preflight` the option
+     `--allow-no-session`, and only then the check passes and the line `USAGE
+     no-session-yet` comes before the result line. No code compares the text
+     of a reason. `coor preflight` without the option does not change. The
+     check passes in `coor preflight`, not in `coor wrap`: thus the broker
+     gets the `READY`, and its pause or hold still applies.
+   - `unknown_action = "review-only"` is a setting of the user, so it stays:
+     the level is then review-only, and item 5 applies.
+   - **Not changed.** A session that ends before its first turn can leave a
+     session file with no usage. That is not this case: the next start waits.
+     If Codex writes such a file at its start, the first task of coor also
+     waits until the user starts a turn. This was not tested with a real
+     Codex.
+     `coor agent run` has the same dead end with a new Codex folder: it
+     starts no session while `coor preflight` gives this `WAIT`.
 
 ## Dropped
 
+- To compare the reason text of the `WAIT` in `coor wrap`: a change of the
+  text would hold the start again, and a broker can send any reason.
 - A gate with `nudge = false`: no nudge can replace a held message there. Thus
   a stop order lost the held messages, or it released them before their check.
 - Giving a tool with no profile the limit as a start argument (for example a

@@ -11,7 +11,7 @@ use crate::preflight_checks::{builtin_checks, host_checks, show, Host};
 use crate::preflight_note::tool_usage_note;
 pub use crate::preflight_report::broker_outcome;
 use crate::preflight_tool::{Tool, UsageTable};
-use crate::{message, settings};
+use crate::{message, preflight_first_run, settings};
 
 /// Exit code of `READY full`.
 pub const EXIT_READY_FULL: u8 = 0;
@@ -272,7 +272,7 @@ pub fn load_config(home: &Path) -> Result<Limits, CoorError> {
 /// Run the checks, report to the broker and print the result line. The answer is the exit code.
 pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, CoorError> {
     let mut flags = settings::Overrides::default();
-    let (mut help, mut report) = (false, true);
+    let (mut help, mut report, mut first_run) = (false, true, false);
     let (mut tool, mut model) = (None, None);
     let mut words = Words::new(args);
     while let Some(word) = words.next() {
@@ -289,6 +289,11 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
             "no-report" => {
                 no_value(&name, &inline)?;
                 report = false;
+            }
+            // Not in the help: only `coor wrap` gives it (docs/protocol.md, section 25).
+            preflight_first_run::OPTION => {
+                no_value(&name, &inline)?;
+                first_run = true;
             }
             "tool" => tool = Some(Tool::from_flag(&words.value(&name, inline)?)?),
             "model" => model = Some(words.value(&name, inline)?),
@@ -325,7 +330,9 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
     let (check, note) = matches!(outcome, Outcome::Ready(_))
         .then(|| tool_usage_note(&limits.usage, given, model.as_deref(), env))
         .unwrap_or_default();
-    if let Some(check) = check {
+    let mut no_session_yet = false;
+    if let Some(mut check) = check {
+        no_session_yet = first_run && preflight_first_run::pass(&mut check);
         show(&check);
         outcome = combine(&[outcome, check.outcome]);
     }
@@ -343,6 +350,9 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8, 
         note.as_ref(),
         endpoint,
     );
+    if no_session_yet {
+        println!("{}", preflight_first_run::LINE);
+    }
     println!("{}", outcome.line());
     Ok(outcome.exit_code())
 }
