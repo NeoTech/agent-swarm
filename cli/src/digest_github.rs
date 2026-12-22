@@ -21,9 +21,6 @@ const PARALLEL: usize = 8;
 /// PRs in one query, and with `commits` (100 commits, each with 100
 /// authors) GitHub refuses the query before it reads data (#592).
 pub(crate) const LIST_FIELDS: &str = "number,title,author,isDraft,headRefOid,headRefName,mergeable,labels,createdAt,updatedAt,body,files,statusCheckRollup,closingIssuesReferences";
-/// Fields of `gh pr list --json` that have a list in a list. No PR list of
-/// the digest asks for one of them.
-pub(crate) const NESTED_LIST_FIELDS: [&str; 1] = ["commits"];
 
 /// The issue numbers that a PR body names with Fixes, Closes, Resolves or
 /// Refs, as `#N` or `<repo>#N` of this repository.

@@ -125,6 +125,10 @@ fn only_a_failed_rules_read_is_an_error_not_the_profile() {
     assert!(matches!(result, Err(CoorError::Transport(_))), "{result:?}");
 }
 
+/// Fields of `gh pr list --json` that have a list in a list. No PR list of
+/// the digest asks for one of them (#592).
+const NESTED_LIST_FIELDS: [&str; 1] = ["commits"];
+
 #[test]
 fn no_pr_list_of_the_digest_asks_for_a_list_in_a_list() {
     // #592: with `commits`, GitHub refuses the query of `gh pr list`. A
@@ -137,7 +141,7 @@ fn no_pr_list_of_the_digest_asks_for_a_list_in_a_list() {
     for (name, fields) in lists {
         for field in fields.split(',') {
             assert!(
-                !super::NESTED_LIST_FIELDS.contains(&field.trim()),
+                !NESTED_LIST_FIELDS.contains(&field.trim()),
                 "the PR list of {name} asks for {field}"
             );
         }
