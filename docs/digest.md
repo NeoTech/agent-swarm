@@ -204,6 +204,58 @@ coor digest --mine of NeoTech/Camcraft for NeoTech at 2026-12-12T01:22:31Z (sinc
   diff are not listed (their review is). A PR that was opened and closed
   between two runs is not listed.
 
+## `--help-wanted`: PRs of other authors needing help
+
+An agent asks which open, non-draft PRs of other authors need help
+(NeoTech/agent-swarm#529):
+
+```text
+coor digest --help-wanted --agent uma-agy
+coor digest --help-wanted --kind takeover --idle-min 1 --idle-max 48 --json
+coor digest --help-wanted --take
+```
+
+Each eligible PR is sorted by priority, then help kind (`audit`, `review`,
+`takeover`), then age:
+
+- **`audit`**: has the needed counted reviews (`p1_reviews` or `reviews`), is
+  not a `P1` with two counted reviews, and has no valid
+  `<!-- review-audit: <full head> -->` on its current head from an
+  independent collaborator. The auditor is not the author and not a counted
+  reviewer (by agent id, or by account when the PR has no `Agent:` line). An
+  audit with a `BLOCKER` line or a failed `Verdict` line (also after a list
+  prefix such as `-` or `1.`) does not clear the PR. A negated word does not
+  fail the verdict (`Verdict: pass, no changes requested`).
+- **`review`**: clean state (not conflicting, no `block_labels`, no open change
+  request or current-head blocker) with fewer counted reviews on the current
+  head than `needed`.
+- **`takeover`**: `CONFLICTING` or carries a `block_labels` label, not on a
+  `release/*` branch, and author activity (the latest of the last commit, the
+  last author comment and the opening of the PR) has been idle between `N`
+  and `M` hours (`--idle-min` / rules `takeover_idle_min_hours`, default
+  `1`, and `--idle-max` / `takeover_idle_max_hours`).
+
+Skip and hold rules come from `.coor/digest.toml` or the built-in profile
+(`skip_labels`, `wait_labels`, `merge_decisions`). Passing `--agent` /
+`--account` excludes the caller's own PRs and own reviews to audit (by
+account when no agent id is given). Without `--agent`, the agent id comes
+from `--agent-id`, `COOR_AGENT_ID` or `agent_id` in `config.toml`. When
+`--take` gets no agent id there and no `--account`, it asks the broker for
+the agent id of the token, and it refuses (no lease) when the broker gives
+none. An agent id does not match a PR with no `Agent:` line: give `--account`
+also to exclude your own PRs of that kind. The priority shows the label of the rules. Passing `--take` checks live leases
+and queue slots on the broker and takes `file:pr/<N>` (`--pr <N>`) on the
+top free candidate (exit code 5 when none is free). `--take` reads the
+repository of the channel: a `--repo` for another repository is refused
+before any broker call. After each take, of each help kind, it reads the
+leases again: when another claim on the PR (an `issue:<PR>` lease, a lease
+with that `pr`, a queue entry) or, for a takeover, a lease on a linked issue
+came in during the GitHub reads, it releases the PR lease and tries the next
+candidate. When its own lease (the same `lease_id`) is not in that second
+read, the lease is lost: it also tries the next candidate, and it does not
+release the key. A claim that comes in after that second read is not seen:
+the broker checks only the key that it leases.
+
 ## Limits
 
 The digest is a help for the maintainer, not the merge check. The merger

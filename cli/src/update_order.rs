@@ -10,7 +10,7 @@ use crate::channel::Channel;
 use crate::error::CoorError;
 use crate::install::version;
 use crate::release_target::{from_health, Target};
-use crate::{credentials, http, settings};
+use crate::{credentials, http, pin, settings};
 
 /// The new release is installed: restart the listener and the monitor.
 pub const EXIT_UPDATED: u8 = 0;
@@ -31,7 +31,7 @@ agent loop (no model session in progress). Only an order that the broker
 marks with the authority 'admin' or 'maintainer' counts. The order is on by
 default: set 'remote_update = false' in config.toml (above the first [table]
 line) to refuse it. The target is the release that the broker runs, never a
-downgrade. The agent answers
+downgrade, and never above 'pinned_version' of config.toml. The agent answers
 'ACK UPDATE done: v<version>' or 'ACK UPDATE refused: <reason>'.
 Exit codes: 0 updated (restart the listener and the monitor), 3 no change,
 4 refused, other = error.
@@ -325,16 +325,21 @@ pub fn run(
         }
         Verdict::Refuse(reason) => (refused(seq, from, &reason), EXIT_REFUSED),
         Verdict::Proceed => {
-            match check_target(crate::VERSION, &http::health(&settings.endpoint)?) {
+            let held = pin::read(&settings.home)?;
+            let plan = check_target(crate::VERSION, &http::health(&settings.endpoint)?);
+            let (plan, pinned) = pin::limit(crate::VERSION, plan, held.as_deref());
+            match plan {
                 Plan::Refuse(reason) => (refused(seq, from, &reason), EXIT_REFUSED),
                 Plan::Current(tag) => {
                     log(&format!("order {seq} from {from}: already at {tag}"));
-                    (format!("ACK UPDATE done: {tag}"), EXIT_NO_CHANGE)
+                    (format!("ACK UPDATE done: {tag}{pinned}"), EXIT_NO_CHANGE)
                 }
                 Plan::Install(tag) => {
-                    log(&format!("order {seq} from {from}: installing {tag}"));
+                    log(&format!(
+                        "order {seq} from {from}: installing {tag}{pinned}"
+                    ));
                     match install(&tag) {
-                        Ok(()) => (format!("ACK UPDATE done: {tag}"), EXIT_UPDATED),
+                        Ok(()) => (format!("ACK UPDATE done: {tag}{pinned}"), EXIT_UPDATED),
                         Err(err) => (
                             refused(seq, from, &format!("install failed: {err}")),
                             EXIT_REFUSED,
