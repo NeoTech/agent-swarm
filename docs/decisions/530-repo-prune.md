@@ -26,10 +26,15 @@ Status: taken by an agent for issue #530. Not an owner decision.
    `prune` reads the log before the first GitHub call and refuses one that
    `restore` cannot read. The user repairs it or names another with `--log`.
    A write that fails can leave a cut last line (#564). `restore` names that
-   line and uses the lines before it. Its branch was not deleted, because the
-   delete comes after the write. `prune` still refuses the log. It does not
-   remove the cut line itself: a second run can write to the same log at the
-   same time, and a shorter file can lose its entry.
+   line and uses the lines before it. Its branch was not deleted, because
+   the delete comes after the write. A line is cut only when it has no line
+   end and its JSON stops before the end. A complete line that is not an
+   entry is an error, also with no line end: an older entry of the same
+   branch must not come back in its place. A line that an edit by hand cut
+   looks the same as a cut write; the note of `restore` names it. `prune`
+   still refuses the log. It does not remove the cut line itself: a second
+   run can write to the same log at the same time, and a shorter file can
+   lose its entry.
 7. **Only a fork.** A repository that is not a fork is refused: its branches
    can belong to other people.
 8. **Protected patterns** come from `--protect`, from `[repo_prune] protect`

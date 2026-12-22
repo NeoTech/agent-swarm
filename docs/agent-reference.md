@@ -628,6 +628,7 @@ fork, and restore them. A headless session cannot run it.
   that exists stays as it is. When a log write failed in the middle of the
   last line (for example, a full disk), `restore` names that line and uses
   the lines before it. Remove the cut line before the next `prune`.
+  A complete line that is not a log entry is an error, also with no line end.
 - Exit `0` done. `1` one or more branches failed, or an error. `2` usage.
 
 ## coor metrics

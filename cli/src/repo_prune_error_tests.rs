@@ -71,6 +71,34 @@ fn restore_uses_the_entries_before_a_cut_last_line() {
     }
 }
 
+/// Review of PR 544: a last line that is complete but wrong is not a cut
+/// write, also with no line end. An older entry of the same branch must not
+/// come back in its place.
+#[test]
+fn restore_refuses_a_complete_but_bad_last_line_with_no_line_end() {
+    let (hub, home) = (hub(), Home::new("badlast"));
+    let (code, text) = go(&hub, &home, &["prune", "--apply"]);
+    assert_eq!(code, Ok(0), "{text}");
+    let log = home.0.join(LOG_FILE);
+    let good = std::fs::read_to_string(&log).unwrap();
+    let mut entry: serde_json::Value = serde_json::from_str(good.trim_end()).unwrap();
+    entry["tip"] = "bad".into();
+    let updates = hub.updates();
+    for bad in [&entry.to_string(), "{}", "{\"at\":5", "{\"at\" 1", "x"] {
+        std::fs::write(&log, format!("{good}{bad}")).unwrap();
+        let (code, text) = go(&hub, &home, &["restore", "--apply"]);
+        let err = code.unwrap_err();
+        assert_eq!(err.exit_code(), 2, "{bad}: {text}");
+        let named = err.to_string().contains("line 2 is not a log entry");
+        assert!(named, "{bad}: {err}");
+    }
+    // Bytes that are not UTF-8 before the end are not a cut write either.
+    std::fs::write(&log, [good.as_bytes(), b"{\"at\":\"\xff2026"].concat()).unwrap();
+    let (code, _) = go(&hub, &home, &["restore", "--apply"]);
+    assert!(matches!(code, Err(CoorError::Io(_))), "{code:?}");
+    assert_eq!(hub.updates(), updates, "no branch came back");
+}
+
 #[test]
 fn a_bad_log_or_a_bad_answer_is_a_clean_error() {
     let (hub, home) = (hub(), Home::new("bad"));

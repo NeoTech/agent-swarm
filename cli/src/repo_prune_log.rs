@@ -81,7 +81,7 @@ pub struct Newest {
 
 /// The newest entry of each branch of the fork. A cut last line is left out
 /// and reported: `append` failed there, so its branch was not deleted, and
-/// the branches before it must still come back.
+/// the branches before it must still come back. Any other bad line is an error.
 pub fn newest(path: &Path, fork: &str) -> Result<Newest, CoorError> {
     let bytes = std::fs::read(path).map_err(|err| failed("read", path, &err))?;
     // The cut can be inside a character, so look at it before the UTF-8 check.
@@ -90,9 +90,7 @@ pub fn newest(path: &Path, fork: &str) -> Result<Newest, CoorError> {
         .rposition(|b| *b == b'\n')
         .map_or(0, |at| at + 1);
     let (lines, last) = bytes.split_at(start);
-    let is_cut = !last.trim_ascii().is_empty()
-        && !std::str::from_utf8(last).is_ok_and(|line| entry(line).is_some());
-    let (kept, cut_line) = if is_cut {
+    let (kept, cut_line) = if is_cut(last) {
         let before = lines.iter().filter(|b| **b == b'\n').count();
         (lines, Some(before + 1))
     } else {
@@ -109,6 +107,22 @@ pub fn newest(path: &Path, fork: &str) -> Result<Newest, CoorError> {
         }
     }
     Ok(Newest { branches, cut_line })
+}
+
+/// True when a line with no line end is an entry that stops before its end,
+/// as a write that failed part way leaves it. A line that is complete but
+/// wrong is not cut: `restore` must refuse it, or an older entry of the same
+/// branch comes back in its place.
+fn is_cut(last: &[u8]) -> bool {
+    let text = match std::str::from_utf8(last) {
+        Ok(text) => text,
+        // The write stopped inside the last character.
+        Err(err) if err.error_len().is_none() => {
+            std::str::from_utf8(&last[..err.valid_up_to()]).unwrap_or_default()
+        }
+        Err(_) => return false,
+    };
+    !text.trim().is_empty() && serde_json::from_str::<Entry>(text).is_err_and(|err| err.is_eof())
 }
 
 /// The entry of one line.
