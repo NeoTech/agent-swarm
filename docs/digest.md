@@ -431,6 +431,11 @@ review. The kinds are:
 - **`review`**: clean state (not conflicting, no `block_labels`, no open change
   request or current-head blocker) with fewer counted reviews on the current
   head than `needed`.
+- **`takeover`**: `CONFLICTING` or carries a `block_labels` label, not on a
+  `release/*` branch, and author activity (the latest of the last commit, the
+  last author comment and the opening of the PR) has been idle between `N`
+  and `M` hours (`--idle-min` / rules `takeover_idle_min_hours`, default
+  `1`, and `--idle-max` / `takeover_idle_max_hours`).
 
 Two settings of the rules file change what counts as a review (#601). Both
 are `false` when the file does not have them: the list is then as before.
@@ -456,11 +461,6 @@ that repository.
   `audit` entry (`counted review by <agent> without audit`).
 
 `coor digest --riders` does not read these two settings.
-- **`takeover`**: `CONFLICTING` or carries a `block_labels` label, not on a
-  `release/*` branch, and author activity (the latest of the last commit, the
-  last author comment and the opening of the PR) has been idle between `N`
-  and `M` hours (`--idle-min` / rules `takeover_idle_min_hours`, default
-  `1`, and `--idle-max` / `takeover_idle_max_hours`).
 
 Skip and hold rules come from `.coor/digest.toml` or the built-in profile
 (`skip_labels`, `wait_labels`, `merge_decisions`). Passing `--agent` /
