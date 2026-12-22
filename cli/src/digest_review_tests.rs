@@ -130,6 +130,26 @@ fn a_posted_digest_with_filled_lines_is_not_his_word() {
     assert_eq!(eval(pr(), &[posted]).word, Word::None);
 }
 
+/// NeoTech/agent-swarm#572: an example of a line is not his word.
+#[test]
+fn a_maintainer_line_in_a_code_block_or_a_quote_is_not_his_word() {
+    let line = format!("Maintainer: #5831 · {HEAD} · merge · \"yes\" · 2026-12-06");
+    for body in [
+        format!("Write this line:\n```\n{line}\n```\n"),
+        format!("~~~text\n{line}\n~~~"),
+        format!("> {line}"),
+        format!("- step\n  ```\n  {line}\n  ```"),
+    ] {
+        assert_eq!(
+            eval(pr(), &[note("NeoTech", &body, 1)]).word,
+            Word::None,
+            "{body}"
+        );
+    }
+    let after = format!("```\nexample\n```\n{line}");
+    assert_eq!(eval(pr(), &[note("NeoTech", &after, 1)]).word, Word::Merge);
+}
+
 #[test]
 fn a_comment_review_with_a_blocker_count_stops_the_mark() {
     let clean = review(HEAD, "r1", "0 BLOCKER, 0 SHOULD-FIX, 1 NIT", 1);
@@ -196,9 +216,11 @@ fn only_the_findings_line_gives_the_counts() {
         BLOCKER: crates/app/src/operation/generate.rs:1094 - posts without a warning; #5781.\n\
         BLOCKER: PR body - add `Process change: yes`.\n\
         The new finding #5781 does not add a Fixes/Refs link.";
-    // Its counts line has a free text in parentheses: not canonical, held.
+    // Its counts line has a free remark in brackets (#594): the counts are
+    // read, and the blockers hold.
     let found = findings(text);
-    assert!(found.unreadable && found.stops_count(), "{found:?}");
+    assert!(!found.unreadable && found.stops_count(), "{found:?}");
+    assert_eq!(found.blockers, 2);
     let probe = findings(
         "Findings: 1 BLOCKER, 0 SHOULD-FIX, 0 NIT.\nBLOCKER: a.rs:1 - x; #5781.\nBLOCKER: b",
     );

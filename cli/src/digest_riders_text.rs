@@ -2,7 +2,9 @@
 
 use crate::digest_eval::{findings, is_sha};
 use crate::digest_fence::{columns, unfenced};
+use crate::digest_riders_verdict::verdict_passes;
 use crate::digest_rules::RiderRules;
+use crate::digest_text::{no_findings_text, strip_list_number};
 
 /// One workflow run that a PR names, as GitHub gives it ("Get a workflow
 /// run", GitHub REST API docs).
@@ -37,31 +39,41 @@ pub fn marker_head(text: &str, name: &str) -> Option<String> {
 /// The words that start a verdict line of an audit, and the words that
 /// make that verdict a fail (NeoTech/Camcraft docs/process/review.md,
 /// "Review audit": a review that fails its audit is a pre-check).
-const VERDICT_LABELS: [&str; 5] = ["verdict", "result", "status", "conclusion", "outcome"];
+pub(crate) const VERDICT_LABELS: [&str; 5] =
+    ["verdict", "result", "status", "conclusion", "outcome"];
 const VERDICT_FAILS: [&str; 3] = ["fail", "pre-check", "precheck"];
 
 /// True for an own line of an audit (outside a quote and a code block)
-/// that starts with a verdict label, after list, heading and emphasis
-/// marks, and has `fail` or `pre-check` in it, in any case (`Verdict:
-/// FAIL`, `**Result:** the review is a pre-check`, `Status: failed`).
+/// that starts with a verdict label, after list, number, heading and
+/// emphasis marks, and has `fail` or `pre-check` in it, in any case
+/// (`Verdict: FAIL`, `1. **Result:** the review is a pre-check`, `Status:
+/// failed`).
 fn verdict_fails(line: &str) -> bool {
-    let line = line
-        .trim_start_matches(['-', '*', '_', '#', '`', ' '])
+    const MARKS: [char; 6] = ['-', '*', '_', '#', '`', ' '];
+    let line = strip_list_number(line.trim_start_matches(MARKS))
+        .trim_start_matches(MARKS)
         .to_ascii_lowercase();
     VERDICT_LABELS.iter().any(|label| line.starts_with(label))
         && VERDICT_FAILS.iter().any(|word| line.contains(word))
 }
 
 /// Why an audit text is not read as a pass; `None` for a pass. A pass has
-/// exactly one findings line with no blocker and no should-fix finding
-/// (the reader of the reviews, crate::digest_text `findings`), and no
-/// verdict line that says fail or pre-check ([`verdict_fails`]).
+/// no verdict line that says fail or pre-check ([`verdict_fails`]), and
+/// one of these: exactly one findings line with no blocker and no
+/// should-fix finding (the reader of the reviews, crate::digest_text
+/// `findings`); or no word about findings at all and an own verdict line
+/// that says pass (crate::digest_riders_verdict, #594: Camcraft asks an
+/// audit for no findings line). Each other text is not a pass.
 pub fn audit_not_passed(text: &str) -> Option<String> {
+    let lines = own_lines(text);
     let found = findings(text);
     if found.any() {
-        return Some(found.describe());
+        let by_verdict = no_findings_text(text) && lines.iter().any(|line| verdict_passes(line));
+        if !by_verdict {
+            return Some(found.describe());
+        }
     }
-    let fails = own_lines(text).iter().any(|line| verdict_fails(line));
+    let fails = lines.iter().any(|line| verdict_fails(line));
     fails.then(|| "verdict fail or pre-check".to_string())
 }
 
@@ -240,25 +252,50 @@ fn record_of<'a>(lines: &[&'a str], at: usize) -> Vec<&'a str> {
         .collect()
 }
 
+/// The words before a number that make it a commit id (`on 1234567`).
+const COMMIT_WORDS: [&str; 5] = ["on", "at", "head", "commit", "sha"];
+
+/// True when a line names a commit other than `head` by a short id: 7 to 39
+/// hex digits that are not the start of `head` (git shortens an id to 7
+/// digits or more). An id of decimal digits only can be the number of a run
+/// or a date: it is a commit id only after a word of [`COMMIT_WORDS`].
+fn names_other_short(line: &str, head: &str) -> bool {
+    let words = tokens(line);
+    words.iter().enumerate().any(|(at, word)| {
+        let short = (7..40).contains(&word.len()) && word.bytes().all(|b| b.is_ascii_hexdigit());
+        let before = at.checked_sub(1).and_then(|i| words.get(i));
+        short
+            && !head.starts_with(word.as_str())
+            && (word.bytes().any(|b| b.is_ascii_alphabetic())
+                || before.is_some_and(|w| COMMIT_WORDS.contains(&w.as_str())))
+    })
+}
+
 /// True when a PR body or a comment holds a quick gate record for this
 /// head that reads as green: one own line that is not indented 4 columns or
 /// more (an indented code block) is a green gate line ([`gate_line_green`]);
-/// that line names the full head, or the full head is the only full commit
-/// id of the text; and no line of the same table or paragraph, indented or
-/// not, has a red word with no count or with a count that is not 0.
+/// that line names the full head, or an own line names it, it is the only
+/// full commit id of the text and the gate line names no different commit
+/// by a short id ([`names_other_short`]); and no line of the same table or
+/// paragraph, indented or not, has a red word with no count or with a count
+/// that is not 0.
 pub fn has_gate_record(text: &str, head: &str, rules: &RiderRules) -> bool {
     if !is_sha(head) {
         return false;
     }
-    let all = tokens(text);
-    let named = all.iter().any(|word| word == head);
-    let only = named && all.iter().all(|word| !is_sha(word) || word == head);
     let marked = marked_lines(text);
     let lines: Vec<&str> = marked.iter().map(|(line, _)| *line).collect();
+    let names_head = |line: &str| tokens(line).iter().any(|word| word == head);
+    // The head of a quote or of a code block is not the head of the record.
+    // A different full id makes the head unsure, also in a quote.
+    let only = lines.iter().any(|line| names_head(line))
+        && tokens(text)
+            .iter()
+            .all(|word| !is_sha(word) || word == head);
     lines.iter().enumerate().any(|(at, line)| {
         marked.get(at).is_some_and(|(_, indented)| !indented)
             && gate_line_green(line, head, rules)
-            && (only || tokens(line).iter().any(|w| w == head))
+            && (names_head(line) || (only && !names_other_short(line, head)))
             && record_of(&lines, at)
                 .iter()
                 .all(|other| !marks(other, rules).red)

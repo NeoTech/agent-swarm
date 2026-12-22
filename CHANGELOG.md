@@ -157,6 +157,12 @@ policy.
   check. The digest rules have a new optional `[riders]` table. See
   [docs/digest.md](docs/digest.md) and
   `docs/decisions/535-digest-riders.md`.
+- Fix: `coor digest` does not read a `Maintainer:` line in a fenced code
+  block as the word of the maintainer (#572). `coor digest --riders` also
+  reads a failed audit verdict after a list number (`1. Verdict: FAIL`), and
+  it refuses a quick gate record whose head is only in a quote or that names
+  a different commit by a short id. It keeps a PR that a red-main comment
+  calls `not a rider` on the "do not ride" list.
 - New: `coor process` shows the process version of the channel (#517).
   An admin, a channel-admin, a coordinator or the holder of
   `coordinator:main` sets a higher version. The broker appends one

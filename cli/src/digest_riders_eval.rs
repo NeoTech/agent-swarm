@@ -3,9 +3,10 @@
 use std::collections::HashSet;
 
 use crate::digest_eval::{
-    agent_id, evaluate, is_sha, open_change_request, open_findings, reviewer_marker, same_login,
-    Entry, Note, Pr, Reason, Word,
+    agent_id, evaluate, is_sha, open_change_request, reviewer_marker, same_login, Entry, Note, Pr,
+    Reason, Word,
 };
+use crate::digest_review::merge_holding_findings;
 use crate::digest_riders_labels::{labels, merge_line_after};
 use crate::digest_riders_text::{
     audit_not_passed, has_gate_record, marker_head, run_green, run_red, GateRun,
@@ -275,7 +276,8 @@ pub fn check(f: &Facts, ctx: &Ctx<'_>) -> Vec<Fail> {
     if open_change_request(&f.pr, notes, ctx.collaborators) {
         fail(&mut out, "2", "change request open");
     }
-    for finding in open_findings(notes, ctx.collaborators, &head, &entry.counted) {
+    // #594: a review with only SHOULD-FIX findings holds no merge.
+    for finding in merge_holding_findings(notes, ctx.collaborators, &head, &entry.counted) {
         fail(&mut out, "2", one_line(&finding));
     }
     for audit in failed_audits(notes, &head, ctx) {

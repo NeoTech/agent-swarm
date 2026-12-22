@@ -195,7 +195,16 @@ fn each_other_counts_form_is_unreadable() {
         "Findings: 0 BLOCKER, -1 SHOULD-FIX, 0 NIT",
         "Findings: 0 BLOCKER, 99999999999 SHOULD-FIX, 0 NIT",
         "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT, 1 checked.",
-        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT (1 inline, 1 below).",
+        // #594: a remark in brackets is free text, but not with a finding
+        // tag, not with brackets in it and not empty.
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT (1 BLOCKER in the body).",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT (2 should-fix below)",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT (see (a) and (b))",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT ()",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT (not built)",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT(inline)",
+        "Findings: 0 BLOCKER, 0 SHOULD-FIX (inline), 0 NIT",
+        "Findings: 0 BLOCKER, 0 new SHOULD-FIX, 0 NIT",
         "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT. Not counted: the build failed.",
         "Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT?",
         "**Findings:** 0 BLOCKER, 0 SHOULD-FIX, 0 NIT",
@@ -306,5 +315,26 @@ fn not_built_after_a_label_a_number_or_a_dash_is_read() {
         assert!(found.not_built, "{verdict}");
         assert!(has_blocker(&text), "{verdict}");
         assert!(!eval(&[review(&text, 1)]).reviewed(), "{verdict}");
+    }
+}
+
+/// #594: the remark in brackets after the `NIT` count says where the
+/// findings are. The real reviews of NeoTech/Camcraft write more than
+/// `(inline)`.
+#[test]
+fn a_free_remark_in_brackets_after_the_counts_is_read() {
+    for (text, blockers, should_fix) in [
+        // NeoTech/Camcraft#7998 review 6467081908.
+        ("Findings: 0 BLOCKER, 0 SHOULD-FIX, 1 NIT (in this body)", 0, 0),
+        // NeoTech/Camcraft#8004 issuecomment-7925555560.
+        ("Findings: 0 BLOCKER, 0 SHOULD-FIX, 2 NIT (both carried over from the review of `fdff72e3b8`, still open, non-blocking)", 0, 0),
+        ("Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT (1 inline, 1 below).", 0, 0),
+        ("Findings: 1 BLOCKER, 2 SHOULD-FIX, 3 NIT (in body; `gh api` is unavailable in this environment)", 1, 2),
+        // NeoTech/Camcraft#8199 issuecomment-7963337928 (an audit).
+        ("Findings: 0 BLOCKER, 0 SHOULD-FIX, 0 new NIT.", 0, 0),
+    ] {
+        let found = findings(text);
+        assert!(!found.unreadable, "{text}: {found:?}");
+        assert_eq!((found.blockers, found.should_fix), (blockers, should_fix), "{text}");
     }
 }
