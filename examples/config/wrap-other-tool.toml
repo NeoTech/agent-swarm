@@ -63,3 +63,8 @@ hint = ["Ask anything*"]
 # Enter only when the field shows the typed line alone. Set it only after
 # you checked both in the tool. Default: false (built in for claude: true).
 dim_is_suggestion = false
+# true: coor sends a line as a bracketed paste while the tool has mode 2004 on.
+# Set it only after you checked how the tool shows a pasted line: when it shows
+# a mark, `paste_mark` must match. Default: false, the line goes as keys (built
+# in for claude: true).
+bracketed_paste = false

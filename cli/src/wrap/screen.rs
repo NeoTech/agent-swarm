@@ -30,6 +30,9 @@ pub struct Profile {
     /// long typed text, as of a paste (Claude Code: `[Pasted text #1 +3
     /// lines]`, #476). `None`: the tool shows the text itself.
     pub paste_mark: Option<String>,
+    /// True when a line can go to the tool as a bracketed paste while the
+    /// tool has mode 2004 on (#585). False: a line always goes as keys.
+    pub bracketed_paste: bool,
 }
 
 impl Profile {
@@ -54,6 +57,9 @@ impl Profile {
             // Recorded on 2026-12-13 (#483): the prompt suggestion is dim, a
             // typed character replaces it, and Enter does not submit it.
             dim_is_suggestion: true,
+            // Measured with 2.1.354 to 2.1.356 (#585): fast keys leave old
+            // text behind the paste mark, a bracketed paste does not.
+            bracketed_paste: true,
         })
     }
 }

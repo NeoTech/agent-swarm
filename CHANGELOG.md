@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Fix: `coor wrap` sends a line to Claude Code as a bracketed paste (#585).
+  Before, a long line went as fast keys, Claude Code left old text behind its
+  paste mark, the line got no Enter, and it held each later line. coor
+  replaces each control character of a line with a space before the write, so
+  no message can end the paste or send Enter. The check before Enter does not
+  change. While a paste of the user is open, coor sends nothing: no line and
+  no Enter. The messages wait, and the log says so one time for the paste. A
+  tool that has not turned on mode 2004 gets keys, as before. New
+  profile key `bracketed_paste` of `[wrap.tool.<name>]`: built in `true` for
+  `claude`, default `false`. If your `config.toml` has its own `claude`
+  profile, add `bracketed_paste = true` to it.
+
 ## 0.1.19 (2026-12-22)
 
 Read the [upgrade notes](#upgrade-notes-0119) before you upgrade. Two new
