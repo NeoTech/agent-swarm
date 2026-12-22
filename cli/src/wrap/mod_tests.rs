@@ -101,7 +101,7 @@ pub(crate) fn repo_option_case() -> (&'static str, Check) {
     let check = |_: &dyn Fn(&str) -> Option<String>, v: &str| {
         parse(&words(&["--channel", v, "--", "claude"])).map(|_| ())
     };
-    ("wrap/mod.rs", Box::new(check))
+    ("wrap/options.rs", Box::new(check))
 }
 
 #[test]

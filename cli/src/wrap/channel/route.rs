@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::wrap::classify::{self, Action, Envelope};
 use crate::wrap::feed::Feed;
+use crate::wrap::preflight::Gate;
 use crate::wrap::pty::MONITOR_ENDED;
 
 use super::handoff::{self, Kind, Record, Writer};
@@ -46,6 +47,7 @@ pub struct End {
 #[derive(Debug)]
 enum Pending {
     Action(Action),
+    Notice(String),
     Ended(String),
 }
 
@@ -63,6 +65,11 @@ struct Router {
     options: Options,
     /// Each unread line with the byte position after its event.
     unread: VecDeque<(u64, Pending)>,
+    pending_tasks: VecDeque<(Action, Envelope)>,
+    /// The number of tasks that left `pending_tasks`.
+    handed: u64,
+    /// `None`: no task waits for a check (also with the nudges off).
+    gate: Option<Gate>,
     state: State,
     monitor_ended: Option<String>,
     out: Sender<Feed>,
@@ -99,21 +106,33 @@ pub fn record(
             ..base(Kind::Direct, classify::direct_body(line))
         }),
         Action::Direct { .. } | Action::Nudge => nudge.map(|text| base(Kind::Nudge, text)),
+        Action::Stop(order) => record(order, envelope, now, nudge),
         Action::Nothing => None,
     }
 }
 
-/// The fixed notice of an ended monitor. It has no reason and no message text.
-pub fn notice() -> Record {
+/// The record of a fixed line of coor itself.
+fn fixed(kind: Kind, text: &str) -> Record {
     Record {
-        kind: Kind::Notice,
-        content: MONITOR_ENDED.to_string(),
+        kind,
+        content: text.to_string(),
         from_agent: None,
         seq: None,
         ts: None,
         sent: None,
         late: None,
     }
+}
+
+/// The fixed notice of an ended monitor. It has no reason and no message text.
+pub fn notice() -> Record {
+    fixed(Kind::Notice, MONITOR_ENDED)
+}
+
+/// The fixed notice of a preflight level (#541). It has its own kind: the
+/// model reads `notice` as the end of the monitor.
+pub fn level(text: &str) -> Record {
+    fixed(Kind::Preflight, text)
 }
 
 impl Router {
@@ -125,10 +144,28 @@ impl Router {
         let (action, envelope) = match feed {
             Feed::Event(action, envelope) => (action, envelope),
             Feed::Action(action) => (action, Envelope::default()),
+            Feed::Notice(text) => {
+                if self.state == State::Typed {
+                    let _ = self.out.send(Feed::Notice(text));
+                } else {
+                    self.append(&level(&text), Pending::Notice(text));
+                }
+                return;
+            }
             Feed::Ended(why) => return self.ended(why),
         };
+        if action == Action::Nothing {
+            return;
+        }
         if self.state == State::Typed {
             let _ = self.out.send(Feed::Action(action));
+            return;
+        }
+        // A stop order is not a task: it does not wait for the gate (#541).
+        if matches!(action, Action::Stop(_)) {
+            self.order_before_stop();
+        } else if self.gate.is_some() {
+            self.pending_tasks.push_back((action, envelope));
             return;
         }
         let nudge = self.options.nudge.as_deref();
@@ -191,6 +228,9 @@ impl Router {
             }
             _ => {}
         }
+        if self.state == State::Live {
+            self.check_gated_tasks(now);
+        }
     }
 
     /// Change to the typed delivery: close the hand-off, then give each line
@@ -199,15 +239,28 @@ impl Router {
         let _ = handoff::close(&self.dir());
         std::thread::sleep(SETTLE);
         self.read_by_server();
-        let count = self.unread.len();
+        let count = self.unread.len() + self.pending_tasks.len();
         (self.note)(&format!(
             "coor wrap: {why}: typed delivery from now on; {count} waiting line(s) go to it"
         ));
+        // The end of the monitor goes last: the pseudo-terminal loop reads no
+        // line after it.
+        let mut ended = None;
         for (_, pending) in self.unread.drain(..) {
             let _ = self.out.send(match pending {
                 Pending::Action(action) => Feed::Action(action),
-                Pending::Ended(why) => Feed::Ended(why),
+                Pending::Notice(text) => Feed::Notice(text),
+                Pending::Ended(why) => {
+                    ended = Some(why);
+                    continue;
+                }
             });
+        }
+        for (action, envelope) in self.pending_tasks.drain(..) {
+            let _ = self.out.send(Feed::Event(action, envelope));
+        }
+        if let Some(why) = ended {
+            let _ = self.out.send(Feed::Ended(why));
         }
         self.state = State::Typed;
     }
@@ -217,7 +270,7 @@ impl Router {
             self.read_by_server();
         }
         End {
-            unread: self.unread.len(),
+            unread: self.unread.len() + self.pending_tasks.len(),
             monitor_ended: self.monitor_ended,
             typed: self.state == State::Typed,
         }
@@ -235,12 +288,28 @@ pub fn start(
     note: Box<dyn FnMut(&str) + Send>,
     stop: Arc<AtomicBool>,
 ) -> (Receiver<Feed>, JoinHandle<End>) {
+    start_gated(writer, feed, early, options, note, stop, None)
+}
+
+/// Start the delivery thread with an optional per-task preflight gate (#541).
+pub fn start_gated(
+    writer: Writer,
+    feed: Receiver<Feed>,
+    early: Vec<Feed>,
+    options: Options,
+    note: Box<dyn FnMut(&str) + Send>,
+    stop: Arc<AtomicBool>,
+    gate: Option<Gate>,
+) -> (Receiver<Feed>, JoinHandle<End>) {
     let (out, typed) = mpsc::channel();
     let handle = std::thread::spawn(move || {
         let mut router = Router {
             writer,
             options,
             unread: VecDeque::new(),
+            pending_tasks: VecDeque::new(),
+            handed: 0,
+            gate,
             state: State::Waiting(Instant::now()),
             monitor_ended: None,
             out,
@@ -269,6 +338,9 @@ pub fn start(
     });
     (typed, handle)
 }
+
+#[path = "route_gate.rs"]
+mod gated;
 
 #[cfg(test)]
 #[path = "route_tests.rs"]

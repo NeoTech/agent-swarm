@@ -4,7 +4,10 @@
 use std::sync::Mutex;
 
 use super::*;
+use crate::preflight::{Level, Outcome};
 use crate::wrap::channel::handoff::tests::temp;
+use crate::wrap::classify::tests::stop_orders;
+use crate::wrap::preflight::{FULL_NOTICE, REVIEW_ONLY_NOTICE};
 
 fn envelope(from: &str, seq: u64) -> Envelope {
     Envelope {
@@ -65,6 +68,15 @@ struct Running {
 }
 
 fn run(name: &str, wait: Duration, early: Vec<Feed>) -> Running {
+    run_gated(name, wait, early, None)
+}
+
+fn run_gated(name: &str, wait: Duration, early: Vec<Feed>, gate: Option<Gate>) -> Running {
+    let nudge = Some("NUDGE".into());
+    run_options(name, Options { nudge, wait }, early, gate)
+}
+
+fn run_options(name: &str, options: Options, early: Vec<Feed>, gate: Option<Gate>) -> Running {
     let dir = temp(name);
     let writer = Writer::create(&dir).unwrap();
     let (feed, rx) = mpsc::channel();
@@ -72,11 +84,7 @@ fn run(name: &str, wait: Duration, early: Vec<Feed>) -> Running {
     let sink = Arc::clone(&notes);
     let note = Box::new(move |line: &str| sink.lock().unwrap().push(line.to_string()));
     let stop = Arc::new(AtomicBool::new(false));
-    let options = Options {
-        nudge: Some("NUDGE".into()),
-        wait,
-    };
-    let (typed, handle) = start(writer, rx, early, options, note, Arc::clone(&stop));
+    let (typed, handle) = start_gated(writer, rx, early, options, note, Arc::clone(&stop), gate);
     Running {
         feed,
         typed,
@@ -179,6 +187,151 @@ fn a_line_that_the_server_read_is_not_typed_after_the_change() {
     assert!(end.typed);
 }
 
+/// #541: a gated task that waits when the monitor ended still gets to the
+/// typed delivery, before the end of the monitor.
+#[test]
+fn a_gated_task_goes_to_the_typed_delivery_before_the_end_of_the_monitor() {
+    let now = jiff::Timestamp::now().as_second();
+    let gate = Gate::new(Level::Full, Arc::new(|| Outcome::Ready(Level::Full)));
+    let early = vec![
+        event(direct("one", now), "boss", 1),
+        Feed::Ended("refused".into()),
+    ];
+    let running = run_gated(
+        "route-gated-end",
+        Duration::from_millis(200),
+        early,
+        Some(gate),
+    );
+    let first = running.typed.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(first, event(direct("one", now), "boss", 1));
+    let second = running.typed.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert_eq!(second, Feed::Ended("refused".into()));
+    let (end, _) = running.end();
+    assert_eq!(end.monitor_ended.as_deref(), Some("refused"));
+}
+
+/// Read the hand-off until it has `count` records.
+fn records(running: &Running, count: usize) -> Vec<Record> {
+    let start = Instant::now();
+    loop {
+        let lines = handoff::read(&running.dir, 0).unwrap();
+        if lines.len() >= count {
+            return lines
+                .iter()
+                .map(|line| serde_json::from_slice(line.bytes.as_ref().unwrap()).unwrap())
+                .collect();
+        }
+        assert!(start.elapsed() < Duration::from_secs(8), "{lines:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Triage of PR 557: a `WAIT` holds the task, and each stop order goes at once.
+#[test]
+fn each_stop_order_goes_while_the_gate_holds_the_tasks() {
+    let now = jiff::Timestamp::now().as_second();
+    let wait = || Outcome::wait("paused by operator", Some(600));
+    let gate = Gate::new(Level::Full, Arc::new(wait));
+    let early = vec![event(direct("a task", now), "boss", 1)];
+    let limit = Duration::from_secs(30);
+    let running = run_gated("route-stop-order", limit, early, Some(gate));
+    handoff::mark_ready(&running.dir, now).unwrap();
+    let table = stop_orders();
+    for (seq, (_, action, _)) in (2..).zip(&table) {
+        let mut action = action.clone();
+        // The table has a fixed time: a direct message is recent here.
+        if let Action::Stop(order) = &mut action {
+            if let Action::Direct { sent, .. } = &mut **order {
+                *sent = now;
+            }
+        }
+        running.feed.send(event(action, "boss", seq)).unwrap();
+    }
+    let records = records(&running, table.len());
+    for ((seq, (name, _, text)), record) in (2..).zip(&table).zip(&records) {
+        let kind = if *text { Kind::Direct } else { Kind::Nudge };
+        assert_eq!((record.seq, record.kind), (Some(seq), kind), "{name}");
+    }
+    let (end, _) = running.end();
+    assert_eq!(end.unread, table.len() + 1, "the task still waits");
+}
+
+/// Triage of PR 557: `GO` waits for the gate, a newer `HOLD` goes, and then
+/// the gate opens. `GO` comes as a nudge only.
+#[test]
+fn a_held_go_is_a_nudge_after_a_newer_hold() {
+    let now = jiff::Timestamp::now().as_second();
+    let open = Arc::new(AtomicBool::new(false));
+    let ready = Arc::clone(&open);
+    let check = move || match ready.load(Ordering::SeqCst) {
+        true => Outcome::Ready(Level::Full),
+        false => Outcome::wait("usage", Some(1)),
+    };
+    let gate = Gate::new(Level::Full, Arc::new(check));
+    let early = vec![event(direct("GO", now), "boss", 1)];
+    let limit = Duration::from_secs(30);
+    let running = run_gated("route-stop-go", limit, early, Some(gate));
+    handoff::mark_ready(&running.dir, now).unwrap();
+    let hold = Action::Stop(Box::new(direct("HOLD", now)));
+    running.feed.send(event(hold, "boss", 2)).unwrap();
+    let newer = event(direct("newer task", now), "boss", 3);
+    running.feed.send(newer).unwrap();
+    records(&running, 1);
+    open.store(true, Ordering::SeqCst);
+    let seen: Vec<_> = records(&running, 3)
+        .into_iter()
+        .map(|record| (record.seq, record.kind, record.content))
+        .collect();
+    running.end();
+    let want = [
+        (Some(2), Kind::Direct, "HOLD".to_string()),
+        (Some(1), Kind::Nudge, "NUDGE".to_string()),
+        (Some(3), Kind::Direct, "newer task".to_string()),
+    ];
+    assert_eq!(seen, want);
+}
+
+/// #541: a level goes as its own kind, not as the end of the monitor, and
+/// before the task that its check permits.
+#[test]
+fn a_changed_level_is_a_preflight_event_before_its_task() {
+    let now = jiff::Timestamp::now().as_second();
+    let gate = Gate::new(Level::ReviewOnly, Arc::new(|| Outcome::Ready(Level::Full)));
+    let early = vec![
+        Feed::Notice(REVIEW_ONLY_NOTICE.into()),
+        event(direct("one", now), "boss", 1),
+    ];
+    let running = run_gated("route-level", Duration::from_secs(30), early, Some(gate));
+    handoff::mark_ready(&running.dir, now).unwrap();
+    let start = Instant::now();
+    let lines = loop {
+        let lines = handoff::read(&running.dir, 0).unwrap();
+        if lines.len() == 3 {
+            break lines;
+        }
+        assert!(start.elapsed() < Duration::from_secs(8), "{lines:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let records: Vec<Record> = lines
+        .iter()
+        .map(|line| serde_json::from_slice(line.bytes.as_ref().unwrap()).unwrap())
+        .collect();
+    let seen: Vec<_> = records
+        .iter()
+        .map(|r| (r.kind, r.content.as_str()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (Kind::Preflight, REVIEW_ONLY_NOTICE),
+            (Kind::Preflight, FULL_NOTICE),
+            (Kind::Direct, "one"),
+        ]
+    );
+    running.end();
+}
+
 #[test]
 fn a_server_that_stops_gets_the_wait_again() {
     let now = jiff::Timestamp::now().as_second();
@@ -195,3 +348,6 @@ fn a_server_that_stops_gets_the_wait_again() {
         "coor wrap: the channel server stopped; coor waits 30 s for a new start"
     );
 }
+
+#[path = "route_stop_tests.rs"]
+mod stop_tests;

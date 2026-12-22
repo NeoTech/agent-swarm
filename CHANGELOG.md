@@ -125,6 +125,22 @@
   the prompt before the next session, so the agent re-reads them before it
   takes a lease. When the broker cannot name each file, the prompt asks for a
   reload of every process document.
+- New: `coor wrap` runs `coor preflight --tool <tool>` before the start and
+  before each nudge or direct message (#541). **This changes each `coor wrap`
+  start** of `claude`, `codex`, `agy` and `grok`. `WAIT` holds the start or
+  the message, with the reason in the log, and coor tries again. A stop
+  order (`HOLD`, `STOP`, `FREEZE` or a typed `pause`) does not wait, and an
+  older held message comes after it only as a nudge. With `nudge = false`,
+  only the start has the check, and direct messages go at once as before. A
+  broker that cannot be reached now also holds the start: a line names the
+  reason, the next try and the ways out. A new Codex folder with no session
+  file does not hold the start or a task: one line says that the usage is not
+  known yet. `READY review-only` gives the tool
+  a line that says to take no new issue, and a later `READY full` gives a
+  line that the limit ended. A tool with no
+  profile cannot get the line, so review-only holds its start. Turn it off
+  with `preflight = false` in `[wrap]`. In channel delivery the line is an
+  event with `kind="preflight"`.
 - New: stalled jobs (#420). `coor job start --name <n> [--log <file>]
   [--stall-after <min>] [--limit <min>]` registers a running job (a build, a
   gate, a pool job); `coor job end <n>` removes it and `coor job list` lists

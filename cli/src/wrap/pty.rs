@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{native_pty_system, CommandBuilder};
 
 use crate::error::CoorError;
 
@@ -13,6 +13,7 @@ use super::deliver::{Deliverer, Step, View, KEY_AFTER_TEXT, NOT_SHOWN};
 use super::feed::Feed;
 use super::input::{Input, Kind, TraceGate};
 use super::model::{self, Model};
+use super::pty_start::{attach, pty_error, pty_size, OnSpawn, DEFAULT_SIZE};
 use super::screen::{Field, Profile};
 use super::write::{self, lock, Enter, Writer};
 
@@ -47,9 +48,6 @@ pub struct Run<'a> {
     pub on_spawn: Option<OnSpawn<'a>>,
 }
 
-type OnSpawn<'a> = Box<dyn FnOnce() + 'a>;
-type Ends = (Box<dyn Read + Send>, Box<dyn Write + Send>);
-
 /// The end of one run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
@@ -76,7 +74,6 @@ until the window size changes. The keys and the screen still pass through";
 const TICK: Duration = Duration::from_millis(50);
 /// The wait for the last output after the end of the program.
 const DRAIN: Duration = Duration::from_millis(500);
-const DEFAULT_SIZE: (u16, u16) = (80, 24);
 
 struct Shared {
     model: Model,
@@ -110,34 +107,6 @@ fn trace_screen(note: &mut dyn FnMut(&str), shared: &Mutex<Shared>, profile: &Pr
     note(&format!("coor wrap: trace {when}: {shape}"));
 }
 
-fn pty_error(what: &str, err: impl std::fmt::Display) -> CoorError {
-    CoorError::Io(format!("cannot {what}: {err}"))
-}
-
-fn pty_size((cols, rows): (u16, u16)) -> PtySize {
-    PtySize {
-        rows,
-        cols,
-        pixel_width: 0,
-        pixel_height: 0,
-    }
-}
-
-/// The two ends of the terminal of a program that started. `on_spawn` is
-/// called last: a failure here is a failed start too (#546).
-fn attach(master: &dyn MasterPty, on_spawn: Option<OnSpawn>) -> Result<Ends, CoorError> {
-    let reader = master
-        .try_clone_reader()
-        .map_err(|err| pty_error("read the pseudo-terminal", err))?;
-    let writer = master
-        .take_writer()
-        .map_err(|err| pty_error("write the pseudo-terminal", err))?;
-    if let Some(started) = on_spawn {
-        started();
-    }
-    Ok((reader, writer))
-}
-
 /// Run the program to its end.
 ///
 /// The lock order is `writer`, then `shared`. The reader thread takes only
@@ -145,7 +114,16 @@ fn attach(master: &dyn MasterPty, on_spawn: Option<OnSpawn>) -> Result<Ends, Coo
 /// loop takes `shared` and `writer` one at a time, except for Enter: there
 /// it holds `writer` while it reads `shared`. Thus no thread waits for a
 /// lock while it holds the lock that the other thread waits for.
-pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
+pub fn run(run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
+    run_gated(run, terminal, None)
+}
+
+/// Run the program with an optional per-task preflight gate (#541).
+pub fn run_gated(
+    mut run: Run,
+    terminal: Terminal,
+    mut gate: Option<super::preflight::Gate>,
+) -> Result<Outcome, CoorError> {
     let Terminal {
         mut input,
         mut output,
@@ -259,6 +237,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         while feed_open {
             match run.feed.try_recv() {
                 Ok(Feed::Action(action) | Feed::Event(action, _)) => run.deliverer.push(action),
+                Ok(Feed::Notice(text)) => run.deliverer.notice(text),
                 Ok(Feed::Ended(why)) => {
                     feed_open = false;
                     monitor_ended = Some(why);
@@ -294,9 +273,16 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
             };
             let mut why_no_enter: Option<String> = None;
             let field = view.field;
+            let had_notice =
+                super::preflight::gate_pty(gate.as_mut(), &mut run.deliverer, now, &view, run.note);
             match run.deliverer.step(now, view) {
                 Step::Wait => {}
                 Step::Type(text) => {
+                    if !had_notice {
+                        if let Some(g) = gate.as_mut() {
+                            g.task_handed();
+                        }
+                    }
                     if run.trace {
                         trace_screen(&mut *run.note, &shared, profile, "before the typed line");
                     }
@@ -307,14 +293,14 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
                     if let Some(hook) = run.before_enter.as_mut() {
                         hook();
                     }
-                    // `write::enter` locks the writer first: a key that comes
+                    // `write::submit` locks the writer first: a key that comes
                     // now waits for it, and a key that came before shows in
                     // `last_key`.
                     let last_key = || {
                         let shared = lock(&shared);
                         (shared.last_key, shared.last_key_kind)
                     };
-                    match write::enter(&writer, typed_at.take(), last_key) {
+                    match write::submit(&writer, &mut run.deliverer, typed_at.take(), last_key) {
                         Enter::Sent => {}
                         Enter::KeyAfterText(kind) => why_no_enter = Some(key_after_text(kind)),
                         Enter::Failed(line) => {
@@ -331,7 +317,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
                         let shared = lock(&shared);
                         (shared.last_key, shared.last_key_kind)
                     };
-                    match write::enter(&writer, typed_at.take(), last_key) {
+                    match write::submit(&writer, &mut run.deliverer, typed_at.take(), last_key) {
                         Enter::Sent => {
                             // The 5 s line counted it as a line with no Enter.
                             no_enter = no_enter.saturating_sub(1);
@@ -394,7 +380,3 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         no_enter,
     })
 }
-
-#[cfg(all(test, unix))]
-#[path = "pty_attach_tests.rs"]
-mod attach_tests;

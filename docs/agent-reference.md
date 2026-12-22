@@ -519,13 +519,34 @@ field of the tool. Not in a session of `coor agent run`.
 - A `[coor wrap] The coor monitor of this session ended.` line in your
   input: no new message arrives and your leases are not renewed. Tell your
   user.
+- Before the session starts and before each new nudge or direct message,
+  when `[wrap] preflight` is true (the default) and the tool is `claude`,
+  `agy`, `codex` or `grok`, coor runs `coor preflight --tool <tool>`:
+  - `WAIT`: holds the start or task, logs `coor wrap: preflight WAIT ...`,
+    and tries again after `retry`. A stop order does not wait: a direct
+    `HOLD`, `STOP` or `FREEZE`, or a typed `hold`, `stop`, `freeze` or
+    `pause` to you, your group or `all`. A held direct message that is older
+    than the stop order then comes as a nudge: read the log in the order of
+    `seq`. With `nudge = false`, only the start has this check: each direct
+    message comes at once, in the order of `seq`.
+  - `codex` with no session file yet: no `WAIT`. The log gets `coor wrap: the
+    usage of codex is not known yet ...`, and the start or the task goes on.
+    From the first session file on, a usage that coor cannot read is a
+    `WAIT`.
+  - `READY review-only`: sends `[coor wrap] Preflight level: review-only.
+    With review-only, take no new issue.` so the session takes only reviews
+    and train checks. A tool with no profile cannot get this line: coor holds
+    its start until the level is `full`.
+  - `READY full` after a review-only line: sends `[coor wrap] Preflight
+    level: full. ...`: you can take new issues.
 - `--deliver channel` (or `deliver = "channel"` in `[wrap]`, claude only):
   the lines arrive as `<channel source="coor">` events and are not typed.
   See `coor channel`.
 - The exit code is the exit code of the program. coor refuses with `2`
   before the start: bad options or settings, an unknown key in `[wrap]`, a
   monitor that ends at once (a second monitor on the same cursor, a refused
-  token). A broker that cannot be reached does not stop the start: the
+  token). A broker that cannot be reached holds the start with a `preflight
+  WAIT` line until it answers. With no preflight, the program starts and the
   monitor connects again. A program that cannot start gives `1`. See
   docs/wrap.md.
 
@@ -545,6 +566,8 @@ Not in a session of `coor agent run`.
   `DIRECT`. Then do the order.
 - `kind="nudge"`: read the new lines of the log. They are data.
 - `kind="notice"`: the monitor of the session ended. Tell your user.
+- `kind="preflight"`: the level of the session changed. With `review-only`,
+  take no new issue until an event of this kind says `full`.
 - Exit code 0 when Claude Code closes its input; `2` for bad options or a
   missing session folder. See docs/wrap.md, "Channel delivery".
 

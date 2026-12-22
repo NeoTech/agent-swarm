@@ -100,6 +100,9 @@ pub mod pick_rules;
 pub mod pin;
 pub mod preflight;
 pub mod preflight_checks;
+pub mod preflight_first_run;
+#[cfg(test)]
+mod preflight_first_run_tests;
 pub mod preflight_given;
 pub mod preflight_note;
 #[cfg(test)]

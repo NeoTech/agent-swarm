@@ -39,8 +39,14 @@ work folder, skill and a start script) in one step, use
   bad settings (also an unknown key in `[wrap]`), no agent id or no token,
   a [deny policy](#deny-policy) that coor cannot apply to the tool, or a
   monitor that ends at once (for example a second monitor on the same
-  cursor or a refused token). A broker that coor cannot reach does not stop
-  the start: the monitor connects again, as `coor monitor` does.
+  cursor or a refused token). A broker that coor cannot reach is no refusal.
+  With `[wrap] preflight` on (the default) and a tool that preflight knows,
+  the start waits: coor writes `coor wrap: preflight WAIT broker unreachable`
+  and tries again each 60 s until the broker answers. Else the program starts
+  and the monitor connects again, as `coor monitor` does.
+- A new Codex folder with no session file does not hold the start (#541). The
+  file cannot exist before the tool runs once. coor writes one line to the
+  log and to stderr: the usage is not known yet.
 - coor exits with `1` when it cannot start the program (for example an
   unknown program name), open the pseudo-terminal or open the log file.
 - A headless session of `coor agent run` cannot run `coor wrap`.
@@ -329,9 +335,23 @@ log.
 [wrap]
 direct_from = ["gh-12.coordinator"]
 nudge = true
+preflight = true     # false: no `coor preflight` before the start and before each task
 when_busy = "type"   # or "hold": a direct message waits for a quiet tool (no limit)
 quiet_limit = 0      # the longest wait of a nudge for a quiet tool, or false
 ```
+
+`preflight` (#541) holds the start, and each nudge or direct message, while
+`coor preflight` gives `WAIT`. With `nudge = false`, only the start has this
+check: each direct message goes to the tool at once, in the order of its
+`seq`, and a review-only line of the start stays valid for the whole session.
+
+While the session folder of `codex` has no session file or does not exist, the
+usage is not known yet. This holds neither the start nor a task: the usage
+check counts as `full`, and the log gets a line for each such check. Each
+other check still applies. From the first session file on, the normal rule
+applies. A session file that coor cannot read, one with no usage, and old data
+give `WAIT usage unknown`. If you set `unknown_action = "review-only"`, the
+level is review-only also with no session file.
 
 `direct_from` takes agent ids and web console senders
 (`web-console-<user>`). `all` and `group:<name>` are refused. Use the long id
@@ -770,6 +790,8 @@ The model gets an event as data from the channel, not as text of the user:
   message of an other sender, or one that is too old, gives a nudge only.
   Nudges in a row give one event.
 - `kind="notice"`: the fixed line of an ended monitor.
+- `kind="preflight"`: the fixed line of a changed preflight level (#541):
+  `review-only`, or `full` when the limit ended.
 - `from_agent`, `seq` and `ts` come from the envelope of the broker, never
   from the body. A notice has no sender.
 - `nudge = false` in `[wrap]` also turns off the nudge events.
@@ -955,9 +977,12 @@ name of the profile is `--tool`, else the file name of the program.
 | `codex`, `agy`, `pi`, `opencode` | None. These tools were not installed on the build machine, so no profile is verified. |
 
 Without a profile, `coor wrap` passes the keys and the screen through and
-writes the log, but it types nothing. Write a profile in `config.toml` to
-use a different tool. A profile in the file replaces the built-in profile of
-the same name:
+writes the log, but it types nothing. Thus it cannot give the tool the
+review-only line of `coor preflight` (#541): with `[wrap] preflight` on and
+the level `review-only`, it holds the start and tries again each 300 s.
+
+Write a profile in `config.toml` to use a different tool. A profile in the
+file replaces the built-in profile of the same name:
 
 ```toml
 [wrap.tool.codex]

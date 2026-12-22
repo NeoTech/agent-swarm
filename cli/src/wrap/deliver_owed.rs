@@ -3,6 +3,8 @@
 use std::time::{Duration, Instant};
 
 use super::{Deliverer, Step, View, OTHER_TEXT, SILENT_TOOL, STILL_EMPTY};
+use crate::wrap::pace;
+use crate::wrap::preflight::{is_level, Task};
 use crate::wrap::screen::{self, Field, Typed};
 
 impl Deliverer {
@@ -38,7 +40,7 @@ impl Deliverer {
                 Step::LateEnter(since)
             }
             (Field::Text, Typed::Other) => {
-                self.done();
+                self.not_entered();
                 Step::Lost(OTHER_TEXT.into())
             }
             _ if since <= t.owed => Step::Wait,
@@ -60,7 +62,7 @@ impl Deliverer {
                 let (owed, settle) = (t.owed.as_secs(), t.owed_settle.as_secs());
                 // The line can still show alone later: then it gets its Enter.
                 self.lost = self.typed.take();
-                self.done();
+                self.not_entered();
                 Step::Lost(format!(
                     "{STILL_EMPTY} in {owed} s and for {settle} s after output of the tool: \
                      the line counts as lost"
@@ -94,5 +96,132 @@ impl Deliverer {
         self.lost = None;
         self.last_enter = Some(now);
         Some(Step::LateEnter(since))
+    }
+
+    /// Type this line now. When no other line waits, the clock of the quiet
+    /// limit stops: a line that arrives before the Enter gets a new clock.
+    pub(super) fn type_line(&mut self, now: Instant, text: String) -> Step {
+        self.done();
+        self.lost = None;
+        self.level = is_level(&text).then(|| text.clone());
+        self.typed = Some((now, screen::visible(&text)));
+        if self.waiting() == 0 {
+            self.waits_since = None;
+        }
+        Step::Type(text)
+    }
+
+    /// The line is done: entered, given to the user or lost.
+    pub(super) fn done(&mut self) {
+        self.typed = None;
+        self.owed = false;
+        self.silent_noted = false;
+        self.first_output = None;
+        self.empty_since = None;
+    }
+
+    /// The typed line ends with no Enter. A preflight level line goes back to
+    /// the front: the tool was not told the level, and each task waits for
+    /// that (#541). Each other line is not typed again.
+    pub(in crate::wrap) fn not_entered(&mut self) {
+        self.done();
+        if let Some(text) = self.level.take() {
+            self.notice.push_front(text);
+        }
+    }
+
+    /// The write of the typed line failed (#453): no Enter for it. It stays in
+    /// the monitor log, and only a level line is typed again.
+    pub fn write_failed(&mut self) {
+        self.not_entered();
+    }
+
+    /// Queue a fixed line of coor itself, before each other waiting line. A
+    /// notice that waits stays: an ended monitor does not hide a level.
+    pub fn notice(&mut self, text: String) {
+        self.notice.push_back(text);
+    }
+
+    /// The number of lines that wait.
+    pub fn waiting(&self) -> usize {
+        self.direct.len() + self.notice.len() + usize::from(self.nudge && self.nudge_text.is_some())
+    }
+
+    /// The place of the direct line that can go now. While the preflight
+    /// gate holds the tasks, only a stop order can go (#541).
+    pub(super) fn next_direct(&self) -> Option<usize> {
+        self.direct
+            .iter()
+            .position(|next| next.stop || !self.hold_tasks)
+    }
+
+    /// Take the direct line that can go now, and count a task. A stop order
+    /// that goes before held tasks replaces the older ones.
+    pub(super) fn take_direct(&mut self) -> Option<String> {
+        let next = self.direct.remove(self.next_direct()?)?;
+        if !next.stop {
+            self.left = self.left.wrapping_add(1);
+        } else if self.hold_tasks {
+            self.replaced_to_nudge();
+        }
+        Some(next.line)
+    }
+
+    /// A stop order arrived: a nudge replaces each older task when the stop
+    /// order goes first (#541). Only the gate holds tasks, and there is no
+    /// gate with the nudges off.
+    pub(super) fn order_before_stop(&mut self) {
+        for task in self.direct.iter_mut().filter(|task| !task.stop) {
+            task.before_stop = true;
+        }
+    }
+
+    /// Each held task that is older than a stop order gives a nudge: typed
+    /// after the stop order, an old `GO` would undo it. The agent reads the
+    /// messages in the log, in their order.
+    pub(super) fn replaced_to_nudge(&mut self) {
+        let before = self.direct.len();
+        self.direct.retain(|task| !task.before_stop);
+        let gone = before - self.direct.len();
+        self.left = self.left.wrapping_add(gone as u64);
+        self.nudge |= gone > 0;
+    }
+
+    /// The first direct line is not typed: it gives a nudge.
+    pub(super) fn first_to_nudge(&mut self) {
+        if let Some(first) = self.direct.pop_front() {
+            self.left = self.left.wrapping_add(u64::from(!first.stop));
+            self.nudge = true;
+            self.stop_nudge |= first.stop;
+        }
+    }
+
+    pub(in crate::wrap) fn set_hold_tasks(&mut self, hold: bool) {
+        self.hold_tasks = hold;
+    }
+
+    pub(in crate::wrap) fn has_notice(&self) -> bool {
+        !self.notice.is_empty()
+    }
+
+    /// The task that [`Deliverer::step`] types next (#541). `None`: no task
+    /// waits, or it cannot go now: a notice goes first, a typed line is not
+    /// done, or the nudge is in its gap or behind a queued line. A stop order
+    /// is no task: it needs no check.
+    pub(in crate::wrap) fn next_task(&mut self, now: Instant, view: &View) -> Option<Task> {
+        if self.has_notice() || self.typed.is_some() {
+            return None;
+        }
+        self.drop_old(view.clock);
+        if self.direct.iter().any(|next| !next.stop) {
+            return Some(Task::Queued(self.left));
+        }
+        let quiet = view.quiet >= self.timings.quiet;
+        let nudge = self.nudge
+            && !self.stop_nudge
+            && self.nudge_text.is_some()
+            && !pace::queued(&view.text, self.queued_hint.as_deref())
+            && self.pace.ready(now, view.keys_idle, quiet);
+        nudge.then_some(Task::Nudge)
     }
 }

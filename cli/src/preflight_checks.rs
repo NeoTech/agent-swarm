@@ -20,6 +20,9 @@ pub struct Check {
     pub name: String,
     pub outcome: Outcome,
     pub detail: String,
+    /// The usage is unknown because the tool has made no session file yet
+    /// ([`crate::preflight_first_run`]). The reason text is for people only.
+    pub no_session_yet: bool,
 }
 
 fn ready(name: &str, detail: String) -> Check {
@@ -27,6 +30,7 @@ fn ready(name: &str, detail: String) -> Check {
         name: name.into(),
         outcome: Outcome::Ready(Level::Full),
         detail,
+        no_session_yet: false,
     }
 }
 
@@ -35,6 +39,7 @@ fn wait(name: &str, reason: &str, retry: Option<u64>, detail: String) -> Check {
         name: name.into(),
         outcome: Outcome::wait(reason, retry),
         detail,
+        no_session_yet: false,
     }
 }
 
@@ -101,7 +106,7 @@ pub fn run_limited(command: &mut Command, limit: Duration) -> std::io::Result<Ra
 /// `kill -KILL -<pid>` also stops a hung child of it. On Windows `taskkill /T` stops
 /// the process tree. For a command that is not a group leader the group
 /// kill finds no group and does nothing; the direct kill still runs.
-fn kill_tree(child: &mut Child) {
+pub(crate) fn kill_tree(child: &mut Child) {
     let id = child.id().to_string();
     let mut tree = if cfg!(windows) {
         let mut command = Command::new("taskkill");

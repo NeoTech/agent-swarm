@@ -2,7 +2,9 @@
 
 use serde_json::Value;
 
+use crate::message::{self, Reader};
 pub use crate::send::DIRECT_WORD;
+use crate::status::{self, Signal};
 
 use super::invisible::is_invisible;
 
@@ -37,8 +39,21 @@ pub enum Action {
     },
     /// Type the fixed nudge line.
     Nudge,
+    /// The delivery of a stop order (`HOLD`, `STOP`, `FREEZE` or a typed
+    /// `pause`). It is not a task: the preflight gate does not hold it (#541).
+    Stop(Box<Action>),
     /// A line that needs no keystroke.
     Nothing,
+}
+
+impl Action {
+    /// The delivery, and true for a stop order.
+    pub fn split(self) -> (Action, bool) {
+        match self {
+            Action::Stop(order) => (*order, true),
+            other => (other, false),
+        }
+    }
 }
 
 /// Who the wrapped agent is and whom it trusts.
@@ -113,6 +128,53 @@ pub fn classify(line: &str, me: &Receiver) -> Action {
     let Ok(value) = serde_json::from_str::<Value>(line) else {
         return Action::Nothing;
     };
+    let stop = is_stop(&value, me);
+    match delivery(&value, me, stop) {
+        Action::Nothing => Action::Nothing,
+        action if stop => Action::Stop(Box::new(action)),
+        action => action,
+    }
+}
+
+/// True for a stop order to this agent: the one place of this rule for the
+/// two deliveries.
+///
+/// - A typed command `hold`, `stop`, `freeze` or `pause`, with any argument.
+///   The broker pauses an agent by its id, its display name or `all`
+///   (`worker/src/preflight.ts`, docs/protocol.md section 25), and coor does
+///   not know its own display name. A command for a different agent costs
+///   one fixed nudge, which starts no task.
+/// - A direct text message, by the rule of `status::signal`. The word
+///   [`DIRECT_WORD`] before the text does not count.
+fn is_stop(value: &Value, me: &Receiver) -> bool {
+    if value["kind"] == "command" {
+        return value["command"]["cmd"]
+            .as_str()
+            .is_some_and(|cmd| status::is_stop_word(&cmd.to_ascii_uppercase(), true));
+    }
+    let text = |key: &str| value[key].as_str().unwrap_or_default().to_string();
+    let body = text("body");
+    let body = body.strip_prefix(DIRECT_WORD).unwrap_or(&body);
+    let message = serde_json::json!({ "kind": value["kind"], "body": body });
+    let reader = Reader {
+        agent_id: Some(me.agent_id.clone()),
+        groups: Vec::new(),
+        all: false,
+    };
+    let envelope = message::Envelope {
+        seq: 0,
+        from: text("from"),
+        to: text("to"),
+        line: String::new(),
+    };
+    matches!(
+        status::signal(&message, &envelope, &reader),
+        Some(Signal::Stop(_))
+    )
+}
+
+/// How the message goes to the tool.
+fn delivery(value: &Value, me: &Receiver, stop: bool) -> Action {
     let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default();
     let (from, to, body) = (text("from"), text("to"), text("body"));
     if from.is_empty() || from == me.agent_id {
@@ -123,12 +185,14 @@ pub fn classify(line: &str, me: &Receiver) -> Action {
         return Action::Nudge;
     }
     if to == me.agent_id {
-        if let Some(direct) = direct_line(&value, from, body, me) {
+        if let Some(direct) = direct_line(value, from, body, me) {
             return direct;
         }
         return Action::Nudge;
     }
-    if to.starts_with("group:") || (to == "all" && body.starts_with("COUNCIL ")) {
+    // The broker acts on a typed pause to `all` too. Only a typed command to
+    // `all` can be a stop order here.
+    if to.starts_with("group:") || (to == "all" && (stop || body.starts_with("COUNCIL "))) {
         return Action::Nudge;
     }
     Action::Nothing
@@ -161,4 +225,4 @@ fn direct_line(value: &Value, from: &str, body: &str, me: &Receiver) -> Option<A
 
 #[cfg(test)]
 #[path = "classify_tests.rs"]
-mod tests;
+pub(in crate::wrap) mod tests;
