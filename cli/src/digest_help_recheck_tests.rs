@@ -5,11 +5,10 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use super::tests::{pr_item, HEAD, NOW};
+use super::tests::{pr_item, rules_all_audits, HEAD, NOW};
 use super::*;
 use crate::digest_eval::Pr;
 use crate::digest_help_audit::audit_failed;
-use crate::digest_rules::camcraft;
 
 fn conflicting(number: u64) -> Pr {
     let mut pr = pr_item(number, "qsmits", Some("q1-w"));
@@ -25,7 +24,7 @@ fn eval(pr: Pr, notes: &[Note]) -> Option<WantedEntry> {
     evaluate_candidate(
         pr,
         notes,
-        &camcraft().expect("camcraft"),
+        &rules_all_audits(),
         &["mkinney".into(), "qsmits".into(), "NeoTech".into()],
         &HashMap::new(),
         &caller,

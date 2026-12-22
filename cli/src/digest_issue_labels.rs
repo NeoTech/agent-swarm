@@ -1,6 +1,6 @@
 //! The issue labels that `coor digest` reads for the priority of a PR (NeoTech/agent-swarm#351, #535): `gh issue list --json` and `gh issue view --json`, GitHub CLI manual.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
@@ -20,7 +20,22 @@ pub(crate) fn read_issue_labels(
     gh: Gh<'_>,
     notes: &mut Vec<String>,
 ) -> Result<HashMap<u64, Vec<String>>, CoorError> {
-    Ok(read_issue_labels_unread(repo, prs, rules, gh, notes)?.0)
+    Ok(read_all(repo, prs, rules, gh, notes)?.0)
+}
+
+/// [`read_issue_labels`], and the numbers of the issues that are open: each
+/// issue of the open list, and each linked issue outside that list whose
+/// own read gives the state `OPEN`. An issue whose state was not read is
+/// not in the set (#588: a closed issue puts no PR on the release list).
+pub(crate) fn read_issue_labels_open(
+    repo: &str,
+    prs: &[Pr],
+    rules: &DigestRules,
+    gh: Gh<'_>,
+    notes: &mut Vec<String>,
+) -> Result<(IssueLabels, HashSet<u64>), CoorError> {
+    let (labels, _, open) = read_all(repo, prs, rules, gh, notes)?;
+    Ok((labels, open))
 }
 
 /// The labels of each issue, by issue number.
@@ -35,6 +50,18 @@ pub(crate) fn read_issue_labels_unread(
     gh: Gh<'_>,
     notes: &mut Vec<String>,
 ) -> Result<(IssueLabels, Vec<u64>), CoorError> {
+    let (labels, unread, _) = read_all(repo, prs, rules, gh, notes)?;
+    Ok((labels, unread))
+}
+
+/// The labels, the issues that could not be read, and the open issues.
+fn read_all(
+    repo: &str,
+    prs: &[Pr],
+    rules: &DigestRules,
+    gh: Gh<'_>,
+    notes: &mut Vec<String>,
+) -> Result<(IssueLabels, Vec<u64>, HashSet<u64>), CoorError> {
     let limit = LIST_LIMIT.to_string();
     let list = words(&[
         "issue",
@@ -59,6 +86,7 @@ pub(crate) fn read_issue_labels_unread(
         .iter()
         .filter_map(|i| Some((i["number"].as_u64()?, names(&i["labels"], "name"))))
         .collect();
+    let mut open: HashSet<u64> = labels.keys().copied().collect();
     let mut missing: Vec<u64> = prs
         .iter()
         .flat_map(|pr| pr.linked.iter().copied())
@@ -68,20 +96,34 @@ pub(crate) fn read_issue_labels_unread(
     missing.dedup();
     let read = parallel(&missing, |n| {
         let number = n.to_string();
-        let view = words(&["issue", "view", &number, "--repo", repo, "--json", "labels"]);
+        let view = words(&[
+            "issue",
+            "view",
+            &number,
+            "--repo",
+            repo,
+            "--json",
+            "labels,state",
+        ]);
         let text = gh(&view).ok()?;
         let item: Value = serde_json::from_str(&text).ok()?;
-        Some(names(&item["labels"], "name"))
+        let is_open = item["state"]
+            .as_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case("OPEN"));
+        Some((names(&item["labels"], "name"), is_open))
     });
     let p1 = rules.p1.clone().unwrap_or_default();
     let mut unread = Vec::new();
     for (n, found) in missing.into_iter().zip(read) {
-        let found = found.flatten().unwrap_or_else(|| {
+        let (found, is_open) = found.flatten().unwrap_or_else(|| {
             notes.push(format!("issue #{n} could not be read; it counts as {p1}"));
             unread.push(n);
-            vec![p1.clone()]
+            (vec![p1.clone()], false)
         });
+        if is_open {
+            open.insert(n);
+        }
         labels.insert(n, found);
     }
-    Ok((labels, unread))
+    Ok((labels, unread, open))
 }

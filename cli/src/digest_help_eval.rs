@@ -7,6 +7,7 @@ use crate::digest_eval::{
     Counted, Note, Pr, Word,
 };
 use crate::digest_help_audit::{caller_in_counted, has_valid_audit};
+use crate::digest_help_order::Front;
 use crate::digest_rules::DigestRules;
 use crate::digest_text::{agent_id, audit_marker, has_blocker, reviewer_marker};
 use crate::error::{one_line, CoorError};
@@ -107,6 +108,9 @@ pub struct WantedEntry {
     pub needed: u32,
     pub idle_secs: i64,
     pub reason: String,
+    /// What puts the PR in front of the priority order (#588).
+    /// `digest_help::collect` sets it.
+    pub front: Front,
 }
 
 fn has_any_label(pr: &Pr, labels: &[String]) -> bool {
@@ -235,7 +239,7 @@ pub fn evaluate_candidate(
     let priority_label = priority.and_then(|i| rules.priorities.get(i).cloned());
     let p1 = is_p1_pr(&pr, rules, issue_labels);
     let needed = if p1 { rules.p1_reviews } else { rules.reviews };
-    let (counted, _) = collect_reviews(&pr, notes, collaborators);
+    let (counted, old_reviews) = collect_reviews(&pr, notes, collaborators);
     let idle_secs = now.saturating_sub(last_author_activity(&pr, notes));
     let (min_h, max_h) = filter.idle_bounds(rules)?;
 
@@ -270,6 +274,7 @@ pub fn evaluate_candidate(
             needed,
             idle_secs,
             reason: format!("{cause}, idle {hours}h"),
+            front: Front::None,
         }));
     }
 
@@ -285,6 +290,14 @@ pub fn evaluate_candidate(
             return Ok(None);
         }
         let have = counted.len();
+        // #588: a clean review of an older head can still be valid, or the
+        // later commits can need only a delta review.
+        let old = old_reviews.last().map_or_else(String::new, |sha| {
+            format!(
+                "; clean review at old head {}: classify the later commits first",
+                sha.get(..12).unwrap_or(sha)
+            )
+        });
         return Ok(Some(WantedEntry {
             pr,
             kind: HelpKind::Review,
@@ -293,7 +306,8 @@ pub fn evaluate_candidate(
             counted,
             needed,
             idle_secs,
-            reason: format!("reviews {have}/{needed} at current head"),
+            reason: format!("reviews {have}/{needed} at current head{old}"),
+            front: Front::None,
         }));
     }
 
@@ -318,13 +332,15 @@ pub fn evaluate_candidate(
         needed,
         idle_secs,
         reason: format!("counted review by {reviewer} without audit at current head"),
+        front: Front::None,
     }))
 }
 
-/// Priority first (`P1`..`P8`, unprioritized last), then kind (`audit`, `review`, `takeover`), then oldest.
+/// The front class first (the fix of a red main, then the release list; #588), then priority (`P1`..`P8`, unprioritized last), then kind (`audit`, `review`, `takeover`), then oldest.
 pub fn sort_wanted(entries: &mut [WantedEntry]) {
     entries.sort_by_key(|e| {
         (
+            e.front,
             e.priority.unwrap_or(usize::MAX),
             e.kind.rank(),
             e.pr.created_at,
