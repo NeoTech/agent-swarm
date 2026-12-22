@@ -58,9 +58,13 @@ REVIEWED #5831 P3 mkinney · fix(motion): ... · waits: safety-path
   findings line, read in full by one anchored form:
 
   ```text
-  ^(Findings|New findings):\s*<n> BLOCKER,\s*<n> SHOULD-FIX,\s*<n> NIT( \(inline\))?\.?$
+  ^(Findings|New findings):\s*<n> BLOCKER,\s*<n> SHOULD-FIX,\s*<n> (new )?NIT( \(<remark>\))?\.?$
   ```
 
+  The remark in brackets says where the findings are (`inline`, `in this
+  body`, `1 inline, 1 below`; #594). It is free text of at most 200
+  characters with no bracket in it. A remark that names `BLOCKER`,
+  `SHOULD-FIX`, `should fix` or `not built` makes the line not canonical.
   Only this case and the singular tags (the forms of the real reviews in
   `schema/digest-review-cases.json`). Each other text is `findings
   unreadable`: open, and the review is not counted. That includes no
@@ -80,7 +84,9 @@ REVIEWED #5831 P3 mkinney · fix(motion): ... · waits: safety-path
   current head comes later and the findings were on a different head. A
   withdrawal in a comment is not read: the findings stay open. A review with
   `SHOULD-FIX` findings only still counts as a review (Camcraft: a clean
-  review), but it holds the mark.
+  review), but it holds the mark. With `--riders` it does not hold (#594):
+  only a `BLOCKER`, a `Not built` verdict and findings that cannot be read
+  fail condition 2 there, because only a `BLOCKER` holds a merge.
 - **Priority.** The priority label of the PR. A PR without one takes the
   highest priority label of an open issue that it links (`Fixes #N`,
   `Refs #N`). `P-` means none.
@@ -128,8 +134,9 @@ decision ("build and review", "rework the findings first", "merge after the
 rework") keeps the PR listed, with the decision shown. When the line names
 an older head, the PR is listed with `Maintainer: line is for old head
 <sha>: head moved, a new line is needed` (the newest line names the head).
-A posted digest and a line that still holds `<decision>` or `<his words>`
-are never read as his word. Drafts are not listed.
+A posted digest, a line in a fenced code block or a `>` quote, and a line
+that still holds `<decision>` or `<his words>` are never read as his word.
+Drafts are not listed.
 
 ## The rules
 
@@ -260,7 +267,7 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
   | `3` | it has no wait label and no block label, and the label events show no void removal (see "A removed hold label"). The label events are read after the PR list: a hold label whose last event is an addition fails also when the PR list does not show it (`label <name> (added after the PR list)`) |
   | `4` | a quick gate record for the head reads as green (below), and a `P1` PR has `p1_reviews` counted reviews of different agents at the head |
   | `5` | a PR under the safety floor has a review audit at the head: a record whose first line is `<!-- review-audit: <full head> -->`, with an `Agent:` id that is not the author agent and not the agent of a counted review, and with a result that reads as a pass (see "The review audit"). A PR is under the safety floor when it is a safety PR of the digest (`safety-path`, `safety-word`, a diff that was not read) or when it changes a path of `audit_paths`. A `P1` PR with its two counted reviews needs no audit, when the `P1` label was read on the PR or on a linked issue. A PR that waits for the maintainer has his `Maintainer:` line with a merge decision for the head. These PRs wait: a process PR with a `Loosened rules:` line, a change in `.github/`, an outside PR, a changed path of `word_paths`, and a PR whose hold label the maintainer account removed |
-  | `ride` | its base is the `base` of the rules, it is not the fix of a red main (it links no open issue with `red_main_title` in its title, and no comment of such an issue names it; a comment that says that it is not the fix, such as `unrelated to #12` or `#12 is not the fix`, does not count), and each parent of a stacked PR is merged. A body line with the word of `stacked_marker` names the parent as the first `#<number>` after the word (`stacked on #12`, `stacked on PR #12`, `Stacked on top of #12`). A line with the word and no number gives `stacked: the parent is not read` |
+  | `ride` | its base is the `base` of the rules, it is not the fix of a red main (it links no open issue with `red_main_title` in its title, and no comment of such an issue names it; a comment that says that it is not the fix, such as `unrelated to #12` or `#12 is not the fix`, does not count; `#12 is not a rider` does not say that), and each parent of a stacked PR is merged. A body line with the word of `stacked_marker` names the parent as the first `#<number>` after the word (`stacked on #12`, `stacked on PR #12`, `Stacked on top of #12`). A line with the word and no number gives `stacked: the parent is not read` |
 
 - **Records that count.** A review, an audit, a `Maintainer:` line, a quick
   gate record and a removal comment count only when GitHub lists them and no
@@ -270,6 +277,17 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
   other than the author edited the PR body, no author agent is known:
   condition 2 fails (`author agent not read`), and no quick gate record, no
   audit and no removal comment counts.
+- **The review of a contributor** (#594). With `outside_review_label` in
+  the rules (Camcraft: `clean-head`), a record with the review marker of an
+  account without push access is read as the record of a collaborator: its
+  `BLOCKER`, its `Not built` verdict and its findings that cannot be read
+  hold the PR. Its clean review of the head counts only when each of these
+  is true: its account is not the account of the PR author; the PR has the
+  label; the last event of the label is an addition by a collaborator; and
+  that event is not older than the review. If not, the line shows
+  `reviews 0/1 at head (1 review of a contributor waits for clean-head of
+  a collaborator)`. Without `outside_review_label`, only the records of
+  collaborators are read.
 - **The review audit.** An audit is a review or a comment of a collaborator
   whose first line is `<!-- review-audit: <full head> -->`. Its result is
   read with the findings reader of the reviews (see "Findings"). It is a
@@ -284,8 +302,8 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
   finding, a verdict that asks for changes, no findings line that can be
   read, or a verdict line that says fail or pre-check. That is a line
   outside a quote and a code block that starts with `Verdict`, `Result`,
-  `Status`, `Conclusion` or `Outcome` (after list, heading and emphasis
-  marks) and has `fail` or `pre-check` in it, in any case: `Verdict: FAIL`,
+  `Status`, `Conclusion` or `Outcome` (after list, number, heading and
+  emphasis marks) and has `fail` or `pre-check` in it, in any case: `Verdict: FAIL`,
   `Result: the review is a pre-check`. Such an audit is no audit for
   condition 5. A review that fails its audit is a pre-check, and the marker
   names the head, not the review. Thus condition 2 fails for that head:
@@ -327,17 +345,27 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
      gate run at head is not green`. A green run or a record of form 2 for
      the same head does not lift it. A named run that cannot be read can be
      a red run: it fails condition 4 also next to a green record.
-  2. One result line of the author agent that names `gate_command`: in the
-     PR body, or in a comment of the account of the author with the `Agent:`
-     id of the PR body. The line names the full head, or the full head is
-     the only full commit id of the text. An example:
+  2. One result line of the author agent that names `gate_command` or a
+     name of `gate_names` (`quick gate`): in the PR body, or in a comment of
+     the account of the author with the `Agent:` id of the PR body. The
+     line names the full head; or it names the head by a short id of 7
+     digits or more and no different commit by a short id; or the full head
+     is the only full commit id of the text. In the last case, a line
+     outside a quote and a code block names the head, and the gate line
+     names no different commit by a short id (`passed on 4ebf175a`). The
+     full commit id after the word `base` (`merge base <id>`) is not a
+     different head. An example:
 
      ```text
      Quick gate: `cargo xtask gate quick --base origin/main` on head <full head>: 148 steps ok, 0 failed, 0 stalled
      ```
 
      - The line needs a word of `gate_green_words` (`ok`, `green`, `pass`,
-       `passed`). `0 failed` alone is not a result.
+       `passed`), or the counts of a run with no failed step: a number of
+       steps that is not 0 and `0 failed` (`14 steps, 0 failed`; #594).
+       `0 failed` alone is not a result.
+     - A phrase of `gate_ignore_phrases` (`no file changed`) is cut from
+       each line of the record before its words are read.
      - A count is the number next to a word: `<n> <word>` with only spaces
        between, or `<word> <n>`, `<word>: <n>`, `<word>=<n>`. A number after
        a comma or a table bar is the count of a different word. In `passed
@@ -504,10 +532,14 @@ wrong in these cases. The merger reads each condition again:
 accepts can fail here:
 
 - A quick gate record in a different form gives `4 no quick gate record
-  read as green at head`: the command and the result on different lines, a
-  table with no row that names the command, a record with no full head, a
-  record in the same paragraph as a line with a red word, the record of a
-  quick gate takeover.
+  read as green at head`: the gate and the result on different lines (a
+  line with the head and the command, and the table of the steps below
+  it), a table with no row that names the gate, a record with no head, a
+  record in the same paragraph as a line with a red word, a plan with no
+  step, the record of a quick gate takeover.
+- A review of a contributor counts only after a collaborator confirmed it
+  with `outside_review_label` (below). The merger reads the review owner
+  record and the writers of the commits in place of the label.
 - A head that follows a reviewed or gated head in class SAME, MECHANICAL or
   DELTA is not read as that head. Each record counts only for the exact
   head.
@@ -516,9 +548,14 @@ accepts can fail here:
 - The diff of a `.github/` change is not read: each such PR needs the
   maintainer's line. A new dependency cannot be read from the file list:
   each change of `Cargo.lock` or of a `Cargo.toml` needs his line.
-- An audit passes only with the findings line of a review (`Findings: 0
-  BLOCKER, 0 SHOULD-FIX, 0 NIT`). An audit that passes in a different form
-  is read as failed, and it fails condition 2 for that head.
+- An audit passes with the findings line of a review (`Findings: 0
+  BLOCKER, 0 SHOULD-FIX, 0 NIT`), or, when it has no word about findings,
+  with an own verdict line whose first word is `pass`, `passed` or `passes`
+  (`Verdict: PASS`, `**Verdict: PASS.** The review holds`; #594). A verdict
+  line with a word of doubt (`not`, `but`, `if`, `after`, `partial`, ...)
+  does not say pass. An audit that passes in a different form (`Verdict:
+  clean`, a table only) is read as failed, and it fails condition 2 for
+  that head.
 - A red `pr-test.yml` run for the head fails condition 4 also when a later
   run of the same head is green (a run that was cancelled and started
   again). At most 30 run links are read. A PR that names more fails

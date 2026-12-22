@@ -89,13 +89,14 @@ fn denied_before(before: &str) -> bool {
 }
 
 /// True when the words after a PR number say that it is not the fix: `#30
-/// is unrelated`, `#30 is not the fix`, `#30 does not fix it`.
+/// is unrelated`, `#30 is not the fix`, `#30 is not a fix`, `#30 does not
+/// fix it`. `#30 is not a rider` says nothing about the fix.
 fn denied_after(after: &str) -> bool {
     matches!(
         tokens(after).as_slice(),
         ["is", "unrelated", ..]
-            | ["is", "not", "related" | "a", ..]
-            | ["is", "not", "the", "fix", ..]
+            | ["is", "not", "related", ..]
+            | ["is", "not", "the" | "a", "fix", ..]
             | ["does", "not", "fix", ..]
     )
 }
@@ -134,6 +135,7 @@ mod tests {
             "Unrelated to #29 and PR #30",
             "#30 is unrelated",
             "#30 is not the fix",
+            "#30 is not a fix for this",
             "#30 does not fix it",
             "see #300",
         ] {
@@ -152,6 +154,9 @@ mod tests {
             "Do not merge others before #30",
             "Unrelated to #30.\nCorrection: #30 is the fix",
             "unrelated to the flake, #30 fixes it",
+            // NeoTech/agent-swarm#572: only `not a fix` denies the fix.
+            "#30 is not a rider because it fixes main.",
+            "#30 is not a candidate for the train",
         ] {
             assert!(names_fix(fix, 30), "{fix}");
         }

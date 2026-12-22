@@ -358,3 +358,28 @@ fn the_train_rules_base_red_main_and_a_stacked_pr() {
         ["ride stacked: the parent is not read"]
     );
 }
+
+/// #594: only a `BLOCKER` holds a merge (Camcraft docs/process/review.md).
+/// A second review of the head with only `SHOULD-FIX` findings does not
+/// fail the rider; findings that cannot be read still do.
+#[test]
+fn a_review_with_only_should_fix_findings_does_not_fail_a_rider() {
+    let second = |line: &str| {
+        let body = format!("<!-- pr-reviewer: {HEAD} -->\nAgent: r2 · mkinney\n{line}");
+        with(|f| push(f, note("mkinney", body, "u/r2", 200)))
+    };
+    // NeoTech/Camcraft#8204 review 6464486206.
+    let should_fix = second("Findings: 0 BLOCKER, 1 SHOULD-FIX, 1 NIT (inline).");
+    assert!(should_fix.is_empty(), "{should_fix:?}");
+    // NeoTech/Camcraft#7998 review 6467081908.
+    let remark = second("Findings: 0 BLOCKER, 0 SHOULD-FIX, 1 NIT (in this body)");
+    assert!(remark.is_empty(), "{remark:?}");
+    assert_eq!(
+        second("Findings: none"),
+        ["2 findings open at c0bc61782fc9: findings unreadable u/r2"]
+    );
+    assert_eq!(
+        second("Not built - needs a maintainer look"),
+        ["2 not built - maintainer look at c0bc61782fc9 u/r2"]
+    );
+}

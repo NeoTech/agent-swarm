@@ -24,13 +24,15 @@ fn a_gate_line_is_green_only_with_the_command_a_result_and_no_red_word() {
         format!("{CMD}: 12 steps ok, 0 failed, 0 stalled, 7.9 min"),
         format!("{CMD}: passed 12, failed 0"),
         format!("{CMD}: passed: 12, failed: 0, skipped=0"),
+        format!("{CMD}: 12 steps, 0 failed"),
     ] {
         assert!(green(&ok), "{ok}");
     }
     for red in [
         format!("{CMD}: 12 steps"),
-        // No green word: `0 failed` alone is not a result.
-        format!("{CMD}: 12 steps, 0 failed"),
+        // No green word and no number of steps: `0 failed` alone is not a
+        // result. With the steps it is (#594, crate::digest_riders_gate).
+        format!("{CMD}: 0 failed"),
         format!("{CMD}: 12 steps ok, 2 failed"),
         format!("{CMD}: ok, failed"),
         format!("{CMD}: 43 of 43 planned steps ok, 0 failed. Exit 2: one step was not planned"),
@@ -138,6 +140,49 @@ fn a_record_names_the_head() {
     assert!(!has_gate_record(&text, HEAD, &no_command));
 }
 
+/// NeoTech/agent-swarm#572: a head that only a quote or a code block names
+/// is not the head of the record.
+#[test]
+fn a_quoted_head_is_not_the_head_of_the_record() {
+    let rules = riders();
+    let line = format!("{CMD}: 12 steps ok, 0 failed");
+    for text in [
+        format!("> head {HEAD}\n\n{line}"),
+        format!("```\nhead {HEAD}\n```\n\n{line}"),
+        format!("> head {HEAD}\n\n{CMD} passed on bbbbbbbb"),
+    ] {
+        assert!(!has_gate_record(&text, HEAD, &rules), "{text}");
+    }
+    // A different full commit id in a quote still makes the head unsure.
+    let other = format!("head {HEAD}\n\n> old {OTHER}\n\n{line}");
+    assert!(!has_gate_record(&other, HEAD, &rules));
+}
+
+/// NeoTech/agent-swarm#572: a gate line that names a different commit by a
+/// short id is the record of that commit.
+#[test]
+fn a_short_id_of_a_different_commit_stops_the_record() {
+    let rules = riders();
+    let record = |line: &str| has_gate_record(&format!("head {HEAD}\n\n{line}"), HEAD, &rules);
+    for old in [
+        format!("{CMD} passed on bbbbbbbb"),
+        format!("{CMD} on deadbeef1234: passed"),
+        format!("{CMD} at head 1234567: 12 steps ok, 0 failed"),
+    ] {
+        assert!(!record(&old), "{old}");
+    }
+    let short = HEAD.get(..10).unwrap_or(HEAD);
+    for ok in [
+        format!("{CMD} on {short}: passed"),
+        // The number of a run is not a commit id.
+        format!("{CMD}, run quick-20261222-100617: 12 steps ok, 0 failed"),
+        // The line names the full head: the short id is the base.
+        format!("{CMD} (main 3c857306c4) on {HEAD}: 12 steps ok, 0 failed"),
+    ] {
+        assert!(record(&ok), "{ok}");
+    }
+}
+
 #[test]
 fn the_parents_of_a_stacked_pr_are_read_or_not_read() {
     let parents = |body: &str| stacked_parents(body, "stacked");
@@ -188,12 +233,18 @@ fn an_audit_passes_only_with_clean_findings_and_no_failed_verdict() {
         "## Result: Pre-Check",
         "Status: failed",
         "Verdict: PRECHECK",
+        // A number list mark (NeoTech/agent-swarm#572).
+        "1. Verdict: FAIL",
+        "2) **Verdict:** FAIL",
+        "- 3. Result: pre-check",
     ] {
         let text = format!("{clean}\n{fail}");
         assert_eq!(audit_not_passed(&text), verdict, "{fail}");
     }
+    // #594: a verdict line that says pass, with no word about findings.
+    assert_eq!(audit_not_passed("Verdict: pass"), None);
     assert_eq!(
-        audit_not_passed("Verdict: pass").as_deref(),
+        audit_not_passed("Verdict: clean").as_deref(),
         Some("findings unreadable")
     );
     // The findings line of an example with inner fences is not a result.
