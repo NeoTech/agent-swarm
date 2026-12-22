@@ -26,6 +26,8 @@ overrule each entry.
 - **Status**: proposed.
 - **Chosen**: before the last check, the loop takes monitor lines until
   250 ms pass with no line, or for 5 s in total (`Loop::settle`).
+  The loop takes no line after the 5 s, also when each line needs a slow
+  lease lookup. A lookup that runs at the limit still comes to its end.
 - **Why**: the monitor gives one line at a time and writes its cursor to the
   disk before the next one. `Loop::pump` stops after 5 ms with no line, so it
   can miss a hold that waits behind a different message. The cost is 250 ms
