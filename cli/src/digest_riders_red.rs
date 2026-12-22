@@ -6,14 +6,19 @@ use crate::digest::{bad, words, Gh};
 use crate::digest_riders_github::text_of;
 use crate::error::CoorError;
 
+/// The limit of the issue search. A list of this size can be cut.
+const RED_LIMIT: usize = 100;
+
 /// The open issues that say that the base is red, each with the text of
-/// its comments.
+/// its comments. A list that can be cut is an error: the issue that it does
+/// not show can name a PR as its fix.
 pub(crate) fn read_red_main(
     repo: &str,
     title: &str,
     gh: Gh<'_>,
 ) -> Result<Vec<(u64, String)>, CoorError> {
     let search = format!("{title} in:title");
+    let limit = RED_LIMIT.to_string();
     let list = words(&[
         "issue",
         "list",
@@ -24,11 +29,16 @@ pub(crate) fn read_red_main(
         "--search",
         &search,
         "--limit",
-        "20",
+        &limit,
         "--json",
         "number,title",
     ]);
     let issues: Vec<Value> = serde_json::from_str(&gh(&list)?).map_err(|_| bad("no issue list"))?;
+    if issues.len() >= RED_LIMIT {
+        return Err(bad(&format!(
+            "{RED_LIMIT} open issues for the red main title, the limit; the list can be cut"
+        )));
+    }
     let mut out = Vec::new();
     for issue in &issues {
         let named = text_of(issue, "title")

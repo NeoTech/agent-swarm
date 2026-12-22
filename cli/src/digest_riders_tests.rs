@@ -333,6 +333,26 @@ fn an_author_with_no_rider_gets_no_set_key_and_a_failed_list_is_an_error() {
     ));
 }
 
+/// A cut list of red-main issues can hide the issue that a PR fixes.
+#[test]
+fn a_cut_list_of_red_main_issues_is_an_error() {
+    let calls = Mutex::new(Vec::new());
+    let base = fake(&calls, None);
+    let many = |args: &[String]| -> Result<String, CoorError> {
+        let joined = args.join(" ");
+        if joined.starts_with("issue list") && joined.contains("--search") {
+            let at = args.iter().position(|a| a == "--limit").expect("a limit");
+            let limit: usize = args[at + 1].parse().expect("a number");
+            let issue = |n: usize| json!({"number": 900 + n, "title": "other"});
+            let list: Vec<_> = (0..150).map(issue).take(limit).collect();
+            return Ok(json!(list).to_string());
+        }
+        base(args)
+    };
+    let err = digest(&s(&["--riders"]), &many, NOW).expect_err("a cut list");
+    assert!(err.to_string().contains("the list can be cut"), "{err}");
+}
+
 #[test]
 fn the_fix_of_a_red_main_and_an_unread_parent_do_not_ride() {
     let calls = Mutex::new(Vec::new());

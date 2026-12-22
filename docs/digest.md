@@ -248,7 +248,8 @@ riders: 1 · set riders-3f0c9a1e5b7d2c44
   counts as `P1` (two reviews), but it does not replace the audit of
   condition 5. A PR
   list, a collaborator list or an issue list that cannot be read stops the
-  command with an error and exit code 1.
+  command with an error and exit code 1. A search for the issues of a red
+  main that gives 100 issues, the limit, stops it too: the list can be cut.
 - **The conditions** (NeoTech/Camcraft `docs/process/merge.md`, "Merge loop
   conditions" and "Train riders"):
 
