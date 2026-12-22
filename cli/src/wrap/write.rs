@@ -1,4 +1,4 @@
-//! The writes of `coor wrap` to the tool (NeoTech/agent-swarm#453): the typed line and Enter; Enter checks for a key of the user under the lock of the writer (the lock order of docs/decisions/446-coor-wrap.md).
+//! The writes of `coor wrap` to the tool (NeoTech/agent-swarm#453, #585): the typed line, as a bracketed paste or as keys, and Enter; Enter checks for a key of the user under the lock of the writer (the lock order of docs/decisions/446-coor-wrap.md).
 
 use std::io::Write;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use super::deliver::Deliverer;
 use super::input::Kind;
+use super::paste;
 
 /// The writer to the tool. The key thread and the wrapper loop share it.
 pub type Writer = Mutex<Box<dyn Write + Send>>;
@@ -17,15 +18,17 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The Type step of the wrapper loop: write the line that the deliverer
 /// gave at `now`. The result is the time of the typed line for the Enter
 /// step. `None`: the write failed, the deliverer forgets the line, and it
-/// gets no Enter.
+/// gets no Enter. `as_paste`: the tool has mode 2004 on and its profile
+/// allows a bracketed paste (#585).
 pub fn type_step(
     writer: &Writer,
     deliverer: &mut Deliverer,
     line: &str,
+    as_paste: bool,
     now: Instant,
     note: &mut dyn FnMut(&str),
 ) -> Option<Instant> {
-    if type_line(writer, line, note) {
+    if type_line(writer, line, as_paste, note) {
         Some(now)
     } else {
         deliverer.write_failed();
@@ -33,13 +36,15 @@ pub fn type_step(
     }
 }
 
-/// Write the line without Enter and log it. A failed write logs a
-/// `coor wrap:` line that says so, and no `typed:` line. `false`: the write
-/// failed.
-fn type_line(writer: &Writer, line: &str, note: &mut dyn FnMut(&str)) -> bool {
+/// Write the line without Enter and log it. A paste goes with its start and
+/// its end in one write under the lock, so no key of the user gets into it.
+/// A failed write logs a `coor wrap:` line that says so, and no `typed:`
+/// line. `false`: the write failed.
+fn type_line(writer: &Writer, line: &str, as_paste: bool, note: &mut dyn FnMut(&str)) -> bool {
+    let bytes = paste::bytes(line, as_paste);
     let written = {
         let mut tool = lock(writer);
-        tool.write_all(line.as_bytes()).and_then(|()| tool.flush())
+        tool.write_all(&bytes).and_then(|()| tool.flush())
     };
     match written {
         Ok(()) => {

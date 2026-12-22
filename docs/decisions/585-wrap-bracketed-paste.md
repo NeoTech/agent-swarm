@@ -1,0 +1,69 @@
+# 585: `coor wrap` sends a line as a bracketed paste
+
+Status: proposed (decided by the worker of #585). The maintainer can change
+each item.
+
+## Problem
+
+`coor wrap` wrote a line to the tool as fast keys. Claude Code 2.1.354 to
+2.1.356 turns a long line into a paste mark, but it leaves old text on the
+screen behind the mark. The check before Enter then reads a text that is not
+the typed line, so no Enter goes. That is correct, but the text stays in the
+field and holds each later line. The measurements are in #585: with a
+bracketed paste, the field shows only the mark.
+
+## Decision
+
+1. **A bracketed paste when two conditions are true.** The tool has mode 2004
+   on (`ESC [ ? 2004 h`), and the profile has `bracketed_paste = true`. Then
+   coor writes `ESC [ 200 ~`, the line and `ESC [ 201 ~` in one write, under
+   the lock of the writer. No key of the user can go between them. coor reads
+   the mode from the screen model, at the same moment as the input field.
+   Else coor writes the line as keys, as before.
+2. **Each line, not only a long line.** The length at which Claude Code
+   changes a text to a mark is not documented. One way for all lines needs no
+   such number.
+3. **Each control character becomes a space, two times.** `classify::clean`
+   does it for the text of a message, as before. `paste::bytes` does it again
+   for each line at the write, for a paste and for keys. The control
+   characters are C0, DEL and C1. The end of a paste and Enter each need one
+   of them. The function looks at one character at a time, so a sequence that
+   is cut in two or nested cannot become whole again. The deliverer uses the
+   same text for its compare.
+4. **The checks do not change.** The rules before the line, the compare of the
+   field text with the typed line, the key check and the separate Enter stay
+   as they are. A text behind the mark still stops the Enter.
+5. **`bracketed_paste` is `false` for a profile of the file.** It is `true`
+   for the built-in `claude` profile only. A different tool can show a paste
+   as a mark that its profile does not know, and then no line would get its
+   Enter. An existing profile thus keeps its behaviour.
+6. **A resize keeps the mode.** coor makes a new screen model for a new size,
+   and copies the mode to it.
+
+## Dropped
+
+- **Accept text behind the mark.** It can be text of the user (#451, #453).
+- **Remove the text from the field after a failed check.** coor cannot know
+  that the text is its own.
+- **A paste with no look at mode 2004.** A tool with the mode off reads the
+  start of the paste as keys.
+- **`true` as the default for each profile.** See item 5.
+
+## Known limits
+
+- After a window that is too small for the screen model, or after a failure of
+  the model, coor does not know the mode. It types keys until the tool sets
+  the mode again.
+- A tool can turn the mode off between the check and the write. The time is
+  less than one tick of the loop (50 ms), as for a dialog that opens there.
+
+## Tests
+
+- `paste_tests.rs`: `ESC [ 201 ~` whole, cut in two, nested and as C1; CR, LF
+  and other control characters; 5000 random hostile lines.
+- `pty_paste_tests.rs`: a fake tool in a pseudo-terminal keeps each byte. A
+  long line gets its Enter and does not hold the next line. Hostile text
+  gives no key. A tool without mode 2004, and a profile without the key, get
+  keys, and the text behind the mark still stops the Enter.
+- `model_tests.rs`: the mode goes on and off, and a resize keeps it.
+- Not run by the worker: `scripts/wrap-live-test.sh` with Claude Code.

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Fix: `coor wrap` sends a line to Claude Code as a bracketed paste (#585).
+  Before, a long line went as fast keys, Claude Code left old text behind its
+  paste mark, the line got no Enter, and it held each later line. coor
+  replaces each control character of a line with a space before the write, so
+  no message can end the paste or send Enter. The check before Enter does not
+  change. A tool that has not turned on mode 2004 gets keys, as before. New
+  profile key `bracketed_paste` of `[wrap.tool.<name>]`: built in `true` for
+  `claude`, default `false`. If your `config.toml` has its own `claude`
+  profile, add `bracketed_paste = true` to it.
 - Changed: the broker now refuses `file:pr/<N>` with `409 lease_held` when
   another holder holds `issue:<N>` or any lease linked to `pr: <N>`, and
   refuses taking or renewing `issue:<N>` or any lease linked to `pr: <N>` when

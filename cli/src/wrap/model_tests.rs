@@ -51,6 +51,26 @@ fn a_resize_with_no_new_drawing_keeps_the_field_and_the_cursor() {
 }
 
 #[test]
+fn the_paste_mode_follows_the_tool_and_stays_after_a_resize() {
+    let mut model = Model::new((80, 24));
+    assert!(!model.bracketed_paste(), "off at the start");
+    // The sequence can come in two reads.
+    model.process(b"\x1b[?20");
+    model.process(b"04h");
+    assert!(model.bracketed_paste());
+    model.resize((61, 30), Some(&claude()));
+    assert!(model.bracketed_paste(), "a resize keeps the mode");
+    model.process(b"\x1b[?2004l");
+    assert!(!model.bracketed_paste());
+    model.resize((80, 24), Some(&claude()));
+    assert!(!model.bracketed_paste());
+    // No screen model: not known, so keys.
+    model.process(b"\x1b[?2004h");
+    model.resize((5, 1), Some(&claude()));
+    assert!(!model.bracketed_paste());
+}
+
+#[test]
 fn text_that_a_smaller_window_cuts_keeps_the_field_blocked() {
     let frame = "─".repeat(30);
     for text in ["draft", "漢"] {

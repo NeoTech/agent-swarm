@@ -254,7 +254,7 @@ pub fn run_gated(
         }
         if let Some(profile) = &run.profile {
             let now = Instant::now();
-            let (field, text, quiet, keys_idle) = {
+            let (field, text, quiet, keys_idle, as_paste) = {
                 let shared = lock(&shared);
                 let (field, text) = shared.model.read(profile);
                 (
@@ -262,6 +262,7 @@ pub fn run_gated(
                     text,
                     now.saturating_duration_since(shared.last_output),
                     now.saturating_duration_since(shared.last_key),
+                    profile.bracketed_paste && shared.model.bracketed_paste(),
                 )
             };
             let view = View {
@@ -286,7 +287,8 @@ pub fn run_gated(
                     if run.trace {
                         trace_screen(&mut *run.note, &shared, profile, "before the typed line");
                     }
-                    typed_at = write::type_step(&writer, &mut run.deliverer, &text, now, run.note);
+                    let d = &mut run.deliverer;
+                    typed_at = write::type_step(&writer, d, &text, as_paste, now, run.note);
                     no_enter += usize::from(typed_at.is_none());
                 }
                 Step::Enter => {

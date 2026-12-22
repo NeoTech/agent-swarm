@@ -87,6 +87,14 @@ impl Model {
             })
     }
 
+    /// True while the tool has bracketed paste (mode 2004) on (#585). With no
+    /// screen model the mode is not known: false, so a line goes as keys.
+    pub fn bracketed_paste(&self) -> bool {
+        self.parser
+            .as_ref()
+            .is_some_and(|parser| parser.screen().bracketed_paste())
+    }
+
     /// The form of the lower rows for the trace, with no text (#476).
     pub fn shape(&self, profile: &Profile) -> String {
         self.parser.as_ref().map_or_else(
@@ -108,6 +116,10 @@ fn copy(old: &vt100::Screen, new: &mut vt100::Parser) {
     let (rows, cols) = new.screen().size();
     if old.alternate_screen() {
         new.process(b"\x1b[?1049h");
+    }
+    // The tool sets the mode once, not after each resize (#585).
+    if old.bracketed_paste() {
+        new.process(b"\x1b[?2004h");
     }
     for row in 0..rows.min(old.size().0) {
         let cut = old.cell(row, cols - 1).is_some_and(vt100::Cell::is_wide);

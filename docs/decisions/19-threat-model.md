@@ -217,7 +217,9 @@ refuses a request that supplies it, so the header names the real sender
 body. Only a message to the agent id of the receiver is typed, not one to a
 group or to `all`. The text is cleaned: no control character, line end or
 invisible format character, one logical line of at most 2000 characters
-(it can wrap on the screen). coor types
+(it can wrap on the screen). The write step removes each control character
+again, so no text can end the bracketed paste that carries the line, press a
+control key or send Enter (#585). coor types
 only into an empty input field of a known tool profile, after 3 seconds
 with no key. A nudge and the line of an ended monitor also wait for 1.5
 seconds with no output. A direct message can go in during a turn: the tool
@@ -241,7 +243,8 @@ sender. Keep `direct_from` short. List only the coordinator or the operator
 that must give orders. Revoke a leaked token at once (section 2). A text in a
 message body or a file that only looks like the header is data. See
 [the coor wrap decision](446-coor-wrap.md),
-[the decision of #464](464-wrap-type-when-busy.md) and
+[the decision of #464](464-wrap-type-when-busy.md),
+[the decision of #585](585-wrap-bracketed-paste.md) and
 [the guide](../wrap.md).
 
 **The channel path (#480).** With `deliver = "channel"` (Claude Code only),
