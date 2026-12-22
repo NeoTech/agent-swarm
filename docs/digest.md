@@ -224,7 +224,8 @@ Each eligible PR is sorted by priority, then help kind (`audit`, `review`,
   independent collaborator. The auditor is not the author and not a counted
   reviewer (by agent id, or by account when the PR has no `Agent:` line). An
   audit with a `BLOCKER` line or a failed `Verdict` line (also after a list
-  prefix such as `-` or `1.`) does not clear the PR. A negated word does not
+  prefix such as `-` or `1.`) does not clear the PR. `Verdict: rejected` and
+  `Verdict: not a pass` are failed verdicts too. A negated word does not
   fail the verdict (`Verdict: pass, no changes requested`).
 - **`review`**: clean state (not conflicting, no `block_labels`, no open change
   request or current-head blocker) with fewer counted reviews on the current

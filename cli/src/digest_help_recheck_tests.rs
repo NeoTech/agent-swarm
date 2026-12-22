@@ -149,6 +149,59 @@ fn a_negated_word_in_a_passing_verdict_does_not_fail_the_audit() {
     assert_eq!(eval(pr, &[review, audit]), None, "the audit clears the PR");
 }
 
+/// The opposite case of #554 (NeoTech/agent-swarm#563): a failed verdict in
+/// other words must not clear the PR.
+#[test]
+fn a_rejected_or_not_a_pass_verdict_fails_the_audit() {
+    for fail in [
+        "Verdict: rejected",
+        "**Verdict:** REJECTED at the head",
+        "Verdict: reject",
+        "Verdict: not a pass",
+        "- Verdict: **not a pass**, the slot is not in the log",
+        "Verdict: not yet clean",
+        "Verdict: this is not a clean pass",
+        "Verdict: this audit rejects the PR",
+        "Verdict: not a pass, the auditor rejects it",
+        "Verdict: clean? No. The auditor rejects it",
+        "Verdict: pass is not possible, the PR is rejected",
+        "Verdict: a rejection",
+    ] {
+        assert!(audit_failed(fail), "{fail}");
+    }
+    for pass in [
+        "Verdict: pass, not a rejection",
+        "Verdict: pass, the parser correctly rejects invalid input",
+        "Verdict: pass, not rejected",
+        "Verdict: pass, no rejected rows",
+        "Verdict: pass, the nit is not a blocker",
+        "Verdict: clean. This is not a P1; passed all rows",
+    ] {
+        assert!(!audit_failed(pass), "{pass}");
+    }
+
+    let note = |author: &str, body: String| Note {
+        author: author.into(),
+        body,
+        url: "https://x/n".into(),
+        state: "COMMENTED".into(),
+        at: NOW - 1800,
+    };
+    for verdict in ["rejected", "not a pass"] {
+        let review = note(
+            "qsmits",
+            format!("<!-- pr-reviewer: {HEAD} -->\nAgent: q1-rev · qsmits\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT"),
+        );
+        let audit = note(
+            "NeoTech",
+            format!("<!-- review-audit: {HEAD} -->\nAgent: n1-aud · NeoTech\nVerdict: {verdict}"),
+        );
+        let entry = eval(pr_item(34, "mkinney", Some("m3-writer")), &[review, audit])
+            .expect("the PR stays in the list");
+        assert_eq!(entry.kind, HelpKind::Audit, "{verdict}");
+    }
+}
+
 /// A broker where another agent gets the contested key after the recheck: the
 /// first read shows the own lease and a claim, each later read the new lease.
 struct ReplacedLease {
