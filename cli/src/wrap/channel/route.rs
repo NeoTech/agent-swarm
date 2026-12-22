@@ -161,7 +161,13 @@ impl Router {
             return;
         }
         // A stop order is not a task: it does not wait for the gate (#541).
-        if self.gate.is_some() && !matches!(action, Action::Stop(_)) {
+        // Each older held task becomes a nudge: after the stop order, an old
+        // `GO` would undo it.
+        if matches!(action, Action::Stop(_)) {
+            for (task, _) in &mut self.pending_tasks {
+                *task = Action::Nudge;
+            }
+        } else if self.gate.is_some() {
             self.pending_tasks.push_back((action, envelope));
             return;
         }

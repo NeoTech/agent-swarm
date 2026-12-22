@@ -116,6 +116,18 @@ wrote nothing since the text was typed, so nothing is typed until it writes";
 /// The most direct messages that wait. An older one becomes a nudge.
 pub const MAX_WAITING: usize = 50;
 
+/// A direct line that waits.
+#[derive(Debug)]
+struct Waiting {
+    line: String,
+    /// The broker time of its message, in seconds of the Unix epoch.
+    sent: i64,
+    /// True for a stop order.
+    stop: bool,
+    /// True for a task that is older than a stop order that came after it.
+    before_stop: bool,
+}
+
 /// The lines that wait, and the state of the one that is typed now.
 #[derive(Debug)]
 pub struct Deliverer {
@@ -123,9 +135,8 @@ pub struct Deliverer {
     nudge_text: Option<String>,
     /// The lines of coor itself. They go before each other waiting line.
     notice: VecDeque<String>,
-    /// The direct lines, each with the broker time of its message, and true
-    /// for a stop order.
-    direct: VecDeque<(String, i64, bool)>,
+    /// The direct lines that wait.
+    direct: VecDeque<Waiting>,
     /// The number of direct tasks (no stop order) that left the queue (#541).
     left: u64,
     nudge: bool,
@@ -212,9 +223,19 @@ impl Deliverer {
     /// Take the action of one monitor line.
     pub fn push(&mut self, action: Action) {
         let (action, stop) = action.split();
+        if stop {
+            for task in self.direct.iter_mut().filter(|task| !task.stop) {
+                task.before_stop = true;
+            }
+        }
         match action {
             Action::Direct { line, sent } => {
-                self.direct.push_back((line, sent, stop));
+                self.direct.push_back(Waiting {
+                    line,
+                    sent,
+                    stop,
+                    before_stop: false,
+                });
                 if self.direct.len() > MAX_WAITING {
                     self.first_to_nudge();
                 }
@@ -230,8 +251,8 @@ impl Deliverer {
     /// Remove the direct lines at the front that became too old while they
     /// waited. They are not typed: they give a nudge.
     fn drop_old(&mut self, clock: i64) {
-        while let Some((_, sent, _)) = self.direct.front() {
-            if classify::recent(*sent, clock) {
+        while let Some(first) = self.direct.front() {
+            if classify::recent(first.sent, clock) {
                 return;
             }
             self.first_to_nudge();
@@ -336,6 +357,9 @@ impl Deliverer {
             return Step::Wait;
         }
         if self.nudge && self.pace.ready(now, view.keys_idle, quiet) {
+            if self.stop_nudge {
+                self.replaced_to_nudge();
+            }
             self.nudge = false;
             self.stop_nudge = false;
             if let Some(text) = self.nudge_text.clone() {
@@ -369,3 +393,7 @@ mod pace_tests;
 #[cfg(test)]
 #[path = "deliver_settle_tests.rs"]
 mod settle_tests;
+
+#[cfg(test)]
+#[path = "deliver_stop_tests.rs"]
+mod stop_tests;

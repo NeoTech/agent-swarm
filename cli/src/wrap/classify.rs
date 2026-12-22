@@ -128,45 +128,53 @@ pub fn classify(line: &str, me: &Receiver) -> Action {
     let Ok(value) = serde_json::from_str::<Value>(line) else {
         return Action::Nothing;
     };
-    match delivery(&value, me) {
+    let stop = is_stop(&value, me);
+    match delivery(&value, me, stop) {
         Action::Nothing => Action::Nothing,
-        action if is_stop(value, me) => Action::Stop(Box::new(action)),
+        action if stop => Action::Stop(Box::new(action)),
         action => action,
     }
 }
 
-/// True for a stop order to this agent, by the rule of `status::signal`. The
-/// word [`DIRECT_WORD`] before the text does not count.
-fn is_stop(mut value: Value, me: &Receiver) -> bool {
-    let text = |key: &str| value[key].as_str().unwrap_or_default().to_string();
-    let (from, to, body) = (text("from"), text("to"), text("body"));
-    if let Some(rest) = body.strip_prefix(DIRECT_WORD) {
-        value["body"] = rest.into();
+/// True for a stop order to this agent: the one place of this rule for the
+/// two deliveries.
+///
+/// - A typed command `hold`, `stop`, `freeze` or `pause`, with any argument.
+///   The broker pauses an agent by its id, its display name or `all`
+///   (`worker/src/preflight.ts`, docs/protocol.md section 25), and coor does
+///   not know its own display name. A command for a different agent costs
+///   one fixed nudge, which starts no task.
+/// - A direct text message, by the rule of `status::signal`. The word
+///   [`DIRECT_WORD`] before the text does not count.
+fn is_stop(value: &Value, me: &Receiver) -> bool {
+    if value["kind"] == "command" {
+        return value["command"]["cmd"]
+            .as_str()
+            .is_some_and(|cmd| status::is_stop_word(&cmd.to_ascii_uppercase(), true));
     }
+    let text = |key: &str| value[key].as_str().unwrap_or_default().to_string();
+    let body = text("body");
+    let body = body.strip_prefix(DIRECT_WORD).unwrap_or(&body);
+    let message = serde_json::json!({ "kind": value["kind"], "body": body });
     let reader = Reader {
         agent_id: Some(me.agent_id.clone()),
-        // The monitor gives only the lines of the groups of this agent.
-        groups: to
-            .strip_prefix("group:")
-            .map(str::to_string)
-            .into_iter()
-            .collect(),
+        groups: Vec::new(),
         all: false,
     };
     let envelope = message::Envelope {
         seq: 0,
-        from,
-        to,
+        from: text("from"),
+        to: text("to"),
         line: String::new(),
     };
     matches!(
-        status::signal(&value, &envelope, &reader),
+        status::signal(&message, &envelope, &reader),
         Some(Signal::Stop(_))
     )
 }
 
 /// How the message goes to the tool.
-fn delivery(value: &Value, me: &Receiver) -> Action {
+fn delivery(value: &Value, me: &Receiver, stop: bool) -> Action {
     let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default();
     let (from, to, body) = (text("from"), text("to"), text("body"));
     if from.is_empty() || from == me.agent_id {
@@ -182,7 +190,9 @@ fn delivery(value: &Value, me: &Receiver) -> Action {
         }
         return Action::Nudge;
     }
-    if to.starts_with("group:") || (to == "all" && body.starts_with("COUNCIL ")) {
+    // The broker acts on a typed pause to `all` too. Only a typed command to
+    // `all` can be a stop order here.
+    if to.starts_with("group:") || (to == "all" && (stop || body.starts_with("COUNCIL "))) {
         return Action::Nudge;
     }
     Action::Nothing
@@ -215,4 +225,4 @@ fn direct_line(value: &Value, from: &str, body: &str, me: &Receiver) -> Option<A
 
 #[cfg(test)]
 #[path = "classify_tests.rs"]
-mod tests;
+pub(in crate::wrap) mod tests;

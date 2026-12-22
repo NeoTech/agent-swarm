@@ -241,6 +241,12 @@ pub enum Signal {
     Go,
 }
 
+/// The stop words, in capitals. `pause` stops only as a typed command. This is the one list of them for the
+/// status and for the preflight gate of `coor wrap` (#541).
+pub fn is_stop_word(word: &str, command: bool) -> bool {
+    matches!(word, "HOLD" | "STOP" | "FREEZE") || command && word == "PAUSE"
+}
+
 /// The listener rule. A message counts only when it is for this agent and from a different sender. A typed
 /// command (direct, `all` or a group of this agent) `hold`, `stop`, `freeze` or `pause` stops, `go` or `resume`
 /// clears; with arguments it must name this agent. A direct text message counts when its first word is `HOLD`,
@@ -272,8 +278,9 @@ pub fn signal(value: &Value, envelope: &message::Envelope, reader: &Reader) -> O
         _ => return None,
     };
     match word.as_str() {
-        "HOLD" | "STOP" | "FREEZE" => Some(Signal::Stop(format!("{word} from {}", envelope.from))),
-        "PAUSE" if command => Some(Signal::Stop(format!("{word} from {}", envelope.from))),
+        stop if is_stop_word(stop, command) => {
+            Some(Signal::Stop(format!("{word} from {}", envelope.from)))
+        }
         "GO" => Some(Signal::Go),
         "RESUME" if command => Some(Signal::Go),
         _ => None,

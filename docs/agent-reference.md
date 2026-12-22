@@ -522,9 +522,11 @@ field of the tool. Not in a session of `coor agent run`.
   when `[wrap] preflight` is true (the default) and the tool is `claude`,
   `agy`, `codex` or `grok`, coor runs `coor preflight --tool <tool>`:
   - `WAIT`: holds the start or task, logs `coor wrap: preflight WAIT ...`,
-    and tries again after `retry`. A stop order (`HOLD`, `STOP`, `FREEZE` or
-    a typed `pause`) does not wait. A held message can come after it: compare
-    the `seq` before you act on it.
+    and tries again after `retry`. A stop order does not wait: a direct
+    `HOLD`, `STOP` or `FREEZE`, or a typed `hold`, `stop`, `freeze` or
+    `pause` to you, your group or `all`. A held direct message that is older
+    than the stop order then comes as a nudge: read the log in the order of
+    `seq`.
   - `READY review-only`: sends `[coor wrap] Preflight level: review-only.
     With review-only, take no new issue.` so the session takes only reviews
     and train checks. A tool with no profile cannot get this line: coor holds

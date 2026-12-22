@@ -198,10 +198,13 @@ fn a_typed_stop_order_does_not_wait_for_the_gate() {
     assert!(!read(&log).contains("typed: [coor nudge]"));
     let now = jiff::Timestamp::now().to_string();
     broker.push_raw(json!({"v": 1, "ts": now, "channel": "NeoTech/Camcraft", "from": "admin",
-        "to": "w541e", "kind": "command", "body": "pause", "command": {"cmd": "pause", "args": []}}));
+        "to": "w541e", "kind": "command", "body": "pause", "command": {"cmd": "pause", "args": ["all"]}}));
     wait("the nudge of pause", || {
         read(&log).contains("typed: [coor nudge]")
     });
+    // The gate opens: the older task must not come after the HOLD.
+    std::fs::write(dir.join("pct"), "10").unwrap();
+    std::thread::sleep(Duration::from_secs(5));
     std::fs::write(dir.join("stop"), "").unwrap();
     let _ = finish(wrap);
     assert!(!read(&got).contains("held task"), "{}", read(&got));

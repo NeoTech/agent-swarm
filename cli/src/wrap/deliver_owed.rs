@@ -152,22 +152,38 @@ impl Deliverer {
     pub(super) fn next_direct(&self) -> Option<usize> {
         self.direct
             .iter()
-            .position(|(_, _, stop)| *stop || !self.hold_tasks)
+            .position(|next| next.stop || !self.hold_tasks)
     }
 
-    /// Take the direct line that can go now, and count a task.
+    /// Take the direct line that can go now, and count a task. A stop order
+    /// that goes before held tasks replaces the older ones.
     pub(super) fn take_direct(&mut self) -> Option<String> {
-        let (text, _, stop) = self.direct.remove(self.next_direct()?)?;
-        self.left = self.left.wrapping_add(u64::from(!stop));
-        Some(text)
+        let next = self.direct.remove(self.next_direct()?)?;
+        if !next.stop {
+            self.left = self.left.wrapping_add(1);
+        } else if self.hold_tasks {
+            self.replaced_to_nudge();
+        }
+        Some(next.line)
+    }
+
+    /// Each held task that is older than a stop order gives a nudge: typed
+    /// after the stop order, an old `GO` would undo it. The agent reads the
+    /// messages in the log, in their order.
+    pub(super) fn replaced_to_nudge(&mut self) {
+        let before = self.direct.len();
+        self.direct.retain(|task| !task.before_stop);
+        let gone = before - self.direct.len();
+        self.left = self.left.wrapping_add(gone as u64);
+        self.nudge |= gone > 0;
     }
 
     /// The first direct line is not typed: it gives a nudge.
     pub(super) fn first_to_nudge(&mut self) {
-        if let Some((_, _, stop)) = self.direct.pop_front() {
-            self.left = self.left.wrapping_add(u64::from(!stop));
+        if let Some(first) = self.direct.pop_front() {
+            self.left = self.left.wrapping_add(u64::from(!first.stop));
             self.nudge = true;
-            self.stop_nudge |= stop;
+            self.stop_nudge |= first.stop;
         }
     }
 
@@ -188,7 +204,7 @@ impl Deliverer {
             return None;
         }
         self.drop_old(view.clock);
-        if self.direct.iter().any(|(_, _, stop)| !stop) {
+        if self.direct.iter().any(|next| !next.stop) {
             return Some(Task::Queued(self.left));
         }
         let quiet = view.quiet >= self.timings.quiet;
