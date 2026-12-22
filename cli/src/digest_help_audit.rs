@@ -1,7 +1,8 @@
 //! Audit and reviewer independence for `coor digest --help-wanted` (NeoTech/agent-swarm#529): the `<!-- review-audit: <sha> -->` marker of NeoTech/Camcraft docs/process/review.md (Audit marker), its failed verdict, and the counted reviewers by agent id or GitHub account.
 
-use crate::digest_eval::{same_login, Counted, Note, Pr};
+use crate::digest_eval::{safety_path_hit, same_login, Counted, Note, Pr};
 use crate::digest_help_eval::CallerIdentity;
+use crate::digest_rules::DigestRules;
 use crate::digest_text::{agent_id, audit_marker, has_blocker, reviewer_marker};
 
 /// The GitHub accounts that wrote the counted reviews at `head`: a clean
@@ -23,6 +24,19 @@ pub fn counted_accounts<'a>(
         })
         .map(|n| n.author.as_str())
         .collect()
+}
+
+/// True when the file list puts a PR under the safety floor: a path of
+/// `safety_paths`, or a path of `audit_paths` of `[riders]` (a PR there
+/// merges only after its review audit; #588).
+pub fn floor_path_hit(pr: &Pr, rules: &DigestRules) -> bool {
+    let audit_paths = rules.riders.as_ref().map(|r| r.audit_paths.as_slice());
+    safety_path_hit(pr, rules)
+        || audit_paths.is_some_and(|paths| {
+            pr.files
+                .iter()
+                .any(|file| paths.iter().any(|prefix| file.starts_with(prefix.as_str())))
+        })
 }
 
 /// Remove an ordered-list prefix (`1.` or `1)`) from the start of a line.
