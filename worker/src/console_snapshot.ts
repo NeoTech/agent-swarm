@@ -1,7 +1,7 @@
 // The console snapshot (docs/console.md): agents, leases, messages, the process version and the host history. Moved out of console_desk.ts for the 400-line limit (NeoTech/agent-swarm#517).
 
 import type { ConsoleDesk } from "./console_desk.js";
-import { liveClients, liveState, liveStreams } from "./live_state.js";
+import { liveClients, livePins, liveState, liveStreams } from "./live_state.js";
 import { Profiles } from "./profiles.js";
 
 /** The console snapshot. `fullDetails` adds profile fields; a metrics reader leaves them out. */
@@ -20,6 +20,7 @@ export function consoleSnapshot(
   // Issue #238: every agent list uses one live-state rule; a dead stream does not count.
   const alive = liveStreams(sockets, now),
     clients = liveClients(sockets, now),
+    pins = livePins(sockets, now),
     activity = desk.activityTimes(),
     statuses = desk.statuses.views(now),
     jobs = desk.jobs.views(now),
@@ -65,6 +66,8 @@ export function consoleSnapshot(
         ...(profiles ? { profile_groups: profileGroups } : {}),
         agent_id: agent,
         client_version: desk.versions.get(agent),
+        // Issue #532: the version pin of the agent (display only), or null.
+        pinned_version: pins.get(agent) ?? null,
         ...desk.process.fields(agent, processVersion),
         // Issue #265: the last `coor preflight` result, or null.
         preflight: desk.preflight.get(agent),

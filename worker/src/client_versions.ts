@@ -16,6 +16,15 @@ export function userAgentVersion(header: string | null): string | null {
   return header?.startsWith("coor/") ? clientVersion(header.slice(5)) : null;
 }
 
+/** The request header of a stream with the version pin of its client (#532). */
+export const PIN_HEADER = "X-Coor-Pinned-Version";
+
+/** Read a version pin: a release `X.Y.Z`. Each other value gives null. Display only. */
+export function pinnedVersion(value: unknown): string | null {
+  const version = clientVersion(value);
+  return version !== null && /^[\d.]+$/.test(version) ? version : null;
+}
+
 export class ClientVersions {
   constructor(private readonly storage: LogStorage) {
     storage.sql.exec("CREATE TABLE IF NOT EXISTS client_versions (agent TEXT PRIMARY KEY, version TEXT)");

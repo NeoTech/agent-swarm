@@ -22,6 +22,9 @@ pub(super) fn serve_stream(stream: TcpStream, state: &Arc<State>, authorized: bo
                 .unwrap_or_default()
                 .to_owned()
         };
+        let pin = req.headers().get("x-coor-pinned-version");
+        let pin = pin.and_then(|value| value.to_str().ok());
+        state.pins.lock().unwrap().extend(pin.map(str::to_owned));
         let deny = header("x-coor-deny-policy");
         state.deny_policies.lock().unwrap().push(deny);
         let kind = header("x-coor-client-kind");
