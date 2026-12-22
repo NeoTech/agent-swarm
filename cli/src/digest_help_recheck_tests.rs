@@ -111,11 +111,16 @@ fn a_negated_word_in_a_passing_verdict_does_not_fail_the_audit() {
         "Verdict: pass without any changes",
         "Verdict: clean, no tests failed",
         "Verdict: pass",
+        // NeoTech/Camcraft PR 7988, issuecomment-7926007089 (#603).
+        "Verdict: pass. The counted review stands. This audit changes no label. `clean-head` stays with the reviewer who set it.",
+        "Verdict: pass. This audit changes nothing.",
     ] {
         assert!(!audit_failed(pass), "{pass}");
     }
     for fail in [
         "Verdict: changes requested",
+        "Verdict: changes, no pass",
+        "Verdict: the code changes no test, it fails",
         "Verdict: changes needed, no tests added",
         "Verdict: failed",
         "Verdict: needs rework",

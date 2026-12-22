@@ -274,7 +274,7 @@ pub(crate) fn evaluate_with(
     let (mut counted, old_reviews) = collect_reviews(&pr, notes, reviewers);
     // #601: a review that failed its audit is no counted review.
     let voided = rules.failed_audit_voids_review
-        && void_by_failed_audit(&mut counted, &pr, notes, collaborators, &head);
+        && void_by_failed_audit(&mut counted, &pr, notes, (collaborators, reviewers), &head);
     let idle_secs = now.saturating_sub(last_author_activity(&pr, notes));
     let (min_h, max_h) = filter.idle_bounds(rules)?;
 

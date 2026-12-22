@@ -1,4 +1,4 @@
-//! Tests of `outside_reviews` and `failed_audit_voids_review` (NeoTech/agent-swarm#601): whole runs of `coor digest --help-wanted` with a fake gh, on the record lines of NeoTech/Camcraft PRs 8022, 7957, 8096, 8094, 8122 and 7997 as they were on 2026-12-22, and on four made PRs (9001 to 9004).
+//! Tests of `outside_reviews` and `failed_audit_voids_review` (NeoTech/agent-swarm#601): whole runs of `coor digest --help-wanted` with a fake gh, on the record lines of NeoTech/Camcraft PRs 8022, 7957, 8096, 8094, 8122 and 7997 as they were on 2026-12-22, and on five made PRs (9001 to 9005; 9005 is for #604).
 
 use std::sync::Mutex;
 
@@ -25,7 +25,7 @@ type Record = (
 );
 
 /// `(pr, head, author account, author agent, changed file)`.
-const PRS: [(u64, &str, &str, &str, &str); 10] = [
+const PRS: [(u64, &str, &str, &str, &str); 11] = [
     (
         8022,
         "6a7fcf21abcf24a1ac506d6c06476aa9ffd9982e",
@@ -96,6 +96,13 @@ const PRS: [(u64, &str, &str, &str, &str); 10] = [
         "w1",
         "docs/a.md",
     ),
+    (
+        9005,
+        "5555555555555555555555555555555555555555",
+        "qsmits",
+        "w1",
+        "crates/post/src/b.rs",
+    ),
 ];
 
 const OLD_8022: &str = "126d0df5e58f2ee247e58debddf9e0a617263564";
@@ -139,6 +146,11 @@ fn records() -> Vec<Record> {
         (9002, 'r', head(9002), "2026-12-22T10:00:00Z", OUT, "ext-1", CLEAN),
         (9003, 'r', head(9003), "2026-12-22T10:00:00Z", "guest", "g2", CLEAN),
         (9004, 'r', head(9004), "2026-12-22T10:00:00Z", OUT, "ext-1", CLEAN),
+        // Made (#604): one agent reviews, the audit fails, the same agent
+        // reviews the head again.
+        (9005, 'r', head(9005), "2026-12-22T08:00:00Z", "mkinney", "rev-x", CLEAN),
+        (9005, 'a', head(9005), "2026-12-22T09:00:00Z", "NeoTech", "aud-y", "Verdict: the review fails the audit."),
+        (9005, 'r', head(9005), "2026-12-22T10:00:00Z", "mkinney", "rev-x", CLEAN),
     ]
 }
 
@@ -256,6 +268,7 @@ fn row(number: u64, kind: &str, reason: &str) -> (u64, String, String) {
 }
 
 const NONE: &str = "reviews 0/1 at current head";
+const AUDIT_9005: &str = "counted review by rev-x without audit at current head";
 
 /// The list that `coor` 0.1.20 gives for these PRs. Rules without the two
 /// settings must give it without a change, and make no editor read.
@@ -279,6 +292,7 @@ fn rules_without_the_two_settings_give_the_list_of_before() {
         row(9002, "review", NONE),
         row(9003, "review", NONE),
         row(9004, "review", NONE),
+        row(9005, "audit", AUDIT_9005),
     ];
     assert_eq!(rows, want);
     assert!(
@@ -307,6 +321,9 @@ fn the_two_settings_read_a_contributor_review_and_a_failed_audit() {
         row(9002, "review", NONE),
         row(9003, "review", NONE),
         row(9004, "review", NONE),
+        // 9005 (#604): the review after the failed audit counts, also
+        // from the agent of the review that failed. The PR needs an audit.
+        row(9005, "audit", AUDIT_9005),
     ];
     assert_eq!(rows, want);
     // The editors are read only for a PR with a record of a contributor,

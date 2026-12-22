@@ -422,7 +422,8 @@ review. The kinds are:
   audit with a `BLOCKER` line or a failed `Verdict` line (also after a list
   prefix such as `-` or `1.`) does not clear the PR. `Verdict: rejected` and
   `Verdict: not a pass` are failed verdicts too. A negated word does not
-  fail the verdict (`Verdict: pass, no changes requested`).
+  fail the verdict (`Verdict: pass, no changes requested`), and `changes`
+  with a negation right after it does not (`This audit changes no label`).
   With `audit_safety_only = true` in the rules (the built-in profile has
   it, #588), only a PR under the safety floor is listed: a hit of
   `safety_paths`, of `safety_words` or of `audit_paths` of `[riders]`, or a
@@ -457,7 +458,8 @@ that repository.
   failed, each counted review of the head that is not newer than that audit
   does not count. The PR is then a `review` entry, and its reason ends with
   `a review failed its audit: a new counted review is needed`. An audit that
-  passes later ends the failed one. Without the setting, such a PR is an
+  passes later ends the failed one. A review that is newer than the failed
+  audit counts, also from the agent whose older review failed it. Without the setting, such a PR is an
   `audit` entry (`counted review by <agent> without audit`).
 
 `coor digest --riders` does not read these two settings.

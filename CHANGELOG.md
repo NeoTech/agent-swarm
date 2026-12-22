@@ -12,6 +12,10 @@
   - `failed_audit_voids_review = true`: a counted review that failed its
     audit does not count. The PR is listed for a new review, not for a
     second audit.
+- `coor digest --help-wanted`: with `failed_audit_voids_review`, a new review
+  of the same agent after the failed audit counts; the PR is then listed for
+  an audit (#604). An audit that says `changes no label` or `changes nothing`
+  is no failed audit (#603).
 
 ## 0.1.20 (2026-12-22)
 
