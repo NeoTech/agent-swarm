@@ -55,7 +55,7 @@ pub(crate) struct ConfigFile {
     agent_id: Option<String>,
     #[serde(default)]
     groups: Vec<String>,
-    /// Tables and keys that other commands read, listed so that the file stays valid: `preflight` (#265, #286), `host` (#364), `model` (#355), `watch` (#387), `remote_update` (#274), `pinned_version` (#532).
+    /// Tables and keys that other commands read, listed so that the file stays valid: `preflight` (#265, #286), `host` (#364), `model` (#355), `watch` (#387), `remote_update` (#274), `pinned_version` (#532), `repo_prune` (#530).
     #[allow(dead_code)]
     preflight: Option<toml::Table>,
     #[allow(dead_code)]
@@ -68,6 +68,7 @@ pub(crate) struct ConfigFile {
     remote_update: Option<bool>,
     #[allow(dead_code)]
     pinned_version: Option<String>,
+    pub(crate) repo_prune: Option<toml::Table>,
 }
 
 /// A settings folder that starts with `~/` (or `~` alone) is in the home

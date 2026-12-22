@@ -84,6 +84,17 @@
   is given after each labelled issue. With a label of `priorities`, it is
   ranked as that label. A note counts the issues that got the default.
   Without the key, such an issue is not given, as before.
+- New: `coor repo prune --fork <owner/repo>` lists the branches of a fork
+  that their PRs do not need, and deletes them with `--apply` (#530). A
+  branch goes only when its tip is exactly the head of a merged PR and no
+  open PR uses it. `--closed-days <n>` adds the branches of PRs that closed
+  without a merge. Each delete is in a log first, and `coor repo restore`
+  brings the branches back. A log that `restore` cannot read stops `prune`
+  before the first delete. Two runs can use one log. After a log write that
+  failed in the middle of a line, `restore` uses the lines before it (#564).
+  A branch with a token in its name stays and is not printed. `[repo_prune] protect`
+  in `config.toml` and `--protect` keep branches by name. A headless
+  session cannot run `coor repo`, with any settings folder.
 - Fix: a pause that comes while `coor agent run` reads the prompt file of
   the clone starts no session (#561). The loop now reads the prompt first,
   takes the monitor lines until 250 ms pass with no line (5 s at most), and

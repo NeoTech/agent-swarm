@@ -616,6 +616,35 @@ or labelled for rework and idle between `--idle-min` and `--idle-max` hours,
 applying wait, hold and skip rules from the digest rules file. `--take` leases
 the top free candidate with `file:pr/<N>` (exit 5 when none is free).
 
+## coor repo
+
+Role: none (it uses the login of `gh`). Delete the finished branches of a
+fork, and restore them. A headless session cannot run it.
+
+    coor repo prune --fork <owner/repo> [--apply] [--closed-days <n>] [--protect <pattern>]... [--log <file>]
+    coor repo restore --fork <owner/repo> [--apply] [--branch <name>]... [--log <file>]
+
+- Without `--apply`, each verb only lists what it would do, and why.
+- `prune` deletes a branch when its tip is exactly the head of a merged PR
+  from that branch. `--closed-days <n>` adds a branch whose newest PR closed
+  without a merge more than n days ago, at the same tip.
+- These branches stay: the default branch, a branch that GitHub or a
+  pattern protects, the head of an open PR in any repository, and the base
+  of an open PR in the fork. `*` in a pattern is any text.
+  `config.toml` can hold patterns: `[repo_prune]`, then
+  `protect = ["release/*"]`.
+- `--apply` reads each branch again, writes it to the log
+  (`repo-prune.jsonl` in the settings folder), then deletes it. GitHub
+  refuses the delete when the tip moved.
+- `prune` refuses a log that `restore` cannot read, before the first delete.
+  Repair the line that it names, or give a different file with `--log`.
+- `restore` makes a branch of the log again at its logged commit. A branch
+  that exists stays as it is. When a log write failed in the middle of the
+  last line (for example, a full disk), `restore` names that line and uses
+  the lines before it. Remove the cut line before the next `prune`. A last
+  line that is wrong in a different way is an error, and nothing comes back.
+- Exit `0` done. `1` one or more branches failed, or an error. `2` usage.
+
 ## coor metrics
 
 Role: admin, coordinator, or the holder of `coordinator:main`. Ask one agent

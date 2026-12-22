@@ -56,11 +56,12 @@ pub enum Subcommand {
     Wrap,
     Channel,
     Kinds,
+    Repo,
 }
 
 impl Subcommand {
     /// Every subcommand, in the order of the help text.
-    pub const ALL: [Subcommand; 37] = [
+    pub const ALL: [Subcommand; 38] = [
         Subcommand::Monitor,
         Subcommand::Send,
         Subcommand::Install,
@@ -98,6 +99,7 @@ impl Subcommand {
         Subcommand::Wrap,
         Subcommand::Channel,
         Subcommand::Kinds,
+        Subcommand::Repo,
     ];
 
     /// The word on the command line.
@@ -140,6 +142,7 @@ impl Subcommand {
             Subcommand::Wrap => "wrap",
             Subcommand::Channel => "channel",
             Subcommand::Kinds => "kinds",
+            Subcommand::Repo => "repo",
         }
     }
 
@@ -164,6 +167,7 @@ impl Subcommand {
             Subcommand::Wrap => "NeoTech/agent-swarm#446",
             Subcommand::Channel => "NeoTech/agent-swarm#480",
             Subcommand::Kinds => "NeoTech/agent-swarm#516",
+            Subcommand::Repo => "NeoTech/agent-swarm#530",
             Subcommand::Whoami => "NeoTech/agent-swarm#424",
             Subcommand::Console | Subcommand::Inbox => "NeoTech/agent-swarm#101",
             Subcommand::Backup | Subcommand::Recovery => "NeoTech/agent-swarm#20",
@@ -214,6 +218,7 @@ impl Subcommand {
             }
             Subcommand::Send => "post one message to the channel",
             Subcommand::Kinds => "list the message kinds, events and verbs with their versions",
+            Subcommand::Repo => "delete the finished branches of a fork; restore them (prune)",
             Subcommand::Backup => "export or restore a private channel snapshot",
             Subcommand::Recovery => "begin or end an outage marker (admin)",
             Subcommand::Install => "deploy the broker to your own Cloudflare account",

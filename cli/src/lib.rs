@@ -146,6 +146,11 @@ pub mod release_latest;
 pub mod release_target;
 #[cfg(test)]
 mod repo_option_tests;
+pub mod repo_prune;
+pub mod repo_prune_args;
+pub mod repo_prune_github;
+pub mod repo_prune_log;
+pub mod repo_prune_plan;
 pub mod runner;
 pub mod secret_forms;
 mod secret_permissions;
