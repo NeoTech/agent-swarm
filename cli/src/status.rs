@@ -222,14 +222,17 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Stri
             Action::Clear(Some(_)) => {}
         }
     }
-    Ok(match (&action, answer["cleared"].as_bool()) {
+    // Issue #532: an agent that a pin holds says so.
+    let pinned = crate::pin::status_line(&settings.home);
+    let text = match (&action, answer["cleared"].as_bool()) {
         (Action::Clear(_), Some(false)) => "Status not changed.\n".into(),
         (Action::Clear(_), _) => "Status cleared.\n".into(),
         (Action::Set(_) | Action::SetWatched { .. }, _) => format!(
             "Status: {}\n",
             answer["status"]["state"].as_str().unwrap_or("set")
         ),
-    })
+    };
+    Ok(text + &pinned)
 }
 
 /// What a message to this agent does to its status.

@@ -129,6 +129,25 @@ fn a_different_settings_folder_is_not_refused() {
     .is_some());
 }
 
+/// Review of PR 544 (#530): `coor repo` works with the GitHub login, so a
+/// session cannot get around the refusal with a different settings folder.
+#[test]
+fn coor_repo_is_refused_with_any_settings_folder() {
+    for home in [SESSION, "/tmp/other"] {
+        let env = session_env(home);
+        for line in [
+            "prune --fork a/b --apply --home /tmp/other",
+            "prune --fork a/b --apply --home=/tmp/other",
+            "restore --fork a/b --apply --home /tmp/other",
+            "prune --fork a/b",
+        ] {
+            let why = refusal(Subcommand::Repo, &words(line), &env)
+                .unwrap_or_else(|| panic!("coor repo {line} is not refused"));
+            assert!(why.contains("'coor repo'"), "{why}");
+        }
+    }
+}
+
 /// Without COOR_HOME the default folder (~/.coor) is the folder of the
 /// command; the session folder is compared with it.
 #[test]

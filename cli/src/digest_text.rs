@@ -1,5 +1,7 @@
 //! The text markers that `coor digest` reads (NeoTech/agent-swarm#351): the `Agent:` line, the `<!-- pr-reviewer: <sha> -->` marker and the findings of NeoTech/Camcraft docs/process/review.md, the `Maintainer:` line of its AGENTS.md ("The maintainer's word"), and the word test of "A safety PR is read from the diff".
 
+use crate::digest_fence::unfenced;
+
 /// Test 2 of the safety rule: a word in a changed line, a file name or a
 /// hunk header (a line that starts with `+`, `-` or `@@`), in any case.
 pub fn diff_hits(diff: &str, words: &[String]) -> bool {
@@ -25,14 +27,24 @@ pub fn is_sha(text: &str) -> bool {
     text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+fn head_marker(text: &str, prefix: &str) -> Option<String> {
+    let first = text.lines().find(|line| !line.trim().is_empty())?.trim();
+    let rest = first.strip_prefix(prefix)?;
+    let sha = rest.strip_suffix("-->")?.trim();
+    is_sha(sha).then(|| sha.to_ascii_lowercase())
+}
+
 /// The head of the `<!-- pr-reviewer: <sha> -->` marker. It counts only as
 /// the first line that is not empty (Camcraft review.md, Review law item
 /// 2): a record that quotes the marker further down is not a review.
 pub fn reviewer_marker(text: &str) -> Option<String> {
-    let first = text.lines().find(|line| !line.trim().is_empty())?.trim();
-    let rest = first.strip_prefix("<!-- pr-reviewer:")?;
-    let sha = rest.strip_suffix("-->")?.trim();
-    is_sha(sha).then(|| sha.to_ascii_lowercase())
+    head_marker(text, "<!-- pr-reviewer:")
+}
+
+/// The head of the `<!-- review-audit: <sha> -->` marker on its first
+/// non-empty line (Camcraft review.md, Audit marker).
+pub fn audit_marker(text: &str) -> Option<String> {
+    head_marker(text, "<!-- review-audit:")
 }
 
 /// The open findings of a review text that hold the reviewed mark.
@@ -77,15 +89,10 @@ impl Findings {
 /// Each line is given without its leading list, quote and emphasis marks
 /// and without a number list mark (`1.`, `2)`).
 fn own_lines(text: &str) -> Vec<&str> {
-    let mut fenced = false;
     let mut out = Vec::new();
-    for line in text.lines() {
+    for line in unfenced(text) {
         let line = line.trim();
-        if line.starts_with("```") || line.starts_with("~~~") {
-            fenced = !fenced;
-            continue;
-        }
-        if fenced || line.starts_with('>') {
+        if line.starts_with('>') {
             continue;
         }
         let line = line.trim_start_matches(['-', '*', '_', '#', '>', ' ']);

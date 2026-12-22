@@ -25,6 +25,18 @@ export interface LeaseRow {
   pick: string | null;
 }
 
+export type ReleaseOutcome = { expired: LeaseRow[] } & (
+  | { status: "released"; lease: LeaseRow }
+  | { status: "not_found" }
+  | { status: "not_holder"; lease: LeaseRow }
+  | { status: "needs_reason"; lease: LeaseRow }
+  /** The live lease of the key is not the one that the caller named (NeoTech/agent-swarm#566). */
+  | { status: "changed"; lease: LeaseRow }
+);
+
+/** How a release can end the lease of a different agent: not at all, always, or only with a reason (and the caller gave none). */
+export type Force = false | true | "needs_reason";
+
 /** The columns of the lease table in INSERT order. */
 export const LEASE_COLUMNS = [
   "key",

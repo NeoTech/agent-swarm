@@ -25,6 +25,14 @@ impl Session<'_> {
             .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))?;
         Ok(!text.is_empty())
     }
+
+    /// Flush the output before a cursor move that no print comes before. The start gate of
+    /// `coor wrap` waits here (#546): after a failed start this is an error, and the cursor stays.
+    pub(super) fn flush_out(&mut self) -> Result<(), CoorError> {
+        self.out
+            .flush()
+            .map_err(|err| CoorError::Io(format!("cannot write to stdout: {err}")))
+    }
 }
 
 /// Name the seq of the message that the expression failed on, so the user can pass `--from <seq>`

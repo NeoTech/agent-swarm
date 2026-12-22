@@ -27,7 +27,14 @@ pub struct Leases {
     pub on_list: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// #528: while true, each lease list gets `503` (checked before `on_list`).
     pub refuse_lists: AtomicBool,
+    /// #566: while true, the broker is an older one that knows no `lease_id` of a release.
+    pub no_lease_id: AtomicBool,
+    /// #566: run once after the next release, before its answer is sent or lost.
+    pub on_release: Mutex<Option<OnRelease>>,
 }
+
+/// A change of the lease table that a test makes between two calls.
+pub type OnRelease = Box<dyn FnOnce(&mut BTreeMap<String, Value>) + Send>;
 
 impl Leases {
     /// True if the answer of this call must be lost. The call was done.
@@ -76,7 +83,14 @@ fn held_by(leases: &BTreeMap<String, Value>, agent: &str) -> Vec<Value> {
         .collect()
 }
 
-pub fn handle(state: &State, agent: &str, method: &str, rest: &str, body: &[u8]) -> (u16, Value) {
+pub fn handle(
+    state: &State,
+    agent: &str,
+    method: &str,
+    rest: &str,
+    query: &str,
+    body: &[u8],
+) -> (u16, Value) {
     state
         .leases
         .calls
@@ -135,6 +149,18 @@ pub fn handle(state: &State, agent: &str, method: &str, rest: &str, body: &[u8])
         }
         ("DELETE", path) => {
             let key = decode(path.strip_prefix("/leases/").unwrap_or(""));
+            let named = query.split('&').find_map(|p| p.strip_prefix("lease_id="));
+            if named.is_some() && state.leases.no_lease_id.load(Ordering::SeqCst) {
+                let text = "a release takes only the query parameter \"reason\"";
+                return (400, error_body("bad_request", text));
+            }
+            // Before the holder: also an admin does not end a different lease (#566).
+            if let (Some(id), Some(live)) = (named, table.get(&key)) {
+                if live["lease_id"] != id {
+                    return (409, error_body("lease_changed", "a different lease"));
+                }
+            }
+            let admin = *state.identity_role.lock().unwrap() == Some("admin");
             let holder = table
                 .get(&key)
                 .map(|l| l["holder"].as_str().unwrap_or("").to_string());
@@ -143,7 +169,7 @@ pub fn handle(state: &State, agent: &str, method: &str, rest: &str, body: &[u8])
                     404,
                     error_body("not_found", &format!("no live lease has the key {key}")),
                 ),
-                Some(holder) if holder != agent => (
+                Some(holder) if holder != agent && !admin => (
                     403,
                     error_body(
                         "not_holder",
@@ -153,6 +179,9 @@ pub fn handle(state: &State, agent: &str, method: &str, rest: &str, body: &[u8])
                 Some(_) => {
                     let mut lease = table.remove(&key).unwrap_or(Value::Null);
                     lease["op"] = json!("release");
+                    if let Some(hook) = state.leases.on_release.lock().unwrap().take() {
+                        hook(&mut table);
+                    }
                     (200, lease)
                 }
             }

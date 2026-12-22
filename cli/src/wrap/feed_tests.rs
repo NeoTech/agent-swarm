@@ -17,7 +17,63 @@ fn sink(log: Log, tx: Sender<Feed>) -> Sink {
             ..Receiver::default()
         }),
         envelope: false,
+        gate: None,
     }
+}
+
+/// A sink behind a start gate (#546), and the opener of the gate.
+fn gated(log: Log, tx: Sender<Feed>) -> (Sink, Opener) {
+    let gate: GateState = Arc::new((Mutex::new(None), Condvar::new()));
+    let opener = Opener(Arc::clone(&gate));
+    let mut sink = sink(log, tx);
+    sink.gate = Some(gate);
+    (sink, opener)
+}
+
+#[test]
+fn a_failed_start_closes_the_gate_and_the_line_is_an_error_with_no_log_and_no_action() {
+    let path = path("gate-closed");
+    let (tx, rx) = mpsc::channel();
+    let (mut sink, opener) = gated(Log::open(&path).unwrap(), tx);
+    // The wrap returns an error before the tool runs: the opener is dropped.
+    drop(opener);
+    let result = sink.write_all(&message());
+    let logged = std::fs::read(&path).unwrap();
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    assert!(result.is_err(), "the monitor must not move its cursor");
+    assert!(logged.is_empty(), "the next start logs the line");
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn a_line_waits_for_the_start_and_goes_on_when_the_tool_runs() {
+    let path = path("gate-open");
+    let (tx, rx) = mpsc::channel();
+    let (mut sink, opener) = gated(Log::open(&path).unwrap(), tx);
+    let writer = std::thread::spawn(move || sink.write_all(&message()).is_ok());
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(!writer.is_finished(), "the line waits for the start");
+    assert!(std::fs::read(&path).unwrap().is_empty());
+    opener.open();
+    let written = writer.join().unwrap();
+    let logged = std::fs::read(&path).unwrap();
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    assert!(written);
+    assert_eq!(logged, message());
+    assert_eq!(rx.try_recv(), Ok(Feed::Action(Action::Nudge)));
+}
+
+#[test]
+fn an_open_gate_stays_open_after_the_drop_of_the_opener() {
+    let path = path("gate-stays");
+    let (tx, rx) = mpsc::channel();
+    let (mut sink, opener) = gated(Log::open(&path).unwrap(), tx);
+    // `open` takes the opener: its drop must not close the gate again.
+    opener.open();
+    let result = sink.write_all(&message());
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    assert!(result.is_ok());
+    assert_eq!(rx.try_recv(), Ok(Feed::Action(Action::Nudge)));
 }
 
 /// A log in its own folder: `Log::open` refuses a folder of another user,

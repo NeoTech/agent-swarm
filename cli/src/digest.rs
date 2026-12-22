@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use crate::args::{no_value, unknown, Word, Words};
-use crate::channel::Channel;
+pub use crate::digest_args::{parse, DigestArgs, DEFAULT_REPO, USAGE};
 use crate::digest_github::collect;
+use crate::digest_help;
 use crate::digest_mine;
 use crate::digest_render::{self, POST_MARKER};
 use crate::digest_rules::{self, DigestRules, RulesSource, REPO_RULES_PATH};
@@ -12,129 +12,8 @@ use crate::error::{one_line, CoorError};
 use crate::issue_source::{run_program, ENV_GH};
 use crate::settings::{home_dir, Overrides};
 
-pub const USAGE: &str = "\
-Usage: coor digest [--repo <owner/repo>] [--rules <file>] [--post <issue>]
-       coor digest --mine [--author <login>] [--repo <owner/repo>] [--home <folder>]
-
-List each open PR that waits for the maintainer's word, REVIEWED PRs first,
-then by priority and age. For each PR: the reasons that it waits, the full
-head, the counted reviews at that head, the merge and CI state, his word for
-the head when it is not a merge decision, a REVIEWED mark, and the
-Maintainer: line, prefilled with the PR and the head. REVIEWED means: the
-counted reviews at the head, no open change request or finding, MERGEABLE,
-no block label, no failed or pending check. It does not read the author's
-quick gate, the label events or the review level rows, and it is not a
-merge check. The command changes no label and approves nothing.
-
-  --repo <owner/repo>  the GitHub repository (default: NeoTech/Camcraft)
-  --rules <file>       the wait rules (default: .coor/digest.toml of the
-                       repository, else the built-in Camcraft profile)
-  --post <issue>       also write the digest as one comment on this issue;
-                       a repeat run edits the same comment
-
---mine lists what changed on the open PRs of one author since the last run
-(the first run: the last 24 hours), one line for each change, newest first:
-reviews, comments, labels, commits, a conflict with the base branch, the
-checks that completed, merged and closed PRs. It writes nothing on GitHub.
-The time of the run is stored in the settings folder (digest-mine.json).
-
-  --mine               the PRs of the login of the GitHub CLI
-  --author <login>     the PRs of this login (implies --mine)
-  --home <folder>      the settings folder of the agent (default: COOR_HOME,
-                       then ~/.coor)
-
-The data comes from the GitHub CLI (`gh`, or the program in COOR_GH) with its
-own login.
-";
-
 /// The longest comment that GitHub takes.
 const MAX_COMMENT_CHARS: usize = 65_536;
-/// The default repository: the first customer.
-pub const DEFAULT_REPO: &str = "NeoTech/Camcraft";
-
-/// The parsed options.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DigestArgs {
-    pub repo: String,
-    pub rules: Option<String>,
-    pub post: Option<u64>,
-    /// `--mine` or `--author` (#421): the changes on the PRs of one author.
-    pub mine: bool,
-    /// `--author <login>`; `None` with `--mine` means the login of `gh`.
-    pub author: Option<String>,
-    /// `--home <folder>`: the settings folder that stores the last run.
-    pub home: Option<String>,
-    pub help: bool,
-}
-
-/// Parse the words after `coor digest`.
-pub fn parse(args: &[String]) -> Result<DigestArgs, CoorError> {
-    let mut parsed = DigestArgs {
-        repo: DEFAULT_REPO.into(),
-        rules: None,
-        post: None,
-        mine: false,
-        author: None,
-        home: None,
-        help: false,
-    };
-    let mut seen: Vec<String> = Vec::new();
-    let mut words = Words::new(args);
-    while let Some(word) = words.next() {
-        let (name, inline) = match word {
-            Word::Plain(_) => return Err(CoorError::Usage("digest takes no word".into())),
-            Word::Option(name, inline) => (name, inline),
-        };
-        if seen.contains(&name) {
-            return Err(CoorError::Usage(format!("repeated option --{name}")));
-        }
-        seen.push(name.clone());
-        match name.as_str() {
-            "help" => {
-                no_value(&name, &inline)?;
-                parsed.help = true;
-            }
-            "repo" => {
-                parsed.repo = Channel::option(&name, &words.value(&name, inline)?)?
-                    .as_str()
-                    .to_string();
-            }
-            "rules" => parsed.rules = Some(words.value(&name, inline)?),
-            "post" => {
-                let value = words.value(&name, inline)?;
-                let issue = value.trim_start_matches('#').parse::<u64>().ok();
-                parsed.post = Some(
-                    issue
-                        .filter(|n| *n > 0)
-                        .ok_or_else(|| CoorError::Usage("--post needs an issue number".into()))?,
-                );
-            }
-            "mine" => {
-                no_value(&name, &inline)?;
-                parsed.mine = true;
-            }
-            "author" => {
-                let login = words.value(&name, inline)?;
-                if !is_login(&login) {
-                    return Err(CoorError::Usage("--author needs a GitHub login".into()));
-                }
-                parsed.author = Some(login);
-                parsed.mine = true;
-            }
-            "home" => parsed.home = Some(words.value(&name, inline)?),
-            _ => return Err(unknown("digest", &name)),
-        }
-    }
-    if parsed.mine && (parsed.rules.is_some() || parsed.post.is_some()) {
-        return Err(CoorError::Usage(
-            "--mine and --author take no --rules and no --post".into(),
-        ));
-    }
-    if parsed.home.is_some() && !parsed.mine {
-        return Err(CoorError::Usage("--home needs --mine or --author".into()));
-    }
-    Ok(parsed)
-}
 
 /// One call of the GitHub CLI: the arguments in, stdout out.
 pub type Gh<'a> = &'a (dyn Fn(&[String]) -> Result<String, CoorError> + Sync);
@@ -265,7 +144,14 @@ pub fn run_env(
         let home = home_dir(&flags, env)?;
         return digest_mine::run_with(&parsed.repo, parsed.author.as_deref(), &home, gh, now);
     }
+    if parsed.help_wanted {
+        return digest_help::run(&parsed, gh, now, env);
+    }
     let (rules, source) = load_rules(&parsed, gh)?;
+    if parsed.riders {
+        let (author, label) = (parsed.author.as_deref(), source.label());
+        return crate::digest_riders::run_with(&parsed.repo, author, &rules, &label, gh, now);
+    }
     let (entries, with_word, mut notes) = collect(&parsed.repo, &rules, gh)?;
     if source != RulesSource::BuiltIn && parsed.repo.eq_ignore_ascii_case(DEFAULT_REPO) {
         let dropped = digest_rules::dropped_holds(&rules, &digest_rules::camcraft()?);

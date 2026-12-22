@@ -111,12 +111,19 @@ fn cases() -> Vec<Case> {
             }),
         ),
         (
-            "digest.rs",
+            "digest_args.rs",
             Box::new(|_, v| ok(crate::digest::parse(&words(&["--repo", v])))),
         ),
         (
-            "digest.rs",
+            "digest_args.rs",
             Box::new(|_, v| ok(crate::digest::parse(&words(&[&format!("--repo={v}")])))),
+        ),
+        (
+            "digest_args.rs",
+            Box::new(|_, v| {
+                let args = words(&["--help-wanted", "--channel", v]);
+                ok(crate::digest::parse(&args))
+            }),
         ),
         (
             "merge_audit.rs",
@@ -332,6 +339,7 @@ fn cases() -> Vec<Case> {
         ),
         crate::notes::tests::repo_option_case(),
         crate::runner::tests::repo_option_case(),
+        crate::repo_prune::tests::repo_option_case(),
         #[cfg(feature = "wrap")]
         crate::wrap::tests::repo_option_case(),
     ]

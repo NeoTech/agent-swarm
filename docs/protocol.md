@@ -297,6 +297,19 @@ broker. It does not trust a copy from the caller. Then:
    the exit code is 0: the loop restarts itself and `coor monitor`. A
    failed installation gives `refused: install failed: <reason>` (exit
    code 4).
+7. `pinned_version = "<X.Y.Z>"` in `config.toml` (#532) is the newest
+   release that the command installs. When the broker runs a newer one, an
+   agent below the pin installs the pin and answers
+   `ACK UPDATE done: v<pin> (pinned; the broker runs v<version>)`. An agent
+   at the pin installs nothing and gives the same answer (exit code 3), so
+   a retry of an order that installed the pin gives the same answer. An
+   agent above the pin (an executable that other agents share) installs
+   nothing and answers `refused: pinned at v<pin>, but this executable runs
+   v<current>; the broker runs v<version>` (exit code 4), also when the
+   broker runs the same release as the agent. The order is then handled:
+   after the pin is raised, the next order updates the agent. A value that
+   is not a release, a key below a `[table]` line, and a `config.toml` that
+   is a broken link, are errors: nothing is installed and no answer is sent.
 
 The answer is one `msg` to `all` with `reply_to` set to the order's
 `seq` and the retry key `update-order-<seq>`. A second run for the same
@@ -479,7 +492,12 @@ does not change GitHub claims.
 - If a different agent holds the key, the broker answers `409`, code
   `lease_held`. The text names the holder and the expiry time. The answer
   also has the lease object of the holder in the field `lease`, next to
-  `error`. No message is written.
+  `error`. No message is written. The same refusal applies when a caller
+  takes `file:pr/<N>` while another holder holds `issue:<N>` or any lease
+  with `pr` `<N>`, and when a caller takes or renews `issue:<N>` or any
+  lease with `pr` `<N>` while another holder holds `file:pr/<N>`
+  (`NeoTech/agent-swarm#556`). In that case, `lease` is the conflicting
+  lease of the other holder. A bridge take is different (section 24).
 - Two takes of one key cannot both succeed. A Durable Object does not give
   this by itself: its input gate holds other requests only while the code
   waits for storage. Thus the broker reads the lease, checks it and writes
@@ -512,8 +530,10 @@ when the agent stops: the next agent finds the branch, the pull request,
 the review slot and the merge entry of the issue. A `file:` lease can name a
 pull request only (NeoTech/agent-swarm#425). The agent that drives PR N
 (review and fix rounds, merge) takes `file:pr/<N>` with `pr` N, so that no
-second agent drives the same PR. The path is a convention: the broker does
-not compare it with `pr`.
+second agent drives the same PR. The broker reads N from the path: while the
+lease is live, no different holder can have `issue:<N>` or a lease with `pr`
+N, and the reverse (the `lease_held` rule above). It does not check that the
+`pr` of the lease itself is N.
 
 - `branch` is optional, and only an `issue:` lease has it. It is 1 to 200
   characters of `A-Z a-z 0-9 . _ / -`, the first one a letter or a digit,
@@ -554,15 +574,37 @@ held the lease, and the body names the two and the reason. The broker log
 has one audit line for each forced release (`docs/permissions.md`,
 section 5).
 
-The reason is the one query value of the release:
-`DELETE .../leases/<key>?reason=<text>`. It is one line of 1 to 200
+The release takes at most two query values, `reason` and `lease_id`, each one
+time. A different parameter gets `400`, `bad_request`.
+
+**Reason.** `DELETE .../leases/<key>?reason=<text>`. It is one line of 1 to 200
 characters, URL-encoded. A `coordinator` must give it: a forced release with
 no reason gets `400`, `bad_request`, and the lease stays. An `admin` can
 give it. The holder can also give it for its own release (#264), for
 example `?reason=needs%20a%20person`. The `lease` message of a release with a
 reason has `reason` in the lease object, and its body ends with the
 reason in parentheses. A release without a reason has no `reason` field, as before.
-The release takes no other query parameter.
+
+**Exact release** (#566). `DELETE .../leases/<key>?lease_id=<id>` ends only
+the lease that has this `lease_id` (1 to 100 characters of `A-Z a-z 0-9 _ -`).
+The broker compares the id and deletes the lease in one transaction. If the
+live lease of the key has a different id, the broker deletes nothing, writes
+no message and answers `409`, `lease_changed`, with the live lease in `lease`.
+This check comes before the check of the holder, and it is the same for each
+role, also for an `admin`. If no live lease has the key, the answer is `404`,
+`not_found`, as before. Thus a client can send a release again after a lost
+answer, and it never ends the lease that a different agent took in the
+meantime. A release with no `lease_id` ends the live lease of the key, as
+before. During a deployment the channel can run an older version that does not
+know `lease_id`. Then the broker releases nothing and answers `503`,
+`unavailable`: the client sends the release again.
+
+`coor` sends the `lease_id` when it cleans up leases that it took or read
+itself: `coor digest --help-wanted --take`, `coor agent run`, `coor job run`
+and `coor monitor --release-on-hold`. A broker of an older version refuses
+the parameter (`400`). Then `coor` reads the leases again and releases by key
+only if the lease is still live. `coor lease release <key>` sends no id: it
+means the key.
 
 **Churn** (#264). The broker records each released hold of a key: the
 holder, the take time, the release time and the reason. It keeps a record
@@ -653,6 +695,12 @@ transaction.
   broker sets `expires_at` = broker time + 15 minutes. A heartbeat never
   makes `expires_at` earlier. A heartbeat of a different agent does not
   change a lease.
+- There is one exception. A broker of a version before
+  `NeoTech/agent-swarm#556` could store two leases that exclude each other
+  (section 7, `file:pr/<N>`). Then a heartbeat, or a take by the holder,
+  renews only the lease with the earlier `taken_at` (at the same time: the
+  first key). The other lease stays in the answer with its old `expires_at`,
+  and it ends at that time.
 - The answer is `{"leases": [<lease object>, ...], "now": "<broker time>"}`
   with the leases of the caller. On the WebSocket the frame also has
   `"op": "heartbeat"`. A lease that is not in the list is not held: the
@@ -730,6 +778,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 405 | `method_not_allowed` | the route does not take this HTTP method |
 | 409 | `lease_held` | a different agent holds the key |
 | 409 | `token_limit` | the agent or the channel has too many live tokens; a suspended console session counts |
+| 409 | `lease_changed` | release with a `lease_id` that is not that of the live lease of the key |
 | 409 | `lease_differs` | the caller holds the key with a different kind, module list or review lock `pr` |
 | 409 | `no_candidate` | the dispatcher: each candidate has a lease or is in a full lane |
 | 409 | `lease_limit` | the agent holds as many leases as its token permits |
@@ -738,7 +787,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 429 | `rate_limited` | too many public health checks, messages, or open streams |
 | 500 | `internal` | the broker could not complete the request |
 | 501 | `not_implemented` | the route exists in the plan but not yet in code |
-| 503 | `unavailable` | the health check could not read the Durable Object |
+| 503 | `unavailable` | the health check could not read the Durable Object, or an exact release (section 7) came to a channel of an older version |
 
 ## 12. Versioning
 
@@ -1287,6 +1336,16 @@ Each stream includes `client_version`, a SemVer string or null. It is the
 last version reported by an authenticated request for that agent.
 The broker reads an exact `User-Agent: coor/<semver>` header. A missing
 or invalid header reports null. The console fleet includes the same field.
+
+**Version pin (#532).** The stream request can have the header
+`X-Coor-Pinned-Version: <X.Y.Z>`: the `pinned_version` of the settings
+folder. Each presence stream has the field `pinned_version`: that value, or
+null for a client with no pin, an older client or a bad value. A bad value
+does not refuse the stream. The value is display only and grants no
+authority. Each agent of the console snapshot (section 21) has the same
+field, from its newest live stream with a pin. `coor who` and the consoles
+add `(pinned at v<pin>)` to the update mark when the pin is older than the
+update target.
 
 **Client kind (#463).** The stream request (section 5) can have the
 header `X-Coor-Client-Kind`. It names the kind of client that opens the
@@ -2294,7 +2353,10 @@ fields: `pr` and `branch`, the link of the open pull request of the
 contributor (section 7). `null` or an absent field means "no value". A
 bridge take sets the full link: on a renewal, "no value" clears the old
 `pr` or `branch` (a client take of section 7 keeps it). Thus a closed pull
-request leaves the lease on the next pass. The answers are those of
+request leaves the lease on the next pass. If a different holder has
+`file:pr/<pr>` (section 7), the take sets no `pr` and still takes or renews
+the issue lease: the answer has no `pr`, and a later pass sets the link when
+that lease ends. The answers are those of
 a lease take (section 7): `201` for a new lease, `200` for a renewal, `409`
 with `lease_held` when a different holder (a `coor` agent or a different
 contributor) has the key, and `409` with `lease_limit`. The kind of the

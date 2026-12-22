@@ -458,9 +458,10 @@ for each round.
   continues at the position of that folder (stop its monitor first).
   `--pace-margin` (0 to 100) and `--pace-action` set the weekly pace check of
   this agent in its own `config.toml`; a later run without them keeps it.
-- `run` pauses on a `STOP` file in the agent folder, on `HOLD all`, `HOLD #N`
-  of its own work, `HOLD <agent id>` or `FREEZE` from a sender (`GO` or
-  `UNFREEZE` of the same sender ends it), and at `DAILY_MAX` sessions in a UTC
+- `run` pauses on a `STOP` file or a `PAUSE` file (its first line goes to the
+  status, #537) in the agent folder, on `HOLD all`, `HOLD #N` of its own
+  work, `HOLD <agent id>` or `FREEZE` from a sender (`GO` or `UNFREEZE` of
+  the same sender ends it), and at `DAILY_MAX` sessions in a UTC
   day. A `HOLD` without a scope and `HOLD merges` go to the next session. After
   5 fast failures in a row it writes the reason to `STOP`. Option:
   `--agents-dir <dir>`.
@@ -600,6 +601,12 @@ progress). Only an order that the broker marks with the authority `admin` or
   `4` refused. The agent answers `ACK UPDATE done: v<version>` or
   `ACK UPDATE refused: <reason>`.
 - `remote_update = false` in `config.toml` refuses the order.
+- `pinned_version = "<X.Y.Z>"` in `config.toml` is the newest release that
+  the order installs. At the pin, the answer is
+  `ACK UPDATE done: v<pin> (pinned; the broker runs v<version>)`.
+  Agents that share one executable share one release: give each pinned
+  agent its own executable. `coor status` warns when the executable runs a
+  release above the pin.
 
 ## coor churn
 
@@ -615,11 +622,49 @@ maintainer, REVIEWED first. It changes no label and approves nothing.
 
     coor digest [--repo <owner/repo>] [--rules <file>] [--post <issue>]
     coor digest --mine [--author <login>] [--repo <owner/repo>] [--home <folder>]
+    coor digest --help-wanted [--kind <review|audit|takeover>] [--idle-min <h>] [--idle-max <h>] [--agent <id>] [--account <login>] [--repo <owner/repo>] [--rules <file>] [--json [--jq <expression>] | --take [settings]]
 
 `--mine` (or `--author <login>`) lists what changed on the open PRs of one
 author since the last run of this settings folder, newest first: reviews,
 comments, labels, commits, a conflict with the base, completed checks,
 merged and closed PRs. It writes nothing on GitHub (docs/digest.md).
+
+`--help-wanted` lists open, non-draft PRs of other authors needing a first
+counted review, an audit of a counted review, or a takeover when conflicting
+or labelled for rework and idle between `--idle-min` and `--idle-max` hours,
+applying wait, hold and skip rules from the digest rules file. `--take` leases
+the top free candidate with `file:pr/<N>` (exit 5 when none is free).
+
+## coor repo
+
+Role: none (it uses the login of `gh`). Delete the finished branches of a
+fork, and restore them. A headless session cannot run it.
+
+    coor repo prune --fork <owner/repo> [--apply] [--closed-days <n>] [--protect <pattern>]... [--log <file>]
+    coor repo restore --fork <owner/repo> [--apply] [--branch <name>]... [--log <file>]
+
+- Without `--apply`, each verb only lists what it would do, and why.
+- `prune` deletes a branch when its tip is exactly the head of a merged PR
+  from that branch. `--closed-days <n>` adds a branch whose newest PR closed
+  without a merge more than n days ago, at the same tip.
+- These branches stay: the default branch, a branch that GitHub or a
+  pattern protects, the head of an open PR in any repository, and the base
+  of an open PR in the fork. `*` in a pattern is any text. GitHub protects a
+  branch with a branch protection rule or with an active ruleset of the
+  repository or its organization, whatever the ruleset blocks.
+  `config.toml` can hold patterns: `[repo_prune]`, then
+  `protect = ["release/*"]`.
+- `--apply` reads each branch again, writes it to the log
+  (`repo-prune.jsonl` in the settings folder), then deletes it. GitHub
+  refuses the delete when the tip moved.
+- `prune` refuses a log that `restore` cannot read, before the first delete.
+  Repair the line that it names, or give a different file with `--log`.
+- `restore` makes a branch of the log again at its logged commit. A branch
+  that exists stays as it is. When a log write failed in the middle of the
+  last line (for example, a full disk), `restore` names that line and uses
+  the lines before it. Remove the cut line before the next `prune`. A last
+  line that is wrong in a different way is an error, and nothing comes back.
+- Exit `0` done. `1` one or more branches failed, or an error. `2` usage.
 
 ## coor metrics
 
@@ -705,6 +750,9 @@ Role: none. Install the release that the broker runs, or the selected tag,
 over this executable. It refuses a downgrade without `--force`.
 
     coor self-update [--to <vX.Y.Z>] [--force]
+
+It stops at `pinned_version` of `config.toml`. `--to` with a newer release
+is refused without `--force`.
 
 ## coor help
 

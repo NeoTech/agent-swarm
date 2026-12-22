@@ -112,6 +112,7 @@ pub(super) fn start_with(
             note: &mut note,
             trace: true,
             before_enter: Some(&mut before_enter),
+            on_spawn: None,
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),

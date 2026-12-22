@@ -60,6 +60,7 @@ const ACTIONS: Record<string, Action> = {
   "/lease/build/list": "list_leases",
   "/lease/build/release": "lease",
   "/lease/release": "lease",
+  "/lease/release/exact": "lease",
   "/lease/heartbeat": "lease",
   "/lease/list": "list_leases",
   // Issue #332: each reader reads the Churning box; an admin or a person clears one item.

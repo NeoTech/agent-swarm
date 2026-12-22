@@ -4,7 +4,8 @@ import { LEASE_KINDS, type LeaseKind, MAX_MODULES, MAX_PATH_CHARS, type Result, 
 import { MAX_REASON_CHARS, isReason } from "./token_rules.js";
 import { isWellFormed, parseObject } from "./validate.js";
 
-const ISSUE_KEY_RE = /^issue:[1-9][0-9]{0,9}$/;
+const ISSUE_KEY_RE = /^issue:([1-9][0-9]{0,9})$/;
+const FILE_PR_KEY_RE = /^file:pr\/([1-9][0-9]{0,9})$/;
 const FILE_PREFIX = "file:";
 /**
  * The one coordinator key of a channel (NeoTech/agent-swarm#192). The hold and typed commands are channel-wide,
@@ -66,6 +67,18 @@ export function keyFamily(key: string): KeyFamily | null {
   if (key.startsWith(FILE_PREFIX) && isRepoPath(key.slice(FILE_PREFIX.length))) return "file";
   if (key === COORDINATOR_KEY) return "coordinator";
   return null;
+}
+
+/** The pull request number of a `file:pr/<N>` lease key, or null. */
+export function filePrNumber(key: string): number | null {
+  const match = FILE_PR_KEY_RE.exec(key);
+  return match === null ? null : Number(match[1]);
+}
+
+/** The issue number of an `issue:<N>` lease key, or null. */
+export function issueNumber(key: string): number | null {
+  const match = ISSUE_KEY_RE.exec(key);
+  return match === null ? null : Number(match[1]);
 }
 
 /** True if one path is the other, or a folder that holds the other. `crates/post` does not overlap `crates/postfix`. */
@@ -206,22 +219,38 @@ export function parseKeyPath(segments: readonly string[]): Result<string> {
   return keyFamily(key) === null ? bad : { ok: true, value: key };
 }
 
-/**
- * Read the query of `DELETE .../leases/<key>`: nothing, or one `reason`
- * (why a coordinator or an admin releases the lease of a different agent).
- */
-export function parseReleaseQuery(params: URLSearchParams): Result<string | null> {
+/** The query of a release. Null: the request does not have the parameter. */
+export interface ReleaseQuery {
+  /** Why the lease ends. A coordinator must say it for the lease of a different agent. */
+  reason: string | null;
+  /** The lease that the caller means: a lease of the key with a different id stays (NeoTech/agent-swarm#566). */
+  leaseId: string | null;
+}
+
+/** True for a text with the form of a lease id: that of a new lease, or of a lease from a backup. */
+export function isLeaseId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(value);
+}
+
+/** Read the query of `DELETE .../leases/<key>`: at most one `reason` and at most one `lease_id`. */
+export function parseReleaseQuery(params: URLSearchParams): Result<ReleaseQuery> {
   const names = [...params.keys()];
-  if (names.length === 0) return { ok: true, value: null };
+  if (new Set(names).size !== names.length || names.some((name) => name !== "reason" && name !== "lease_id"))
+    return refuse(
+      400,
+      "bad_request",
+      'a release takes only the query parameters "reason" and "lease_id", each one time',
+    );
   const reason = params.get("reason");
-  if (names.length !== 1 || reason === null)
-    return refuse(400, "bad_request", 'a release takes only the query parameter "reason"');
-  if (!isReason(reason)) {
+  const leaseId = params.get("lease_id");
+  if (leaseId !== null && !isLeaseId(leaseId))
+    return refuse(400, "bad_request", "the lease_id must be 1 to 100 characters of A-Z a-z 0-9 _ -");
+  if (reason !== null && !isReason(reason)) {
     return refuse(
       400,
       "bad_request",
       `the reason must be one line of 1 to ${MAX_REASON_CHARS} characters with no token`,
     );
   }
-  return { ok: true, value: reason };
+  return { ok: true, value: { reason, leaseId } };
 }
