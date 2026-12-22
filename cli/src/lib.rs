@@ -89,6 +89,7 @@ pub mod outbox;
 pub mod pick;
 pub mod pick_issue;
 pub mod pick_rules;
+pub mod pin;
 pub mod preflight;
 pub mod preflight_checks;
 pub mod preflight_given;

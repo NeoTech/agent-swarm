@@ -229,7 +229,7 @@ function render() {
   renderOwners();
   recipients();
   count('fleet-heading', 'Fleet', filtered.length, fleet.length);
-  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, shortTime(agent.last_seen), stateOf(agent), statusKey(agent), agent.streams, agent.client_version, agent.process_read, agent.process_behind, clientsText(agent), preflightText(agent), held(agent).map(leaseShown), doingOf(agent)])];
+  const fleetKey = [fullDetails, latestRelease, filtered.map(agent => [agent.agent_id, display(agent.agent_id), agent.owner, agent.role, shortTime(agent.last_seen), stateOf(agent), statusKey(agent), agent.streams, agent.client_version, agent.pinned_version, agent.process_read, agent.process_behind, clientsText(agent), preflightText(agent), held(agent).map(leaseShown), doingOf(agent)])];
   const drawFleet = sectionChanged('fleet', fleetKey);
   if (drawFleet) el('fleet').replaceChildren();
   for (const agent of drawFleet ? filtered : []) {

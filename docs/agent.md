@@ -490,10 +490,15 @@ The loop of one agent. It runs until SIGTERM (or `--rounds` sessions).
   releases each lease of the agent (no session holds it now), reports the
   status, and sleeps `SLEEP_S`, or `IDLE_SLEEP_S` after an answer that is not
   `RESULT: DONE`.
-- **Pauses.** The `STOP` file; `HOLD all`, `HOLD #N` of its own work (a
-  direct message, or a lease on N), `HOLD <agent id>` and `FREEZE`. A
-  `FREEZE` to all pauses each agent, also with a word after it
-  (`FREEZE now`). A `HOLD` to all that names a different word (`HOLD
+- **Pauses.** The `STOP` file; the `PAUSE` file (#537), with the same
+  effect, for a tool that is not the operator, for example a budget pacer:
+  it writes `PAUSE` with the reason in its first line and removes it to
+  resume, and the operator's `STOP` stays untouched. The status text is
+  `the PAUSE file: <first line> (<path>)`, so `coor who` and the console
+  show the reason. `STOP` wins when both files exist. `HOLD all`, `HOLD #N`
+  of its own work (a direct message, or a lease on N), `HOLD <agent id>`
+  and `FREEZE`. A `FREEZE` to all pauses each agent, also with a word after
+  it (`FREEZE now`). A `HOLD` to all that names a different word (`HOLD
   worker-3`, `HOLD everything`) does not pause: the loop logs `scope '...'
   is not this agent; not applied` and the next session reads it. A
   `HOLD` without a scope and `HOLD merges` do not pause: they go to the next

@@ -96,6 +96,67 @@ fn by_default_a_verified_order_installs_the_broker_version() {
     assert_eq!(answers(&broker)[0]["body"], "ACK UPDATE done: v99.0.0");
 }
 
+fn set_pin(home: &Path, pin: &str) {
+    let config = home.join("config.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    let kept: String = text
+        .lines()
+        .filter(|line| !line.starts_with("pinned_version"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    std::fs::write(&config, format!("{kept}pinned_version = \"{pin}\"\n")).unwrap();
+}
+
+/// NeoTech/agent-swarm#532: the pin holds the agent, and a raised pin lets the next order proceed.
+#[test]
+fn a_pin_holds_the_agent_and_raising_it_lets_the_next_order_proceed() {
+    let broker = Broker::start();
+    let home = broker.home(AGENT);
+    *broker.state.health_version.lock().unwrap() = "99.0.0";
+    set_pin(&home, "0.0.1");
+    let seq = push_order(&broker, "all", Some("admin"));
+    let (code, installed) = order_run(&home, seq, Ok(()));
+    assert_eq!(code, EXIT_REFUSED);
+    assert!(installed.is_empty(), "the pin is not above this client");
+    let held = answers(&broker)[0]["body"].as_str().unwrap().to_string();
+    assert!(
+        held.starts_with("ACK UPDATE refused: pinned at v0.0.1, but this executable runs v")
+            && held.ends_with("; the broker runs v99.0.0"),
+        "{held}"
+    );
+    // A pin between the two: up to the pin, and the answer says why.
+    set_pin(&home, "98.0.0");
+    let seq = push_order(&broker, "all", Some("admin"));
+    let (code, installed) = order_run(&home, seq, Ok(()));
+    assert_eq!(code, EXIT_UPDATED);
+    assert_eq!(installed, ["v98.0.0"]);
+    assert_eq!(
+        answers(&broker)[1]["body"],
+        "ACK UPDATE done: v98.0.0 (pinned; the broker runs v99.0.0)"
+    );
+    set_pin(&home, "99.0.0");
+    let seq = push_order(&broker, "all", Some("admin"));
+    let (code, installed) = order_run(&home, seq, Ok(()));
+    assert_eq!(code, EXIT_UPDATED);
+    assert_eq!(installed, ["v99.0.0"]);
+    assert_eq!(answers(&broker)[2]["body"], "ACK UPDATE done: v99.0.0");
+}
+
+/// A pin that coor cannot read stops the order: nothing is installed or answered.
+#[test]
+fn a_bad_pin_is_an_error_and_installs_nothing() {
+    let broker = Broker::start();
+    let home = broker.home(AGENT);
+    *broker.state.health_version.lock().unwrap() = "99.0.0";
+    set_pin(&home, "latest");
+    let seq = push_order(&broker, "all", Some("admin"));
+    let install = |_: &str| panic!("installed with a bad pin");
+    let err = run(&[seq.to_string()], &env_for(&home), &install).unwrap_err();
+    assert!(err.to_string().contains("pinned_version"), "{err}");
+    assert!(answers(&broker).is_empty());
+    assert!(!state_file(&home).exists());
+}
+
 #[test]
 fn an_order_without_the_broker_stamp_is_refused_even_when_on() {
     let broker = Broker::start();

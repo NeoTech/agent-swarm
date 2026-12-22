@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- New: `coor agent run` also pauses on a `PAUSE` file in the agent folder
+  (#537). It has the same effect as `STOP`, but a tool that is not the
+  operator (for example a budget pacer) owns it, so the operator's `STOP`
+  stays untouched. The status text names the file and its first line:
+  `the PAUSE file: <first line> (<path>)`. Remove the file to resume.
+  `STOP` does not change and wins when both files exist. A repository
+  named `pause` cannot be the clone folder of an agent now.
 - New: `coor monitor --release-on-hold` (#528). While a stopping HOLD or
   FREEZE from a typed command for the agent is in force (a text HOLD is
   data) and no session watch record exists
@@ -40,6 +47,20 @@
   version. `coor doctor --github` warns when the GitHub login can push to the
   default branch, can merge or is an admin. The rules are not a sandbox: see
   docs/wrap.md, "Deny policy".
+- New: `pinned_version = "<X.Y.Z>"` in `config.toml` (#532) is the newest
+  release that `coor self-update` and the UPDATE order install for an agent.
+  An order to a newer broker version updates up to the pin. Below the pin and
+  at the pin, the agent answers
+  `ACK UPDATE done: v<pin> (pinned; the broker runs v<version>)`. An agent
+  above the pin installs nothing and answers `ACK UPDATE refused: pinned at
+  v<pin>, but this executable runs v<current>; the broker runs v<version>`,
+  also when the broker runs the same release.
+  `coor self-update --to` goes above the pin only with `--force`. With no
+  `--to`, the pin is never a downgrade. A `pinned_version` line in any
+  `[table]` (also a nested one) is an error, and so is a `config.toml` that
+  is a broken link.
+  `coor status`, `coor who` and the consoles show the pin. An older `coor`
+  does not know the key and refuses the file: update the agent first.
 - New: the optional Pick order key `default_priority` of `coor next`
   (#534). With `default_priority = "last"`, an issue with no priority label
   is given after each labelled issue. With a label of `priorities`, it is
