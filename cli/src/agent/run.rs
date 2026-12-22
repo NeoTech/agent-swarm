@@ -1,4 +1,4 @@
-//! `coor agent run` of NeoTech/agent-swarm#330: the loop of one headless agent, with its one monitor in the same process; the pause rules (STOP file, HOLD, FREEZE, DAILY_MAX, fast failures) follow the fleet loop notes of #328 and #330.
+//! `coor agent run` of NeoTech/agent-swarm#330: the loop of one headless agent, with its one monitor in the same process; the pause rules (STOP and PAUSE files (#537), HOLD, FREEZE, DAILY_MAX, fast failures) follow the fleet loop notes of #328 and #330.
 
 use std::fs::File;
 use std::path::PathBuf;
@@ -242,18 +242,18 @@ impl Loop<'_> {
         self.status(Action::Set(body));
     }
 
-    /// The reason of a pause: the STOP file or a stopping hold.
+    /// The reason of a pause: the STOP file, the PAUSE file (#537) or a
+    /// stopping hold.
     pub(super) fn pause_reason(&self) -> Option<String> {
-        let stop = self.layout.stop_file();
-        if stop.exists() {
-            return Some(format!("the STOP file {}", stop.display()));
+        if let Some(why) = self.layout.file_pause() {
+            return Some(why);
         }
         self.holds.stopping().map(|hold| hold.label())
     }
 
     /// True while the loop must start no round. A change is logged and
     /// reported once.
-    fn paused(&mut self) -> bool {
+    pub fn paused(&mut self) -> bool {
         let reason = self.pause_reason();
         if reason != self.shown_pause {
             match &reason {
@@ -362,13 +362,23 @@ impl Loop<'_> {
                     continue;
                 }
             };
-            started += 1;
+            // The preflight can take minutes: a pause file or a hold that
+            // came in that time starts no session.
+            if self.paused() {
+                continue;
+            }
             // A round that fails (a session that cannot start, a record
             // that cannot be written) is a fast failure, not the loop end:
             // a restart would only fail again.
             let sleep = match self.round(&level, &extras) {
-                Ok(sleep) => sleep,
+                // A pause came just before the session start: no session.
+                Ok(None) => continue,
+                Ok(Some(sleep)) => {
+                    started += 1;
+                    sleep
+                }
                 Err(err) => {
+                    started += 1;
                     // The `session` status of the failed round must not stay (#357).
                     let sleep = self.limit(keys::IDLE_SLEEP_S);
                     let until = record::rfc3339(record::now() + sleep as i64);

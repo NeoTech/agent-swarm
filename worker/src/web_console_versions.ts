@@ -22,9 +22,11 @@ function versionCell(agent) {
   const state = versionState(agent.client_version);
   const cell = document.createElement('td');
   if (state.old) {
-    const chip = text('span', state.label);
+    // Issue #532: a pin older than the target holds the agent back: an update does not help.
+    const held = agent.pinned_version && versionState(agent.pinned_version).old;
+    const chip = text('span', state.label + (held ? ' (pinned at v' + agent.pinned_version + ')' : ''));
     chip.className = 'chip ' + state.tone;
-    chip.title = 'Run ' + String.fromCharCode(96) + 'coor self-update' + String.fromCharCode(96) + ' on that machine.';
+    chip.title = held ? 'Raise pinned_version in config.toml of the agent to update it.' : 'Run ' + String.fromCharCode(96) + 'coor self-update' + String.fromCharCode(96) + ' on that machine.';
     cell.append(chip);
   }
   // Issue #517: an agent whose recorded process read is behind the channel.

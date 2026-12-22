@@ -55,7 +55,7 @@ pub(crate) struct ConfigFile {
     agent_id: Option<String>,
     #[serde(default)]
     groups: Vec<String>,
-    /// Tables and keys that other commands read, listed so that the file stays valid: `preflight` (#265, #286), `host` (#364), `model` (#355), `watch` (#387), `remote_update` (#274), `repo_prune` (#530).
+    /// Tables and keys that other commands read, listed so that the file stays valid: `preflight` (#265, #286), `host` (#364), `model` (#355), `watch` (#387), `remote_update` (#274), `pinned_version` (#532), `repo_prune` (#530).
     #[allow(dead_code)]
     preflight: Option<toml::Table>,
     #[allow(dead_code)]
@@ -66,6 +66,8 @@ pub(crate) struct ConfigFile {
     watch: Option<toml::Table>,
     #[allow(dead_code)]
     remote_update: Option<bool>,
+    #[allow(dead_code)]
+    pinned_version: Option<String>,
     pub(crate) repo_prune: Option<toml::Table>,
 }
 
@@ -147,6 +149,26 @@ pub fn load(
     let file = read_config(&home.join(CONFIG_FILE))?;
     let channel = choose_channel(flags, env, file.channel.as_deref());
     resolve(home, flags, env, file, channel.as_deref())
+}
+
+/// The agent id alone, for a read-only command that needs no channel or
+/// broker address: `--agent-id`, then `COOR_AGENT_ID`, then `agent_id` of
+/// the config file. No home folder gives the flag or environment value.
+pub fn agent_id_only(
+    flags: &Overrides,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<String>, CoorError> {
+    let from_file = match home_dir(flags, env) {
+        Ok(home) => read_config(&home.join(CONFIG_FILE))?.agent_id,
+        Err(_) => None,
+    };
+    Ok(flags
+        .agent_id
+        .clone()
+        .or_else(|| env(ENV_AGENT_ID))
+        .or(from_file)
+        .map(|v| v.trim().to_string())
+        .filter(|v| message::is_agent_id(v)))
 }
 
 /// Resolve monitor channels in flag, environment, or file order.

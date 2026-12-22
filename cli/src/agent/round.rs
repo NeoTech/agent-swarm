@@ -180,11 +180,36 @@ impl Loop<'_> {
         }
     }
 
-    /// One session. The answer is the sleep before the next round.
-    pub fn round(&mut self, level: &str, extras: &Extras) -> Result<Duration, CoorError> {
+    /// One session. The answer is the sleep before the next round, or
+    /// `None` when a pause came before the session start: no session ran.
+    pub fn round(&mut self, level: &str, extras: &Extras) -> Result<Option<Duration>, CoorError> {
+        self.release_left("before the session");
+        // Issue #517: a newer process version is named before the session, so the agent reads it before a lease.
+        let process_note = match crate::process::round_notice(&self.client) {
+            Ok(Some(note)) => {
+                self.log.line(
+                    "process version is newer: the prompt names the files to re-read before the next lease",
+                );
+                Some(note)
+            }
+            Ok(None) => None,
+            Err(err) => {
+                self.log
+                    .line(&format!("cannot read the process version: {err}"));
+                None
+            }
+        };
         let start = now();
         let ts = stamp(start);
-        self.release_left("before the session");
+        let body =
+            json!({"state": "session", "text": format!("session {ts} ({})", self.tool.name())});
+        self.set_status(body.clone());
+        // #537: the broker requests above, the session status included, can
+        // take seconds. A pause that came in that time starts no session:
+        // the check comes before the inbox moves, so the inbox stays new.
+        if self.paused() {
+            return Ok(None);
+        }
         self.released_unshown = 0;
         let inbox = self.take_inbox(&ts);
         let clone = std::path::PathBuf::from(self.value(keys::CLONE).unwrap_or_default());
@@ -206,20 +231,9 @@ impl Loop<'_> {
             Some(focus) => extras::add_focus(&text, focus),
             None => text,
         };
-        // Issue #517: a newer process version is named before the session, so the agent reads it before a lease.
-        let text = match crate::process::round_notice(&self.client) {
-            Ok(Some(note)) => {
-                self.log.line(
-                    "process version is newer: the prompt names the files to re-read before the next lease",
-                );
-                extras::add_process(&text, &note)
-            }
-            Ok(None) => text,
-            Err(err) => {
-                self.log
-                    .line(&format!("cannot read the process version: {err}"));
-                text
-            }
+        let text = match &process_note {
+            Some(note) => extras::add_process(&text, note),
+            None => text,
         };
         let runs = self.layout.runs();
         let files = Files {
@@ -254,9 +268,6 @@ impl Loop<'_> {
             model.as_deref().unwrap_or("(tool default)"),
             extras.describe()
         ));
-        let body =
-            json!({"state": "session", "text": format!("session {ts} ({})", self.tool.name())});
-        self.set_status(body.clone());
         let every = beat::interval(self.value(keys::SESSION_BEAT_S).as_deref());
         self.session_beat = Some(Beat::new(body, Instant::now(), every));
         let hide = hidden_vars();
@@ -307,12 +318,12 @@ impl Loop<'_> {
             self.released_unshown += released;
         }
         if ended.stopped {
-            return Ok(Duration::ZERO);
+            return Ok(Some(Duration::ZERO));
         }
         if seconds < FAST_SECONDS && result.is_none() && !ended.timed_out {
             let detail = format!("see {}", files.log.display());
             if self.fast_failure(&detail) {
-                return Ok(Duration::ZERO);
+                return Ok(Some(Duration::ZERO));
             }
         } else {
             self.fast_failures = 0;
@@ -330,22 +341,11 @@ impl Loop<'_> {
             body["last_result"] = json!(r);
         }
         self.set_status(body);
-        Ok(Duration::from_secs(sleep))
+        Ok(Some(Duration::from_secs(sleep)))
     }
 }
 
 impl Loop<'_> {
-    /// Send the session status again when its interval passed since the last send (#357).
-    pub fn beat_session(&mut self) {
-        if let Some(body) = self
-            .session_beat
-            .as_mut()
-            .and_then(|b| b.due(Instant::now()))
-        {
-            self.set_status(body);
-        }
-    }
-
     /// Count one fast failure (a session or a round that failed at once).
     /// True when it was the last one allowed: STOP is written.
     pub fn fast_failure(&mut self, detail: &str) -> bool {

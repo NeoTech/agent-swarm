@@ -43,7 +43,7 @@ fn each_request_path_refuses_a_token_in_the_endpoint() {
         crate::http::compatible_health(&endpoint),
     );
     let (second, kind) = (Duration::from_secs(1), Default::default());
-    let stream = crate::stream::Stream::connect(&endpoint, &channel, &token, second, &kind);
+    let stream = crate::stream::Stream::connect(&endpoint, &channel, &token, second, &kind, None);
     assert_url_refusal("Stream::connect", stream);
     let home = std::env::temp_dir().join(format!("coor-url-paths-{}", std::process::id()));
     let settings = Settings {

@@ -110,13 +110,15 @@ fn open_tcp(endpoint: &Endpoint, limit: Duration) -> Result<TcpStream, CoorError
 impl Stream {
     /// Open the stream of the channel. The token goes only into the
     /// `Authorization` header of the upgrade request. `client` names the
-    /// kind of client (#463); it is display only.
+    /// kind of client (#463), and `pin` the version pin of its settings
+    /// folder (#532); both are display only.
     pub fn connect(
         endpoint: &Endpoint,
         channel: &Channel,
         token: &Token,
         limit: Duration,
         client: &ClientKind,
+        pin: Option<&str>,
     ) -> Result<Stream, CoorError> {
         // The checked URL first: a token in it is refused before any connection (#244).
         let url = endpoint.stream_url(channel)?;
@@ -152,6 +154,9 @@ impl Stream {
         }
         if let Ok(kind) = HeaderValue::from_str(&client.header()) {
             request.headers_mut().insert(client_kind::HEADER, kind);
+        }
+        if let Some(Ok(pin)) = pin.map(HeaderValue::from_str) {
+            request.headers_mut().insert(crate::pin::HEADER, pin);
         }
         if let Some(Ok(deny)) = client.deny_header().map(HeaderValue::from_str) {
             request.headers_mut().insert(client_kind::DENY_HEADER, deny);
