@@ -588,7 +588,9 @@ role, also for an `admin`. If no live lease has the key, the answer is `404`,
 `not_found`, as before. Thus a client can send a release again after a lost
 answer, and it never ends the lease that a different agent took in the
 meantime. A release with no `lease_id` ends the live lease of the key, as
-before.
+before. During a deployment the channel can run an older version that does not
+know `lease_id`. Then the broker releases nothing and answers `503`,
+`unavailable`: the client sends the release again.
 
 `coor` sends the `lease_id` when it cleans up leases that it took or read
 itself: `coor digest --help-wanted --take`, `coor agent run`, `coor job run`
@@ -772,7 +774,7 @@ An error answer has the form `{"error": {"code": "<code>", "message":
 | 429 | `rate_limited` | too many public health checks, messages, or open streams |
 | 500 | `internal` | the broker could not complete the request |
 | 501 | `not_implemented` | the route exists in the plan but not yet in code |
-| 503 | `unavailable` | the health check could not read the Durable Object |
+| 503 | `unavailable` | the health check could not read the Durable Object, or an exact release (section 7) came to a channel of an older version |
 
 ## 12. Versioning
 

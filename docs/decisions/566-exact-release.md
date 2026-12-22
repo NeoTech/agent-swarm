@@ -27,6 +27,12 @@
    if the lease is still live. Without this, a new CLI would leave leases
    behind on an older broker. The short time between that read and the release
    stays open until the broker is updated.
+7. **An own internal route, `/lease/release/exact`.** During a deployment the
+   new Worker can call a channel object of an older version. On
+   `/lease/release` that object ignores `lease_id` and ends the live lease of
+   the key. It does not know the new route, so it releases nothing. The Worker
+   changes its "unknown route" `404` to a `503`: a `404` `not_found` would tell
+   `coor` that the lease is gone.
 
 ## Dropped
 

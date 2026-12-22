@@ -19,6 +19,7 @@ import { rememberChannel, webChannels } from "./channel_directory.js";
 import { parseChannel } from "./channel.js";
 import { OBJECT_ORIGIN, authHeader, command } from "./forward.js";
 import { parseHeartbeatBody, parseKeyPath, parseReleaseQuery, parseTakeBody } from "./lease_rules.js";
+import { releaseCommand } from "./lease_release.js";
 import { type LoginEnv } from "./github_login.js";
 import { accessRoute, consoleAllowRoute, loginRoute } from "./login_routes.js";
 import { buildRoute } from "./build_routes.js";
@@ -131,7 +132,7 @@ async function leases(
   if (!query.ok) return refusalResponse(query.refusal);
   const { reason, leaseId } = query.value;
   if (holdsToken(key.value) || containsAdminSecret(adminSecret, key.value, reason, leaseId)) return tokenInText();
-  return command(stub, "/lease/release", credential, { channel, key: key.value, reason, lease_id: leaseId });
+  return releaseCommand(stub, credential, { channel, key: key.value, reason }, leaseId);
 }
 
 /** The dispatcher route of docs/protocol.md (section 14). The candidate list is data from the client; the channel object takes the holder from the credential. */
