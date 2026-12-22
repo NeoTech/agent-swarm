@@ -78,7 +78,7 @@ fn verdict_failed(verdict: &str) -> bool {
         "approved", "built", "clean", "ok", "pass", "passed", "passing", "ready",
     ];
     // A negation right after `changes`.
-    const AFTER: [&str; 3] = ["no", "not", "nothing"];
+    const AFTER: [&str; 2] = ["no", "nothing"];
     let words = clause_words(verdict);
     let starts_with_pass = words
         .iter()

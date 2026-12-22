@@ -120,6 +120,7 @@ fn a_negated_word_in_a_passing_verdict_does_not_fail_the_audit() {
     for fail in [
         "Verdict: changes requested",
         "Verdict: changes, no pass",
+        "Verdict: changes not made",
         "Verdict: the code changes no test, it fails",
         "Verdict: changes needed, no tests added",
         "Verdict: failed",

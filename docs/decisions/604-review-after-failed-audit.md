@@ -12,7 +12,8 @@ Follow-up of #601 (PR #602), from its review and its hand walk.
    That changes `coor digest` for each repository, and this fix is for one
    setting.
 2. **#603: `changes` with a negation right after it is no fail word**
-   (`changes no label`, `changes nothing`, `changes not needed`). Dropped:
+   (`changes no label`, `changes nothing`). `not` is no such negation:
+   `Verdict: changes not made` is a failed audit. Dropped:
    "a verdict that starts with a pass word fails only in its first
    sentence". It reads `Verdict: pass. But the test fails.` as a pass, and
    the reader fails an audit in doubt. One reader for `--help-wanted` and
