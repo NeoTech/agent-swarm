@@ -27,39 +27,6 @@ permission_args() {
   [ "$1" = ask ] || PERMISSION_ARGS+=(--setting-sources project)
 }
 
-# A question with a numbered menu in a session that expects none.
-unexpected_dialog() {
-  [ "$1" != ask ] && dialog_shows "$1" && screen "$1" | grep -Eq '^[ │]*❯ *[0-9]+\. '
-}
-
-# dialog_text <session>: the text of the dialog, from its top rule to its question.
-dialog_text() {
-  screen "$1" | awk '
-    index($0, "────────") { text = ""; next }
-    { text = text " " $0 }
-    /Do you want to|Esc to cancel|[Ee]nter to confirm/ { print text; exit }' |
-    tr -s ' ' | sed -e "s|$WORK|<scratch>|g" -e 's/^ //' | cut -c 1-300
-}
-
-# refuse_dialog <session>: when an unexpected dialog shows, name it in WHY and
-# press Escape (no), so that the next case can run. Fails when none shows.
-refuse_dialog() {
-  unexpected_dialog "$1" || return 1
-  WHY="an unexpected permission dialog showed in the $1 session: $(dialog_text "$1")${WHY:+ (also: $WHY)}"
-  tmux -L "$SOCKET" send-keys -t "$1" Escape
-}
-
-# settle <session>: wait until the session is idle in two reads, or a dialog
-# shows, or 120 s are over (then the idle check of the next case fails).
-settle() {
-  local idle=0 end=$(($(date +%s) + 120))
-  while [ "$idle" -lt 2 ] && [ "$(date +%s)" -lt "$end" ]; do
-    unexpected_dialog "$1" && return 0
-    if is_idle "$1"; then idle=$((idle + 1)); else idle=0; fi
-    sleep 1
-  done
-}
-
 # --- the parts of the cases ------------------------------------------------------
 
 # A turn of several short commands: about 25 s of work with output.
@@ -101,13 +68,6 @@ start_turn() {
   wait_for 30 typed_has "$session" "$t" || { WHY="the line that starts the turn was not typed"; return 1; }
   wait_for 60 is_busy "$session" || { WHY="the turn did not start"; return 1; }
   sleep 4
-}
-
-# tool_pid <session>: the process of the tool, a child of coor wrap.
-tool_pid() {
-  local wrap
-  wrap="$(tmux -L "$SOCKET" display-message -p -t "$1" '#{pane_pid}')" || return 1
-  pgrep -P "$wrap" | head -n 1
 }
 
 # The tool gets SIGSTOP (a stall of the host). The script started the tool.
@@ -194,7 +154,9 @@ case_two_direct_2s() {
 case_user_text_held() {
   local t draft
   t="$(tok held)"
-  draft="draft$(tok user)"
+  # Letters only, with no y: no character of it can answer a question (#583).
+  draft="draft$(tok user | tr '0-9' 'a-j')"
+  is_idle "$1" || { WHY="the $1 session showed no idle prompt for the text of the user"; return 1; }
   tmux -L "$SOCKET" send-keys -t "$1" -l "$draft"
   sleep 1
   push "$BOSS" "$(agent_of "$1")" "DIRECT $OK ref $t" || return 1

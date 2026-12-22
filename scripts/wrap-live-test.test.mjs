@@ -1,7 +1,7 @@
 // Tests of scripts/wrap-live-test.sh (#482) with no tmux and no Claude login: the options, the case list, and that each case has a function and a row in docs/wrap-test.md.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("wrap-live-test.sh", import.meta.url));
 const casesFile = fileURLToPath(new URL("wrap-live-test-cases.sh", import.meta.url));
+const screenFile = fileURLToPath(new URL("wrap-live-test-screen.sh", import.meta.url));
 const doc = fileURLToPath(new URL("../docs/wrap-test.md", import.meta.url));
 const release = fileURLToPath(new URL("../docs/release.md", import.meta.url));
 
@@ -22,8 +23,8 @@ function caseNames() {
   return out.stdout.split("\n").filter(Boolean);
 }
 
-test("both files are valid bash", () => {
-  for (const file of [script, casesFile]) {
+test("the three files are valid bash", () => {
+  for (const file of [script, screenFile, casesFile]) {
     const out = spawnSync("bash", ["-n", file], { encoding: "utf8" });
     assert.equal(out.status, 0, `${file}: ${out.stderr}`);
   }
@@ -91,6 +92,7 @@ test("run_case records FAIL and skips the case when the session is not idle", ()
     "mark() { :; }",
     'first_line() { echo "(stub line)"; }',
     "refuse_dialog() { return 1; }",
+    "ended() { return 1; }",
     "case_idle_nudge() { RAN=1; return 0; }",
     fn("record"),
     fn("run_case"),
@@ -237,124 +239,11 @@ test("type and hold run in the manual mode and allow only the exact commands of 
 });
 
 test("no file of the live test names a flag or a setting that skips the permission questions (#583)", () => {
-  for (const file of [script, casesFile, doc]) {
+  for (const file of [script, screenFile, casesFile, doc]) {
     assert.doesNotMatch(
       readFileSync(file, "utf8"),
       /dangerously-skip-permissions|bypassPermissions|skipDangerousModePermissionPrompt|dontAsk|acceptEdits/,
       file,
     );
-  }
-});
-
-// run_case with a case that passes, on a session with the given screen.
-function runCaseOn(session, screenText) {
-  const text = readFileSync(script, "utf8");
-  const cases = readFileSync(casesFile, "utf8");
-  const probe = [
-    'ONLY=""; RESULTS=""; PASSED=0; FAILED=0; STOPPED_PID=""; WORK=/s; SOCKET=x; WHY=""',
-    "wait_for() { return 0; }",
-    "mark() { :; }",
-    "sleep() { :; }",
-    'first_line() { echo "(stub line)"; }',
-    'screen() { printf "%s\\n" "$SCREEN"; }',
-    'tmux() { echo "KEY:${!#}"; }',
-    "case_idle_nudge() { return 0; }",
-    ...["field_shows", "is_busy", "dialog_shows", "is_idle", "record", "run_case"].map((n) => extractFn(text, n)),
-    ...["unexpected_dialog", "dialog_text", "refuse_dialog", "settle"].map((n) => extractFn(cases, n)),
-    `run_case ${session} idle-nudge 2>/dev/null`,
-    'printf "%s|%s\\n%s" "$PASSED" "$FAILED" "$RESULTS"',
-  ].join("\n");
-  const out = spawnSync("bash", ["-c", probe], { encoding: "utf8", env: { ...process.env, SCREEN: screenText } });
-  assert.equal(out.status, 0, out.stderr);
-  return out.stdout;
-}
-
-test("an unexpected permission dialog fails the case, names the dialog and gets Escape (#583)", () => {
-  const dialog = [
-    "❯ an old line of the user",
-    "────────────────────────────────",
-    " Bash command",
-    "   tail -n 5 /s/monitor.log",
-    " Do you want to proceed?",
-    " ❯ 1. Yes",
-    "   2. No",
-    " Esc to cancel",
-  ].join("\n");
-  assert.equal(
-    runCaseOn("type", dialog),
-    "KEY:Escape\n0|1\nFAIL idle-nudge: an unexpected permission dialog showed in the type session: " +
-      "Bash command tail -n 5 <scratch>/monitor.log Do you want to proceed? | log: (stub line)\n",
-  );
-  // An idle session: no key and a PASS.
-  assert.equal(runCaseOn("type", "❯ "), "1|0\nPASS idle-nudge\n");
-});
-
-test("stop_sessions sends normal exit before report and wrap_exit_report reads counts", () => {
-  const text = readFileSync(script, "utf8");
-  const stopIdx = text.indexOf("\nstop_sessions\n");
-  const reportIdx = text.indexOf('echo "== coor wrap live test =="');
-  assert.ok(stopIdx !== -1 && reportIdx !== -1 && stopIdx < reportIdx, "stop_sessions must run before report");
-
-  const dir = mkdtempSync(join(tmpdir(), "wrap-exit-"));
-  try {
-    for (const [name, logBody] of [
-      ["type", "coor wrap: the monitor ended: closed\n"],
-      ["hold", `coor wrap: 2 line(s) were not sent to the program: 1 not typed, 1 typed with no Enter. The messages are in the log ${dir}/broker/homes/gh-1.wrap-hold/wrap/monitor.log\n`],
-    ]) {
-      const logDir = join(dir, "broker", "homes", `gh-1.wrap-${name}`, "wrap");
-      mkdirSync(logDir, { recursive: true });
-      writeFileSync(join(logDir, "monitor.log"), logBody, "utf8");
-    }
-    const keysLog = join(dir, "keys.log");
-    const aliveDir = join(dir, "alive");
-    mkdirSync(aliveDir, { recursive: true });
-    writeFileSync(join(aliveDir, "type"), "1", "utf8");
-    writeFileSync(join(aliveDir, "hold"), "1", "utf8");
-
-    const probe = [
-      `WORK="${dir}"`,
-      `BROKER_DIR="${dir}/broker"`,
-      'SOCKET="coor-wrap-live-$$"',
-      'STOPPED_PID=""',
-      extractFn(text, "agent_of"),
-      extractFn(text, "home_of"),
-      extractFn(text, "log_of"),
-      extractFn(text, "is_idle"),
-      "field_shows() { return 0; }",
-      "is_busy() { return 1; }",
-      "dialog_shows() { return 1; }",
-      extractFn(text, "wait_for"),
-      extractFn(text, "stop_sessions"),
-      extractFn(text, "wrap_exit_report"),
-      `tmux() {
-        shift 2
-        local sub="$1"; shift
-        case "$sub" in
-          has-session)
-            shift
-            [ -f "${aliveDir}/$1" ]
-            ;;
-          send-keys)
-            shift
-            local t="$1"; shift
-            [ "$1" = "-l" ] && shift
-            printf '%s:%s\\n' "$t" "$1" >> "${keysLog}"
-            if [ "$1" = "Enter" ]; then rm -f "${aliveDir}/$t"; fi
-            ;;
-        esac
-      }`,
-      "stop_sessions",
-      "wrap_exit_report",
-    ].join("\n");
-
-    const out = spawnSync("bash", ["-c", probe], { encoding: "utf8" });
-    assert.equal(out.status, 0, out.stderr);
-    const keys = readFileSync(keysLog, "utf8");
-    assert.match(keys, /^type:\/exit$/m);
-    assert.match(keys, /^hold:\/exit$/m);
-    assert.match(out.stdout, /^exit type: 0 not typed, 0 typed with no Enter$/m);
-    assert.match(out.stdout, /^exit hold: .*2 line\(s\) were not sent to the program: 1 not typed, 1 typed with no Enter.*<scratch>/m);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
 });

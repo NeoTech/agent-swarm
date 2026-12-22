@@ -13,6 +13,7 @@
 # It starts its own tmux server (-L coor-wrap-live-<pid>), never the default server,
 # and it signals only the processes that it started. Each session asks for
 # permissions: the script never uses a mode that skips the questions (#583).
+# It does not answer the folder trust question: see docs/wrap-test.md.
 # Exit status: 0 each case passed, 1 a case failed, 2 the run could not start.
 
 set -u
@@ -39,7 +40,7 @@ type:stop-70s-second-line type:nudge-in-turn type:direct-old type:not-direct-sen
 type:broadcast-no-nudge type:monitor-end ask:permission-dialog hold:when-busy-hold"
 
 usage() {
-  sed -n '3,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -81,6 +82,8 @@ RUN_ID="wl$(date +%s)$$"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 BROKER_PID=""
 STOPPED_PID=""
+# The sessions whose program the script ended (end_session).
+ENDED=""
 SEQ=0
 RESULTS=""
 PASSED=0
@@ -155,12 +158,6 @@ wait_for() {
   done
 }
 
-screen() { tmux -L "$SOCKET" capture-pane -p -t "$1" 2>/dev/null; }
-field_shows() { screen "$1" | grep -q '^❯'; }
-is_busy() { screen "$1" | grep -qi 'esc to interrupt'; }
-dialog_shows() { screen "$1" | grep -Eq 'Do you want to|Esc to cancel|Enter to confirm|enter to confirm'; }
-is_idle() { field_shows "$1" && ! is_busy "$1" && ! dialog_shows "$1"; }
-
 # attach_client <session>: a tmux client on a pseudo-terminal of script(1),
 # as a person who looks at the session. Its input is the FIFO on fd 3, which
 # stays open and quiet until the end of the run.
@@ -193,42 +190,6 @@ start_session() {
     "${CLEAN_ENV[@]}" \
     "$COOR" wrap --home "$(home_of "$name")" -- "$CLAUDE" --model "$MODEL" "$@" || return 1
   attach_client "$name"
-}
-
-# ready <session>: the input field shows. The script selects yes in the folder trust
-# question. It never accepts the warning of the bypass mode, and it does not run in that mode.
-ready() {
-  local name="$1" end=$(($(date +%s) + 120)) text
-  while [ "$(date +%s)" -lt "$end" ]; do
-    text="$(screen "$name")"
-    case "$text" in
-      *"Yes, I accept"*)
-        screen "$name" >"$WORK/$name-start.txt"
-        echo "wrap-live-test: Claude Code shows the warning of the bypass mode; this script never accepts it" >&2
-        return 1
-        ;;
-      *"trust the files"* | *"trust this folder"*)
-        # Claude Code 2.1.346 marks "No, exit" first: move to the yes item.
-        if printf '%s\n' "$text" | grep -Eq '❯ *([0-9]\. *)?Yes'; then
-          tmux -L "$SOCKET" send-keys -t "$name" Enter
-        else
-          tmux -L "$SOCKET" send-keys -t "$name" Down
-        fi
-        ;;
-    esac
-    if field_shows "$name" && ! dialog_shows "$name"; then
-      sleep 3
-      if screen "$name" | grep -qi 'bypass permissions on'; then
-        echo "wrap-live-test: the $name session runs in the bypass mode; the script stops" >&2
-        return 1
-      fi
-      return 0
-    fi
-    sleep 1
-  done
-  screen "$name" >"$WORK/$name-start.txt"
-  echo "wrap-live-test: the $name session showed no input field in 120 s (no login?)" >&2
-  return 1
 }
 
 # --- evidence ------------------------------------------------------------------
@@ -273,6 +234,11 @@ run_case() {
     case " $ONLY " in *" $name "*) ;; *) return 0 ;; esac
   fi
   echo "wrap-live-test: $session: $name" >&2
+  if ended "$session"; then
+    FAILED=$((FAILED + 1))
+    record "FAIL $name: the script stopped the $session session after an earlier failure | log: $(first_line "$session")"
+    return 0
+  fi
   # A case starts only on an idle session: no idle field in 180 s is a FAIL
   # of this case, and the case does not run (#489 review).
   if ! wait_for 180 is_idle "$session"; then
@@ -292,7 +258,10 @@ run_case() {
   fi
   # A question can come after the last check of the case: wait for the end of
   # the turn, so that the case that caused the question gets the FAIL.
-  settle "$session"
+  if ! settle "$session"; then
+    status=1
+    WHY="the $session session was not idle 120 s after the case${WHY:+ (also: $WHY)}"
+  fi
   refuse_dialog "$session" && status=1
   if [ "$status" -eq 0 ]; then
     PASSED=$((PASSED + 1))
@@ -303,6 +272,8 @@ run_case() {
   fi
 }
 
+# shellcheck source=scripts/wrap-live-test-screen.sh
+. "$ROOT/scripts/wrap-live-test-screen.sh"
 # shellcheck source=scripts/wrap-live-test-cases.sh
 . "$ROOT/scripts/wrap-live-test-cases.sh"
 
@@ -346,41 +317,6 @@ for session in type hold ask; do
   needed "$session" || continue
   ready "$session" || die "the $session session is not ready"
 done
-
-stop_sessions() {
-  local s end
-  [ -n "$STOPPED_PID" ] && kill -CONT "$STOPPED_PID" 2>/dev/null
-  STOPPED_PID=""
-  for s in type hold ask; do
-    tmux -L "$SOCKET" has-session -t "$s" 2>/dev/null || continue
-    is_idle "$s" || { tmux -L "$SOCKET" send-keys -t "$s" Escape 2>/dev/null; wait_for 10 is_idle "$s" >/dev/null 2>&1; }
-    # An Enter on an open question would accept it: the end of the server ends this session.
-    dialog_shows "$s" && continue
-    tmux -L "$SOCKET" send-keys -t "$s" C-u 2>/dev/null
-    tmux -L "$SOCKET" send-keys -t "$s" -l /exit 2>/dev/null
-    sleep 1
-    tmux -L "$SOCKET" send-keys -t "$s" Enter 2>/dev/null
-  done
-  for s in type hold ask; do
-    end=$(($(date +%s) + 15))
-    while tmux -L "$SOCKET" has-session -t "$s" 2>/dev/null; do
-      [ "$(date +%s)" -lt "$end" ] || { tmux -L "$SOCKET" send-keys -t "$s" C-d 2>/dev/null; sleep 2; break; }
-      sleep 1
-    done
-  done
-}
-
-wrap_exit_report() {
-  local s log line
-  for s in type hold ask; do
-    log="$(log_of "$s")"
-    [ -f "$log" ] || continue
-    line="$(grep '^coor wrap: .*line(s) were not sent to the program:' "$log" | tail -n 1)"
-    if tmux -L "$SOCKET" has-session -t "$s" 2>/dev/null; then echo "exit $s: did not exit cleanly"
-    elif [ -n "$line" ]; then echo "exit $s: $(echo "$line" | sed "s|$WORK|<scratch>|g")"
-    else echo "exit $s: 0 not typed, 0 typed with no Enter"; fi
-  done
-}
 
 for c in $CASES; do
   run_case "${c%%:*}" "${c#*:}"

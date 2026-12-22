@@ -22,6 +22,15 @@ permission questions.
 5. **The script stops when a session shows the warning of the bypass mode or
    runs in it.** It is a second check: no argument of the script asks for
    that mode.
+6. **The script sends Enter, a digit or `y` only to the idle prompt.** The
+   prompt is the framed field that `cli/src/wrap/screen.rs` also reads. A
+   numbered menu blocks these keys, also with no question on the screen.
+7. **A session that does not come back to the prompt ends by a signal**, not
+   by a key. Its later cases fail.
+8. **The script does not answer the folder trust question.** Rule 6 has no
+   exception. A person trusts a parent folder one time and gives it in
+   `TMPDIR`. This replaces the part of [482](482-wrap-live-test.md) on the
+   trust question.
 
 ## Dropped
 
@@ -31,3 +40,7 @@ permission questions.
   and the case must name it.
 - **An early end of the case when a dialog shows.** The waits of the case
   have limits, so the case ends without it.
+- **An exception of rule 6 for the trust question.** The script then presses
+  Enter on a menu, and a changed menu can have a different selected item.
+- **A write of the trust into the configuration of Claude Code.** That file
+  is of the user.

@@ -38,8 +38,8 @@ no setting for it. If a session shows the warning or runs in that mode, the
 script stops with exit 2.
 
 Exit status: 0 when each case passed, 1 when a case failed, 2 when the run
-could not start (a missing tool, no login, a build that failed, a broker
-that did not start).
+could not start (a missing tool, no login, a work folder with no trust, a
+build that failed, a broker that did not start).
 
 ## What it starts
 
@@ -81,20 +81,42 @@ make the list wider. A login that comes from the user settings (for example
 Claude Code runs some read-only commands with no question in each mode. Each
 other command opens a permission dialog. No case of `type` and `hold`
 expects a dialog: the case fails, and its `FAIL` line has the text of the
-dialog. The script waits for the end of the turn before it records a case,
-so the `FAIL` is on the case that caused the dialog. Then the script presses
-Escape, which refuses the command, and the next case runs.
+dialog. A numbered menu counts as a dialog, also when its question is not on
+the screen. The script waits for the end of the turn before it records a
+case, so the `FAIL` is on the case that caused the dialog. A session that is
+not idle 120 seconds after a case fails that case.
 
-The script signals only the processes that it started: `SIGSTOP` and
-`SIGCONT` to the tool under its own `coor wrap`, `/exit` to each live
-session at the end so `coor wrap` writes its exit counts before the server
-stops, and then the stop of its tmux server and its broker. A `SIGSTOP`
-always gets its `SIGCONT`, also when a case fails.
+Then the script presses Escape, which refuses the command, and the next case
+runs. If Escape cannot be sent or the prompt does not come back, the script
+stops the session. Each later case of that session fails.
 
-The script answers the folder trust question of a new work folder with
-yes, as a person does. Claude Code 2.1.346 marks `No, exit` first: the
-script moves to the yes item, then presses Enter. In the `permission-dialog` case it presses
-Escape on the permission dialog, as a person does.
+### Keys
+
+The script sends Enter, a digit or `y` only to a session that shows the idle
+input prompt and no numbered menu. The idle prompt is the `❯` field between
+its two frame lines, with no turn and no dialog on the screen.
+
+To end a session, the script presses Escape and reads the screen. If the idle
+prompt shows, it types `/exit`, checks that the field has only `/exit`, and
+presses Enter. `coor wrap` then writes its exit counts. In each other case the
+script sends `SIGTERM` to the tool that it started, and the `exit` line of the
+report says so.
+
+The script signals only the processes that it started: `SIGSTOP`, `SIGCONT`
+and `SIGTERM` to the tool under its own `coor wrap`, and then the stop of its
+tmux server and its broker. A `SIGSTOP` always gets its `SIGCONT`, also when
+a case fails.
+
+### Folder trust
+
+Claude Code asks for trust in a new work folder. That question is a menu, so
+the script does not answer it: it stops with exit 2 and names the question.
+A person must trust a parent folder one time, by hand:
+
+1. Make an empty folder that is not in a repository.
+2. Start `claude` in it, read the question, and answer it.
+3. Run the script with `TMPDIR=<that folder>`. The scratch folder is then
+   inside the trusted folder.
 
 ## Evidence
 
