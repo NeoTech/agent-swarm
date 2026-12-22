@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{native_pty_system, CommandBuilder};
 
 use crate::error::CoorError;
 
@@ -13,6 +13,7 @@ use super::deliver::{Deliverer, Step, View, KEY_AFTER_TEXT, NOT_SHOWN};
 use super::feed::Feed;
 use super::input::{Input, Kind, TraceGate};
 use super::model::{self, Model};
+use super::pty_start::{attach, pty_error, pty_size, OnSpawn, DEFAULT_SIZE};
 use super::screen::{Field, Profile};
 use super::write::{self, lock, Enter, Writer};
 
@@ -47,9 +48,6 @@ pub struct Run<'a> {
     pub on_spawn: Option<OnSpawn<'a>>,
 }
 
-type OnSpawn<'a> = Box<dyn FnOnce() + 'a>;
-type Ends = (Box<dyn Read + Send>, Box<dyn Write + Send>);
-
 /// The end of one run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
@@ -76,7 +74,6 @@ until the window size changes. The keys and the screen still pass through";
 const TICK: Duration = Duration::from_millis(50);
 /// The wait for the last output after the end of the program.
 const DRAIN: Duration = Duration::from_millis(500);
-const DEFAULT_SIZE: (u16, u16) = (80, 24);
 
 struct Shared {
     model: Model,
@@ -108,34 +105,6 @@ fn not_shown(field: Field, (cols, rows): (u16, u16)) -> String {
 fn trace_screen(note: &mut dyn FnMut(&str), shared: &Mutex<Shared>, profile: &Profile, when: &str) {
     let shape = lock(shared).model.shape(profile);
     note(&format!("coor wrap: trace {when}: {shape}"));
-}
-
-fn pty_error(what: &str, err: impl std::fmt::Display) -> CoorError {
-    CoorError::Io(format!("cannot {what}: {err}"))
-}
-
-fn pty_size((cols, rows): (u16, u16)) -> PtySize {
-    PtySize {
-        rows,
-        cols,
-        pixel_width: 0,
-        pixel_height: 0,
-    }
-}
-
-/// The two ends of the terminal of a program that started. `on_spawn` is
-/// called last: a failure here is a failed start too (#546).
-fn attach(master: &dyn MasterPty, on_spawn: Option<OnSpawn>) -> Result<Ends, CoorError> {
-    let reader = master
-        .try_clone_reader()
-        .map_err(|err| pty_error("read the pseudo-terminal", err))?;
-    let writer = master
-        .take_writer()
-        .map_err(|err| pty_error("write the pseudo-terminal", err))?;
-    if let Some(started) = on_spawn {
-        started();
-    }
-    Ok((reader, writer))
 }
 
 /// Run the program to its end.
@@ -411,7 +380,3 @@ pub fn run_gated(
         no_enter,
     })
 }
-
-#[cfg(all(test, unix))]
-#[path = "pty_attach_tests.rs"]
-mod attach_tests;

@@ -292,38 +292,6 @@ fn a_held_go_is_a_nudge_after_a_newer_hold() {
     assert_eq!(seen, want);
 }
 
-/// Review of PR 557: with `nudge = false`, a nudge and a direct message that
-/// is too old give no event, so they run no preflight check.
-#[test]
-fn a_task_with_no_event_runs_no_check() {
-    let now = jiff::Timestamp::now().as_second();
-    let checks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let count = Arc::clone(&checks);
-    let gate = Gate::new(
-        Level::Full,
-        Arc::new(move || {
-            count.fetch_add(1, Ordering::SeqCst);
-            Outcome::Ready(Level::Full)
-        }),
-    );
-    let early = vec![
-        event(Action::Nudge, "eve", 1),
-        event(direct("old", now - 3600), "boss", 2),
-        event(direct("one", now), "boss", 3),
-    ];
-    let wait = Duration::from_secs(30);
-    let options = Options { nudge: None, wait };
-    let running = run_options("route-no-nudge", options, early, Some(gate));
-    handoff::mark_ready(&running.dir, now).unwrap();
-    let start = Instant::now();
-    while handoff::read(&running.dir, 0).unwrap().is_empty() {
-        assert!(start.elapsed() < Duration::from_secs(8));
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert_eq!(checks.load(Ordering::SeqCst), 1, "only for the direct task");
-    running.end();
-}
-
 /// #541: a level goes as its own kind, not as the end of the monitor, and
 /// before the task that its check permits.
 #[test]

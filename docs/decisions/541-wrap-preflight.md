@@ -25,7 +25,15 @@ Codex or Claude reviewers) never ran it, so nothing in coor paced them.
    loop. `WAIT <reason> retry=<s>` logs `coor wrap: preflight WAIT <reason>:
    next try in <wait> s` to `<home>/wrap/monitor.log` and stderr, sleeps for
    the clamped retry window (1 to 3600 s, default 300 s) and tries again. The
-   monitor cursor stays untouched until preflight returns `READY`.
+   monitor cursor stays untouched until preflight returns `READY`. The start
+   is never silent: a line before the first check says that preflight runs,
+   and the first `WAIT` also gives the ways out (Ctrl-C, `coor preflight
+   --tool <tool>` for the checks, `preflight = false`). A broker with no
+   preflight route does not hold the start: the local result counts. A broker
+   that does not answer in 30 s is `WAIT broker unreachable retry=60`, as in
+   `coor preflight`: the start waits, with one line for each try, until the
+   broker answers. A usage that coor cannot read holds the start in the same
+   way. An example is a new Codex folder with no session file (#506).
 3. **Review-only notice matching the loop.** When startup preflight returns
    `READY review-only`, `coor wrap` logs the state and delivers the fixed
    notice `[coor wrap] Preflight level: review-only. With review-only, take no
@@ -49,7 +57,6 @@ Codex or Claude reviewers) never ran it, so nothing in coor paced them.
    the existing age check turns it into a nudge. A `READY` permits the one
    task that it was run for, for at most 60 s. A nudge that waits for its gap
    runs no check, so it leaves no `READY` that a later direct message can use.
-   A task that gives no event (a nudge with `nudge = false`) runs no check.
    The gates of the two deliveries share the level that was told and the
    retry time, so a change to the typed delivery does not ask again early.
    A stop order is not a task and does not wait for the gate. Else a `pause`
@@ -68,24 +75,10 @@ Codex or Claude reviewers) never ran it, so nothing in coor paced them.
    `GO` after a newer `HOLD` would undo the hold. The agent reads the two in
    the log, in their order. A newer direct message stays a direct message.
 
-   With `nudge = false` no nudge can replace a held message, so it would be
-   lost. There, the held message stays a direct message:
-   - A stop order with a text line (`DIRECT HOLD`): the older held messages
-     go to the tool first, and the stop order goes last. They do not wait for
-     the gate. This is the order from before the gate.
-   - A stop order that gives the tool no line (a typed command, or a text of
-     a sender that is not in `direct_from`) changes nothing. The held
-     messages wait for the gate. A `pause` that the broker applies to
-     this agent keeps the gate closed until the `resume`. A `pause` of a
-     different agent has no effect here. To give the held messages at once
-     was dropped: a `pause` would then start the work that it must stop.
-     Limit: a typed `hold`, `stop` or `freeze` does not close the gate, and
-     the tool does not know about it. An older message can go to the tool
-     after such a command.
-
-   The age rule (15 minutes) and the limit of 50 waiting messages
-   ([446](446-coor-wrap.md)) do not change. With `nudge = false`, a message
-   that exceeds one of them gives no line. It is in the log.
+   With `nudge = false` the delivery gate does not apply: each direct message
+   goes to the tool at once, in the order of its `seq`, the same as before
+   #541. The preflight at the start stays; no later check runs, so a
+   review-only line of the start stays valid for the whole session.
 
    One run can last 90 s more than the `timeout` of the usage command.
 5. **No profile and review-only: hold the start.** coor types nothing into a
@@ -99,6 +92,8 @@ Codex or Claude reviewers) never ran it, so nothing in coor paced them.
 
 ## Dropped
 
+- A gate with `nudge = false`: no nudge can replace a held message there. Thus
+  a stop order lost the held messages, or it released them before their check.
 - Giving a tool with no profile the limit as a start argument (for example a
   configuration option of codex): it can replace a setting of the user, and
   no such option was tested on the build machine.

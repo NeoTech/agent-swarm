@@ -130,10 +130,12 @@
   start** of `claude`, `codex`, `agy` and `grok`. `WAIT` holds the start or
   the message, with the reason in the log, and coor tries again. A stop
   order (`HOLD`, `STOP`, `FREEZE` or a typed `pause`) does not wait, and an
-  older held message comes after it only as a nudge (with `nudge = false`,
-  it stays a direct message and is not lost). `READY
-  review-only` gives the tool a line that says to take no new issue, and a
-  later `READY full` gives a line that the limit ended. A tool with no
+  older held message comes after it only as a nudge. With `nudge = false`,
+  only the start has the check, and direct messages go at once as before. A
+  broker that cannot be reached now also holds the start: a line names the
+  reason, the next try and the ways out. `READY review-only` gives the tool
+  a line that says to take no new issue, and a later `READY full` gives a
+  line that the limit ended. A tool with no
   profile cannot get the line, so review-only holds its start. Turn it off
   with `preflight = false` in `[wrap]`. In channel delivery the line is an
   event with `kind="preflight"`.

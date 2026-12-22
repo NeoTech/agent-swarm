@@ -219,18 +219,29 @@ pub fn gate_pty(
     deliverer.has_notice()
 }
 
-/// Run initial preflight (waiting on `WAIT`) and build the channel and pty
-/// task gates when `[wrap] preflight` is enabled and `tool` is a known tool.
-/// `can_tell`: coor can give the tool a line (it has a profile).
+/// Which checks run in a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Checks {
+    /// `[wrap] preflight`: the check before the start.
+    pub start: bool,
+    /// `[wrap] nudge`: the check before each task. With the nudges off there
+    /// is no gate: each direct message goes at once, in the order of `seq`.
+    pub tasks: bool,
+    /// coor can give the tool a line (it has a profile).
+    pub can_tell: bool,
+}
+
+/// Run initial preflight (waiting on `WAIT`) when `[wrap] preflight` is
+/// enabled and `tool` is a known tool, and build the channel and pty task
+/// gates of the session.
 pub fn prepare(
-    enabled: bool,
+    checks: Checks,
     tool: &str,
-    can_tell: bool,
     home: &Path,
     overrides: &Overrides,
     log: &Log,
 ) -> (Option<Gate>, Option<Gate>, bool) {
-    let Some(known) = enabled.then(|| Tool::parse(tool)).flatten() else {
+    let Some(known) = checks.start.then(|| Tool::parse(tool)).flatten() else {
         return (None, None, false);
     };
     let overrides = overrides.clone();
@@ -242,22 +253,34 @@ pub fn prepare(
             let _ = note_log.line(line);
         })
     });
-    let initial = wait_before_start(
-        &*checker,
-        can_tell,
-        &mut |line| {
-            let _ = log.line(line);
-            eprintln!("{line}");
-        },
-        &mut |d| std::thread::sleep(d),
-    );
+    let mut tell = |line: &str| {
+        let _ = log.line(line);
+        eprintln!("{line}");
+    };
+    // One check can take more than a minute: the start is not silent then.
+    tell(&format!(
+        "coor wrap: preflight runs before the start of {}",
+        known.name()
+    ));
+    let initial = wait_before_start(&*checker, checks.can_tell, &mut tell, &mut |d| {
+        std::thread::sleep(d)
+    });
+    let review_only = initial == Level::ReviewOnly;
+    if !checks.tasks {
+        return (None, None, review_only);
+    }
     let gate = Gate::new(initial, checker);
-    (Some(gate.twin()), Some(gate), initial == Level::ReviewOnly)
+    (Some(gate.twin()), Some(gate), review_only)
 }
 
 fn clamp_wait(retry: Option<u64>) -> u64 {
     retry.unwrap_or(DEFAULT_RETRY_S).clamp(1, MAX_WAIT_S)
 }
+
+/// The line after the first `WAIT` of a start: the ways out for the user.
+pub const START_HELD: &str = "coor wrap: the start is held until preflight gives READY. \
+Ctrl-C ends coor wrap. 'coor preflight --tool <tool>' shows each check. \
+'preflight = false' in [wrap] starts the tool with no check";
 
 /// Wait before starting the session until `coor preflight` returns `READY`.
 /// A review-only session needs its notice. When coor cannot give the tool a
@@ -268,6 +291,7 @@ pub fn wait_before_start(
     log: &mut dyn FnMut(&str),
     sleep: &mut dyn FnMut(Duration),
 ) -> Level {
+    let mut told = false;
     loop {
         let wait_s = match check() {
             Outcome::Ready(Level::ReviewOnly) if !can_tell => {
@@ -290,6 +314,9 @@ pub fn wait_before_start(
                 log(&format!(
                     "coor wrap: preflight WAIT {reason}: next try in {wait_s} s"
                 ));
+                if !std::mem::replace(&mut told, true) {
+                    log(START_HELD);
+                }
                 wait_s
             }
         };

@@ -68,6 +68,7 @@ struct Router {
     pending_tasks: VecDeque<(Action, Envelope)>,
     /// The number of tasks that left `pending_tasks`.
     handed: u64,
+    /// `None`: no task waits for a check (also with the nudges off).
     gate: Option<Gate>,
     state: State,
     monitor_ended: Option<String>,
@@ -161,13 +162,8 @@ impl Router {
             return;
         }
         // A stop order is not a task: it does not wait for the gate (#541).
-        if let Action::Stop(order) = &action {
-            self.order_before_stop(order);
-            // After a failed append the delivery is typed.
-            if self.state == State::Typed {
-                let _ = self.out.send(Feed::Action(action));
-                return;
-            }
+        if matches!(action, Action::Stop(_)) {
+            self.order_before_stop();
         } else if self.gate.is_some() {
             self.pending_tasks.push_back((action, envelope));
             return;

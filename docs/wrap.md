@@ -39,8 +39,11 @@ work folder, skill and a start script) in one step, use
   bad settings (also an unknown key in `[wrap]`), no agent id or no token,
   a [deny policy](#deny-policy) that coor cannot apply to the tool, or a
   monitor that ends at once (for example a second monitor on the same
-  cursor or a refused token). A broker that coor cannot reach does not stop
-  the start: the monitor connects again, as `coor monitor` does.
+  cursor or a refused token). A broker that coor cannot reach is no refusal.
+  With `[wrap] preflight` on (the default) and a tool that preflight knows,
+  the start waits: coor writes `coor wrap: preflight WAIT broker unreachable`
+  and tries again each 60 s until the broker answers. Else the program starts
+  and the monitor connects again, as `coor monitor` does.
 - coor exits with `1` when it cannot start the program (for example an
   unknown program name), open the pseudo-terminal or open the log file.
 - A headless session of `coor agent run` cannot run `coor wrap`.
@@ -329,10 +332,15 @@ log.
 [wrap]
 direct_from = ["gh-12.coordinator"]
 nudge = true
-preflight = true     # false skips `coor preflight` before start and before each task (#541)
+preflight = true     # false: no `coor preflight` before the start and before each task
 when_busy = "type"   # or "hold": a direct message waits for a quiet tool (no limit)
 quiet_limit = 0      # the longest wait of a nudge for a quiet tool, or false
 ```
+
+`preflight` (#541) holds the start, and each nudge or direct message, while
+`coor preflight` gives `WAIT`. With `nudge = false`, only the start has this
+check: each direct message goes to the tool at once, in the order of its
+`seq`, and a review-only line of the start stays valid for the whole session.
 
 `direct_from` takes agent ids and web console senders
 (`web-console-<user>`). `all` and `group:<name>` are refused. Use the long id

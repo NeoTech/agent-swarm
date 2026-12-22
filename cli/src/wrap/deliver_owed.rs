@@ -3,7 +3,6 @@
 use std::time::{Duration, Instant};
 
 use super::{Deliverer, Step, View, OTHER_TEXT, SILENT_TOOL, STILL_EMPTY};
-use crate::wrap::classify::Action;
 use crate::wrap::pace;
 use crate::wrap::preflight::{is_level, Task};
 use crate::wrap::screen::{self, Field, Typed};
@@ -168,20 +167,12 @@ impl Deliverer {
         Some(next.line)
     }
 
-    /// A stop order arrived: decide what each older task does (#541). With
-    /// the nudges on, a nudge replaces it when the stop order goes first.
-    /// With the nudges off, a nudge would lose it: the older tasks go before
-    /// a stop order that has a text, and a typed command, which gives the
-    /// tool no line, changes nothing.
-    pub(super) fn order_before_stop(&mut self, order: &Action) {
-        let nudge = self.nudge_text.is_some();
-        if !nudge && !matches!(order, Action::Direct { .. }) {
-            return;
-        }
+    /// A stop order arrived: a nudge replaces each older task when the stop
+    /// order goes first (#541). Only the gate holds tasks, and there is no
+    /// gate with the nudges off.
+    pub(super) fn order_before_stop(&mut self) {
         for task in self.direct.iter_mut().filter(|task| !task.stop) {
-            task.before_stop = nudge;
-            task.stop = !nudge;
-            self.left = self.left.wrapping_add(u64::from(!nudge));
+            task.before_stop = true;
         }
     }
 

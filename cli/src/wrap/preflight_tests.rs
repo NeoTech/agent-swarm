@@ -77,6 +77,7 @@ fn wait_before_start_retries_logs_and_returns_level() {
         logs,
         [
             "coor wrap: preflight WAIT pace: over: next try in 12 s",
+            START_HELD,
             "coor wrap: preflight WAIT broker unreachable: next try in 300 s",
             "coor wrap: preflight READY review-only: session starts review-only",
         ]

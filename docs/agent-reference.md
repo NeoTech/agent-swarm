@@ -527,9 +527,8 @@ field of the tool. Not in a session of `coor agent run`.
     `HOLD`, `STOP` or `FREEZE`, or a typed `hold`, `stop`, `freeze` or
     `pause` to you, your group or `all`. A held direct message that is older
     than the stop order then comes as a nudge: read the log in the order of
-    `seq`. With `nudge = false`, it comes as a direct message before a direct
-    `HOLD`, `STOP` or `FREEZE`. A typed stop command then gives no line, and
-    the held message waits for `READY`.
+    `seq`. With `nudge = false`, only the start has this check: each direct
+    message comes at once, in the order of `seq`.
   - `READY review-only`: sends `[coor wrap] Preflight level: review-only.
     With review-only, take no new issue.` so the session takes only reviews
     and train checks. A tool with no profile cannot get this line: coor holds
@@ -542,7 +541,8 @@ field of the tool. Not in a session of `coor agent run`.
 - The exit code is the exit code of the program. coor refuses with `2`
   before the start: bad options or settings, an unknown key in `[wrap]`, a
   monitor that ends at once (a second monitor on the same cursor, a refused
-  token). A broker that cannot be reached does not stop the start: the
+  token). A broker that cannot be reached holds the start with a `preflight
+  WAIT` line until it answers. With no preflight, the program starts and the
   monitor connects again. A program that cannot start gives `1`. See
   docs/wrap.md.
 

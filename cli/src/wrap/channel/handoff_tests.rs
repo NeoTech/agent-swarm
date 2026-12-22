@@ -9,13 +9,6 @@ pub(crate) fn temp(name: &str) -> PathBuf {
     dir
 }
 
-/// A hand-off whose file refuses each write.
-pub(crate) fn read_only(dir: &Path) -> Writer {
-    let mut writer = Writer::create(dir).unwrap();
-    writer.file = std::fs::File::open(dir.join(EVENTS)).unwrap();
-    writer
-}
-
 fn direct(sent: i64, late: Option<&str>) -> Record {
     Record {
         kind: Kind::Direct,
