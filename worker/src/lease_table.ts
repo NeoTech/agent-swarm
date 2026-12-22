@@ -4,6 +4,7 @@ import { parseSlotKey } from "./build_rules.js";
 import { Metrics } from "./metrics.js";
 import type { LogStorage } from "./log.js";
 import { filePrNumber, issueNumber, overlappingModules } from "./lease_rules.js";
+import type { Force, ReleaseOutcome } from "./lease_row.js";
 import { LEASE_COLUMNS, type LeaseRow, createLeaseTable, toLease, whole, wholeOrNull } from "./lease_row.js";
 import { BUILD_LIMIT_MS, type LeaseKind, MAX_LEASES } from "./protocol.js";
 
@@ -61,18 +62,6 @@ export type NextOutcome = { expired: LeaseRow[] } & (
   | { status: "none"; leased: number[]; laneFull: number[] }
   | { status: "full" }
 );
-
-export type ReleaseOutcome = { expired: LeaseRow[] } & (
-  | { status: "released"; lease: LeaseRow }
-  | { status: "not_found" }
-  | { status: "not_holder"; lease: LeaseRow }
-  | { status: "needs_reason"; lease: LeaseRow }
-  /** The live lease of the key is not the one that the caller named (NeoTech/agent-swarm#566). */
-  | { status: "changed"; lease: LeaseRow }
-);
-
-/** How a release can end the lease of a different agent: not at all, always, or only with a reason (and the caller gave none). */
-export type Force = false | true | "needs_reason";
 
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((item, index) => item === b[index]);
