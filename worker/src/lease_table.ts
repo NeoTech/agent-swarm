@@ -260,9 +260,7 @@ export class LeaseTable {
     held?: LeaseRow,
   ): { pr: number | null; conflict: LeaseRow | undefined } {
     const blocker = (link: number | null): LeaseRow | undefined =>
-      held !== undefined && held.pr === link
-        ? this.older(held)
-        : this.conflicts(request.holder, request.key, link)[0];
+      held !== undefined && held.pr === link ? this.older(held) : this.conflicts(request.holder, request.key, link)[0];
     const conflict = blocker(pr);
     if (conflict !== undefined && request.exactLink === true && pr !== null && blocker(null) === undefined)
       return { pr: null, conflict: undefined };
