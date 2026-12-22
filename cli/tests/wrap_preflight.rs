@@ -152,7 +152,7 @@ fn review_only_holds_the_start_of_a_tool_with_no_profile() {
         .unwrap();
     let log = home.join("wrap").join("monitor.log");
     let read = || std::fs::read_to_string(&log).unwrap_or_default();
-    wait("the start is held", || read().contains("preflight "));
+    wait("the start is held", || read().contains("start held"));
     std::thread::sleep(Duration::from_millis(300));
     let _ = wrap.kill();
     let _ = wrap.wait();
