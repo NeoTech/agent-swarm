@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 
 use crate::error::CoorError;
 
@@ -42,7 +42,13 @@ pub struct Run<'a> {
     /// the writer lock. coor gives `None`. A test gives a hook that presses a
     /// key in this gap, the gap that the check under the lock closes (#450).
     pub before_enter: Option<&'a mut dyn FnMut()>,
+    /// Called once when the program runs and its terminal is open. coor opens
+    /// the start gate of its monitor here (#546). A failed start does not call it.
+    pub on_spawn: Option<OnSpawn<'a>>,
 }
+
+type OnSpawn<'a> = Box<dyn FnOnce() + 'a>;
+type Ends = (Box<dyn Read + Send>, Box<dyn Write + Send>);
 
 /// The end of one run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,6 +123,21 @@ fn pty_size((cols, rows): (u16, u16)) -> PtySize {
     }
 }
 
+/// The two ends of the terminal of a program that started. `on_spawn` is
+/// called last: a failure here is a failed start too (#546).
+fn attach(master: &dyn MasterPty, on_spawn: Option<OnSpawn>) -> Result<Ends, CoorError> {
+    let reader = master
+        .try_clone_reader()
+        .map_err(|err| pty_error("read the pseudo-terminal", err))?;
+    let writer = master
+        .take_writer()
+        .map_err(|err| pty_error("write the pseudo-terminal", err))?;
+    if let Some(started) = on_spawn {
+        started();
+    }
+    Ok((reader, writer))
+}
+
 /// Run the program to its end.
 ///
 /// The lock order is `writer`, then `shared`. The reader thread takes only
@@ -151,14 +172,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         .spawn_command(command)
         .map_err(|err| pty_error(&format!("start '{name}'"), err))?;
     drop(pair.slave);
-    let mut reader = pair
-        .master
-        .try_clone_reader()
-        .map_err(|err| pty_error("read the pseudo-terminal", err))?;
-    let writer = pair
-        .master
-        .take_writer()
-        .map_err(|err| pty_error("write the pseudo-terminal", err))?;
+    let (mut reader, writer) = attach(&*pair.master, run.on_spawn.take())?;
     let writer: Arc<Writer> = Arc::new(Mutex::new(writer));
     let start = Instant::now();
     let shared = Arc::new(Mutex::new(Shared {
@@ -380,3 +394,7 @@ pub fn run(mut run: Run, terminal: Terminal) -> Result<Outcome, CoorError> {
         no_enter,
     })
 }
+
+#[cfg(all(test, unix))]
+#[path = "pty_attach_tests.rs"]
+mod attach_tests;

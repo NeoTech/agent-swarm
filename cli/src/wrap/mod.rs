@@ -242,7 +242,9 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         direct_from: config.direct_from.clone(),
     };
     let kind = client_kind(&config, profile.as_ref()).with_deny(guard.version);
-    let rx = feed::start(settings, token, me, log.clone(), kind, channel);
+    // The monitor holds its message lines until the tool runs: a start step below that fails
+    // drops `opener`, and the monitor ends before its cursor moves (#546).
+    let (rx, opener) = feed::start(settings, token, me, log.clone(), kind, channel);
     let mut early = Vec::new();
     // A second monitor on the same cursor ends at once: refuse before the start.
     let deadline = Instant::now() + START_WAIT;
@@ -321,6 +323,7 @@ pub fn run(words: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<u8,
         note: &mut note,
         trace: env(TRACE_ENV).as_deref() == Some("1"),
         before_enter: None,
+        on_spawn: Some(Box::new(move || opener.open())),
     };
     let raw = if std::io::stdin().is_terminal() {
         Some(RawMode::on()?)

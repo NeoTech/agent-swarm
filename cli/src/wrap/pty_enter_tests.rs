@@ -96,6 +96,7 @@ fn start(path: &std::path::Path, notes: Notes, hook: Hook) -> Started {
             note: &mut note,
             trace: false,
             before_enter: Some(&mut before_enter),
+            on_spawn: None,
         };
         let terminal = Terminal {
             input: Box::new(NoKeys(keys_rx)),

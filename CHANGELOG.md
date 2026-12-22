@@ -117,6 +117,14 @@
   gets one `job_stalled` event message. New status ops `job_start`,
   `job_progress` and `job_end`; `jobs` in the presence answer and on each
   agent row of the console snapshot (docs/protocol.md, section 26).
+- Fix: a `coor wrap` start that fails after the monitor start does not
+  move the cursor (#546). Before, the monitor could read a message and move
+  its cursor, and then a later start step failed (the commit of the Codex
+  deny rules, the channel session or the start of the program). No tool got
+  the message, and the next start did not give it again. Now the monitor
+  holds each message line until the program runs. A failed start ends the
+  monitor before the cursor moves. This includes the jump over a long
+  backlog and the first cursor of a new folder.
 - Fix: the session id of the channel delivery has a random part (#513).
   The hand-off folder is now `<home>/wrap/channel-<pid>-<16 hex digits>/`.
   Before, a `coor channel` server of an earlier `coor wrap` with the same

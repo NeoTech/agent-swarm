@@ -86,6 +86,7 @@ impl Session<'_> {
             // `coor agent run` (#436): an agent that moved to a new folder
             // can have old direct messages that it never acknowledged. They
             // are not new orders for a session.
+            self.flush_out()?;
             self.cursor.set(page.last_seq)?;
             if let Some(after) = page.inbox_after {
                 self.note(&format!(
@@ -147,6 +148,7 @@ impl Session<'_> {
             // session reads its direct messages with `coor inbox`. Read only
             // the last page and name the range that is not read.
             let keep_from = head - u64::from(CATCH_UP_PAGE);
+            self.flush_out()?;
             self.cursor.set(keep_from)?;
             self.note(&format!(
                 "{SKIPPED} {} to {keep_from} unread (the cursor {start} was too far behind; direct messages stay in coor inbox); it reads {} to {head}",
