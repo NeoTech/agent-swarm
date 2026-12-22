@@ -110,7 +110,7 @@ fn runs_end_to_end_with_fake_gh_and_jq() {
             "isDraft": false, "headRefOid": HEAD, "headRefName": "issue/2-b",
             "mergeable": "MERGEABLE", "labels": [{"name": "P2"}],
             "createdAt": "2026-12-20T04:00:00Z", "updatedAt": "2026-12-20T06:00:00Z",
-            "body": "Agent: q1 · qsmits", "files": [], "statusCheckRollup": [],
+            "body": "Agent: q1 · qsmits", "files": [{"path": "crates/post/src/a.rs"}], "statusCheckRollup": [],
             "closingIssuesReferences": [], "commits": []
         },
         {

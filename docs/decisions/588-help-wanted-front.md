@@ -27,6 +27,14 @@ two classes in front of the priority.
    cannot classify the commits after a reviewed head (Camcraft uses `cargo
    xtask merge-plan --delta`). The agent that takes the entry classifies
    them first.
+6. **The built-in profile sets `audit_safety_only = true`** (the Camcraft
+   maintainer session, 2026-12-22). Camcraft needs the audit before the
+   merge only under the safety floor. Without the key, `--take` gave an
+   audit for each reviewed PR of the normal level, before the reviews of
+   the same priority. The safety test is that of `coor digest`
+   (`safety_paths`, `safety_words`); `audit_paths` of `--riders` is not
+   read here (#590). Cost: one `gh pr diff` for each PR with no hit of
+   `safety_paths`.
 
 Not in this change (see the issues that #588 names): a take that ends when
 the work does not start, a refusal with a reason, `--riders` for each

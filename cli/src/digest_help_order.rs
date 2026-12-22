@@ -225,6 +225,39 @@ mod tests {
             Some((HelpKind::Review, "reviews 0/1 at current head".to_string()))
         );
         // A review of the current head is counted: no review entry.
-        assert!(reason(&[review(HEAD)]).is_none_or(|(kind, _)| kind == HelpKind::Audit));
+        assert!(reason(&[review(HEAD)]).is_none());
+    }
+
+    #[test]
+    fn the_built_in_profile_lists_an_audit_only_under_the_safety_floor() {
+        let rules = camcraft().expect("built-in profile");
+        assert!(rules.audit_safety_only);
+        let collaborators: Vec<String> = vec!["mkinney".into(), "qsmits".into()];
+        let review = Note {
+            author: "mkinney".into(),
+            body: format!(
+                "<!-- pr-reviewer: {HEAD} -->\nAgent: m1-rev · mkinney\nFindings: 0 BLOCKER, 0 SHOULD-FIX, 0 NIT"
+            ),
+            url: "https://x/r".into(),
+            state: "COMMENTED".into(),
+            at: NOW - 7200,
+        };
+        let kind = |is_safety: bool| {
+            evaluate_candidate(
+                pr(60, &["P3"], &[], NOW - 36_000),
+                std::slice::from_ref(&review),
+                &rules,
+                &collaborators,
+                &HashMap::new(),
+                &CallerIdentity::default(),
+                &WantedFilter::default(),
+                is_safety,
+                NOW,
+            )
+            .expect("no usage error")
+            .map(|e| e.kind)
+        };
+        assert_eq!(kind(true), Some(HelpKind::Audit));
+        assert_eq!(kind(false), None);
     }
 }

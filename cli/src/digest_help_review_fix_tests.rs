@@ -5,12 +5,11 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use super::tests::{pr_item, HEAD, NOW};
+use super::tests::{pr_item, rules_all_audits, HEAD, NOW};
 use super::*;
 use crate::digest::parse;
 use crate::digest_eval::{Note, Pr};
 use crate::digest_help_render::{render_text, to_json};
-use crate::digest_rules::camcraft;
 
 fn s(items: &[&str]) -> Vec<String> {
     items.iter().map(|w| w.to_string()).collect()
@@ -39,7 +38,7 @@ fn review(author: &str, agent: &str) -> Note {
 }
 
 fn eval(pr: Pr, notes: &[Note], caller: &CallerIdentity) -> Option<WantedEntry> {
-    let rules = camcraft().expect("camcraft");
+    let rules = rules_all_audits();
     evaluate_candidate(
         pr,
         notes,
@@ -198,7 +197,7 @@ fn account_only_caller_is_not_offered_an_audit_of_its_own_review() {
 
 #[test]
 fn priority_shows_the_label_of_the_rules() {
-    let mut rules = camcraft().expect("camcraft");
+    let mut rules = rules_all_audits();
     rules.priorities = vec!["P1".into(), "P3".into()];
     let caller = CallerIdentity::default();
     let entry = evaluate_candidate(

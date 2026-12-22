@@ -421,6 +421,9 @@ review. The kinds are:
   prefix such as `-` or `1.`) does not clear the PR. `Verdict: rejected` and
   `Verdict: not a pass` are failed verdicts too. A negated word does not
   fail the verdict (`Verdict: pass, no changes requested`).
+  With `audit_safety_only = true` in the rules (the built-in profile has
+  it, #588), only a PR under the safety floor is listed: a hit of
+  `safety_paths` or `safety_words`, or a diff that could not be read.
 - **`review`**: clean state (not conflicting, no `block_labels`, no open change
   request or current-head blocker) with fewer counted reviews on the current
   head than `needed`.

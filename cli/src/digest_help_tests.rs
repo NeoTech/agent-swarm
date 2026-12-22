@@ -33,6 +33,14 @@ pub(super) fn pr_item(number: u64, author: &str, agent: Option<&str>) -> Pr {
     }
 }
 
+/// The built-in profile with an audit for each reviewed PR. These tests pin
+/// the audit rules, not the safety filter of the profile (#588).
+pub(super) fn rules_all_audits() -> DigestRules {
+    let mut rules = camcraft().expect("camcraft");
+    rules.audit_safety_only = false;
+    rules
+}
+
 fn review_note(author: &str, agent: &str, sha: &str, at: i64) -> Note {
     Note {
         author: author.into(),
@@ -64,7 +72,7 @@ fn collabs() -> Vec<String> {
 
 #[test]
 fn classifies_review_audit_and_takeover_and_enforces_skip_and_idle_rules() {
-    let rules = camcraft().expect("camcraft");
+    let rules = rules_all_audits();
     let labels = HashMap::new();
     let caller = CallerIdentity {
         agent: Some("uma-agy".into()),
@@ -244,7 +252,7 @@ fn classifies_review_audit_and_takeover_and_enforces_skip_and_idle_rules() {
 
 #[test]
 fn skips_held_blocked_merged_and_own_work() {
-    let rules = camcraft().expect("camcraft");
+    let rules = rules_all_audits();
     let labels = HashMap::new();
     let caller = CallerIdentity {
         agent: Some("uma-agy".into()),
