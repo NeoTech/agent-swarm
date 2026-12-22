@@ -102,7 +102,7 @@ fn own_lines(text: &str) -> Vec<&str> {
 }
 
 /// A line without a number list mark in front (`1. `, `12) `).
-fn strip_list_number(line: &str) -> &str {
+pub(crate) fn strip_list_number(line: &str) -> &str {
     let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
     if rest.len() == line.len() {
         return line;
@@ -317,9 +317,20 @@ pub struct MaintainerLine {
     pub decision: String,
 }
 
+/// The `Maintainer:` lines of a text for this PR, in the order of the text.
+/// A line in a fenced code block or in a `>` quote is an example or a quote:
+/// it is not his word.
+pub fn maintainer_lines(text: &str, pr: u64) -> Vec<MaintainerLine> {
+    unfenced(text)
+        .into_iter()
+        .filter_map(|line| maintainer_line(line, pr))
+        .collect()
+}
+
 /// Read a `Maintainer:` line for this PR. A line that still holds the
-/// `<decision>` or `<his words>` template part is not his word.
-pub fn maintainer_line(line: &str, pr: u64) -> Option<MaintainerLine> {
+/// `<decision>` or `<his words>` template part is not his word, and a line
+/// that starts with `>` is a quote.
+fn maintainer_line(line: &str, pr: u64) -> Option<MaintainerLine> {
     if line.contains("<decision>") || line.contains("<his words>") {
         return None;
     }

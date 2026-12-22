@@ -130,6 +130,26 @@ fn a_posted_digest_with_filled_lines_is_not_his_word() {
     assert_eq!(eval(pr(), &[posted]).word, Word::None);
 }
 
+/// NeoTech/agent-swarm#572: an example of a line is not his word.
+#[test]
+fn a_maintainer_line_in_a_code_block_or_a_quote_is_not_his_word() {
+    let line = format!("Maintainer: #5831 · {HEAD} · merge · \"yes\" · 2026-12-06");
+    for body in [
+        format!("Write this line:\n```\n{line}\n```\n"),
+        format!("~~~text\n{line}\n~~~"),
+        format!("> {line}"),
+        format!("- step\n  ```\n  {line}\n  ```"),
+    ] {
+        assert_eq!(
+            eval(pr(), &[note("NeoTech", &body, 1)]).word,
+            Word::None,
+            "{body}"
+        );
+    }
+    let after = format!("```\nexample\n```\n{line}");
+    assert_eq!(eval(pr(), &[note("NeoTech", &after, 1)]).word, Word::Merge);
+}
+
 #[test]
 fn a_comment_review_with_a_blocker_count_stops_the_mark() {
     let clean = review(HEAD, "r1", "0 BLOCKER, 0 SHOULD-FIX, 1 NIT", 1);
