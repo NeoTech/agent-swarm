@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+## 0.1.20 (2026-12-22)
+
+`coor digest` and `coor digest --help-wanted` of 0.1.19 fail on a large
+repository with a node limit error of GitHub. Upgrade if you use one of
+them. The broker does not change: a 0.1.19 broker works with this CLI.
+
+- Fix: `coor digest` and `coor digest --help-wanted` work again (#592). In
+  0.1.19 the two commands asked GitHub for the commits of each open PR in
+  the list of up to 1000 PRs. GitHub refuses that request ("requesting up
+  to 1,000,000 possible nodes which exceeds the maximum limit of 500,000").
+  The failure was seen on a repository with 141 open PRs. GitHub counts the
+  nodes that the request can give, not the PRs that exist, so a small
+  repository can fail too. The list now has no field with a list in it. `--help-wanted` reads the commits only for a PR that
+  can be a takeover: a PR that conflicts or that has a block label. `coor
+  digest --riders` and `coor digest --mine` did not have the error.
+- `coor digest --help-wanted` lists the urgent work first (#588). The order
+  is: the fix of a red `main`, then a PR of the release list, then the
+  priority, the kind (review, audit, takeover) and the age. The reason of
+  such a line starts with `fix of a red main;` or `release list;`.
+  - A PR is on the release list when it, or an issue that it closes, has a
+    label of the new rules field `release_labels`. The built-in Camcraft
+    profile names `cut-list`. A rules file without the field reads as
+    before.
+  - A PR whose only clean review is for an older head says so in its
+    reason: `clean review at old head <id>: classify the later commits
+    first`.
+  - The built-in Camcraft profile now has `audit_safety_only = true`:
+    `--help-wanted` lists an audit only for a PR under the safety floor.
+    Your own rules file keeps its value.
 - Fix: `coor wrap` sends a line to Claude Code as a bracketed paste (#585).
   Before, a long line went as fast keys, Claude Code left old text behind its
   paste mark, the line got no Enter, and it held each later line. coor
