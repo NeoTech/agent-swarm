@@ -641,7 +641,8 @@ fork, and restore them. A headless session cannot run it.
 - `restore` makes a branch of the log again at its logged commit. A branch
   that exists stays as it is. When a log write failed in the middle of the
   last line (for example, a full disk), `restore` names that line and uses
-  the lines before it. Remove the cut line before the next `prune`.
+  the lines before it. Remove the cut line before the next `prune`. A last
+  line that is wrong in a different way is an error, and nothing comes back.
 - Exit `0` done. `1` one or more branches failed, or an error. `2` usage.
 
 ## coor metrics

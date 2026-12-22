@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::CoorError;
 use crate::repo_prune_github::is_commit;
@@ -18,9 +18,23 @@ pub struct Entry {
     /// The time, RFC 3339 in UTC.
     pub at: String,
     pub repo: String,
+    #[serde(deserialize_with = "branch_name")]
     pub branch: String,
+    #[serde(deserialize_with = "commit")]
     pub tip: String,
     pub reason: String,
+}
+
+fn branch_name<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
+    Some(String::deserialize(from)?)
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| serde::de::Error::custom("an empty branch name"))
+}
+
+fn commit<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
+    Some(String::deserialize(from)?)
+        .filter(|tip| is_commit(tip))
+        .ok_or_else(|| serde::de::Error::custom("not a full commit id"))
 }
 
 fn failed(what: &str, path: &Path, err: &std::io::Error) -> CoorError {
@@ -81,18 +95,16 @@ pub struct Newest {
 
 /// The newest entry of each branch of the fork. A cut last line is left out
 /// and reported: `append` failed there, so its branch was not deleted, and
-/// the branches before it must still come back.
+/// the branches before it must still come back. Any other bad last line is an
+/// error, also with no line end: an older tip must not take its place.
 pub fn newest(path: &Path, fork: &str) -> Result<Newest, CoorError> {
     let bytes = std::fs::read(path).map_err(|err| failed("read", path, &err))?;
-    // The cut can be inside a character, so look at it before the UTF-8 check.
     let start = bytes
         .iter()
         .rposition(|b| *b == b'\n')
         .map_or(0, |at| at + 1);
     let (lines, last) = bytes.split_at(start);
-    let is_cut = !last.trim_ascii().is_empty()
-        && !std::str::from_utf8(last).is_ok_and(|line| entry(line).is_some());
-    let (kept, cut_line) = if is_cut {
+    let (kept, cut_line) = if is_cut(last) {
         let before = lines.iter().filter(|b| **b == b'\n').count();
         (lines, Some(before + 1))
     } else {
@@ -111,11 +123,16 @@ pub fn newest(path: &Path, fork: &str) -> Result<Newest, CoorError> {
     Ok(Newest { branches, cut_line })
 }
 
-/// The entry of one line.
-fn entry(line: &str) -> Option<Entry> {
-    serde_json::from_str::<Entry>(line)
-        .ok()
-        .filter(|entry| is_commit(&entry.tip) && !entry.branch.is_empty())
+/// True when the line is only the first part of an entry: the text ends too
+/// early, and all before the end is good. The cut can be inside a character.
+fn is_cut(line: &[u8]) -> bool {
+    let whole = match std::str::from_utf8(line) {
+        Ok(_) => line,
+        Err(err) if err.error_len().is_none() => &line[..err.valid_up_to()],
+        Err(_) => return false,
+    };
+    !line.trim_ascii().is_empty()
+        && serde_json::from_slice::<Entry>(whole).is_err_and(|err| err.is_eof())
 }
 
 /// Each entry of the log text. A line that cannot be read is an error: a
@@ -126,7 +143,7 @@ fn entries(path: &Path, text: &str) -> Result<Vec<Entry>, CoorError> {
         if line.trim().is_empty() {
             continue;
         }
-        found.push(entry(line).ok_or_else(|| {
+        found.push(serde_json::from_str(line).map_err(|_| {
             CoorError::Config(format!(
                 "{}: line {} is not a log entry",
                 path.display(),

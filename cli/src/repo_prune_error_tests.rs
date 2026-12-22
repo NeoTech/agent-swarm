@@ -71,6 +71,75 @@ fn restore_uses_the_entries_before_a_cut_last_line() {
     }
 }
 
+/// Review of PR 544 at b067c390: a last entry that is complete or already
+/// wrong is not a cut write, also with no line end. An older tip of the same
+/// branch must not come back in its place.
+#[test]
+fn a_bad_last_entry_with_no_line_end_is_not_a_cut_write() {
+    let (hub, home) = (hub(), Home::new("badlast"));
+    let (code, text) = go(&hub, &home, &["prune", "--apply"]);
+    assert_eq!(code, Ok(0), "{text}");
+    let log = home.0.join(LOG_FILE);
+    let good = std::fs::read_to_string(&log).unwrap();
+    let mut last: serde_json::Value = serde_json::from_str(&good).unwrap();
+    last["tip"] = "bad".into();
+    let bad_tip = last.to_string();
+    last["tip"] = "a".repeat(40).into();
+    last["branch"] = "".into();
+    let no_branch = last.to_string();
+    let updates = hub.updates();
+    for bad in [
+        bad_tip.as_str(),
+        no_branch.as_str(),
+        "{\"at\":\"\",\"repo\":\"\",\"branch\":\"x\",\"tip\":\"bad\",\"rea",
+        "{\"branch\":\"x\"}",
+        "{\"at\":5",
+        "{}",
+        "bad",
+        "{\"at\":\"\"} {",
+    ] {
+        std::fs::write(&log, format!("{good}{bad}")).unwrap();
+        let (code, text) = go(&hub, &home, &["restore", "--apply"]);
+        let err = code.expect_err(&text);
+        assert_eq!(err.exit_code(), 2, "{bad}");
+        assert!(err.to_string().contains("line 2 is not a log entry"));
+        assert_eq!(hub.updates(), updates, "nothing comes back: {bad}");
+    }
+    // A byte that is never part of a character is not a cut one.
+    std::fs::write(&log, [good.as_bytes(), b"{\"at\":\"\xff"].concat()).unwrap();
+    assert!(go(&hub, &home, &["restore", "--apply"]).0.is_err());
+    assert_eq!(hub.updates(), updates);
+}
+
+/// Each place where a write of `append` can stop is a cut line.
+#[test]
+fn a_write_that_stops_at_any_byte_keeps_the_entries_before_it() {
+    let home = Home::new("anycut");
+    std::fs::create_dir_all(&home.0).unwrap();
+    let log = home.0.join(LOG_FILE);
+    let entry = |branch: &str| crate::repo_prune_log::Entry {
+        at: "2026-12-21T00:00:00Z".into(),
+        repo: FORK.into(),
+        branch: branch.into(),
+        tip: "a".repeat(40),
+        reason: "the head of \"PR\" \u{1}".into(),
+    };
+    crate::repo_prune_log::append(&log, &entry("one")).unwrap();
+    let start = std::fs::read(&log).unwrap().len();
+    crate::repo_prune_log::append(&log, &entry("tw\u{f6}")).unwrap();
+    let full = std::fs::read(&log).unwrap();
+    // The last byte is the line end: without it the entry is complete.
+    for end in start + 1..full.len() - 1 {
+        std::fs::write(&log, &full[..end]).unwrap();
+        let read = crate::repo_prune_log::newest(&log, FORK).unwrap();
+        assert_eq!(read.cut_line, Some(2), "cut at {end}");
+        assert_eq!(read.branches.len(), 1, "cut at {end}");
+    }
+    std::fs::write(&log, &full[..full.len() - 1]).unwrap();
+    let read = crate::repo_prune_log::newest(&log, FORK).unwrap();
+    assert_eq!((read.cut_line, read.branches.len()), (None, 2));
+}
+
 #[test]
 fn a_bad_log_or_a_bad_answer_is_a_clean_error() {
     let (hub, home) = (hub(), Home::new("bad"));
